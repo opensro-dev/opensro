@@ -29,6 +29,8 @@ const ASYNC_OWNERS = [
 	runtime + "assets/worker/packs/packs.ts",
 	runtime + "assets/worker/packs/blocks.ts",
 	runtime + "assets/worker/packs/persistent.ts",
+	// The cross-window block lock and its hold (#4324).
+	runtime + "assets/worker/packs/shared-blocks.ts",
 	runtime + "assets/worker/world/resources/resources.ts",
 	runtime + "assets/worker/navigation/navigation.ts",
 	// Background install of the combat presentation set; worker-only I/O.
@@ -231,7 +233,9 @@ export const rules = {
 		// The Agent's one GET /title/build for the FPS chip.
 		buildInfo,
 		// The Agent's public schedule feed for the port-only Event Calendar (#3532).
-		runtime + "ui/hud/event-calendar-hud.ts"
+		runtime + "ui/hud/event-calendar-hud.ts",
+		// The Agent's public schedule feed for the port-only title maintenance notice (#3925).
+		runtime + "ui/hud/maintenance-notice-hud.ts"
 	],
 	WebSocket: [ runtime + "simulation/worker/network/network.ts" ],
 	WebTransport: [ runtime + "simulation/worker/network/network.ts" ],

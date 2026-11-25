@@ -32,7 +32,7 @@ import { createWorldStream } from "./world/world";
 import { createPresentation } from "./presentation/presentation";
 import type { SessionState } from "@/engine/contracts/session";
 import { createAssets } from "./assets/assets";
-import { createReleaseWatch } from "./release/release-watch";
+import { createReleaseWatch, releaseNotice } from "./release/release-watch";
 import { createInput } from "./input/input";
 import { createPlatform } from "./platform/platform";
 import { createBuildInfo } from "./build-info/build-info";
@@ -1028,6 +1028,12 @@ export function startRuntime(
 		let workerDebtMs = 0;
 		const frameHistory: number[] = [], cpuHistory: number[] = [];
 		let lastFrameAt = 0, lastTelemetry = 0;
+		// The last telemetry window's queue-work totals (#4392): the next
+		// window's per-frame rates are the difference over the frames between.
+		let lastGpuWork: {
+			frameId: number;
+			totals: import("@/engine/foundation/rendering/gpu-work").GpuWorkTotals;
+		} | undefined;
 		const stageTotals: Record<string, number> = {};
 		let stageAt = 0, stageFrames = 0;
 		/*
@@ -1486,9 +1492,11 @@ export function startRuntime(
 					world.retryTransient();
 					navigation.retryTransient();
 				}
-				releaseWatch.step( now, phaseTrigger || visibleAgain );
-				// A server's 426 is the same news, learned from a refused request.
-				platform.presentUpdate( releaseWatch.newerAvailable() || sessionState?.releaseOutdated === true );
+				// A server's 426 is the same news, learned from a refused request; it
+				// says the server moved, not that the page has (release-watch.ts).
+				const releaseRefused = sessionState?.releaseOutdated === true;
+				releaseWatch.step( now, phaseTrigger || visibleAgain, releaseRefused );
+				platform.presentUpdate( releaseNotice( releaseWatch.newerAvailable(), releaseRefused ) );
 				markStage( "ui" );
 				renderer.setDamageText( characters.damageText() );
 				// Hidden maintenance still acknowledges every ordered publication, but
@@ -1579,6 +1587,26 @@ export function startRuntime(
 				if ( frameHistory.length && now - lastTelemetry >= TELEMETRY_INTERVAL_MS ) {
 					lastTelemetry = now;
 					const frameMs = average( frameHistory ), drawn = renderer.characterStats();
+					const gpuWorkTotals = renderer.gpuWork();
+					let workSample: {
+						submitsPerFrame: number;
+						uploadsPerFrame: number;
+						uploadKiBPerFrame: number;
+					} | undefined;
+					if ( lastGpuWork && frameId > lastGpuWork.frameId ) {
+						const frames = frameId - lastGpuWork.frameId,
+							submits = gpuWorkTotals.submits - lastGpuWork.totals.submits,
+							uploads = gpuWorkTotals.uploadWrites - lastGpuWork.totals.uploadWrites,
+							bytes = gpuWorkTotals.uploadBytes - lastGpuWork.totals.uploadBytes;
+						if ( submits >= 0 && uploads >= 0 && bytes >= 0 ) {
+							workSample = {
+								submitsPerFrame: submits / frames,
+								uploadsPerFrame: uploads / frames,
+								uploadKiBPerFrame: bytes / frames / 1024
+							};
+						}
+					}
+					lastGpuWork = { frameId, totals: gpuWorkTotals };
 					platform.presentTelemetry( {
 						overload: frameWork.stats(),
 						frameId,
@@ -1588,6 +1616,7 @@ export function startRuntime(
 							) :
 							undefined,
 						gpu: renderer.gpuTiming(),
+						work: workSample,
 						fps: frameMs > 0 ? 1000 / frameMs : 0,
 						frameMs,
 						p95FrameMs: percentile( frameHistory, 0.95 ),
@@ -1632,7 +1661,7 @@ Frontend: ${frontendState.phase}
 Frontend error: ${frontendState.error ?? "none"}
 Frontend loading: ${frontendState.loadingStatus ?? "none"}; dock ready: ${characters.dockReady()}
 Dock pick: ${lastDockPick}
-Characters: ${renderer.characterStats().actors} actors, ${renderer.characterStats().draws} draws; ${
+Characters: ${renderer.characterStats().actors} actors (${characters.shownCharacters()} shown), ${renderer.characterStats().draws} draws; ${
 						characters.error() ?? "running"
 					}
 Navigation: ${navigation.error() ?? navigation.phase()}; admitted ${presentation.gameplay()?.navigationRegion ?? "none"}
@@ -1689,6 +1718,7 @@ World admission: ${renderer.worldStats().sceneId ?? "none"}; ${renderer.worldSta
 			dispose,
 			audioSnapshot: () => audio.snapshot(),
 			gpuTiming: () => renderer.gpuTiming(),
+			gpuWork: () => renderer.gpuWork(),
 			retryWorld: () => {
 				world.retry();
 				navigation.retry();

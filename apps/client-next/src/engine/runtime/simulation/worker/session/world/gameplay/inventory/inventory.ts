@@ -8,7 +8,12 @@ Child owners handle process-specific state while this owner commits item rows.
 
 ===========================================================================
 */
-import { AVATAR_STORAGE_CAPACITY, avatarSlotFits, isAvatarItem } from "@/engine/foundation/gameplay/avatar-socket";
+import {
+	AVATAR_STORAGE_CAPACITY,
+	avatarSlotFits,
+	isAvatarItem,
+	isSpiritItem
+} from "@/engine/foundation/gameplay/avatar-socket";
 import {
 	companionItemUseNotice,
 	cosItemUseTail,
@@ -212,7 +217,7 @@ preview
 			throw Error( "Conflicting commerce preview type" );
 		}
 		types.set( row.refObjId, row.typeFlags );
-		const decoded = decodeInventoryItem( bytes, 0, types, objRefs );
+		const decoded = decodeInventoryItem( bytes, 0, types, objRefs, rentRefs );
 		if ( !decoded.item || decoded.next !== bytes.length ) throw Error( "Invalid commerce preview body" );
 		return { ...decoded.item, name: row.name };
 	}
@@ -282,6 +287,9 @@ as natively; a good with no reference row never marks the page.
 	const objRefs = new Map<number, number>();
 	const useCooldowns = new Map<number, number>();
 	const refs = new Map<number, number>(), names = new Map<number, string>();
+	// The rental kinds (reference rows that carry a rent deadline in
+	// their item bodies, #4240), learned with the other references.
+	const rentRefs = new Set<number>();
 	const icons = new Map<number, string>();
 	const codenames = new Map<number, string>();
 	const tooltipRefs = new Map<number, ItemTooltipReference>();
@@ -469,7 +477,7 @@ body
 ================
 	*/
 	function body( p: Uint8Array, index: number ): InventoryItem | null {
-		const { item, next } = decodeInventoryItem( p, index, refs, objRefs );
+		const { item, next } = decodeInventoryItem( p, index, refs, objRefs, rentRefs );
 		if ( next !== p.length ) throw new Error( "Invalid inventory item body" );
 		return item ? { ...item, name: names.get( item.refObjId ), icon: icons.get( item.refObjId ) } : null;
 	}
@@ -503,7 +511,8 @@ decodeShopItems
 			if ( nextRefs.has( id ) && nextRefs.get( id ) !== flags ) throw Error( "Conflicting shop item reference" );
 			nextRefs.set( id, flags );
 			nextNames.set( id, row.name );
-			const bytes = Uint8Array.from( row.body ), decoded = decodeInventoryItem( bytes, 0, nextRefs, objRefs );
+			const bytes = Uint8Array.from( row.body ),
+				decoded = decodeInventoryItem( bytes, 0, nextRefs, objRefs, rentRefs );
 			if ( !decoded.item || decoded.item.refObjId !== id || decoded.next !== bytes.length ) {
 				throw Error( "Invalid shop item body" );
 			}
@@ -629,7 +638,7 @@ data and never fails the session.
 		*/
 		noticeItem( body: Uint8Array ): InventoryItem | undefined {
 			try {
-				const decoded = decodeInventoryItem( body, 0, refs, objRefs );
+				const decoded = decodeInventoryItem( body, 0, refs, objRefs, rentRefs );
 				return decoded.item && decoded.next === body.length ? present( decoded.item ) : undefined;
 			} catch {
 				return undefined;
@@ -792,6 +801,17 @@ pet record names, for decoders of rows held elsewhere (the storage room).
 		},
 		/*
 ================
+rentRefs
+
+The rental kinds whose bodies carry the rent deadline leg (#4240), for
+the storage-room list decoder the same way objectRefs serves it.
+================
+		*/
+		rentRefs(): ReadonlySet<number> {
+			return rentRefs;
+		},
+		/*
+================
 takeMarketNotices
 
 The consignment market's events not yet printed (port-only, #3529): a
@@ -903,6 +923,7 @@ references
 			}
 			for ( const row of rows ) {
 				refs.set( row.refObjId, row.typeFlags );
+				if ( row.rent ) rentRefs.add( row.refObjId );
 				names.set( row.refObjId, row.name );
 				// An item bought after login (a switch scroll) is known by
 				// the delta's codename, as a bootstrap row is by its own.
@@ -938,7 +959,12 @@ bootstrap
 			market.reset();
 			mallDelivery = null;
 			tooltipRefs.clear();
-			magicRefs = itemMagicReferences( (value as { magicOptionSnapshot?: unknown; }).magicOptionSnapshot );
+			// A digest-held answer omits the magic-option snapshot
+			// (#4421); the installed references then stand as they are.
+			const magicSnapshot = (value as { magicOptionSnapshot?: unknown; }).magicOptionSnapshot;
+			if ( magicSnapshot !== undefined && magicSnapshot !== null ) {
+				magicRefs = itemMagicReferences( magicSnapshot );
+			}
 			magicOption.bootstrap( (value as { avatarMagicOptions?: unknown; }).avatarMagicOptions, magicRefs );
 			const b = value as {
 				inventorySlotCount?: number;
@@ -950,6 +976,7 @@ bootstrap
 					codename?: string;
 					nativeFields?: { useCooldownDuration528?: number; };
 					descriptionSymbol?: string;
+					rent?: boolean;
 					refObjId: number;
 					typeFlags: number;
 				}[];
@@ -985,6 +1012,7 @@ bootstrap
 					[]
 			) objRefs.set( row.refObjId, row.tidWord );
 			refs.clear();
+			rentRefs.clear();
 			useCooldowns.clear();
 			slots.clear();
 			avatars.clear();
@@ -1006,6 +1034,7 @@ bootstrap
 					throw Error( "Invalid item cooldown authority" );
 				}
 				useCooldowns.set( r.refObjId, cooldown );
+				if ( r.rent ) rentRefs.add( r.refObjId );
 				refs.set( r.refObjId, r.typeFlags );
 				if ( typeof r.name === "string" ) names.set( r.refObjId, r.name );
 				if ( typeof r.codename === "string" ) codenames.set( r.refObjId, r.codename );
@@ -1115,7 +1144,7 @@ exchange's, else the category-1 notice code it raised (0 for none).
 ================
 		*/
 		exchangeReceive( frame: import("@/engine/contracts/network").WireFrame, localGid = 0 ): number | null {
-			const outcome = exchangeFrame( exchange, frame, refs, objRefs, localGid );
+			const outcome = exchangeFrame( exchange, frame, refs, objRefs, localGid, rentRefs );
 			if ( !outcome ) return null;
 			if ( outcome.swap ) {
 				slots = applyExchangeSwap( slots, outcome.swap, equipmentSlotCount ?? 13, inventorySlotCount ?? 45 );
@@ -1144,7 +1173,14 @@ not the stall's.
 ================
 		*/
 		stallReceive( frame: import("@/engine/contracts/network").WireFrame, localGid: number ): StallOutcome | null {
-			const outcome = stallFrame( stall, frame, { localGid, refs, objRefs, names, widePrice: raisedGoldCaps } );
+			const outcome = stallFrame( stall, frame, {
+				localGid,
+				refs,
+				objRefs,
+				rentRefs,
+				names,
+				widePrice: raisedGoldCaps
+			} );
 			if ( !outcome ) return null;
 			const firstBag = equipmentSlotCount ?? 13, endBag = inventorySlotCount ?? 45;
 			if ( outcome.receive?.length || outcome.give?.length ) {
@@ -2323,6 +2359,16 @@ receive
 			if ( op === 0x31e8 ) {
 				if ( p.length !== 5 ) throw Error( "Invalid durability result" );
 				const n = p[0]!;
+				// Port-only (SRO_NASRUN, #4381): a Devil's Spirit has no
+				// durability; the frame carries its new awakening clock after
+				// a wake or an extension, for any bag slot it sits in. It is
+				// written silently: no repair cue or flash.
+				const spirit = slots.get( n );
+				if ( spirit && isSpiritItem( spirit.typeFlags ) ) {
+					slots.set( n, { ...spirit, durability: viewOf( p ).getUint32( 1, true ) } );
+					published = null;
+					return true;
+				}
 				if ( n >= 0x3d ) return true;
 				const item = slots.get( n );
 				if ( !item ) {

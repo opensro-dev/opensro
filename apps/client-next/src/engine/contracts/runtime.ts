@@ -83,6 +83,18 @@ export type RuntimePhase = "starting" | "running" | "failed" | "disposed";
 
 /*
 ================
+ReleaseNotice
+
+The release-skew prompt (runtime/release/release-watch.ts releaseNotice):
+none; "updating" while the server refuses this page and no newer page is
+served yet; "newer" offers Refresh to a page still playing; "reload" is a
+refused page whose newer release is served.
+================
+*/
+export type ReleaseNotice = "none" | "updating" | "newer" | "reload";
+
+/*
+================
 RenderFrameProbe
 
 Optional synchronous measurements supplied by the frame owner. Renderer
@@ -170,6 +182,12 @@ export interface FrameTelemetry {
 	readonly frameId?: number;
 	readonly stages?: Readonly<Record<string, number>>;
 	readonly gpu?: GpuTimingStats & { readonly enabled: boolean; };
+	/** Queue work per presented frame over the window (gpu-work counters, #4392). */
+	readonly work?: {
+		readonly submitsPerFrame: number;
+		readonly uploadsPerFrame: number;
+		readonly uploadKiBPerFrame: number;
+	};
 	/** Frames per second averaged over the sampling window. */
 	readonly fps: number;
 	readonly pingMs?: number | null;
@@ -224,12 +242,12 @@ export interface Platform extends Disposable {
 	presentUi( state: import("./ui").UiSemantics ): void;
 	// Release skew (runtime/release/release-watch.ts): the entry bundle this page
 	// loaded (null outside a release build), a one-shot "tab visible again"
-	// trigger, and the refresh offer once a newer release is live.
+	// trigger, and the update prompt (ReleaseNotice).
 	runningEntry(): string | null;
 	visibilityReturned(): boolean;
 	/** Consumes a browser online event independently of tab visibility. */
 	connectionReturned(): boolean;
-	presentUpdate( newer: boolean ): void;
+	presentUpdate( notice: ReleaseNotice ): void;
 	presentTelemetry( sample: FrameTelemetry ): void;
 	diagnosticsActive(): boolean;
 	/** Holds the tab awake (no background freeze) while a world session is live. */
@@ -254,6 +272,8 @@ export interface Renderer extends Disposable {
 	setFrameWork?( work: FrameWork ): void;
 	scenery(): import("./scenery").SceneryPresentation | null;
 	gpuTiming(): GpuTimingStats & { readonly enabled: boolean; };
+	/** The device owner's queue-work totals so far (gpu-work counters, #4392). */
+	gpuWork(): import("@/engine/foundation/rendering/gpu-work").GpuWorkTotals;
 	/** The current device's adapter facts for bug reports, null before one. */
 	adapterFacts(): import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
 	videoOptions( value: import("@/engine/foundation/rendering/video-options").VideoOptions ): void;
@@ -485,6 +505,8 @@ export interface RuntimeControl extends Disposable {
 	audioSnapshot(): import("./audio").AudioResidencySnapshot;
 	/** Bounded copied diagnostics; collecting them never waits for GPU readback. */
 	gpuTiming(): GpuTimingStats & { readonly enabled: boolean; };
+	/** The queue-work totals so far (gpu-work counters, #4392). */
+	gpuWork(): import("@/engine/foundation/rendering/gpu-work").GpuWorkTotals;
 	retryWorld(): void;
 	session( command: SessionCommand ): void;
 	sessionState(): SessionState | null;

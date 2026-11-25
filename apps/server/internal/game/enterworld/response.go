@@ -90,6 +90,10 @@ type RefItemRow struct {
 	Kind                       string       `json:"kind"`
 	Name                       string       `json:"name"`
 	NativeFields               NativeFields `json:"nativeFields,omitempty"`
+	// Rent names a rental kind (native _RefRentItem, #4240): an owned
+	// row of this reference carries a rent deadline leg in its item
+	// body, which the client's decoder reads only for these refs.
+	Rent bool `json:"rent,omitempty"`
 }
 
 /*
@@ -203,6 +207,11 @@ BootstrapRequest is the /mission/bootstrap request body.
 type BootstrapRequest struct {
 	DivisionID    string
 	CharacterName string
+	// SessionConstants is the session-constants digest (bootstrap.go
+	// sessionConstantsDigest) the requesting client already holds,
+	// stated on re-entry so the answer can omit the constant sections
+	// (#4421). Empty states nothing.
+	SessionConstants string
 	// hold times the build's parts when a re-entry runs it under a
 	// publication-gate hold (ReentryPackets); nil times nothing.
 	hold *simulation.HoldBreakdown
@@ -266,16 +275,25 @@ type BootstrapResult struct {
 	// the client, whose blob views name their fields.
 	cause string
 
-	DivisionID           string
-	Character            *Character
-	AcademyMember        bool
-	EventGuideStateMask  uint32
-	RefObjSnapshot       []RefObjRow
-	RefSkillSnapshot     []SpawnSkillRow
-	SkillCooldowns       []EntrySkillCooldown
-	ItemCooldowns        []EntryItemCooldown
-	RefItemSnapshot      []RefItemRow
-	MagicOptionSnapshot  []MagicOptionRow
+	DivisionID          string
+	Character           *Character
+	AcademyMember       bool
+	EventGuideStateMask uint32
+	RefObjSnapshot      []RefObjRow
+	RefSkillSnapshot    []SpawnSkillRow
+	SpiritSkills        []uint32
+	SkillCooldowns      []EntrySkillCooldown
+	ItemCooldowns       []EntryItemCooldown
+	RefItemSnapshot     []RefItemRow
+	MagicOptionSnapshot []MagicOptionRow
+	// SessionConstants is the digest the bootstrap's constant sections
+	// travel under (#4421), named in every browser answer so the client
+	// can state it on re-entry. OmitSessionConstants is Build's verdict
+	// that the request already stated it: the browser views then omit
+	// RefObjSnapshot and MagicOptionSnapshot. The detached views keep
+	// the rows for fixtures.
+	SessionConstants     string
+	OmitSessionConstants bool
 	AvatarMagicOptions   []AvatarMagicOptionRow
 	SiegeItemForgeGroups []SiegeItemForgeGroupRow
 	SiegeFortressData    []SiegeFortressDataRow
@@ -337,6 +355,10 @@ type BootstrapResult struct {
 	// deposit dialog to raise their native caps (port-only, not native;
 	// false is native).
 	RaisedGoldCaps bool
+	// StorageGoldDepositLimit is the effective warehouse deposit cap the
+	// dialog clamps to, beside RaisedGoldCaps (action/goldcaps.go); zero
+	// omits it and the client keeps the native cap.
+	StorageGoldDepositLimit uint32
 	// UiTuning is the shard's client tuning (port-only, uituning.go); nil
 	// while every value is its default, so the blob stays as before.
 	UiTuning *UiTuning
@@ -361,51 +383,59 @@ bootstrapSuccessView
 ================
 */
 type bootstrapSuccessView struct {
-	DiagnosticSessionID       string                   `json:"diagnosticSessionId,omitempty"`
-	InventorySlotCount        uint8                    `json:"inventorySlotCount"`
-	EquipmentSlotCount        uint8                    `json:"equipmentSlotCount"`
-	SimulationProtocolVersion int                      `json:"simulationProtocolVersion"`
-	NativeResult              int                      `json:"nativeResult"`
-	ProtocolVersion           int                      `json:"protocolVersion"`
-	DivisionID                string                   `json:"divisionId"`
-	Character                 *characterSnapshotView   `json:"character"`
-	BootstrapMode             string                   `json:"bootstrapMode"`
-	AcademyMember             bool                     `json:"academyMember"`
-	EventGuideStateMask       uint32                   `json:"eventGuideStateMask"`
-	RefObjSnapshot            []RefObjRow              `json:"refObjSnapshot"`
-	RefSkillSnapshot          []SpawnSkillRow          `json:"refSkillSnapshot"`
-	SkillCooldowns            []EntrySkillCooldown     `json:"skillCooldowns"`
-	ItemCooldowns             []EntryItemCooldown      `json:"itemCooldowns,omitempty"`
-	RefItemSnapshot           []RefItemRow             `json:"refItemSnapshot"`
-	MagicOptionSnapshot       []MagicOptionRow         `json:"magicOptionSnapshot,omitempty"`
-	AvatarMagicOptions        []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
-	SiegeItemForgeGroups      []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
-	SiegeFortressData         []SiegeFortressDataRow   `json:"siegeFortressData"`
-	SiegeStructUpgrades       []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
-	GameWorldData             []GameWorldDataRow       `json:"gameWorldData"`
-	AvatarItems               []EquipItemRow           `json:"avatarItems"`
-	EquipItems                []EquipItemRow           `json:"equipItems"`
-	LocalPlayerEntry          *LocalPlayerEntry        `json:"localPlayerEntry"`
-	ChatPermissions           ChatPermissions          `json:"chatPermissions"`
-	ChatMessages              []string                 `json:"chatMessages"`
-	SystemMessages            interface{}              `json:"systemMessages"`
-	Packets                   []Packet                 `json:"packets"`
-	UnlimitedItems            []uint32                 `json:"unlimitedItems,omitempty"`
-	MasteryTotalOverride      int64                    `json:"masteryTotalOverride,omitempty"`
-	LevelCap                  int64                    `json:"levelCap,omitempty"`
-	EquipmentSets             []SetPublication         `json:"equipmentSets,omitempty"`
-	StorageAutoStack          bool                     `json:"storageAutoStack,omitempty"`
-	ChatItemLinks             int64                    `json:"chatItemLinks,omitempty"`
-	FastDenReturn             bool                     `json:"fastDenReturn,omitempty"`
-	TradeTiers                bool                     `json:"tradeTiers,omitempty"`
-	Consignment               bool                     `json:"consignment,omitempty"`
-	JobSuitHidesArmor         bool                     `json:"jobSuitHidesArmor,omitempty"`
-	QuickFuse                 bool                     `json:"quickFuse,omitempty"`
-	MoonlitThiefSuit          bool                     `json:"moonlitThiefSuit,omitempty"`
-	InventorySort             bool                     `json:"inventorySort,omitempty"`
-	Alexandria                bool                     `json:"alexandria,omitempty"`
-	RaisedGoldCaps            bool                     `json:"raisedGoldCaps,omitempty"`
-	UiTuning                  *UiTuning                `json:"uiTuning,omitempty"`
+	DiagnosticSessionID       string                 `json:"diagnosticSessionId,omitempty"`
+	InventorySlotCount        uint8                  `json:"inventorySlotCount"`
+	EquipmentSlotCount        uint8                  `json:"equipmentSlotCount"`
+	SimulationProtocolVersion int                    `json:"simulationProtocolVersion"`
+	NativeResult              int                    `json:"nativeResult"`
+	ProtocolVersion           int                    `json:"protocolVersion"`
+	DivisionID                string                 `json:"divisionId"`
+	Character                 *characterSnapshotView `json:"character"`
+	BootstrapMode             string                 `json:"bootstrapMode"`
+	AcademyMember             bool                   `json:"academyMember"`
+	EventGuideStateMask       uint32                 `json:"eventGuideStateMask"`
+	RefObjSnapshot            []RefObjRow            `json:"refObjSnapshot"`
+	RefSkillSnapshot          []SpawnSkillRow        `json:"refSkillSnapshot"`
+	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
+	// (port-only, SRO_NASRUN; wire.OpSpiritSkills keeps them current).
+	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
+	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
+	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
+	MagicOptionSnapshot []MagicOptionRow     `json:"magicOptionSnapshot,omitempty"`
+	// SessionConstants names the digest the constant sections
+	// (RefObjSnapshot, MagicOptionSnapshot, the commerce seed) travel
+	// under (#4421); a re-entry stating it omits them.
+	SessionConstants        string                   `json:"sessionConstants,omitempty"`
+	AvatarMagicOptions      []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
+	SiegeItemForgeGroups    []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
+	SiegeFortressData       []SiegeFortressDataRow   `json:"siegeFortressData"`
+	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
+	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
+	AvatarItems             []EquipItemRow           `json:"avatarItems"`
+	EquipItems              []EquipItemRow           `json:"equipItems"`
+	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
+	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
+	ChatMessages            []string                 `json:"chatMessages"`
+	SystemMessages          interface{}              `json:"systemMessages"`
+	Packets                 []Packet                 `json:"packets"`
+	UnlimitedItems          []uint32                 `json:"unlimitedItems,omitempty"`
+	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
+	LevelCap                int64                    `json:"levelCap,omitempty"`
+	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
+	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
+	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
+	Consignment             bool                     `json:"consignment,omitempty"`
+	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	QuickFuse               bool                     `json:"quickFuse,omitempty"`
+	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
+	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	Alexandria              bool                     `json:"alexandria,omitempty"`
+	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
+	StorageGoldDepositLimit uint32                   `json:"storageGoldDepositLimit,omitempty"`
+	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
 
 /*
@@ -455,50 +485,58 @@ bootstrapBlobSuccessView
 ================
 */
 type bootstrapBlobSuccessView struct {
-	DiagnosticSessionID       string                   `json:"diagnosticSessionId,omitempty"`
-	InventorySlotCount        uint8                    `json:"inventorySlotCount"`
-	EquipmentSlotCount        uint8                    `json:"equipmentSlotCount"`
-	SimulationProtocolVersion int                      `json:"simulationProtocolVersion"`
-	NativeResult              int                      `json:"nativeResult"`
-	ProtocolVersion           int                      `json:"protocolVersion"`
-	DivisionID                string                   `json:"divisionId"`
-	Character                 *browserCharacterView    `json:"character"`
-	BootstrapMode             string                   `json:"bootstrapMode"`
-	AcademyMember             bool                     `json:"academyMember"`
-	EventGuideStateMask       uint32                   `json:"eventGuideStateMask"`
-	RefObjSnapshot            []RefObjRow              `json:"refObjSnapshot"`
-	RefSkillSnapshot          []SpawnSkillRow          `json:"refSkillSnapshot"`
-	SkillCooldowns            []EntrySkillCooldown     `json:"skillCooldowns"`
-	ItemCooldowns             []EntryItemCooldown      `json:"itemCooldowns,omitempty"`
-	RefItemSnapshot           []RefItemRow             `json:"refItemSnapshot"`
-	MagicOptionSnapshot       []MagicOptionRow         `json:"magicOptionSnapshot,omitempty"`
-	AvatarMagicOptions        []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
-	SiegeItemForgeGroups      []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
-	SiegeFortressData         []SiegeFortressDataRow   `json:"siegeFortressData"`
-	SiegeStructUpgrades       []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
-	GameWorldData             []GameWorldDataRow       `json:"gameWorldData"`
-	AvatarItems               []EquipItemRow           `json:"avatarItems"`
-	EquipItems                []EquipItemRow           `json:"equipItems"`
-	LocalPlayerEntry          *LocalPlayerEntry        `json:"localPlayerEntry"`
-	ChatPermissions           ChatPermissions          `json:"chatPermissions"`
-	ChatMessages              []string                 `json:"chatMessages"`
-	SystemMessages            interface{}              `json:"systemMessages"`
-	UnlimitedItems            []uint32                 `json:"unlimitedItems,omitempty"`
-	MasteryTotalOverride      int64                    `json:"masteryTotalOverride,omitempty"`
-	LevelCap                  int64                    `json:"levelCap,omitempty"`
-	EquipmentSets             []SetPublication         `json:"equipmentSets,omitempty"`
-	StorageAutoStack          bool                     `json:"storageAutoStack,omitempty"`
-	ChatItemLinks             int64                    `json:"chatItemLinks,omitempty"`
-	FastDenReturn             bool                     `json:"fastDenReturn,omitempty"`
-	TradeTiers                bool                     `json:"tradeTiers,omitempty"`
-	Consignment               bool                     `json:"consignment,omitempty"`
-	JobSuitHidesArmor         bool                     `json:"jobSuitHidesArmor,omitempty"`
-	QuickFuse                 bool                     `json:"quickFuse,omitempty"`
-	MoonlitThiefSuit          bool                     `json:"moonlitThiefSuit,omitempty"`
-	InventorySort             bool                     `json:"inventorySort,omitempty"`
-	Alexandria                bool                     `json:"alexandria,omitempty"`
-	RaisedGoldCaps            bool                     `json:"raisedGoldCaps,omitempty"`
-	UiTuning                  *UiTuning                `json:"uiTuning,omitempty"`
+	DiagnosticSessionID       string                `json:"diagnosticSessionId,omitempty"`
+	InventorySlotCount        uint8                 `json:"inventorySlotCount"`
+	EquipmentSlotCount        uint8                 `json:"equipmentSlotCount"`
+	SimulationProtocolVersion int                   `json:"simulationProtocolVersion"`
+	NativeResult              int                   `json:"nativeResult"`
+	ProtocolVersion           int                   `json:"protocolVersion"`
+	DivisionID                string                `json:"divisionId"`
+	Character                 *browserCharacterView `json:"character"`
+	BootstrapMode             string                `json:"bootstrapMode"`
+	AcademyMember             bool                  `json:"academyMember"`
+	EventGuideStateMask       uint32                `json:"eventGuideStateMask"`
+	RefObjSnapshot            []RefObjRow           `json:"refObjSnapshot"`
+	RefSkillSnapshot          []SpawnSkillRow       `json:"refSkillSnapshot"`
+	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
+	// (port-only, SRO_NASRUN; wire.OpSpiritSkills keeps them current).
+	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
+	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
+	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
+	MagicOptionSnapshot []MagicOptionRow     `json:"magicOptionSnapshot,omitempty"`
+	// SessionConstants names the digest the constant sections
+	// (RefObjSnapshot, MagicOptionSnapshot, the commerce seed) travel
+	// under (#4421); a re-entry stating it omits them.
+	SessionConstants        string                   `json:"sessionConstants,omitempty"`
+	AvatarMagicOptions      []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
+	SiegeItemForgeGroups    []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
+	SiegeFortressData       []SiegeFortressDataRow   `json:"siegeFortressData"`
+	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
+	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
+	AvatarItems             []EquipItemRow           `json:"avatarItems"`
+	EquipItems              []EquipItemRow           `json:"equipItems"`
+	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
+	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
+	ChatMessages            []string                 `json:"chatMessages"`
+	SystemMessages          interface{}              `json:"systemMessages"`
+	UnlimitedItems          []uint32                 `json:"unlimitedItems,omitempty"`
+	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
+	LevelCap                int64                    `json:"levelCap,omitempty"`
+	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
+	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
+	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
+	Consignment             bool                     `json:"consignment,omitempty"`
+	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	QuickFuse               bool                     `json:"quickFuse,omitempty"`
+	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
+	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	Alexandria              bool                     `json:"alexandria,omitempty"`
+	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
+	StorageGoldDepositLimit uint32                   `json:"storageGoldDepositLimit,omitempty"`
+	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
 
 /*
@@ -507,49 +545,56 @@ bootstrapReferenceBlobSuccessView
 ================
 */
 type bootstrapReferenceBlobSuccessView struct {
-	DiagnosticSessionID       string                   `json:"diagnosticSessionId,omitempty"`
-	InventorySlotCount        uint8                    `json:"inventorySlotCount"`
-	EquipmentSlotCount        uint8                    `json:"equipmentSlotCount"`
-	SimulationProtocolVersion int                      `json:"simulationProtocolVersion"`
-	NativeResult              int                      `json:"nativeResult"`
-	ProtocolVersion           int                      `json:"protocolVersion"`
-	DivisionID                string                   `json:"divisionId"`
-	Character                 *browserCharacterView    `json:"character"`
-	BootstrapMode             string                   `json:"bootstrapMode"`
-	AcademyMember             bool                     `json:"academyMember"`
-	EventGuideStateMask       uint32                   `json:"eventGuideStateMask"`
-	RefObjSnapshot            []RefObjRow              `json:"refObjSnapshot"`
-	SkillCooldowns            []EntrySkillCooldown     `json:"skillCooldowns"`
-	ItemCooldowns             []EntryItemCooldown      `json:"itemCooldowns,omitempty"`
-	RefItemSnapshot           []RefItemRow             `json:"refItemSnapshot"`
-	MagicOptionSnapshot       []MagicOptionRow         `json:"magicOptionSnapshot,omitempty"`
-	AvatarMagicOptions        []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
-	SiegeItemForgeGroups      []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
-	SiegeFortressData         []SiegeFortressDataRow   `json:"siegeFortressData"`
-	SiegeStructUpgrades       []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
-	GameWorldData             []GameWorldDataRow       `json:"gameWorldData"`
-	AvatarItems               []EquipItemRow           `json:"avatarItems"`
-	EquipItems                []EquipItemRow           `json:"equipItems"`
-	LocalPlayerEntry          *LocalPlayerEntry        `json:"localPlayerEntry"`
-	ChatPermissions           ChatPermissions          `json:"chatPermissions"`
-	ChatMessages              []string                 `json:"chatMessages"`
-	SystemMessages            interface{}              `json:"systemMessages"`
-	UnlimitedItems            []uint32                 `json:"unlimitedItems,omitempty"`
-	MasteryTotalOverride      int64                    `json:"masteryTotalOverride,omitempty"`
-	LevelCap                  int64                    `json:"levelCap,omitempty"`
-	EquipmentSets             []SetPublication         `json:"equipmentSets,omitempty"`
-	StorageAutoStack          bool                     `json:"storageAutoStack,omitempty"`
-	ChatItemLinks             int64                    `json:"chatItemLinks,omitempty"`
-	FastDenReturn             bool                     `json:"fastDenReturn,omitempty"`
-	TradeTiers                bool                     `json:"tradeTiers,omitempty"`
-	Consignment               bool                     `json:"consignment,omitempty"`
-	JobSuitHidesArmor         bool                     `json:"jobSuitHidesArmor,omitempty"`
-	QuickFuse                 bool                     `json:"quickFuse,omitempty"`
-	MoonlitThiefSuit          bool                     `json:"moonlitThiefSuit,omitempty"`
-	InventorySort             bool                     `json:"inventorySort,omitempty"`
-	Alexandria                bool                     `json:"alexandria,omitempty"`
-	RaisedGoldCaps            bool                     `json:"raisedGoldCaps,omitempty"`
-	UiTuning                  *UiTuning                `json:"uiTuning,omitempty"`
+	DiagnosticSessionID       string                `json:"diagnosticSessionId,omitempty"`
+	InventorySlotCount        uint8                 `json:"inventorySlotCount"`
+	EquipmentSlotCount        uint8                 `json:"equipmentSlotCount"`
+	SimulationProtocolVersion int                   `json:"simulationProtocolVersion"`
+	NativeResult              int                   `json:"nativeResult"`
+	ProtocolVersion           int                   `json:"protocolVersion"`
+	DivisionID                string                `json:"divisionId"`
+	Character                 *browserCharacterView `json:"character"`
+	BootstrapMode             string                `json:"bootstrapMode"`
+	AcademyMember             bool                  `json:"academyMember"`
+	EventGuideStateMask       uint32                `json:"eventGuideStateMask"`
+	RefObjSnapshot            []RefObjRow           `json:"refObjSnapshot"`
+	// SpiritSkills: as bootstrapSuccessView's (#4384).
+	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
+	SkillCooldowns      []EntrySkillCooldown `json:"skillCooldowns"`
+	ItemCooldowns       []EntryItemCooldown  `json:"itemCooldowns,omitempty"`
+	RefItemSnapshot     []RefItemRow         `json:"refItemSnapshot"`
+	MagicOptionSnapshot []MagicOptionRow     `json:"magicOptionSnapshot,omitempty"`
+	// SessionConstants names the digest the constant sections
+	// (RefObjSnapshot, MagicOptionSnapshot, the commerce seed) travel
+	// under (#4421); a re-entry stating it omits them.
+	SessionConstants        string                   `json:"sessionConstants,omitempty"`
+	AvatarMagicOptions      []AvatarMagicOptionRow   `json:"avatarMagicOptions,omitempty"`
+	SiegeItemForgeGroups    []SiegeItemForgeGroupRow `json:"siegeItemForgeGroups"`
+	SiegeFortressData       []SiegeFortressDataRow   `json:"siegeFortressData"`
+	SiegeStructUpgrades     []SiegeStructUpgradeRow  `json:"siegeStructureUpgrades"`
+	GameWorldData           []GameWorldDataRow       `json:"gameWorldData"`
+	AvatarItems             []EquipItemRow           `json:"avatarItems"`
+	EquipItems              []EquipItemRow           `json:"equipItems"`
+	LocalPlayerEntry        *LocalPlayerEntry        `json:"localPlayerEntry"`
+	ChatPermissions         ChatPermissions          `json:"chatPermissions"`
+	ChatMessages            []string                 `json:"chatMessages"`
+	SystemMessages          interface{}              `json:"systemMessages"`
+	UnlimitedItems          []uint32                 `json:"unlimitedItems,omitempty"`
+	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
+	LevelCap                int64                    `json:"levelCap,omitempty"`
+	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
+	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
+	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
+	Consignment             bool                     `json:"consignment,omitempty"`
+	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	QuickFuse               bool                     `json:"quickFuse,omitempty"`
+	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
+	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	Alexandria              bool                     `json:"alexandria,omitempty"`
+	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
+	StorageGoldDepositLimit uint32                   `json:"storageGoldDepositLimit,omitempty"`
+	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
 
 /*
@@ -588,7 +633,7 @@ func (r *BootstrapResult) blobView() any {
 	if cooldowns == nil {
 		cooldowns = []EntrySkillCooldown{}
 	}
-	return bootstrapBlobSuccessView{
+	view := bootstrapBlobSuccessView{
 		DiagnosticSessionID:       r.DiagnosticSessionID,
 		InventorySlotCount:        inventory.BagEnd(r.Character),
 		EquipmentSlotCount:        inventory.EquipmentSlotEnd,
@@ -602,10 +647,12 @@ func (r *BootstrapResult) blobView() any {
 		EventGuideStateMask:       r.EventGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
+		SpiritSkills:              r.SpiritSkills,
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
 		MagicOptionSnapshot:       r.MagicOptionSnapshot,
+		SessionConstants:          r.SessionConstants,
 		AvatarMagicOptions:        r.AvatarMagicOptions,
 		SiegeItemForgeGroups:      r.SiegeItemForgeGroups,
 		SiegeFortressData:         r.SiegeFortressData,
@@ -632,8 +679,16 @@ func (r *BootstrapResult) blobView() any {
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
+		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		UiTuning:                  r.UiTuning,
 	}
+	// A re-entry that stated the constants digest keeps its tables:
+	// the two constant sections stay home (#4421).
+	if r.OmitSessionConstants {
+		view.RefObjSnapshot = nil
+		view.MagicOptionSnapshot = nil
+	}
+	return view
 }
 
 /*
@@ -654,7 +709,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 	if cooldowns == nil {
 		cooldowns = []EntrySkillCooldown{}
 	}
-	return bootstrapReferenceBlobSuccessView{
+	view := bootstrapReferenceBlobSuccessView{
 		DiagnosticSessionID:       r.DiagnosticSessionID,
 		InventorySlotCount:        inventory.BagEnd(r.Character),
 		EquipmentSlotCount:        inventory.EquipmentSlotEnd,
@@ -667,10 +722,12 @@ func (r *BootstrapResult) referenceBlobView() any {
 		AcademyMember:             r.AcademyMember,
 		EventGuideStateMask:       r.EventGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
+		SpiritSkills:              r.SpiritSkills,
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
 		MagicOptionSnapshot:       r.MagicOptionSnapshot,
+		SessionConstants:          r.SessionConstants,
 		AvatarMagicOptions:        r.AvatarMagicOptions,
 		SiegeItemForgeGroups:      r.SiegeItemForgeGroups,
 		SiegeFortressData:         r.SiegeFortressData,
@@ -697,8 +754,16 @@ func (r *BootstrapResult) referenceBlobView() any {
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
+		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		UiTuning:                  r.UiTuning,
 	}
+	// A re-entry that stated the constants digest keeps its tables:
+	// the two constant sections stay home (#4421).
+	if r.OmitSessionConstants {
+		view.RefObjSnapshot = nil
+		view.MagicOptionSnapshot = nil
+	}
+	return view
 }
 
 /*
@@ -745,10 +810,12 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		EventGuideStateMask:       r.EventGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
+		SpiritSkills:              r.SpiritSkills,
 		SkillCooldowns:            cooldowns,
 		ItemCooldowns:             r.ItemCooldowns,
 		RefItemSnapshot:           r.RefItemSnapshot,
 		MagicOptionSnapshot:       r.MagicOptionSnapshot,
+		SessionConstants:          r.SessionConstants,
 		AvatarMagicOptions:        r.AvatarMagicOptions,
 		SiegeItemForgeGroups:      r.SiegeItemForgeGroups,
 		SiegeFortressData:         r.SiegeFortressData,
@@ -776,6 +843,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
+		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		UiTuning:                  r.UiTuning,
 	})
 }

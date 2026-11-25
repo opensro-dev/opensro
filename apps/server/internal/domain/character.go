@@ -84,6 +84,11 @@ type InventoryRow struct {
 	// seal above still refuses first. Absent on every other row, which
 	// is the migration: pre-split mall items read as granted/bound.
 	EarnedBought bool `json:"earnedBought,omitempty"`
+	// RentExpiresUnix is a rental's deletion time in unix seconds
+	// (native _RentItemInfo: a rented item's PeriodEndTime, filled from
+	// its scrap's refrentitem term at delivery, #4240). The world-entry
+	// sweep deletes a row at or past it; absent or zero is not a rental.
+	RentExpiresUnix int64 `json:"rentExpiresUnix,omitempty"`
 }
 
 /*
@@ -418,6 +423,16 @@ type Character struct {
 	// character opted out. Set: their failed high-plus attempts are
 	// never announced.
 	PlusFailOptOut bool `json:"plusFailOptOut,omitempty"`
+	// ReverseUserPoint is the saved location of the reverse return
+	// scroll's user window (later-native v1.696, #3903; schema 52): the
+	// point its enroll button records and its move button returns to.
+	// It is the reverse-return twin of the world's LastRecallPoint and
+	// LastDeathPoint, but lives at the top level: a field nested in
+	// world cannot ride an additive schema step (a previous binary
+	// refuses nested additions on a rewrite, #3090), and this one must
+	// stay additive. Absent until the player enrolls one; like the
+	// recall and death points it records only in a type-0 world.
+	ReverseUserPoint *WorldPoint `json:"reverseUserPoint,omitempty"`
 	// MostWanted is the character's job-kill streak (port-only, not native:
 	// SRO_MOST_WANTED, action/mostwanted.go; schema 24). Nil is no streak.
 	MostWanted *MostWanted `json:"mostWanted,omitempty"`
@@ -481,6 +496,12 @@ type Character struct {
 	// the next entry presents them.
 	InventorySize      uint8 `json:"inventorySize,omitempty"`
 	InventoryExpansion uint8 `json:"inventoryExpansion,omitempty"`
+	// InventoryAdditionUsed marks the character's one use of the later
+	// inventory addition item (ITEM_MALL_INVENTORY_ADDITION, #4240 part
+	// 3; schema 58): its v1.696 text limits it to one time per character,
+	// so the record of the use is the character's own. A record from
+	// before the step reads as never used.
+	InventoryAdditionUsed bool `json:"inventoryAdditionUsed,omitempty"`
 
 	// AvatarInventory is the persisted costume inventory. Rows reuse the
 	// equipment item body and occupy native avatar slots 0..3. Every row's

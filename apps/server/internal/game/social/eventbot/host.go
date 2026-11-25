@@ -110,12 +110,27 @@ func (h *Host) openRound(now time.Time) {
 		byAccount: map[string]int{},
 	}
 	// A world kind hides before it announces: the hider stands in
-	// the world when the first hint names its area.
+	// the world when the first hint names its area. A kind that
+	// draws its place or its monster (kinds.go's pickers) draws
+	// through the host's pick; the monster pick is recorded on
+	// the live event, so the spawn door and the hints name the
+	// monster that actually stands.
 	if wk, ok := kind.(WorldKind); ok {
-		if spot, ok := wk.SpotFor(event, h.occ.round); ok {
+		spot, picked := wk.SpotFor(event, h.occ.round)
+		if picker, ok := kind.(SpotPicker); ok {
+			spot, picked = picker.PickSpot(event, h.pick)
+		}
+		if picked {
 			h.live.spot = spot
+			spawnEvent := event
+			if picker, ok := kind.(MonsterPicker); ok {
+				if codename, ok := picker.PickMonster(event, h.pick); ok {
+					spawnEvent.Hider = codename
+					h.live.event.Hider = codename
+				}
+			}
 			if h.deps.SpawnHider != nil {
-				if hider, spawned := h.deps.SpawnHider(event, spot, now); spawned {
+				if hider, spawned := h.deps.SpawnHider(spawnEvent, spot, now); spawned {
 					h.live.hider = &hider
 					h.live.nextHint = now.Add(wk.HintEvery())
 				}
@@ -223,6 +238,10 @@ func (h *Host) ReportFound(character *enterworld.Character) bool {
 	if _, world := kind.(WorldKind); !world {
 		return false
 	}
+	// A kill round is never won by reaching the monster.
+	if kill, ok := kind.(KillKind); ok && kill.WonByKill() {
+		return false
+	}
 	at, entered := live.byName[strings.ToLower(character.Name)]
 	if !entered {
 		return false
@@ -288,6 +307,110 @@ func (h *Host) HiderLost() bool {
 	despawnHider(live)
 	h.announce(fmt.Sprintf("The hider was slain! %s round %d ends with no winner.", live.event.DisplayTitle(), live.round))
 	return true
+}
+
+/*
+================
+LiveRoundWonByKill
+
+The live round, if any, is a kill round (kinds.go's KillKind):
+the composition root judges kills for it, never finds.
+================
+*/
+func (h *Host) LiveRoundWonByKill() bool {
+	if !h.Enabled() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.live == nil {
+		return false
+	}
+	kind, ok := kindByName(h.live.event.Kind)
+	if !ok {
+		return false
+	}
+	kill, ok := kind.(KillKind)
+	return ok && kill.WonByKill()
+}
+
+/*
+================
+ReportSlain
+
+A kill round's monster fell, owned by killerName (the world's kill
+owner: the top-damage reward group's representative, the name the
+unique-death notice announces): the round ends however it ends,
+because the monster is gone. An entered killer under the daily cap takes the prize
+through the grant door; a capped account's kill counts for nothing
+and an outsider's kill pays nobody, both announced as no winner.
+True means the round ended; false means no kill round is live.
+================
+*/
+func (h *Host) ReportSlain(killerName string) bool {
+	if !h.Enabled() || killerName == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	live := h.live
+	if live == nil || live.hider == nil {
+		return false
+	}
+	kind, ok := kindByName(live.event.Kind)
+	if !ok {
+		return false
+	}
+	kill, ok := kind.(KillKind)
+	if !ok || !kill.WonByKill() {
+		return false
+	}
+	h.live = nil
+	despawnHider(live)
+	at, entered := live.byName[strings.ToLower(killerName)]
+	if !entered {
+		h.announce(fmt.Sprintf("The unique was slain by %s, who had not entered %s round %d - no winner.",
+			killerName, live.event.DisplayTitle(), live.round))
+		return true
+	}
+	winner := live.entries[at]
+	now := h.now()
+	if h.deps.WinsToday != nil && h.deps.WinsToday(winner.accountID, now) >= MaxWinsPerAccountPerDay {
+		h.whisperTo(winner, "You slew the unique! But your account has already won enough today, so this win does not count.")
+		h.announce(fmt.Sprintf("%s slew the unique in %s round %d, but their account has already won enough today - no winner.",
+			winner.name, live.event.DisplayTitle(), live.round))
+		return true
+	}
+	paid := h.deps.Grant != nil && h.deps.Grant(winner.division, winner.character, live.event.RewardCodename, live.event.RewardCount)
+	h.whisperTo(winner, winLine(live, paid))
+	if paid {
+		h.announce(fmt.Sprintf("%s slew the unique and won %s round %d, taking %dx %s!",
+			winner.name, live.event.DisplayTitle(), live.round, live.event.RewardCount, live.event.RewardCodename))
+	} else {
+		h.announce(fmt.Sprintf("%s slew the unique in %s round %d - but the prize could not be delivered, so this win is not counted.",
+			winner.name, live.event.DisplayTitle(), live.round))
+	}
+	return true
+}
+
+/*
+================
+TicketForKill
+
+A unique died anywhere on the shard: its kill owner (the world's
+top-damage name, the same report ReportSlain judges for event
+hiders) earns one Lottery Ticket through the grant door (#3539),
+whether or not a lottery round is live - the tickets are how a
+future round is entered, so hunting uniques stocks them. A
+disabled host, a nameless kill and an unwired door drop nothing.
+True means the ticket was delivered.
+================
+*/
+func (h *Host) TicketForKill(division, killerName string) bool {
+	if !h.Enabled() || killerName == "" || h.deps.GrantTicket == nil {
+		return false
+	}
+	return h.deps.GrantTicket(division, killerName)
 }
 
 /*
@@ -362,6 +485,15 @@ func (h *Host) HandleWhisper(sender WhisperSender, text string) []string {
 	name := sender.Character.Name
 	if _, entered := live.byName[strings.ToLower(name)]; entered {
 		return []string{"You are already in this round - one entry each, and your first answer stands."}
+	}
+	// A ticketed kind spends its entry item before the entry stands
+	// (#3539): a bag without one is refused and nothing is spent.
+	if kind, ok := kindByName(live.event.Kind); ok {
+		if ticketed, ok := kind.(TicketedKind); ok {
+			if h.deps.TakeItem == nil || !h.deps.TakeItem(sender.Division, sender.Character, ticketed.TicketItem()) {
+				return []string{fmt.Sprintf("You need a Lottery Ticket to enter %s - every unique drops one.", live.event.DisplayTitle())}
+			}
+		}
 	}
 	e := entry{
 		accountID: sender.Character.AccountID,

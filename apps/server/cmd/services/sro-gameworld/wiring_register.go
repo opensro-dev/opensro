@@ -35,6 +35,7 @@ import (
 	"opensro.online/server/internal/game/social/shadowmute"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/transport"
 )
 
@@ -107,12 +108,15 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.deps.InventorySort {
 		log.Infof("items: inventory sort button ON (%s)", action.EnvInventorySort)
 	}
-	// Port-only, not native: ten-billion stall prices and billion-gold warehouse deposits.
+	// Port-only, not native: ten-billion stall prices and wider warehouse
+	// deposits (a billion, or the shard's chosen value).
 	game.items.RaisedGoldCaps = action.RaisedGoldCapsFromEnv()
+	game.items.StorageGoldDepositLimit = action.StorageGoldDepositLimitFromEnv()
 	game.deps.RaisedGoldCaps = game.items.RaisedGoldCaps
-	if game.items.RaisedGoldCaps {
+	game.deps.StorageGoldDepositLimit = uint32(game.items.StorageGoldDepositLimit)
+	if game.items.RaisedGoldCaps || game.items.StorageGoldDepositLimit != action.NativeStorageGoldDepositLimit {
 		log.Infof("trade: stall prices to %d and warehouse deposits to %d ON (%s)",
-			action.RaisedStallPriceLimit, action.RaisedStorageGoldDepositLimit, action.EnvRaisedGoldCaps)
+			action.StallPriceLimitFromEnv(), game.items.StorageGoldDepositLimit, action.EnvRaisedGoldCaps)
 	}
 	// Port-only, not native: caravans rated by cargo gold, Jangan route profit.
 	game.deps.TradeTiers = game.items.TradeTiers
@@ -177,6 +181,18 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	log.Infof("flag war: daily start %02d:%02d UTC, minimum %d players (%s, %s)",
 		flagWar.StartMinuteOfDay/60, flagWar.StartMinuteOfDay%60, flagWar.MinPlayers,
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers)
+	// Styria Clash (port-only, not native, #3648): the daily start and
+	// the smallest side, read whenever the engine is configured.
+	styriaSettings, err := action.StyriaSettingsFromEnv()
+	if err != nil {
+		return err
+	}
+	game.items.Styria = styriaSettings
+	if styria.Enabled() {
+		log.Infof("styria clash: daily start %02d:%02d UTC, minimum %d per side (%s, %s)",
+			styriaSettings.StartMinuteOfDay/60, styriaSettings.StartMinuteOfDay%60, styriaSettings.MinPerSide,
+			action.EnvStyriaStartUTC, action.EnvStyriaMinPerSide)
+	}
 	// A team death revives in place natively; "off" is the port-only town rule.
 	teamDeathRevive, err := action.TeamDeathReviveFromEnv()
 	if err != nil {
@@ -302,6 +318,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 	game.deps.NormalizeEntryQuests = quests.NormalizeEntryRecords
 	game.deps.RemoveExpiredEventBoxes = game.items.RemoveExpiredEventItems
+	game.deps.RemoveExpiredRentItems = game.items.RemoveExpiredRentItems
 	game.deps.EntryEventFrames = game.items.EntryEventFrames
 	game.deps.EntryEventGroups = game.items.EntryEventGroups
 	game.deps.SceneWeatherFrames = game.items.SceneWeatherFrames
@@ -436,6 +453,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.items.ModerationLog = moderationLog
 	wireChatReports(game)
 	game.installEventBotChat()
+	// Port-only, not native (#3704 slice 4): the AI caravans' chat
+	// commands, when the caravan runtime runs on this shard.
+	game.installCaravanChat()
 	if err := wireContributorTitles(game); err != nil {
 		return err
 	}

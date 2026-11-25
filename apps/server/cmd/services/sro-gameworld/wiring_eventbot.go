@@ -31,6 +31,7 @@ import (
 	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/social/eventbot"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -64,11 +65,26 @@ func buildEventBot(division string, deps *enterworld.Deps, presence *livepresenc
 		} else {
 			schedule = loaded
 			for _, event := range schedule.Events {
-				if event.Hider == "" {
-					continue
+				if event.Kind == "lottery" && !knownItem(eventbot.TicketCodename) {
+					log.Errorf("eventbot: %q enters on %s, which is not in the item catalogue; entries will be refused", event.Title, eventbot.TicketCodename)
 				}
-				if _, known := items.Monsters.ReferenceByCodename(event.Hider); !known {
-					log.Errorf("eventbot: %q hider %q is not a monster codename; its rounds will run hiderless", event.Title, event.Hider)
+				if event.Hider != "" {
+					if _, known := items.Monsters.ReferenceByCodename(event.Hider); !known {
+						log.Errorf("eventbot: %q hider %q is not a monster codename; its rounds will run hiderless", event.Title, event.Hider)
+					}
+				}
+				for _, codename := range event.Uniques {
+					ref, known := items.Monsters.ReferenceByCodename(codename)
+					if !known {
+						log.Errorf("eventbot: %q unique %q is not a monster codename; its rounds will run without it", event.Title, codename)
+						continue
+					}
+					// Only a unique's death records a kill owner
+					// (RecordUniqueKiller), so any other monster's
+					// round always ends with no winner.
+					if !monster.RarityIsUnique(ref.MonsterType) {
+						log.Errorf("eventbot: %q unique %q is not a unique; its kills name no owner and its rounds can never be won", event.Title, codename)
+					}
 				}
 			}
 		}
@@ -136,6 +152,67 @@ func buildEventBot(division string, deps *enterworld.Deps, presence *livepresenc
 			}
 			return eventbot.WinsAfterRead(n, err)
 		},
+		// The Lottery's ticket doors (#3539): entry spends one ticket
+		// and every unique's death drops one to its kill owner, both
+		// through the same plan-and-commit shape as the prize door,
+		// under their own audited door word (domain.GrantEventBotTicket),
+		// so a ticket never counts toward the daily win cap.
+		TakeItem: func(division string, character *enterworld.Character, codename string) bool {
+			taken := false
+			var frames []wire.Frame
+			deps.Mutate(character, domain.GrantEventBotTicket, func() {
+				rows, planned, err := items.PlanQuestInventory(character,
+					[]inventory.ItemAmount{{Codename: codename, Count: 1}}, nil)
+				if err != nil {
+					return
+				}
+				character.MissionInventory = rows
+				frames = planned
+				taken = true
+			})
+			if taken {
+				if session, online := presence.SessionByName(division, character.Name); online {
+					for _, frame := range frames {
+						_ = session.Send(frame.Opcode, frame.Payload)
+					}
+				}
+			}
+			return taken
+		},
+		GrantTicket: func(division, name string) bool {
+			var owner *enterworld.Character
+			deps.Read(division, func() {
+				for _, character := range deps.CharactersForDivision(division) {
+					if character != nil && !character.DeletePending && strings.EqualFold(character.Name, name) {
+						owner = character
+					}
+				}
+			})
+			if owner == nil {
+				return false
+			}
+			granted := false
+			var frames []wire.Frame
+			deps.Mutate(owner, domain.GrantEventBotTicket, func() {
+				rows, planned, err := items.PlanQuestInventory(owner, nil,
+					[]inventory.ItemAmount{{Codename: eventbot.TicketCodename, Count: 1}})
+				if err != nil {
+					log.Infof("eventbot: lottery ticket for %s refused: %v", name, err)
+					return
+				}
+				owner.MissionInventory = rows
+				frames = planned
+				granted = true
+			})
+			if granted {
+				if session, online := presence.SessionByName(division, name); online {
+					for _, frame := range frames {
+						_ = session.Send(frame.Opcode, frame.Payload)
+					}
+				}
+			}
+			return granted
+		},
 		// Hide & Seek's hider (#3536): a tracked GM spawn in the open
 		// world's population at the file's spot, so visibility,
 		// selection and entry all take the ordinary monster lanes;
@@ -201,11 +278,13 @@ func (game *gameplayPlane) installEventBotChat() {
 ================
 eventSeekTick
 
-Hide & Seek's world check (#3536): while a hider is live, the round
-goes to the first entrant standing close with the hider actually
-selected, alive and out of a stall. A slain (or otherwise gone)
-hider ends the round here. Per-tick over the division's characters;
-the host re-checks entry and the cap before paying.
+The world kinds' tick: while a hider is live, a seek round goes to
+the first entrant standing close with the hider actually selected,
+alive and out of a stall. A slain (or otherwise gone) spawn ends
+the round here - for a kill round (Random Unique, #3537) the host
+judges the recorded killer instead, and finds never count.
+Per-tick over the division's characters; the host re-checks entry
+and the cap before paying.
 ================
 */
 func (game *gameplayPlane) eventSeekTick(nowMs int64) {
@@ -218,7 +297,16 @@ func (game *gameplayPlane) eventSeekTick(nowMs int64) {
 		return
 	}
 	if spawn, ok := game.items.Monsters.Get(game.divisionID, hider.ObjectID); !ok || spawn.CurrentHP == 0 {
+		// A kill round's monster fell to a recorded killer: the
+		// host judges the kill. Anything else is simply lost.
+		if killer, known := game.items.Monsters.UniqueKiller(game.divisionID, hider.ObjectID); known && host.ReportSlain(killer) {
+			return
+		}
 		host.HiderLost()
+		return
+	}
+	// A kill round is judged on the kill, never on a find.
+	if host.LiveRoundWonByKill() {
 		return
 	}
 	var hunters []*enterworld.Character

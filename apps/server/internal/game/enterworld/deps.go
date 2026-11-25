@@ -60,14 +60,23 @@ as fixtures always have.
 ================
 */
 type refObjSnapshotCache struct {
-	mu     sync.Mutex
-	refs   *BrowserReferences
-	rows   []RefObjRow
+	mu   sync.Mutex
+	refs *BrowserReferences
+	rows []RefObjRow
+	// digest is the session-constants digest of rows (sessionConstantsDigest
+	// in bootstrap.go), computed once beside them.
+	digest string
 	cached bool
 }
 
 type Deps struct {
 	BrowserReferences *BrowserReferences
+	// SeedDigest folds the commerce seed (SceneReferenceFrames) into the
+	// session-constants digest (bootstrap.go sessionConstantsDigest). The
+	// composition root sets it once the commerce catalogue is built
+	// (sha256 hex over the seed frames' bytes); empty in fixtures, where
+	// the digest then covers the two bootstrap snapshots alone.
+	SeedDigest string
 	// SiegeStructUpgrades is the resolved siege structure upgrade
 	// table the bootstrap publishes (fortress_upgrades.go); the
 	// composition root resolves it once from the boot textdata, and
@@ -153,6 +162,10 @@ type Deps struct {
 	// (action/goldcaps.go): the client's stall price editor and warehouse
 	// deposit dialog raise their native caps; false is native.
 	RaisedGoldCaps bool
+	// StorageGoldDepositLimit publishes the rule's effective warehouse
+	// deposit cap beside RaisedGoldCaps (action/goldcaps.go); zero
+	// (unset) omits it and the client keeps the native cap.
+	StorageGoldDepositLimit uint32
 	// StarterRefills are the beta's HP/MP potion refills (starterrefill.go);
 	// empty when the kit is disabled.
 	StarterRefills []StarterRefill
@@ -174,8 +187,16 @@ type Deps struct {
 	// container (port-only, action/halloween.go); false leaves every row
 	// untouched, so the entry door writes only for a character that
 	// actually held a box past the window's end.
-	RemoveExpiredEventBoxes      func(character *Character) bool
-	AdmitCharacterSession        func(divisionID, characterName string, session uint64) error
+	RemoveExpiredEventBoxes func(character *Character) bool
+	// RemoveExpiredRentItems deletes out-of-period mall rentals from
+	// every container (native _DelExpiredRentItemInStorage at storage
+	// load, action/rental_items.go); false leaves every row untouched,
+	// so the entry door writes only for a renter past the period's end.
+	RemoveExpiredRentItems func(character *Character) bool
+	AdmitCharacterSession  func(divisionID, characterName string, session uint64) error
+	// SpiritSkills names the skills the character's worn, awake Devil's
+	// Spirit lends at entry (port-only, SRO_NASRUN, #4384); nil lends none.
+	SpiritSkills                 func(divisionID string, character *Character) []uint32
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32
@@ -326,8 +347,10 @@ type Deps struct {
 		character *Character,
 		send func() error,
 	) error
-	// Immutable references consumed by scene-local client owners must be
-	// republished after every bootstrap, including same-session travel.
+	// Immutable references consumed by scene-local client owners are
+	// republished after a bootstrap until the session proves it holds
+	// the current session-constants digest (#4421: the first entry sends
+	// them; a digest-holding re-entry keeps its tables).
 	SceneReferenceFrames func() []wire.Frame
 	// SceneWeatherFrames is the weather a finished loading scene starts
 	// with (action/weather.go): the client drops it at every world reset.

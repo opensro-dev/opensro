@@ -39,7 +39,10 @@ const INCIDENT_MAX_ATTEMPTS = 4;
 const INCIDENT_RETRY_MS = 6000;
 // The build every incident from this worker carries (build-tag.ts), read once.
 const INCIDENT_BUILD = buildTag( import.meta.url );
-const RELEASE_OUTDATED_MESSAGE = "A newer version of the game is available. Refresh the page to continue.";
+// The page reloads itself once the newer release is served (release-watch.ts
+// releaseNotice), so the line names no click: during a publish the server
+// switches first and a manual reload would only be refused again.
+const RELEASE_OUTDATED_MESSAGE = "Silkroad Online is being updated. The game continues on its own in a moment.";
 /*
 ================
 createSession
@@ -71,6 +74,10 @@ export function createSession(): SessionOwner {
 		token: string;
 		divisionId: string;
 		transportUrl: string;
+		// The Agent advertised a route ("/shards/<id>", catalog.go
+		// PublicTransportURL) rather than a transport host: the web edge
+		// proxies it over HTTP, so the world session dials no WebTransport.
+		edgeRoute: boolean;
 		nativeServerName?: string;
 	} | null = null;
 	let completion: {
@@ -550,7 +557,12 @@ baseUrl
 					if ( command.kind === "enter-world" ) {
 						if ( !identity ) throw new Error( "Authentication required" );
 						entryCharacter = command.character;
-						world.enter( command.character, identity.divisionId, identity.transportUrl );
+						world.enter(
+							command.character,
+							identity.divisionId,
+							identity.transportUrl,
+							identity.edgeRoute
+						);
 						cancelTitleRequest();
 						scope = "world";
 					} else if ( command.kind === "disconnect" ) {
@@ -984,7 +996,12 @@ baseUrl
 								} );
 								if ( resume ) {
 									entryCharacter = resume.name;
-									world.enter( resume.name, identity!.divisionId, identity!.transportUrl );
+									world.enter(
+										resume.name,
+										identity!.divisionId,
+										identity!.transportUrl,
+										identity!.edgeRoute
+									);
 									cancelTitleRequest();
 									scope = "world";
 									restoringWorld = true;
@@ -1040,6 +1057,7 @@ baseUrl
 							typeof value.sessionToken !== "string" || !value.sessionToken.trim() ||
 							value.sessionToken.length > 4096 || !result.expectedShard ||
 							value.divisionId !== result.expectedShard || typeof value.transportUrl !== "string" ||
+							(value.transportRoute !== undefined && typeof value.transportRoute !== "boolean") ||
 							value.nextScene !== "character-select"
 						) {
 							throw new Error( "Invalid authentication route" );
@@ -1062,7 +1080,10 @@ baseUrl
 							apiBase: result.apiBase,
 							token: value.sessionToken,
 							divisionId: result.expectedShard,
-							transportUrl: baseUrl( value.transportUrl, result.apiBase )
+							transportUrl: baseUrl( value.transportUrl, result.apiBase ),
+							// The Agent states the form (catalog.go TransportEdgeRoute);
+							// an Agent that does not is a host, as before.
+							edgeRoute: value.transportRoute === true
 						};
 						if (
 							result.kind === "restore" && typeof value.resumeCharacter === "string" &&

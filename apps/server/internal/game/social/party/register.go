@@ -67,6 +67,10 @@ readers, which overstate a +HP member as full.
 */
 type MemberVitals func(divisionID string, character *enterworld.Character) (currentHP, maxHP, currentMP, maxMP int64)
 
+// MemberGuild names a character's guild for the party window's GUILD NAME
+// column: "" for a member of no guild (or a dangling guild link).
+type MemberGuild func(divisionID string, character *enterworld.Character) string
+
 // LivePose reads a character's live world position (the movement owner's
 // interpolated spawn), which the native invite range gate measures.
 type LivePose func(divisionID string, character *enterworld.Character) simulation.Spawn
@@ -102,6 +106,7 @@ type Runtime struct {
 	registry     *Registry
 	consentArms  []ConsentArm
 	memberVitals MemberVitals
+	memberGuild  MemberGuild
 	livePose     LivePose
 	updates      memberUpdateState
 	// PartyChanged reports a committed membership change (a join
@@ -158,6 +163,20 @@ UseMemberVitals installs the keeper HP/MP read used by roster rows.
 func (r *Runtime) UseMemberVitals(fn MemberVitals) {
 	if r != nil {
 		r.memberVitals = fn
+	}
+}
+
+/*
+==================
+UseMemberGuild
+
+UseMemberGuild installs the guild-name read roster rows carry in mask bit
+0x40. Without it rows carry no guild bit and the window shows <No guild>.
+==================
+*/
+func (r *Runtime) UseMemberGuild(fn MemberGuild) {
+	if r != nil {
+		r.memberGuild = fn
 	}
 }
 
@@ -352,6 +371,10 @@ func (r *Runtime) memberRowFor(divisionID string, character *enterworld.Characte
 	row.Masteries = true
 	row.PrimaryMastery, row.SecondaryMastery = domain.TopMasteries(character.Masteries)
 	row.ModelRefID = r.deps.CharacterModelRef(character)
+	if r.memberGuild != nil {
+		row.Guilded = true
+		row.Guild = r.memberGuild(divisionID, character)
+	}
 	if character.Level != nil && *character.Level >= 1 {
 		level := *character.Level
 		if level > 0xFF {
@@ -414,6 +437,28 @@ nothing), then the 0x35D6 settings+roster bulk.
 func sendPartySeed(s *transport.Session, myMemberID uint32, snapshot Snapshot, rows []MemberRow) {
 	_ = s.Send(OpCreatePartyAck, EncodeCreatePartyAckB0D5(myMemberID))
 	_ = s.Send(OpPartyInfo, EncodePartyInfo35D6(snapshot.LeaderID, snapshot.OptionBits, rows))
+}
+
+/*
+==================
+reseedMember
+
+Sends a member's own party to one session again: the seed pair a join
+sends, built from the registry's current party. A character in no party
+gets nothing.
+==================
+*/
+func (r *Runtime) reseedMember(s *transport.Session, divisionID, name string) {
+	snapshot, partied := r.registry.PartyOf(divisionID, name)
+	if !partied {
+		return
+	}
+	for _, member := range snapshot.Members {
+		if member.Name == name {
+			sendPartySeed(s, member.MemberID, snapshot, r.rosterRows(divisionID, snapshot))
+			return
+		}
+	}
 }
 
 /*
@@ -773,10 +818,16 @@ so the honest posture is the same departure a disconnect takes
 party state does not survive the player's transport).
 
 A resumed transport is not a session boundary: it re-enters the same
-character on the same session (s.Rebound), the client keeps its party
-across that entry as it does across a teleport, and the member stays.
+character on the same session (s.Rebound), and the member stays.
 Dropping here left the resumed client holding a party the server had
-dissolved. A nil session (detached callers) is a new admission.
+dissolved. The resumed session is re-seeded with its party (#4419): the
+client keeps its roster only when it still held a world at the resume
+(world.ts resumedTransport), so a reload inside the resume grace starts
+from an empty roster and painted every member as a stranger. This hook
+runs from game-ready, after the bootstrap frames, so the seed cannot
+race their order, and the client applies it idempotently (0x35D6
+replaces the roster). A nil session (detached callers) is a new
+admission.
 ==================
 */
 func (r *Runtime) WorldBound(s *transport.Session, divisionID string, character *enterworld.Character) {
@@ -790,6 +841,7 @@ func (r *Runtime) WorldBound(s *transport.Session, divisionID string, character 
 		log.Debugf("party: %s re-entered the world; stale pending invitation dropped", character.Name)
 	}
 	if s != nil && s.Rebound() {
+		r.reseedMember(s, divisionID, character.Name)
 		return
 	}
 	if r.dropMember(divisionID, character.Name, PartyLeaveReasonLogout, nil) {

@@ -105,6 +105,14 @@ type Runtime struct {
 	// flagWarLive is the live Capture the Flag match book, keyed by
 	// division (flagwar_match.go).
 	flagWarLive flagWarMatches
+	// Styria is the Styria Clash schedule (port-only, #3648):
+	// SRO_STYRIA_CLASH_START_UTC and SRO_STYRIA_CLASH_MIN_PER_SIDE,
+	// wired from env. Read live by styriaSettings().
+	Styria StyriaSettings
+	// styria is the Styria Clash engine state (registration and
+	// match books), built by ConfigureStyria while SRO_STYRIA_CLASH
+	// is on; nil is the feature off (styria.go).
+	styria *styriaEvent
 	// TeamDeathTownRule sends a team death to the town rule (port-only,
 	// SRO_TEAM_DEATH_REVIVE off; the zero value is native, teamdeath.go).
 	TeamDeathTownRule bool
@@ -270,6 +278,10 @@ type Runtime struct {
 	// Monsters is the shared division-keyed population authority. It is nil
 	// only when the composition root's explicit monster kill switch is on.
 	Monsters *simulation.MonsterState
+	// Agents is the caravan agents' combat directory (agentstrike.go,
+	// port-only, #3704). It is nil unless the composition root wired
+	// the caravan runtime in, and every agent arm is inert while nil.
+	Agents AgentDirectory
 	// Port-only, not native: nil preserves every native admission/reward path.
 	sookArena *sookArenaRuntime
 	// roc runs the Roc worlds (roc.go); nil with SRO_ROC off.
@@ -666,6 +678,10 @@ type Runtime struct {
 	// warehouse gold deposit (goldcaps.go; port-only, not native). False is
 	// native: 1,000,000,000 and 100,000,000, with the native u32 offer wire.
 	RaisedGoldCaps bool
+	// StorageGoldDepositLimit is the shard's chosen warehouse deposit cap
+	// (goldcaps.go; port-only, not native). Zero keeps the switch's two
+	// values: 1,000,000,000 with RaisedGoldCaps, else the native 100,000,000.
+	StorageGoldDepositLimit uint64
 	// TeleportGrace makes a teleport arrival untouchable for the revival's
 	// grace (teleportprotection.go; port-only, not native). False is native.
 	TeleportGrace bool
@@ -1155,6 +1171,9 @@ type Runtime struct {
 	// instanceInvites holds the unanswered instance invitations, one
 	// per invited party member (instance_invite.go).
 	instanceInvites instanceInviteBook
+	// partySummons holds the unanswered party summon invitations, one
+	// per summoned party member (party_summon.go).
+	partySummons partySummonBook
 	// InstanceEventSink receives instanced-world lifecycle events for
 	// the quest handler registry (instance_events.go); the composition
 	// root points it at the quest runtime's dispatch.

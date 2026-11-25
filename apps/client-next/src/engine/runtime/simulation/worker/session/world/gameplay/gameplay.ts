@@ -237,6 +237,7 @@ import {
 	academyDisbandRequest,
 	academyGraduateRequest,
 	academyHonorRankRequest,
+	academyInviteRequest,
 	academyKickRequest,
 	academyLeaveRequest,
 	academyRequest,
@@ -305,8 +306,10 @@ import {
 	socialRequest,
 	withoutInstance,
 	withoutResurrection,
+	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
+import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
 import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
@@ -331,6 +334,7 @@ import {
 } from "@/engine/foundation/gameplay/progression";
 import { skillBindings, quickSlotPacket } from "@/engine/foundation/gameplay/quickslots";
 import { decodeCosRecord } from "@/engine/foundation/gameplay/cos-record";
+import { decodeSpiritSkills, SPIRIT_SKILLS_OPCODE, spiritSkillList } from "@/engine/foundation/gameplay/spirit-skills";
 import { decodeWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { vitalsUpdate } from "@/engine/foundation/gameplay/vitals";
 import {
@@ -423,8 +427,15 @@ import { createServerEvent } from "./server-event/server-event";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createJobHonor } from "./job-honor/job-honor";
 import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
+import { createStyria } from "./styria/styria";
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createHwanLevel } from "./hwan-level/hwan-level";
+import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
+import {
+	REVERSE_RETURN_ENROLL,
+	REVERSE_RETURN_PARTY,
+	reverseReturnFailureKey
+} from "@/engine/foundation/gameplay/reverse-user-point";
 import {
 	decodeStaffRoster,
 	decodeStaffState,
@@ -492,7 +503,6 @@ import {
 	MOVEMENT_ACK_OPCODE,
 	NPC_INTERACTION_ACK_OPCODE,
 	OBJECT_DESPAWN_OPCODE,
-	OBJECT_POSITION_UPDATE_OPCODE,
 	OBJECT_SELECT_RESULT_OPCODE,
 	OBJECT_SOURCE_CORRECTION_OPCODE,
 	OBJECT_SOURCE_MOVE_OPCODE,
@@ -741,6 +751,8 @@ export function createGameplay(
 	// window may use the published wider overview and town pages.
 	let alexandria = false;
 	let raisedGoldCaps = false; // Port-only SRO_RAISED_GOLD_CAPS: the raised stall and warehouse caps.
+	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
+	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
 	// The port-only reverse return map table (reverse-return-map.ts).
 	let reverseMapPoints: readonly ReverseMapPoint[] = [];
@@ -817,9 +829,11 @@ export function createGameplay(
 		uniqueRank = createUniqueDamageRank(),
 		jobHonor = createJobHonor(),
 		jobHonorTiers = createJobHonorTiers(),
+		styria = createStyria(),
 		uniqueStatus = createUniqueStatus(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
+		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
 	/*
@@ -1443,6 +1457,12 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// those codes and must stay exact for every other use, so the
 	// translation lives here, keyed on the flight, not in the mapper.
 	let renameUseInFlight = false;
+	// Later-native (#3903): a reverse return party/user/enroll use in
+	// flight, by its choice (reverse-user-point.ts). Its 0xB5BD answer's
+	// refusal bytes read as the later client's own lines, and an enroll's
+	// success as "Location has been set."; keyed on the flight like the
+	// rename's, for the same reason.
+	let reverseFlight = 0;
 	// Port-only, not native (#4136): the required level of the gate link
 	// whose 0x7495 request is still unanswered, noted by the world core
 	// as the request goes out (noteGateTravel). The 0xB495 answer reads
@@ -1521,6 +1541,10 @@ attack can arrive in the same batch as the previous close and starve the walk.
 		return localPlayerModels().find( model => model.refObjId === local.refObjId )?.sex;
 	}
 	let bindings = skillBindings( {} );
+	// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills, cast
+	// as if learned (spirit-skills.ts).
+	let spiritSkills: number[] = [];
+	const castableSkill = ( id: number ) => bindings.skills.includes( id ) || spiritSkills.includes( id );
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
 	const castMotion = createCastMotionLock();
@@ -2077,9 +2101,12 @@ clears it when another character enters.
 		uniqueRank.clear();
 		jobHonor.clear();
 		jobHonorTiers.clear();
+		styria.clear();
 		uniqueStatus.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
+		reverseUserPoint.clear();
+		reverseFlight = 0;
 		petTraining.clear();
 		partyMatching = emptyPartyMatching();
 		partyMatchAutoSession = false;
@@ -2121,6 +2148,7 @@ clears it when another character enters.
 		fortressPortalUntilMs = 0;
 		musicMode = 0;
 		bindings = skillBindings( {} );
+		spiritSkills = [];
 		catalog = [];
 		castMotion.clear();
 		progression = { masteries: [] };
@@ -2306,6 +2334,13 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
+			const publishedDepositLimit = (value as { storageGoldDepositLimit?: unknown; } | null)
+				?.storageGoldDepositLimit;
+			publishedStorageGoldDepositLimit = typeof publishedDepositLimit === "number" &&
+					Number.isInteger( publishedDepositLimit ) && publishedDepositLimit >= 1 &&
+					publishedDepositLimit <= 0xffffffff ?
+				publishedDepositLimit :
+				undefined;
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
 			reverseMapPoints = decodeReverseMapPoints(
 				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
@@ -2418,6 +2453,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				withoutResurrection( { ...social, invitation: null } ) :
 				emptySocial( entryName );
 			bindings = skillBindings( value );
+			spiritSkills = spiritSkillList( (value as { spiritSkills?: unknown; }).spiritSkills );
 			catalog = nextCatalog;
 			castMotion.catalog( nextCatalog );
 			worldClock = undefined;
@@ -2567,14 +2603,11 @@ Bind the admitted local actor and initialize its authoritative movement.
 		/*
 ================
 correct
-
-keepTravel is the 0x3028 position resync, which reseeds a walk in
-flight instead of ending it (movement.correct).
 ================
 		*/
-		correct( entity: EntityState, now?: number, keepTravel = false ) {
+		correct( entity: EntityState, now?: number ) {
 			if ( entity.gid !== localGid ) throw Error( "Correction references non-local entity" );
-			movement.correct( { ...entity, angle: entity.heading }, now, keepTravel );
+			movement.correct( { ...entity, angle: entity.heading }, now );
 			dirty = true;
 		},
 		/*
@@ -3382,6 +3415,12 @@ state here before a command can claim a native wire conversation.
 				}
 				return sendFrame( academyHonorRankRequest( command.gid ) );
 			}
+			if ( command.kind === "academy-invite" ) {
+				// 5C4FD0 -> 702C90: another player, never the sender.
+				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
+				if ( !command.gid || command.gid === localGid ) return null;
+				return sendFrame( academyInviteRequest( command.gid ) );
+			}
 			if ( command.kind === "academy-disband" ) {
 				if ( !academy || !localGid ) throw Error( "Academy session is not initialized" );
 				return sendFrame( academyDisbandRequest() );
@@ -3897,6 +3936,11 @@ state here before a command can claim a native wire conversation.
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
 				if ( command.kind === "instance-consent" && !social.instance ) return null;
+				if ( command.kind === "party-summon-answer" && !social.summonPrompt ) return null;
+				if (
+					(command.kind === "party-summon-roster" || command.kind === "party-summon") &&
+					(!social.leader || social.self !== social.leader)
+				) return null;
 				// 0x52EDD0: confirming the instance box (simple_msgbox_type 4)
 				// while dead prints UIIT_MSG_QUEST_INS_DEATH on the centre
 				// banner only and swallows the submit - the box stays open
@@ -3937,6 +3981,7 @@ state here before a command can claim a native wire conversation.
 				if ( command.kind === "social-consent" ) social = { ...social, invitation: null };
 				if ( command.kind === "resurrection-consent" ) social = withoutResurrection( social );
 				if ( command.kind === "instance-consent" ) social = withoutInstance( social );
+				if ( command.kind === "party-summon-answer" ) social = withoutSummonPrompt( social );
 				return request;
 			}
 			if ( command.kind === "skill-withdraw" || command.kind === "mastery-withdraw" ) {
@@ -3967,7 +4012,7 @@ state here before a command can claim a native wire conversation.
 					quickSlot( command.binding ) :
 					{ slot: command.slot, kind: command.skillId === 0 ? 0 : 0x49, payload: command.skillId };
 				const frame = quickSlotPacket( row );
-				if ( row.kind === 0x49 && !bindings.skills.includes( row.payload ) ) {
+				if ( row.kind === 0x49 && !castableSkill( row.payload ) ) {
 					throw Error( "Skill is not learned" );
 				}
 				const itemSlot = quickSlotItemSlot( row );
@@ -3987,7 +4032,11 @@ state here before a command can claim a native wire conversation.
 				return frame;
 			}
 			if ( command.kind === "quest-abandon" || command.kind === "quest-reward" ) {
-				quests.request( command.refId, command.kind === "quest-reward" );
+				quests.request(
+					command.refId,
+					command.kind === "quest-reward",
+					command.kind === "quest-reward" ? command.picks : undefined
+				);
 				return null;
 			}
 			if ( command.kind === "whisper-block" ) {
@@ -4032,6 +4081,11 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "letter-delete" ) {
 				letters.remove( command.index );
+				return null;
+			}
+			if ( command.kind === "letter-view" ) {
+				letters.view();
+				dirty = true;
 				return null;
 			}
 			if ( command.kind === "chat" ) {
@@ -4353,6 +4407,7 @@ state here before a command can claim a native wire conversation.
 					targetSlot: command.targetSlot,
 					reverseChoice: command.reverseChoice,
 					reverseMapPoint: command.reverseMapPoint,
+					reversePartyGid: command.reversePartyGid,
 					renameName: command.renameName,
 					weaponKind: command.weaponKind
 				};
@@ -4397,6 +4452,12 @@ state here before a command can claim a native wire conversation.
 				// Port-only (#1689): the scroll's use went out; its answer
 				// is the one 0xB5BD the refusal chain reads as its lines.
 				if ( sent && command.renameName !== undefined ) renameUseInFlight = true;
+				// Later-native (#3903): the party/user/enroll use's answer
+				// reads the same way (reverse-user-point.ts).
+				if (
+					sent && command.reverseChoice !== undefined &&
+					command.reverseChoice >= REVERSE_RETURN_PARTY
+				) reverseFlight = command.reverseChoice;
 				// Port-only: the weapon switch scroll's refusal bytes likewise.
 				if ( sent && command.weaponKind !== undefined ) weaponSwitchUseInFlight = true;
 				// Port-only: the race switch scrolls' refusal bytes likewise.
@@ -4467,7 +4528,7 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "skill" ) {
 				const skillId = command.skillId;
-				if ( !bindings.skills.includes( command.skillId ) ) throw Error( "Skill is not learned" );
+				if ( !castableSkill( command.skillId ) ) throw Error( "Skill is not learned" );
 				const metadata = catalog.find( row => row.id === skillId );
 				// skill-queue.ts: never send a press the server would refuse for
 				// its cooldown; hold one that is nearly ready, deny the rest.
@@ -4810,6 +4871,17 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( frame.opcode === SPIRIT_SKILLS_OPCODE ) {
+					spiritSkills = decodeSpiritSkills( frame.payload );
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3648): the Styria Clash standing
+				// (styria.ts), under SRO_STYRIA_CLASH.
+				if ( styria.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
 				// Port-only (#3530): the tier titles' roster. Contained:
 				// a malformed roster costs the roster, never the session.
 				if ( jobHonorTiers.receiveContained( frame ) ) {
@@ -4825,6 +4897,10 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( hwanLevel.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				if ( reverseUserPoint.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -4894,7 +4970,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if (
-					storage.receive( frame, cosItemRefs, inventory.objectRefs() ) &&
+					storage.receive( frame, cosItemRefs, inventory.objectRefs(), inventory.rentRefs() ) &&
 					frame.opcode !== NPC_INTERACTION_ACK_OPCODE
 				) {
 					dirty = true;
@@ -5449,12 +5525,32 @@ Packet handling must not depend on which HUD panel is currently open.
 					for ( const flip of nextSocial.notices ?? [] ) {
 						notices = [ ...notices.slice( -99 ), { ...flip, sequence: ++noticeSequence } ];
 					}
+					// A party summon refusal (0xB4C6 kind 0) prints through
+					// the item-use error router's line for its code; a
+					// leader-side notice (kind 3) carries its UIIT key.
+					if ( nextSocial.summonNotice ) {
+						const key = nextSocial.summonNotice.key ??
+							partySummonRefusalKey( nextSocial.summonNotice.code ?? -1 );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
 					social = withMemberCountries(
-						nextSocial.notice || nextSocial.notices || nextSocial.degradation ?
-							{ ...nextSocial, notice: undefined, notices: undefined, degradation: undefined } :
+						nextSocial.notice || nextSocial.notices || nextSocial.degradation || nextSocial.summonNotice ?
+							{
+								...nextSocial,
+								notice: undefined,
+								notices: undefined,
+								degradation: undefined,
+								summonNotice: undefined
+							} :
 							nextSocial
 					);
 					// 634D30: a party that fills while the player's
@@ -5641,7 +5737,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( frame.opcode === COS_RECORD_CREATE_OPCODE ) {
-					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs );
+					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs, inventory.rentRefs() );
 					if ( !record ) return false;
 					if ( !cosRecords.has( record.gid ) && cosRecords.size >= 64 ) {
 						throw new Error( "COS record capacity exceeded" );
@@ -5854,7 +5950,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							.getUint32( 2, true ),
 						record = cosRecords.get( gid );
 					if ( !record ) throw Error( "Absent COS ground owner" );
-					const next = cosGroundResult( record, frame.payload, cosItemRefs );
+					const next = cosGroundResult( record, frame.payload, cosItemRefs, inventory.rentRefs() );
 					if ( frame.payload[1] !== 0x11 || !cosPickup.receipt( gid ) ) {
 						inventory.cosGrounded( frame.payload );
 					}
@@ -5883,7 +5979,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							.getUint32( 2, true ),
 						record = cosRecords.get( gid );
 					if ( !record ) throw Error( "Absent COS grant owner" );
-					const next = cosGrantResult( record, frame.payload, cosItemRefs );
+					const next = cosGrantResult( record, frame.payload, cosItemRefs, inventory.rentRefs() );
 					// 756CF0's print case (756EEC) is shared by ground (0) and
 					// quest (3) sources and dispatches on the destination: a
 					// grant into the pet bag (0x7A) prints with grant rules -
@@ -6014,7 +6110,11 @@ Packet handling must not depend on which HUD panel is currently open.
 							i.slot === frame.payload[1] && i.typeFlags === (frame.payload[4]! | frame.payload[5]! << 8)
 						) :
 						undefined;
-				const cast = used ? returnScrollCast( used, now, fastDenReturn ) : undefined;
+				// Later-native (#3903): an enroll's success starts no cast
+				// (nothing is spent, nobody travels), so it predicts none.
+				const cast = used && reverseFlight !== REVERSE_RETURN_ENROLL ?
+					returnScrollCast( used, now, fastDenReturn ) :
+					undefined;
 				// 755E40's codename chain: a crest delete's success raises
 				// the completion box (confirm variant, UIIT_STT_CONFIRM_BOX
 				// title, the DELETE_COMPLETE body); a crest register's
@@ -6376,10 +6476,19 @@ Packet handling must not depend on which HUD panel is currently open.
 					raceSwitchUseInFlight && portRefusal ?
 					raceSwitchFailureText( raceSwitchUseInFlight, frame.payload[1]! ) :
 					undefined;
+				// Later-native (#3903): a party/user/enroll flight's refusal
+				// byte names its text row; an enroll's success is the set
+				// line. Any 0xB5BD answer retires the flight.
+				const reverseKey = reverseFlight !== 0 && portRefusal ?
+					reverseReturnFailureKey( frame.payload[1]! ) :
+					undefined;
+				const reverseSet = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
+					reverseFlight === REVERSE_RETURN_ENROLL;
 				if ( frame.opcode === ITEM_USE_RESPONSE_OPCODE ) {
 					renameUseInFlight = false;
 					weaponSwitchUseInFlight = false;
 					raceSwitchUseInFlight = null;
+					reverseFlight = 0;
 				}
 				// Port-only (#4136): a 0xB495 answer retires the noted
 				// gate level; the level refusal below reads the note.
@@ -6388,6 +6497,14 @@ Packet handling must not depend on which HUD panel is currently open.
 				const refusal = (portLine ?
 					{ key: "", value: 0, text: portLine, nativeType: 5 as const } :
 					undefined) ??
+					(reverseKey ? { key: reverseKey, value: 0, nativeType: 5 as const } : undefined) ??
+					(reverseSet ?
+						{
+							key: "UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_END",
+							value: 0,
+							nativeType: 5 as const
+						} :
+						undefined) ??
 					recallAppointmentNotice( frame.opcode, frame.payload ) ??
 					targetNotice( frame.opcode, frame.payload ) ??
 					portalNotice( frame.opcode, frame.payload, notedGateLevel ) ??
@@ -6421,9 +6538,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						)
 					);
 				}
-				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE || frame.opcode === OBJECT_POSITION_UPDATE_OPCODE ) {
-					dirty = true;
-				}
+				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE ) dirty = true;
 				if (
 					item || target || fight || frame.opcode === PORTAL_RESULT_OPCODE ||
 					frame.opcode === REBIRTH_POINT_APPOINT_RESULT_OPCODE
@@ -6888,9 +7003,13 @@ The published plane when something changed since the last take, else null.
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
+				...(publishedStorageGoldDepositLimit !== undefined ?
+					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
+					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
 				storage: presentedStorage(),
 				playerModels: localPlayerModels(),
 				localSex: localPlayerSex(),
@@ -6903,6 +7022,7 @@ The published plane when something changed since the last take, else null.
 					reference: cosItemRefs2.get( row.itemRefObjId )!
 				}) ),
 				...bindings,
+				spiritSkills,
 				...training.state(),
 				social,
 				fortress,
@@ -6966,6 +7086,10 @@ The published plane when something changed since the last take, else null.
 				...(sroMacro.view() ? { sroMacro: sroMacro.view() } : {}),
 				uniqueDamageRank: uniqueRank.current(),
 				jobHonor: jobHonor.current(),
+				// Port-only (#3648): the Styria Clash standing and its
+				// latched result (styria.ts), under SRO_STYRIA_CLASH.
+				styria: styria.current(),
+				styriaResult: styria.result(),
 				// Port-only (#3530): the tier titles' roster
 				// (job-honor-tiers.ts), under SRO_JOB_HONOR.
 				jobHonorTiers: jobHonorTiers.tiers(),
@@ -7150,7 +7274,7 @@ runs (native 00687520).
 		macroSkillLoop = pick.loop;
 		if ( !("entry" in pick) ) return;
 		const skillId = pick.entry.skill;
-		if ( !bindings.skills.includes( skillId ) ) return;
+		if ( !castableSkill( skillId ) ) return;
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack ) return;
 		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {

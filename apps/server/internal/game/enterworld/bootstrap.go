@@ -216,6 +216,22 @@ func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 			}
 		}
 	}
+	// Native deletes an out-of-period rental when its storage loads
+	// (_DelExpiredRentItemInStorage), so the expiry takes the row at
+	// the first entry past it; the conditional door writes only then.
+	if deps.RemoveExpiredRentItems != nil {
+		removed := false
+		deps.Update(liveCharacter, "expired-rent-items", func() bool {
+			removed = deps.RemoveExpiredRentItems(liveCharacter)
+			return removed
+		})
+		if removed {
+			character = readCharacterSnapshot(deps, divisionID, liveCharacter)
+			if character == nil {
+				return Failure(nativeErrorCharacter, "characterNotFound")
+			}
+		}
+	}
 	// World entry is where the v1.150 client learns its capacity, so slots
 	// an expansion quest paid become usable here (inventory_capacity.go).
 	// The port-only inventory-pages base rides the same presentation: the
@@ -225,7 +241,7 @@ func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 	if deps.InventoryPages {
 		presented = character.RaiseInventoryFloor(domain.InventoryPagesBase) || presented
 	}
-	result := buildCharacterProjection(deps, divisionID, character, request.hold)
+	result := buildCharacterProjection(deps, divisionID, character, request.hold, request.SessionConstants)
 	if result.NativeResult == nativeResultSuccess {
 		result.liveOwner = liveCharacter
 		if presented {
@@ -246,7 +262,7 @@ never seeds or mutates the live character, so re-entry can be prepared before
 an authoritative relocation/revival commits.
 ================
 */
-func buildCharacterProjection(deps *Deps, divisionID string, character *Character, hold *simulation.HoldBreakdown) *BootstrapResult {
+func buildCharacterProjection(deps *Deps, divisionID string, character *Character, hold *simulation.HoldBreakdown, statedConstants string) *BootstrapResult {
 	// Both callers pass a snapshot, so the running events' groups join the
 	// entry without touching the stored record; a fresh slice keeps the
 	// snapshot from sharing the record's backing array.
@@ -334,6 +350,12 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 	}
 
 	refObjSnapshot := filteredRefObjSnapshot(deps)
+	magicOptionSnapshot := buildMagicOptionSnapshot(deps, character)
+	// The session constants go once per session (#4421): a re-entry
+	// stating the digest it holds omits both snapshots here and the
+	// commerce seed at game-ready; the answer always names the digest.
+	constantsDigest := sessionConstantsDigest(deps, refObjSnapshot, magicOptionSnapshot)
+	omitConstants := constantsDigest != "" && statedConstants == constantsDigest
 
 	var systemMessages interface{} = []string{}
 	if deps.SystemMessages != nil {
@@ -353,46 +375,51 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 	if deps.TrainingCamps != nil {
 		_, academyMember = deps.TrainingCamps.CampOfCharacter(divisionID, character.ID)
 	}
+	spiritSkills := entrySpiritSkills(deps, divisionID, character)
 	return &BootstrapResult{
-		NativeResult:         nativeResultSuccess,
-		DivisionID:           divisionID,
-		Character:            character,
-		AcademyMember:        academyMember,
-		EventGuideStateMask:  eventGuideStateMask,
-		RefObjSnapshot:       refObjSnapshot,
-		RefSkillSnapshot:     skillSnapshot,
-		SkillCooldowns:       entrySkillCooldowns(deps, character),
-		ItemCooldowns:        entryItemCooldowns(deps, character),
-		RefItemSnapshot:      buildRefItemSnapshot(deps, divisionID, character),
-		MagicOptionSnapshot:  buildMagicOptionSnapshot(deps, character),
-		AvatarMagicOptions:   buildAvatarMagicOptions(deps),
-		SiegeItemForgeGroups: DefaultSiegeItemForgeGroups(),
-		SiegeFortressData:    siegeFortressRows(deps),
-		SiegeStructUpgrades:  deps.SiegeStructUpgrades,
-		GameWorldData:        DefaultGameWorldDataRows(),
-		AvatarItems:          avatarItems,
-		EquipItems:           equipItems,
-		LocalPlayerEntry:     &entry,
-		ChatPermissions:      ChatPermissions{},
-		ChatMessages:         []string{},
-		SystemMessages:       systemMessages,
-		Packets:              packets,
-		UnlimitedItems:       StarterKitRefObjIDs(deps.StarterKit),
-		MasteryTotalOverride: MasteryAllowanceOverride(deps.MasteryTotalOverride, deps.BetaMasteryEarly, character),
-		LevelCap:             deps.LevelCap,
-		EquipmentSets:        deps.PublishedSets(),
-		StorageAutoStack:     deps.StorageAutoStack,
-		ChatItemLinks:        deps.ChatItemLinks,
-		FastDenReturn:        deps.FastDenReturn,
-		TradeTiers:           deps.TradeTiers,
-		Consignment:          deps.Consignment,
-		JobSuitHidesArmor:    deps.JobSuitHidesArmor,
-		QuickFuse:            deps.QuickFuse,
-		MoonlitThiefSuit:     deps.MoonlitThiefSuit,
-		InventorySort:        deps.InventorySort,
-		Alexandria:           deps.Alexandria,
-		RaisedGoldCaps:       deps.RaisedGoldCaps,
-		UiTuning:             UiTuningFrom(tunables.Current()),
+		NativeResult:            nativeResultSuccess,
+		DivisionID:              divisionID,
+		Character:               character,
+		AcademyMember:           academyMember,
+		EventGuideStateMask:     eventGuideStateMask,
+		RefObjSnapshot:          refObjSnapshot,
+		RefSkillSnapshot:        skillSnapshot,
+		SpiritSkills:            spiritSkills,
+		SkillCooldowns:          entrySkillCooldowns(deps, character, spiritSkills),
+		ItemCooldowns:           entryItemCooldowns(deps, character),
+		RefItemSnapshot:         buildRefItemSnapshot(deps, divisionID, character),
+		MagicOptionSnapshot:     magicOptionSnapshot,
+		SessionConstants:        constantsDigest,
+		OmitSessionConstants:    omitConstants,
+		AvatarMagicOptions:      buildAvatarMagicOptions(deps),
+		SiegeItemForgeGroups:    DefaultSiegeItemForgeGroups(),
+		SiegeFortressData:       siegeFortressRows(deps),
+		SiegeStructUpgrades:     deps.SiegeStructUpgrades,
+		GameWorldData:           DefaultGameWorldDataRows(),
+		AvatarItems:             avatarItems,
+		EquipItems:              equipItems,
+		LocalPlayerEntry:        &entry,
+		ChatPermissions:         ChatPermissions{},
+		ChatMessages:            []string{},
+		SystemMessages:          systemMessages,
+		Packets:                 packets,
+		UnlimitedItems:          StarterKitRefObjIDs(deps.StarterKit),
+		MasteryTotalOverride:    MasteryAllowanceOverride(deps.MasteryTotalOverride, deps.BetaMasteryEarly, character),
+		LevelCap:                deps.LevelCap,
+		EquipmentSets:           deps.PublishedSets(),
+		StorageAutoStack:        deps.StorageAutoStack,
+		ChatItemLinks:           deps.ChatItemLinks,
+		FastDenReturn:           deps.FastDenReturn,
+		TradeTiers:              deps.TradeTiers,
+		Consignment:             deps.Consignment,
+		JobSuitHidesArmor:       deps.JobSuitHidesArmor,
+		QuickFuse:               deps.QuickFuse,
+		MoonlitThiefSuit:        deps.MoonlitThiefSuit,
+		InventorySort:           deps.InventorySort,
+		Alexandria:              deps.Alexandria,
+		RaisedGoldCaps:          deps.RaisedGoldCaps,
+		StorageGoldDepositLimit: deps.StorageGoldDepositLimit,
+		UiTuning:                UiTuningFrom(tunables.Current()),
 	}
 }
 
@@ -424,6 +451,7 @@ func filteredRefObjSnapshot(deps *Deps) []RefObjRow {
 	rows := computeFilteredRefObjSnapshot(deps)
 	cache.refs = deps.BrowserReferences
 	cache.rows = append([]RefObjRow{}, rows...)
+	cache.digest = snapshotRowsDigest(rows)
 	cache.cached = true
 	return append([]RefObjRow{}, cache.rows...)
 }
@@ -854,7 +882,8 @@ func (c *refItemCollector) add(codename string, typeFlags *uint16) {
 		Codename:     row.Codename,
 		Kind:         "equipment",
 		Name:         row.Name,
-		NativeFields: row.NativeFields,
+		NativeFields: ItemWireFields(row.NativeFields),
+		Rent:         row.Rent,
 	})
 }
 
@@ -899,7 +928,7 @@ func (c *refItemCollector) finish() []RefItemRow {
 			continue
 		}
 		c.rows[i].DescriptionSymbol = item.DescriptionSymbol
-		c.rows[i].NativeFields = ItemStoneNativeFields(ItemUseNativeFields(item, c.deps.Skills), item, c.deps.MagicOptions)
+		c.rows[i].NativeFields = ItemWireFields(ItemStoneNativeFields(ItemUseNativeFields(item, c.deps.Skills), item, c.deps.MagicOptions))
 		if characters == nil || item.AssociatedCharacterCodename == "" {
 			continue
 		}
@@ -958,4 +987,21 @@ func withEventGroups(own, running []uint32) []uint32 {
 		}
 	}
 	return out
+}
+
+/*
+================
+entrySpiritSkills
+
+The skills the worn, awake Devil's Spirit lends at entry, derived from
+the stored avatar rows by the runtime that owns the rule (Deps.SpiritSkills;
+action/spiritability.go): the runtime-only Spirit record is not part of
+the character this projection reads.
+================
+*/
+func entrySpiritSkills(deps *Deps, divisionID string, character *Character) []uint32 {
+	if deps.SpiritSkills == nil || character == nil {
+		return nil
+	}
+	return deps.SpiritSkills(divisionID, character)
 }

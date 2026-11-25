@@ -85,7 +85,9 @@ export function decodeResLayout( value: unknown ): ResLayout {
 	if ( !record( value ) || value.format !== "res-ui-layout" || value.version !== 1 ) {
 		throw Error( "Not a res_ui layout" );
 	}
-	const name = string( value.name ), rootId = number( value.root );
+	// The root names a control by its key, as parent and children do
+	// (scripts/res_ui_layout.py writes str(root)).
+	const name = string( value.name ), rootKey = string( value.root );
 	if ( !Array.isArray( value.controls ) || !value.controls.length ) {
 		throw Error( "Invalid res layout control list" );
 	}
@@ -117,7 +119,7 @@ export function decodeResLayout( value: unknown ): ResLayout {
 		controls[key] = control;
 		order.push( key );
 	}
-	const root = controls[String( rootId )];
+	const root = controls[rootKey];
 	if ( !root || root.parent !== null ) throw Error( "Invalid res layout root" );
 	for ( const control of Object.values( controls ) ) {
 		for ( const child of control.children ) {
@@ -159,4 +161,19 @@ export function resLayoutFrameParts( frame: string ): readonly string[] {
 	if ( !frame ) return [];
 	return [ "left_up", "right_up", "right_down", "left_down", "left_side", "mid_up", "right_side", "mid_down" ]
 		.map( part => resLayoutImagePath( frame + part ) );
+}
+
+/*
+================
+resLayoutFramePrefix
+
+The public path prefix frame-ring appends "<part>.png" to, or "" for
+no frame. A frame stem ends in "_" (interface/frame/mframe_wnd_), so
+the prefix is the stem's public path without an extension; passing
+resLayoutImagePath's ".png" path there names parts that do not exist.
+================
+*/
+export function resLayoutFramePrefix( frame: string ): string {
+	if ( !frame ) return "";
+	return resLayoutImagePath( frame ).replace( /\.png$/, "" );
 }

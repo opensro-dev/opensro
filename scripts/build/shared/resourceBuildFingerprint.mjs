@@ -268,35 +268,49 @@ export async function hashRoots( roots, hashes = undefined ) {
 
 /*
 ================
-dataRootsHash
+folderHashes
 
-The stat hash of each data root, by label, so a lane that runs can say
-which root moved.
+A directory root's sorted fingerprint lines ("<label>/<path>|size|stamp"),
+hashed per top folder or file inside it, as "<label>/<name>".
 ================
 */
-export async function dataRootsHash() {
-	const hashes = {};
-	for ( const root of FINGERPRINT_ROOTS.filter( root => DATA_ROOT_LABELS.has( root.label ) ) ) {
-		hashes[root.label] = await hashRoots( [ root ] );
+export function folderHashes( label, lines ) {
+	const folders = new Map(), prefix = label + "/";
+	for ( const line of lines ) {
+		if ( !line.startsWith( prefix ) ) continue;
+		const name = line.slice( prefix.length ).split( /[/|]/, 1 )[0];
+		if ( !folders.has( name ) ) folders.set( name, [] );
+		folders.get( name ).push( line );
 	}
-	return hashes;
+	return Object.fromEntries(
+		[ ...folders ].map( ( [name, rows] ) => [ prefix + name, hashFingerprintLines( rows ) ] )
+	);
 }
 
 /*
 ================
-serverRosterRoots
+dataRootsHash
 
-The server sources the roster exporter (sro-evidence) compiles from: the
-whole internal tree, since the roster joins enterworld, monster and more.
+The stat hash of each data root, by label, and of each top folder (or
+file) inside a directory root, as "<label>/<name>", so a lane that runs
+says which folder moved: "data extracted changed" alone hid that the
+asset build's own optional-teleport import rewrote one file under
+extracted/ on every run, rerunning all three lanes (#4337).
 ================
 */
-export function serverRosterRoots() {
-	return [
-		{ label: "server-go-mod", absolutePath: path.join( serverSourceRoot, "go.mod" ), source: true },
-		{ label: "server-go-sum", absolutePath: path.join( serverSourceRoot, "go.sum" ), source: true },
-		{ label: "server-cmd", absolutePath: path.join( serverSourceRoot, "cmd" ), source: true },
-		{ label: "server-internal", absolutePath: path.join( serverSourceRoot, "internal" ), source: true }
-	];
+export async function dataRootsHash() {
+	const hashes = {}, files = await sourceHashes();
+	for ( const root of FINGERPRINT_ROOTS.filter( root => DATA_ROOT_LABELS.has( root.label ) ) ) {
+		// One walk: the root's hash as hashRoots( [ root ] ) gives it.
+		const lines = [];
+		await collectRoot( root, lines, files );
+		lines.sort();
+		hashes[root.label] = createHash( "sha256" ).update( `${root.label}\n${hashFingerprintLines( lines )}\n` )
+			.digest( "hex" );
+		Object.assign( hashes, folderHashes( root.label, lines ) );
+	}
+	await files.save();
+	return hashes;
 }
 
 /*

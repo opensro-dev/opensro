@@ -18,6 +18,14 @@ checks) reads the same numbers the client ships.
 ===========================================================================
 */
 
+// The port-only 0x3FCE saved reverse-return location (reverse-user-point.ts,
+// #3903) rides protocol 20 unbumped: a tab that predates it meets an
+// unmatched opcode, which the receive chain drops silently, so the tab
+// simply never learns a saved location until it reloads.
+// The port-only 0x3FC8 Styria Clash status (styria.ts, #3648) rides
+// protocol 20 unbumped the same way: only a shard running the arena
+// sends it, and a tab that predates it drops the frame and simply
+// never shows the arena windows.
 // Protocol 20 admits the port-only skill reset control (opcode 21,
 // commerce-controls.ts SKILL_RECALL_CONTROL; SRO_SKILL_RESET_SCROLL), which
 // 19's world gate ended the session on.
@@ -57,7 +65,12 @@ checks) reads the same numbers the client ships.
 // every creatable monster's row in the reference file (#369); 5 added
 // populated persistent summoners and concurrent COS lifetimes.
 // Protocol 17 also adds survival checkpoint rewards (#3189).
-export const RELEASE_PROTOCOL = 20;
+// Protocol 21 reads the rent deadline leg on every row of a rental kind, 0
+// on a permanent one (inventory-item.ts, #4240); 19 and 20 are refused.
+// Protocol 22 states the session-constants digest in EnterWorld (#4421):
+// a held answer omits the entry's reference snapshot, magic options and
+// commerce seed, which 21 would wait on forever, so 21 is refused.
+export const RELEASE_PROTOCOL = 22;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 3;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

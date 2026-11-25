@@ -12,6 +12,8 @@ identity rather than resolving characters while another owner holds a lock.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -55,6 +57,7 @@ import (
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/platform/jobhonor"
 	"opensro.online/server/internal/transport"
@@ -137,6 +140,19 @@ type gameplayPlane struct {
 	// caravanAgents is the AI Caravan & Thief runtime (nil when
 	// SRO_AI_CARAVANS is off; wiring_caravanai.go).
 	caravanAgents *caravanai.Runtime
+	// caravanPeers is the agents' peer-presentation leg (slice 3a,
+	// wiring_caravanai.go); peerReferences is the item reference
+	// catalog every peer-shaped spawn draws from (wiring.go).
+	caravanPeers   *caravanPeerLeg
+	peerReferences *action.PeerReferenceCatalog
+	// caravanStrikeFrames are this tick's agent-strike publications,
+	// filled by the strike hook while the roster steps and flushed
+	// by caravanAgentsTick (slice 3e).
+	caravanStrikeFrames []simulation.DivisionFrames
+	// caravanChatLines are the lines the agents spoke this tick,
+	// filled by the chat hook while the roster steps and flushed as
+	// local chat by caravanAgentsTick (slice 4).
+	caravanChatLines []caravanChatLine
 }
 
 /*
@@ -166,6 +182,9 @@ func newGameplayPlane(
 	}
 	items := action.NewRuntime(deps, deps.MonsterState)
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
+	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
+	// arena engine (#3648); its schedule is wired in wiring_register.
+	items.ConfigureStyria(os.Getenv(styria.Env))
 	// SRO_ROC (port-only, not native): the Roc worlds' schedule and steps.
 	items.ConfigureRoc(monster.RocEnabled())
 	// SRO_PHARAOH_TEMPLE (port-only, not native): the sanctums' scheduled gates.
@@ -227,6 +246,7 @@ func newGameplayPlane(
 	deps.TrackMostWanted = items.TrackMostWanted
 	deps.RestoreEntryEffects = items.RestoreTimedSkillJobs
 	deps.AdmitCharacterSession = items.AdmitCharacterSession
+	deps.SpiritSkills = items.SpiritSkillsAt
 	deps.RetireCharacterSession = items.ForgetCharacterSession
 	deps.EntryPopulationLease = items.EntryPopulationLease
 	deps.EntrySkills = items.EntrySkills
@@ -352,6 +372,16 @@ func newGameplayPlane(
 		return nil, err
 	}
 	deps.SceneReferenceFrames = items.CommerceReferenceSeed
+	// The commerce seed's digest folds into the entry constants digest
+	// (#4421): shop data changing under a held session invalidates its
+	// mark, so a stale seed can never be kept by the digest gate.
+	{
+		hash := sha256.New()
+		for _, frame := range items.CommerceReferenceSeed() {
+			_, _ = hash.Write(frame.Payload)
+		}
+		deps.SeedDigest = hex.EncodeToString(hash.Sum(nil))
+	}
 	// #1689 (port-only): the name-change scroll's queue door. The store's
 	// refusal vocabulary is translated at this boundary so the gameplay
 	// packages never import the store.
@@ -509,6 +539,16 @@ func newGameplayPlane(
 	parties := party.NewRuntime(deps, presence)
 	parties.UseMemberVitals(items.GameplayVitals)
 	parties.UseLivePose(items.LiveSpawnFor)
+	parties.UseMemberGuild(func(divisionID string, character *enterworld.Character) string {
+		if character == nil || character.GuildID == nil || deps.Guilds == nil {
+			return ""
+		}
+		guild, ok := deps.Guilds.GuildRecord(divisionID, *character.GuildID)
+		if !ok {
+			return ""
+		}
+		return guild.Name
+	})
 	items.NextPartyLootMember = parties.Registry().NextLootMember
 	items.RewardActorPresent = func(division, name string) bool {
 		s, ok := presence.SessionByName(division, name)
