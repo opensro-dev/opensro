@@ -326,7 +326,9 @@ carriedRowsTradeable
 
 Whether every row a pet carries would pass Tradeable on its own. The
 one trade judgment applies to the load too, so no door keeps a second
-list of what may not change hands.
+list of what may not change hands: the trade doors above judge a
+summoner by it (#4491), and the guild warehouse judges a deposited or
+withdrawn summoner by the same scan (#4479, #4495).
 ================
 */
 func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
@@ -339,31 +341,6 @@ func (rt *Runtime) carriedRowsTradeable(container *domain.COSContainer) bool {
 		}
 	}
 	return true
-}
-
-/*
-================
-cosContainerHoldsBoundRow
-
-Whether one COS container holds a bound row (the forge's mark,
-#1980). The doors judge a summoner row by what its pet carries as
-well as by its own mark - at the guild warehouse (#4479) and at the
-trade doors above (#4491) - because a bound row inside a pet changes
-hands with the pet unless the summoner row itself is refused.
-The guild warehouse door reads this same scan over a row's dormant
-record and its live companion together.
-================
-*/
-func cosContainerHoldsBoundRow(container *domain.COSContainer) bool {
-	if container == nil {
-		return false
-	}
-	for _, held := range container.Rows {
-		if held.ForgeBound {
-			return true
-		}
-	}
-	return false
 }
 
 /*

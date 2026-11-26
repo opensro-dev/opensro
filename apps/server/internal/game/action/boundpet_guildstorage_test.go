@@ -67,6 +67,7 @@ func boundPetGuildFixture(t *testing.T) (*Runtime, *enterworld.Character, *enter
 	}
 	refs.staticItemSource[petBoundStoneCodename] = &enterworld.ItemRef{
 		Codename: petBoundStoneCodename, RefObjID: 11460, TypeIDs: [4]int64{3, 3, 1, 1},
+		NativeFields: enterworld.NewNativeFields(map[string]float64{"canTrade": 1}),
 	}
 
 	master := testCharacter()
@@ -300,7 +301,7 @@ TestBoundRowInsideASummonedPetNeverReachesTheGuildWarehouse
 
 The pet stays summoned: its live companion record holds the bound
 stone, and the guild door still refuses its summoner row
-(containerHoldsBoundRow reads ActiveCOS as well as the dormant copy).
+(the load is read from ActiveCOS as well as the dormant copy).
 ================
 */
 func TestBoundRowInsideASummonedPetNeverReachesTheGuildWarehouse(t *testing.T) {
