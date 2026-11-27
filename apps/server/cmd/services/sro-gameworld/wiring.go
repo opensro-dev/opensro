@@ -423,6 +423,7 @@ func newGameWorldApplication(
 	gameplay.wireKillStats(application)
 	// Port-only, not native (SRO_SEAL_CENSUS): wiring_sealcensus.go.
 	gameplay.wireSealCensus(application)
+	gameplay.wireChristmasGiftReport(application)
 	if err := gameplay.register(ts.Hub, authority.loadQuests); err != nil {
 		return nil, fmt.Errorf("gameplay wiring: %w", err)
 	}

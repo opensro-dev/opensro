@@ -64,6 +64,7 @@ var unlistedSettings = map[string]string{
 	progression.EnvChristmasEventMode:     "which Christmas event the Christmas rule describes, not a rule of its own",
 	progression.EnvSoOkChristmasBoxChance: "a tuning of the Christmas event rule, not a rule of its own",
 	progression.EnvSoOkChristmasGifts:     "a tuning of the Christmas event rule, not a rule of its own",
+	progression.EnvChristmasWeeklyGifts:   "a tuning of the Christmas event rule, not a rule of its own",
 	action.EnvGMSetSpeed:                  "a GM command, not a rule players meet",
 	caravanai.EnvHireFee:                  "the hire fee the AI caravans rule quotes, not a rule of its own",
 	action.EnvGMItemForge:                 "a GM command, not a rule players meet",

@@ -276,3 +276,15 @@ test("shop projection retains original tab identity and rejects ambiguous labels
 		/Duplicate shop tab/
 	);
 });
+
+test("a Devil's Spirit takes its own magic stone and no other (port-only)", () => {
+	const spirit = { slot: 13, typeFlags: 0x2c | (14 << 7) | (1 << 11), tooltip: { fields: { itemClass: 14 } } };
+	const spiritStone = { slot: 14, typeFlags: 0x3dec, tooltip: { fields: { itemParam1_29c: 1 } } };
+	const magicStone = {
+		slot: 14,
+		typeFlags: 0x0dec,
+		tooltip: { fields: { itemParam1_29c: 1, stoneFamilyMask: 0xffff } }
+	};
+	assert.equal( alchemyStoneRefusal( spirit, spiritStone ), null );
+	assert.equal( alchemyStoneRefusal( spirit, magicStone ), "UIIT_STRGERR_CANNOT_BE_USED_TO_TARGET" );
+});

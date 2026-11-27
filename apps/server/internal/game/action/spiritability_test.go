@@ -416,3 +416,27 @@ func spiritSkillsSent(t *testing.T, frames []wire.Frame) []uint32 {
 	}
 	return out
 }
+
+/*
+================
+TestWornSpiritCarriesItsStoneOption
+
+A Spirit carrying the stone's option (MATTR_NASRUN_UMDU) gives its
+wearer the extra damage on uniques once worn; the combat projection reads
+it from the worn Spirit's effect.
+================
+*/
+func TestWornSpiritCarriesItsStoneOption(t *testing.T) {
+	c, rt, _ := abilityCharacter(t, true)
+	c.MissionInventory[0].MagicOptions = []uint64{enterworld.EncodeMagicOption(enterworld.NasrunUniqueDamageParamID, enterworld.NasrunUniqueDamageMax)}
+	if wear := rt.HandleItemMove(testDivision, c, []byte{0x24, 20, nasrun.SpiritSlot}); wear.Frames[0].Payload[0] != 1 {
+		t.Fatalf("wear: %+v", wear)
+	}
+	if s := c.AvatarInventory.Spirit; s == nil || s.UniqueDamagePercent != enterworld.NasrunUniqueDamageMax {
+		t.Fatalf("worn Spirit effect = %+v", s)
+	}
+	stats, _, err := rt.playerCombatStats(testDivision, c)
+	if err != nil || stats.UniqueDamagePercent != enterworld.NasrunUniqueDamageMax {
+		t.Fatalf("combat stats unique damage = %d, %v", stats.UniqueDamagePercent, err)
+	}
+}

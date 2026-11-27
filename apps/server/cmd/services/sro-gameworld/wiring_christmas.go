@@ -34,7 +34,7 @@ whose rows the authority's metadata keeps across a restart.
 ================
 */
 func wireChristmasEvent(items *action.Runtime, refs enterworld.ItemRefSource, missions action.WinterMissionStore) {
-	items.Christmas = christmasEventFromEnv()
+	items.Christmas = christmasEventFromEnv(refs)
 	items.SoOkChristmas = sookChristmasFromEnv(refs)
 	items.ChristmasDecoration = christmasDecorationFromEnv()
 	items.WinterMissionStore = missions
@@ -65,11 +65,21 @@ func christmasDecorationFromEnv() progression.ChristmasDecoration {
 christmasEventFromEnv
 
 The composition read of SRO_CHRISTMAS_EVENT and its window, with the
-boot-log lines every other port-only rule gets.
+boot-log lines every other port-only rule gets. A gift the item data does
+not hold (the later balloons, before a data build that imports them)
+leaves the table and the boot log says so: the roll never lands on an
+item the grant refuses.
 ================
 */
-func christmasEventFromEnv() progression.ChristmasEvent {
+func christmasEventFromEnv(items enterworld.ItemRefSource) progression.ChristmasEvent {
 	event := progression.ChristmasEventFromEnv()
+	if event.Enabled() && items != nil {
+		event = event.WithGifts(christmasGiftsInData(items, event.Gifts()))
+		event = event.WithWeeklyGifts(christmasWeeklyGiftsInData(items, event.WeeklyGifts()))
+	}
+	if event.Enabled() && event.WeeklyOn() {
+		log.Infof("christmas: So-ok adds the gift of the week (%s)", progression.EnvChristmasWeeklyGifts)
+	}
 	if event.Enabled() && !event.WindowValid() {
 		log.Warnf("christmas: %s is on but %s is not a valid START/END UTC window; the event stays off",
 			progression.EnvChristmasEvent, progression.EnvChristmasEventWindow)
@@ -78,6 +88,53 @@ func christmasEventFromEnv() progression.ChristmasEvent {
 		log.Infof("christmas: the Christmas event runs inside its configured window (%s)", progression.EnvChristmasEvent)
 	}
 	return event
+}
+
+/*
+================
+christmasGiftsInData
+
+The gifts whose item the data holds, each one left out named in the boot
+log.
+================
+*/
+func christmasGiftsInData(items enterworld.ItemRefSource, gifts []progression.HalloweenGift) []progression.HalloweenGift {
+	kept := make([]progression.HalloweenGift, 0, len(gifts))
+	for _, gift := range gifts {
+		if ref, ok := items.ItemRefByCodename(gift.Codename); !ok || ref == nil {
+			log.Warnf("christmas: the item data holds no %s; So-ok's winter gift table leaves it out (rebuild the data with %s and %s)",
+				gift.Codename, progression.EnvChristmasEvent, "SRO_V1696_ROOT")
+			continue
+		}
+		kept = append(kept, gift)
+	}
+	return kept
+}
+
+/*
+================
+christmasWeeklyGiftsInData
+
+The schedule with each week whose gift (or its female row) the item data
+does not hold emptied, named in the boot log: that week adds no gift, and
+the other weeks keep their place.
+================
+*/
+func christmasWeeklyGiftsInData(items enterworld.ItemRefSource, schedule []progression.ChristmasWeeklyGift) []progression.ChristmasWeeklyGift {
+	kept := append([]progression.ChristmasWeeklyGift(nil), schedule...)
+	for i, week := range kept {
+		for _, codename := range []string{week.Gift.Codename, week.Gift.FemaleCodename} {
+			if codename == "" {
+				continue
+			}
+			if ref, ok := items.ItemRefByCodename(codename); !ok || ref == nil {
+				log.Warnf("christmas: the item data holds no %s; week %d of %s adds no gift", codename, i+1, progression.EnvChristmasWeeklyGifts)
+				kept[i].Gift = progression.HalloweenGift{}
+				break
+			}
+		}
+	}
+	return kept
 }
 
 /*

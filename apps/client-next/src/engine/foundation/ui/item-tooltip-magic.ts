@@ -17,6 +17,13 @@ import { isGachaVoucher } from "./gacha-window";
 import type { ItemMagicReference } from "@/engine/foundation/gameplay/item-tooltip-reference";
 import { petAffixLine } from "./pet-training";
 
+// Port-only, not native: the Devil's Spirit magic stone's option
+// (server enterworld/nasrunoption.go). It has one degree whatever the
+// Spirit's class, and no text symbol in any client, so its line is
+// written out here.
+const NASRUN_UNIQUE_DAMAGE = "MATTR_NASRUN_UMDU";
+const NASRUN_UNIQUE_DAMAGE_TEXT = "Damage on unique monsters";
+
 /*
 ================
 itemMagicDefinitions
@@ -95,7 +102,7 @@ export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) 
 		}
 		const bits = BigInt( encoded ), ref = references.find( r => r.paramId === Number( bits & 65535n ) );
 		if ( !ref ) continue;
-		const source = ref.degree === degree ?
+		const source = ref.degree === degree || ref.optionName === NASRUN_UNIQUE_DAMAGE ?
 			ref :
 			references.find( r => r.optionName === ref.optionName && r.degree === degree );
 		// 55B632 returns without a positive row when the matching degree is absent.
@@ -164,6 +171,8 @@ export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) 
 					}` :
 					`${Math.trunc( amount / 1000 )}${text( "PARAM_SECOND" )}`;
 				value = `+${ref.rangeWords[1]} ${text( "PARAM_REINFORCE" )}(${duration})`;
+			} else if ( n === NASRUN_UNIQUE_DAMAGE ) {
+				value = `${NASRUN_UNIQUE_DAMAGE_TEXT} ${amount}% ${increase}`;
 			} else if ( n.startsWith( "MATTR_AVATAR_" ) ) value = avatarMagicOptionText( n, amount, text );
 		}
 		if ( ref.paramName.includes( "-" ) ) {

@@ -59,7 +59,8 @@ deriveSpirit
 The Spirit effect avatars give at nowUnix, or nil: the socket must be
 open, slot 4 must hold an awake Spirit, and its codename and plus must
 have an ability. A granted skill the skill data lacks (a variant built
-without the skill import) is left out; the stats still apply.
+without the skill import) is left out; the stats still apply. The Spirit
+stone's option gives the effect its extra damage on uniques.
 ================
 */
 func (rt *Runtime) deriveSpirit(avatars *domain.AvatarInventory, nowUnix int64) *domain.SpiritEffect {
@@ -76,6 +77,13 @@ func (rt *Runtime) deriveSpirit(avatars *domain.AvatarInventory, nowUnix int64) 
 		}
 		effect := &domain.SpiritEffect{Slot: row.Slot, Plus: row.Plus,
 			HPPercent: ability.HPPercent, MPPercent: ability.MPPercent, Block: ability.Block}
+		// The Spirit stone's option, when the row carries it
+		// (enterworld/nasrunoption.go).
+		for _, option := range row.MagicOptions {
+			if uint32(option&0xffff) == enterworld.NasrunUniqueDamageParamID {
+				effect.UniqueDamagePercent = uint32(option >> 32)
+			}
+		}
 		for _, codename := range ability.Skills {
 			if skill, found := rt.skillByCodename(codename); found {
 				effect.Skills = append(effect.Skills, skill.ID)

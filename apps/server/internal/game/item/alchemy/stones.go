@@ -16,6 +16,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 )
 
 // The degree refusals, the low bytes of v1.188's 0x5421 and 0x540F.
@@ -269,7 +270,7 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 			if !ok || r.ID != item.RefObjID || r.Flags != item.TypeFlags || item.Quantity == 0 {
 				return zero, Refusal(0x10)
 			}
-			if category(r.Flags) != "" {
+			if category(r.Flags) != "" || c.Nasrun && nasrun.IsSpirit(r.Flags) {
 				if target >= 0 {
 					return zero, Refusal(0x12)
 				}
@@ -294,6 +295,9 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	}
 	if material < 0 {
 		return zero, Refusal(7)
+	}
+	if nasrun.IsSpirit(out[target].TypeFlags) {
+		return c.spiritStone(out, target, material, magic, roll)
 	}
 	item := &out[target]
 	stone := out[material]

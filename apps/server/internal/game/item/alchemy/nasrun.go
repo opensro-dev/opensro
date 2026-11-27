@@ -56,6 +56,7 @@ package alchemy
 import (
 	"slices"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 )
 
@@ -124,6 +125,59 @@ func (c *Catalog) reinforceSpirit(out []inventory.Item, target, elixir, powder i
 		item.Plus = spiritFailFloor
 	}
 	out[elixir].Quantity--
+	for _, row := range out {
+		if row.Quantity > 0 {
+			result.Items = append(result.Items, row)
+		}
+	}
+	return result, nil
+}
+
+/*
+================
+Catalog.spiritStone
+
+The Devil's Spirit magic stone on a Spirit (port-only, owner 2026-11-28;
+enterworld/nasrunoption.go): only that stone takes a Spirit, any other
+answers 0x09 as a stone on a foreign item does. It succeeds at the
+owner's 50 % (the v1.696 row's Param4 says 100; the owner's rule wins). A
+success draws one of the owner's values (2, 4, 6, 8, 10 %, alike) and
+writes it, replacing the option a Spirit already carries even with a
+lower value, as a magic stone's new roll does; no assimilation runs (a
+Spirit has no other option for it to change). The stone is spent either
+way, as every stone is.
+================
+*/
+func (c *Catalog) spiritStone(out []inventory.Item, target, material int, magic bool, roll Roll) (Outcome, error) {
+	stone := c.Items[out[material].Codename]
+	values := enterworld.NasrunUniqueDamageValues()
+	if !magic || stone.Descriptions[0] != enterworld.NasrunUniqueDamageOptionName {
+		return Outcome{}, Refusal(9)
+	}
+	option, ok := c.Option(enterworld.NasrunUniqueDamageOptionName, int(stone.Params[0]))
+	if !ok {
+		return Outcome{}, Refusal(2)
+	}
+	n, err := draw(roll, 100)
+	if err != nil {
+		return Outcome{}, err
+	}
+	item := &out[target]
+	// draw is 0..99: n below the chance succeeds at exactly the chance.
+	result := Outcome{Target: item.Slot, Success: int(n) < enterworld.NasrunSpiritStoneChance}
+	if result.Success {
+		pick, err := draw(roll, uint32(len(values)))
+		if err != nil {
+			return Outcome{}, err
+		}
+		v := uint64(values[pick])<<32 | uint64(option.ID)
+		if index, _ := c.findMagic(*item, option.Tag); index >= 0 {
+			item.MagicOptions[index] = v
+		} else {
+			item.MagicOptions = append(item.MagicOptions, v)
+		}
+	}
+	out[material].Quantity--
 	for _, row := range out {
 		if row.Quantity > 0 {
 			result.Items = append(result.Items, row)

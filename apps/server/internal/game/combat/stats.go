@@ -42,6 +42,11 @@ type Stats struct {
 	// OneDamageHits is the defending monster's port-only rule: every hit
 	// lands for exactly 1 (OneDamageCap, monster.MonsterRef.OneDamageHits).
 	OneDamageHits bool
+	// Unique marks a defending unique monster (its instance rarity), and
+	// UniqueDamagePercent is the attacker's extra damage on one: the worn,
+	// awake Devil's Spirit's stone option (port-only, UniqueDamage).
+	Unique              bool
+	UniqueDamagePercent uint32
 	// Structure is the defending fortress structure: the hit-outcome
 	// routine's target-side group replaces the lane formula for hits on
 	// it (StructureHitDamage, monster.MonsterRef.Structure).
@@ -218,6 +223,9 @@ func playerStatsWithModifiers(
 		// Native reads body mode 6 once per command, at its start; this reads it
 		// per strike, which differs only for a command that outlives stealth.
 		StealthStrike: character.NativeBodyStatus == 6,
+	}
+	if character.AvatarInventory != nil && character.AvatarInventory.Spirit != nil {
+		out.UniqueDamagePercent = character.AvatarInventory.Spirit.UniqueDamagePercent
 	}
 	graph, writes, err := playerParameterGraph(level)
 	if err != nil {

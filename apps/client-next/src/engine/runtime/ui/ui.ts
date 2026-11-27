@@ -567,8 +567,7 @@ import {
 import {
 	createSroMacroHud,
 	MACRO_GUIDE_ICON_PATH,
-	MACRO_GUIDE_ICON_X_INSET,
-	MACRO_GUIDE_ICON_Y,
+	macroGuideIconRect,
 	MACRO_ID,
 	macroAcquiredSkills
 } from "./hud/sro-macro-hud";
@@ -32313,12 +32312,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( MACRO_GUIDE_ICON_PATH );
 				const macroIconSize = resources.size( MACRO_GUIDE_ICON_PATH );
 				if ( macroIconSize ) {
-					const macroIconRect: UiRect = [
-						w - MACRO_GUIDE_ICON_X_INSET,
-						MACRO_GUIDE_ICON_Y,
-						macroIconSize[0],
-						macroIconSize[1]
-					];
+					// Under the Server Mission gauge's slot, shown or not, so the
+					// two never overlap (owner, 2026-11-28).
+					const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
+					const macroIconRect = macroGuideIconRect(
+						w,
+						macroIconSize,
+						gaugeSlot && gaugeSlot[1] + gaugeSlot[3]
+					);
 					rect( macroIconRect, white, MACRO_GUIDE_ICON_PATH );
 					controls.push( {
 						id: "sro-macro-icon",

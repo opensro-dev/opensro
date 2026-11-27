@@ -104,6 +104,10 @@ type Service struct {
 	sealCensus   bool
 	censusMu     sync.Mutex
 	censusLatest *SealCensus
+
+	// christmasGifts configures /economy/v1/christmasgifts
+	// (christmasgifts.go); nil answers 404 (the winter event off).
+	christmasGifts *ChristmasGiftReport
 }
 
 /*

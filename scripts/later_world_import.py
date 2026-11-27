@@ -405,7 +405,9 @@ def fill_layer_english(texts, english):
 # and characterinfo rows. refs maps codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
 # import claims; extra_skills names skills to stage that no kind's
-# skill columns reach. unnamed names kinds the later client authors
+# skill columns reach, and authored_skills are whole skill rows the
+# import writes itself (port-only content no client carries), staged the
+# same way under identities above the later client's. unnamed names kinds the later client authors
 # with a name symbol it gives no text row (Muhan's change forms, all
 # SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged without one, as
 # the client ships them; every other name without a row refuses, by
@@ -423,7 +425,7 @@ def fill_layer_english(texts, english):
 # exactly what this build owned.
 # ================
 def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shard, info_owned, extra_skills=(),
-		unnamed=frozenset(), english=None, extra_effect_bases=()):
+		unnamed=frozenset(), english=None, extra_effect_bases=(), authored_skills=()):
 	native_chars = cap110.tree_characters(text_root, character_shard)
 	standing = sorted(set(refs) & {r[2] for r in native_chars if len(r) > 2})
 	if standing:
@@ -441,6 +443,15 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	if set(extra_skills) - set(extra):
 		raise ValueError(f"{label} skills absent from the later client: {sorted(set(extra_skills) - set(extra))}")
 	needed |= set(extra.values())
+	if authored_skills:
+		later_codes = {r[3] for r in client_skills}
+		clashing = sorted(r[3] for r in authored_skills if r[3] in later_codes)
+		if clashing:
+			raise ValueError(f"{label} authored skills the later client already has: {clashing}")
+		top = max(int(r[1]) for r in client_skills)
+		authored = [[row[0], str(top + i + 1), *row[2:]] for i, row in enumerate(authored_skills)]
+		client_skills = client_skills + authored
+		needed |= {int(row[1]) for row in authored}
 	added, skill_map = cap110.merge_skills(native_skills, client_skills, needed, prior.get("skills", {}))
 	for row in refs.values():
 		row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]

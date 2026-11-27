@@ -121,29 +121,46 @@ func (rt *Runtime) planInventoryGrant(
 ) ([]enterworld.InventoryRow, []wire.Frame, error) {
 	items := make([]inventory.Item, 0, len(grant))
 	for _, request := range grant {
-		if request.Count == 0 || request.Count > 65535 || rt.deps.ItemReferences() == nil {
-			return nil, nil, fmt.Errorf("invalid quest grant %s", request.Codename)
-		}
-		ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
-		if !ok || ref == nil {
-			return nil, nil, fmt.Errorf("unresolved quest reward %s", request.Codename)
-		}
-		// A gold heap (ITEM_ETC_GOLD_*) only lies on the ground: pickup
-		// credits the balance and never writes a row (#367). The shop tokens
-		// that share its group are ordinary stackable items (wire.IsGoldHeap).
-		if wire.IsGoldHeap(ref.TypeFlags()) {
-			return nil, nil, fmt.Errorf("ground-only item %s cannot enter an inventory", request.Codename)
-		}
-		item := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: uint16(request.Count)}
-		if ref.TypeIDs[1] == 1 {
-			item.Durability = 100
-			if ref.VarianceIntMin1c0 != nil {
-				item.Durability = uint32(min(max(*ref.VarianceIntMin1c0, 1), 0xffffffff))
-			}
+		item, err := rt.defaultGrantItem(request)
+		if err != nil {
+			return nil, nil, err
 		}
 		items = append(items, item)
 	}
 	return rt.planInventoryItemsGrant(c, before, inv, items, silent)
+}
+
+/*
+================
+defaultGrantItem
+
+One codename/count pair as the default inventory item a reward hands
+out: equipment at full durability (its reference's VarianceIntMin when
+authored), nothing else set.
+================
+*/
+func (rt *Runtime) defaultGrantItem(request inventory.ItemAmount) (inventory.Item, error) {
+	if request.Count == 0 || request.Count > 65535 || rt.deps.ItemReferences() == nil {
+		return inventory.Item{}, fmt.Errorf("invalid quest grant %s", request.Codename)
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
+	if !ok || ref == nil {
+		return inventory.Item{}, fmt.Errorf("unresolved quest reward %s", request.Codename)
+	}
+	// A gold heap (ITEM_ETC_GOLD_*) only lies on the ground: pickup
+	// credits the balance and never writes a row (#367). The shop tokens
+	// that share its group are ordinary stackable items (wire.IsGoldHeap).
+	if wire.IsGoldHeap(ref.TypeFlags()) {
+		return inventory.Item{}, fmt.Errorf("ground-only item %s cannot enter an inventory", request.Codename)
+	}
+	item := inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: uint16(request.Count)}
+	if ref.TypeIDs[1] == 1 {
+		item.Durability = 100
+		if ref.VarianceIntMin1c0 != nil {
+			item.Durability = uint32(min(max(*ref.VarianceIntMin1c0, 1), 0xffffffff))
+		}
+	}
+	return item, nil
 }
 
 /*

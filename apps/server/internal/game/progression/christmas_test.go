@@ -8,6 +8,7 @@ christmas_test.go - the Christmas switch, its window and its tokens
 package progression
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -81,5 +82,54 @@ func TestChristmasSnowfallsFallOneHourInTwo(t *testing.T) {
 	}
 	if e.SnowingAt(at(19, 12, 0)) || e.SnowingAt(time.Date(2027, 1, 3, 0, 30, 0, 0, time.UTC)) {
 		t.Fatal("snow outside the window")
+	}
+}
+
+/*
+================
+TestChristmasGiftTableKeepsTheNativeWeights
+
+The table is QEV_WINTER_EVENT_2009's without the avatars and the degree
+11 weapons (0.905%), 99.095, less the five rows the owner swapped out
+(Instant Return Scroll 15, Repair Hammer 15, the two 20% scrolls 5 each,
+Global Chatting 5: 45), plus the owner's three scrolls, party summon
+scroll and Pandora's Box at 5 each (25) and the swap's seasonal gifts at
+the swapped-out weights (45); the four balloons weigh 5 each, and every
+later gift is in the table.
+================
+*/
+func TestChristmasGiftTableKeepsTheNativeWeights(t *testing.T) {
+	const nativeKept, ownerAdditions, balloonWeight = 99.095 - 45, 25.0 + 45, 5.0
+	total := 0.0
+	weights := map[string]float64{}
+	for _, gift := range ChristmasGifts() {
+		total += gift.Weight
+		weights[gift.Codename] = gift.Weight
+	}
+	if math.Abs(total-nativeKept-ownerAdditions) > 1e-9 {
+		t.Fatalf("table weighs %v, want %v", total, nativeKept+ownerAdditions)
+	}
+	for _, codename := range ChristmasLaterGifts {
+		if weights[codename] != balloonWeight {
+			t.Fatalf("%s weighs %v, want %v", codename, weights[codename], balloonWeight)
+		}
+	}
+}
+
+/*
+================
+TestChristmasGiftsFollowTheBootCheck
+
+The default table until the boot check keeps a part of it.
+================
+*/
+func TestChristmasGiftsFollowTheBootCheck(t *testing.T) {
+	var e ChristmasEvent
+	if len(e.Gifts()) != len(ChristmasGifts()) {
+		t.Fatal("zero value does not roll the default table")
+	}
+	kept := ChristmasGifts()[len(ChristmasLaterGifts):]
+	if got := e.WithGifts(kept).Gifts(); len(got) != len(kept) || got[0].Codename != kept[0].Codename {
+		t.Fatal("kept table not rolled", got)
 	}
 }
