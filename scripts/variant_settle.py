@@ -84,6 +84,23 @@ def write_ledger(path: Path, entries: dict[str, list]) -> None:
 
 
 # ================
+# trusted_digest
+#
+# The SHA-256 the ledger holds for a file whose size and mtime still
+# match its entry, or None when the file must be read. One rule for
+# every reader of the ledger: settle, and the step journal's tree
+# checks and effects (variant_steps.py), which would otherwise hash
+# every file a step lays, link or not (the base step: 70,000 files,
+# about 15 minutes, r205).
+# ================
+def trusted_digest(ledger: dict[str, list], relative: str, size: int, mtime_ns: int) -> str | None:
+	known = ledger.get(relative)
+	if known and known[0] == size and known[1] == mtime_ns:
+		return known[2]
+	return None
+
+
+# ================
 # content_files
 #
 # (relative posix path, absolute path, stat) for every file under the
@@ -138,9 +155,8 @@ def settle(variant_root: Path, jobs: int = 8) -> dict[str, int]:
 	entries: dict[str, list] = {}
 	pending = []
 	for relative, absolute, stat in files:
-		known = ledger.get(relative)
-		if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
-			entries[relative] = known
+		if trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns):
+			entries[relative] = ledger[relative]
 		else:
 			pending.append((relative, absolute, stat))
 	counts = {"files": len(files), "unread": len(files) - len(pending), "hashed": len(pending), "restored": 0, "changed": 0}

@@ -227,6 +227,68 @@ class VariantSteps(unittest.TestCase):
 		self.assertFalse(variant_reuse.reuse_root(self.variant).exists())
 
 	# ================
+	# test_a_rerun_linker_reads_no_file_the_ledger_vouches_for
+	#
+	# r205's base step relinked 70,000 unchanged files and then spent
+	# about 15 minutes hashing every one into its effect. A link to a
+	# file whose size and mtime the settle ledger still holds takes the
+	# ledger's digest unread.
+	# ================
+	def test_a_rerun_linker_reads_no_file_the_ledger_vouches_for(self):
+		import variant_files
+		import variant_reuse
+
+		native = Path(self.temp.name) / "native"
+		(native / "deep").mkdir(parents=True)
+		(native / "one.bin").write_bytes(b"1" * 64)
+		(native / "deep" / "two.bin").write_bytes(b"2" * 64)
+		knob = Path(self.temp.name) / "knob"
+		knob.mkdir()
+		(knob / "k.txt").write_bytes(b"a")
+
+		def linker():
+			(knob / "k.txt").read_bytes()
+			out = self.variant / "extracted"
+			return variant_files.link_tree(native, out / "tree", variant_reuse.reuse_root(self.variant) / "extracted" / "tree")
+
+		steps = [("linker", linker, ())]
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps, (native, knob))
+			variant_settle.settle(self.variant, 1)
+			(knob / "k.txt").write_bytes(b"b")
+			with mock.patch.object(variant_steps, "file_digest", wraps=variant_steps.file_digest) as digest:
+				run_build(self.variant, steps, (native, knob))
+		self.assertEqual(digest.call_count, 0)
+		self.assertEqual((self.variant / "extracted" / "tree" / "deep" / "two.bin").read_bytes(), b"2" * 64)
+
+	# ================
+	# test_a_rewrite_of_the_same_size_is_hashed_again
+	#
+	# The ledger vouches only for a file whose mtime it recorded: a step
+	# that rewrites a file in place, even to the same size, is read, and
+	# its new bytes are what a later replay lays down.
+	# ================
+	def test_a_rewrite_of_the_same_size_is_hashed_again(self):
+		knob = Path(self.temp.name) / "knob"
+		knob.mkdir()
+		(knob / "k.txt").write_bytes(b"a")
+
+		def writer():
+			data = (knob / "k.txt").read_bytes() * 8
+			(self.variant / "extracted" / "w.bin").write_bytes(data)
+			return len(data)
+
+		steps = [("writer", writer, ())]
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps, (knob,))
+			variant_settle.settle(self.variant, 1)
+			(knob / "k.txt").write_bytes(b"b")
+			run_build(self.variant, steps, (knob,))
+			(self.variant / "extracted" / "w.bin").unlink()
+			run_build(self.variant, steps, (knob,))
+		self.assertEqual((self.variant / "extracted" / "w.bin").read_bytes(), b"b" * 8)
+
+	# ================
 	# test_flag_change_reruns_only_steps_naming_it
 	# ================
 	def test_flag_change_reruns_only_steps_naming_it(self):

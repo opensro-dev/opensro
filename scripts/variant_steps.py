@@ -119,10 +119,12 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 #
 # The blob for a file's bytes. Always a copy, never a hard link: a
 # linked blob would share its inode with the tree file, and a rewrite
-# of either in place would rewrite the other.
+# of either in place would rewrite the other. held is the digest the
+# settle ledger vouches for, when it does; the file is then not read
+# unless the store lacks its blob.
 # ================
-def store_blob_file(variant_root: Path, source: Path) -> str:
-	sha = file_digest(source)
+def store_blob_file(variant_root: Path, source: Path, held: str | None = None) -> str:
+	sha = held or file_digest(source)
 	target = blob_path(variant_root, sha)
 	if not target.exists():
 		target.parent.mkdir(parents=True, exist_ok=True)
@@ -135,10 +137,13 @@ def store_blob_file(variant_root: Path, source: Path) -> str:
 #
 # Put a blob's bytes at target, as a copy (never a link, for the same
 # reason store_blob_file copies). A target that already holds exactly
-# these bytes is left alone.
+# these bytes is left alone; held is the digest the settle ledger
+# vouches the target holds, when it does, so it is not read.
 # ================
-def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
-	if target.is_file() and file_digest(target) == sha:
+def lay_blob(variant_root: Path, sha: str, target: Path, held: str | None = None) -> None:
+	if held == sha:
+		return
+	if held is None and target.is_file() and file_digest(target) == sha:
 		return
 	target.parent.mkdir(parents=True, exist_ok=True)
 	if target.exists():
@@ -347,16 +352,20 @@ def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
 #
 # The rows one step changed between two snapshots: [path, sha] for a
 # file it left, [path, None] for one it removed. Files the step wrote
-# are blobbed as they are found.
+# are blobbed as they are found; one whose size and mtime the settle
+# ledger still vouches for (a link the step laid to an unchanged file)
+# is not read again.
 # ================
-def effect_between(variant_root: Path, before: dict, after: dict) -> list[list]:
+def effect_between(variant_root: Path, before: dict, after: dict, ledger: dict | None = None) -> list[list]:
+	ledger = ledger or {}
 	rows = []
 	for relative in sorted(set(before) | set(after)):
 		old, new = before.get(relative), after.get(relative)
 		if new is None:
 			rows.append([relative, None])
 		elif old is None or old[:2] != new[:2]:
-			rows.append([relative, store_blob_file(variant_root, new[2])])
+			held = variant_settle.trusted_digest(ledger, relative, new[0], new[1])
+			rows.append([relative, store_blob_file(variant_root, new[2], held)])
 	return rows
 
 
@@ -455,6 +464,8 @@ class Runner:
 		self.records: list[dict] = []
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
+		# The settle ledger, read once (ledger): what the last build left.
+		self._ledger: dict[str, list] | None = None
 
 	# ================
 	# register
@@ -796,6 +807,30 @@ class Runner:
 		return state, owners
 
 	# ================
+	# ledger
+	#
+	# The settle ledger (variant_settle.py), read on first use: the tree
+	# as the last successful build left it. It is written only after a
+	# build, so it holds for the whole of this one.
+	# ================
+	def ledger(self) -> dict[str, list]:
+		if self._ledger is None:
+			self._ledger = variant_settle.load_ledger(variant_settle.ledger_path(self.variant))
+		return self._ledger
+
+	# ================
+	# held
+	#
+	# The digest the ledger vouches a tree file holds, or None.
+	# ================
+	def held(self, relative: str, target: Path) -> str | None:
+		try:
+			stat = target.stat()
+		except OSError:
+			return None
+		return variant_settle.trusted_digest(self.ledger(), relative, stat.st_size, stat.st_mtime_ns)
+
+	# ================
 	# dirty_step
 	#
 	# The earliest step whose recorded files the tree no longer holds,
@@ -807,7 +842,7 @@ class Runner:
 	# ================
 	def dirty_step(self) -> int | None:
 		expected, owners = self.final_state()
-		ledger = variant_settle.load_ledger(variant_settle.ledger_path(self.variant))
+		ledger = self.ledger()
 		dirty: int | None = None
 		seen: set[str] = set()
 		for relative, absolute, stat in variant_settle.content_files(self.variant):
@@ -816,8 +851,7 @@ class Runner:
 			if sha is None:
 				absolute.unlink(missing_ok=True)
 				continue
-			known = ledger.get(relative)
-			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
+			if variant_settle.trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns):
 				continue
 			if file_digest(absolute) != sha and (dirty is None or owners[relative] < dirty):
 				dirty = owners[relative]
@@ -852,7 +886,7 @@ class Runner:
 					# again takes it back (variant_reuse.py, #4337).
 					variant_reuse.stash(self.variant, relative)
 				else:
-					lay_blob(self.variant, before, target)
+					lay_blob(self.variant, before, target, self.held(relative, target))
 		# Directories the undone steps leave empty go with them.
 		content = self.variant / variant_settle.CONTENT_ROOT
 		if content.is_dir():
@@ -906,7 +940,7 @@ class Runner:
 				if sha is None:
 					target.unlink(missing_ok=True)
 				else:
-					lay_blob(self.variant, sha, target)
+					lay_blob(self.variant, sha, target, self.held(relative, target))
 			self.records.append(self.reached_entry(step, entry))
 			self.advance(entry["effect"])
 			return decode_result(entry["result"], self.variant), "replayed"
@@ -921,7 +955,7 @@ class Runner:
 		value, reads, code, imported, functions, tree_reads = record_run(
 			lambda: step["function"](*arguments), self.variant
 		)
-		effect = effect_between(self.variant, before, snapshot(self.variant))
+		effect = effect_between(self.variant, before, snapshot(self.variant), self.ledger())
 		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}
 		try:
 			encoded = encode_result(value, self.variant)
