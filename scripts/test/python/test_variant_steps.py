@@ -21,6 +21,7 @@ import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.p
 import contextlib
 import importlib
 import io
+import hashlib
 import os
 import sys
 import tempfile
@@ -341,6 +342,27 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual(counters, {"writer": 1, "keeper": 1})
 		self.assertEqual((tree / "x.txt").read_bytes(), b"good")
 		self.assertEqual((tree / "sub" / "y.txt").read_bytes(), b"keep")
+
+	# ================
+	# test_a_tampered_file_without_its_blob_reruns_its_step
+	#
+	# The tree check lays a changed file back from its blob; with the
+	# blob gone it cannot, so the file's step runs again.
+	# ================
+	def test_a_tampered_file_without_its_blob_reruns_its_step(self):
+		counters: dict = {}
+		steps = [
+			self.write_step(counters, "writer", "x.txt", b"good", {"x": 1}),
+			self.write_step(counters, "keeper", "sub/y.txt", b"keep", {"y": 2}),
+		]
+		run_build(self.variant, steps)
+		tree = self.variant / "extracted"
+		(tree / "x.txt").write_bytes(b"evil!")
+		sha = hashlib.sha256(b"good").hexdigest()
+		variant_steps.blob_path(self.variant, sha).unlink()
+		run_build(self.variant, steps)
+		self.assertEqual(counters, {"writer": 2, "keeper": 1})
+		self.assertEqual((tree / "x.txt").read_bytes(), b"good")
 
 	# ================
 	# test_unrecordable_summary_runs_every_build

@@ -697,6 +697,15 @@ def stash_folders(variant_root: Path, removed: set[str]) -> list[str]:
 
 
 # ================
+# blobs_present
+#
+# Whether the store holds every blob an effect lays.
+# ================
+def blobs_present(variant_root: Path, effect: list[list]) -> bool:
+	return all(sha is None or blob_path(variant_root, sha).is_file() for _, sha in effect)
+
+
+# ================
 # effect_digest
 # ================
 def effect_digest(rows: list[list]) -> str:
@@ -792,6 +801,8 @@ class Runner:
 		# The tree's snapshot, taken at the first step that runs and kept
 		# current from each step's writes (SnapshotView).
 		self.view: SnapshotView | None = None
+		# Recorded files the tree check laid back from the store (repair).
+		self.repaired = 0
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
 
@@ -1148,6 +1159,13 @@ class Runner:
 	# drop): it is removed and names no step. Files whose size and
 	# time still match the settle ledger are trusted unread, as
 	# settle trusts them; the rest are hashed.
+	#
+	# A recorded file that changed or went missing is laid back from
+	# its blob, which holds exactly the bytes the journal names: the
+	# tree is the journal's again and no step reruns for it. Only a
+	# file whose blob is gone names its step. The r205-tree resume
+	# rolled back to base for files the failed later-mall step had
+	# rewritten after the last checkpoint, and replayed 72k files (80 s).
 	# ================
 	def dirty_step(self) -> int | None:
 		expected, owners = self.final_state()
@@ -1163,12 +1181,28 @@ class Runner:
 			known = ledger.get(relative)
 			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
 				continue
-			if identity_digest(self.variant, absolute, stat) != sha and (dirty is None or owners[relative] < dirty):
-				dirty = owners[relative]
+			if identity_digest(self.variant, absolute, stat) != sha:
+				dirty = self.repair(relative, sha, owners[relative], dirty)
 		for relative, index in owners.items():
-			if relative not in seen and (dirty is None or index < dirty):
-				dirty = index
+			if relative not in seen:
+				dirty = self.repair(relative, expected[relative], index, dirty)
+		if self.repaired:
+			print(f"variant: tree check laid {self.repaired} changed or missing files back from the store", flush=True)
 		return dirty
+
+	# ================
+	# repair
+	#
+	# One recorded file put back to the journal's bytes from its blob.
+	# Returns the dirty step: unchanged when the blob laid it back, else
+	# the earlier of the old one and the file's owner.
+	# ================
+	def repair(self, relative: str, sha: str, owner: int, dirty: int | None) -> int | None:
+		if blob_path(self.variant, sha).is_file():
+			lay_blob(self.variant, sha, self.variant / relative)
+			self.repaired += 1
+			return dirty
+		return owner if dirty is None or owner < dirty else dirty
 
 	# ================
 	# rollback
@@ -1254,7 +1288,9 @@ class Runner:
 		later = tuple(step["later"]()) if step["later"] else ()
 		later_key = arguments_digest(later) if later else ""
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
-		if now is not None and entry.get("key") == parts_key(step["name"], now):
+		# A replay lays the effect from the store; with a blob gone it
+		# cannot, so the step runs (a cleared or damaged store).
+		if now is not None and entry.get("key") == parts_key(step["name"], now) and blobs_present(self.variant, entry["effect"]):
 			for relative, sha in entry["effect"]:
 				target = self.variant / relative
 				if sha is None:
