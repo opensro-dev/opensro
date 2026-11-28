@@ -22,7 +22,8 @@ import {
 	resourceGlbOutput
 } from "../../build/char/resourceGlbOutput.mjs";
 import { expandCharacterInfoCodenames, resolveNpcModel } from "../../build/char/buildNpcModelAssets.mjs";
-import { bakeCharacterResource } from "../../build/char/npcResourceBake.mjs";
+import { bakeCharacterResource, DEATH_REQUIRED_STATES } from "../../build/char/npcResourceBake.mjs";
+import { loadOptionalDataAsset } from "../../build/shared/optionalDataAsset.mjs";
 import { preserveFreshNpcVatReferences } from "../../build/char/buildNpcVatAssets.mjs";
 import {
 	enabledCosReferences,
@@ -217,6 +218,30 @@ test("a monster bake publishes every authored state a skill can name (Captain Iv
 		assert.ok( baked.clips.includes( role ), role );
 	}
 });
+
+// v1.696 authors Yuno's death model with death (4) only; the variant has it
+// when the Jupiter import ran (SRO_JUPITER=on).
+const YUNO_DEATH_BSR = "res/mob/common/yuno_die.bsr";
+const yunoDeathPresent = (await loadOptionalDataAsset( YUNO_DEATH_BSR )) !== null;
+
+test( "a death model without deathLoop (36) bakes its death motion (Yuno, #4864)", {
+	skip: !yunoDeathPresent && "no Jupiter death model in this variant"
+}, async t => {
+	const dir = fs.mkdtempSync( path.join( os.tmpdir(), "yuno-die-bake-" ) );
+	t.after( () => fs.rmSync( dir, { recursive: true, force: true } ) );
+	const baked = await bakeCharacterResource(
+		YUNO_DEATH_BSR,
+		{
+			publicPath: "/assets/npc/test/yuno_die.glb",
+			diskPath: path.join( dir, "yuno_die.glb" )
+		},
+		true,
+		DEATH_REQUIRED_STATES
+	);
+	assert.equal( baked.animationStates.death?.stateId, 4 );
+	assert.equal( baked.animationStates.deathLoop, undefined );
+	assert.ok( baked.clips.includes( "death" ) );
+} );
 
 test("BSR outputs preserve native hierarchy and reject cross-resource collisions", () => {
 	const europe = resourceGlbOutput( "res/mob/europe/wolf.bsr", {
