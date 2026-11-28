@@ -89,9 +89,9 @@ class TombBoxImportTest(unittest.TestCase):
 	# ================
 	def run_import(self, vsro, native, output, flag="on"):
 		self.pinned = []
-		env = {tomb.FLAG: flag, tables.ROOT_ENV: str(vsro)}
+		env = {tomb.FLAG: flag}
 		with mock.patch.object(tables, "require_vsro_pin", lambda root, names: self.pinned.append(tuple(names))):
-			return tomb.add_tomb_boxes(native, output, env)
+			return tomb.add_tomb_boxes(vsro, native, output, env)
 
 	# ================
 	# shard_rows
@@ -237,7 +237,7 @@ class TombBoxImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, text_root = self.fixture(Path(root))
 			with self.assertRaisesRegex(SystemExit, tables.ROOT_ENV):
-				tomb.add_tomb_boxes(native, output, {tomb.FLAG: "on"})
+				tomb.add_tomb_boxes(None, native, output, {tomb.FLAG: "on", tables.ROOT_ENV: str(vsro)})
 
 
 if __name__ == "__main__":

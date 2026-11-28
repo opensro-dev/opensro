@@ -118,6 +118,21 @@ LATER_LAYERS = (
 )
 
 
+# The layers that read the pinned VSRO client take the root the variant
+# build names first, as the steps outside this table do (roc, the
+# fortresses); the rest read the native tree and their own later client.
+VSRO_LAYERS = frozenset({"tombBoxes"})
+
+
+# ================
+# layer_arguments
+#
+# What the variant build registers a layer's step with.
+# ================
+def layer_arguments(key, vsro_root, native, out):
+	return (vsro_root, native, out) if key in VSRO_LAYERS else (native, out)
+
+
 # ================
 # step_name
 #

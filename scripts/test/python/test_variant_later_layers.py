@@ -12,6 +12,7 @@ so registering a layer never shifts the results of the steps after it.
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
 import contextlib
+import inspect
 import io
 import tempfile
 import unittest
@@ -42,6 +43,22 @@ class LaterLayerSteps(unittest.TestCase):
 		names = [variant_later_layers.step_name(key) for key, _ in variant_later_layers.LATER_LAYERS]
 		self.assertEqual(len(names), len(set(names)))
 		self.assertTrue(all(name.startswith("later-") for name in names))
+
+	# ================
+	# test_every_layer_takes_the_arguments_it_is_registered_with
+	#
+	# r205's build stopped at the tomb boxes: the layer read the VSRO
+	# root from a shell variable the release strips, though the build
+	# holds the root. Each layer binds the arguments the builder gives
+	# it, and a layer that reads the VSRO client is given the root.
+	# ================
+	def test_every_layer_takes_the_arguments_it_is_registered_with(self):
+		for key, add in variant_later_layers.LATER_LAYERS:
+			arguments = variant_later_layers.layer_arguments(key, "vsro", "native", "out")
+			with self.subTest(layer=key):
+				inspect.signature(add).bind(*arguments)
+		self.assertEqual(variant_later_layers.layer_arguments("tombBoxes", "vsro", "native", "out"),
+			("vsro", "native", "out"))
 
 	# ================
 	# test_results_are_taken_by_name

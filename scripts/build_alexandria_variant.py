@@ -223,7 +223,8 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# alone: as one step, any layer's change reran all of them, 380-445 s
 	# in r204j/r204l (#4337 item 11).
 	for key, add in variant_later_layers.LATER_LAYERS:
-		runner.register(variant_later_layers.step_name(key), add, (native, out,))
+		runner.register(variant_later_layers.step_name(key), add,
+			variant_later_layers.layer_arguments(key, vsro_root, native, out))
 	# The later client's character title table (#3502): later-native,
 	# no switch, so it is a stage here rather than a layer - titles.txt
 	# joins the variant's server textdata after the layers merged
