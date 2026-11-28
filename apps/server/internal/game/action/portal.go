@@ -258,7 +258,7 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 	if err != nil {
 		return err
 	}
-	bindArenaManagerSource(catalog, rt.NpcRoster)
+	catalog = bindArenaManagerSource(catalog, rt.NpcRoster)
 	rt.portals = catalog
 	fortresses, err := loadFortressCatalog(dir)
 	if err != nil {

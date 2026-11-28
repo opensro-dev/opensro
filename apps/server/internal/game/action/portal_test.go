@@ -567,12 +567,15 @@ func TestArenaManagerRowOwnsTheMuhanHub(t *testing.T) {
 			{Codename: styria.ManagerCodename, RefObjID: ref},
 			{Codename: "NPC_OTHER", RefObjID: 777},
 		}
-		bindArenaManagerSource(catalog, roster)
-		if catalog.sources[ref] != 227 {
-			t.Fatalf("manager row %d does not own the hub: %v", ref, catalog.sources)
+		bound := bindArenaManagerSource(catalog, roster)
+		if bound.sources[ref] != 227 {
+			t.Fatalf("manager row %d does not own the hub: %v", ref, bound.sources)
 		}
-		if _, ok := catalog.sources[777]; ok {
-			t.Fatalf("another NPC took the hub: %v", catalog.sources)
+		if _, ok := bound.sources[777]; ok {
+			t.Fatalf("another NPC took the hub: %v", bound.sources)
+		}
+		if _, ok := catalog.sources[treeManager]; ok && ref == treeManager {
+			t.Fatalf("the binding wrote into the loaded catalogue: %v", catalog.sources)
 		}
 	}
 }
@@ -608,5 +611,14 @@ func TestArenaManagerStandGetsTheHubLinks(t *testing.T) {
 		if _, ok := rt.portals.links[[2]uint32{id, gate}]; !ok {
 			t.Fatalf("hub link to gate %d missing", gate)
 		}
+	}
+	// The loaded catalogue is shared: a fresh load must not carry this
+	// runtime's binding.
+	fresh, err := loadPortalCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fresh.sources[24642]; ok {
+		t.Fatal("the binding leaked into the shared catalogue")
 	}
 }
