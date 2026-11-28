@@ -47,6 +47,7 @@ single source file up to SMALL_FILE (the Arabia population).
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -55,6 +56,7 @@ import subprocess
 from pathlib import Path
 
 import digest_cache
+import build_progress
 import state_document
 import tree_scan
 import variant_settle
@@ -66,6 +68,7 @@ STAMP_VERSION = 1
 STAMP_NAME = "variant-stamp.json"
 BUILDER = Path(__file__).with_name("build_alexandria_variant.py")
 CODE_STAMP = REPO_ROOT / "scripts" / "build" / "shared" / "codeStamp.mjs"
+CODE_STAMP_WORKER = CODE_STAMP.with_name("codeStampWorker.mjs")
 # SRO_* variables the variant never reads: they name the asset build's own
 # outputs (sro_paths resolves them, the importers never open them) or set
 # how many workers run, not what they produce. SRO_CENSUS_JOBS is the UI
@@ -98,14 +101,6 @@ SMALL_FILE = 64 << 20
 # files never meets the command line's length limit; the repository root
 # is passed only by callers keying a tree other than this checkout (the
 # variant step tests).
-CODE_STAMP_SCRIPT = (
-	"const { pathToFileURL } = await import( 'node:url' );"
-	"const { readFileSync } = await import( 'node:fs' );"
-	"const [ owner, name, root ] = process.argv.slice( 1 );"
-	"const [ entry, ...rest ] = JSON.parse( readFileSync( 0, 'utf8' ) );"
-	"const stamp = await import( pathToFileURL( owner ).href );"
-	"console.log( JSON.stringify( await stamp[name]( entry, root || undefined, ...rest ) ) );"
-)
 
 
 # ================
@@ -125,18 +120,65 @@ def stamp_path(variant_root: Path) -> Path:
 # step from its own module through here (variant_steps.py).
 # ================
 def code_stamp(export: str, entry=BUILDER, repository_root: Path | None = None, rest=()):
-	argv = ["node", "--input-type=module", "-e", CODE_STAMP_SCRIPT, str(CODE_STAMP), export]
-	if repository_root is not None:
-		argv.append(str(repository_root))
 	def plain(value):
 		return [plain(item) for item in value] if isinstance(value, (list, tuple)) else str(value)
-	result = subprocess.run(
-		argv, cwd=REPO_ROOT, input=json.dumps([plain(entry)] + [plain(item) for item in rest]),
-		capture_output=True, text=True, encoding="utf-8", check=False
-	)
-	if result.returncode != 0:
-		raise SystemExit(f"variant stamp: {export} failed (exit {result.returncode}):\n{result.stderr}")
-	return json.loads(result.stdout)
+	root = None if repository_root is None else str(repository_root)
+	return stamp_worker().ask(export, [plain(entry), root] + [plain(item) for item in rest])
+
+
+# ================
+# StampWorker
+#
+# The build's one codeStampWorker.mjs process: started on the first ask,
+# asked over JSON lines, ended at exit. Each ask used to start Node and
+# load the stamp modules again (0.30 s of a 0.47 s answer, every step);
+# the worker also keeps each unchanged file's text and parse between
+# asks. Starts and asks are counted in the build's phase tally.
+# ================
+class StampWorker:
+	def __init__(self):
+		self.process = None
+
+	def ask(self, export: str, args: list):
+		with build_progress.measure("code-stamp"):
+			if self.process is None or self.process.poll() is not None:
+				with build_progress.measure("start", files=1):
+					self.process = subprocess.Popen(
+						["node", str(CODE_STAMP_WORKER)], cwd=REPO_ROOT, stdin=subprocess.PIPE,
+						stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+					)
+			self.process.stdin.write(json.dumps({"export": export, "args": args}) + "\n")
+			self.process.stdin.flush()
+			line = self.process.stdout.readline()
+		if not line:
+			raise SystemExit(f"variant stamp: the code stamp worker ended while answering {export}")
+		reply = json.loads(line)
+		if not reply.get("ok"):
+			raise SystemExit(f"variant stamp: {export} failed:\n{reply.get('error')}")
+		counts = reply.get("counts") or {}
+		build_progress.add("code-stamp/sources", 0.0, files=counts.get("reads", 0))
+		return reply["value"]
+
+	def close(self):
+		if self.process is not None and self.process.poll() is None:
+			self.process.stdin.close()
+			try:
+				self.process.wait(timeout=WORKER_EXIT_SECONDS)
+			except subprocess.TimeoutExpired:
+				self.process.kill()
+		self.process = None
+
+
+WORKER_EXIT_SECONDS = 5
+_worker: StampWorker | None = None
+
+
+def stamp_worker() -> StampWorker:
+	global _worker
+	if _worker is None:
+		_worker = StampWorker()
+		atexit.register(_worker.close)
+	return _worker
 
 
 # ================
