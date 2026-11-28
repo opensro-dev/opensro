@@ -332,16 +332,24 @@ computeResourceBuildFingerprint
 
 keys names the functions behind the key roots (a root hashed from a
 function's output rather than from files); tests pass their own so no
-Go tool runs.
+Go tool runs. select, when given, keeps only the roots it accepts, and
+codeRoots false leaves out the build entries' code closure (walking it
+costs about 4 s): a test of how the parts combine (a baseline, an
+exports key, a knob) reads a few roots instead of the whole tree's
+147,000 files. The build passes neither.
 ================
 */
-export async function computeResourceBuildFingerprint( keys = { serverExports: serverExportsKey } ) {
+export async function computeResourceBuildFingerprint(
+	keys = { serverExports: serverExportsKey },
+	{ select = undefined, codeRoots = true } = {}
+) {
 	const startedAt = performance.now();
 	const lines = [];
 	const roots = [];
 	const hashes = await sourceHashes();
 
-	for ( const root of [ ...FINGERPRINT_ROOTS, ...(await dynamicRoots()) ] ) {
+	const every = [ ...FINGERPRINT_ROOTS, ...(await dynamicRoots( codeRoots )) ];
+	for ( const root of select ? every.filter( select ) : every ) {
 		const rootLines = [];
 		if ( root.key ) rootLines.push( `${root.label}|key|${await keys[root.key]()}` );
 		else await collectRoot( root, rootLines, hashes );
@@ -446,9 +454,9 @@ The code closure of the build entries (each file its own root, so a miss
 names it) and the pack-layout baseline when one is set.
 ================
 */
-async function dynamicRoots() {
+async function dynamicRoots( withCode = true ) {
 	const files = new Set();
-	for ( const entry of CODE_ENTRIES ) {
+	for ( const entry of withCode ? CODE_ENTRIES : [] ) {
 		for ( const file of await codeClosure( entry ) ) files.add( file );
 	}
 	const roots = [ ...files ].sort().map( ( absolutePath ) => ({
