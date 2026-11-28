@@ -121,6 +121,13 @@ INFERRED_SOURCE = {"name": "inferred", "char_shard": "characterdata_340000.txt",
 	"skill_shard": "skilldata_340000.txt", "report": ".opensro-pets-inferred.json", "pins": None, "infer": True}
 SOURCES = (VSRO_SOURCE, V1696_SOURCE, ARCHIVE_SOURCE, INFERRED_SOURCE)
 
+# Name keys a later source spells with a typo and ships no text under,
+# each mapped to the key whose row is its title. v1.696 names its Dark
+# Griffin event scroll SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A; every other event
+# scroll shares its twin's key, here SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A.
+# Inferred: the doubled underscore is a source typo. The table names each
+# typo, so a new one still stops the title check instead of being healed.
+NAME_KEY_TYPOS = {"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"}
 EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_")
 # A developer's test row (v1.696 COS_T_BEHEMOTH_TEST: no scroll, a copy
 # of the Behemoth) is no kind at all (mall_avatar_import's _TEST rule).
@@ -508,8 +515,10 @@ def _manifest_with(output, manifest_name, shard):
 #
 # Name text for the imported kinds: rows the later object table carries
 # under the kinds' name keys, appended to the staging name table where
-# the native one lacks them. Missing keys are reported, not fatal (a
-# kind whose name never arrived is still listed for the follow-up).
+# the native one lacks them. A key NAME_KEY_TYPOS lists, with no row of
+# its own, takes the row of the key the table maps it to (reported as
+# nameTextTypos). Missing keys are reported, not fatal (a kind whose name never arrived is still listed
+# for the follow-up).
 # ================
 def _merge_name_text(output, char_rows, item_rows, later_text, report):
 	name_path = safe_target(Path(output) / TEXT_ROOT, "textdataname.txt")
@@ -520,11 +529,18 @@ def _merge_name_text(output, char_rows, item_rows, later_text, report):
 	# later_text_row brings a v1.696 17-column row (text id after the
 	# service cell) to the VSRO layout this merge reads, as stage_kinds
 	# does; a VSRO row passes through unchanged.
-	texts = [[row[0], row[1], row[2], "", "", row[5], row[4], row[7], row[8], row[9], ""]
+	later = [[row[0], row[1], row[2], "", "", row[5], row[4], row[7], row[8], row[9], ""]
 		for row in (later_world_import.later_text_row(row) for row in characters.translation_rows(later_text))
-		if len(row) >= 10 and row[1] in wanted]
+		if len(row) >= 10]
+	texts = [row for row in later if row[1] in wanted]
+	later = {row[1]: row for row in reversed(later)}
+	typos = {key: NAME_KEY_TYPOS[key] for key in sorted(wanted - later.keys())
+		if NAME_KEY_TYPOS.get(key) in later}
+	texts += [[later[single][0], key, *later[single][2:]] for key, single in typos.items()]
 	if texts:
 		write_atomically(name_path, characters.append_rows(base, texts))
+	if typos:
+		report["nameTextTypos"] = typos
 	report["missingNameText"] = sorted(wanted - {row[1] for row in texts})
 
 

@@ -483,6 +483,40 @@ class ArchiveTests(unittest.TestCase):
 			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in name_rows if len(row) > 1})
 
+	def _typo_import(self, twin, typo):
+		# Two scrolls of one kind: twin's name key has its row, typo's
+		# (twin's code with a doubled underscore) has none.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_" + twin, "k", "", "", "Dog scroll", "Dog scroll", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)],
+				[scroll(twin, 9002, "COS_P_DOG"), scroll(typo, 9003, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			return report, {row[1]: row[2:] for row in name_rows if len(row) > 1}
+
+	def test_the_listed_dark_griffin_typo_takes_its_twins_title(self):
+		# #4857: v1.696 keys its Dark Griffin event scroll ..._ASS__GRYPHON_A
+		# and ships text only under ..._ASS_GRYPHON_A; untitled, the item
+		# stops the build's title check.
+		report, by_key = self._typo_import("ITEM_PET2_SCROLL_ASS_GRYPHON_A", "ITEM_PET2_SCROLL_ASS__GRYPHON_A")
+		self.assertEqual(report["missingNameText"], [])
+		self.assertEqual(report["nameTextTypos"],
+			{"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"})
+		self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A"), by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"])
+
+	def test_an_unlisted_doubled_underscore_key_stays_missing(self):
+		# Only a typo NAME_KEY_TYPOS names is healed: any other gap still
+		# reaches the title check, which stops publication on it.
+		report, by_key = self._typo_import("ITEM_PET_DOG", "ITEM_PET__DOG")
+		self.assertIn("SN_ITEM_PET__DOG", report["missingNameText"])
+		self.assertNotIn("nameTextTypos", report)
+		self.assertNotIn("SN_ITEM_PET__DOG", by_key)
+
 	def test_v1696_name_text_behind_a_shard_index_is_found(self):
 		# v1.696 ships textdata_object.txt as an index of TextData_Object_<n>
 		# parts, and each part's rows carry 17 columns: a numeric text id
