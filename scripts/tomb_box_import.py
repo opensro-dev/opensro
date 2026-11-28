@@ -114,8 +114,12 @@ def select_kinds(later):
 # On, the two guards stage from the pinned VSRO client's Media; on
 # without that client refuses before anything is read, since a build
 # that silently lacks them leaves the box event's guards unsummonable.
+# vsro_root is the client the variant build names, as roc and the
+# fortresses take it (variant_later_layers.layer_arguments): r205's
+# release build names it by argument and strips every SRO_ shell
+# variable, so a root read from the environment was never there.
 # ================
-def add_tomb_boxes(native, out, env=os.environ):
+def add_tomb_boxes(vsro_root, native, out, env=os.environ):
 	native, output = Path(native).resolve(), Path(out).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("tomb treasure boxes overlay must be separate from native extraction")
@@ -124,10 +128,9 @@ def add_tomb_boxes(native, out, env=os.environ):
 	if not flag_enabled(env):
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
-	root = env.get(tables.ROOT_ENV, "").strip()
-	if not root:
+	if not vsro_root:
 		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {tables.ROOT_ENV}.")
-	vsro_root = Path(root)
+	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, ("Media",))
 	text_root = output / TEXT_ROOT
 	_, handle, media = tables.open_archive(vsro_root, "Media")
@@ -160,11 +163,8 @@ def main():
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
-	env = dict(os.environ)
-	env[FLAG] = "on"
-	if args.vsro_root:
-		env[tables.ROOT_ENV] = args.vsro_root
-	print(json.dumps(add_tomb_boxes(args.native_extracted, args.output, env), indent=2))
+	env = {**os.environ, FLAG: "on"}
+	print(json.dumps(add_tomb_boxes(args.vsro_root, args.native_extracted, args.output, env), indent=2))
 
 
 if __name__ == "__main__":
