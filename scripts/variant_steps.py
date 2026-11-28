@@ -145,9 +145,26 @@ def copy_blob(source: Path, target: Path):
 	staged = staging_name(target, "copying")
 	try:
 		shutil.copy2(source, staged)
-		os.replace(staged, target)
+		place_blob(staged, target)
 	finally:
 		staged.unlink(missing_ok=True)
+
+
+# ================
+# place_blob
+#
+# Renames a staged blob into place. A blob is named by its sha, so one
+# another thread placed first holds the same bytes: Windows refuses the
+# second rename ("Access is denied") while the first is still settling,
+# which the r205-tree cold run hit in later-mall. Only a refusal with no
+# blob in place is an error.
+# ================
+def place_blob(staged: Path, target: Path):
+	try:
+		os.replace(staged, target)
+	except OSError:
+		if not target.is_file():
+			raise
 
 
 # ================
@@ -168,7 +185,7 @@ def link_blob(source: Path, target: Path) -> bool:
 	try:
 		staged.unlink(missing_ok=True)
 		os.link(source, staged)
-		os.replace(staged, target)
+		place_blob(staged, target)
 		return True
 	except OSError:
 		staged.unlink(missing_ok=True)
