@@ -69,6 +69,7 @@ nor their listings exist and the native stock is untouched.
 ================
 */
 func TestLoadMallNasrunShelvesFollowTheSwitch(t *testing.T) {
+	t.Setenv(nasrun.UniqueDropsEnv, "off")
 	scrap := func(code string) []string {
 		row := []string{"1", "15", code, "ITEM"}
 		for len(row) < 20 {

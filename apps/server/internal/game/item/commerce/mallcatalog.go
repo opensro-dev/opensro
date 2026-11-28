@@ -190,8 +190,9 @@ at purchase time to reject stale slot mappings. All active mall rows must have
 a package and a price, so a partial catalogue cannot silently ship. extra
 lists further packages (SRO_MALL_EXTRA_GOODS, mallextra.go); nil is the
 shipped mall. categories authors the later client's category layout
-(SRO_MALL_CATEGORIES, mallcategories.go) on top of it; false is the shipped
-mall. refs names the items an authored package sells.
+(SRO_MALL_CATEGORIES, mallcategories.go) on top of it; false keeps the carried
+layout. The Nasrun switches gate their shelves and authored jewel independently
+of categories. refs names the items an authored package sells.
 ================
 */
 func LoadMall(dir string, extra []MallExtraGood, categories bool, refs enterworld.ItemRefSource) (*MallCatalog, error) {
@@ -215,6 +216,9 @@ func LoadMall(dir string, extra []MallExtraGood, categories bool, refs enterworl
 		return nil, err
 	}
 	dropNasrunMallTables(tables)
+	if err := addNasrunMallRows(tables, refs); err != nil {
+		return nil, err
+	}
 	var badges map[string]string
 	if categories {
 		var err error
@@ -251,34 +255,26 @@ func LoadMall(dir string, extra []MallExtraGood, categories bool, refs enterworl
 	return catalog, nil
 }
 
-// nasrunMallTabCodes are the later mall's Devil's Spirit shelves
-// (v1.696 refshoptab 4409/4410), carried into the built tree by
-// scripts/later_mall_goods.py (#4240 part 4).
-var nasrunMallTabCodes = map[string]bool{
-	"MALL_PREMIUM_NASRUN":     true,
-	"MALL_PREMIUM_NASRUN_ETC": true,
-}
-
 /*
 ================
 dropNasrunMallTables
 
-Port-only, not native (#4240 part 4). The built tree carries the
-later mall's two Nasrun shelves whenever the build stamped them
-(SRO_NASRUN at build time), but the server owns the same switch at
-run time: while it is off, the shelves and their listings leave
-with it, so a Nasrun build on a native shard still serves the
-v1.150 mall exactly. Runs before the category layout, whose own
-Nasrun goods are gated the same way (mallcategories.go).
+The carried later-client shelves require SRO_NASRUN at runtime.
+Port-only, not native (#4360): the unique-only rule additionally hides
+Awakening Item, before tab indices and slots are assigned. Others stays
+for extension gear and the layout's summon scrolls.
 ================
 */
 func dropNasrunMallTables(tables map[string][][]string) {
-	if nasrun.Enabled(os.Getenv(nasrun.Env)) {
-		return
+	enabled := nasrun.Enabled(os.Getenv(nasrun.Env))
+	uniqueDrops := nasrun.UniqueDropsEnabled(os.Getenv)
+	drop := map[string]bool{
+		"MALL_PREMIUM_NASRUN":     !enabled || uniqueDrops,
+		"MALL_PREMIUM_NASRUN_ETC": !enabled,
 	}
 	goods := tables["refshopgoods"][:0]
 	for _, row := range tables["refshopgoods"] {
-		if len(row) > 2 && nasrunMallTabCodes[row[2]] {
+		if len(row) > 2 && drop[row[2]] {
 			continue
 		}
 		goods = append(goods, row)
@@ -286,7 +282,7 @@ func dropNasrunMallTables(tables map[string][][]string) {
 	tables["refshopgoods"] = goods
 	tabs := tables["refshoptab"][:0]
 	for _, row := range tables["refshoptab"] {
-		if len(row) > 3 && nasrunMallTabCodes[row[3]] {
+		if len(row) > 3 && drop[row[3]] {
 			continue
 		}
 		tabs = append(tabs, row)

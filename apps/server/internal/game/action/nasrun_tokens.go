@@ -3,7 +3,8 @@
 
 nasrun_tokens.go - Devil's Spirit tokens paid in a unique's settlement
 
-Port-only, not native (#3456 step 3a), on with SRO_NASRUN. The rules are
+Port-only, not native (#3456 step 3a), on with both SRO_NASRUN and
+SRO_NASRUN_UNIQUE_DROPS. The rules are
 game/nasrun/tokens.go; this file decides who earns and writes the award.
 Off, the default, is native: no kill pays a token and nothing is sent.
 

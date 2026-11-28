@@ -1,19 +1,20 @@
 /*
 ===========================================================================
 
-mallcategories_gears_test.go - Premium > Gears excludes gears magic stones
+mallcategories_gears_test.go - Premium's v1.696 tabs and excluded gears stones
 
 Port-only, not native (issue #3257): the 112 gears stones stay
 unlisted even when their imported rows stand. The layout keeps its
-93 offers, and without Nasrun goods it writes no Gears tab at all
-(#4846). Bought stones still use the alchemy stone path (alchemy
-package).
+93 offers without Nasrun goods, with only Premium and Others. Carried
+v1.696 tabs hold the Nasrun goods and share Others with summon scrolls,
+with one listing per package. Bought stones still use the alchemy path.
 
 ===========================================================================
 */
 package commerce
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -57,7 +58,7 @@ gearsStubRefs::ItemRefByID
 */
 func (s gearsStubRefs) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 	for _, ref := range s.extra {
-		if ref.RefObjID == id {
+		if ref != nil && ref.RefObjID == id {
 			return ref, true
 		}
 	}
@@ -69,8 +70,7 @@ func (s gearsStubRefs) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 TestMallCategoriesGearsNeverListStones
 
 An imported gears stone stays unlisted: the catalogue keeps its 93
-layout offers, and with SRO_NASRUN off Premium has no Gears tab, since
-nothing would stand in it.
+layout offers and Premium's Others tab holds only the summon scrolls.
 ================
 */
 func TestMallCategoriesGearsNeverListStones(t *testing.T) {
@@ -93,8 +93,8 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 	if listed := mallOfferNamed(catalog, "PACKAGE_"+stone); listed != nil {
 		t.Fatalf("mall lists imported gears stone: %+v", listed)
 	}
-	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
-		t.Fatalf("Gears tab %+v stands with an imported stone and no Nasrun goods", gears)
+	if others := mallOffersOn(catalog, 4, 1); len(others) != 3 {
+		t.Fatalf("Others tab holds %+v with an imported stone, want 3 summon scrolls", others)
 	}
 	if err := catalog.Hydrate(refs); err != nil {
 		t.Fatal(err)
@@ -105,8 +105,9 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 ================
 TestMallCategoriesGearsAbsentWithoutImport
 
-No imported rows, no listings: the 93 layout offers and no Gears
-tab, exactly the catalogue a build without the later client boots.
+No imported rows, no gears listings: Premium's Others tab holds the
+summon scrolls among the 93 layout offers a build without the later
+client boots.
 ================
 */
 func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
@@ -121,8 +122,8 @@ func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
 	if len(catalog.Offers) != 93 {
 		t.Fatalf("layout mall without gears rows: %d offers, want 93", len(catalog.Offers))
 	}
-	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
-		t.Fatalf("Gears tab %+v stands without the import", gears)
+	if others := mallOffersOn(catalog, 4, 1); len(others) != 3 {
+		t.Fatalf("Others tab holds %+v without the import, want 3 summon scrolls", others)
 	}
 }
 
@@ -159,103 +160,238 @@ func nasrunStubRefs(dir string) gearsStubRefs {
 
 /*
 ================
-TestMallCategoriesNasrunGoodsListWithTheSystem
+TestLoadMallNasrunSwitchMatrix
 
-The Devil's Spirit system stands now (#3456): with SRO_NASRUN on
-and their imported rows staged, the six Spirits, the extension
-gear and Sabakun's jewel list in Premium's Gears tab, the Spirits
-and the gear at the later mall's prices
-(150 and 50 silk, #4240 part 4), the jewel at the authored 30,
-all badged new, and the quotes resolve (#3456 step 5; replaces
-the #3331 refusal test, which stood until the system did).
+All switch combinations preserve carried prices and one listing per
+package. The unique-only rule removes Awakening Item before addressing;
+the optional layout badges offers and shares Others with summon scrolls.
+Missing carried tabs never cause the layout to invent Nasrun listings.
 ================
 */
-func TestMallCategoriesNasrunGoodsListWithTheSystem(t *testing.T) {
-	tier.Long(t, "Nasrun goods list in Premium > Gears with SRO_NASRUN on")
-	t.Setenv(nasrun.Env, "on")
+func TestLoadMallNasrunSwitchMatrix(t *testing.T) {
+	tier.Long(t, "Premium follows the carried v1.696 tabs and the Nasrun switch")
 	dir := gamedatatest.TextdataDir(t)
 	refs := nasrunStubRefs(dir)
-	catalog, err := LoadMall(dir, nil, true, refs)
-	if err != nil {
-		t.Fatal(err)
+	tables := map[string][][]string{}
+	for _, name := range []string{
+		"refshopgroup", "refmappingshopgroup", "refmappingshopwithtab", "refshoptab",
+		"refshopgoods", "refpackageitem", "refpricepolicyofitem", "refscrapofpackageitem",
+		"refconditiontosellpackageitem", "refrewardpolicytosellpackageitem",
+	} {
+		rows, err := mallTable(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tables[name] = rows
 	}
-	// The 93 layout offers plus the six Spirits, the gear and the jewel.
-	if len(catalog.Offers) != 101 {
-		t.Fatalf("layout mall with the Nasrun rows: %d offers, want 101", len(catalog.Offers))
+	var premium MallTab
+	for _, row := range tables["refshoptab"] {
+		if len(row) >= 6 && row[4] == "MALL_PREMIUM_GROUP1" && row[0] == "1" {
+			premium = MallTab{Shop: 4, Tab: 0, Category: "MALL_PREMIUM", Code: row[3], Label: row[5]}
+			break
+		}
 	}
-	wantSilk := map[string]uint32{}
+	if premium.Code == "" {
+		t.Fatal("the shipped mall has no Premium tab")
+	}
+	tables["refshoptab"] = append(tables["refshoptab"],
+		[]string{"1", "11", "4409", "MALL_PREMIUM_NASRUN", "MALL_PREMIUM_GROUP1", "UIIT_STT_SILKMALL_PREMIUM_NASRUN"},
+		[]string{"1", "11", "4410", "MALL_PREMIUM_NASRUN_ETC", "MALL_PREMIUM_GROUP1", "UIIT_STT_SILKMALL_PREMIUM_NASRUN_ETC"})
+	// Stage the seven carried v1.696 listings, including package data.
+	// The jewel is authored at load time and has no carried listing.
+	var carried []MallExtraGood
 	for _, spirit := range nasrunSpirits {
-		wantSilk["PACKAGE_"+spirit] = nasrunSpiritSilk
+		carried = append(carried, MallExtraGood{Tab: "MALL_PREMIUM_NASRUN",
+			Package: "PACKAGE_" + spirit, Item: spirit, Silk: 150})
 	}
-	wantSilk["PACKAGE_"+nasrunGear] = nasrunGearSilk
-	wantSilk["PACKAGE_"+nasrunJewel] = nasrunJewelSilk
-	// With goods to sell the Gears tab is written, before Others.
-	gears, others := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"), mallTabCoded(catalog, "MALL_PREMIUM_OTHERS")
-	if gears == nil || others == nil || gears.Shop != others.Shop || gears.Tab+1 != others.Tab {
-		t.Fatalf("Premium tabs Gears %+v and Others %+v, want Gears just before Others", gears, others)
-	}
-	for _, offer := range mallOffersIn(catalog, "MALL_PREMIUM_GEARS") {
-		want, nasrunGood := wantSilk[offer.Code]
-		if !nasrunGood {
-			continue
+	carried = append(carried, MallExtraGood{Tab: "MALL_PREMIUM_NASRUN_ETC",
+		Package: "PACKAGE_" + nasrunGear, Item: nasrunGear, Silk: 50})
+	for index, good := range carried {
+		if err := authorMallPackage(tables, good, refs, uint32(51522+index)); err != nil {
+			t.Fatal(err)
 		}
-		delete(wantSilk, offer.Code)
-		if offer.Silk != want || offer.Badge != mallBadgeNew {
-			t.Fatalf("%s = %d silk badged %q, want %d silk badged new",
-				offer.Code, offer.Silk, offer.Badge, want)
+		slot := index
+		if good.Item == nasrunGear {
+			slot = 0
 		}
+		tables["refshopgoods"] = append(tables["refshopgoods"],
+			[]string{"1", "11", good.Tab, good.Package, strconv.Itoa(slot)})
 	}
-	if len(wantSilk) != 0 {
-		t.Fatalf("Gears tab holds no %v", wantSilk)
-	}
-	if err := catalog.Hydrate(refs); err != nil {
-		t.Fatal(err)
-	}
-	listed := *mallOfferNamed(catalog, "PACKAGE_"+nasrunJewel)
-	if len(listed.ItemIDs) != 1 || listed.ItemIDs[0] != 24417 {
-		t.Fatalf("jewel contents = %v, want the imported jewel id", listed.ItemIDs)
-	}
-	quote, err := catalog.Quote(wire.MallPurchase{
-		Group: listed.Group, Shop: listed.Shop, Tab: listed.Tab, Slot: listed.Slot,
-		Package: listed.PackageID, Quantity: 1,
-	})
-	if err != nil || quote.Cost.Silk != nasrunJewelSilk {
-		t.Fatalf("jewel quote = %+v, %v; want %d silk", quote.Cost, err, nasrunJewelSilk)
-	}
-	spirit := *mallOfferNamed(catalog, "PACKAGE_"+nasrunSpirits[0])
-	quote, err = catalog.Quote(wire.MallPurchase{
-		Group: spirit.Group, Shop: spirit.Shop, Tab: spirit.Tab, Slot: spirit.Slot,
-		Package: spirit.PackageID, Quantity: 1,
-	})
-	if err != nil || quote.Cost.Silk != nasrunSpiritSilk {
-		t.Fatalf("spirit quote = %+v, %v; want %d silk", quote.Cost, err, nasrunSpiritSilk)
-	}
-}
+	staged := t.TempDir()
+	writeMallTables(t, staged, tables)
 
-/*
-================
-TestMallCategoriesNasrunGoodsOffWithoutTheSystem
-
-The same rows in the table but SRO_NASRUN off: nothing lists, so a
-mall never sells an item the (unported or switched-off) system
-cannot use (#3331).
-================
-*/
-func TestMallCategoriesNasrunGoodsOffWithoutTheSystem(t *testing.T) {
-	tier.Long(t, "Nasrun goods stay unlisted with SRO_NASRUN off")
-	t.Setenv(nasrun.Env, "")
-	dir := gamedatatest.TextdataDir(t)
-	refs := nasrunStubRefs(dir)
-	catalog, err := LoadMall(dir, nil, true, refs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall with SRO_NASRUN off: %d offers, want 93", len(catalog.Offers))
-	}
-	for _, offer := range catalog.Offers {
-		if strings.Contains(offer.Code, "NASRUN") {
-			t.Fatalf("mall lists %s with SRO_NASRUN off", offer.Code)
-		}
+	for _, scenario := range []struct {
+		name        string
+		dir         string
+		nasrun      string
+		uniqueDrops string
+		categories  bool
+		omitTab     string
+		omitJewel   bool
+		wantSpirits bool
+		wantOthers  bool
+		wantJewel   bool
+	}{
+		{name: "system off layout off", dir: staged, nasrun: "off", uniqueDrops: "off"},
+		{name: "system off unique on layout off", dir: staged, nasrun: "off", uniqueDrops: "on"},
+		{name: "system off layout on", dir: staged, nasrun: "off", uniqueDrops: "off", categories: true},
+		{name: "system off unique on layout on", dir: staged, nasrun: "off", uniqueDrops: "on", categories: true},
+		{name: "native later mall", dir: staged, nasrun: "on", uniqueDrops: "off", wantSpirits: true, wantOthers: true, wantJewel: true},
+		{name: "native later mall with layout", dir: staged, nasrun: "on", uniqueDrops: "off", categories: true, wantSpirits: true, wantOthers: true, wantJewel: true},
+		{name: "unique only", dir: staged, nasrun: "on", uniqueDrops: "on", wantOthers: true},
+		{name: "unique only with layout", dir: staged, nasrun: "on", uniqueDrops: "on", categories: true, wantOthers: true},
+		{name: "no carried tabs", dir: dir, nasrun: "on", categories: true},
+		{name: "only Spirits tab carried", nasrun: "on", categories: true, omitTab: "MALL_PREMIUM_NASRUN_ETC", wantSpirits: true},
+		{name: "only Others tab carried", nasrun: "on", categories: true, omitTab: "MALL_PREMIUM_NASRUN", wantOthers: true, wantJewel: true},
+		{name: "no jewel item", dir: staged, nasrun: "on", omitJewel: true, wantSpirits: true, wantOthers: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Setenv(nasrun.Env, scenario.nasrun)
+			t.Setenv(nasrun.UniqueDropsEnv, scenario.uniqueDrops)
+			layout := "off"
+			if scenario.categories {
+				layout = "on"
+			}
+			t.Setenv(EnvMallCategories, layout)
+			categories, err := MallCategoriesFromEnv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			caseRefs := nasrunStubRefs(dir)
+			if scenario.omitJewel {
+				// Mask a later base tree's row too, so the item is truly absent.
+				caseRefs.extra[nasrunJewel] = nil
+			}
+			mallDir := scenario.dir
+			if scenario.omitTab != "" {
+				half := map[string][][]string{}
+				for name, rows := range tables {
+					half[name] = rows
+				}
+				half["refshoptab"] = nil
+				for _, row := range tables["refshoptab"] {
+					if len(row) > 3 && row[3] == scenario.omitTab {
+						continue
+					}
+					half["refshoptab"] = append(half["refshoptab"], row)
+				}
+				half["refshopgoods"] = nil
+				for _, row := range tables["refshopgoods"] {
+					if len(row) > 2 && row[2] == scenario.omitTab {
+						continue
+					}
+					half["refshopgoods"] = append(half["refshopgoods"], row)
+				}
+				mallDir = t.TempDir()
+				writeMallTables(t, mallDir, half)
+			}
+			catalog, err := LoadMall(mallDir, nil, categories, caseRefs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTabs := []MallTab{premium}
+			wantOffers := 81
+			if categories {
+				wantOffers = 93
+			}
+			if scenario.wantSpirits {
+				wantTabs = append(wantTabs,
+					MallTab{Shop: 4, Tab: 1, Category: "MALL_PREMIUM", Code: "MALL_PREMIUM_NASRUN", Label: "UIIT_STT_SILKMALL_PREMIUM_NASRUN"})
+				wantOffers += len(nasrunSpirits)
+			}
+			othersTab := uint8(len(wantTabs))
+			if scenario.wantOthers {
+				wantTabs = append(wantTabs,
+					MallTab{Shop: 4, Tab: othersTab, Category: "MALL_PREMIUM", Code: "MALL_PREMIUM_NASRUN_ETC", Label: "UIIT_STT_SILKMALL_PREMIUM_NASRUN_ETC"})
+				wantOffers++
+				if scenario.wantJewel {
+					wantOffers++
+				}
+			} else if categories {
+				wantTabs = append(wantTabs,
+					MallTab{Shop: 4, Tab: othersTab, Category: "MALL_PREMIUM", Code: "MALL_PREMIUM_OTHERS", Label: "UIIT_STT_SILKMALL_ETC"})
+			}
+			var gotTabs []MallTab
+			for _, tab := range catalog.Tabs {
+				if tab.Category == "MALL_PREMIUM" {
+					gotTabs = append(gotTabs, tab)
+				}
+			}
+			if len(gotTabs) != len(wantTabs) {
+				t.Fatalf("Premium tabs = %+v, want %+v", gotTabs, wantTabs)
+			}
+			for index, tab := range gotTabs {
+				if tab != wantTabs[index] {
+					t.Fatalf("Premium tab %d = %+v, want %+v", index, tab, wantTabs[index])
+				}
+			}
+			if len(catalog.Offers) != wantOffers {
+				t.Fatalf("layout mall: %d offers, want %d", len(catalog.Offers), wantOffers)
+			}
+			wantSilk := map[string]uint32{}
+			if categories {
+				wantSilk["PACKAGE_ITEM_ETC_E050729_SUMMON_SCROLL"] = 30
+				wantSilk["PACKAGE_ITEM_ETC_E050729_SUMMON_ONE_SCROLL"] = 30
+				wantSilk["PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL"] = 60
+			}
+			if scenario.wantSpirits {
+				for _, spirit := range nasrunSpirits {
+					wantSilk["PACKAGE_"+spirit] = 150
+				}
+			}
+			if scenario.wantOthers {
+				wantSilk["PACKAGE_"+nasrunGear] = 50
+			}
+			if scenario.wantJewel {
+				wantSilk["PACKAGE_"+nasrunJewel] = 30
+			}
+			listings := map[string]int{}
+			for _, offer := range catalog.Offers {
+				listings[offer.Code]++
+				if _, wanted := wantSilk[offer.Code]; !wanted && strings.Contains(offer.Code, "NASRUN") {
+					t.Fatalf("mall lists %s without its active carried tab", offer.Code)
+				}
+			}
+			for code, count := range listings {
+				if count != 1 {
+					t.Fatalf("%s lists %d times, want once", code, count)
+				}
+			}
+			if err := catalog.Hydrate(caseRefs); err != nil {
+				t.Fatal(err)
+			}
+			wantBadge := ""
+			if categories {
+				wantBadge = mallBadgeNew
+			}
+			for code, silk := range wantSilk {
+				offer := mallOfferNamed(catalog, code)
+				wantTab := othersTab
+				if strings.HasPrefix(code, "PACKAGE_ITEM_MALL_AVATAR_") {
+					wantTab = 1
+				}
+				if offer == nil || offer.Shop != 4 || offer.Tab != wantTab || offer.Silk != silk || offer.Badge != wantBadge {
+					t.Fatalf("%s = %+v, want Premium tab %d at %d silk with badge %q", code, offer, wantTab, silk, wantBadge)
+				}
+				if len(offer.ItemIDs) != 1 {
+					t.Fatalf("%s contents = %v, want one item", code, offer.ItemIDs)
+				}
+				quote, err := catalog.Quote(wire.MallPurchase{
+					Group: offer.Group, Shop: offer.Shop, Tab: offer.Tab, Slot: offer.Slot,
+					Package: offer.PackageID, Quantity: 1,
+				})
+				if err != nil || quote.Cost.Silk != silk {
+					t.Fatalf("%s quote = %+v, %v; want %d silk", code, quote.Cost, err, silk)
+				}
+			}
+			for index, good := range carried {
+				if _, wanted := wantSilk[good.Package]; !wanted {
+					continue
+				}
+				if offer := mallOfferNamed(catalog, good.Package); offer.PackageID != uint32(51522+index) {
+					t.Fatalf("%s package id = %d, want the carried %d", good.Package, offer.PackageID, 51522+index)
+				}
+			}
+		})
 	}
 }
