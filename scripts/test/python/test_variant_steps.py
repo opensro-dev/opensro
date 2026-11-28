@@ -57,6 +57,55 @@ def run_build(variant: Path, steps: list, roots=(), repository_root=None):
 	return results
 
 
+# The steps the process-kill test's child and parent both build: one
+# module, so their code keys agree. Every run is logged to runs.txt in
+# KILL_WORK; with KILL_HANG set the third step clobbers a committed file,
+# half writes its own, signals and hangs until it is killed.
+KILL_STEPS = '''
+import os, time
+from pathlib import Path
+
+WORK = Path(os.environ["KILL_WORK"])
+VARIANT = WORK / "variant"
+
+
+def log(word):
+	with open(WORK / "runs.txt", "a", encoding="utf-8") as handle:
+		handle.write(word + "\\n")
+
+
+def one():
+	log("one")
+	(VARIANT / "extracted" / "1.txt").write_bytes(b"1")
+	return {"n": 1}
+
+
+def two():
+	log("two")
+	(VARIANT / "extracted" / "1.txt").write_bytes(b"1 from two")
+	(VARIANT / "extracted" / "2.txt").write_bytes(b"2")
+	return {"n": 2}
+
+
+def third():
+	log("third")
+	out = VARIANT / "extracted"
+	if os.environ.get("KILL_HANG"):
+		(out / "1.txt").write_bytes(b"clobbered")
+		(out / "3.txt").write_bytes(b"half")
+		(WORK / "third-writing").write_bytes(b"")
+		time.sleep(120)
+	seen = (out / "1.txt").read_bytes().decode()
+	log("third-saw:" + seen + ":" + ("present" if (out / "3.txt").exists() else "absent"))
+	(out / "3.txt").write_bytes(b"3")
+	return {"n": 3}
+
+
+def steps():
+	return [("one", one, ()), ("two", two, ()), ("third", third, ())]
+'''
+
+
 class VariantSteps(unittest.TestCase):
 
 	def setUp(self):
@@ -434,6 +483,264 @@ class VariantSteps(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			runner.result(0)
 		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+
+	# ================
+	# stopping_build
+	#
+	# Three counted steps; the third raises while broken["third"] is set,
+	# after writing half its file.
+	# ================
+	def stopping_build(self, counters: dict, broken: dict):
+		def third():
+			counters["third"] = counters.get("third", 0) + 1
+			(self.variant / "extracted" / "3.txt").write_bytes(b"half")
+			if broken.get("third"):
+				raise RuntimeError("stopped")
+			(self.variant / "extracted" / "3.txt").write_bytes(b"3")
+			return {"n": 3}
+
+		one = self.write_step(counters, "one", "1.txt", b"1", {"n": 1})
+		two = self.write_step(counters, "two", "2.txt", b"2", {"n": 2})
+		return [one, two, ("third", third, ())]
+
+	# ================
+	# test_a_stopped_build_resumes_at_the_step_that_stopped
+	#
+	# r205's build stopped at its 23rd step after about 40 minutes and
+	# kept nothing: the journal is written only by a build that finishes.
+	# Each settled step is checkpointed, so the next build keeps the
+	# steps before the stop, reruns the stopped one over a tree cleared
+	# of what it half wrote, and ends with the tree a clean build lays.
+	# ================
+	def test_a_stopped_build_resumes_at_the_step_that_stopped(self):
+		counters: dict = {}
+		broken = {"third": True}
+		steps = self.stopping_build(counters, broken)
+		with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+			run_build(self.variant, steps)
+		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+		broken["third"] = False
+		with contextlib.redirect_stdout(io.StringIO()):
+			results = run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 1, "third": 2})
+		self.assertEqual(results, [{"n": 1}, {"n": 2}, {"n": 3}])
+		tree = self.variant / "extracted"
+		self.assertEqual({path.name: path.read_bytes() for path in tree.iterdir()},
+			{"1.txt": b"1", "2.txt": b"2", "3.txt": b"3"})
+		self.assertFalse(variant_steps.checkpoint_path(self.variant).exists())
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 1, "third": 2})
+
+	# ================
+	# test_a_resumed_record_is_verified_not_trusted
+	#
+	# A checkpointed step's file changed after the build stopped: the
+	# resume finds it by content and lays that step's recorded effect
+	# back (a replay, as for a tampered file after a finished build),
+	# so the tree holds the step's bytes again with no importer run.
+	# ================
+	def test_a_resumed_record_is_verified_not_trusted(self):
+		counters: dict = {}
+		broken = {"third": True}
+		steps = self.stopping_build(counters, broken)
+		with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+			run_build(self.variant, steps)
+		(self.variant / "extracted" / "2.txt").write_bytes(b"X")
+		broken["third"] = False
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 1, "third": 2})
+		self.assertEqual((self.variant / "extracted" / "2.txt").read_bytes(), b"2")
+
+	# ================
+	# test_a_process_killed_mid_step_resumes_at_that_step
+	#
+	# An operating-system kill, not a raise: a child process builds, its
+	# third step overwrites a committed file and half writes its own,
+	# signals, and is terminated (TerminateProcess) with no Python
+	# cleanup. The next build keeps the two committed steps, lays the
+	# clobbered file back from the blob store, drops the half file, and
+	# reruns only the third step.
+	# ================
+	def test_a_process_killed_mid_step_resumes_at_that_step(self):
+		import subprocess
+		import time
+		work = Path(self.temp.name)
+		(work / "killsteps.py").write_text(KILL_STEPS, encoding="utf-8")
+		child = (
+			"import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]];"
+			"import killsteps, test_variant_steps;"
+			"test_variant_steps.run_build(killsteps.VARIANT, killsteps.steps())"
+		)
+		environ = {**os.environ, "KILL_WORK": str(work), "KILL_HANG": "1"}
+		process = subprocess.Popen(
+			[sys.executable, "-c", child, str(work), str(Path(__file__).parent)],
+			env=environ, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+		)
+		marker = work / "third-writing"
+		deadline = time.monotonic() + 60
+		while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
+			time.sleep(0.05)
+		self.assertTrue(marker.exists(), "the child never reached the third step")
+		process.kill()
+		process.wait()
+		self.assertEqual((self.variant / "extracted" / "1.txt").read_bytes(), b"clobbered")
+		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+
+		sys.path.insert(0, str(work))
+		try:
+			os.environ["KILL_WORK"] = str(work)
+			import killsteps
+			importlib.reload(killsteps)
+			with contextlib.redirect_stdout(io.StringIO()):
+				run_build(self.variant, killsteps.steps())
+		finally:
+			sys.path.remove(str(work))
+			os.environ.pop("KILL_WORK", None)
+		runs = (work / "runs.txt").read_text(encoding="utf-8").splitlines()
+		self.assertEqual(runs, ["one", "two", "third", "third", "third-saw:1 from two:absent"])
+		tree = self.variant / "extracted"
+		self.assertEqual({path.name: path.read_bytes() for path in tree.iterdir()},
+			{"1.txt": b"1 from two", "2.txt": b"2", "3.txt": b"3"})
+
+	# ================
+	# test_a_corrupt_blob_is_never_laid_as_the_record
+	#
+	# Verify lays a changed file back from its blob only when the blob
+	# still hashes to its name; a corrupt one reruns the file's step.
+	# ================
+	def test_a_corrupt_blob_is_never_laid_as_the_record(self):
+		counters: dict = {}
+		steps = [self.write_step(counters, "one", "1.txt", b"good", {"n": 1})]
+		run_build(self.variant, steps)
+		sha = variant_steps.measured_digest(self.variant / "extracted" / "1.txt")
+		variant_steps.blob_path(self.variant, sha).write_bytes(b"evil")
+		(self.variant / "extracted" / "1.txt").write_bytes(b"tampered")
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 2})
+		self.assertEqual((self.variant / "extracted" / "1.txt").read_bytes(), b"good")
+
+	# ================
+	# test_a_killed_step_is_taken_back_by_the_next_build
+	#
+	# A kill leaves no time for the discard: the next build's verify
+	# lays the committed bytes back from the blob store and removes what
+	# the killed step added, then reruns only that step.
+	# ================
+	def test_a_killed_step_is_taken_back_by_the_next_build(self):
+		counters: dict = {}
+		broken = {"third": True}
+		steps = self.stopping_build(counters, broken)
+
+		def two_rewrites_one():
+			counters["two"] = counters.get("two", 0) + 1
+			(self.variant / "extracted" / "1.txt").write_bytes(b"1 from two")
+			(self.variant / "extracted" / "2.txt").write_bytes(b"2")
+			return {"n": 2}
+
+		def third_overwrites():
+			counters["third"] = counters.get("third", 0) + 1
+			(self.variant / "extracted" / "1.txt").write_bytes(b"clobbered")
+			(self.variant / "extracted" / "3.txt").write_bytes(b"half")
+			if broken.get("third"):
+				raise RuntimeError("killed")
+			(self.variant / "extracted" / "3.txt").write_bytes(b"3")
+			return {"n": 3}
+
+		steps = [steps[0], ("two", two_rewrites_one, ()), ("third", third_overwrites, ())]
+		with mock.patch.object(variant_steps.Runner, "discard", lambda self, before: None):
+			with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+				run_build(self.variant, steps)
+		self.assertEqual((self.variant / "extracted" / "1.txt").read_bytes(), b"clobbered")
+		broken["third"] = False
+		seen = {}
+
+		def third_reads():
+			seen["1.txt"] = (self.variant / "extracted" / "1.txt").read_bytes()
+			seen["3.txt"] = (self.variant / "extracted" / "3.txt").exists()
+			return third_overwrites()
+
+		steps[2] = ("third", third_reads, ())
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(seen, {"1.txt": b"1 from two", "3.txt": False})
+		self.assertEqual(counters, {"one": 1, "two": 1, "third": 2})
+
+	# ================
+	# test_a_step_over_its_budget_is_stopped_and_taken_back
+	#
+	# The budget interrupts a step that overruns: its writes go, the
+	# steps committed before it stay in the checkpoint, and the build
+	# raises instead of going on to the next step.
+	# ================
+	def test_a_step_over_its_budget_is_stopped_and_taken_back(self):
+		import time
+		counters: dict = {}
+		one = self.write_step(counters, "one", "1.txt", b"1", {"n": 1})
+
+		def slow():
+			(self.variant / "extracted" / "slow.txt").write_bytes(b"part")
+			for _ in range(600):
+				time.sleep(0.01)
+			return {"n": 2}
+
+		(self.variant / "extracted").mkdir(parents=True, exist_ok=True)
+		runner = variant_steps.Runner(self.variant, ())
+		runner.register("one", one[1])
+		runner.register("slow", slow)
+		runner.register("never", lambda: counters.setdefault("never", 1))
+		runner.budget = variant_steps.build_progress.Budget(1.5)
+		runner.load({"variant": str(self.variant)})
+		runner.begin()
+		with contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaises(KeyboardInterrupt):
+			for index in range(3):
+				runner.result(index)
+		self.assertTrue(runner.budget.expired)
+		self.assertIn("budget: step slow passed 1.5 s", said.getvalue())
+		self.assertNotIn("never", counters)
+		self.assertFalse((self.variant / "extracted" / "slow.txt").exists())
+		self.assertEqual([record["name"] for record in variant_steps.read_checkpoint(
+			self.variant, {"variant": str(self.variant)})], ["one"])
+
+	# ================
+	# test_step_stops_after_the_named_step_and_the_next_build_resumes
+	# ================
+	def test_step_stops_after_the_named_step_and_the_next_build_resumes(self):
+		counters: dict = {}
+		steps = self.stopping_build(counters, {})
+		(self.variant / "extracted").mkdir(parents=True, exist_ok=True)
+		runner = variant_steps.Runner(self.variant, ())
+		for name, function, arguments in steps:
+			runner.register(name, function, arguments)
+		runner.stop_after = "two"
+		runner.load({"variant": str(self.variant)})
+		runner.begin()
+		with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(variant_steps.StepReached):
+			for index in range(3):
+				runner.result(index)
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 1, "third": 1})
+
+	# ================
+	# test_a_torn_checkpoint_line_ends_the_resume_there
+	# ================
+	def test_a_torn_checkpoint_line_ends_the_resume_there(self):
+		counters: dict = {}
+		broken = {"third": True}
+		steps = self.stopping_build(counters, broken)
+		with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+			run_build(self.variant, steps)
+		path = variant_steps.checkpoint_path(self.variant)
+		lines = path.read_text(encoding="utf-8").splitlines()
+		path.write_text("\n".join(lines[:2] + [lines[2][:20]]) + "\n", encoding="utf-8")
+		broken["third"] = False
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 2, "third": 2})
+		self.assertEqual((self.variant / "extracted" / "2.txt").read_bytes(), b"2")
 
 	# ================
 	# test_a_removed_step_is_undone_and_the_rest_kept

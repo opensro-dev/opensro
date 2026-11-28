@@ -62,10 +62,12 @@ from pathlib import Path
 
 import state_document
 import build_progress
+import digest_cache
 import variant_settle
 import variant_stamp
 import variant_reuse
 import variant_tree_reads
+import variant_code
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from prepare_client_resources import file_digest, write_atomically
 from sro_paths import REPO_ROOT, tree_state_root
@@ -95,6 +97,53 @@ def journal_path(variant_root: Path) -> Path:
 
 
 # ================
+# checkpoint_path
+#
+# The build in progress, one line a settled step (Runner.checkpoint).
+# The journal is written only when a whole build succeeds, so without
+# this a build that stopped at its 23rd step kept nothing of the 22
+# before it: r205's stopped at the tomb boxes after about 40 minutes,
+# and its rerun would have spent them again (owner 2026-11-29: resume
+# from any failed step).
+# ================
+def checkpoint_path(variant_root: Path) -> Path:
+	return tree_state_root(variant_root) / CHECKPOINT_NAME
+
+
+CHECKPOINT_NAME = "variant-steps-checkpoint.jsonl"
+CHECKPOINT_FORMAT = "sro-variant-steps-checkpoint"
+
+
+# ================
+# read_checkpoint
+#
+# The records a stopped build settled, in step order, when it ran with
+# these arguments; else none. A torn last line (the build was killed
+# while writing it) ends the records there.
+# ================
+def read_checkpoint(variant_root: Path, arguments: dict) -> list[dict]:
+	try:
+		lines = checkpoint_path(variant_root).read_text(encoding="utf-8").splitlines()
+	except (OSError, ValueError):
+		return []
+	records = []
+	for number, line in enumerate(lines):
+		try:
+			value = json.loads(line)
+		except ValueError:
+			break
+		if number == 0:
+			if not isinstance(value, dict) or value.get("format") != CHECKPOINT_FORMAT \
+					or value.get("version") != JOURNAL_VERSION or value.get("arguments") != arguments:
+				return []
+			continue
+		if not isinstance(value, dict):
+			break
+		records.append(value)
+	return records
+
+
+# ================
 # blob_path
 # ================
 def blob_path(variant_root: Path, sha: str) -> Path:
@@ -115,6 +164,16 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 
 
 # ================
+# measured_digest
+#
+# file_digest, counted in the phase tally with the bytes it read.
+# ================
+def measured_digest(path: Path) -> str:
+	with build_progress.measure("hash", files=1, read=os.path.getsize(path)):
+		return file_digest(path)
+
+
+# ================
 # store_blob_file
 #
 # The blob for a file's bytes. Always a copy, never a hard link: a
@@ -124,11 +183,14 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 # unless the store lacks its blob.
 # ================
 def store_blob_file(variant_root: Path, source: Path, held: str | None = None) -> str:
-	sha = held or file_digest(source)
+	sha = held or measured_digest(source)
 	target = blob_path(variant_root, sha)
-	if not target.exists():
-		target.parent.mkdir(parents=True, exist_ok=True)
-		shutil.copy2(source, target)
+	with build_progress.measure("blob-lookup", files=1):
+		present = target.exists()
+	if not present:
+		with build_progress.measure("blob-copy", files=1, written=os.path.getsize(source)):
+			target.parent.mkdir(parents=True, exist_ok=True)
+			shutil.copy2(source, target)
 	return sha
 
 
@@ -143,12 +205,37 @@ def store_blob_file(variant_root: Path, source: Path, held: str | None = None) -
 def lay_blob(variant_root: Path, sha: str, target: Path, held: str | None = None) -> None:
 	if held == sha:
 		return
-	if held is None and target.is_file() and file_digest(target) == sha:
+	if held is None and target.is_file() and measured_digest(target) == sha:
 		return
-	target.parent.mkdir(parents=True, exist_ok=True)
-	if target.exists():
-		target.unlink()
-	shutil.copy2(blob_path(variant_root, sha), target)
+	blob = blob_path(variant_root, sha)
+	with build_progress.measure("blob-copy", files=1, written=os.path.getsize(blob)):
+		# Hashed as it is copied: a blob whose bytes are not its name is
+		# corrupt and is never laid as a record's (CorruptBlob), and it is
+		# removed, so the next build sees it missing and reruns the step.
+		target.parent.mkdir(parents=True, exist_ok=True)
+		staged = target.with_name(target.name + BLOB_STAGING_SUFFIX)
+		digest = hashlib.sha256()
+		with open(blob, "rb") as source, open(staged, "wb") as sink:
+			for chunk in iter(lambda: source.read(BLOB_CHUNK), b""):
+				digest.update(chunk)
+				sink.write(chunk)
+		if digest.hexdigest() != sha:
+			staged.unlink(missing_ok=True)
+			blob.unlink(missing_ok=True)
+			raise CorruptBlob(f"blob {sha[:12]} for {target.name} does not hash to its name; removed")
+		shutil.copystat(blob, staged)
+		os.replace(staged, target)
+
+
+BLOB_CHUNK = 1 << 20
+BLOB_STAGING_SUFFIX = ".sro-laying"
+
+
+# ================
+# CorruptBlob
+# ================
+class CorruptBlob(Exception):
+	pass
 
 
 #============================================================================
@@ -185,6 +272,24 @@ def audit_hook(event, args):
 		return
 	if isinstance(path, (str, os.PathLike)):
 		reads.add(os.fspath(path))
+
+
+# ================
+# write_phases
+#
+# The build's phase tally, printed and written beside the journal
+# (PHASES_NAME): {phase: [spans, seconds, files, read, written]}, the
+# measured record a benchmark compares, never an estimate.
+# ================
+PHASES_NAME = "variant-phases.json"
+
+
+def write_phases(variant_root: Path) -> None:
+	tally = build_progress.build_tally()
+	for line in build_progress.tally_lines("variant phases", tally):
+		print(line, flush=True)
+	write_atomically(tree_state_root(variant_root) / PHASES_NAME,
+		(json.dumps({"phases": tally}, indent=1, sort_keys=True) + "\n").encode("utf-8"))
 
 
 # ================
@@ -341,10 +446,13 @@ def decode_result(value, variant_root: Path):
 # {relative path: (size, mtime_ns, absolute)} of the variant's content.
 # ================
 def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
-	return {
-		relative: (stat.st_size, stat.st_mtime_ns, absolute)
-		for relative, absolute, stat in variant_settle.content_files(variant_root)
-	}
+	with build_progress.measure("snapshot") as span:
+		files = {
+			relative: (stat.st_size, stat.st_mtime_ns, absolute)
+			for relative, absolute, stat in variant_settle.content_files(variant_root)
+		}
+		span.files = len(files)
+	return files
 
 
 # ================
@@ -367,6 +475,56 @@ def effect_between(variant_root: Path, before: dict, after: dict, ledger: dict |
 			held = variant_settle.trusted_digest(ledger, relative, new[0], new[1])
 			rows.append([relative, store_blob_file(variant_root, new[2], held)])
 	return rows
+
+
+# ================
+# StepReached
+#
+# Raised once the step --step names is committed: the build stops there
+# with every step before it checkpointed, and the next build resumes
+# after it.
+# ================
+class StepReached(Exception):
+	pass
+
+
+# ================
+# print_profile
+#
+# The top of one profiled action (--profile-phase), by cumulative time.
+# ================
+def print_profile(profiler, label: str, rows: int = 25):
+	import io as text_io
+	import pstats
+	out = text_io.StringIO()
+	pstats.Stats(profiler, stream=out).sort_stats("cumulative").print_stats(rows)
+	for line in out.getvalue().splitlines():
+		if line.strip():
+			print(f"profile {label}: {line}", flush=True)
+
+
+# ================
+# effect_stats / laid_stats
+#
+# {path: [size, mtime_ns]} of the files a committed effect left, as
+# they stand when it commits: a resumed build's verify trusts a file
+# still showing them unread, as it trusts the settle ledger's.
+# ================
+def effect_stats(effect: list[list], after: dict) -> dict[str, list]:
+	return {relative: list(after[relative][:2]) for relative, sha in effect if sha is not None and relative in after}
+
+
+def laid_stats(variant_root: Path, effect: list[list]) -> dict[str, list]:
+	stats = {}
+	for relative, sha in effect:
+		if sha is None:
+			continue
+		try:
+			stat = os.stat(variant_root / relative)
+		except OSError:
+			continue
+		stats[relative] = [stat.st_size, stat.st_mtime_ns]
+	return stats
 
 
 # ================
@@ -466,6 +624,23 @@ class Runner:
 		self._code_keys: dict[tuple[str, ...], str] = {}
 		# The settle ledger, read once (ledger): what the last build left.
 		self._ledger: dict[str, list] | None = None
+		# Source files' digests, kept between builds (digest_cache.py).
+		self.digests = digest_cache.DigestCache(variant_stamp.source_digests_path(self.variant))
+		# Set once this build's first record is in its checkpoint.
+		self._checkpointing = False
+		# Set by explain: a run that only reports writes nothing, not even
+		# its caches (owner 2026-11-29: --explain against a release
+		# staging must leave that staging as it found it).
+		self.read_only = False
+		# The action budget (build_progress.Budget), the step to stop after
+		# (--step) and the step to profile (--profile-phase); none by default.
+		self.budget = build_progress.Budget(None)
+		self.stop_after: str | None = None
+		self.profile: str | None = None
+		# How many records the checkpoint of a stopped build gave (load).
+		self.resumed = 0
+		variant_code.load_content_digests(variant_stamp.code_digests_path(self.variant))
+		self._code_digests = len(variant_code.CONTENT_DIGESTS)
 
 	# ================
 	# register
@@ -516,10 +691,22 @@ class Runner:
 	def load(self, arguments: dict) -> bool:
 		self.arguments = arguments
 		body = state_document.read_document(journal_path(self.variant), JOURNAL_FORMAT, "journal", JOURNAL_VERSION)
-		if not body or body.get("arguments") != arguments:
-			return False
-		entries = body.get("steps")
+		entries = body.get("steps") if body and body.get("arguments") == arguments else []
 		if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+			entries = []
+		# A build that stopped settled its first steps over the tree as it
+		# found it: those records describe the tree now, and the journal's
+		# entries after them are what the stopped build had rolled back,
+		# which the rollback below undoes again from wherever the tree is
+		# (dirty_step verifies every recorded file, so no record is taken
+		# on trust).
+		resumed = read_checkpoint(self.variant, arguments)
+		if resumed:
+			print(f"variant steps: resuming: {len(resumed)} steps settled by the build that stopped after "
+				  f"{resumed[-1].get('name')}", flush=True)
+			entries = resumed + entries[len(resumed):]
+		self.resumed = len(resumed)
+		if not entries:
 			return False
 		names = [step["name"] for step in self.steps]
 		matched = 0
@@ -545,7 +732,7 @@ class Runner:
 		if key not in self._root_fingerprints:
 			arguments = self.arguments or {}
 			self._root_fingerprints[key] = variant_stamp.source_fingerprint(
-				root, arguments.get("native"), arguments.get("imported"))
+				root, arguments.get("native"), arguments.get("imported"), self.digests)
 		return self._root_fingerprints[key]
 
 	# ================
@@ -588,6 +775,9 @@ class Runner:
 			self._code_keys[key] = code_key(
 				sorted(files), self.code_root, self.environ, frozenset(key[0]), functions, scripts if key[3] else None
 			)
+		if not self.read_only and len(variant_code.CONTENT_DIGESTS) != self._code_digests:
+			variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
+			self._code_digests = len(variant_code.CONTENT_DIGESTS)
 
 	# ================
 	# key_journal_code
@@ -624,7 +814,7 @@ class Runner:
 			digest.update(f"root\0{root}\0{self.root_fingerprint(Path(root))}\n".encode("utf-8"))
 		for path in sorted(recorded.get("files", {})):
 			target = Path(path)
-			key = variant_stamp.file_key(target, True) if target.is_file() else "gone"
+			key = variant_stamp.file_key(target, True, None, self.digests) if target.is_file() else "gone"
 			digest.update(f"file\0{path}\0{key}\n".encode("utf-8"))
 		return digest.hexdigest()
 
@@ -665,7 +855,7 @@ class Runner:
 					# sign it ran; monitoring says which code did.
 					(modules if path.suffix == ".py" else locations).add(code_location(path, checkout))
 			elif path.is_file():
-				files[text] = variant_stamp.file_key(path, True)
+				files[text] = variant_stamp.file_key(path, True, None, self.digests)
 		started = {
 			code_location(Path(path), checkout): sorted(names)
 			for path, names in (functions or {}).items() if Path(path).suffix == ".py"
@@ -723,6 +913,7 @@ class Runner:
 	# ones came back byte-identical.
 	# ================
 	def explain(self) -> list[tuple[str, str]]:
+		self.read_only = True
 		if self.journal is None:
 			return [(step["name"], "no usable journal: every step runs") for step in self.steps]
 		lines = []
@@ -761,7 +952,8 @@ class Runner:
 		first = self.matched if self.matched < len(self.steps) or self.matched < len(self.journal) else len(self.steps)
 		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
 		started = time.perf_counter()
-		self.key_journal_code()
+		with build_progress.measure("code-keys"):
+			self.key_journal_code()
 		coded = time.perf_counter()
 		for index, (step, entry) in enumerate(zip(self.steps[:self.matched], self.journal)):
 			# Over a prefix that still matches, every earlier result is the
@@ -772,13 +964,19 @@ class Runner:
 			state = chain(state, entry["effect"])
 			tree.apply(entry["effect"])
 		keyed = time.perf_counter()
-		dirty = self.dirty_step()
+		# Kept now, not only at finish, so a build that fails later still
+		# leaves its source digests for the next one.
+		self.digests.save()
+		build_progress.add("journal-keys", keyed - coded)
+		with build_progress.measure("verify"):
+			dirty = self.dirty_step()
 		if dirty is not None and dirty < first:
 			first = dirty
 		self.first = first
 		verified = time.perf_counter()
 		if first < len(self.journal):
-			self.rollback(first)
+			with build_progress.measure("rollback"):
+				self.rollback(first)
 		# Said, not silent: r204n's try 8 spent about 59 s before its first
 		# step with nothing naming the part (#4337).
 		print(
@@ -842,7 +1040,15 @@ class Runner:
 	# ================
 	def dirty_step(self) -> int | None:
 		expected, owners = self.final_state()
-		ledger = self.ledger()
+		ledger = dict(self.ledger())
+		# A record's stats vouch only for the bytes that record wrote: they
+		# are taken for a file only from the entry that wrote it last
+		# (owners), whose effect names the sha the tree must hold.
+		for index, entry in enumerate(self.journal or []):
+			written = dict(entry["effect"])
+			for relative, (size, mtime_ns) in (entry.get("stats") or {}).items():
+				if owners.get(relative) == index and written.get(relative) == expected.get(relative):
+					ledger[relative] = [size, mtime_ns, expected[relative]]
 		dirty: int | None = None
 		seen: set[str] = set()
 		for relative, absolute, stat in variant_settle.content_files(self.variant):
@@ -851,14 +1057,40 @@ class Runner:
 			if sha is None:
 				absolute.unlink(missing_ok=True)
 				continue
-			if variant_settle.trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns):
-				continue
-			if file_digest(absolute) != sha and (dirty is None or owners[relative] < dirty):
+			# The ledger's word stands for the bytes, not for the record: a
+			# resumed build's records (checkpoint) are newer than the ledger,
+			# so a vouched digest is still compared with the expected one.
+			held = variant_settle.trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns)
+			if held is None:
+				held = measured_digest(absolute)
+			if held != sha and not self.repair(relative, sha) and (dirty is None or owners[relative] < dirty):
 				dirty = owners[relative]
 		for relative, index in owners.items():
-			if relative not in seen and (dirty is None or index < dirty):
+			if relative not in seen and not self.repair(relative, expected[relative]) and (dirty is None or index < dirty):
 				dirty = index
 		return dirty
+
+	# ================
+	# repair
+	#
+	# Lay one recorded file's bytes back from the blob store: a file an
+	# outsider changed, or one a killed step left half written, is the
+	# recorded effect's again without rerunning or replaying anything
+	# after its step. False when the store lacks the blob; that file's
+	# step reruns instead.
+	# ================
+	def repair(self, relative: str, sha: str) -> bool:
+		blob = blob_path(self.variant, sha)
+		if not blob.is_file():
+			return False
+		with build_progress.measure("repair", files=1):
+			# A blob is named by its content; one whose bytes no longer
+			# hash to its name is corrupt, never laid as the record's.
+			if measured_digest(blob) != sha:
+				print(f"variant steps: blob {sha[:12]} for {relative} is corrupt; its step reruns", flush=True)
+				return False
+			lay_blob(self.variant, sha, self.variant / relative)
+		return True
 
 	# ================
 	# rollback
@@ -908,13 +1140,30 @@ class Runner:
 	# ================
 	def result(self, index: int):
 		started = time.perf_counter()
-		build_progress.begin_step(self.steps[index]["name"])
+		name = self.steps[index]["name"]
+		build_progress.begin_step(name)
+		self.budget.arm(f"step {name}")
+		profiler = None
+		if self.profile == name:
+			import cProfile
+			profiler = cProfile.Profile()
+			profiler.enable()
 		try:
 			value, how = self.settle_step(index)
+			self.checkpoint()
 		finally:
+			self.budget.disarm()
 			build_progress.end_step()
-		# One line a step, so a slow build names the step that cost it (#4251).
-		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
+			if profiler is not None:
+				profiler.disable()
+				print_profile(profiler, f"step {name}")
+		# One line a step, so a slow build names the step that cost it (#4251),
+		# and its phases under it, so the line says what the time was.
+		print(f"step {name}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
+		for line in build_progress.tally_lines(f"step {name}", build_progress.take_step_tally()):
+			print(line, flush=True)
+		if name == self.stop_after:
+			raise StepReached(name)
 		return value
 
 	# ================
@@ -935,15 +1184,9 @@ class Runner:
 		later_key = arguments_digest(later) if later else ""
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
 		if now is not None and entry.get("key") == parts_key(step["name"], now):
-			for relative, sha in entry["effect"]:
-				target = self.variant / relative
-				if sha is None:
-					target.unlink(missing_ok=True)
-				else:
-					lay_blob(self.variant, sha, target, self.held(relative, target))
-			self.records.append(self.reached_entry(step, entry))
-			self.advance(entry["effect"])
-			return decode_result(entry["result"], self.variant), "replayed"
+			replayed = self.replay(step, entry)
+			if replayed is not None:
+				return replayed
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
@@ -952,15 +1195,30 @@ class Runner:
 			print(f"step {step['name']}: stale: {', '.join(moved)}", flush=True)
 		arguments = step["arguments"] + later
 		before = snapshot(self.variant)
-		value, reads, code, imported, functions, tree_reads = record_run(
-			lambda: step["function"](*arguments), self.variant
-		)
-		effect = effect_between(self.variant, before, snapshot(self.variant), self.ledger())
+		# The step is a transaction over the committed tree: until its
+		# record is checkpointed, anything that stops it (a raise, the
+		# budget's interrupt) takes its writes back here, and a kill is
+		# taken back by the next build's verify (repair_tree). Either
+		# way the steps committed before it stand.
+		try:
+			with build_progress.measure("importer"):
+				value, reads, code, imported, functions, tree_reads = record_run(
+					lambda: step["function"](*arguments), self.variant
+				)
+			after = snapshot(self.variant)
+			with build_progress.measure("effect") as span:
+				effect = effect_between(self.variant, before, after, self.ledger())
+				span.files = len(effect)
+		except BaseException:
+			with build_progress.measure("discard"):
+				self.discard(before)
+			raise
 		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}
 		try:
-			encoded = encode_result(value, self.variant)
-			parts = self.key_parts(step, classified, self.state, later_key, self.tree)
-			key = parts_key(step["name"], parts)
+			with build_progress.measure("key"):
+				encoded = encode_result(value, self.variant)
+				parts = self.key_parts(step, classified, self.state, later_key, self.tree)
+				key = parts_key(step["name"], parts)
 		except Unrecordable as refusal:
 			# Said, not silent: the skills step reran on every build for an
 			# int-keyed summary nobody saw (#4251).
@@ -969,9 +1227,93 @@ class Runner:
 		self.advance(effect)
 		self.records.append({
 			"name": step["name"], "key": key, "parts": parts, "reads": classified, "effect": effect,
-			"result": encoded, "laterKey": later_key,
+			"result": encoded, "laterKey": later_key, "stats": effect_stats(effect, after),
 		})
 		return value, "ran"
+
+	# ================
+	# replay
+	#
+	# Lay a step's recorded effect back, or None when a blob it needs is
+	# missing or corrupt: whatever it had laid is discarded and the step
+	# runs instead.
+	# ================
+	def replay(self, step: dict, entry: dict):
+		try:
+			with build_progress.measure("replay", files=len(entry["effect"])):
+				for relative, sha in entry["effect"]:
+					target = self.variant / relative
+					if sha is None:
+						target.unlink(missing_ok=True)
+					else:
+						lay_blob(self.variant, sha, target, self.held(relative, target))
+		except (CorruptBlob, FileNotFoundError) as missing:
+			print(f"step {step['name']}: cannot replay ({missing}); it runs", flush=True)
+			# Only the effect's own paths were touched: each goes back to
+			# its committed bytes, or goes, with no walk of the tree.
+			for relative, _ in entry["effect"]:
+				committed = self.tree.files.get(relative.casefold())
+				target = self.variant / relative
+				if committed is None:
+					target.unlink(missing_ok=True)
+				else:
+					lay_blob(self.variant, committed, target)
+			return None
+		self.records.append({**self.reached_entry(step, entry), "stats": laid_stats(self.variant, entry["effect"])})
+		self.advance(entry["effect"])
+		return decode_result(entry["result"], self.variant), "replayed"
+
+	# ================
+	# discard
+	#
+	# Take back what a step that did not commit wrote: every file whose
+	# size or time moved since before goes back to its committed bytes
+	# (from the blob store, which holds every recorded effect), and every
+	# file it added goes. Costs what the step touched, not the tree.
+	# ================
+	def discard(self, before: dict):
+		after = snapshot(self.variant)
+		restored = removed = 0
+		for relative in set(before) | set(after):
+			old, new = before.get(relative), after.get(relative)
+			if old is not None and new is not None and old[:2] == new[:2]:
+				continue
+			target = self.variant / relative
+			sha = self.tree.files.get(relative.casefold())
+			if sha is None:
+				target.unlink(missing_ok=True)
+				removed += 1
+			else:
+				lay_blob(self.variant, sha, target)
+				restored += 1
+		print(f"variant steps: discarded the stopped step's writes: {restored} restored, {removed} removed", flush=True)
+
+	# ================
+	# checkpoint
+	#
+	# The record of the step just settled, appended to the build's
+	# checkpoint (checkpoint_path) and flushed to disk before the next
+	# step starts. The file is begun afresh on the build's first record,
+	# not at begin: a build that stops before settling any step leaves
+	# the last one's checkpoint in force, which still matches the tree
+	# its rollback was undoing. Each line holds one step's effect, so a
+	# step costs the checkpoint what that step changed.
+	# ================
+	def checkpoint(self):
+		path = checkpoint_path(self.variant)
+		mode = "a"
+		if not self._checkpointing:
+			path.parent.mkdir(parents=True, exist_ok=True)
+			mode = "w"
+		with build_progress.measure("checkpoint"):
+			with open(path, mode, encoding="utf-8", newline="\n") as handle:
+				if mode == "w":
+					header = {"format": CHECKPOINT_FORMAT, "version": JOURNAL_VERSION, "arguments": self.arguments}
+					handle.write(json.dumps(header, separators=(",", ":"), sort_keys=True) + "\n")
+				handle.write(json.dumps(self.records[-1], separators=(",", ":"), sort_keys=True) + "\n")
+				handle.flush()
+				os.fsync(handle.fileno())
+		self._checkpointing = True
 
 	# ================
 	# reached_entry
@@ -1008,12 +1350,21 @@ class Runner:
 	# Journal the build that succeeded, in the state beside the tree.
 	# ================
 	def finish(self):
-		state_document.write_document(
-			journal_path(self.variant), JOURNAL_FORMAT, "journal",
-			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION
-		)
+		self.digests.save()
+		with build_progress.measure("journal"):
+			state_document.write_document(
+				journal_path(self.variant), JOURNAL_FORMAT, "journal",
+				{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION
+			)
 		# The ledger the next build's verification trusts is settled here,
 		# over the tree the journal now describes (the build's own settle
 		# in main() afterwards finds nothing left to do).
-		variant_settle.settle(self.variant)
-		variant_reuse.clear(self.variant)
+		with build_progress.measure("settle") as span:
+			settled = variant_settle.settle(self.variant)
+			span.files = settled["hashed"]
+		with build_progress.measure("reuse-clear"):
+			variant_reuse.clear(self.variant)
+		# The journal now holds every step; a checkpoint left beside it
+		# would resume a build that did not stop.
+		checkpoint_path(self.variant).unlink(missing_ok=True)
+		write_phases(self.variant)

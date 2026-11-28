@@ -54,6 +54,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import digest_cache
 import state_document
 import tree_scan
 import variant_settle
@@ -203,11 +204,12 @@ def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, e
 # file_key
 #
 # One file's part of a fingerprint: its sha256 when content counts, else
-# its size and mtime.
+# its size and mtime. A digest cache (digest_cache.py) answers the sha256
+# of a file it already took, unread.
 # ================
-def file_key(path: Path, content: bool, stat: os.stat_result | None = None) -> str:
+def file_key(path: Path, content: bool, stat: os.stat_result | None = None, cache=None) -> str:
 	if content:
-		return file_digest(path)
+		return file_digest(path) if cache is None else cache.digest(path, stat)
 	stat = path.stat() if stat is None else stat
 	return f"{stat.st_size}\0{stat.st_mtime_ns}"
 
@@ -237,13 +239,13 @@ def native_skipped() -> tuple[str, ...]:
 # names top folders of root left out (native_skipped). The stat comes with
 # the directory listing (tree_scan.py): 58k native files in 0.2 s, not 7 s.
 # ================
-def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = ()) -> str:
+def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = (), cache=None) -> str:
 	digest = hashlib.sha256()
 	if root.is_file():
-		digest.update(file_key(root, content or root.stat().st_size <= SMALL_FILE).encode())
+		digest.update(file_key(root, content or root.stat().st_size <= SMALL_FILE, None, cache).encode())
 		return digest.hexdigest()
 	for relative, absolute, stat in tree_scan.scan_files(root, skip):
-		digest.update(f"{relative}\0{file_key(absolute, content, stat)}".encode("utf-8") + b"\n")
+		digest.update(f"{relative}\0{file_key(absolute, content, stat, cache)}".encode("utf-8") + b"\n")
 	return digest.hexdigest()
 
 
@@ -255,10 +257,10 @@ def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = 
 # folders native_skipped names. The stamp and the step journal both ask
 # here, so a root fingerprints the same way in both.
 # ================
-def source_fingerprint(root: Path, native=None, imported=None) -> str:
+def source_fingerprint(root: Path, native=None, imported=None, cache=None) -> str:
 	by_content = imported is not None and root == Path(imported).resolve()
 	skip = native_skipped() if native is not None and root == Path(native).resolve() else ()
-	return tree_fingerprint(root, by_content, skip)
+	return tree_fingerprint(root, by_content, skip, cache)
 
 
 # ================
@@ -270,7 +272,8 @@ def source_fingerprint(root: Path, native=None, imported=None) -> str:
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
 	environ = os.environ if environ is None else environ
-	return {
+	cache = digest_cache.DigestCache(source_digests_path(variant))
+	inputs = {
 		"code": code_hash() if code is None else code,
 		"env": {
 			key: hashlib.sha256(environ[key].encode("utf-8")).hexdigest()
@@ -283,10 +286,38 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 			"variant": str(Path(variant).resolve())
 		},
 		"sources": {
-			str(root): source_fingerprint(root, native, imported)
+			str(root): source_fingerprint(root, native, imported, cache)
 			for root in source_roots(native, imported, vsro_root, variant, environ)
 		}
 	}
+	cache.save()
+	return inputs
+
+
+# ================
+# source_digests_path
+#
+# The digest cache of a variant's source files (digest_cache.py), in the
+# tree's build state: the stamp and the step journal share it.
+# ================
+def source_digests_path(variant: Path) -> Path:
+	return tree_state_root(variant) / SOURCE_DIGESTS_NAME
+
+
+SOURCE_DIGESTS_NAME = "variant-source-digests.json"
+
+
+# ================
+# code_digests_path
+#
+# Where the code keys' syntax-tree digests are kept between builds
+# (variant_code.content_digest).
+# ================
+def code_digests_path(variant: Path) -> Path:
+	return tree_state_root(variant) / CODE_DIGESTS_NAME
+
+
+CODE_DIGESTS_NAME = "variant-code-digests.json"
 
 
 # ================

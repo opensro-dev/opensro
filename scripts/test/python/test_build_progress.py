@@ -90,6 +90,8 @@ class BuildProgressTest(unittest.TestCase):
 		class Failing(variant_steps.Runner):
 			def __init__(self):
 				self.steps = [{"name": "broken"}]
+				self.budget = build_progress.Budget(None)
+				self.profile = self.stop_after = None
 
 			def settle_step(self, index):
 				seen.append(build_progress.position_line())
