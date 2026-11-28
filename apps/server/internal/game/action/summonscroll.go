@@ -4,21 +4,23 @@
 summonscroll.go - the Item Mall Monster Summon Scrolls (1, 2 and 5 people
 use): a powerfully dangerous monster to hunt, sized by the scroll
 
-Port-only, not native (owner ask 2026-11-12, issue #3257): the later
-mall sells three summon scrolls v1.150's mall never listed -
+Port-only, not native (owner ask 2026-11-12, issue #3257): #3304
+listed three shipped 2005 event rows —
 ITEM_ETC_E050729_SUMMON_ONE_SCROLL (1인용, "1 person use"),
 ..._TWO_SCROLL (2인용, "2 people use") and ..._SUMMON_SCROLL ("5 people
-use"). The items ship in v1.150's data as 3/3/9/0 quest tools with no
-associated character and Param1 -1, required level 10, and no source
-names a handler for them. revtool, 2026-11-21: neither the v1.150 client
-(375e8682) nor the v1.696 client holds an E050729 string, and the later
-server's quest-event item table registers only the E060526 party scroll
-and Pandora's Box; the ISRO-R export lists only the codenames.
-Behind SRO_MALL_CATEGORIES (default
-off) the mall lists them in Premium's Others tab
-(commerce/mallcategories.go) and this file serves their use; off, the
-items keep the native game - the quest-tool family has no handler for
-them and the mall lists nothing.
+use") — in Premium's Others tab as stand-ins for the v2.355
+screenshot's summon scrolls. The items ship in v1.150's data as 3/3/9/0
+quest tools with no associated character and Param1 -1, required level
+10, and no source names a handler for them. revtool, 2026-11-21: neither
+the v1.150 client (375e8682) nor the v1.696 client holds an E050729
+string, and the later server's quest-event item table registers only the
+E060526 party scroll and Pandora's Box; the ISRO-R export lists only the
+codenames. None of v1.150, v1.188 or v1.696 lists them in any shop,
+package or price table, so the Item Mall listing was retired (owner
+decision 2026-11-28, #3257). This handler stays active behind
+SRO_MALL_CATEGORIES (default off) so scrolls players already bought
+remain usable; off, the items keep the native game - the quest-tool
+family has no handler for them.
 
 The item's own text is the rule (SN_..._TT_DESC): "If you use this a
 powerfully dangerous monster will appear. The summoned monster will

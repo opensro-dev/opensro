@@ -113,11 +113,11 @@ func TestMallCategoriesFromEnv(t *testing.T) {
 TestMallCategoriesOn
 
 The layout against the shipped data with no extra goods and SRO_NASRUN
-off: the HOT shop is shop 5, Premium gains Others (Gears has no good to
-sell, so it is not written, #4846), Alchemy gains Others, the Halloween packages
-stand in the HOT tabs with shipped data alone, the Destruction Rondo
-lists in Alchemy's Others tab at 5 silk, and every shipped address
-stands.
+off: the HOT shop is shop 5, Premium keeps only its shipped tab (Gears
+has no good to sell, so it is not written, #4846), Alchemy gains
+Others, the Halloween packages stand in the HOT tabs with shipped data
+alone, the Destruction Rondo lists in Alchemy's Others tab at 5 silk,
+and every shipped address stands.
 ================
 */
 func TestMallCategoriesOn(t *testing.T) {
@@ -133,16 +133,16 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 81 shipped + 6 Halloween + the Rondo + the 3 summon scrolls
-	// + the kangaroo and pegasus scrolls.
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall: %d offers, want 93", len(catalog.Offers))
+	// 81 shipped + 6 Halloween + the Rondo + the kangaroo and pegasus
+	// scrolls.
+	if len(catalog.Offers) != 90 {
+		t.Fatalf("layout mall: %d offers, want 90", len(catalog.Offers))
 	}
-	// 16 shipped tabs + 2 HOT + Premium's Others + 1 Alchemy: Gears
-	// would sell only the Devil's Spirit goods, which SRO_NASRUN off holds
-	// back, so it is not written.
-	if len(catalog.Tabs) != 20 {
-		t.Fatalf("layout mall: %d tabs, want 20", len(catalog.Tabs))
+	// 16 shipped tabs + 2 HOT + 1 Alchemy: Gears would sell only the
+	// Devil's Spirit goods, which SRO_NASRUN off holds back, so it is
+	// not written.
+	if len(catalog.Tabs) != 19 {
+		t.Fatalf("layout mall: %d tabs, want 19", len(catalog.Tabs))
 	}
 	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
 		t.Fatalf("an empty Gears tab is written: %+v", gears)
@@ -151,8 +151,8 @@ func TestMallCategoriesOn(t *testing.T) {
 	for _, tab := range catalog.Tabs {
 		tabCount[tab.Shop]++
 	}
-	if tabCount[5] != 2 || tabCount[4] != 2 || tabCount[0] != 3 {
-		t.Fatalf("tab counts HOT/Premium/Alchemy = %d/%d/%d, want 2/2/3",
+	if tabCount[5] != 2 || tabCount[4] != 1 || tabCount[0] != 3 {
+		t.Fatalf("tab counts HOT/Premium/Alchemy = %d/%d/%d, want 2/1/3",
 			tabCount[5], tabCount[4], tabCount[0])
 	}
 	// The shipped addresses stand: the astral offer keeps shop 0,
@@ -207,33 +207,19 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil || quote.Cost.Silk != 5 {
 		t.Fatalf("Rondo quote = %+v, %v; want 5 silk", quote.Cost, err)
 	}
-	// The summon scrolls: Premium's Others tab, badged new at the
-	// authored prices, one item each once hydrated.
-	scrolls := mallOffersIn(catalog, "MALL_PREMIUM_OTHERS")
-	if len(scrolls) != 3 {
-		t.Fatalf("Premium Others tab: %d offers, want the 3 summon scrolls", len(scrolls))
+	// The retired E050729 summon scrolls and Premium's Others tab stay
+	// out of the Item Mall.
+	if others := mallTabCoded(catalog, "MALL_PREMIUM_OTHERS"); others != nil {
+		t.Fatalf("retired Premium Others tab is written: %+v", others)
 	}
-	wantSilk := map[string]uint32{
-		"PACKAGE_ITEM_ETC_E050729_SUMMON_SCROLL":     30,
-		"PACKAGE_ITEM_ETC_E050729_SUMMON_ONE_SCROLL": 30,
-		"PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL": 60,
-	}
-	for _, offer := range scrolls {
-		if offer.Badge != mallBadgeNew || offer.Silk != wantSilk[offer.Code] {
-			t.Fatalf("%s = %d silk badged %q, want %d silk badged new",
-				offer.Code, offer.Silk, offer.Badge, wantSilk[offer.Code])
+	for _, code := range []string{
+		"PACKAGE_ITEM_ETC_E050729_SUMMON_SCROLL",
+		"PACKAGE_ITEM_ETC_E050729_SUMMON_ONE_SCROLL",
+		"PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL",
+	} {
+		if offer := mallOfferNamed(catalog, code); offer != nil {
+			t.Fatalf("retired summon scroll %s is listed: %+v", code, offer)
 		}
-	}
-	two := mallOfferNamed(catalog, "PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL")
-	if two == nil || len(two.ItemIDs) != 1 {
-		t.Fatalf("two-scroll contents = %v, want the one scroll item", two)
-	}
-	scrollQuote, err := catalog.Quote(wire.MallPurchase{
-		Group: two.Group, Shop: two.Shop, Tab: two.Tab, Slot: two.Slot,
-		Package: two.PackageID, Quantity: 1,
-	})
-	if err != nil || scrollQuote.Cost.Silk != 60 {
-		t.Fatalf("two-scroll quote = %+v, %v; want 60 silk", scrollQuote.Cost, err)
 	}
 	// The premium tickets are badged; the shipped offers are not.
 	for code, want := range map[string]string{
@@ -331,11 +317,11 @@ func TestMallCategoriesWithExtraGoods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 81 shipped + 22 extra + the Rondo + the 3 summon scrolls + the
-	// kangaroo and pegasus scrolls: the Halloween six are among the
-	// 22 and move tabs rather than twice.
-	if len(catalog.Offers) != 109 {
-		t.Fatalf("both settings: %d offers, want 109", len(catalog.Offers))
+	// 81 shipped + 22 extra + the Rondo + the kangaroo and pegasus
+	// scrolls: the Halloween six are among the 22 and move tabs rather
+	// than twice.
+	if len(catalog.Offers) != 106 {
+		t.Fatalf("both settings: %d offers, want 106", len(catalog.Offers))
 	}
 	listings := map[string]int{}
 	for _, offer := range catalog.Offers {
@@ -470,7 +456,7 @@ func (s importedItems) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 TestMallCategoriesListOnlyImportedSwitchers
 
 The shipped data holds no switcher row, so the layout lists none of
-them and still boots (TestMallCategoriesOn's 91). With one switcher
+them and still boots (TestMallCategoriesOn's 90). With one switcher
 imported, exactly that one joins Halloween Models at 600 silk, badged
 hot, and its quote resolves.
 ================
@@ -490,8 +476,8 @@ func TestMallCategoriesListOnlyImportedSwitchers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 94 {
-		t.Fatalf("layout mall: %d offers, want 93 plus the one imported switcher", len(catalog.Offers))
+	if len(catalog.Offers) != 91 {
+		t.Fatalf("layout mall: %d offers, want 90 plus the one imported switcher", len(catalog.Offers))
 	}
 	offer := mallOfferNamed(catalog, "PACKAGE_ITEM_ORIGIN_CH_HW_SWORD_SCROLL")
 	if offer == nil || offer.Shop != 5 || offer.Tab != 1 || offer.Silk != modelSwitcherSilk || offer.Badge != mallBadgeHot {

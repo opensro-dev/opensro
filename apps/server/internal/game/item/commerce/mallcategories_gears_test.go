@@ -5,7 +5,7 @@ mallcategories_gears_test.go - Premium > Gears excludes gears magic stones
 
 Port-only, not native (issue #3257): the 112 gears stones stay
 unlisted even when their imported rows stand. The layout keeps its
-93 offers, and without Nasrun goods it writes no Gears tab at all
+90 offers, and without Nasrun goods it writes no Gears tab at all
 (#4846). Bought stones still use the alchemy stone path (alchemy
 package).
 
@@ -68,7 +68,7 @@ func (s gearsStubRefs) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 ================
 TestMallCategoriesGearsNeverListStones
 
-An imported gears stone stays unlisted: the catalogue keeps its 93
+An imported gears stone stays unlisted: the catalogue keeps its 90
 layout offers, and with SRO_NASRUN off Premium has no Gears tab, since
 nothing would stand in it.
 ================
@@ -87,8 +87,8 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall with one gears row: %d offers, want 93", len(catalog.Offers))
+	if len(catalog.Offers) != 90 {
+		t.Fatalf("layout mall with one gears row: %d offers, want 90", len(catalog.Offers))
 	}
 	if listed := mallOfferNamed(catalog, "PACKAGE_"+stone); listed != nil {
 		t.Fatalf("mall lists imported gears stone: %+v", listed)
@@ -105,7 +105,7 @@ func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 ================
 TestMallCategoriesGearsAbsentWithoutImport
 
-No imported rows, no listings: the 93 layout offers and no Gears
+No imported rows, no listings: the 90 layout offers and no Gears
 tab, exactly the catalogue a build without the later client boots.
 ================
 */
@@ -118,8 +118,8 @@ func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall without gears rows: %d offers, want 93", len(catalog.Offers))
+	if len(catalog.Offers) != 90 {
+		t.Fatalf("layout mall without gears rows: %d offers, want 90", len(catalog.Offers))
 	}
 	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
 		t.Fatalf("Gears tab %+v stands without the import", gears)
@@ -179,9 +179,9 @@ func TestMallCategoriesNasrunGoodsListWithTheSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The 93 layout offers plus the six Spirits, the gear and the jewel.
-	if len(catalog.Offers) != 101 {
-		t.Fatalf("layout mall with the Nasrun rows: %d offers, want 101", len(catalog.Offers))
+	// The 90 layout offers plus the six Spirits, the gear and the jewel.
+	if len(catalog.Offers) != 98 {
+		t.Fatalf("layout mall with the Nasrun rows: %d offers, want 98", len(catalog.Offers))
 	}
 	wantSilk := map[string]uint32{}
 	for _, spirit := range nasrunSpirits {
@@ -189,10 +189,13 @@ func TestMallCategoriesNasrunGoodsListWithTheSystem(t *testing.T) {
 	}
 	wantSilk["PACKAGE_"+nasrunGear] = nasrunGearSilk
 	wantSilk["PACKAGE_"+nasrunJewel] = nasrunJewelSilk
-	// With goods to sell the Gears tab is written, before Others.
-	gears, others := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"), mallTabCoded(catalog, "MALL_PREMIUM_OTHERS")
-	if gears == nil || others == nil || gears.Shop != others.Shop || gears.Tab+1 != others.Tab {
-		t.Fatalf("Premium tabs Gears %+v and Others %+v, want Gears just before Others", gears, others)
+	// With goods to sell the Gears tab is written, after Premium; Others stays retired.
+	premium, gears := mallTabCoded(catalog, "MALL_PREMIUM_PREMIUM"), mallTabCoded(catalog, "MALL_PREMIUM_GEARS")
+	if premium == nil || gears == nil || gears.Shop != premium.Shop || premium.Tab+1 != gears.Tab {
+		t.Fatalf("Premium tabs %+v and Gears %+v, want Gears right after Premium", premium, gears)
+	}
+	if others := mallTabCoded(catalog, "MALL_PREMIUM_OTHERS"); others != nil {
+		t.Fatalf("retired Premium Others tab is written: %+v", others)
 	}
 	for _, offer := range mallOffersIn(catalog, "MALL_PREMIUM_GEARS") {
 		want, nasrunGood := wantSilk[offer.Code]
@@ -250,8 +253,8 @@ func TestMallCategoriesNasrunGoodsOffWithoutTheSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall with SRO_NASRUN off: %d offers, want 93", len(catalog.Offers))
+	if len(catalog.Offers) != 90 {
+		t.Fatalf("layout mall with SRO_NASRUN off: %d offers, want 90", len(catalog.Offers))
 	}
 	for _, offer := range catalog.Offers {
 		if strings.Contains(offer.Code, "NASRUN") {

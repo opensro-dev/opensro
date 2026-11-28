@@ -65,20 +65,21 @@ func tabCodes(tables map[string][][]string) map[string]bool {
 ================
 TestLayoutDropsOnlyItsEmptyTabs
 
-Gears without goods goes; Others with goods and the shipped Premium tab
-stay, and so does the Premium shop, which is shipped.
+Gears and Exclusive without goods go; filled layout tabs and the
+shipped Premium tab stay, and so does the Premium shop, which is
+shipped.
 ================
 */
 func TestLayoutDropsOnlyItsEmptyTabs(t *testing.T) {
-	tables := layoutTablesWithGoods("MALL_PREMIUM_OTHERS", "MALL_HOT_MODELS")
+	tables := layoutTablesWithGoods("MALL_ARCHEMY_OTHERS", "MALL_HOT_MODELS")
 	dropEmptyLayoutTabs(tables, map[string]bool{"MALL_HOT": true})
 	codes := tabCodes(tables)
-	for _, code := range []string{"MALL_PREMIUM_PREMIUM", "MALL_PREMIUM_OTHERS", "MALL_HOT_MODELS"} {
+	for _, code := range []string{"MALL_PREMIUM_PREMIUM", "MALL_ARCHEMY_OTHERS", "MALL_HOT_MODELS"} {
 		if !codes[code] {
 			t.Fatalf("tab %s with goods was dropped: %v", code, codes)
 		}
 	}
-	for _, code := range []string{"MALL_PREMIUM_GEARS", "MALL_HOT_EXCLUSIVE", "MALL_ARCHEMY_OTHERS"} {
+	for _, code := range []string{"MALL_PREMIUM_GEARS", "MALL_HOT_EXCLUSIVE"} {
 		if codes[code] {
 			t.Fatalf("empty layout tab %s was written: %v", code, codes)
 		}

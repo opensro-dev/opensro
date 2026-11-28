@@ -6,7 +6,7 @@ mallcategories.go - the later client's Item Mall categories (SRO_MALL_CATEGORIES
 Port-only, not native (owner ask 2026-11-12, issue #3257). The v2.355
 mall's left rail - Expendables, Avatar, Pet, Premium, Alchemy and the
 HOT shop - with sub-category tabs (HOT: Halloween Exclusive, Halloween
-Models, Recommended; Premium: Premium, Gears, Others; Alchemy: Astral,
+Models, Recommended; Premium: Premium, Gears; Alchemy: Astral,
 Immortal, Others), item search and the N/H/R goods badges. v1.150's mall
 has no HOT shop, one Premium tab and two Alchemy tabs, so the category
 structure is authored here as the shipped data would carry it, exactly
@@ -39,12 +39,12 @@ weapon model switchers stand
 in HOT shop > Halloween Models at the later mall's 600 silk, badged
 hot; their use is action/modelswitcher.go. Their rows ride the optional
 later-client import, so a catalogue built without it lists none of
-them rather than refusing the boot (Imported below). The summon
-scrolls stand in Premium's Others tab below: the three shipped
-ITEM_ETC_E050729_SUMMON*_SCROLL rows no native family serves, priced
-30 silk (1 and 5 people use) and 60 (2 people use), badged new;
-they summon strong monsters (#4030), and their use is
-action/summonscroll.go, behind this same setting.
+them rather than refusing the boot (Imported below). The E050729 monster
+summon scrolls were retired from the listing (owner decision
+2026-11-28, #3257): they are retired 2005 event items with no shop,
+package or price row in v1.150, v1.188 or v1.696, not the screenshot's
+summon scrolls. action/summonscroll.go stays active so scrolls already
+bought remain usable.
 
 The Devil's Spirit family was held back on the same evidence
 (#3331): its goods serve only the Spirit, and a listing would have
@@ -137,9 +137,8 @@ var mallCategoryTabs = []mallCategoryTab{
 	// The HOT shop, appended after the shipped shops (shop index 5).
 	{Shop: "MALL_HOT", Code: "MALL_HOT_EXCLUSIVE", Group: "MALL_HOT_GROUP1", Label: "UIIT_STT_SILKMALL_EVENT"},
 	{Shop: "MALL_HOT", Code: "MALL_HOT_MODELS", Group: "MALL_HOT_GROUP1", Label: "UIIT_STT_SILKMALL_AVATA"},
-	// Premium gains Gears and Others after its shipped Premium tab.
+	// Premium gains Gears after its shipped Premium tab.
 	{Shop: "MALL_PREMIUM", Code: "MALL_PREMIUM_GEARS", Group: "MALL_PREMIUM_GROUP1", Label: "SN_TAB_ETC"},
-	{Shop: "MALL_PREMIUM", Code: "MALL_PREMIUM_OTHERS", Group: "MALL_PREMIUM_GROUP1", Label: "UIIT_STT_SILKMALL_ETC"},
 	// Alchemy gains Others after Astral and Athanasia (Immortal).
 	{Shop: "MALL_ARCHEMY", Code: "MALL_ARCHEMY_OTHERS", Group: "MALL_ARCHEMY_GROUP1", Label: "UIIT_STT_SILKMALL_ETC"},
 }
@@ -207,16 +206,6 @@ var mallLayoutGoods = []mallCategoryGood{
 	{Tab: "MALL_HOT_MODELS", Package: "PACKAGE_ITEM_MALL_AVATAR_W_HALLOWEEN", Badge: mallBadgeHot},
 	{Tab: "MALL_HOT_MODELS", Package: "PACKAGE_ITEM_MALL_AVATAR_M_HALLOWEEN_HAT", Badge: mallBadgeHot},
 	{Tab: "MALL_HOT_MODELS", Package: "PACKAGE_ITEM_MALL_AVATAR_W_HALLOWEEN_HAT", Badge: mallBadgeHot},
-	// The summon scrolls (issue #3257): shipped items no native
-	// family serves, monster summons for 1, 2 and 5 people (#4030):
-	// 30 silk, 60 for the 2 people scroll, 30 for 5, badged new.
-	// Their use is action/summonscroll.go behind this same setting.
-	{Tab: "MALL_PREMIUM_OTHERS", Package: "PACKAGE_ITEM_ETC_E050729_SUMMON_SCROLL",
-		Item: "ITEM_ETC_E050729_SUMMON_SCROLL", Silk: 30, Badge: mallBadgeNew},
-	{Tab: "MALL_PREMIUM_OTHERS", Package: "PACKAGE_ITEM_ETC_E050729_SUMMON_ONE_SCROLL",
-		Item: "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", Silk: 30, Badge: mallBadgeNew},
-	{Tab: "MALL_PREMIUM_OTHERS", Package: "PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL",
-		Item: "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", Silk: 60, Badge: mallBadgeNew},
 	// The Destruction Rondo, first listed by this layout (issue #3257
 	// line 2): the item ships in v1.150 and Dissolve honours it; only a
 	// mall package was missing. 5 silk, the astral stones' tier.
