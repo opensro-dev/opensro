@@ -50,6 +50,9 @@ PROBE_EVENTS = {
 	"os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "os.utime": (0,), "os.chmod": (0,),
 	"os.truncate": (0,), "os.rename": (0, 1), "os.replace": (0, 1), "os.link": (0, 1), "os.symlink": (1,),
 	"shutil.copyfile": (0, 1), "shutil.copymode": (0, 1), "shutil.copystat": (0, 1),
+	# shutil.copy2 on Windows: CopyFile2 reads its source with no open
+	# or shutil.copyfile event, so a copied tree file went unrecorded.
+	"_winapi.CopyFile2": (0, 1),
 }
 # Audit events that list a directory (os.walk, glob and Path.iterdir
 # all reach one of them).

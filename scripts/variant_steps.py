@@ -66,6 +66,7 @@ import variant_settle
 import variant_stamp
 import variant_reuse
 import variant_tree_reads
+import tree_scan
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from prepare_client_resources import file_digest, write_atomically
 from sro_paths import REPO_ROOT, tree_state_root
@@ -122,12 +123,93 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 # of either in place would rewrite the other.
 # ================
 def store_blob_file(variant_root: Path, source: Path) -> str:
-	sha = file_digest(source)
+	stat = source.stat()
+	sha = identity_digest(variant_root, source, stat)
 	target = blob_path(variant_root, sha)
 	if not target.exists():
 		target.parent.mkdir(parents=True, exist_ok=True)
-		shutil.copy2(source, target)
+		if not (stat.st_nlink > 1 and link_blob(source, target)):
+			shutil.copy2(source, target)
 	return sha
+
+
+# ================
+# link_blob
+#
+# A tree file that already shares its inode is a hard link into an
+# immutable source tree (base links the native folders, variant_files.
+# link_tree): the blob joins the same inode instead of copying it. The
+# copy rule above is about a file only the tree holds, which a rewrite
+# in place would change under its blob; a native file is never written
+# (the importers unlink a linked file before writing, replace_file), so
+# linking its blob adds no hazard the linked tree does not already carry.
+# r205's base step copied ~70k such files (3.3 GB) into the store: most
+# of its 986 s. False when the volume refuses the link (then copied).
+# ================
+def link_blob(source: Path, target: Path) -> bool:
+	staged = target.with_name(target.name + ".linking")
+	try:
+		staged.unlink(missing_ok=True)
+		os.link(source, staged)
+		os.replace(staged, target)
+		return True
+	except OSError:
+		staged.unlink(missing_ok=True)
+		return False
+
+
+#============================================================================
+# The identity digest cache: each file's sha256 by what it is on disk
+#============================================================================
+
+DIGEST_CACHE_NAME = "variant-identity-digests.json"
+DIGEST_CACHE_FORMAT = "opensro-variant-identity-digests"
+_digests: dict = {"root": None, "map": {}, "dirty": False}
+
+
+# ================
+# identity_digest
+#
+# A file's sha256, remembered by its identity: volume, file id, size and
+# modification time. A hard link shares all four with the native file it
+# names, so each native file is hashed once for every build and every
+# staging on its volume; a file written again gets a new time (and on a
+# rename, a new id) and is hashed again. The settle ledger trusts size
+# and time the same way (variant_settle.py). The cache lives beside the
+# tree and is written with each journal (save_digests).
+# ================
+def identity_digest(variant_root: Path, path: Path, stat: os.stat_result | None = None) -> str:
+	stat = stat or path.stat()
+	if not stat.st_ino:
+		return file_digest(path)
+	load_digests(variant_root)
+	key = f"{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+	sha = _digests["map"].get(key)
+	if sha is None:
+		sha = file_digest(path)
+		_digests["map"][key] = sha
+		_digests["dirty"] = True
+	return sha
+
+
+def digest_cache_path(variant_root: Path) -> Path:
+	return tree_state_root(variant_root) / DIGEST_CACHE_NAME
+
+
+def load_digests(variant_root: Path):
+	# Keyed by the root as given: resolve() costs a few ms a call on
+	# Windows, and this runs once per file the effects touch.
+	root = os.fspath(variant_root)
+	if _digests["root"] == root:
+		return
+	body = state_document.read_document(digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, "digests")
+	_digests.update({"root": root, "map": body if isinstance(body, dict) else {}, "dirty": False})
+
+
+def save_digests(variant_root: Path):
+	if _digests["root"] == os.fspath(variant_root) and _digests["dirty"]:
+		state_document.write_document(digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, "digests", _digests["map"])
+		_digests["dirty"] = False
 
 
 # ================
@@ -138,19 +220,22 @@ def store_blob_file(variant_root: Path, source: Path) -> str:
 # these bytes is left alone.
 # ================
 def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
-	if target.is_file() and file_digest(target) == sha:
+	if target.is_file() and identity_digest(variant_root, target) == sha:
 		return
 	target.parent.mkdir(parents=True, exist_ok=True)
 	if target.exists():
 		target.unlink()
-	shutil.copy2(blob_path(variant_root, sha), target)
+	blob = blob_path(variant_root, sha)
+	# A linked blob is a native file (link_blob): laid as a link again.
+	if not (blob.stat().st_nlink > 1 and link_blob(blob, target)):
+		shutil.copy2(blob, target)
 
 
 #============================================================================
 # The read log: what a run opened, and what that costs next time
 #============================================================================
 
-_recording: dict = {"reads": None, "tree": None}
+_recording: dict = {"reads": None, "tree": None, "writes": None}
 _hook_installed = False
 
 
@@ -165,6 +250,9 @@ def audit_hook(event, args):
 	tree = _recording["tree"]
 	if tree is not None:
 		tree.audit(event, args)
+	writes = _recording["writes"]
+	if writes is not None:
+		writes.audit(event, args)
 	if event != "open":
 		return
 	reads = _recording["reads"]
@@ -180,6 +268,162 @@ def audit_hook(event, args):
 		return
 	if isinstance(path, (str, os.PathLike)):
 		reads.add(os.fspath(path))
+
+
+# ================
+# WriteLog
+#
+# The paths one step may have changed, from the audit events Python
+# raises for every way it changes a file: an open for writing (open,
+# os.open, tempfile), a remove, rename or replace, a link, a truncate,
+# a time or mode change, a shutil copy or tree removal. Each step took a
+# full snapshot of the tree before and after it ran (72k files, about
+# 3 s each on an idle disk): 45 steps paid about 4.5 min a build for
+# what these events already name. A step that starts a process, loads a
+# native library or runs installed package code can change files no
+# event reports; it is opaque, and its snapshot is taken in full.
+# ================
+WRITE_EVENTS = {
+	"os.remove": (0,), "os.rmdir": (0,), "os.rename": (0, 1), "os.replace": (0, 1), "os.link": (1,),
+	"os.symlink": (1,), "os.truncate": (0,), "os.utime": (0,), "os.chmod": (0,), "os.mkdir": (0,),
+	"shutil.copyfile": (1,), "shutil.copymode": (1,), "shutil.copystat": (1,), "shutil.copytree": (1,),
+	"shutil.rmtree": (0,), "shutil.move": (0, 1),
+	# shutil.copy2 on Windows copies through CopyFile2 and raises no
+	# shutil.copyfile event.
+	"_winapi.CopyFile2": (1,),
+}
+_last_run: dict = {"writes": None}
+
+
+class WriteLog:
+	def __init__(self):
+		self.paths: set[str] = set()
+		self.opaque: str | None = None
+
+	def add(self, path):
+		if isinstance(path, int) or path is None:
+			return
+		try:
+			self.paths.add(os.path.abspath(os.fsdecode(os.fspath(path))))
+		except TypeError:
+			pass
+
+	def audit(self, event, args):
+		if event == "open":
+			mode = args[1] if len(args) > 1 else None
+			flags = args[2] if len(args) > 2 else 0
+			if isinstance(mode, str):
+				if any(mark in mode for mark in ("w", "a", "x", "+")):
+					self.add(args[0])
+			elif isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC):
+				self.add(args[0])
+		elif event in WRITE_EVENTS:
+			for position in WRITE_EVENTS[event]:
+				if position < len(args):
+					self.add(args[position])
+		elif event in variant_tree_reads.OPAQUE_EVENTS:
+			self.opaque = self.opaque or event
+
+
+# ================
+# SnapshotView
+#
+# The tree's snapshot (snapshot's {relative: (size, mtime, absolute)}),
+# kept across the steps of one build and brought forward by the paths a
+# step's WriteLog names: each is stat'ed again, a folder among them is
+# scanned again, and anything under a path now gone leaves. Keys keep
+# the case the scan found; a write names a path in whatever case the
+# importer spelled it, so they are matched folded (normcase).
+# ================
+def fold(relative: str) -> str:
+	return os.path.normcase(relative).replace(os.sep, "/")
+
+
+class SnapshotView:
+	def __init__(self, variant_root: Path):
+		self.variant = Path(variant_root)
+		self.root = os.path.abspath(self.variant)
+		self.content = variant_settle.CONTENT_ROOT
+		self.rescan()
+
+	def rescan(self):
+		self.files: dict[str, tuple[int, int, Path]] = snapshot(self.variant)
+		self.folded = {fold(key): key for key in self.files}
+
+	# ================
+	# relative
+	#
+	# A written path as a snapshot key, or None when no snapshot holds it
+	# (outside the content root, or in a folder the snapshot skips).
+	# ================
+	def relative(self, absolute: str) -> str | None:
+		folded, root = os.path.normcase(absolute), os.path.normcase(self.root)
+		if not folded.startswith(root + os.sep):
+			return None
+		relative = absolute[len(self.root) + 1:].replace(os.sep, "/")
+		parts = relative.split("/")
+		if parts[0].casefold() != self.content.casefold() or len(parts) < 2:
+			return None
+		if parts[1] in variant_settle.ASSET_BUILD_FOLDERS:
+			return None
+		return relative
+
+	def drop_under(self, relative: str):
+		prefix = fold(relative) + "/"
+		for folded in [f for f in self.folded if f.startswith(prefix)]:
+			self.files.pop(self.folded.pop(folded), None)
+
+	def put(self, relative: str, absolute: Path, stat: os.stat_result):
+		folded = fold(relative)
+		key = self.folded.setdefault(folded, relative)
+		self.files[key] = (stat.st_size, stat.st_mtime_ns, absolute)
+
+	def remove(self, relative: str):
+		key = self.folded.pop(fold(relative), None)
+		if key is not None:
+			self.files.pop(key, None)
+
+	# ================
+	# advance
+	#
+	# The view after a step that changed these paths (a WriteLog), or a
+	# full scan when the log is opaque or missing, or names the content
+	# root or a folder above it.
+	# ================
+	def advance(self, log: "WriteLog | None"):
+		if log is None or log.opaque is not None:
+			self.rescan()
+			return
+		content = os.path.normcase(os.path.join(self.root, self.content))
+		folders = []
+		for absolute in sorted(log.paths):
+			relative = self.relative(absolute)
+			if relative is None:
+				folded = os.path.normcase(absolute)
+				if folded == content or content.startswith(folded + os.sep):
+					self.rescan()
+					return
+				continue
+			try:
+				stat = os.stat(absolute)
+			except OSError:
+				stat = None
+			if stat is None:
+				self.remove(relative)
+				folders.append(relative)
+			elif os.path.isdir(absolute):
+				folders.append(relative)
+			else:
+				self.put(relative, Path(absolute), stat)
+		for relative in folders:
+			self.drop_under(relative)
+			absolute = Path(self.root) / relative
+			if absolute.is_dir():
+				for inner, path, stat in tree_scan.scan_files(absolute):
+					self.put(f"{relative}/{inner}", path, stat)
+
+	def copy(self) -> dict:
+		return dict(self.files)
 
 
 # ================
@@ -233,6 +477,7 @@ def record_run(run, variant_root: Path | None = None):
 	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
 	_recording["reads"] = reads
 	_recording["tree"] = tree
+	_recording["writes"] = WriteLog()
 	builtins.__import__ = recording_import
 	if tree is not None:
 		tree.start()
@@ -244,6 +489,8 @@ def record_run(run, variant_root: Path | None = None):
 		builtins.__import__ = original_import
 		_recording["reads"] = None
 		_recording["tree"] = None
+		_last_run["writes"] = _recording["writes"]
+		_recording["writes"] = None
 		monitoring.set_events(CODE_TOOL, 0)
 		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
 		monitoring.free_tool_id(CODE_TOOL)
@@ -453,6 +700,9 @@ class Runner:
 		# (advance): what a step read is looked up in it.
 		self.tree = variant_tree_reads.TreeView()
 		self.records: list[dict] = []
+		# The tree's snapshot, taken at the first step that runs and kept
+		# current from each step's writes (SnapshotView).
+		self.view: SnapshotView | None = None
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
 
@@ -824,7 +1074,7 @@ class Runner:
 			known = ledger.get(relative)
 			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
 				continue
-			if file_digest(absolute) != sha and (dirty is None or owners[relative] < dirty):
+			if identity_digest(self.variant, absolute, stat) != sha and (dirty is None or owners[relative] < dirty):
 				dirty = owners[relative]
 		for relative, index in owners.items():
 			if relative not in seen and (dirty is None or index < dirty):
@@ -924,11 +1174,29 @@ class Runner:
 			moved = [name for name in now if was.get(name) != now[name]] if was else ["result not journaled"]
 			print(f"step {step['name']}: stale: {', '.join(moved)}", flush=True)
 		arguments = step["arguments"] + later
-		before = snapshot(self.variant)
+		started = time.perf_counter()
+		if self.view is None:
+			self.view = SnapshotView(self.variant)
+		before = self.view.copy()
+		viewed = time.perf_counter()
 		value, reads, code, imported, functions, tree_reads = record_run(
 			lambda: step["function"](*arguments), self.variant
 		)
-		effect = effect_between(self.variant, before, snapshot(self.variant))
+		ran = time.perf_counter()
+		log = _last_run["writes"]
+		if log is not None and log.opaque is None and any(
+				os.path.normcase(path).startswith(variant_tree_reads.PACKAGE_CODE) for path in code):
+			log.opaque = "ran installed package code"
+		self.view.advance(log)
+		effect = effect_between(self.variant, before, self.view.copy())
+		# Said per step, so a slow step names whether the importer or the
+		# record of what it changed cost it.
+		print(
+			f"step {step['name']}: importer {ran - viewed:.1f} s, effect {time.perf_counter() - ran:.1f} s "
+			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'})"
+			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > 0.05 else ""),
+			flush=True,
+		)
 		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}
 		try:
 			encoded = encode_result(value, self.variant)
@@ -987,6 +1255,7 @@ class Runner:
 	# checkpoint lacks except their records, which the next one carries.
 	# ================
 	def checkpoint(self):
+		save_digests(self.variant)
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records, "partial": True}, JOURNAL_VERSION
@@ -998,6 +1267,7 @@ class Runner:
 	# Journal the build that succeeded, in the state beside the tree.
 	# ================
 	def finish(self):
+		save_digests(self.variant)
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION
