@@ -52,11 +52,13 @@ place would rewrite the other.
 from __future__ import annotations
 
 import builtins
+import concurrent.futures
 import hashlib
 import json
 import os
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -118,9 +120,11 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 # ================
 # store_blob_file
 #
-# The blob for a file's bytes. Always a copy, never a hard link: a
-# linked blob would share its inode with the tree file, and a rewrite
-# of either in place would rewrite the other.
+# The blob for a file's bytes: a copy of a file only the tree holds,
+# a link to one that already shares its inode (link_blob). Either is
+# staged under a name no other writer uses and renamed into place, so
+# a blob is whole or absent: effect_between stores from several threads,
+# and two files with one sha may race for the same blob.
 # ================
 def store_blob_file(variant_root: Path, source: Path) -> str:
 	stat = source.stat()
@@ -129,8 +133,21 @@ def store_blob_file(variant_root: Path, source: Path) -> str:
 	if not target.exists():
 		target.parent.mkdir(parents=True, exist_ok=True)
 		if not (stat.st_nlink > 1 and link_blob(source, target)):
-			shutil.copy2(source, target)
+			copy_blob(source, target)
 	return sha
+
+
+def staging_name(target: Path, purpose: str) -> Path:
+	return target.with_name(f"{target.name}.{purpose}-{os.getpid()}-{threading.get_ident()}")
+
+
+def copy_blob(source: Path, target: Path):
+	staged = staging_name(target, "copying")
+	try:
+		shutil.copy2(source, staged)
+		os.replace(staged, target)
+	finally:
+		staged.unlink(missing_ok=True)
 
 
 # ================
@@ -147,7 +164,7 @@ def store_blob_file(variant_root: Path, source: Path) -> str:
 # of its 986 s. False when the volume refuses the link (then copied).
 # ================
 def link_blob(source: Path, target: Path) -> bool:
-	staged = target.with_name(target.name + ".linking")
+	staged = staging_name(target, "linking")
 	try:
 		staged.unlink(missing_ok=True)
 		os.link(source, staged)
@@ -161,6 +178,10 @@ def link_blob(source: Path, target: Path) -> bool:
 #============================================================================
 # The identity digest cache: each file's sha256 by what it is on disk
 #============================================================================
+
+# Threads storing one step's effect (effect_between): the stores wait on
+# the disk, so more threads than cores still help.
+EFFECT_STORE_THREADS = 16
 
 DIGEST_CACHE_NAME = "variant-identity-digests.json"
 DIGEST_CACHE_FORMAT = "opensro-variant-identity-digests"
@@ -597,14 +618,65 @@ def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
 # are blobbed as they are found.
 # ================
 def effect_between(variant_root: Path, before: dict, after: dict) -> list[list]:
-	rows = []
+	rows, stores = [], []
 	for relative in sorted(set(before) | set(after)):
 		old, new = before.get(relative), after.get(relative)
 		if new is None:
 			rows.append([relative, None])
 		elif old is None or old[:2] != new[:2]:
-			rows.append([relative, store_blob_file(variant_root, new[2])])
+			rows.append([relative, None])
+			stores.append((len(rows) - 1, new[2]))
+	if not stores:
+		return rows
+	# Each store waits on its file's open and read, not the CPU (a file a
+	# step just wrote costs ~2 ms to open on Windows: the r205 base rerun
+	# spent 104 s of 130 s in open), so the stores run side by side.
+	load_digests(variant_root)
+	with concurrent.futures.ThreadPoolExecutor(max_workers=EFFECT_STORE_THREADS) as pool:
+		shas = pool.map(lambda store: store_blob_file(variant_root, store[1]), stores)
+		for (index, _), sha in zip(stores, shas):
+			rows[index][1] = sha
 	return rows
+
+
+# ================
+# stash_folders
+#
+# The content folders rollback can move aside whole: every file under
+# one is a file the undone steps added (removed, which loses the paths
+# they cover). Rerunning base undoes ~72k files; one rename per folder
+# replaces 72k (the r205 rerun spent 41 s stashing file by file). A
+# folder that holds anything else - an asset build's output, a file no
+# step recorded - is not taken, so its files move one by one as before.
+# Small sets skip the walk, which costs more than their renames.
+# ================
+STASH_FOLDER_MIN_FILES = 1000
+
+
+def stash_folders(variant_root: Path, removed: set[str]) -> list[str]:
+	if len(removed) < STASH_FOLDER_MIN_FILES:
+		return []
+	content = Path(variant_root) / variant_settle.CONTENT_ROOT
+	if not content.is_dir():
+		return []
+	covered: dict[str, bool] = {}
+	for folder, dirs, names in os.walk(content, topdown=False):
+		relative = Path(folder).relative_to(variant_root).as_posix()
+		whole = all(covered.get(f"{relative}/{name}", False) for name in dirs)
+		whole = whole and all(f"{relative}/{name}" in removed for name in names)
+		covered[relative] = whole
+	root = Path(variant_settle.CONTENT_ROOT).as_posix()
+	folders = []
+	for relative in sorted(covered):
+		if not covered[relative] or relative == root:
+			continue
+		parent = relative.rsplit("/", 1)[0]
+		if parent != root and covered.get(parent, False):
+			continue
+		folders.append(relative)
+	prefixes = tuple(f"{folder}/" for folder in folders)
+	removed.difference_update([relative for relative in removed if relative.startswith(prefixes)])
+	return folders
 
 
 # ================
@@ -1089,25 +1161,33 @@ class Runner:
 	# the walk forward starts from exactly the recorded prefix.
 	# ================
 	def rollback(self, first: int):
-		befores: list[dict[str, str | None]] = []
-		current: dict[str, str] = {}
-		for entry in self.journal or []:
-			befores.append({relative: current.get(relative) for relative, _ in entry["effect"]})
+		# The tree as it stood before step first, and every path a later
+		# step touched: each goes straight to that state (a file two undone
+		# steps changed is not laid back once and then stashed).
+		before_first: dict[str, str] = {}
+		for entry in (self.journal or [])[:first]:
 			for relative, sha in entry["effect"]:
 				if sha is None:
-					current.pop(relative, None)
+					before_first.pop(relative, None)
 				else:
-					current[relative] = sha
-		for index in range(len(self.journal or []) - 1, first - 1, -1):
-			for relative, _ in (self.journal or [])[index]["effect"]:
-				before = befores[index][relative]
-				target = self.variant / relative
-				if before is None:
-					# Kept, not deleted: a rerun step that lays the same file
-					# again takes it back (variant_reuse.py, #4337).
-					variant_reuse.stash(self.variant, relative)
-				else:
-					lay_blob(self.variant, before, target)
+					before_first[relative] = sha
+		touched: dict[str, None] = {}
+		for entry in (self.journal or [])[first:]:
+			for relative, _ in entry["effect"]:
+				touched[relative] = None
+		removed = set()
+		for relative in touched:
+			sha = before_first.get(relative)
+			if sha is None:
+				removed.add(relative)
+			else:
+				lay_blob(self.variant, sha, self.variant / relative)
+		# Kept, not deleted: a rerun step that lays the same file again
+		# takes it back (variant_reuse.py, #4337).
+		for relative in stash_folders(self.variant, removed):
+			variant_reuse.stash_tree(self.variant, relative)
+		for relative in removed:
+			variant_reuse.stash(self.variant, relative)
 		# Directories the undone steps leave empty go with them.
 		content = self.variant / variant_settle.CONTENT_ROOT
 		if content.is_dir():
