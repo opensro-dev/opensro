@@ -1,11 +1,7 @@
-github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
-github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2 h1:BdhepEr6T5w6KrvDCJXWRXIkt66Ld1dHxGV4RTdovR8=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2/go.mod h1:rermUVAqgbyHwou/ivIKCOfSep66zSswQrRzTZ8GSBI=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
-github.com/gentlemanautomaton/volmgmt v0.0.0-20260809005443-9b03cb69478c h1:y0nWTuXtSOwtCzzjz851dd1Pzzanv78uwNsbpwGbzsw=
-github.com/gentlemanautomaton/volmgmt v0.0.0-20260809005443-9b03cb69478c/go.mod h1:LHnnxhSl2h5VZyKCtUzSbvc1wV758cAzLOUjAzSNjgA=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50/go.mod h1:yUo1AMMpsPIDFGuwDK8nLcf8+vvAd5l2O6JDZ6hpwrM=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=

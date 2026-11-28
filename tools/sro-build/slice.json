@@ -1,0 +1,21 @@
+{
+	"assets": {
+		"client-media": {
+			"archive": "Media.pk2",
+			"sha256": "9478e7771dfab61c5b2abbd8c15ac90080b4723b4bf23b561631fe6627c01842",
+			"extract": { "prefix": "server_dep/silkroad/textdata", "folder": "Media_extracted" }
+		},
+		"vsro-media": {
+			"archive": "vsro/vsro_client/Media.pk2",
+			"sha256": "20c3923e995b8d325dba9b390e63d059f8c495b6d02d6f80a4904698f3f0d390"
+		}
+	},
+	"actions": [
+		{
+			"name": "gates",
+			"module": "variant_gates",
+			"function": "add_gates",
+			"args": [{ "assetDir": "vsro-media" }, { "extracted": "client-media" }, { "output": true }]
+		}
+	]
+}

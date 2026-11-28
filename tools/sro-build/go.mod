@@ -3,9 +3,7 @@ module opensro.online/sro-build
 go 1.27
 
 require (
-	github.com/Microsoft/go-winio v0.6.4
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/gentlemanautomaton/volmgmt v0.0.0-20260809005443-9b03cb69478c
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.63.0
 )

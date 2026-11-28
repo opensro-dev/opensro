@@ -3,16 +3,17 @@
 
 store.go - the engine's durable state, in one SQLite database
 
-What the committed tree holds, what each action depended on, what the
-published folder holds and where the change journal was last read. Every
-commit is one transaction, so a build killed at any point leaves the
-database at the last committed action.
+	actions		one row per action that last succeeded: the Git revision
+			its repository dependencies were verified at, and the
+			repository paths that were dirty then
+	deps		what each action depended on and the value each had
+	outputs		the files each action produced, by content (sha256)
+	published	what the output folder holds now, by content
+	verified	pinned archives whose sha256 was checked, by size and
+			mtime, so an unchanged archive is never hashed again
 
-The tree is layers, never a copy: layer 0 is the base, layer k is action
-k's effect (a sha per path, "" for a removal). A lookup at action k is the
-newest row below k for that path, one indexed read, so an action that
-reruns sees exactly the tree the actions before it left, and a build
-never loads the manifest whole.
+An action's rows change in one transaction (Commit), so a build killed at
+any point leaves every action either as it last succeeded or absent.
 
 ===========================================================================
 */
@@ -22,7 +23,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -31,45 +31,36 @@ import (
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
-CREATE TABLE IF NOT EXISTS layers (
-	folded TEXT NOT NULL, layer INTEGER NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL,
-	PRIMARY KEY (folded, layer)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS entries (
-	parent TEXT NOT NULL, folded TEXT NOT NULL, layer INTEGER NOT NULL, name TEXT NOT NULL, dir INTEGER NOT NULL,
-	PRIMARY KEY (parent, folded, layer)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS actions (
-	name TEXT PRIMARY KEY, layer INTEGER NOT NULL, key TEXT NOT NULL, result TEXT NOT NULL, ran INTEGER NOT NULL);
+	name TEXT PRIMARY KEY, head TEXT NOT NULL, dirty TEXT NOT NULL, laid INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS deps (
 	action TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT NOT NULL,
 	PRIMARY KEY (action, kind, target)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS deps_by_target ON deps (kind, target);
-CREATE TABLE IF NOT EXISTS files (
-	path TEXT PRIMARY KEY, frn INTEGER NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, sha TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS files_by_frn ON files (frn);
-CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY, frn INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS folders_by_frn ON folders (frn);
-CREATE TABLE IF NOT EXISTS cursors (volume TEXT PRIMARY KEY, journal INTEGER NOT NULL, next INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS published (folded TEXT PRIMARY KEY, path TEXT NOT NULL, sha TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS pending (folded TEXT PRIMARY KEY, path TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS outputs (
+	action TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL,
+	PRIMARY KEY (action, path)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS outputs_by_path ON outputs (path);
+CREATE TABLE IF NOT EXISTS published (path TEXT PRIMARY KEY, sha TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS verified (
+	path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, sha TEXT NOT NULL);
 `
 
-// Store is the open database. Its statements are prepared once.
-type Store struct {
-	DB *sql.DB
-	// Counts of what a build asked of the database, for the smoke lines.
-	Lookups, Listings int
-	lookup, listing   *sql.Stmt
-}
-
-// Row is one path of an effect: Sha "" removes the path.
-type Row struct {
-	Path string
-	Sha  string
-}
+// Store is the open database.
+type Store struct{ DB *sql.DB }
 
 // Dep is one thing an action depended on and the value it had.
-type Dep struct {
-	Kind, Target, Value string
+type Dep struct{ Kind, Target, Value string }
+
+// Output is one file an action produced.
+type Output struct{ Path, Sha string }
+
+// Action is one action's last successful record.
+type Action struct {
+	Name  string
+	Head  string   // the revision its repository deps were verified at
+	Dirty []string // the repository paths that were dirty then
+	Deps  []Dep
+	Laid  bool // its outputs reached the output folder after its commit
 }
 
 /*
@@ -82,179 +73,233 @@ func Open(file string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One connection: the engine is one writer, and WAL readers would
-	// only add contention for a single-process daemon.
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store schema: %w", err)
 	}
-	s := &Store{DB: db}
-	if s.lookup, err = db.Prepare(`SELECT path, sha FROM layers WHERE folded = ? AND layer < ? ORDER BY layer DESC LIMIT 1`); err != nil {
-		return nil, err
-	}
-	if s.listing, err = db.Prepare(`SELECT folded, name, dir, layer FROM entries WHERE parent = ? AND layer < ? ORDER BY folded, layer DESC`); err != nil {
-		return nil, err
-	}
-	return s, nil
+	return &Store{DB: db}, nil
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
 
-// Fold is the key a path is stored under: Windows paths compare without case.
-func Fold(p string) string { return strings.ToLower(p) }
+/*
+================
+Load
+
+An action's last successful record, or nil when it never succeeded.
+================
+*/
+func (s *Store) Load(name string) (*Action, error) {
+	var head, dirty string
+	var laid int
+	err := s.DB.QueryRow(`SELECT head, dirty, laid FROM actions WHERE name = ?`, name).Scan(&head, &dirty, &laid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := &Action{Name: name, Head: head, Laid: laid == 1}
+	if dirty != "" {
+		a.Dirty = strings.Split(dirty, "\n")
+	}
+	rows, err := s.DB.Query(`SELECT kind, target, value FROM deps WHERE action = ?`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d Dep
+		if err := rows.Scan(&d.Kind, &d.Target, &d.Value); err != nil {
+			return nil, err
+		}
+		a.Deps = append(a.Deps, d)
+	}
+	return a, rows.Err()
+}
 
 /*
 ================
-Lookup
-
-The sha a path holds below layer (the tree the actions before it left),
-"" when it is absent or removed.
+Outputs
 ================
 */
-func (s *Store) Lookup(p string, layer int) (string, error) {
-	s.Lookups++
-	var written, sha string
-	err := s.lookup.QueryRow(Fold(p), layer).Scan(&written, &sha)
+func (s *Store) Outputs(name string) ([]Output, error) {
+	rows, err := s.DB.Query(`SELECT path, sha FROM outputs WHERE action = ? ORDER BY path`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var outs []Output
+	for rows.Next() {
+		var o Output
+		if err := rows.Scan(&o.Path, &o.Sha); err != nil {
+			return nil, err
+		}
+		outs = append(outs, o)
+	}
+	return outs, rows.Err()
+}
+
+/*
+================
+Commit
+
+Replace one action's record, deps and outputs in one transaction.
+================
+*/
+func (s *Store) Commit(a *Action, outs []Output) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM actions WHERE name = ?`, `DELETE FROM deps WHERE action = ?`, `DELETE FROM outputs WHERE action = ?`} {
+		if _, err := tx.Exec(q, a.Name); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO actions (name, head, dirty) VALUES (?, ?, ?)`, a.Name, a.Head, strings.Join(a.Dirty, "\n")); err != nil {
+		return err
+	}
+	dep, err := tx.Prepare(`INSERT INTO deps (action, kind, target, value) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer dep.Close()
+	for _, d := range a.Deps {
+		if _, err := dep.Exec(a.Name, d.Kind, d.Target, d.Value); err != nil {
+			return err
+		}
+	}
+	out, err := tx.Prepare(`INSERT INTO outputs (action, path, sha) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	for _, o := range outs {
+		if _, err := out.Exec(a.Name, o.Path, o.Sha); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+/*
+================
+Reverify
+
+A hit moves the action's baseline to the current revision, so the next
+build diffs from here. Its deps did not change, so they are kept.
+================
+*/
+func (s *Store) Reverify(name, head string, dirty []string) error {
+	_, err := s.DB.Exec(`UPDATE actions SET head = ?, dirty = ? WHERE name = ?`, head, strings.Join(dirty, "\n"), name)
+	return err
+}
+
+/*
+================
+SetLaid
+================
+*/
+func (s *Store) SetLaid(name string) error {
+	_, err := s.DB.Exec(`UPDATE actions SET laid = 1 WHERE name = ?`, name)
+	return err
+}
+
+/*
+================
+Forget
+
+Drop an action's record (its outputs stay published until it reruns).
+================
+*/
+func (s *Store) Forget(name string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM actions WHERE name = ?`, `DELETE FROM deps WHERE action = ?`, `DELETE FROM outputs WHERE action = ?`} {
+		if _, err := tx.Exec(q, name); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+/*
+================
+Published
+
+The sha the output folder holds at each path asked about ("" for none).
+One indexed read per path: the published manifest is never loaded whole.
+================
+*/
+func (s *Store) Published(paths []string) (map[string]string, error) {
+	stmt, err := s.DB.Prepare(`SELECT sha FROM published WHERE path = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer stmt.Close()
+	got := make(map[string]string, len(paths))
+	for _, p := range paths {
+		var sha string
+		err := stmt.QueryRow(p).Scan(&sha)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		got[p] = sha
+	}
+	return got, nil
+}
+
+/*
+================
+SetPublished
+
+Record what was laid ("" removes the path).
+================
+*/
+func (s *Store) SetPublished(changes map[string]string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for p, sha := range changes {
+		if sha == "" {
+			_, err = tx.Exec(`DELETE FROM published WHERE path = ?`, p)
+		} else {
+			_, err = tx.Exec(`INSERT INTO published (path, sha) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET sha = excluded.sha`, p, sha)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+/*
+================
+Verified / SetVerified
+
+The sha256 recorded for a file at this size and mtime ("" when the file
+moved since, or was never hashed).
+================
+*/
+func (s *Store) Verified(path string, size, mtime int64) (string, error) {
+	var sha string
+	err := s.DB.QueryRow(`SELECT sha FROM verified WHERE path = ? AND size = ? AND mtime = ?`, path, size, mtime).Scan(&sha)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return sha, err
 }
 
-// Entry is one name in a folder listing.
-type Entry struct {
-	Name string
-	Dir  bool
-}
-
-/*
-================
-List
-
-A folder's names below layer, each as its newest row says; a file whose
-newest row is a removal is not listed. ok is false for a folder no layer
-below holds.
-================
-*/
-func (s *Store) List(folder string, layer int) (entries []Entry, ok bool, err error) {
-	s.Listings++
-	rows, err := s.listing.Query(Fold(folder), layer)
-	if err != nil {
-		return nil, false, err
-	}
-	// The rows are read to the end before any lookup: the store holds one
-	// connection, and a lookup while the listing is open would wait on it.
-	var candidates []Entry
-	seen := map[string]bool{}
-	for rows.Next() {
-		var folded, name string
-		var dir, at int
-		if err := rows.Scan(&folded, &name, &dir, &at); err != nil {
-			rows.Close()
-			return nil, false, err
-		}
-		ok = true
-		if seen[folded] {
-			continue
-		}
-		seen[folded] = true
-		candidates = append(candidates, Entry{Name: name, Dir: dir == 1})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, false, err
-	}
-	for _, entry := range candidates {
-		if entry.Dir {
-			entries = append(entries, entry)
-			continue
-		}
-		child := entry.Name
-		if folder != "" {
-			child = folder + "/" + entry.Name
-		}
-		sha, err := s.Lookup(child, layer)
-		if err != nil {
-			return nil, false, err
-		}
-		if sha != "" {
-			entries = append(entries, entry)
-		}
-	}
-	return entries, ok || folder == "", nil
-}
-
-/*
-================
-WriteLayer
-
-Replace one layer's rows with an effect, inside tx: the paths, and each
-folder above them as a listing entry of its parent.
-================
-*/
-func WriteLayer(tx *sql.Tx, layer int, effect []Row) error {
-	if _, err := tx.Exec(`DELETE FROM layers WHERE layer = ?`, layer); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM entries WHERE layer = ?`, layer); err != nil {
-		return err
-	}
-	putRow, err := tx.Prepare(`INSERT INTO layers (folded, layer, path, sha) VALUES (?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer putRow.Close()
-	putEntry, err := tx.Prepare(`INSERT OR IGNORE INTO entries (parent, folded, layer, name, dir) VALUES (?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer putEntry.Close()
-	for _, row := range effect {
-		if _, err := putRow.Exec(Fold(row.Path), layer, row.Path, row.Sha); err != nil {
-			return err
-		}
-		child, dir := row.Path, 0
-		for {
-			parent, name := path.Dir(child), path.Base(child)
-			if parent == "." {
-				parent = ""
-			}
-			if _, err := putEntry.Exec(Fold(parent), Fold(name), layer, name, dir); err != nil {
-				return err
-			}
-			if parent == "" {
-				break
-			}
-			child, dir = parent, 1
-		}
-	}
-	return nil
-}
-
-/*
-================
-LayerPaths
-
-The paths one layer names (what it changed), for materialisation.
-================
-*/
-func LayerPaths(q interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, layer int) ([]string, error) {
-	rows, err := q.Query(`SELECT path FROM layers WHERE layer = ?`, layer)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var paths []string
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
-		paths = append(paths, p)
-	}
-	return paths, rows.Err()
+func (s *Store) SetVerified(path string, size, mtime int64, sha string) error {
+	_, err := s.DB.Exec(`INSERT INTO verified (path, size, mtime, sha) VALUES (?, ?, ?, ?)
+		ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, sha = excluded.sha`, path, size, mtime, sha)
+	return err
 }
