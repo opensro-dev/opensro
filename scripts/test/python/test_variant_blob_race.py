@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import variant_steps
+import variant_blobs
 
 
 class BlobRaceTest(unittest.TestCase):
@@ -42,8 +42,8 @@ class BlobRaceTest(unittest.TestCase):
 			raise PermissionError(5, "Access is denied")
 
 		self.source.with_name("winner").write_bytes(b"same bytes")
-		with mock.patch.object(variant_steps.os, "replace", first_writer_wins):
-			variant_steps.copy_blob(self.source, self.target)
+		with mock.patch.object(variant_blobs.os, "replace", first_writer_wins):
+			variant_blobs.copy_blob(self.source, self.target)
 		self.assertEqual(self.target.read_bytes(), b"same bytes")
 		self.assertEqual(sorted(path.name for path in self.target.parent.iterdir()), ["sha"])
 
@@ -51,9 +51,9 @@ class BlobRaceTest(unittest.TestCase):
 		def refuse(staged, target):
 			raise PermissionError(5, "Access is denied")
 
-		with mock.patch.object(variant_steps.os, "replace", refuse):
+		with mock.patch.object(variant_blobs.os, "replace", refuse):
 			with self.assertRaises(PermissionError):
-				variant_steps.copy_blob(self.source, self.target)
+				variant_blobs.copy_blob(self.source, self.target)
 		self.assertEqual(list(self.target.parent.iterdir()), [])
 
 

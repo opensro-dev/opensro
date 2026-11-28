@@ -29,6 +29,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import variant_blobs
+import variant_codec
 import variant_settle
 import variant_steps
 
@@ -359,7 +361,7 @@ class VariantSteps(unittest.TestCase):
 		tree = self.variant / "extracted"
 		(tree / "x.txt").write_bytes(b"evil!")
 		sha = hashlib.sha256(b"good").hexdigest()
-		variant_steps.blob_path(self.variant, sha).unlink()
+		variant_blobs.blob_path(self.variant, sha).unlink()
 		run_build(self.variant, steps)
 		self.assertEqual(counters, {"writer": 2, "keeper": 1})
 		self.assertEqual((tree / "x.txt").read_bytes(), b"good")
@@ -873,7 +875,7 @@ class VariantSteps(unittest.TestCase):
 		run_build(self.variant, [("stock", stock, (False,))])
 		run_build(self.variant, [("stock", stock, (True,))])
 		self.assertEqual(counters, {"stock": 2})
-		with self.assertRaises(variant_steps.Unrecordable):
+		with self.assertRaises(variant_codec.Unrecordable):
 			variant_steps.Runner(self.variant, ()).register("bad", stock, (object(),))
 
 

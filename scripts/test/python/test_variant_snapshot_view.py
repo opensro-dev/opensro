@@ -3,7 +3,7 @@
 
 test_variant_snapshot_view.py - a step's tracked writes bring the tree snapshot forward exactly
 
-variant_steps.SnapshotView keeps the variant tree's snapshot across a
+variant_snapshot.SnapshotView keeps the variant tree's snapshot across a
 build and moves it by the paths a step's audit events name, instead of
 scanning the whole tree before and after every step. Each case here runs
 one kind of change under record_run and checks the moved view against a
@@ -22,6 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import variant_snapshot
 import variant_steps
 
 
@@ -46,10 +47,10 @@ class SnapshotViewTest(unittest.TestCase):
 	# size, time and path alike.
 	# ================
 	def check(self, body):
-		view = variant_steps.SnapshotView(self.variant)
+		view = variant_snapshot.SnapshotView(self.variant)
 		variant_steps.record_run(body, self.variant)
 		view.advance(variant_steps._last_run["writes"])
-		full = variant_steps.snapshot(self.variant)
+		full = variant_snapshot.snapshot(self.variant)
 		self.assertEqual({k: v[:2] for k, v in view.files.items()}, {k: v[:2] for k, v in full.items()})
 		return variant_steps._last_run["writes"]
 
