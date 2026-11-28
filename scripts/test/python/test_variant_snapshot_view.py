@@ -95,6 +95,22 @@ class SnapshotViewTest(unittest.TestCase):
 			[sys.executable, "-c", f"open({str(target)!r}, 'wb').write(b'c')"], check=True))
 		self.assertIsNotNone(log.opaque)
 
+	# ================
+	# test_the_runner_code_a_write_runs_is_no_step_code
+	#
+	# A step's write runs the audit hook's write log (variant_snapshot.py)
+	# and tree recorder inside the step; that code is the runner's, and a
+	# change to it must not move every step's key.
+	# ================
+	def test_the_runner_code_a_write_runs_is_no_step_code(self):
+		def step():
+			(self.content / "a" / "new.txt").write_bytes(b"n")
+
+		_, _, code, modules, functions, _ = variant_steps.record_run(step, self.variant)
+		for path in (code + modules + list(functions)):
+			self.assertNotIn(Path(path).resolve().as_posix(), {Path(p).as_posix() for p in variant_steps.RUNNER_CODE})
+		self.assertIn(Path(variant_snapshot.__file__).resolve().as_posix(), {Path(p).as_posix() for p in variant_steps.RUNNER_CODE})
+
 
 if __name__ == "__main__":
 	unittest.main()

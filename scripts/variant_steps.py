@@ -135,6 +135,16 @@ def audit_hook(event, args):
 		reads.add(os.fspath(path))
 
 
+# The runner's own modules. Their code runs inside every step (the audit
+# hook's write log and tree recorder) but is no step's code: counted as
+# what a step ran, moving WriteLog into variant_snapshot.py made all 49
+# steps stale.
+RUNNER_CODE = frozenset(
+	str(Path(module.__file__).resolve())
+	for module in (sys.modules[__name__], variant_blobs, variant_codec, variant_snapshot, variant_tree_reads)
+)
+
+
 # ================
 # record_run
 #
@@ -203,10 +213,8 @@ def record_run(run, variant_root: Path | None = None):
 		monitoring.set_events(CODE_TOOL, 0)
 		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
 		monitoring.free_tool_id(CODE_TOOL)
-	own = str(Path(__file__).resolve())
-
 	def own_code(paths):
-		return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - {own}
+		return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - RUNNER_CODE
 
 	code = own_code(ran)
 	modules = own_code(getattr(sys.modules.get(name), "__file__", None) for name in imported) - code
