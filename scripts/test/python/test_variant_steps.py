@@ -629,6 +629,45 @@ class VariantSteps(unittest.TestCase):
 	# The functions that started are the step's code, and nothing else in
 	# a file that ran.
 	# ================
+	# test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag
+	#
+	# A shared module names SRO_FLAG_B in a function the step never calls
+	# and SRO_FLAG_C in one it does: only SRO_FLAG_C reruns the step.
+	# ================
+	def test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag(self):
+		repo = Path(self.temp.name) / "repo"
+		scripts = repo / "scripts"
+		scripts.mkdir(parents=True)
+		(scripts / "flagmod.py").write_text(
+			"import os\n\nCALLS = {'n': 0}\n\n\n"
+			"def unused():\n\treturn os.environ.get('SRO_FLAG_B')\n\n\n"
+			"def run(variant):\n"
+			"\tCALLS['n'] += 1\n"
+			"\tout = variant / 'extracted'\n"
+			"\tout.mkdir(parents=True, exist_ok=True)\n"
+			"\t(out / 'f.txt').write_text(str(os.environ.get('SRO_FLAG_C')))\n"
+			"\treturn {'n': 1}\n",
+			encoding="utf-8",
+		)
+		flagmod = self.load_module(scripts, "flagmod")
+		steps = [("step", flagmod.run, (self.variant,))]
+		saved = {name: os.environ.pop(name, None) for name in ("SRO_FLAG_B", "SRO_FLAG_C")}
+		try:
+			run_build(self.variant, steps, repository_root=repo)
+			os.environ["SRO_FLAG_B"] = "on"
+			run_build(self.variant, steps, repository_root=repo)
+			self.assertEqual(flagmod.CALLS["n"], 1)
+			os.environ["SRO_FLAG_C"] = "on"
+			run_build(self.variant, steps, repository_root=repo)
+			self.assertEqual(flagmod.CALLS["n"], 2)
+		finally:
+			sys.modules.pop("flagmod", None)
+			for name, value in saved.items():
+				os.environ.pop(name, None)
+				if value is not None:
+					os.environ[name] = value
+
+	# ================
 	def test_a_sibling_function_the_step_never_called_is_not_code(self):
 		repo = Path(self.temp.name) / "repo"
 		scripts = repo / "scripts"
