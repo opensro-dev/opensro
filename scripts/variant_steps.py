@@ -516,7 +516,12 @@ class Runner:
 			matched += 1
 		if matched == 0:
 			return False
-		if matched < len(names) or matched < len(entries):
+		if body.get("partial") and matched == len(entries):
+			# A build that stopped part way (a failed step, a kill) left its
+			# settled steps journaled (checkpoint): this one resumes after them.
+			print(f"variant steps: resuming after {names[matched - 1]}: "
+				  f"{matched} of {len(names)} steps settled by the last build", flush=True)
+		elif matched < len(names) or matched < len(entries):
 			print(f"variant steps: the step list changed after {names[matched - 1]}: "
 				  f"{matched} of {len(names)} steps keep their record", flush=True)
 		self.journal = entries
@@ -879,6 +884,8 @@ class Runner:
 			value, how = self.settle_step(index)
 		finally:
 			build_progress.end_step()
+		if how == "ran":
+			self.checkpoint()
 		# One line a step, so a slow build names the step that cost it (#4251).
 		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
 		return value
@@ -967,6 +974,23 @@ class Runner:
 	def advance(self, effect: list[list]):
 		self.state = chain(self.state, effect)
 		self.tree.apply(effect)
+
+	# ================
+	# checkpoint
+	#
+	# The steps settled so far, journaled as a partial build after each
+	# step that ran. r205's variant root failed in its last step after
+	# 40 min and, with the journal written only by finish, the next build
+	# ran every step again; a partial journal is a prefix load() matches
+	# whole, so the next build replays it and runs from the failed step.
+	# Steps that only replayed or were current change nothing the last
+	# checkpoint lacks except their records, which the next one carries.
+	# ================
+	def checkpoint(self):
+		state_document.write_document(
+			journal_path(self.variant), JOURNAL_FORMAT, "journal",
+			{"arguments": self.arguments, "steps": self.records, "partial": True}, JOURNAL_VERSION
+		)
 
 	# ================
 	# finish

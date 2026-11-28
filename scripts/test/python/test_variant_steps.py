@@ -12,7 +12,8 @@ step's module names, or in what that script imports, reruns only its
 step; a tree file tampered with
 between builds is repaired by replay, not by rerunning the importer; a
 step whose summary cannot be recorded runs on every build instead of
-breaking it; a build that dies leaves no journal behind.
+breaking it; a build that dies before any step ran leaves no journal
+behind, and one that dies later resumes at the step that failed.
 
 ===========================================================================
 """
@@ -372,6 +373,47 @@ class VariantSteps(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			runner.result(0)
 		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+
+	# ================
+	# test_a_failed_build_resumes_at_the_failed_step
+	#
+	# r205's variant root failed in its last step after 40 min and the next
+	# build ran every step again: the journal was written only by finish.
+	# Each step that ran is checkpointed, so the rerun replays the steps
+	# before the failure, runs the failed one, and drops the file the
+	# failed attempt left half written.
+	# ================
+	def test_a_failed_build_resumes_at_the_failed_step(self):
+		counters: dict = {}
+		one = self.write_step(counters, "one", "1.txt", b"1", {"n": 1})
+		broken = {"on": True}
+
+		def two_body():
+			counters["two"] = counters.get("two", 0) + 1
+			(self.variant / "extracted" / "half.txt").write_bytes(b"half")
+			if broken["on"]:
+				raise RuntimeError("boom")
+			(self.variant / "extracted" / "2.txt").write_bytes(b"2")
+			return {"n": 2}
+
+		steps = [one, ("two", two_body, ())]
+		with self.assertRaises(RuntimeError), contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertTrue(variant_steps.journal_path(self.variant).exists())
+		broken["on"] = False
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			results = run_build(self.variant, steps)
+		self.assertEqual(results, [{"n": 1}, {"n": 2}])
+		self.assertEqual(counters, {"one": 1, "two": 2})
+		self.assertIn("resuming after one", output.getvalue())
+		self.assertEqual((self.variant / "extracted" / "2.txt").read_bytes(), b"2")
+		# The rerun wrote half.txt again itself; the failed attempt's copy
+		# was a stray the resume removed before it.
+		self.assertEqual((self.variant / "extracted" / "half.txt").read_bytes(), b"half")
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 2})
 
 	# ================
 	# test_a_removed_step_is_undone_and_the_rest_kept
