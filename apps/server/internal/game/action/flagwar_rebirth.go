@@ -123,3 +123,64 @@ func (rt *Runtime) flagWarSceneFrames(match *flagWarMatch, p *flagWarParticipant
 	}
 	return frames
 }
+
+//============================================================================
+
+/*
+================
+campMatch
+
+A match whose participants revive at their side's camp inside the
+match's layer: the flag war's, and the port-only Battle Arena's
+(battlearena_match.go). rebirth.go owns the revival; the match owns
+where its camp is, which layer it holds and the scene a re-entered
+participant needs.
+================
+*/
+type campMatch interface {
+	campRebirthPoint(characterID, nowMs int64) (travelPoint, bool)
+	campLease() instance.Lease
+	campSceneFrames(rt *Runtime, characterID, nowMs int64) []wire.Frame
+}
+
+/*
+================
+residentCampMatch
+
+The camp match the character stands in, or nil. The caller holds the
+division door, as for flagWarResidentMatch. An explicit nil keeps the
+interface comparable with rebirth's held camp.
+================
+*/
+func (rt *Runtime) residentCampMatch(division string, character *enterworld.Character) campMatch {
+	if match := rt.flagWarResidentMatch(division, character); match != nil {
+		return match
+	}
+	if match := rt.battleArenaResidentMatch(division, character); match != nil {
+		return match
+	}
+	return nil
+}
+
+/*
+================
+flagWarMatch.campLease
+================
+*/
+func (m *flagWarMatch) campLease() instance.Lease {
+	return m.lease
+}
+
+/*
+================
+flagWarMatch.campSceneFrames
+
+The flag war's arena scene for a re-entered participant, under the
+match lock.
+================
+*/
+func (m *flagWarMatch) campSceneFrames(rt *Runtime, characterID, nowMs int64) []wire.Frame {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return rt.flagWarSceneFrames(m, m.participants[characterID], nowMs)
+}

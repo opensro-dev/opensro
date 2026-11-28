@@ -33,6 +33,7 @@ import { panelCloseId } from "@/engine/foundation/ui/panels";
 import { minimapSameFloor } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets, rosterPositions } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
+import { type ArenaMap, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
 	worldMapDemand,
@@ -139,6 +140,8 @@ interface MapPaint {
 			mapLayout?: WorldMapLayout;
 			expandedMapLabels?: readonly MapLabel[];
 			expandedMapIcons?: readonly MapIcon[];
+			// The Battle Arena's pages (#3910), null unless imported.
+			arenaMap?: ArenaMap | null;
 			zones?: Readonly<Record<string, string>>;
 			// The object and UI text (textdataname over textuisystem).
 			strings?: Readonly<Record<string, string>>;
@@ -546,6 +549,9 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// SN_ object text (576949).
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
 				const key = worldMapPageCaption( page );
+				// An arena page's caption is the later client's text (#3910).
+				const arenaText = hudData?.arenaMap?.strings[key];
+				if ( arenaText ) return arenaText;
 				return key.startsWith( "SN_" ) ? hudData?.strings?.[key] ?? key : hudCopy( key );
 			};
 
@@ -554,8 +560,9 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// The current map is a world-lifetime resource, not a popup-lifetime
 			// resource. Closing M must not release the image and flash on the next open.
 			const expandedMap = expandedWorldMapOn( game );
-			mapLayout = expandedMap ? hudData?.mapLayout : undefined;
-			const mapIcons = expandedMap ? hudData?.expandedMapIcons : hudData?.mapIcons;
+			const chosen = chosenWorldMap( game, hudData );
+			mapLayout = chosen.layout;
+			const mapIcons = chosen.icons;
 			const mapLabels = expandedMap ? hudData?.expandedMapLabels : hudData?.mapLabels;
 			// 5758D0 finds no page for a dungeon point and 57FE60 then keeps the
 			// loaded page and its scroll: only a pose on the map may derive a

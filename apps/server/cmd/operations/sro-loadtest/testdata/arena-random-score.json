@@ -1,0 +1,15 @@
+{
+	"navigation": true,
+	"timeoutMinutes": 45,
+	"suitPrefix": "ITEM_CH_M_",
+	"bots": [
+		{ "account": "arena01", "password": "arena-test-01", "character": "Arena01", "mode": 0, "rule": 1, "gm": true, "shop": { "tab": 0, "slot": 0 } },
+		{ "account": "arena02", "password": "arena-test-02", "character": "Arena02", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena03", "password": "arena-test-03", "character": "Arena03", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena04", "password": "arena-test-04", "character": "Arena04", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena05", "password": "arena-test-05", "character": "Arena05", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena06", "password": "arena-test-06", "character": "Arena06", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena07", "password": "arena-test-07", "character": "Arena07", "mode": 0, "rule": 1, "gm": true },
+		{ "account": "arena08", "password": "arena-test-08", "character": "Arena08", "mode": 0, "rule": 1, "gm": true }
+	]
+}

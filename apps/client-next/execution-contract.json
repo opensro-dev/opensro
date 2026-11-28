@@ -2976,6 +2976,20 @@
 	],
 	"boundaries": [
 		{
+			"file": "src/engine/runtime/ui/hud/battle-arena-view.ts",
+			"expression": "copy",
+			"function": "battleArenaView",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Battle Arena view: the view asks for its window strings by key and never reads the text tables itself."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/battle-arena-view.ts",
+			"expression": "copy",
+			"function": "battleArenaConfirmLine",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Battle Arena confirm box's question, as to the panel."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/styria-view.ts",
 			"expression": "copy",
 			"function": "styriaView",

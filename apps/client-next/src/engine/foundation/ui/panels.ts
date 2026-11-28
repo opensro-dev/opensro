@@ -29,6 +29,7 @@ export function uiPanels() {
 		"Alchemy",
 		"Attendance Calendar",
 		"Auto Potion",
+		"Battle Arena",
 		"Blocking",
 		"COS inventory",
 		"Character",

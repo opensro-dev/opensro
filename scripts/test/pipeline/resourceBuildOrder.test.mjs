@@ -168,6 +168,11 @@ for ( const laneCount of [ 1, 8 ] ) {
 			position( events, "end:importLaterDungeonMaps" ) < tail,
 			"the dungeon map import finishes before the final pack tail"
 		);
+		// The Battle Arena's pages likewise (#3910).
+		assert.ok(
+			position( events, "end:importLaterArenaMaps" ) < tail,
+			"the arena map import finishes before the final pack tail"
+		);
 		// The dungeon pages' buttons likewise (issue #3210).
 		assert.ok(
 			position( events, "end:importLaterWorldMapButtons" ) < tail,
@@ -268,6 +273,7 @@ const AFTER_FAMILIES = [
 	"packTree",
 	"buildHdTexturePacks",
 	"importLaterDungeonMaps",
+	"importLaterArenaMaps",
 	"importLaterWorldMapButtons",
 	"importLaterResLayouts",
 	"importLaterWorldMapGuide",

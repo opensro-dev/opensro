@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 import arabia_import as arabia  # noqa: E402
+import battle_arena_import as battle_arena  # noqa: E402
 import cap110_monsters as cap110  # noqa: E402
 import colosseum_import as colosseum  # noqa: E402
 import constantinople_import as constantinople  # noqa: E402
@@ -99,9 +100,9 @@ SHARD_OWNERS = shard_owners()
 class TestShardBands(unittest.TestCase):
 	def test_the_owners_include_every_known_importer(self):
 		# The discovery itself: the importers the band rule was written for.
-		for module in (arabia, cap110, colosseum, constantinople, export_world, gears, god, honor, hunting2,
-			jupiter, magic_cubes, magic_pop, muhan, pets, pharaoh_temple, reset_scrolls, roc, skytemple, styria,
-			styria_items, switch_scrolls, winter):
+		for module in (arabia, battle_arena, cap110, colosseum, constantinople, export_world, gears, god, honor,
+			hunting2, jupiter, magic_cubes, magic_pop, muhan, pets, pharaoh_temple, reset_scrolls, roc, skytemple,
+			styria, styria_items, switch_scrolls, winter):
 			self.assertIn(module, SHARD_OWNERS)
 
 	def test_every_shard_has_one_owner(self):

@@ -52,6 +52,7 @@ export default {
 		"scripts/test/assets/resourceBuildGraph.test.mjs",
 		"scripts/test/assets/resourceFingerprintServer.test.mjs",
 		"scripts/test/assets/laterDungeonMapStep.test.mjs",
+		"scripts/test/assets/laterArenaMapStep.test.mjs",
 		"scripts/test/assets/laterWorldMapButtonsStep.test.mjs",
 		"scripts/test/assets/laterResLayoutsStep.test.mjs",
 		"scripts/test/assets/laterWorldMapGuideStep.test.mjs",

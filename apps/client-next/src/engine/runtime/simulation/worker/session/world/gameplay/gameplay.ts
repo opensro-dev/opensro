@@ -452,6 +452,8 @@ import { createAttendance } from "./attendance/attendance";
 import { createJobHonor } from "./job-honor/job-honor";
 import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
 import { createStyria } from "./styria/styria";
+import { createBattleArena } from "./battle-arena/battle-arena";
+import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gameplay/battle-arena";
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
@@ -870,6 +872,7 @@ export function createGameplay(
 		attendance = createAttendance(),
 		jobHonorTiers = createJobHonorTiers(),
 		styria = createStyria(),
+		battleArena = createBattleArena(),
 		uniqueStatus = createUniqueStatus(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
@@ -2265,6 +2268,7 @@ clears it when another character enters.
 		attendance.clear();
 		jobHonorTiers.clear();
 		styria.clear();
+		battleArena.clear();
 		uniqueStatus.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
@@ -2501,6 +2505,8 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			approach = interactionApproachTransition( approach, { kind: "cancel" } );
 			returnScroll = undefined;
 			teleportMode = 0;
+			// Leaving the arena session closes its result window.
+			battleArena.leave();
 			partyMatching = emptyPartyMatching();
 			partyMatchAutoSession = false;
 			levelCap = publishedLevelCap( (value as { levelCap?: unknown; } | null)?.levelCap );
@@ -2520,6 +2526,13 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
+			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
+			// decides the arena. The lane reads 0x34D2, and the coin store's
+			// offers and emptied coin stacks ride the shop frames, only on
+			// a shard that runs it.
+			const arenaOn = (value as { battleArena?: unknown; } | null)?.battleArena === true;
+			battleArena.setEnabled( arenaOn );
+			inventory.setArenaStore( arenaOn );
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
 			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
@@ -3896,6 +3909,14 @@ state here before a command can claim a native wire conversation.
 				flagWarJoinExpected = targeting.state().targetFlagWarMode !== 2;
 				return sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
 			}
+			if ( command.kind === "battle-arena-apply" || command.kind === "battle-arena-cancel" ) {
+				// Port-only (#3910): 0x74D3, only while the Experimental row
+				// is on; the server answers on 0x34D2 (its 669350).
+				if ( !battleArena.enabled() ) throw new Error( "Battle Arena is off" );
+				return sendFrame(
+					command.kind === "battle-arena-apply" ? arenaApplyRequest( command.apply ) : arenaCancelRequest()
+				);
+			}
 			if ( command.kind === "cos-shop-buy" || command.kind === "cos-shop-sell" ) {
 				const record = cosRecords.get( command.gid );
 				if (
@@ -5158,6 +5179,17 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#3648): the Styria Clash standing
 				// (styria.ts), under SRO_STYRIA_CLASH.
 				if ( styria.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#3910): the Battle Arena's native notices
+				// (battle-arena.ts), under SRO_BATTLE_ARENA; off, the
+				// frame stays unknown as in the v1.150 client.
+				const arenaNotices = battleArena.receive( frame, now );
+				if ( arenaNotices ) {
+					for ( const notice of arenaNotices ) {
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					}
 					dirty = true;
 					return true;
 				}
@@ -6821,7 +6853,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					targetNotice( frame.opcode, frame.payload ) ??
 					portalNotice( frame.opcode, frame.payload, notedMinLevel, notedMaxLevel ) ??
 					repairNotice( frame.opcode, frame.payload ) ??
-					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest ) ??
+					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
 					skillNotice( frame.opcode, frame.payload, localCountry, fortressActive( fortress ) );
 				if ( refusal ) notices = [ ...notices.slice( -99 ), { ...refusal, sequence: ++noticeSequence } ];
@@ -7320,6 +7352,7 @@ The published plane when something changed since the last take, else null.
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
+				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
 				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
 				...(wideTradeGold ? { wideTradeGold } : {}),
 				...(publishedStorageGoldDepositLimit !== undefined ?
@@ -7412,6 +7445,9 @@ The published plane when something changed since the last take, else null.
 				// latched result (styria.ts), under SRO_STYRIA_CLASH.
 				styria: styria.current(),
 				styriaResult: styria.result(),
+				// Port-only (#3910): the Battle Arena feed (battle-arena.ts),
+				// null while the Experimental row is off.
+				battleArena: battleArena.current(),
 				// Port-only (#3530): the tier titles' roster
 				// (job-honor-tiers.ts), under SRO_JOB_HONOR.
 				jobHonorTiers: jobHonorTiers.tiers(),

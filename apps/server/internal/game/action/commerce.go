@@ -23,7 +23,6 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
-	"reflect"
 	"strconv"
 	"strings"
 )
@@ -60,6 +59,9 @@ func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) err
 	// made drops the Sun source; the shop half was deliberately kept, so
 	// Sun supply is drop-side only, forever. Do not make this conditional
 	// again - withholding here is the rule, not a leftover of the gate.
+	// The one exception is the Battle Arena store (SRO_BATTLE_ARENA,
+	// owner 2026-11-26), which lists the later client's stock exactly;
+	// WithholdGoods leaves its tabs alone.
 	c.WithholdGoods(func(ref *enterworld.ItemRef) bool { return SunShopExcluded(ref) })
 	// Port-only, not native (commerce/alexandriashops.go): an operator
 	// who wants degree-11 gear from grinding only hides Alexandria's
@@ -154,6 +156,9 @@ type shopProjection struct {
 	// Offers and loses its session on it, reads the native stock alone.
 	TokenOffers  []shopOffer `json:"tokenOffers,omitempty"`
 	NasrunTokens *int64      `json:"nasrunTokens,omitempty"`
+	// ArenaOffers: the arena coin store's goods (port-only, arenastore.go),
+	// apart from Offers as the token goods are.
+	ArenaOffers []shopOffer `json:"arenaOffers,omitempty"`
 }
 
 /*
@@ -259,7 +264,7 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				purchaseLimit = templates[0].Stack
 			}
 			var prices []shopPriceRow
-			if o.Currency == commerce.PaymentGold && (o.GuildPointPrice > 0 || o.HonorPrice > 0) {
+			if o.Currency == commerce.PaymentGold && (o.GuildPointPrice > 0 || o.HonorPrice > 0 || o.ArenaCoinPrice > 0) {
 				prices = append(prices, shopPriceRow{Currency: commerce.PaymentGold, Amount: strconv.FormatUint(price, 10)})
 				if o.GuildPointPrice > 0 {
 					prices = append(prices, shopPriceRow{Currency: commerce.PaymentGuildPoint, Amount: strconv.FormatUint(o.GuildPointPrice, 10)})
@@ -267,8 +272,16 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				if o.HonorPrice > 0 {
 					prices = append(prices, shopPriceRow{Currency: commerce.PaymentHonor, Amount: strconv.FormatUint(o.HonorPrice, 10)})
 				}
+				// Port-only, SRO_BATTLE_ARENA: the arena store's coin row.
+				if o.ArenaCoinPrice > 0 {
+					prices = append(prices, shopPriceRow{Currency: commerce.PaymentArenaCoin, Amount: strconv.FormatUint(o.ArenaCoinPrice, 10)})
+				}
 			}
 			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
+			if o.ArenaCoinPrice > 0 {
+				p.ArenaOffers = append(p.ArenaOffers, offer)
+				return
+			}
 			if o.Currency != commerce.PaymentNasrunToken {
 				p.Offers = append(p.Offers, offer)
 				return
@@ -571,6 +584,11 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 					refusal = wire.ErrCodeNotEnoughGold
 					return false
 				}
+				// Port-only: the arena coin row, after gold (arenastore.go).
+				if code := arenaCoinAdmission(inv, *offer, q.Quantity, isCOS); code != 0 {
+					refusal = code
+					return false
+				}
 				if offer.HonorPrice > 0 {
 					if offer.HonorPrice > math.MaxUint32/uint64(q.Quantity) {
 						return false
@@ -626,6 +644,10 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			dest, grantErr := commerce.GrantPackage(inv, contents, q.Quantity, capacity, commerce.GrantMarks{NowUnix: rt.Now().Unix()})
 			if grantErr != nil {
 				refusal = commerceFailureCode(grantErr)
+				return false
+			}
+			// The coins leave once the goods have their slots (arenastore.go).
+			if !spendArenaCoins(inv, *offer, q.Quantity) {
 				return false
 			}
 			balance -= cost
@@ -879,78 +901,6 @@ func (rt *Runtime) spendHonorPoints(division string, c *enterworld.Character, co
 		return
 	}
 	_ = rt.SpendHonorPoints(division, c, cost)
-}
-
-/*
-================
-shopInventoryRow
-================
-*/
-type shopInventoryRow struct {
-	Slot uint8  `json:"slot"`
-	Ref  uint32 `json:"refObjId"`
-	Type uint16 `json:"typeFlags"`
-	Name string `json:"name"`
-	Body []int  `json:"body"`
-}
-
-/*
-================
-shopInventoryRows
-================
-*/
-func (rt *Runtime) shopInventoryRows(items []inventory.Item, before []inventory.Item) ([]shopInventoryRow, error) {
-	rows := []shopInventoryRow{}
-	for _, item := range items {
-		unchanged := false
-		for _, old := range before {
-			if old.Slot == item.Slot && reflect.DeepEqual(old, item) {
-				unchanged = true
-				break
-			}
-		}
-		if unchanged {
-			continue
-		}
-		bodyValue := item.Body()
-		bodyValue.Summon.RefreshRentalTimes(rt.Now().Unix())
-		body := bodyValue.Encode()
-		if len(body) == 0 {
-			return nil, fmt.Errorf("invalid shop item body in slot %d", item.Slot)
-		}
-		bytes := make([]int, len(body))
-		for i, b := range body {
-			bytes[i] = int(b)
-		}
-		name := item.Codename
-		if ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename); ok && ref != nil {
-			name = ref.Name
-		}
-		rows = append(rows, shopInventoryRow{item.Slot, item.RefObjID, item.TypeFlags, name, bytes})
-	}
-	return rows, nil
-}
-
-/*
-================
-shopInventory
-================
-*/
-func (rt *Runtime) shopInventory(items []inventory.Item, before []inventory.Item, q wire.ItemMoveRequest) (wire.Frame, error) {
-	rows, e := rt.shopInventoryRows(items, before)
-	if e != nil {
-		return wire.Frame{}, e
-	}
-	payload, e := json.Marshal(struct {
-		CosGID   uint32             `json:"cosGid,omitempty"`
-		Version  int                `json:"version"`
-		Npc      uint32             `json:"npc"`
-		Tab      uint8              `json:"tab"`
-		Slot     uint8              `json:"slot"`
-		Quantity uint16             `json:"quantity"`
-		Items    []shopInventoryRow `json:"items"`
-	}{q.CosGID, 1, q.NpcGID, q.ShopTab, q.ShopSlot, q.Quantity, rows})
-	return wire.Frame{Opcode: opShopInventory, Payload: payload}, e
 }
 
 /*

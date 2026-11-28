@@ -5,7 +5,17 @@ export interface NativeNoticeContext {
 	readonly itemMallOpen?: boolean;
 	readonly war?: boolean;
 	readonly pkProhibited?: boolean;
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store
+	// is open to this client, so its coin refusal prints.
+	readonly arenaStore?: boolean;
 }
+// Port-only (#3910): the inventory refusal the arena coin store sends when
+// the coins fall short (category 1 code 0x4D; v1.150 routes it nowhere, the
+// VSRO client prints UIIT_MGS_ARENA_NOT_ENOUGH_COIN for its 0x184D, 7B9613).
+const ARENA_NOT_ENOUGH_COIN_CATEGORY = 1;
+const ARENA_NOT_ENOUGH_COIN_CODE = 0x4d;
+// The guide type the inventory printer gives its gold shortfall (1:15).
+const ARENA_NOT_ENOUGH_COIN_GUIDE = 5;
 export type NoticeResolution = { readonly kind: "notice"; readonly notice: SystemNotice; } | {
 	readonly kind: "silent";
 } | { readonly kind: "context"; readonly category: number; readonly code: number; };
@@ -52,6 +62,10 @@ export function resolveNativeNotice(
 			route.banner || (category === 1 && code === 7 && context.itemMallOpen === true)
 		);
 	}
+	if (
+		category === ARENA_NOT_ENOUGH_COIN_CATEGORY && code === ARENA_NOT_ENOUGH_COIN_CODE &&
+		context.arenaStore === true
+	) return notice( "UIIT_MGS_ARENA_NOT_ENOUGH_COIN", ARENA_NOT_ENOUGH_COIN_GUIDE, true );
 	const later = category === 1 ? LATER_CLIENT_CATEGORY1[code] : undefined;
 	if ( later ) return notice( later, 5, false );
 	if ( route.kind === "silent" ) return route;

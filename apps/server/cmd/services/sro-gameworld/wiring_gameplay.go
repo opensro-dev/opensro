@@ -54,6 +54,7 @@ import (
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/tombbox"
 	"opensro.online/server/internal/game/uniquestatus"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
@@ -179,6 +180,9 @@ func newGameplayPlane(
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
 	// arena engine (#3648); its schedule is wired in wiring_register.
 	items.ConfigureStyria(os.Getenv(styria.Env))
+	// SRO_BATTLE_ARENA (port-only, not native): the Battle Arena
+	// registration lane (#3910); its schedule is wired in wiring_register.
+	items.ConfigureBattleArena(os.Getenv(battlearena.Env))
 	// SRO_ROC (port-only, not native): the Roc worlds' schedule and steps.
 	items.ConfigureRoc(monster.RocEnabled())
 	// SRO_PHARAOH_TEMPLE (port-only, not native): the sanctums' scheduled gates.
@@ -339,6 +343,9 @@ func newGameplayPlane(
 	// SRO_NASRUN (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
+	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
+	// store on its own two tabs (commerce/arenastore.go).
+	extraGoods = append(extraGoods, commerce.ArenaStoreGoodsFromEnv()...)
 	// SRO_ALEXANDRIA_HIDE_D11_GOODS (port-only, not native, #2842):
 	// degree-11 goods leave Alexandria's own shops as ConfigureCommerce
 	// loads them, so it is set first. "off" (the default) is native:
@@ -418,6 +425,13 @@ func newGameplayPlane(
 		return nil, err
 	}
 	water.SetClosedObjectRescue(movement.ClosedObjectRescueFromEnv())
+	// SRO_BATTLE_ARENA (port-only, not native): the arena fortresses' sealed
+	// floors are where the gates land; the stranded rescue must leave them.
+	if battlearena.Enabled() {
+		water.ExemptStrandedRescue(battlearena.GateRegions())
+	}
+	// The client follows the server switch alone (the world-entry blob).
+	deps.BattleArena = battlearena.Enabled()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())
@@ -478,8 +492,12 @@ func newGameplayPlane(
 	items.TalkSight = movementRuntime.TalkSight
 	items.ResolveNavOwner = water.ResolveNavOwner
 	items.WalkInZoneAt = water.WalkInZoneAt
+	items.MovementQuery = water.SpawnMoveTest
 	items.MoveCOS = movementRuntime.HandleCOSMove
 	items.MoveCOSPublished = movementRuntime.HandleCOSMovePublished
+	// A server-posted move (the Battle Arena flag's approach) takes the
+	// client's own 0x7738 path.
+	items.PostMove = movementRuntime.ReceiveMove
 	items.SteerCOS = movementRuntime.HandleCOSSteer
 	items.StopCOS = movementRuntime.HandleCOSStop
 	movementRuntime.UsePendingTracker(items.Pending)

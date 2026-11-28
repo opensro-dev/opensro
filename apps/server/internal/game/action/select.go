@@ -254,6 +254,10 @@ type SelectOutcome struct {
 	Selected uint32
 	Frames   []wire.Frame
 	Refusal  string
+	// Move is a 0x7738 body the select posts as the actor's own movement
+	// request once it is answered, granted or refused (a Battle Arena
+	// flag's approach, battlearena_flag.go); nil for none.
+	Move []byte
 }
 
 /*
@@ -289,11 +293,28 @@ func (rt *Runtime) registerObjectSelect(hub *transport.Hub) {
 			// client; a malformed or delete-pending request stays silent.
 			log.Debugf("action: 0x745A refused for %s: %s", character.Name, outcome.Refusal)
 			sendFrames(s, outcome.Frames)
+			rt.postSelectMove(s, outcome.Move)
 			return
 		}
 		sendFrames(s, outcome.Frames)
 		log.Debugf("action: 0x745A %s selected gid %d", character.Name, outcome.Selected)
+		rt.postSelectMove(s, outcome.Move)
 	})
+}
+
+/*
+================
+postSelectMove
+
+A select's posted move runs after its answer and off every lane the
+select held, as a request of the session's own: the reference server
+queues it behind the select it came from.
+================
+*/
+func (rt *Runtime) postSelectMove(s *transport.Session, move []byte) {
+	if len(move) > 0 && rt.PostMove != nil {
+		rt.PostMove(s, move)
+	}
 }
 
 /*
@@ -339,6 +360,18 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		return refusedSelect(err.Error())
 	}
 
+	// A Battle Arena fighter busy with a flag take or placement selects
+	// nothing (battleArenaFlagBusy): the reference server's busy
+	// dispatcher answers the select its error at once, so no second
+	// touch begins while one runs.
+	if rt.battleArenaFlagBusy(divisionID, character) {
+		return SelectOutcome{
+			Refusal: "battle arena flag action in progress",
+			Frames: []wire.Frame{{Opcode: wire.OpObjectSelectResult,
+				Payload: wire.EncodeObjectSelectRefusal(selectFlagActionBusy)}},
+		}
+	}
+
 	// Port-only (#3648): a Styria Clash treasure box's select is its
 	// opening (styria_score.go); the match owner answers it.
 	if outcome, handled := rt.styriaSelect(divisionID, character, gid); handled {
@@ -347,6 +380,11 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 	// Capture the Flag arena objects (flagwar_arena.go) live outside
 	// every roster; the match owner answers their selects itself.
 	if outcome, handled := rt.flagWarSelect(divisionID, character, gid); handled {
+		return outcome
+	}
+	// Port-only (#3910): a Battle Arena Flag match's poles and dropped
+	// flags are match-owned objects too (battlearena_flag.go).
+	if outcome, handled := rt.battleArenaFlagSelect(divisionID, character, gid); handled {
 		return outcome
 	}
 	// A quest instance's exit gate (questgate.go) stands outside the
@@ -419,9 +457,15 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		// Every live authored NPC receives a typed result, including a
 		// legitimate zero-capability row; silence used to leave the
 		// client's previous NPC binding alive.
+		payload := wire.EncodeNpcObjectSelectResult(gid, flags, rt.flagWarSelectByte(divisionID, character, *target.npc))
+		// The Battle Arena manager appends its state word (port-only,
+		// #3910, battlearena.go); off, every NPC keeps the shipped bytes.
+		if state, ok := rt.battleArenaManagerState(divisionID, character, target.npc.Codename); ok {
+			payload = wire.AppendArenaManagerState(payload, state)
+		}
 		outcome.Frames = []wire.Frame{{
 			Opcode:  wire.OpObjectSelectResult,
-			Payload: wire.EncodeNpcObjectSelectResult(gid, flags, rt.flagWarSelectByte(divisionID, character, *target.npc)),
+			Payload: payload,
 		}}
 	}
 	if target.npc != nil && target.npc.Teleport != nil {

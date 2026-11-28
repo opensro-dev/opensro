@@ -62,6 +62,9 @@ func (c *Character) PVPState() uint8 {
 // EventMembership is a projection of an event owner's enrolled participant.
 // It is runtime-only: a restart must not recreate an event from a character's
 // saved color or a default numeric team. ID zero is never an active event.
+// ID is the packed instance layer the event runs on: a character whose
+// world changes to any other layer leaves the event (the action package's
+// setCharacterWorld), so no teleport out carries the team home.
 /*
 ================
 EventMembership

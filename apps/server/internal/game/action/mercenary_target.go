@@ -4,7 +4,9 @@
 mercenary_target.go - guild soldiers acquire enemies through their owner
 
 Selector 6 chooses the nearest eligible object inside the authored
-sight range. Players must also pass their owner's world-context predicate.
+sight range. Players must also pass their owner's world-context predicate:
+the open-world relation, or in a Battle Arena world that world's side test
+(a soldier there takes opponents, never teammates).
 
 ===========================================================================
 */
@@ -59,14 +61,20 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 		}
 	}
 	world := domain.CharacterWorldInstance(step.snapshot)
+	// An arena world's context controller answers the owner's relation with
+	// the side test alone: no begin, aggression or level test.
+	arena := rt.battleArena != nil && battleArenaWorld(step.snapshot)
 	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
 		if present.World != world || !samePlaneAdjacent(at, present.Spawn) {
 			continue
 		}
 		target := rt.findCharacterByGid(step.key.division, present.GID)
 		snapshot := rt.characterSnapshot(step.key.division, target)
-		if snapshot == nil || snapshot.DeletePending ||
-			!rt.worldPlayerEnemy(step.key.division, step.snapshot, snapshot) {
+		if snapshot == nil || snapshot.DeletePending {
+			continue
+		}
+		if arena && !rt.battleArenaHostile(step.key.division, step.snapshot, snapshot) ||
+			!arena && !rt.worldPlayerEnemy(step.key.division, step.snapshot, snapshot) {
 			continue
 		}
 		if enterworld.CharacterAlive(snapshot) && mercenaryBodyVisible(snapshot.NativeBodyStatus) {

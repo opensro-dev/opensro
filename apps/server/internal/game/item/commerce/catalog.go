@@ -57,8 +57,12 @@ type Offer struct {
 	Currency        uint8
 	GuildPointPrice uint64
 	HonorPrice      uint64
-	Stack           uint16
-	Contents        []Content
+	// ArenaCoinPrice is the arena coin row of a gold-priced Battle Arena
+	// store package (port-only, SRO_BATTLE_ARENA; arenastore.go): both
+	// rows are charged, as for the guild and honor stores.
+	ArenaCoinPrice uint64
+	Stack          uint16
+	Contents       []Content
 }
 
 // refpricepolicyofitem payment types. 2/4/16 are the Item Mall's silk
@@ -77,6 +81,15 @@ const (
 	// authors no price row with 64, so Load never admits one: only the
 	// token goods carry it.
 	PaymentNasrunToken uint8 = 64
+	// PaymentArenaCoin is the Battle Arena coin (port-only, not native
+	// to v1.150: SRO_BATTLE_ARENA, #3910; arenastore.go). The later
+	// client prices the arena store in payment device 1024 (bit 10,
+	// which the reference server's token-slot finder maps to
+	// ITEM_ETC_ARENA_COIN);
+	// a currency byte cannot carry 1024, so the port names it by the
+	// first free bit. v1.150 authors no price row with 128, so Load
+	// never admits one: only the arena store goods carry it.
+	PaymentArenaCoin uint8 = 128
 	// The Item Mall's devices (mallcatalog.go): silk, gift silk and the
 	// silk-point eligibility row.
 	PaymentSilk      uint8 = 2

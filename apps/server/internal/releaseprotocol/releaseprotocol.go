@@ -56,6 +56,7 @@ type Contracts struct {
 	Chat       int // the port-only item-link tails on player chat
 	World      int // the seasonal layer a region bundle's placement carries
 	Market     int // the port-only opcode-20 consignment market control frame
+	Arena      int // the Battle Arena manager word on the NPC select grant
 }
 
 // Current is the release protocol this build speaks, and the contract
@@ -97,7 +98,10 @@ const (
 	// rewards and tags the seasonal decoration's placements with their
 	// world layer (see WorldContract 1). Protocol 16 grows a pet chat
 	// link to name its pet (see ChatContract 2).
-	Current = 25
+	// Protocol 26 (ArenaContract 1) grows the arena manager's 0xB45A
+	// select grant by the Battle Arena state word (SRO_BATTLE_ARENA,
+	// #3910).
+	Current = 26
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -121,7 +125,17 @@ const (
 	// the one shown. The reference fetch that carries the pool is
 	// ordinary play, so all three are refused with the 426 that
 	// reloads them.
+	// 26 keeps 25 served: only selecting the arena manager while
+	// SRO_BATTLE_ARENA is on (an opt-in feature, off by default) sends
+	// the longer grant an older tab cannot read.
 	Oldest = 25
+	// The arena contract: 1 appends the Battle Arena manager's u16 state
+	// word (applied, or the open window's mode and rule mask) to the
+	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later
+	// server writes it. A protocol-25 client refuses a grant longer than
+	// it knows and ends the session, so a tab that selects the manager
+	// must be one that reads the word.
+	ArenaContract = 1
 	// The market contract: 1 carries the port-only consignment market
 	// (SRO_CONSIGNMENT) on control opcode 20 both ways, and the server
 	// pushes it unasked: a sale's proceeds and notice to an online
@@ -236,9 +250,10 @@ var history = map[int]Contracts{
 	17: {Bootstrap: 2, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1},
 	21: {Bootstrap: 2, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	24: {Bootstrap: 3, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
+	25: {Bootstrap: 3, Roster: 2, References: 4, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	Current: {Bootstrap: BootstrapContract, Roster: RosterContract, References: ReferencesContract, Companions: CompanionsContract,
 		Effects: EffectsContract, Friends: FriendsContract, Notices: NoticesContract, Movement: MovementContract, Wanted: WantedContract,
-		Chat: ChatContract, World: WorldContract, Market: MarketContract},
+		Chat: ChatContract, World: WorldContract, Market: MarketContract, Arena: ArenaContract},
 }
 
 /*

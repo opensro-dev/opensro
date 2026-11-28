@@ -233,6 +233,13 @@ export type GameplayCommand =
 	| { readonly kind: "recall-appoint"; readonly gid: number; }
 	// The flag-war talk row (5D3630 action 0x38): one 0x7753 toggle send.
 	| { readonly kind: "flagwar-register"; }
+	// Port-only (#3910): the Battle Arena's 0x74D3 apply (the rule
+	// window's confirm) and cancel (the manager's cancel row).
+	| {
+		readonly kind: "battle-arena-apply";
+		readonly apply: import("@/engine/foundation/gameplay/battle-arena").ArenaApply;
+	}
+	| { readonly kind: "battle-arena-cancel"; }
 	| { readonly kind: "return-cancel"; }
 	| { readonly kind: "gathering-cancel"; }
 	| { readonly kind: "effect-cancel"; readonly skillId: number; readonly token: number; }
@@ -928,6 +935,9 @@ export interface GameplayState extends MoverPublication {
 	// latched result, under SRO_STYRIA_CLASH.
 	readonly styria?: import("./styria").StyriaFeed | null;
 	readonly styriaResult?: import("./styria").StyriaFeed | null;
+	// Port-only (#3910): the Battle Arena feed (battle-arena.ts), null
+	// while the Experimental row is off.
+	readonly battleArena?: import("./battle-arena").BattleArenaFeed | null;
 	// Port-only (#3530): the tier titles' roster (job-honor-tiers.ts) -
 	// the held tier (1 Silver, 2 Gold, 3 King) by character name, under
 	// SRO_JOB_HONOR.
@@ -1035,6 +1045,11 @@ export interface GameplayState extends MoverPublication {
 	// Port-only, not native: the shard runs Alexandria (SRO_ALEXANDRIA), so
 	// the M window uses the published wider overview and town pages.
 	readonly alexandria?: boolean;
+	// Port-only, not native (#3910): the shard runs the Battle Arena
+	// (SRO_BATTLE_ARENA), published at world entry. The server switch alone
+	// decides it: on, the client reads the arena notices and shows the
+	// manager's rows, the arena windows and the coin store.
+	readonly battleArenaOn?: boolean;
 	// Port-only SRO_RAISED_GOLD_CAPS: the stall and warehouse deposit caps are raised.
 	readonly raisedGoldCaps?: boolean;
 	// Port-only SRO_WIDE_TRADE_GOLD (#4264): the trade window's gold may pass
@@ -1079,6 +1094,10 @@ export interface GameplayState extends MoverPublication {
 	readonly targetCapabilities?: number;
 	// The selected NPC's flag-war row mode (1 sign-up, 2 cancel).
 	readonly targetFlagWarMode?: number;
+	// Port-only (#3910): the selected Battle Arena manager's word (the
+	// v1.188 server's 669DD0: 0x8000 registered, else open mode | rule
+	// mask); absent for every other NPC.
+	readonly targetArenaManager?: number;
 	// The flag-war timer and carrier, owned by the gameplay worker.
 	readonly flagWar?: { readonly timerEndsAt: number; readonly carrierGid: number; };
 	readonly targetTaxRate?: number;

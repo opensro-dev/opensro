@@ -18,6 +18,8 @@ catalogue merges come first, and every later layer merges after them.
 ===========================================================================
 """
 import arabia_import
+import battle_arena_import
+import battle_arena_items_import
 import colosseum_import
 import constantinople_import
 import export_world_import
@@ -64,6 +66,14 @@ LATER_LAYERS = (
 	# The Survival Arena's Colosseum (#3931): the arena's own switch,
 	# the map alone on the same engine path as the Styria Clash.
 	("colosseum", colosseum_import.add_colosseum),
+	# The Battle Arena maps (#3910): their own switch, the Score, Flag
+	# and Occupy ground alone on the same engine path as the Styria
+	# Clash; the match rules are #3910's later slices.
+	("battleArena", battle_arena_import.add_battle_arena),
+	# The Battle Arena coin (#3910): the same switch stages the one
+	# v1.696 item the arena pays and its store charges, in its own item
+	# shard beside the maps.
+	("battleArenaItems", battle_arena_items_import.add_battle_arena_items),
 	# The Constantinople fortress: its own switch and source (the v1.696
 	# client), on the merge machinery the Sky Temple shares.
 	("constantinople", constantinople_import.add_constantinople),

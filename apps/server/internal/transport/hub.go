@@ -58,6 +58,9 @@ type Hub struct {
 	// (OnSessionActivity); an atomic pointer, so the hot path takes no lock.
 	activity atomic.Pointer[func(account string)]
 
+	// requestGate sees every handled game request first (requestgate.go).
+	requestGate atomic.Pointer[RequestGateFunc]
+
 	// emptyFrames throttles the opcode-0 refusal warning (emptyframe.go).
 	emptyFrames emptyFrameLog
 

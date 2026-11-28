@@ -150,7 +150,12 @@ import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
-import { flagWarTimerDigitTexture, flagWarTimerReading } from "@/engine/foundation/ui/flagwar-timer-plate";
+import {
+	flagWarTimerDigitTexture,
+	flagWarTimerReading,
+	timerPlateOrigin,
+	VIEWPORT_MINIMAP_INSET
+} from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
@@ -329,6 +334,28 @@ import {
 import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-honor";
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
+import { createBattleArenaHud } from "./hud/battle-arena-hud";
+import {
+	type BattleArenaOp,
+	battleArenaConfirmLine,
+	battleArenaGauge,
+	battleArenaHudOps,
+	battleArenaButtonTexture,
+	battleArenaPictures,
+	battleArenaView,
+	battleArenaGuildMembers,
+	battleArenaRosterLastTop,
+	battleArenaRosterLists,
+	battleArenaWindowOrigin,
+	battleArenaWindowSize
+} from "./hud/battle-arena-view";
+import {
+	ARENA_MANAGER_GREETING,
+	arenaManagerPage,
+	arenaManagerRow,
+	BATTLE_ARENA_COPY,
+	battleArenaCopy
+} from "@/engine/foundation/gameplay/battle-arena";
 import {
 	STYRIA_HEIGHT,
 	STYRIA_STRIP_HEIGHT,
@@ -873,7 +900,8 @@ import {
 	popupListRowBar
 } from "@/engine/foundation/ui/combo-box";
 import { chatLayout, sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
-import { expandedWorldMapOn, worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
+import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
+import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	experienceReadout,
 	minimapAreaName,
@@ -1575,6 +1603,9 @@ export function createUi( ports: UiPorts ) {
 	// and whether the manager's conversation stood open last frame
 	// (the registration window opens on its edge).
 	const styria = createStyriaHud();
+	// Port-only, not native (#3910, the shard's SRO_BATTLE_ARENA): the
+	// arena windows' state.
+	const battleArena = createBattleArenaHud();
 	let styriaConversationWasOpen = false;
 	// The System menu's extra rows: one menu id per Experimental row
 	// that adds an entry, in the order the entries stack (#3532's
@@ -2220,6 +2251,7 @@ export function createUi( ports: UiPorts ) {
 		carried: NonNullable<typeof carriedItem>,
 		game: UiView["gameplay"] | undefined
 	) {
+		if ( carried.source.startsWith( "shop-offer:" ) ) return game?.shop?.offers[carried.slot];
 		if ( carried.source.startsWith( "arena-chest-item:" ) ) {
 			return game?.arenaChest?.items.find( row => row.slot === carried.slot );
 		}
@@ -2626,6 +2658,10 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
+		// The Battle Arena's windows and notices (port-only, #3910): the
+		// later client's own text, which the v1.150 catalogue lacks.
+		const arenaCopy = battleArenaCopy( key );
+		if ( arenaCopy ) return arenaCopy;
 		// The shop tabs the port synthesizes (port-only, port-shop-copy.ts).
 		const shopTabCopy = portShopTabCopy( key );
 		if ( shopTabCopy ) return shopTabCopy;
@@ -4177,6 +4213,39 @@ export function createUi( ports: UiPorts ) {
 			const [day, index] = id.slice( "event-calendar-event:".length ).split( ":" ).map( Number );
 			const event = eventCalendar.state().week[day!]?.events[index!];
 			if ( event ) eventCalendar.select( event );
+			dirty = true;
+			return;
+		}
+		if ( panel === "Battle Arena" && id.startsWith( "battle-arena-" ) ) {
+			// Port-only (#3910): the arena panel's controls.
+			if ( id.startsWith( "battle-arena-rule:" ) ) battleArena.selectRule( Number( id.slice( 18 ) ) );
+			else if ( id.startsWith( "battle-arena-member:" ) ) battleArena.pickMember( Number( id.slice( 20 ) ) );
+			else if ( id === "battle-arena-member-add" ) battleArena.movePick( true );
+			else if ( id === "battle-arena-member-remove" ) battleArena.movePick( false );
+			else if ( id.startsWith( "battle-arena-roster-up:" ) || id.startsWith( "battle-arena-roster-down:" ) ) {
+				const side = Number( id.slice( id.indexOf( ":" ) + 1 ) );
+				const lists = battleArenaRosterLists(
+					battleArenaGuildMembers( view?.gameplay?.social?.guild ),
+					battleArena.state().roster
+				);
+				const length = lists[side === 1 ? 1 : 0].length;
+				battleArena.scrollRoster( side, id.includes( "-up:" ) ? -1 : 1, battleArenaRosterLastTop( length ) );
+			} else if ( id === "battle-arena-close" ) {
+				battleArena.close();
+				setPanel( "" );
+			} else if ( id === "battle-arena-roster-next" ) battleArena.proceedFromRoster();
+			else if ( id === "battle-arena-apply" ) battleArena.askConfirm();
+			else if ( id === "battle-arena-confirm-no" ) battleArena.declineConfirm();
+			else if ( id === "battle-arena-confirm-yes" ) {
+				const apply = battleArena.confirm();
+				if ( apply ) {
+					sendGameplay( { kind: "battle-arena-apply", apply } );
+					setPanel( "" );
+				}
+			} else if ( id === "battle-arena-dismiss" ) {
+				battleArena.dismissResult();
+				setPanel( "" );
+			}
 			dirty = true;
 			return;
 		}
@@ -6757,6 +6826,31 @@ export function createUi( ports: UiPorts ) {
 				focus = null;
 				goldAmount = "";
 			}
+		} else if ( id === "npc-battle-arena-mode" ) {
+			// Port-only (#3910): the manager's mode row (talk action 0x3A)
+			// turns the talk to that mode's explanation page (VSRO 7037DC).
+			const row = arenaManagerRow( view.gameplay?.targetArenaManager ?? 0 ),
+				talk = view.gameplay?.npcConversation;
+			if ( row?.kind === "join" && talk && talk.phase !== "closed" && view.gameplay?.battleArenaOn === true ) {
+				battleArena.openTalkPage( talk.gid, row.mode, row.mask );
+			}
+		} else if ( id === "npc-battle-arena-join" ) {
+			// Port-only (#3910): the explanation page's register row (action
+			// 0x3B) opens the rule select, or the guild formation first
+			// (VSRO 703A2B..703ADF).
+			const row = arenaManagerRow( view.gameplay?.targetArenaManager ?? 0 );
+			battleArena.closeTalkPage();
+			if ( row?.kind === "join" && view.gameplay?.battleArenaOn === true ) {
+				// 703A33 closes the talk window before it opens the arena
+				// window, so the window never sits behind the talk.
+				if ( view.gameplay?.npcConversation ) sendGameplay( { kind: "npc-close" } );
+				npcPanel.hide();
+				battleArena.openRegistration( row.mode, row.mask );
+				setPanel( "Battle Arena" );
+			}
+		} else if ( id === "npc-battle-arena-cancel" ) {
+			// Port-only (#3910): the manager's cancel row, 0x74D3 {2} (703859).
+			if ( view.gameplay?.battleArenaOn === true ) sendGameplay( { kind: "battle-arena-cancel" } );
 		} else if ( id === "npc-flagwar" ) {
 			// 5D3630 action 0x38: the worker gates the level and sends 0x7753.
 			sendGameplay( { kind: "flagwar-register" } );
@@ -9298,6 +9392,29 @@ export function createUi( ports: UiPorts ) {
 					carriedItem = null;
 					dirty = true;
 				}
+				// CIFInventory_OnSlotTransfer (client 59B1D0, 59B331 window 0xF): a
+				// store slot released on a bag slot opens the purchase box a click
+				// opens (59A1B0); the packet names no bag slot. With a transport
+				// trade open (lock 0x800) a trade good is refused instead (59B36C).
+				if ( event.id.startsWith( "shop-offer:" ) && panel === "Shop" ) {
+					const game = view?.gameplay, shop = game?.shop;
+					const target = topmostControlAt( controls, event.x, event.y );
+					const index = Number( event.id.slice( 11 ) ), offer = shop?.offers[index];
+					if (
+						!game || !shop || !offer || game.inventoryPending || !target?.id.startsWith( "slot:" ) ||
+						target.disabled
+					) return;
+					if ( shop.cosGid && isTradeGoods( offer.items?.[0]?.typeFlags ?? 0 ) ) {
+						sendGameplay( {
+							kind: "local-notice",
+							notice: { key: "UIIT_MSG_COS_CANNOT_BUY_SPECIALTY_TO_INVENTORY", value: 0 }
+						} );
+						return;
+					}
+					beginShopDialog( merchantSelection( "buy", index, shop, merchantRows( game ) ), "1" );
+					dirty = true;
+					return;
+				}
 				if ( event.id.startsWith( "arena-chest-item:" ) ) {
 					arenaDiscard.chestID = "";
 					const game = view?.gameplay, chest = game?.arenaChest;
@@ -9877,9 +9994,11 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				event.kind === "drag" && ITEM_SLOT_PREFIXES.some( prefix => event.id.startsWith( prefix ) ) &&
-				(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( "arena-chest-item:" ) ||
-					event.id.startsWith( "magic-cube-slot:" ) && magicCubeHud.cubeSlot() !== null)
+				event.kind === "drag" && (ITEM_SLOT_PREFIXES.some( prefix => event.id.startsWith( prefix ) ) &&
+						(ITEM_CARRY_PANELS.includes( panel ) || event.id.startsWith( "arena-chest-item:" ) ||
+							event.id.startsWith( "magic-cube-slot:" ) && magicCubeHud.cubeSlot() !== null) ||
+					// A store offer lifts by drag only: a click still opens the purchase box.
+					panel === "Shop" && event.id.startsWith( "shop-offer:" ))
 			) {
 				const node = controls.find( c => c.id === event.id && !c.disabled && c.draggable );
 				if ( !node ) return;
@@ -11851,6 +11970,20 @@ export function createUi( ports: UiPorts ) {
 				setPanel( "Styria Clash" );
 			}
 			styriaConversationWasOpen = styriaConversationOpen;
+			// Port-only (#3910): the arena windows read the worker's feed
+			// while the Experimental row is on. A page the feed opens (the
+			// armed match's rank, a fresh result) raises the panel; a panel
+			// the player closed closes its page.
+			{
+				const pageBefore = battleArena.state().page;
+				battleArena.reconcile(
+					phase === "world" && next.gameplay?.battleArenaOn === true ? next.gameplay.battleArena : null
+				);
+				const pageNow = battleArena.state().page;
+				if ( pageNow !== null && pageNow !== pageBefore ) {
+					if ( panel !== "Battle Arena" ) setPanel( "Battle Arena" );
+				} else if ( pageNow !== null && panel !== "Battle Arena" ) battleArena.close();
+			}
 			if ( phase === "signed-out" || phase === "character-select" ) serverEventHud.reset();
 			if ( phase === "world" ) {
 				const before = serverEventHud.shown();
@@ -11932,6 +12065,7 @@ export function createUi( ports: UiPorts ) {
 					jobHonor.reset();
 					attendance.reset();
 					styria.reset();
+					battleArena.reset();
 					styriaConversationWasOpen = false;
 					sroMacroHud.reset();
 					windowPlacement.reset();
@@ -14042,15 +14176,23 @@ export function createUi( ports: UiPorts ) {
 						}
 					}
 				}
-				if ( hudData && game?.flagWar?.timerEndsAt ) {
+				// The plate's owner: the flag war's mission timer, or (port-only,
+				// #3910, the Experimental row) the Battle Arena's match clock,
+				// which the later client arms on the same CIFTimerWnd (VSRO
+				// 89FE64 on the begin, 89D1C4 on every match state).
+				const timerEndsAt = game?.flagWar?.timerEndsAt || game?.battleArena?.match?.timerEndsAt || 0;
+				if ( hudData && timerEndsAt ) {
 					const plate = hudData.windows.iftimerwnd;
 					if ( plate ) {
 						// CIFTimerWnd (ginterface GDR_TIMER_WND, iftimerwnd statics):
-						// the flag war timer's digits. The native red tint under a
-						// minute is mode-2 only (0x5184DD); the flag war arms
-						// mode 1, so the digits stay plain at every remainder.
-						const origin = authoredRect( hudData.root.GDR_TIMER_WND!, 0, 0 ),
-							reading = flagWarTimerReading( game.flagWar.timerEndsAt - quickslotTime );
+						// the timer's digits. The native red tint under a minute
+						// is mode-2 only (0x5184DD); neither the flag war nor the
+						// arena (VSRO 89FEA4 arms it without the mode setter)
+						// sets it, so the digits stay plain at every remainder.
+						// The viewport layout moves the plate beside the minimap
+						// (6A0BC0); the statics keep their offsets inside it.
+						const origin = timerPlateOrigin( w, authoredRect( hudData.root.GDR_TIMER_WND!, 0, 0 )[2] ),
+							reading = flagWarTimerReading( timerEndsAt - quickslotTime );
 						authoredImage(
 							plate.GDR_TIMER_MIN_0_STA!,
 							origin[0],
@@ -15309,7 +15451,7 @@ export function createUi( ports: UiPorts ) {
 					const mapMark = [ quads.length, controls.length, blocks.length ] as const;
 					const root = hudData.root.GDR_MINIMAP!,
 						nodes = hudData.minimap,
-						mx = Math.max( 0, w - 129 ),
+						mx = Math.max( 0, w - VIEWPORT_MINIMAP_INSET ),
 						my = compact ? Math.max( hudData.root.GDR_PLAYER_MINI_INFO!.rect[3] + 4, targetBottom ) : 0;
 					hudCorner = [ mx, my, root.rect[2], root.rect[3] ];
 					authoredImage( root, mx - root.rect[0], my - root.rect[1] );
@@ -15692,6 +15834,94 @@ export function createUi( ports: UiPorts ) {
 						}
 					}
 					endWindow( admission );
+				}
+				/*
+				================
+				paintBattleArenaOps
+
+				Port-only, not native (#3910): hud/battle-arena-view.ts's ops
+				onto the frame (pictures, msgbox2 and black-square rings,
+				text, buttons).
+				================
+				*/
+				function paintBattleArenaOps( ops: readonly BattleArenaOp[] ) {
+					paths.push( ...battleArenaPictures( ops ) );
+					for ( const op of ops ) {
+						if ( op.kind === "tile" ) {
+							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "image" ) {
+							if ( resources.has( op.path ) ) rect( op.rect, white, op.path );
+						} else if ( op.kind === "frame" ) {
+							paths.push( ...PARTS.map( p => op.prefix + p + ".png" ) );
+							quads.push(
+								...frameRing(
+									op.rect,
+									op.prefix,
+									PARTS.map( p => resources.size( op.prefix + p + ".png" ) ),
+									full
+								)
+							);
+						} else if ( op.kind === "rect" ) {
+							rect( op.rect, op.color );
+						} else if ( op.kind === "text" ) {
+							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+								hAlign: op.hAlign,
+								vAlign: op.vAlign
+							} ) );
+						} else {
+							const face = battleArenaButtonTexture( op, hover, pressed );
+							const art = resources.has( face ) ? face : op.texture;
+							if ( art && resources.has( art ) ) rect( op.rect, op.color, art );
+							controls.push( {
+								id: op.id,
+								label: op.label,
+								rect: op.rect,
+								kind: "button",
+								selected: op.selected,
+								disabled: false
+							} );
+						}
+					}
+				}
+				if ( panel === "Battle Arena" && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#3910): the later client's arena
+					// windows (hud/battle-arena-view.ts) where the later client
+					// opens them, in their own msgbox2 frame; the rule select's
+					// confirm is a confirm box over it (5840A8).
+					const state = battleArena.state();
+					const [ww, wh] = battleArenaWindowSize( state.page );
+					const [ax, ay] = battleArenaWindowOrigin( state.page, w, h );
+					const [px, py] = windowOrigin( "Battle Arena:" + (state.page ?? "rule"), [ ax, ay, ww, wh ] );
+					paintBattleArenaOps( battleArenaView( {
+						origin: [ px, py ],
+						state,
+						copy: hudCopy,
+						completionWidth: text.run( hudCopy( "UIIT_CTL_ARENA_JOIN_WINDOW_COMPLETION" ), 0 ).width,
+						measure: value => text.run( value, 0 ).width,
+						members: battleArenaGuildMembers( next.gameplay?.social?.guild )
+					} ) );
+					closeButton( px + ww - 26, py + 10, panelCloseId( "Battle Arena" ) );
+					endWindow( admission );
+					const question = battleArenaConfirmLine( { state, copy: hudCopy } );
+					if ( question ) {
+						const mark = beginWindow();
+						controls = drawFrame.controls = [];
+						blocks.push( full );
+						simpleMessageBox( {
+							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+							lines: [ question ],
+							yes: "battle-arena-confirm-yes",
+							no: "battle-arena-confirm-no"
+						} );
+						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
+						blocks.push( full );
+					}
+				}
+				// Port-only (#3910): the score window, and the rank window
+				// unless the rule is Flag, while an arena match stands.
+				if ( hudData && phase === "world" ) {
+					paintBattleArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
 				}
 				// Port-only (#3648 slice 5): the score strip over the
 				// world while a Styria match runs.
@@ -19730,6 +19960,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// exchange answer: while its greeting stands, the
 					// menu reads as if the capability word were zero.
 					const capabilities = game.npcEventGreeting ? 0 : (game.targetCapabilities ?? 0);
+					// Port-only (#3910): the arena manager's pages. The menu shows
+					// the npcchat greeting over the mode row (the official guide's
+					// first page); a chosen mode shows its explanation page.
+					const arenaOn = game.battleArenaOn === true &&
+							game.targetArenaManager !== undefined && game.npcConversation.phase === "menu",
+						arenaTalk = arenaOn ?
+							battleArena.talkPage( game.npcConversation.gid, game.targetArenaManager ?? 0 ) :
+							null,
+						arenaGreeting = arenaOn && !arenaTalk && !!arenaManagerRow( game.targetArenaManager ?? 0 );
 					// 5D7870's outcome page replaces the menu of the NPC that told it.
 					const outcomePage = game.npcConversation.phase === "menu" &&
 							jobHud.outcome() === game.npcConversation.gid,
@@ -19769,7 +20008,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						...(game.caravanHireNpc && game.caravanHireNpc.gid === game.npcConversation.gid ?
 							{ caravanHireRow: game.caravanHireNpc.label } :
 							{}),
-						prompt: game.npcEventGreeting ?
+						prompt: arenaTalk ?
+							copy( arenaManagerPage( arenaTalk.mode ).prompt ) :
+							arenaGreeting ?
+							copy( ARENA_MANAGER_GREETING ) :
+							game.npcEventGreeting ?
 							copy( game.npcEventGreeting ) :
 							// 5D9409: EVENT_EXCHANGE_FUNCTION replaces the
 							// greeting with the event's own line.
@@ -19836,6 +20079,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}) ) :
 							null,
 						flagWarMode: game.targetFlagWarMode ?? 0,
+						// Port-only (#3910): the arena manager's row, while the
+						// shard runs the arena and the grant carried the word.
+						battleArenaRow: (() => {
+							if ( game.battleArenaOn !== true || game.targetArenaManager === undefined ) {
+								return null;
+							}
+							const row = arenaManagerRow( game.targetArenaManager );
+							if ( !row ) return null;
+							return row.kind === "cancel" ?
+								{ id: "npc-battle-arena-cancel", label: copy( row.label ) } :
+								{ id: "npc-battle-arena-mode", label: copy( row.label ) };
+						})(),
+						battleArenaPageRows: arenaTalk ?
+							arenaManagerPage( arenaTalk.mode ).rows.map( row => ({
+								id: row.id,
+								label: copy( row.label )
+							}) ) :
+							null,
 						canMagicOption: !!(capabilities & AVATAR_MAGIC_OPTION_FUNCTION),
 						canGacha: !!(capabilities & GACHA_FUNCTION),
 						canGachaOperator: !!(capabilities & GACHA_OPERATOR_FUNCTION),
@@ -25178,7 +25439,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					) continue;
 					// 86AB90: the dress bar under the head, 4.8 px a second, shrinking
 					// 0.48 px every 100 ms, in ARGB FFFFEE1F, whether or not the name shows.
-					const progress = entity.actionProgress, clock = next.simulationTimeMs ?? now;
+					// Port-only (#3910): an arena flag take arms the same gauge.
+					const progress = battleArenaGauge(
+							entity.actionProgress,
+							game?.battleArena,
+							entity.gid === game?.localGid
+						),
+						clock = next.simulationTimeMs ?? now;
 					if ( progress && clock - progress.startedAtMs < progress.seconds * 1000 ) {
 						const tenths = Math.floor( Math.max( 0, clock - progress.startedAtMs ) / 100 );
 						quads.push( {
@@ -27470,6 +27737,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				);
 			}
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) jobHud.reset();
+			// A closed or answered talk forgets the arena manager's page.
+			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) battleArena.closeTalkPage();
 			const productionAsk = fortressProductionHud.question(), productionBox = hud.data()?.windows.ifmessagebox;
 			if ( worldVisible && productionAsk && productionBox ) {
 				// 656CA0 / 65C6D0 open CIFMessageBox kind 0xC (MsgBoxMakeItem) or 0xD
@@ -31919,7 +32188,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									guildPointUnit: lookup( "UIIT_STT_GUILD_POINT_GP" ),
 									// Port-only (SRO_NASRUN): no native string names the token.
 									nasrunToken: "Devil's Spirit tokens",
-									nasrunTokenHeld: "You hold"
+									nasrunTokenHeld: "You hold",
+									// Port-only (#3910): the arena coin row's word.
+									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
+									arenaCoinUnit: lookup( "UIIT_STT_UNIT" )
 								} )
 							];
 						}
@@ -32231,13 +32503,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// An open map wants every tile a drag can reveal, even when it opened
 			// before its warm build ran.
 			if ( panel === "Map" ) {
-				const expandedMap = expandedWorldMapOn( game );
-				paths.push(
-					...worldMapImagePaths(
-						expandedMap ? hud.data()?.expandedMapIcons : hud.data()?.mapIcons,
-						expandedMap ? hud.data()?.mapLayout : undefined
-					)
-				);
+				const chosen = chosenWorldMap( game, hud.data() );
+				paths.push( ...worldMapImagePaths( chosen.icons, chosen.layout ) );
 			}
 			// Every item list the player already holds is warm, not only the bag:
 			// a pet's bag, the avatar slots and an opened storage drew their icons

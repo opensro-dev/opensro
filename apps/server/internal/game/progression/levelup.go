@@ -269,6 +269,28 @@ func (rt *Runtime) ExperienceRefundUpdater() func(*enterworld.Character, int64) 
 
 /*
 ==================
+FixedSkillExperienceUpdater
+
+FixedSkillExperienceUpdater returns the door-free update for a fixed
+skill-EXP reward the server pays as it names it (the Battle Arena
+result, whose 0x34D2 code 9 frame states the amount): like the fixed
+Academy graduation EXP (GrantUnscaledExperience), it bypasses the
+growth rates, which scale kill gains only. Call it from inside
+Dependencies.Update.
+==================
+*/
+func (rt *Runtime) FixedSkillExperienceUpdater() func(*enterworld.Character, int64) ([]wire.Frame, bool) {
+	return func(character *enterworld.Character, skillExp int64) ([]wire.Frame, bool) {
+		if skillExp <= 0 {
+			return nil, false
+		}
+		frames, changed, _ := rt.commitExperience(character, 0, skillExp, 0)
+		return frames, changed
+	}
+}
+
+/*
+==================
 OrdinaryDeathPenalty
 
 A monster kill of a non-murderer: two percent, leveldata cap * 100.

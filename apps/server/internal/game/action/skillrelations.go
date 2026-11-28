@@ -141,7 +141,16 @@ state only after both players meet the normal-world level floor.
 ================
 */
 func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterworld.Character) bool {
-	if caster == nil || target == nil || caster.ID == target.ID || rt.sharePartyObject(division, caster, target) {
+	if caster == nil || target == nil || caster.ID == target.ID {
+		return false
+	}
+	// A begun Battle Arena match's world has its own relation, the side
+	// test alone, ahead of parties, capes, jobs and PK state
+	// (battlearena_attack.go).
+	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena {
+		return hostile
+	}
+	if rt.sharePartyObject(division, caster, target) {
 		return false
 	}
 	// The flag war's event-world hostility precedes the normal-world
@@ -176,6 +185,11 @@ cannot attack allies inside the same non-PK context.
 ================
 */
 func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *enterworld.Character, hostile bool) bool {
+	// In a begun Battle Arena match an enemy takes hostile skills only
+	// and anyone else friendly ones only (battlearena_attack.go).
+	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {
+		return enemy == hostile
+	}
 	if rt.hostilePlayerRelation(division, caster, target) {
 		return hostile
 	}
@@ -218,10 +232,16 @@ as for a player target (playerAttackRefusal): a monster in body modes
 0x3020. Then a job bandit refuses its own side: a thief bandit may be
 struck only by a trader or a hunter, a hunter bandit only by a thief,
 and a player outside job mode (no suit answers state 4) by neither,
-with the generic 0x3006 the validation answers.
+with the generic 0x3006 the validation answers. A Battle Arena world
+runs the arena's check instead (battlearena_attack.go).
 ================
 */
-func (rt *Runtime) monsterTargetRefusal(attacker *enterworld.Character, target monster.Instance) uint16 {
+func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Character, target monster.Instance, now int64) uint16 {
+	// A Battle Arena world answers with its own check alone
+	// (battlearena_attack.go).
+	if code, arena := rt.battleArenaMonsterRefusal(division, attacker, attacker.NativeBodyStatus, target, now); arena {
+		return code
+	}
 	if monsterBodyProtected(target) {
 		return 0x3020
 	}
@@ -281,6 +301,11 @@ judge the same band in cosTargetRefusal and petAttackBodyAllowed.
 func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterworld.Character, now int64, flags uint8) uint16 {
 	if caster.ID == target.ID {
 		return 0x3006
+	}
+	// A Battle Arena world answers with its own check alone: play, body
+	// modes and sides, none of the chain below (battlearena_attack.go).
+	if code, arena := rt.battleArenaAttackRefusal(division, caster, caster.NativeBodyStatus, target, target.NativeBodyStatus, now); arena {
+		return code
 	}
 	if caster.NativeBodyStatus == untouchableBodyStatus ||
 		target.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.NativeBodyStatus <= mercenaryBodyProtectedLast {

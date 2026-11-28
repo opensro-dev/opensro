@@ -6,6 +6,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 )
 
@@ -123,6 +124,39 @@ func TestFortressReturnFromAnArenaWorldIsRefused(t *testing.T) {
 	}
 	if *c.World.PackedInstance != inside {
 		t.Fatal("the refused return moved the player")
+	}
+}
+
+/*
+================
+TestFortressReturnFromAScoreOrFlagArenaIsRefused
+
+The Battle Arena's own Score and Flag worlds (#3910) are arena worlds
+too: a fortress return from a Flag match reads "not yet" and the
+fighter stays, as in the Styria arena.
+================
+*/
+func TestFortressReturnFromAScoreOrFlagArenaIsRefused(t *testing.T) {
+	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	occupyJangan(t, rt, c)
+	flag, ok := battlearena.WorldByID(45)
+	if !ok || flag.CodeName != "INS_ARENA_FLAG_8" {
+		t.Fatalf("world 45 is %+v", flag)
+	}
+	if err := instance.RegisterPortOnly([]instance.Definition{{ID: instance.DefinitionID(flag.ID), CodeName: flag.CodeName, NativeType: 1, LayerLimit: 200, PlayerLimit: 30}}); err != nil {
+		t.Fatal(err)
+	}
+	if c.World == nil {
+		c.World = &domain.CharacterWorld{}
+	}
+	inside := uint32(instance.Pack(instance.DefinitionID(flag.ID), 1))
+	c.World.PackedInstance = &inside
+	out := rt.HandleFortressReturn(testDivision, c, []byte{1, 0, 0, 0})
+	if len(out.Frames) != 1 || string(out.Frames[0].Payload) != string([]byte{2, fortressReturnNotYet}) {
+		t.Fatalf("a Flag arena return answered %+v", out.Frames)
+	}
+	if *c.World.PackedInstance != inside {
+		t.Fatal("the refused return moved the fighter")
 	}
 }
 

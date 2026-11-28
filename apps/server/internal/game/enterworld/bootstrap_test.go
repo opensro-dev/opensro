@@ -797,3 +797,33 @@ func TestBootstrapJSONPublishesChatItemLinks(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBootstrapPublishesBattleArena
+
+SRO_BATTLE_ARENA reaches the client through the world-entry blob: the
+client shows the arena only on a shard that runs it, with no client
+option of its own; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesBattleArena(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			BattleArena: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"battleArena":true`); got != on {
+			t.Fatalf("BattleArena=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"battleArena"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}

@@ -234,6 +234,46 @@ def later_object_text(read):
 #============================================================================
 
 
+# npcchat.txt: service, codename, base speech, quest speech.
+CHAT_COLUMNS = 4
+
+
+# ================
+# merge_layer_chat
+#
+# The npcchat rows the later client authors for a layer's staged kinds,
+# added where the tree has none; returns the codes this build owns. A
+# code the tree already talks for keeps its row and stays unowned, so
+# the off reap never strips a native or earlier-layer row. read is the
+# later client's later_tables.Archive.
+# ================
+def merge_layer_chat(read, text_root, codes, prior_codes):
+	path = text_root / "npcchat.txt"
+	owned_before = set(prior_codes)
+	kept = [row for row in tables.table_rows(path.read_bytes()) if not (len(row) > 1 and row[1] in owned_before)]
+	current = {row[1] for row in kept if len(row) > 1}
+	later = [row[:CHAT_COLUMNS] for row in read.rows("npcchat.txt")
+		if len(row) >= CHAT_COLUMNS and row[0] == "1" and row[1] in codes]
+	added = [row for row in later if row[1] not in current]
+	write_atomically(path, cap110.encode_rows(kept + added))
+	return sorted(row[1] for row in added)
+
+
+# ================
+# reap_layer_chat
+#
+# The off half of merge_layer_chat: the chat rows a previous build
+# owned leave the table. No archive is read.
+# ================
+def reap_layer_chat(text_root, prior_codes):
+	path = Path(text_root) / "npcchat.txt"
+	owned = set(prior_codes)
+	if not owned or not path.exists():
+		return
+	rows = tables.table_rows(path.read_bytes())
+	write_atomically(path, cap110.encode_rows([row for row in rows if not (len(row) > 1 and row[1] in owned)]))
+
+
 # ================
 # reap_monsters
 #
@@ -245,6 +285,7 @@ def later_object_text(read):
 def reap_monsters(spec, output, prior):
 	text_root = output / TEXT_ROOT
 	if prior:
+		reap_layer_chat(text_root, prior.get("chatCodes", []))
 		effects.reap_later_effects(text_root, prior)
 		text_path = text_root / "textdataname.txt"
 		write_atomically(text_path, cap110.encode_rows(cap110.drop_symboled_rows(characters.translation_rows(text_path.read_bytes()), set(prior.get("nameSymbols", [])))))
@@ -861,17 +902,21 @@ def map_world_enabled(spec, env=os.environ):
 # ================
 # write_map_marker
 #
-# A map-only world's monster pass: it has no kinds, so it only enrols
-# the world in its marker, keeping the region record merge_world then
-# extends and the off path reaps.
+# A map-only world's monster pass: it enrols the world in its marker,
+# keeping the region record merge_world then extends and the off path
+# reaps. build_kinds(prior), when the layer names NPC kinds of its own
+# (later_npc_kinds), stages them and returns the marker keys the reap
+# reads (characters, names, chat codes).
 # ================
-def write_map_marker(spec, out):
+def write_map_marker(spec, out, build_kinds=None):
 	marker = Path(out) / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	record = {key: value for key, value in prior.items() if key == "regionMerge"}
 	record["enabled"] = True
+	if build_kinds:
+		record.update(build_kinds(prior))
 	write_atomically(marker, (json.dumps(record, indent=2) + "\n").encode())
-	return {"enabled": True, "characters": 0}
+	return {"enabled": True, "characters": len(record.get("characters", {}))}
 
 
 # ================
@@ -883,8 +928,10 @@ def write_map_marker(spec, out):
 # tables (regions_of(rows_of), rows_of(name) the rows of one table).
 # Off reaps what the marker enrolled and reads no archive; on pins the
 # four archives before any read, then merges the regions.
+# build_kinds(prior, v1696_root) stages the layer's own NPC kinds in its
+# monster pass (later_npc_kinds.stage_npc_kinds).
 # ================
-def add_map_world(spec, native, out, v1696_root, regions_of, pins_for=None):
+def add_map_world(spec, native, out, v1696_root, regions_of, pins_for=None, build_kinds=None):
 	if not map_world_enabled(spec):
 		reap_world(spec, native, out)
 		return {"enabled": False}
@@ -896,4 +943,5 @@ def add_map_world(spec, native, out, v1696_root, regions_of, pins_for=None):
 	finally:
 		media.close()
 		handle.close()
-	return merge_world(spec, native, out, v1696_root, regions, lambda: write_map_marker(spec, out))
+	kinds = (lambda prior: build_kinds(prior, v1696_root)) if build_kinds else None
+	return merge_world(spec, native, out, v1696_root, regions, lambda: write_map_marker(spec, out, kinds))

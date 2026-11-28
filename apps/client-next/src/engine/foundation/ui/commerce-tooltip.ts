@@ -13,6 +13,7 @@ and buyback entries do not inherit a cached or guessed price.
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { MallOffer } from "@/engine/contracts/item-mall";
 import {
+	SHOP_CURRENCY_ARENA_COIN,
 	SHOP_CURRENCY_GUILD_POINT,
 	SHOP_CURRENCY_HONOR,
 	SHOP_CURRENCY_NASRUN_TOKEN,
@@ -40,6 +41,13 @@ export interface CommerceLabels {
 	// caller passes the port's own words.
 	readonly nasrunToken: string;
 	readonly nasrunTokenHeld: string;
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin row's
+	// word, the later client's UIIT_MSG_ARENA_HONORMEDAL ("Arena Coin").
+	readonly arenaCoin?: string;
+	// Its unit word: the later client's price panel pairs the coin's name
+	// with UIIT_STT_UNIT (VSRO 7C1E10), as it pairs the honor point's with
+	// UIIT_STT_SILKMALL_P_POINT; the two sit in separate cells, so a space.
+	readonly arenaCoinUnit?: string;
 }
 
 /*
@@ -92,6 +100,9 @@ function priceLine(
 ) {
 	if ( row.currency === SHOP_CURRENCY_HONOR ) return `${labels.honor} : ${row.amount}${labels.point}`;
 	if ( row.currency === SHOP_CURRENCY_NASRUN_TOKEN ) return `${labels.nasrunToken} : ${row.amount}`;
+	if ( row.currency === SHOP_CURRENCY_ARENA_COIN ) {
+		return `${labels.arenaCoin ?? ""} : ${row.amount} ${labels.arenaCoinUnit ?? ""}`.trimEnd();
+	}
 	if ( row.currency === SHOP_CURRENCY_GUILD_POINT ) {
 		return `${labels.guildPoint} : ${row.amount}${labels.guildPointUnit}`;
 	}

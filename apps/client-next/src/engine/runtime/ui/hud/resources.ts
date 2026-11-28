@@ -27,6 +27,7 @@ import { createTooltipSkillDecoder } from "@/engine/foundation/ui/skill-tooltip-
 import type { TooltipSkillCatalog } from "@/engine/foundation/ui/skill-tooltip-data";
 import { decodeActionSlots, type ActionSlot } from "@/engine/foundation/ui/action-layout";
 import { decodeMapLabels, decodeMapIcons, decodeWorldMapLayout, nativeLayout } from "@/engine/foundation/ui/world-map";
+import { type ArenaMap, decodeArenaMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	creationNameRules,
 	NAME_FILTER_CHAT,
@@ -269,7 +270,10 @@ export function createHudResources(
 			"/assets/data/event-interface-later.json",
 			// Port-only: the renewal mall (import_vsro_renewal_mall.py),
 			// absent unless the later client was imported.
-			RENEWAL_MALL_CATALOG
+			RENEWAL_MALL_CATALOG,
+			// Port-only: the Battle Arena's M pages (import_vsro_arena_maps.py),
+			// absent unless the later client was imported.
+			"/assets/data/later-arena-map.json"
 		],
 		states: Load[] = paths.map( () => ({ kind: "idle" }) );
 	let data: HudData | null = null;
@@ -326,7 +330,8 @@ export function createHudResources(
 						try {
 							if (
 								(i === layouts.length + 17 || i === layouts.length + 18 ||
-									i === layouts.length + 21 || i === layouts.length + 22) &&
+									i === layouts.length + 21 || i === layouts.length + 22 ||
+									i === layouts.length + 23) &&
 								r.kind === "error" &&
 								r.absent
 							) {
@@ -372,6 +377,7 @@ export function createHudResources(
 								}
 							} else if ( i === layouts.length + 20 || i === layouts.length + 21 ) value = raw;
 							else if ( i === layouts.length + 22 ) value = optionalRenewalMall( raw );
+							else if ( i === layouts.length + 23 ) value = decodeArenaMap( raw );
 							else if ( i === layouts.length + 19 ) value = decodeCameraDataRows( raw );
 							else if ( i === layouts.length + 18 ) value = decodeFortressMap( raw );
 							else if ( i === layouts.length + 17 ) value = raw;
@@ -499,6 +505,7 @@ export function createHudResources(
 						values[layouts.length + 21]
 					),
 					renewalMall: values[layouts.length + 22] as RenewalMallData | null,
+					arenaMap: values[layouts.length + 23] as ArenaMap | null,
 					commandTable: values[layouts.length + 16] as ReadonlyMap<string, number>,
 					cameraDataRows: values[layouts.length + 19] as HudData["cameraDataRows"],
 					targets: Object.fromEntries(

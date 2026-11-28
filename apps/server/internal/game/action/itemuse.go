@@ -644,77 +644,18 @@ func (rt *Runtime) handleItemUse(
 			if len(tail) != 0 {
 				return false
 			}
-			if character.NativeBodyStatus == 6 || character.NativeBodyStatus == 7 {
-				result = itemUseFailure(cosSummonPosture) // posture admission precedes actor creation.
-				return false
-			}
-			// The refusal sequence mirrors the persistent lane's native
-			// order: posture, teleport, the seated motion busy, battle,
-			// then the casting and motion-change locks.
-			if teleportBlocks(character.NativeTeleportMode) {
-				result = itemUseFailure(0x69) // v1.150 consumes this byte silently.
-				return false
-			}
-			if rt.playerMotionState(divisionID, character, nowMs) == simulation.MotionSitting {
-				result = itemUseFailure(cosSummonBusy)
-				return false
-			}
-			if inBattleState(character, nowMs) {
-				result = itemUseFailure(cosSummonInBattle) // riding and transport summons refuse battle.
-				return false
-			}
-			if rt.PlayerAttackLocked(divisionID, character.Name) || rt.objectActionCommitted(divisionID, character.Name) {
-				result = itemUseFailure(cosSummonBusy) // shared motion-change lock.
-				return false
-			}
-			characters, ok := rt.deps.ItemReferences().(enterworld.CharacterRefSource)
-			if !ok || ref.AssociatedCharacterCodename == "" {
-				return false
-			}
-			if character.ActiveCOS != nil && character.ActiveCOS.Summoned {
-				result = itemUseFailure(wire.ErrCodeMultipleCOS)
-				return false
-			}
-			cosRef, found := enterworld.SummonCharacterReference(characters, ref, (&characterEquipRequirements{character: character}).characterLevel())
-			if !found ||
-				(cosRef.TidWord>>11 != 1 && cosRef.TidWord>>11 != 2) || !cosRef.CanRide || cosRef.MaxHP == 0 {
-				return false
-			}
-			// A murderer may not summon a riding horse, 0x1876; the
-			// transport summon skips the check.
-			if cosRef.TidWord>>11 == cosBandRiding && murderer(character) {
-				result = itemUseFailure(errCodeMurdererTransport)
-				return false
-			}
-			if cosRef.TidWord>>11 == cosBandTransport && !transportJob(character) {
-				result = itemUseFailure(errCodeCantActivateCart)
-				return false
-			}
-			// Port-only, not native (denreturn.go): no transport during the
-			// Bandit Den countdown; the same 0x69 as the native mode-1 refusal.
-			if rt.denTransportRefused(divisionID, character, cosRef.TidWord>>11 == cosBandTransport) {
-				result = itemUseFailure(0x69)
-				return false
-			}
-			// #721, the summon side of the stolen-goods rule: a thief (job
-			// state 2) cannot summon a transport (TID 1/2/3/2) in a protected
-			// region (IsBattleField clear), the Thieves' Den included: v1.188
-			// item use answers 0x1895, the
-			// client's error 149, whose English text names the Thieves' Den.
-			if cosRef.TidWord>>11 == cosBandTransport && enterworld.DressedJob(character) == domain.JobThief &&
-				townRegion(rt.liveSpawn(simulation.WorldKey(divisionID, character.Name), character, rt.Now().UnixMilli()).RegionID) {
-				result = itemUseFailure(errCodeThiefCartInTown)
+			live := rt.liveSpawn(simulation.WorldKey(divisionID, character.Name), character, rt.Now().UnixMilli())
+			cosRef, refusal, admitted := rt.vehicleSummonAdmission(divisionID, character, ref, live, nowMs)
+			if !admitted {
+				if refusal != 0 {
+					result = itemUseFailure(refusal)
+				}
 				return false
 			}
 			gid, gidOK := enterworld.CosObjectIDForCharacter(character)
 			if !gidOK {
 				return false
 			}
-			live := rt.liveSpawn(
-				simulation.WorldKey(divisionID, character.Name),
-				character,
-				rt.Now().UnixMilli(),
-			)
 			name := cosRef.Name
 			if name == "" {
 				name = cosRef.Codename

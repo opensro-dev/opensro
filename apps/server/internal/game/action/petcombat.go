@@ -172,11 +172,16 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	}
 	// A companion's attack is validated through its owner (#2080): the
 	// owner's job state refuses an own-side job bandit at the order, as
-	// it refuses the owner.
-	if target.monster != nil && rt.monsterTargetRefusal(snapshot, *target.monster) != 0 {
+	// it refuses the owner. In a Battle Arena world the arena's check
+	// alone answers, with the COS as the attacker (battlearena_attack.go).
+	if target.monster != nil && rt.companionMonsterRefusal(division, snapshot, pet, *target.monster, nowMs) != 0 {
 		return refuse("monster target not attackable")
 	}
-	if target.player != nil && (rt.companionTeamRefusal(snapshot, target.snapshot) != 0 ||
+	if code, arena := rt.battleArenaCompanionRefusal(division, snapshot, pet, target, nowMs); arena && target.monster == nil {
+		if code != 0 {
+			return refuse("arena target not attackable")
+		}
+	} else if target.player != nil && (rt.companionTeamRefusal(snapshot, target.snapshot) != 0 ||
 		rt.playerAttackTargetRefusal(division, snapshot, target.snapshot, nowMs) != 0) {
 		return refuse("player target not attackable")
 	}
@@ -285,8 +290,13 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 	target, ok := rt.resolvePetCombatTarget(step, intent.target)
 	// The native owner check runs on every companion strike: the owner's free-battle team is
 	// refused first, so a cape put on mid-fight ends an attack on a team-mate.
-	if !ok || target.monster != nil && rt.monsterTargetRefusal(step.snapshot, *target.monster) != 0 ||
-		target.player != nil && (rt.companionTeamRefusal(step.snapshot, target.snapshot) != 0 ||
+	// A Battle Arena world runs the arena's check instead, the COS
+	// attacking, a guild soldier too (battlearena_attack.go).
+	arenaCode, arena := rt.battleArenaCompanionRefusal(step.key.division, step.snapshot, step.pet, target, step.nowMs)
+	arena = arena && ok && target.monster == nil
+	if !ok || target.monster != nil && rt.companionMonsterRefusal(step.key.division, step.snapshot, step.pet, *target.monster, step.nowMs) != 0 ||
+		arena && arenaCode != 0 ||
+		!arena && target.player != nil && (rt.companionTeamRefusal(step.snapshot, target.snapshot) != 0 ||
 			step.ref.TidWord>>11 != domain.MercenaryBand && rt.playerAttackTargetRefusal(step.key.division, step.snapshot, target.snapshot, step.nowMs) != 0) {
 		// A target that died or left ends the fight normally: counted, not logged.
 		if ended := rt.petTargetEnded(step.key.division, step.snapshot, intent.target); !ok && ended != "" {
@@ -495,7 +505,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	// Every companion strike re-takes the owner's attack validation
 	// (#2080): a bandit of the owner's own side is never struck, even
 	// by a lane that reached the strike without the order's check.
-	if rt.monsterTargetRefusal(step.snapshot, target) != 0 {
+	if rt.companionMonsterRefusal(step.key.division, step.snapshot, step.pet, target, step.nowMs) != 0 {
 		return petStrikeResult{}, false
 	}
 	division, owner := step.key.division, step.state.character

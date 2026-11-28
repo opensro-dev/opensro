@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/battlearena"
 )
 
 /*
@@ -35,5 +36,32 @@ func TestWithholdGoodsKeepsTheOtherSlots(t *testing.T) {
 	}
 	if len(c.Tabs[2]) != 1 || c.Tabs[2][0].Slot != 1 {
 		t.Fatalf("tab 2 %+v", c.Tabs[2])
+	}
+}
+
+/*
+================
+TestWithholdGoodsLeavesTheArenaStore
+
+The arena store lists the later client's stock exactly (owner
+2026-11-26): a withheld item stays on both of its tabs and leaves every
+other shelf.
+================
+*/
+func TestWithholdGoodsLeavesTheArenaStore(t *testing.T) {
+	sun := &enterworld.ItemRef{Codename: "ITEM_CH_RING_09_C_RARE"}
+	c := &Catalog{
+		Tabs: map[int32][]Offer{
+			1: {{Slot: 0, Ref: sun}},
+			7: {{Slot: 2, Ref: sun, ArenaCoinPrice: 186}},
+			8: {{Slot: 2, Contents: []Content{{Ref: sun}}, ArenaCoinPrice: 186}},
+		},
+		tabIDs: map[string]int32{"STORE_CH_ACCESSORY": 1, battlearena.ChineseTabName: 7, battlearena.EuropeanTabName: 8},
+	}
+	if removed := c.WithholdGoods(func(ref *enterworld.ItemRef) bool { return ref == sun }); removed != 1 {
+		t.Fatalf("removed %d, want the authored shelf's one offer", removed)
+	}
+	if len(c.Tabs[1]) != 0 || len(c.Tabs[7]) != 1 || len(c.Tabs[8]) != 1 {
+		t.Fatalf("tabs after the withhold: %+v", c.Tabs)
 	}
 }
