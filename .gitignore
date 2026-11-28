@@ -73,3 +73,6 @@ Desktop.ini
 *.swp
 *.swo
 *~
+
+# Python profiler dumps (cProfile -o); measurements live in scratch, never in the tree.
+*.prof

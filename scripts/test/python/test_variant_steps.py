@@ -12,7 +12,8 @@ step's module names, or in what that script imports, reruns only its
 step; a tree file tampered with
 between builds is repaired by replay, not by rerunning the importer; a
 step whose summary cannot be recorded runs on every build instead of
-breaking it; a build that dies leaves no journal behind.
+breaking it; a build that dies before any step ran leaves no journal
+behind, and one that dies later resumes at the step that failed.
 
 ===========================================================================
 """
@@ -20,6 +21,7 @@ import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.p
 import contextlib
 import importlib
 import io
+import hashlib
 import os
 import sys
 import tempfile
@@ -27,6 +29,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import variant_blobs
+import variant_codec
 import variant_settle
 import variant_steps
 
@@ -342,6 +346,27 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual((tree / "sub" / "y.txt").read_bytes(), b"keep")
 
 	# ================
+	# test_a_tampered_file_without_its_blob_reruns_its_step
+	#
+	# The tree check lays a changed file back from its blob; with the
+	# blob gone it cannot, so the file's step runs again.
+	# ================
+	def test_a_tampered_file_without_its_blob_reruns_its_step(self):
+		counters: dict = {}
+		steps = [
+			self.write_step(counters, "writer", "x.txt", b"good", {"x": 1}),
+			self.write_step(counters, "keeper", "sub/y.txt", b"keep", {"y": 2}),
+		]
+		run_build(self.variant, steps)
+		tree = self.variant / "extracted"
+		(tree / "x.txt").write_bytes(b"evil!")
+		sha = hashlib.sha256(b"good").hexdigest()
+		variant_blobs.blob_path(self.variant, sha).unlink()
+		run_build(self.variant, steps)
+		self.assertEqual(counters, {"writer": 2, "keeper": 1})
+		self.assertEqual((tree / "x.txt").read_bytes(), b"good")
+
+	# ================
 	# test_unrecordable_summary_runs_every_build
 	# ================
 	def test_unrecordable_summary_runs_every_build(self):
@@ -372,6 +397,47 @@ class VariantSteps(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			runner.result(0)
 		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+
+	# ================
+	# test_a_failed_build_resumes_at_the_failed_step
+	#
+	# r205's variant root failed in its last step after 40 min and the next
+	# build ran every step again: the journal was written only by finish.
+	# Each step that ran is checkpointed, so the rerun replays the steps
+	# before the failure, runs the failed one, and drops the file the
+	# failed attempt left half written.
+	# ================
+	def test_a_failed_build_resumes_at_the_failed_step(self):
+		counters: dict = {}
+		one = self.write_step(counters, "one", "1.txt", b"1", {"n": 1})
+		broken = {"on": True}
+
+		def two_body():
+			counters["two"] = counters.get("two", 0) + 1
+			(self.variant / "extracted" / "half.txt").write_bytes(b"half")
+			if broken["on"]:
+				raise RuntimeError("boom")
+			(self.variant / "extracted" / "2.txt").write_bytes(b"2")
+			return {"n": 2}
+
+		steps = [one, ("two", two_body, ())]
+		with self.assertRaises(RuntimeError), contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertTrue(variant_steps.journal_path(self.variant).exists())
+		broken["on"] = False
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			results = run_build(self.variant, steps)
+		self.assertEqual(results, [{"n": 1}, {"n": 2}])
+		self.assertEqual(counters, {"one": 1, "two": 2})
+		self.assertIn("resuming after one", output.getvalue())
+		self.assertEqual((self.variant / "extracted" / "2.txt").read_bytes(), b"2")
+		# The rerun wrote half.txt again itself; the failed attempt's copy
+		# was a stray the resume removed before it.
+		self.assertEqual((self.variant / "extracted" / "half.txt").read_bytes(), b"half")
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, steps)
+		self.assertEqual(counters, {"one": 1, "two": 2})
 
 	# ================
 	# test_a_removed_step_is_undone_and_the_rest_kept
@@ -564,6 +630,45 @@ class VariantSteps(unittest.TestCase):
 	# shared helper stale: r204n reran 23 of 28 steps for 1850 s (#4337).
 	# The functions that started are the step's code, and nothing else in
 	# a file that ran.
+	# ================
+	# test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag
+	#
+	# A shared module names SRO_FLAG_B in a function the step never calls
+	# and SRO_FLAG_C in one it does: only SRO_FLAG_C reruns the step.
+	# ================
+	def test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag(self):
+		repo = Path(self.temp.name) / "repo"
+		scripts = repo / "scripts"
+		scripts.mkdir(parents=True)
+		(scripts / "flagmod.py").write_text(
+			"import os\n\nCALLS = {'n': 0}\n\n\n"
+			"def unused():\n\treturn os.environ.get('SRO_FLAG_B')\n\n\n"
+			"def run(variant):\n"
+			"\tCALLS['n'] += 1\n"
+			"\tout = variant / 'extracted'\n"
+			"\tout.mkdir(parents=True, exist_ok=True)\n"
+			"\t(out / 'f.txt').write_text(str(os.environ.get('SRO_FLAG_C')))\n"
+			"\treturn {'n': 1}\n",
+			encoding="utf-8",
+		)
+		flagmod = self.load_module(scripts, "flagmod")
+		steps = [("step", flagmod.run, (self.variant,))]
+		saved = {name: os.environ.pop(name, None) for name in ("SRO_FLAG_B", "SRO_FLAG_C")}
+		try:
+			run_build(self.variant, steps, repository_root=repo)
+			os.environ["SRO_FLAG_B"] = "on"
+			run_build(self.variant, steps, repository_root=repo)
+			self.assertEqual(flagmod.CALLS["n"], 1)
+			os.environ["SRO_FLAG_C"] = "on"
+			run_build(self.variant, steps, repository_root=repo)
+			self.assertEqual(flagmod.CALLS["n"], 2)
+		finally:
+			sys.modules.pop("flagmod", None)
+			for name, value in saved.items():
+				os.environ.pop(name, None)
+				if value is not None:
+					os.environ[name] = value
+
 	# ================
 	def test_a_sibling_function_the_step_never_called_is_not_code(self):
 		repo = Path(self.temp.name) / "repo"
@@ -770,7 +875,7 @@ class VariantSteps(unittest.TestCase):
 		run_build(self.variant, [("stock", stock, (False,))])
 		run_build(self.variant, [("stock", stock, (True,))])
 		self.assertEqual(counters, {"stock": 2})
-		with self.assertRaises(variant_steps.Unrecordable):
+		with self.assertRaises(variant_codec.Unrecordable):
 			variant_steps.Runner(self.variant, ()).register("bad", stock, (object(),))
 
 

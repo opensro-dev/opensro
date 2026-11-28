@@ -73,8 +73,10 @@ def code_path(location: str, repository_root: Path) -> Path:
 # code_key
 #
 # A digest of the step's code files, each by its location and content,
-# and of the SRO_* flags they name: the step reruns when its code changes
-# or when a flag it names moves. A file that is gone keys as gone.
+# and of the SRO_* flags that code names: the step reruns when its code
+# changes or when a flag its keyed code names moves (a flag named only in
+# a function it never ran is not its flag). A file that is gone keys as
+# gone.
 #
 # A Python file keys by its syntax tree (code_content), not its bytes: a
 # comment or a blank line is not code. ran names the files whose code the
@@ -115,7 +117,11 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 			keep = None if functions is None else functions.get(location)
 			keyed = code_content(path, content, location in ran, keep)
 			digest.update(hashlib.sha256(keyed).hexdigest().encode("ascii") + b"\n")
-			names = FLAG_LITERAL.findall(content.decode("utf-8", "ignore"))
+			# The flags the keyed code names, not the whole file's: a shared
+			# module naming a flag in a function this step never ran keyed
+			# every step that imported it on that flag, so the shard profile
+			# made all 49 steps stale on "code" (#4337).
+			names = FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))
 		for name in names:
 			value = environ.get(name)
 			flags[name] = hashlib.sha256(value.encode("utf-8")).hexdigest() if value is not None else ""
