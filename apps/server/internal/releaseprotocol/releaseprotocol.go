@@ -125,9 +125,11 @@ const (
 	// the one shown. The reference fetch that carries the pool is
 	// ordinary play, so all three are refused with the 426 that
 	// reloads them.
-	// 26 keeps 25 served: only selecting the arena manager while
-	// SRO_BATTLE_ARENA is on (an opt-in feature, off by default) sends
-	// the longer grant an older tab cannot read.
+	// 26 keeps 25 served, except on a shard with SRO_BATTLE_ARENA on
+	// (an opt-in feature, off by default): there selecting the arena
+	// manager, a town NPC, is ordinary play and sends the longer grant a
+	// 25 tab cannot read, so that shard serves only 26 (RequireFrom,
+	// wired by sro-gameworld).
 	Oldest = 25
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
@@ -136,6 +138,9 @@ const (
 	// it knows and ends the session, so a tab that selects the manager
 	// must be one that reads the word.
 	ArenaContract = 1
+	// ArenaProtocol is the first protocol carrying ArenaContract 1: the
+	// oldest a shard with SRO_BATTLE_ARENA on serves (RequireFrom).
+	ArenaProtocol = 26
 	// The market contract: 1 carries the port-only consignment market
 	// (SRO_CONSIGNMENT) on control opcode 20 both ways, and the server
 	// pushes it unasked: a sale's proceeds and notice to an online
@@ -283,6 +288,20 @@ func Require(next http.Handler) http.Handler {
 
 /*
 ================
+RequireFrom
+
+Require with a later oldest protocol for this server: a shard whose
+switches make an older tab's ordinary play fail serves only from oldest
+(see Oldest). An oldest below Oldest is Oldest; one past Current is
+Current.
+================
+*/
+func RequireFrom(oldest int, next http.Handler) http.Handler {
+	return requireFrom(min(max(oldest, Oldest), Current), nil, next)
+}
+
+/*
+================
 RequireRetiring
 
 Require for a route whose job is to forget browser state: leaving the
@@ -295,6 +314,17 @@ straight back into the world (ops #329). retire may be nil.
 ================
 */
 func RequireRetiring(retire func(http.ResponseWriter, *http.Request), next http.Handler) http.Handler {
+	return requireFrom(Oldest, retire, next)
+}
+
+/*
+================
+requireFrom
+
+The one declaration check: serves oldest through Current.
+================
+*/
+func requireFrom(oldest int, retire func(http.ResponseWriter, *http.Request), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
@@ -302,7 +332,7 @@ func RequireRetiring(retire func(http.ResponseWriter, *http.Request), next http.
 		}
 		value := r.Header.Get(Header)
 		declared, err := strconv.Atoi(value)
-		if err != nil || !Accepts(declared) {
+		if err != nil || declared < oldest || !Accepts(declared) {
 			if retire != nil {
 				retire(w, r)
 			}

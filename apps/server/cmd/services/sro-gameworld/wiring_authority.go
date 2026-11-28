@@ -28,9 +28,11 @@ import (
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/social/crest"
 	"opensro.online/server/internal/game/title"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/readiness"
+	"opensro.online/server/internal/releaseprotocol"
 	"opensro.online/server/internal/security/auth"
 	"opensro.online/server/internal/transport"
 )
@@ -413,6 +415,7 @@ func openAuthorityPlane(
 		BenchmarkFixtureControl: os.Getenv(agentapi.EnvBenchmarkFixtureControl) == "1",
 		LevelCap:                levelCap,
 		Skill:                   benchmarkSkills(textdata.Skills),
+		OldestProtocol:          shardOldestProtocol(),
 	}
 	config.CharacterInPlay = func(divisionID, characterName string) bool {
 		key := divisionID + ":" + strings.ToLower(characterName)
@@ -668,4 +671,22 @@ func benchmarkSkill(skills *enterworld.TextdataSkills, id uint32) (agentapi.Benc
 		}
 	}
 	return skill, true
+}
+
+/*
+================
+shardOldestProtocol
+
+The oldest release protocol this shard's browser routes serve. With
+SRO_BATTLE_ARENA on (port-only, #3910) the arena manager stands in town
+and its select grant carries the state word only a protocol-26 tab
+reads, so the shard serves only from 26 and an older tab reloads at its
+next token; off, it serves what every shard serves.
+================
+*/
+func shardOldestProtocol() int {
+	if battlearena.Enabled() {
+		return releaseprotocol.ArenaProtocol
+	}
+	return releaseprotocol.Oldest
 }
