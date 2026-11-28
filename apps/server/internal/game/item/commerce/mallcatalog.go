@@ -216,7 +216,7 @@ func LoadMall(dir string, extra []MallExtraGood, categories bool, refs enterworl
 		return nil, err
 	}
 	dropNasrunMallTables(tables)
-	if err := addNasrunMallRows(tables, refs); err != nil {
+	if err := addNasrunMallRows(tables, categories, refs); err != nil {
 		return nil, err
 	}
 	var badges map[string]string

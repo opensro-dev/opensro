@@ -137,8 +137,10 @@ Devil's Spirit and Sabakun's jewel into their bag, beside the token award (`inte
 
 `SRO_NASRUN` keeps the carried later-client mall rows independently of `SRO_MALL_CATEGORIES`:
 Awakening Item (`MALL_PREMIUM_NASRUN`) sells the six A grade Spirits at 150 silk each, and Others
-(`MALL_PREMIUM_NASRUN_ETC`) sells extension gear at 50 silk. Port-only, not native: OpenSRO also authors
-Sabakun's Jewel at 30 silk in the carried Others tab, only when its item row and that tab exist.
+(`MALL_PREMIUM_NASRUN_ETC`) sells extension gear at 50 silk. Port-only, not native: with the category
+layout (`SRO_MALL_CATEGORIES`) on too, OpenSRO also authors Sabakun's Jewel at 30 silk in the carried Others
+tab, only when its item row and that tab exist. No native build sells the jewel, so `SRO_NASRUN` alone serves
+the later client's mall as it shipped, without it.
 `addNasrunMallRows` reuses `addMallExtraRows` / `authorMallPackage` for that package.
 
 With `SRO_NASRUN_UNIQUE_DROPS` on too, the Devil's Spirit and Sabakun's Jewel come from uniques and their
@@ -152,8 +154,8 @@ Spirits, jewel and extension gear only with both switches on. Existing token bal
 | --- | --- | --- | --- |
 | off | any | off | Premium (shipped) |
 | off | any | on | Premium; layout Others with 3 summon scrolls |
-| on | off | off | Premium; Awakening Item (6 Spirits, 150 silk); Others (extension 50, jewel 30) |
-| on | off | on | Same, plus 3 summon scrolls in carried Others |
+| on | off | off | Premium; Awakening Item (6 Spirits, 150 silk); Others (extension 50) |
+| on | off | on | Same, plus jewel 30 and 3 summon scrolls in carried Others |
 | on | on | off | Premium; Others (extension 50) |
 | on | on | on | Premium; Others (extension 50, 3 summon scrolls) |
 

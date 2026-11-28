@@ -48,8 +48,9 @@ summon strong monsters (#4030), and their use is
 action/summonscroll.go, behind this same setting.
 
 The carried Devil's Spirit mall rows follow SRO_NASRUN independently
-of this layout. addNasrunMallRows adds the owner's jewel offer unless
-SRO_NASRUN_UNIQUE_DROPS is on; that rule also hides Awakening Item.
+of this layout. With this layout on, addNasrunMallRows adds the
+authored jewel offer unless SRO_NASRUN_UNIQUE_DROPS is on; that rule
+also hides Awakening Item.
 This layout only stamps their existing offers as new. The Joon and
 Firespirits summon scrolls of HOT shop > Halloween Exclusive have no
 row in any source this build reads and wait for one; no rows are

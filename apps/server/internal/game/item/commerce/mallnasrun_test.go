@@ -53,10 +53,10 @@ func TestNasrunMallJewelReusesExistingPackageAndListing(t *testing.T) {
 				tables["refshopgoods"] = append(tables["refshopgoods"],
 					[]string{"1", "11", scenario.tab, good.Package, "1"})
 			}
-			if err := addNasrunMallRows(tables, refs); err != nil {
+			if err := addNasrunMallRows(tables, true, refs); err != nil {
 				t.Fatal(err)
 			}
-			if err := addNasrunMallRows(tables, refs); err != nil {
+			if err := addNasrunMallRows(tables, true, refs); err != nil {
 				t.Fatal(err)
 			}
 			packages := 0
@@ -112,7 +112,7 @@ func TestNasrunMallJewelFailureNamesItsSwitch(t *testing.T) {
 		[]string{"1", "11", "4410", "MALL_PREMIUM_NASRUN_ETC", "MALL_TABS", "Others"})
 	tables["refshopgoods"] = append(tables["refshopgoods"],
 		[]string{"1", "11", "MALL_PREMIUM_NASRUN_ETC", "PACKAGE", "255"})
-	err := addNasrunMallRows(tables, nasrunStubRefs(t.TempDir()))
+	err := addNasrunMallRows(tables, true, nasrunStubRefs(t.TempDir()))
 	if err == nil || !strings.HasPrefix(err.Error(), nasrun.Env+":") || !strings.Contains(err.Error(), "is full") {
 		t.Fatalf("jewel failure = %v, want SRO_NASRUN naming the full shelf", err)
 	}

@@ -4,9 +4,11 @@
 mallnasrun.go - the authored Sabakun's Jewel offer beside carried Nasrun goods
 
 The later-client Spirit and extension listings are carried reference rows.
-Port-only, not native (#4360): the owner additionally sells Sabakun's Jewel
-for silk unless unique rewards own its supply. This step precedes the
-optional category layout, which only badges these offers.
+Port-only, not native (#3348, #4360): no native build sells Sabakun's Jewel,
+so the authored 30-silk offer stays where main had it, with the category
+layout (SRO_MALL_CATEGORIES). SRO_NASRUN alone serves the later client's
+mall as shipped, with no jewel. The unique-only rule withholds it too. This
+step precedes the layout, which only badges these offers.
 
 ===========================================================================
 */
@@ -28,13 +30,14 @@ const nasrunJewelSilk = 30
 ================
 addNasrunMallRows
 
-Author only when the system, item and carried Others shelf exist. Reuse
+Author only with the category layout, and only when the system, item and
+carried Others shelf exist. Reuse
 addMallExtraRows and authorMallPackage so package IDs and free slots share
 the same validation as every other authored offer.
 ================
 */
-func addNasrunMallRows(tables map[string][][]string, refs enterworld.ItemRefSource) error {
-	if !nasrun.Enabled(os.Getenv(nasrun.Env)) || nasrun.UniqueDropsEnabled(os.Getenv) || !itemRefPresent(refs, nasrunJewel) {
+func addNasrunMallRows(tables map[string][][]string, categories bool, refs enterworld.ItemRefSource) error {
+	if !categories || !nasrun.Enabled(os.Getenv(nasrun.Env)) || nasrun.UniqueDropsEnabled(os.Getenv) || !itemRefPresent(refs, nasrunJewel) {
 		return nil
 	}
 	good := MallExtraGood{Tab: "MALL_PREMIUM_NASRUN_ETC", Package: "PACKAGE_" + nasrunJewel,

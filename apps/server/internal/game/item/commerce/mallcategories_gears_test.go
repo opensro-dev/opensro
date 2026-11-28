@@ -236,14 +236,15 @@ func TestLoadMallNasrunSwitchMatrix(t *testing.T) {
 		{name: "system off unique on layout off", dir: staged, nasrun: "off", uniqueDrops: "on"},
 		{name: "system off layout on", dir: staged, nasrun: "off", uniqueDrops: "off", categories: true},
 		{name: "system off unique on layout on", dir: staged, nasrun: "off", uniqueDrops: "on", categories: true},
-		{name: "native later mall", dir: staged, nasrun: "on", uniqueDrops: "off", wantSpirits: true, wantOthers: true, wantJewel: true},
+		// The jewel is port-only: the later client's mall as shipped has none.
+		{name: "native later mall", dir: staged, nasrun: "on", uniqueDrops: "off", wantSpirits: true, wantOthers: true},
 		{name: "native later mall with layout", dir: staged, nasrun: "on", uniqueDrops: "off", categories: true, wantSpirits: true, wantOthers: true, wantJewel: true},
 		{name: "unique only", dir: staged, nasrun: "on", uniqueDrops: "on", wantOthers: true},
 		{name: "unique only with layout", dir: staged, nasrun: "on", uniqueDrops: "on", categories: true, wantOthers: true},
 		{name: "no carried tabs", dir: dir, nasrun: "on", categories: true},
 		{name: "only Spirits tab carried", nasrun: "on", categories: true, omitTab: "MALL_PREMIUM_NASRUN_ETC", wantSpirits: true},
 		{name: "only Others tab carried", nasrun: "on", categories: true, omitTab: "MALL_PREMIUM_NASRUN", wantOthers: true, wantJewel: true},
-		{name: "no jewel item", dir: staged, nasrun: "on", omitJewel: true, wantSpirits: true, wantOthers: true},
+		{name: "no jewel item", dir: staged, nasrun: "on", categories: true, omitJewel: true, wantSpirits: true, wantOthers: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Setenv(nasrun.Env, scenario.nasrun)
