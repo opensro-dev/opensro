@@ -423,7 +423,7 @@ async function publishNpcModels( options, store ) {
 	// avoids inventing a second RefObj/codename identity for packetless rides.
 	// CICharactor_Action_KnockdownDie (8E64F0) reloads a dying body from its
 	// characterInfo death BSR the same way; death models bake with the monster
-	// clip policy but require death 4 and deathLoop 36 instead of stand.
+	// clip policy but require death 4 instead of stand; deathLoop 36 is optional.
 	const secondaryResources = [
 		...[ ...rideResources.values() ].map( ride => ({
 			bsrPath: ride.bsrPath,
