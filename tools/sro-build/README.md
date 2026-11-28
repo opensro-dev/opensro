@@ -54,13 +54,41 @@ touched.
   trees it watches. A warm check reads the records since the cursor and maps
   them to watched paths; a journal that was reset, truncated past the cursor
   or deleted forces one full scan, which re-seeds the map.
-- **Keys are content, not paths.** An action's key is sha256 over its code
-  digest (the code-stamp closure), its declared arguments, the digests of what
-  it read (recorded by the shim) and the manifest digest of its input tree.
+- **Keys are the action's actual dependencies.** An action records every
+  internal read, external read, missing-file check and directory listing,
+  each with the value it saw. It reruns only when one of those values changed
+  (found through a reverse index from path to action). A full-tree key is
+  only the conservative fallback for an action whose reads were not recorded.
+  Workers query the Go daemon for the paths they touch in batches; the
+  manifest is never sent to them whole.
 - **Every action has a hard budget.** The supervisor runs the worker inside a
   Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; at the deadline it
   terminates the job, and with it every process the action started. There is
   no grace period: an action is isolated, so a kill costs only its overlay.
+
+## Libraries evaluated (2026-11-29, reuse before rewriting)
+
+Measured on this workstation, unelevated, with `go run ./cmd/libprobe H D`
+(the probe is committed). Licences and activity are from GitHub and the Go
+module proxy.
+
+| Library | Licence, activity | Windows | Footprint | Verdict and evidence |
+| --- | --- | --- | --- | --- |
+| `aperturerobotics/go-winjob` | MIT, pushed 2026-11-24, 1 star | yes (Job Objects) | 2 deps | **Adopt for the supervisor.** `winjob.Start` creates the process suspended, assigns it to the job, then resumes it, so a child cannot escape before it is in the job. Probe: `py` launcher + Python + a grandchild, 3 processes in the job, all ended at 5.003 s, 0 active after `Terminate`. |
+| `microsoft/go-winio` | MIT, v0.6.4 2026-10-13, 1.1k stars | yes | 2 deps | **Adopt for daemon IPC.** A named pipe with an owner-only security descriptor (`D:P(A;;GA;;;OW)`), round trip 10.5 ms including listen and dial. |
+| `modernc.org/sqlite` | BSD-3, v1.63.0 | pure Go, no cgo | ~12 modernc modules | **Adopt** (already in `internal/store`). |
+| `gentlemanautomaton/volmgmt` | MIT, pushed 2026-08-09, 29 stars | yes | 3 deps | **Partly.** Its `Journal.Query` works on our volume-root handle. Its read is `FSCTL_READ_USN_JOURNAL` only: `Access is denied` on H: and D: unelevated. Its record parser panics on an empty file name (`utf16BytesToString` takes `&s[0]` of a zero-length slice), and the unprivileged read returns every record without a name (13,107 of 13,107 records in 1 MiB on H: and on D:). The engine keeps its own unprivileged read and a fixed-layout v2/v3 decoder of FRN, parent FRN, USN and reason (about 40 lines); names come from our FRN index, not the journal. Fixing the parser upstream is a two-line PR, worth offering. |
+| `buildbarn/bb-storage` (CAS, action cache) | Apache-2.0, very active | builds on Windows | importing only `pkg/blobstore/local` pulls 179 modules, 483 packages (gRPC, protobuf, OpenTelemetry, Prometheus, jsonnet), a 22 MB binary, against 4 MB for the probe | **Not adopted.** Its local backend is a cache by design: "The oldest block in the old group is discarded" (`old_current_new_location_blob_map.go`, lines 43-46). A committed manifest must never lose a blob it names. The ideas are reused: sha256 digests, write-once blobs, verification when read. |
+| `bb-remote-execution` `virtual/winfsp` | Apache-2.0 | needs the WinFsp driver | the bb stack above, plus `winfsp/go-winfsp` | **Blocked here, not rejected.** WinFsp is not installed on this PC, and installing it is a driver install that needs admin. It serves bb's own virtual tree (CAS-backed), so it brings the whole stack. |
+| `winfsp/go-winfsp` | MIT, v1.0.6 2026-10-04, 43 stars | needs the WinFsp driver | 3 deps | **Candidate once WinFsp is installed.** A user-mode file system at a mount point would replace the Python shim for every child process (Node and ffmpeg included). |
+| `greatliontech/projfs-go` | MIT, pushed 2026-05-25, 0 stars | needs the Client-ProjFS optional feature | 2 deps, pure Go (lazy DLL) | **Strongest candidate, blocked here.** `ProjectedFSLib.dll` is absent, so the feature is off, and turning it on needs admin. ProjFS projects the committed manifest as placeholders, hydrates a file only when it is read (a dependency we can record) and reports writes through notifications. That covers every process, not only Python. Young, with no users yet, so it needs a soak. |
+| `wcharczuk/go-incr` | MIT, v1.4.13 2025-05-18, 55 stars | pure Go | 0 deps | **Not adopted.** In-memory incremental computation (Jane Street style). It has no persistence, and requirement F (a restarted daemon resumes) needs every key and dependency on disk. Our evaluation is a lookup of the changed paths in a reverse index (SQL), not a recompute of derived nodes, so there is no graph to stabilise. |
+| `spf13/afero` | Apache-2.0, very active | yes | small | **Not adopted.** It abstracts the filesystem for Go code; the importers are Python and Node, which it cannot intercept. It is useful for Go unit tests only. |
+
+The Python shim (`python/sro_overlay.py`) is a temporary compatibility
+adapter, not a sandbox: a C extension or a child process can bypass it. It
+stays only until ProjFS or WinFsp is enabled, or until the shared importer
+utilities move to an explicit workspace API.
 
 ## Prior art read
 
