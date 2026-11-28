@@ -9,6 +9,7 @@ import (
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 	"strings"
@@ -546,4 +547,78 @@ A ferry, flyship or tunnel teleport.
 */
 func isCrossing(code string) bool {
 	return strings.Contains(code, "_FERRY") || strings.Contains(code, "_FLYSHIP") || strings.Contains(code, "_TUNNEL")
+}
+
+/*
+================
+TestArenaManagerRowOwnsTheMuhanHub
+
+#4866: with Alexandria's manager row (24642) spawned in place of the
+later client's 26790, the stand still owns the Muhan hub (227): the
+teleport service and the links to the eight gates. A roster that spawns
+26790 itself keeps the authored binding.
+================
+*/
+func TestArenaManagerRowOwnsTheMuhanHub(t *testing.T) {
+	const treeManager = 24642
+	for _, ref := range []uint32{treeManager, styria.ManagerRefObjID} {
+		catalog := &portalCatalog{sources: map[uint32]uint32{styria.ManagerRefObjID: 227}}
+		roster := []simulation.NpcDef{
+			{Codename: styria.ManagerCodename, RefObjID: ref},
+			{Codename: "NPC_OTHER", RefObjID: 777},
+		}
+		bound := bindArenaManagerSource(catalog, roster)
+		if bound.sources[ref] != 227 {
+			t.Fatalf("manager row %d does not own the hub: %v", ref, bound.sources)
+		}
+		if _, ok := bound.sources[777]; ok {
+			t.Fatalf("another NPC took the hub: %v", bound.sources)
+		}
+		if _, ok := catalog.sources[treeManager]; ok && ref == treeManager {
+			t.Fatalf("the binding wrote into the loaded catalogue: %v", catalog.sources)
+		}
+	}
+}
+
+/*
+================
+TestArenaManagerStandGetsTheHubLinks
+
+ConfigurePortals on the real catalogue with SRO_MUHAN on: a stand of
+the tree's row 24642 gets the teleport service, and its source is
+teleport 227, which links to the gates 228..235.
+================
+*/
+func TestArenaManagerStandGetsTheHubLinks(t *testing.T) {
+	clientdata.RequireGameData(t)
+	if err := instance.RegisterPortOnly(instance.MuhanDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(monster.EnvMuhan, "on")
+	rt, _, _, _ := returnFixture(t, 30000)
+	rt.NpcRoster = []simulation.NpcDef{{ObjectID: 324642, RefObjID: 24642, Codename: styria.ManagerCodename}}
+	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
+		t.Fatal(err)
+	}
+	if !rt.NpcRoster[0].Services.Has(simulation.NpcServiceTeleport) {
+		t.Fatalf("stand 24642 has no teleport service: %+v", rt.NpcRoster[0].Services)
+	}
+	id := rt.portals.sources[24642]
+	if id != 227 {
+		t.Fatalf("stand 24642 resolves to teleport %d, want 227", id)
+	}
+	for gate := uint32(228); gate <= 235; gate++ {
+		if _, ok := rt.portals.links[[2]uint32{id, gate}]; !ok {
+			t.Fatalf("hub link to gate %d missing", gate)
+		}
+	}
+	// The loaded catalogue is shared: a fresh load must not carry this
+	// runtime's binding.
+	fresh, err := loadPortalCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fresh.sources[24642]; ok {
+		t.Fatal("the binding leaked into the shared catalogue")
+	}
 }

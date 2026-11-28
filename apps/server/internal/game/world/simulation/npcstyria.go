@@ -6,8 +6,10 @@ npcstyria.go - the Styria Clash arena officers and treasure boxes
 Port-only, not native (#3648). The shipped v1.150 tables carry no
 NPC_BATTLE_ARENA_MANAGER row and place nothing for it: the later
 client authors the officer (characterdata 26790) and six town stands
-(its npcpos rows). While SRO_STYRIA_CLASH is on, the roster
-synthesizes the manager from that row at those stands, the way the
+(its npcpos rows). While SRO_STYRIA_CLASH is on, the roster places
+the manager at those stands: the tree's own row when it has one (the
+Alexandria layer imports the VSRO city's officer as 24642, #4866),
+else one synthesized from the later client's, the way the
 Magic Pop machines join by placement (npcmagicpop.go); off, the
 roster is exactly the shipped one. The exchanger (26791) stands
 beside the manager in the later client but takes no applications;
@@ -121,13 +123,28 @@ appendArenaManager
 Appends the arena manager at each of its authored stands while the
 Styria switch is on. The stands ride the shared town grid, so the
 poses land as the later client authored them.
+
+One codename is one reference (#4866): when the tree already carries
+a NPC_BATTLE_ARENA_MANAGER row, the stands take that row, so the
+roster never holds the officer under two RefObjIDs. The client draws
+whichever row the tree published, and the manager's service and talk
+rows key on the codename (npcservice.go), not the RefObjID.
 ================
 */
-func appendArenaManager(roster []NpcDef, lookups worldNpcLookups) []NpcDef {
+func appendArenaManager(roster []NpcDef, refs map[uint32]npcWorldRef, lookups worldNpcLookups) []NpcDef {
 	if !styria.Enabled() {
 		return roster
 	}
 	ref := arenaManagerRef()
+	for _, row := range refs {
+		if row.codename == styria.ManagerCodename {
+			ref = row
+			break
+		}
+	}
+	if ref.base == "" {
+		ref.base = styria.ManagerSpeech
+	}
 	for index, placement := range styria.ManagerPlacements {
 		spawn := Spawn{
 			RegionID: placement.RegionID,

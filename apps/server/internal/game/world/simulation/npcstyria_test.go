@@ -60,3 +60,41 @@ func TestArenaManagerStandsOnlyWhenEnabled(t *testing.T) {
 		t.Fatalf("manager stands = %d, want %d", stands, len(styria.ManagerPlacements))
 	}
 }
+
+/*
+================
+TestArenaManagerTakesTheTreeRow
+
+#4866: a tree that already carries the officer (the Alexandria layer
+imports it as 24642) keeps one identity: every Styria stand takes that
+row. A tree without it gets the later client's row (26790). Either
+way the stands speak the manager's base line.
+================
+*/
+func TestArenaManagerTakesTheTreeRow(t *testing.T) {
+	t.Setenv(styria.Env, "on")
+	const alexandriaRef = 24642
+	tree := map[uint32]npcWorldRef{
+		alexandriaRef: {refObjID: alexandriaRef, tidWord: 0x146, codename: styria.ManagerCodename, scale: 100},
+	}
+	for name, test := range map[string]struct {
+		refs map[uint32]npcWorldRef
+		want uint32
+	}{
+		"tree row":    {tree, alexandriaRef},
+		"no tree row": {map[uint32]npcWorldRef{}, styria.ManagerRefObjID},
+	} {
+		roster := appendArenaManager(nil, test.refs, worldNpcLookups{})
+		if len(roster) != len(styria.ManagerPlacements) {
+			t.Fatalf("%s: stands = %d, want %d", name, len(roster), len(styria.ManagerPlacements))
+		}
+		for _, npc := range roster {
+			if npc.RefObjID != test.want {
+				t.Fatalf("%s: manager ref = %d, want %d", name, npc.RefObjID, test.want)
+			}
+			if npc.BaseSpeechSymbol != styria.ManagerSpeech {
+				t.Fatalf("%s: manager speech = %q, want %q", name, npc.BaseSpeechSymbol, styria.ManagerSpeech)
+			}
+		}
+	}
+}
