@@ -45,7 +45,7 @@
   "{\"disabled\":false,\"id\":\"item-mall\",\"kind\":\"button\",\"label\":\"Item Mall(F10)\",\"rect\":[1149,860,36,36]}",
   "{\"disabled\":false,\"id\":\"hotbar-next\",\"kind\":\"button\",\"label\":\"Next quickslot bar\",\"rect\":[1052,857,20,12]}",
   "{\"disabled\":false,\"id\":\"hotbar-prev\",\"kind\":\"button\",\"label\":\"Previous quickslot bar\",\"rect\":[1052,881,20,12]}",
-  "{\"helpText\":\"No name\",\"id\":\"cos-status:7\",\"kind\":\"button\",\"label\":\"No name\",\"rect\":[1428,41,44,56],\"rightActivate\":true}",
+  "{\"draggable\":true,\"helpText\":\"No name\",\"id\":\"cos-status:7\",\"kind\":\"button\",\"label\":\"No name\",\"rect\":[1428,41,44,56],\"rightActivate\":true}",
   "{\"disabled\":false,\"draggable\":true,\"helpText\":\"Information (Insert)\",\"id\":\"cos-command:0\",\"kind\":\"button\",\"label\":\"Information (Insert)\",\"rect\":[933,819,32,32],\"rightActivate\":true}",
   "{\"disabled\":true,\"draggable\":true,\"helpText\":\"Board\",\"id\":\"cos-command:1\",\"kind\":\"button\",\"label\":\"Board\",\"rect\":[964,819,32,32],\"rightActivate\":true}",
   "{\"disabled\":false,\"draggable\":true,\"helpText\":\"Unsummon (PgUp)\",\"id\":\"cos-command:4\",\"kind\":\"button\",\"label\":\"Unsummon (PgUp)\",\"rect\":[995,819,32,32],\"rightActivate\":true}",

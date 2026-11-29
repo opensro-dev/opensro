@@ -140,8 +140,11 @@ export function particleProgram(
 	}
 	for ( const op of value ) {
 		if ( op.name === "SetPosition" || op.name === "SetVelocity" || op.name === "Force" ) {
+			// Each factory builds its opcode as base + flags: SetPosition 0x13
+			// (AFE2D0) owns 0x13..0x1E, twelve modes up to SetConePos's 0x1F, every
+			// one a distinct AF4410 handler; SetVelocity 0x3A and Force 0x42 own four.
 			const flags = op.flags ?? 0;
-			if ( !Number.isInteger( flags ) || flags < 0 || flags > (op.name === "SetPosition" ? 7 : 3) ) {
+			if ( !Number.isInteger( flags ) || flags < 0 || flags > (op.name === "SetPosition" ? 11 : 3) ) {
 				throw Error( "Invalid vector command flags" );
 			}
 			(result.vectors ??= []).push( {

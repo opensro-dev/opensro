@@ -367,8 +367,7 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						key: "predictedQueuedCast",
 						id: "experimental-predicted-queued-cast",
 						label: "Start queued skills early",
-						description:
-							"Start a skill you queued as soon as the one before it ends, without waiting for the server."
+						description: "Start a queued skill as soon as the last one ends."
 					},
 					{
 						key: "uniqueDamageRank",
@@ -441,7 +440,7 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						key: "attendanceCalendar",
 						id: "experimental-attendance-calendar",
 						label: "Attendance calendar",
-						description: "System menu: monthly check-in and attendance rewards."
+						description: "System menu: monthly check-in and its rewards."
 					}
 				]
 			},
