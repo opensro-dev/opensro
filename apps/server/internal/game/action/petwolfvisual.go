@@ -23,12 +23,9 @@ const (
 	wolfEmoteExecuted uint8 = 0xF0
 	// wolfEmoteSweep centers Execute III's 10 m sweep on the wolf or owner.
 	wolfEmoteSweep uint8 = 0xF1
-	// wolfEmoteHunt marks prey whose Blood Hunt mark a Rend consumed.
-	wolfEmoteHunt uint8 = 0xF2
-	// wolfEmoteHuntBurst marks a bleeding enemy hit by Blood Hunt III's burst.
-	wolfEmoteHuntBurst uint8 = 0xF3
-	// wolfEmoteBloodFull marks the wolf or owner reaching full Bloodscent stacks.
+	// wolfEmoteBloodFull marks full Bloodscent stacks on the wolf or owner.
 	wolfEmoteBloodFull uint8 = 0xF4
+	wolfHuntFirstBook  uint8 = 13
 )
 
 /*
@@ -63,10 +60,6 @@ func wolfBonusEmote(reason string) uint8 {
 	switch reason {
 	case "wolf-execute":
 		return wolfEmoteExecuted
-	case "wolf-blood-hunt":
-		return wolfEmoteHunt
-	case "wolf-blood-hunt-burst":
-		return wolfEmoteHuntBurst
 	}
 	return 0
 }
@@ -82,6 +75,7 @@ ready; the windup then announces the rend clip with the cast.
 func (rt *Runtime) petSkillWindupEmote(step petCombatStep) (uint8, bool) {
 	s, ok := companion.PetSkill(step.pet, step.pet.Training.Queued)
 	if !ok || (s.EffectName() != "Savage Rend" && s.EffectName() != "Blizzard") || !rt.petExpansionAllowed(step.snapshot, step.pet) ||
+		companion.EffectiveLevel(step.pet, s, companion.ModifiersFor(step.pet)) == 0 ||
 		!companion.RowReady(&step.pet.Training, s.Row, step.nowMs) {
 		return 0, false
 	}

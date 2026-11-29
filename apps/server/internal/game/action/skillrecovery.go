@@ -393,7 +393,7 @@ func (rt *Runtime) acceptSupportSkillPhase(
 			division,
 			snapshot.Name,
 			enterworld.ObjectIDForCharacter(snapshot),
-			release.castCloseAtMs(now, skill.ActionCastingTimeMs, int64(skill.ActionDurationMs)),
+			release.castCloseAtMs(now, skill.ActionCastingTimeMs, rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs, false)),
 			wire.SkillCastFinalizeFrame(token),
 		)
 

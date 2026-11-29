@@ -74,13 +74,15 @@ flight), poseAll every victim's (a trap's explosion).
 ==================
 */
 type areaPlanInput struct {
-	division  string
-	caster    *enterworld.Character
-	snapshot  *enterworld.Character
-	skill     enterworld.SkillRow
-	attacker  combat.Stats
-	victims   []combatTarget
-	reduction uint8
+	bloodTarget   uint32
+	bloodAttacker combat.Stats
+	division      string
+	caster        *enterworld.Character
+	snapshot      *enterworld.Character
+	skill         enterworld.SkillRow
+	attacker      combat.Stats
+	victims       []combatTarget
+	reduction     uint8
 	// lifeStealBase is an lfst row's life-steal base (skilllifesteal.go): its
 	// victims take the life-steal record at their running percent.
 	lifeStealBase        int64
@@ -150,6 +152,10 @@ func (rt *Runtime) planAreaVictims(in areaPlanInput) (areaStrikePlan, bool) {
 			return areaStrikePlan{}, false
 		}
 		defender.MotionState = target.Motion.StateAt(in.now)
+		attacker := in.attacker
+		if index == 0 && victim.gid == in.bloodTarget {
+			attacker = in.bloodAttacker
+		}
 		total := uint64(0)
 		for range in.impacts {
 			if in.skill.LifeSteal.Present {
@@ -160,7 +166,6 @@ func (rt *Runtime) planAreaVictims(in areaPlanInput) (areaStrikePlan, bool) {
 				plan.formulas = append(plan.formulas, formula)
 				continue
 			}
-			attacker := in.attacker
 			formula, err := rt.resolvePlayerImpact(in.division, in.snapshot.Name, in.skill, attacker, defender, in.now, in.chained && index > 0)
 			if err != nil {
 				return areaStrikePlan{}, false
@@ -638,8 +643,11 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	if !stealOK {
 		return OpResult{}, skillCastRefused
 	}
+	wolf, _ := rt.wolfCompanion(division, character, 0, nowMs)
+	bloodAttacker := wolfOwnerBloodStats(wolf, primary.gid, attacker)
 	plan, planned := rt.planAreaVictims(areaPlanInput{
 		division: division, caster: character, snapshot: snapshot, skill: skill, attacker: attacker, victims: victims,
+		bloodTarget: primary.gid, bloodAttacker: bloodAttacker,
 		reduction: area.ReductionPercent, impacts: int(skill.Attack.ImpactCount), chained: chained,
 		lifeStealBase: stealBase, posePrimary: skill.ActionHandler == enterworld.SkillActionProjectile, now: nowMs,
 	})
@@ -721,7 +729,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		token = atomic.AddUint32(&rt.castTokenCounter, 1)
 	}
 	success := wire.SkillCastAreaFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: caster, InstanceToken: token}, primary.gid, published.targets)
-	durationMs := rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs)
+	durationMs := rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs, isPinnedBaseAttack(snapshot, skill.Codename))
 	closeAt := release.castCloseAtMs(nowMs, skill.ActionCastingTimeMs, durationMs)
 	if release == nil {
 		rt.queueSkillFinalize(division, snapshot.Name, caster, nowMs+int64(skill.ActionCastingTimeMs), wire.SkillCastReleaseFrame(token, primary.gid))
@@ -798,6 +806,9 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 			}
 			for _, impact := range commit.committed[victim.sequence] {
 				if impact.Damage > 0 {
+					if wolf.state != nil && victim.target.gid == primary.gid {
+						rt.wolfBloodAttack(wolf, wolfBloodOwner, primary.gid)
+					}
 					targets = append(targets, victim.target.gid)
 					break
 				}

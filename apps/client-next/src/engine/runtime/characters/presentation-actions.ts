@@ -398,7 +398,7 @@ export function createPresentationActions() {
 					// across READY/WAIT/SHOT, reducing by each authored count.
 					const choice = random.range( 0, 32768 ) & 255;
 					const phases = alternatives.map( table => table.length ? table[choice % table.length]! : null );
-					// Port-only Wolf Savage Rend: its emote (skill IDs 4..6) arrives with
+					// Port-only Wolf Savage Rend and Blood Hunt: the book emote arrives with
 					// this cast, so the bite plays the authored pet-rend clip on attack1's
 					// timing (foundation/animation/bear-roar.ts withWolfRend).
 					const emote = entity.emote;
@@ -407,7 +407,8 @@ export function createPresentationActions() {
 					if (
 						emote &&
 						(penguin ||
-							entity.kind === "cos" && emote.action >= 4 && emote.action <= 6 &&
+							entity.kind === "cos" &&
+								(emote.action >= 4 && emote.action <= 6 || emote.action >= 13 && emote.action <= 15) &&
 								/^COS_P_WOLF/.test( resource.codename )) &&
 						Math.abs( emote.atMs - (cast.receivedAtMs ?? emote.atMs) ) <= 250
 					) {
@@ -455,7 +456,14 @@ export function createPresentationActions() {
 				const cancelledAt = stopAt !== undefined ?
 					seconds + (stopAt - (simulationMs ?? seconds * 1000)) / 1000 :
 					undefined;
-				clock.animationRate = entity.animationRate ?? 1;
+				const skill = gameplay?.skillIndex?.get( cast.skill );
+				const howl = skill && !skill.basicAttack ?
+					gameplay?.petRecipientBuffs?.find( row => row.gid === entity.gid )?.howl :
+					undefined;
+				const howlSkillScale = howl && simulationMs !== undefined && howl.expiresAtMs > simulationMs ?
+					(1 + howl.speedPercent / 2500) / (1 + howl.speedPercent / 100) :
+					1;
+				clock.animationRate = (entity.animationRate ?? 1) * howlSkillScale;
 				const events = [
 					...releaseHeldEvents( adopted, seconds ),
 					...advanceAction( clock, seconds, shotAt, cancelledAt ).events

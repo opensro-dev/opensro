@@ -1259,21 +1259,23 @@ export function createEntities(
 					amount = v.getUint32( 4, true ),
 					maxHp = v.getUint32( 8, true ),
 					duration = v.getUint32( 12, true );
+				const flags = p[20]!, hunt = flags === 2;
 				if (
-					!gid || !maxHp || amount > Math.floor( maxHp * 1.5 ) || duration > 5000 || p[20]! > 1 ||
-					(p[20] && (amount || duration))
+					!gid || !maxHp || flags > 2 || duration > (hunt ? 10000 : 5000) ||
+					(!hunt && amount > Math.floor( maxHp * 1.5 )) || (flags === 1 && (amount || duration))
 				) throw Error( "Invalid shield state" );
 				const entity = entities.get( gid );
 				if ( entity ) {
+					const field = hunt ? "huntShield" : "shield";
 					samplePose( {
 						...entity,
-						shield: {
+						[field]: {
 							amount,
 							maxHp,
 							atMs: now,
 							untilMs: now + duration,
-							revision: (entity.shield?.revision ?? 0) + 1,
-							burst: p[20] === 1
+							revision: (entity[field]?.revision ?? 0) + 1,
+							burst: flags === 1
 						}
 					} );
 				}
