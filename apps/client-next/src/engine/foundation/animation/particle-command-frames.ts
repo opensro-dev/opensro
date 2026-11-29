@@ -32,16 +32,20 @@ particleCommandFrames
 B0C290 / B143C0: `start` is the first frame (sampleStart0c), `spacing` is the
 sample period (sampleStep10), and `end` is the schedule end frame (sampleEnd14).
 Percent start/end truncate BEFORE multiplying by the element lifetime.
+A zero-frame element schedules nothing: B0C39B clamps the last frame to
+total - 1 = -1, below any first frame, and B0C3EE returns a count of 0
+(later-client Arabia effects carry such elements; v1.150's data has none).
 ================
 */
 export function particleCommandFrames( op: ParticleOperation, total: number ): number[] {
 	const flags = op.byte1 ?? 0, start = op.start ?? 0, spacing = op.spacing ?? 1, end = op.end ?? 0;
 	if (
-		!Number.isInteger( total ) || total <= 0 || total > 1200 || !Number.isInteger( flags ) || flags < 0 ||
+		!Number.isInteger( total ) || total < 0 || total > 1200 || !Number.isInteger( flags ) || flags < 0 ||
 		flags > 255 || ![ start, spacing, end ].every( Number.isFinite )
 	) {
 		throw Error( "Invalid particle command schedule" );
 	}
+	if ( total === 0 ) return [];
 	const first = flags & 1 ? Math.trunc( start / 100 ) * total : Math.trunc( start );
 	const period = flags & 2 ? Math.fround( total * spacing / 100 ) : spacing;
 	let last: number;
