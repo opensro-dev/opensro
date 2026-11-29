@@ -15,12 +15,14 @@ import later_fixtures  # noqa: E402
 import json
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
 import cap110_items as items  # noqa: E402
+import cap110_monsters  # noqa: E402
 import alexandria_npcs as characters  # noqa: E402
 import hashlib
 import os
@@ -238,6 +240,17 @@ class PackTests(unittest.TestCase):
 
 
 # ================
+# pet_skill
+#
+# A later skilldata row: service, id, codename, MSKILL original at 6.
+# ================
+def pet_skill(identity, code, original=0):
+	row = ["0"] * 118
+	row[0], row[1], row[3], row[6] = "1", str(identity), code, str(original)
+	return row
+
+
+# ================
 # fake_pet_closure
 #
 # Stands in for the resource closure: the model each request names is
@@ -303,6 +316,12 @@ class PetPackTests(unittest.TestCase):
 		(export / "icon" / "cos" / "cos_p_dog.ddj").write_bytes(b"portrait")
 		dog = char_row("COS_P_DOG", 9001)
 		dog[characters.ICON_COLUMN] = "cos\\cos_p_dog.ddj"
+		# The archive keeps the later 104-column layout: the default skill
+		# sits at the later column, and it chains to 400 (MSKILL original).
+		dog[characters.LATER_DEFAULT_SKILL_AT] = "500"
+		skills = [pet_skill(500, "MSKILL_PET_DOG_BITE", 400), pet_skill(400, "MSKILL_PET_BASE"), pet_skill(300, "MSKILL_UNUSED")]
+		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_5000.txt"]]))
+		(text_root / "skilldata_5000.txt").write_bytes(utf16(skills))
 		chars = [
 			dog,
 			char_row("COS_P_CAT", 9003, model="cos\\cat.bsr"),
@@ -327,6 +346,8 @@ class PetPackTests(unittest.TestCase):
 		(text_root / "textdata_object.txt").write_bytes(utf16(texts))
 		wolf_chars, wolf_items = native_wolf()
 		base = native / importer.TEXT_ROOT
+		# A native tree always lists its skills; the dog's skills merge onto it.
+		(base / "skilldata.txt").write_bytes(utf16([]))
 		later_fixtures.write_sharded(base, "characterdata.txt", {"characterdata_5000.txt": wolf_chars})
 		rows = importer.tables.table_rows((base / "itemdata_5000.txt").read_bytes())
 		(base / "itemdata_5000.txt").write_bytes(utf16(rows + wolf_items))
@@ -371,6 +392,10 @@ class PetPackTests(unittest.TestCase):
 			self.assertIn("media/icon/cos/cos_p_dog.ddj", names)
 			self.assertNotIn("data/res/cos/cat.bsr", names)
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in texts})
+			# The dog's default skill and its chain ride; an unrelated skill does not.
+			with zipfile.ZipFile(output) as archive:
+				packed = importer.tables.table_rows(archive.read(text + packer.PET_SKILL_SHARD))
+			self.assertEqual(sorted(int(row[1]) for row in packed), [400, 500])
 
 	# ================
 	# test_an_archive_only_model_packs_as_its_inferred_kind
@@ -412,13 +437,18 @@ class PetPackTests(unittest.TestCase):
 			pin = Path(folder) / "pins.json"
 			pin.write_text(json.dumps({"format": importer.AVATARS_PIN_FORMAT,
 				"sha256": hashlib.sha256(output.read_bytes()).hexdigest()}), encoding="utf-8")
+			# The build imports into the tree that already holds the native
+			# tables (the variant root), so the staged tree starts from them.
 			staged = Path(folder) / "staged"
-			staged.mkdir()
+			shutil.copytree(native / importer.TEXT_ROOT, staged / importer.TEXT_ROOT)
 			with patch.object(pet_import, "AVATARS_PIN_FILE", pin), \
 					patch.dict(os.environ, {pet_import.AVATARS_ENV: str(output)}, clear=True):
 				imported = pet_import.add_archive_pets(native, staged)
 			self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
 			self.assertTrue((staged / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())
+			# The dog's default skill merged with its chain.
+			merged = cap110_monsters.tree_skills(staged / importer.TEXT_ROOT, "")
+			self.assertTrue({"MSKILL_PET_DOG_BITE", "MSKILL_PET_BASE"} <= {row[3] for row in merged})
 
 
 if __name__ == "__main__":

@@ -41,6 +41,7 @@ import tempfile
 
 import alexandria_npcs as text_tables
 import avatar_archive
+import cap110_monsters
 import cap110_item_import as shared
 import cap110_items as items
 import import_vsro_alexandria as tables
@@ -456,13 +457,17 @@ def pack_pets(archives, native, texts, closure=None):
 		item_rows += scrolls
 		families.append(family)
 	needed = {
-		value for row in char_rows for value in row[text_tables.NATIVE_DEFAULT_SKILL_AT:text_tables.NATIVE_DEFAULT_SKILL_END]
+		value for row in char_rows for value in row[text_tables.LATER_DEFAULT_SKILL_AT:text_tables.LATER_DEFAULT_SKILL_END]
 		if value.isdigit() and int(value)
 	}
 	skill_rows = []
 	if needed:
 		read = later_tables.Archive.media(media, index)
-		skill_rows = [row for row in skill_tables.client_skill_rows(read) if len(row) > 3 and row[1] in needed]
+		client = [row for row in skill_tables.client_skill_rows(read) if len(row) > 9]
+		# The importer merges each default skill with its chain
+		# (cap110_monsters.merge_skills); ship the same closure.
+		closure = cap110_monsters.skill_closure(client, sorted(int(value) for value in needed))
+		skill_rows = [row for row in client if int(row[1]) in closure]
 	chosen = {row[text_tables.NAME_KEY_COLUMN] for row in char_rows}
 	chosen |= {row[column] for row in item_rows for column in (items.NAME_KEY, items.DESCRIPTION_KEY)}
 	text_rows = [row for row in text_rows if row[text_tables.TEXT_KEY_COLUMN] in chosen]

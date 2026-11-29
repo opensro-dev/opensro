@@ -555,13 +555,16 @@ def add_native_client_skills(source, needed, native, load_client):
 
 
 # ================
-# merge_skills
+# skill_closure
 #
-# MSKILL originals and chain links are real skill IDs. Resolve the closure
-# before allocating anything; never assume two versions share an identity.
+# id -> row of the needed skills and every skill they reach through their
+# MSKILL original and chain link (columns 6 and 9), from source rows. A
+# skill whose codename is in native_codes is the native one and its links
+# are not followed. A link no source row holds refuses: the importer
+# (merge_skills) and the avatar packer (pack_avatars.pack_pets) walk the
+# same closure, so what the packer ships is what the importer needs.
 # ================
-def merge_skills(native, source, needed, previous):
-	by_code = {row[3]: row for row in native if row[0] == "1"}
+def skill_closure(source, needed, native_codes=()):
 	by_id = {int(row[1]): row for row in source}
 	selected, pending = {}, list(needed)
 	while pending:
@@ -572,8 +575,24 @@ def merge_skills(native, source, needed, previous):
 			raise ValueError(f"missing monster skill dependency {identity}")
 		row = by_id[identity]
 		selected[identity] = row
-		if row[3] not in by_code:
-			pending.extend(int(row[column]) for column in (6, 9) if int(row[column]))
+		if row[3] not in native_codes:
+			pending.extend(int(row[column]) for column in SKILL_LINK_COLUMNS if int(row[column]))
+	return selected
+
+
+# The MSKILL original and chain link columns of a skilldata row.
+SKILL_LINK_COLUMNS = (6, 9)
+
+
+# ================
+# merge_skills
+#
+# MSKILL originals and chain links are real skill IDs. Resolve the closure
+# before allocating anything; never assume two versions share an identity.
+# ================
+def merge_skills(native, source, needed, previous):
+	by_code = {row[3]: row for row in native if row[0] == "1"}
+	selected = skill_closure(source, needed, by_code)
 	occupied = {int(row[1]) for row in native}
 	identity_map, added = {}, []
 	new_codes = [row[3] for _, row in sorted(selected.items()) if row[3] not in by_code]
