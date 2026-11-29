@@ -8,6 +8,8 @@ follows the bear's two growth forms, the frilled lizard the raccoon dog,
 and the fourth dragon horse tier extends the first three. Premium and
 event scrolls never become the inferred kind's scroll, a missing
 template infers nothing, and an icon no tree holds takes the template's.
+The archive kinds (models only the owner's archive ships) reskin a
+template family on a new model, levels and scrolls included.
 
 ===========================================================================
 """
@@ -188,6 +190,84 @@ class TierKindTests(unittest.TestCase):
 		scrolls.append(scroll_row("ITEM_COS_LEVEL_C_DHORSE1", 50000, "COS_C_DHORSE1"))
 		inferred, _, _ = inference.infer_kinds(chars, scrolls, {})
 		self.assertNotIn("COS_C_DHORSE4", [row[characters.CODENAME_COLUMN] for row in inferred])
+
+
+class ArchiveKindTests(unittest.TestCase):
+	# ================
+	# archive
+	# ================
+	def archive(self, chars, scrolls, texts=None):
+		return inference.infer_kinds(chars, scrolls, texts or {}, kinds=inference.ARCHIVE_KINDS)
+
+	# ================
+	# test_hell_horse_reskins_every_pegasus_level
+	#
+	# Each levelled Pegasus row becomes a Hell Horse row of the same
+	# level on c_hell_horse.bsr; the scroll summons the Hell Horse; the
+	# level suffix survives, so family_of groups them as one kind.
+	# ================
+	def test_hell_horse_reskins_every_pegasus_level(self):
+		chars = [char_row(f"COS_C_PEGASUS_{level}", 200 + level, "cos\\c_pegasus.bsr", "cos\\cos_c_pegasus.ddj", str(level))
+			for level in (5, 10)]
+		scrolls = [scroll_row("ITEM_COS_C_PEGASUS_SCROLL", 250, "COS_C_PEGASUS_5")]
+		texts = {"SN_COS_C_PEGASUS": text_row("SN_COS_C_PEGASUS", "Pegasus")}
+		inferred, item_rows, text_rows = self.archive(chars, scrolls, texts)
+		hell = [row for row in inferred if pet_rows.family_of(row[characters.CODENAME_COLUMN]) == "COS_C_HELLHORSE"]
+		self.assertEqual([row[characters.CODENAME_COLUMN] for row in hell], ["COS_C_HELLHORSE_5", "COS_C_HELLHORSE_10"])
+		self.assertEqual([row[characters.LEVEL_COLUMN] for row in hell], ["5", "10"])
+		self.assertEqual(hell[0][characters.MODEL_COLUMN], "cos\\c_hell_horse.bsr")
+		by_code = {row[items.CODENAME]: row for row in item_rows}
+		self.assertEqual(by_code["ITEM_COS_C_HELLHORSE_SCROLL"][items.SUMMONED_CHARACTER], "COS_C_HELLHORSE_5")
+		names = {row[characters.TEXT_KEY_COLUMN]: row[characters.TEXT_ENGLISH_COLUMN] for row in text_rows}
+		self.assertEqual(names["SN_COS_C_HELLHORSE"], "Hell Horse")
+		self.assertEqual(names["SN_COS_C_SOULHORSE"], "Soul Horse")
+
+	# ================
+	# test_kinds_sharing_a_template_never_share_an_identity
+	#
+	# Hell and Soul Horse both copy the Pegasus rows: every inferred
+	# character and scroll takes an identity the source and every other
+	# inferred row leave free.
+	# ================
+	def test_kinds_sharing_a_template_never_share_an_identity(self):
+		chars = [char_row("COS_C_PEGASUS_5", 205, "cos\\c_pegasus.bsr", "cos\\cos_c_pegasus.ddj", "5")]
+		scrolls = [scroll_row("ITEM_COS_C_PEGASUS_SCROLL", 250, "COS_C_PEGASUS_5")]
+		inferred, item_rows, _ = self.archive(chars, scrolls)
+		identities = [int(row[characters.ID_COLUMN]) for row in inferred] + [int(row[items.IDENTITY]) for row in item_rows]
+		self.assertEqual(len(identities), 4)
+		self.assertEqual(len(set(identities)), 4)
+		self.assertFalse(set(identities) & {205, 250})
+
+	# ================
+	# test_year_skin_tags_codes_and_renames_its_scroll
+	#
+	# The 2011 donkey keeps its levels under a tag family_of cannot strip,
+	# its scroll (named apart from the family code) is renamed too, and
+	# its name gains the year.
+	# ================
+	def test_year_skin_tags_codes_and_renames_its_scroll(self):
+		chars = [char_row("COS_T46_DONKEY_20", 400, "cos\\t_donkey.bsr", "cos\\cos_t_donkey.ddj", "20")]
+		scrolls = [scroll_row("ITEM_COS_T_DONKEY", 401, "COS_T46_DONKEY_20")]
+		texts = {"SN_COS_T46_DONKEY": text_row("SN_COS_T46_DONKEY", "Donkey"),
+			"SN_ITEM_COS_T_DONKEY": text_row("SN_ITEM_COS_T_DONKEY", "Donkey")}
+		inferred, item_rows, text_rows = self.archive(chars, scrolls, texts)
+		self.assertEqual([row[characters.CODENAME_COLUMN] for row in inferred], ["COS_T46_DONKEY_Y2011_20"])
+		self.assertEqual(pet_rows.family_of("COS_T46_DONKEY_Y2011_20"), "COS_T46_DONKEY_Y2011")
+		self.assertEqual(inferred[0][characters.MODEL_COLUMN], "cos\\t_donkey_2011.bsr")
+		self.assertEqual([row[items.CODENAME] for row in item_rows], ["ITEM_COS_T_DONKEY_Y2011"])
+		self.assertEqual(item_rows[0][items.SUMMONED_CHARACTER], "COS_T46_DONKEY_Y2011_20")
+		names = {row[characters.TEXT_KEY_COLUMN]: row[characters.TEXT_ENGLISH_COLUMN] for row in text_rows}
+		self.assertEqual(names, {"SN_COS_T46_DONKEY_Y2011": "Donkey (2011)", "SN_ITEM_COS_T_DONKEY_Y2011": "Donkey (2011)"})
+
+	# ================
+	# test_a_family_the_source_has_is_never_inferred
+	# ================
+	def test_a_family_the_source_has_is_never_inferred(self):
+		chars = [char_row("COS_P_GOLDPIG", 500, "cos\\p_goldpig.bsr", "cos\\cos_p_goldpig.ddj"),
+			char_row("COS_P_BLACKPIG", 501, "cos\\p_blackpig.bsr", "cos\\cos_p_blackpig.ddj")]
+		inferred, _, _ = self.archive(chars, [])
+		self.assertEqual([row[characters.CODENAME_COLUMN] for row in inferred], ["COS_P_NULLSFAV"])
+		self.assertEqual(inferred[0][characters.MODEL_COLUMN], "cos\\monsown.bsr")
 
 
 if __name__ == "__main__":

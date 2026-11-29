@@ -91,7 +91,8 @@ function fixture() {
 			localMover: () => false,
 			castByActor: new Map(),
 			actionLayersByActor: new Map(),
-			particleHolders: []
+			particleHolders: [],
+			animationHolders: []
 		};
 		auxiliary.step( frame, bound );
 		return [ ...frame.next.values() ].filter( actor => actor.gid !== who.gid );

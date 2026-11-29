@@ -14,12 +14,14 @@ import { readCharacterTexture } from "./nativeCharacterTextures.mjs";
 // AADDC0 actually loads two entries, despite constructing four path strings.
 const textures = [ "prim/mtrl/etc/spheremap_gray.ddj", "prim/mtrl/etc/spheremap_highlight.ddj" ];
 
-// ModData base word 1: the pass that calls the modifier. AB08C0
-// (CMaterialAnimController_BeginMaterialPass) calls only kind 2 records,
-// once per material subset; general records cover every material.
+// ModData base word 1: the pass that calls the modifier. AB0800
+// (BeginGlobalMaterialPass) calls word-1 records with material id -1
+// (ab0848); AB08C0 (BeginMaterialPass) calls word-2 records once per
+// subset with A5E0E0's loop index, never -1. AEE6D0 stages the sphere
+// only when base word 3 equals that id (aee758).
 const SCOPE_GENERAL = 1;
 const SCOPE_MATERIAL = 2;
-const ALL_MATERIALS = 0xffffffff;
+const GLOBAL_MATERIAL_ID = 0xffffffff;
 
 // Base word 5 bit 0 picks the stage setup inside AEE6D0. Set: the metal
 // stages (TFACTOR sphere, MODULATEALPHA_ADDCOLOR, MODULATE2X). Clear: the
@@ -37,17 +39,33 @@ export const ENVIRONMENT_ADD = 2;
 ================
 environmentScope
 
-Validate one modifier's ownership. General records draw every material;
-material-pass records draw only the subset whose iMtrlID (A5E0E0's loop
-index: the material's index inside its BMT set) equals base word 3.
+The pass that calls one modifier. Only the ambient state (kind 2,
+state -1) has a published contract; an animated record needs a runtime
+owner this exporter does not have.
 ================
 */
 function environmentScope( m ) {
-	if ( m.kind === 2 && m.stateId === -1 ) {
-		if ( m.baseWords[1] === SCOPE_GENERAL && m.baseWords[3] === ALL_MATERIALS ) return SCOPE_GENERAL;
-		if ( m.baseWords[1] === SCOPE_MATERIAL && m.baseWords[3] !== ALL_MATERIALS ) return SCOPE_MATERIAL;
+	if ( m.kind === 2 && m.stateId === -1 && (m.baseWords[1] === SCOPE_GENERAL || m.baseWords[1] === SCOPE_MATERIAL) ) {
+		return m.baseWords[1];
 	}
-	throw Error( "Animated or material-scoped environment coverage needs runtime ownership" );
+	throw Error( "Animated environment coverage needs runtime ownership" );
+}
+
+/*
+================
+environmentStages
+
+Whether AEE6D0 reaches its stage setup for this material. The id it
+compares with base word 3 is -1 in the general pass and the subset's BMT
+index in the material pass, so a general record naming a subset (the
+later Flame Devil sets, word 3 = 2 or 6) or a material record naming -1 (the
+2024 Christmas wings) never stages: the client draws them with the
+coverage half only.
+================
+*/
+function environmentStages( m, materialIndex ) {
+	const calledWith = environmentScope( m ) === SCOPE_GENERAL ? GLOBAL_MATERIAL_ID : materialIndex;
+	return m.baseWords[3] === calledWith;
 }
 
 /*
@@ -80,9 +98,7 @@ call overwrites the stage state.
 ================
 */
 export function characterEnvironment( flags, modifiers = [], materialIndex ) {
-	const staged = environmentCoverage( flags, modifiers ).filter( m =>
-		environmentScope( m ) === SCOPE_GENERAL || m.baseWords[3] === materialIndex
-	);
+	const staged = environmentCoverage( flags, modifiers ).filter( m => environmentStages( m, materialIndex ) );
 	if ( !staged.length ) return undefined;
 	const m = staged.at( -1 );
 	const textureId = m.words24[0];
