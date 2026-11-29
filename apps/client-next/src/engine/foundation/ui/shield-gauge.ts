@@ -23,7 +23,8 @@ export function shieldGauge(
 	const iron = entity?.shield, hunt = entity?.huntShield;
 	const ironAmount = iron && iron.untilMs > now ? iron.amount : 0;
 	const huntAmount = hunt && hunt.untilMs > now ? hunt.amount : 0;
-	const ratio = maxHp && maxHp > 0 ? (ironAmount + huntAmount) / maxHp :
+	const ratio = maxHp && maxHp > 0 ?
+		(ironAmount + huntAmount) / maxHp :
 		(ironAmount / (iron?.maxHp ?? 1)) + (huntAmount / (hunt?.maxHp ?? 1));
 	const hp = Math.max( 0, Math.min( 1, hpRatio ) );
 	const denominator = Math.max( 1, hp + ratio );

@@ -13582,10 +13582,17 @@ export function createUi( ports: UiPorts ) {
 										{ ...p["GDR_PMI_TXT_HP"]!, color: [ 0, 0, 0, 1 ] },
 										px + 1,
 										py + 1,
-										hpText, true
+										hpText,
+										true
 									);
 								}
-								authoredText( p["GDR_PMI_TXT_" + vital]!, px, py, hpText, vital === "HP" && protection.amount > 0 );
+								authoredText(
+									p["GDR_PMI_TXT_" + vital]!,
+									px,
+									py,
+									hpText,
+									vital === "HP" && protection.amount > 0
+								);
 							}
 						}
 						// Native caution atlas: eight 128x32 cells, four columns, 100ms per cell.

@@ -73,6 +73,13 @@ test("shield packets retain separate absorption and retire the segment at exact 
 	assert.equal( shieldGauge( entities.read( 7 ), 1, 5100 ).amount, 0 );
 	entities.receive( shieldPacket( 120, 4000 ), 1100 );
 	assert.equal( defined( defined( entities.read( 7 ) ).shield ).untilMs, 5100 );
+	entities.receive( shieldPacket( 2000, 10000, 2 ), 1100 );
+	assert.equal( defined( defined( entities.read( 7 ) ).huntShield ).amount, 2000 );
+	assert.equal( shieldGauge( entities.read( 7 ), 1, 5099 ).amount, 2120 );
+	assert.equal( shieldGauge( entities.read( 7 ), 1, 11099 ).amount, 2000 );
+	assert.equal( shieldGauge( entities.read( 7 ), 1, 11100 ).amount, 0 );
+	entities.receive( shieldPacket( 0, 0, 2 ), 5000 );
+	assert.equal( shieldGauge( entities.read( 7 ), 1, 5000 ).amount, 120 );
 	entities.receive( shieldPacket( 0, 0, 1 ), 5100 );
 	assert.equal( defined( defined( entities.read( 7 ) ).shield ).burst, true );
 	assert.equal( shieldGauge( entities.read( 7 ), .5, 5100 ).health, .5 );
@@ -86,7 +93,8 @@ test("shield decoder rejects oversized, truncated and inconsistent updates", () 
 			shieldPacket( 1501 ),
 			shieldPacket( 300, 5001 ),
 			shieldPacket( 300, 5000, 1 ),
-			shieldPacket( 0, 0, 2 )
+			shieldPacket( 300, 10001, 2 ),
+			shieldPacket( 0, 0, 3 )
 		]
 	) {
 		assert.throws( () => entities.receive( packet, 0 ), /Invalid shield/ );

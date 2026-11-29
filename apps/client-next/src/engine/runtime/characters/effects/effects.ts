@@ -4128,7 +4128,8 @@ export function createCharacterEffects(
 					if ( !entity ) continue;
 					const age = Math.max( 0, now - visual.at );
 					const burst = visual.burst && age < 0.75;
-					const activeShield = (visual.hunt ? entity.huntShield : entity.shield)?.amount && now < visual.until;
+					const activeShield = (visual.hunt ? entity.huntShield : entity.shield)?.amount &&
+						now < visual.until;
 					if ( !burst && !activeShield ) continue;
 					const pose = presentation.get( gid )?.pose ?? {
 						regionId: entity.regionId,
