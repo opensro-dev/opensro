@@ -20,6 +20,18 @@ const stage = await import( "../../src/engine/foundation/rendering/texture-stage
 
 /*
 ================
+vectorFlags
+
+The flags of the one vector command program holds (undefined admits nothing).
+================
+*/
+function vectorFlags( program ) {
+	assert.ok( program?.vectors?.length === 1 );
+	return program.vectors[0]?.flags;
+}
+
+/*
+================
 vectorOp
 
 One vector command with the given flags and a unit parameter.
@@ -31,12 +43,11 @@ function vectorOp( name, flags ) {
 
 test("SetPosition admits its twelve modes and Velocity and Force their four", () => {
 	for ( let flags = 0; flags <= 11; flags++ ) {
-		const program = particleProgram( [ vectorOp( "SetPosition", flags ) ] );
-		assert.equal( program.vectors[0].flags, flags );
+		assert.equal( vectorFlags( particleProgram( [ vectorOp( "SetPosition", flags ) ] ) ), flags );
 	}
 	assert.throws( () => particleProgram( [ vectorOp( "SetPosition", 12 ) ] ), /Invalid vector command flags/ );
 	for ( const name of [ "SetVelocity", "Force" ] ) {
-		assert.equal( particleProgram( [ vectorOp( name, 3 ) ] ).vectors[0].flags, 3 );
+		assert.equal( vectorFlags( particleProgram( [ vectorOp( name, 3 ) ] ) ), 3 );
 		assert.throws( () => particleProgram( [ vectorOp( name, 4 ) ] ), /Invalid vector command flags/ );
 	}
 });
@@ -53,6 +64,7 @@ test("an unbound texture stage passes the diffuse colour through", () => {
 	const T = stage.D3DTA_TEXTURE, D = stage.D3DTA_DIFFUSE;
 	const modulate = { colorOp: 4, colorArg1: T, colorArg2: D, alphaOp: 4, alphaArg1: T, alphaArg2: D };
 	const bypass = stage.unboundTextureStage( modulate );
+	assert.ok( bypass );
 	const inputs = {
 		texture: [ 0.5, 0.25, 1, 0.75 ],
 		diffuse: [ 0.5, 1, 0.25, 0.5 ],
