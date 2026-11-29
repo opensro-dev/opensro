@@ -253,11 +253,11 @@ def fake_pet_closure(pending, native, staging, archives, posture=None):
 		raise ValueError("missing Data resource: res/cos/cat.ddj")
 	records = []
 	for archive, path in sorted(pending):
-		if archive != "Data" or not path.endswith(".bsr"):
+		if (archive, path.rsplit(".", 1)[-1]) not in (("Data", "bsr"), ("Media", "ddj")):
 			continue
 		target = staging / packer.shared.FOLDERS[archive] / path
 		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(b"model")
+		target.write_bytes(b"model" if archive == "Data" else b"portrait")
 		records.append({"archive": archive, "path": path, "source": "later", "sha256": "x"})
 	return records
 
@@ -299,8 +299,12 @@ class PetPackTests(unittest.TestCase):
 		(export / "res" / "cos").mkdir(parents=True)
 		(export / "res" / "cos" / "newpet.bsr").write_bytes(b"dog")
 		(export / "res" / "cos" / "cat.bsr").write_bytes(b"cat")
+		(export / "icon" / "cos").mkdir(parents=True)
+		(export / "icon" / "cos" / "cos_p_dog.ddj").write_bytes(b"portrait")
+		dog = char_row("COS_P_DOG", 9001)
+		dog[characters.ICON_COLUMN] = "cos\\cos_p_dog.ddj"
 		chars = [
-			char_row("COS_P_DOG", 9001),
+			dog,
 			char_row("COS_P_CAT", 9003, model="cos\\cat.bsr"),
 			char_row("COS_P_BIRD", 9005, model="cos\\bird.bsr"),
 			char_row("COS_P_WOLF_001", 6106),
@@ -363,6 +367,8 @@ class PetPackTests(unittest.TestCase):
 			self.assertEqual([row[items.CODENAME] for row in scrolls], ["ITEM_PET_DOG"])
 			self.assertEqual([row[0] for row in manifest], [packer.SHARD_NAME, packer.PET_ITEM_SHARD])
 			self.assertIn("data/res/cos/newpet.bsr", names)
+			# The portrait (the character row's icon) rides with the model.
+			self.assertIn("media/icon/cos/cos_p_dog.ddj", names)
 			self.assertNotIn("data/res/cos/cat.bsr", names)
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in texts})
 

@@ -397,7 +397,8 @@ def model_path(row):
 # rows, skill rows, resource entries, object-text rows, report).
 # Selection runs on the export's own tables, plus pet_inference's
 # ARCHIVE_KINDS for the models only this archive ships, against the
-# native tree; each chosen family's rows are kept, and its model and
+# native tree; each chosen family's rows are kept, and its model, its
+# portraits (the character rows' icons, the pet window's picture) and its
 # scroll icons are closed over like an avatar's, one family at a time so
 # one broken closure drops one family. texts maps an object-text key to
 # its converted row (export_text_row); closure is a seam for tests.
@@ -437,6 +438,7 @@ def pack_pets(archives, native, texts, closure=None):
 			excluded.append({"family": family, "missing": ["scroll row wider than the native layout"]})
 			continue
 		pending = {("Data", "res/" + model_path(row)) for row in rows}
+		pending |= portrait_assets(rows, has_icon)
 		pending |= items.direct_assets(scrolls)
 		try:
 			with tempfile.TemporaryDirectory() as staging:
@@ -465,6 +467,21 @@ def pack_pets(archives, native, texts, closure=None):
 	chosen |= {row[column] for row in item_rows for column in (items.NAME_KEY, items.DESCRIPTION_KEY)}
 	text_rows = [row for row in text_rows if row[text_tables.TEXT_KEY_COLUMN] in chosen]
 	return char_rows, item_rows, skill_rows, entries, text_rows, {"families": families, "excluded": excluded}
+
+
+# ================
+# portrait_assets
+#
+# The portraits a family's character rows name. A portrait neither tree
+# holds stays out of the closure: pet_import reports it (missingIcons)
+# and the pet still summons, as a native row with an unused icon does.
+# ================
+def portrait_assets(rows, has_icon):
+	names = {
+		row[text_tables.ICON_COLUMN].replace("\\", "/") for row in rows
+		if len(row) > text_tables.ICON_COLUMN and row[text_tables.ICON_COLUMN] not in ("", items.UNUSED)
+	}
+	return {("Media", "icon/" + name) for name in names if has_icon(name.lower())}
 
 
 # ================
