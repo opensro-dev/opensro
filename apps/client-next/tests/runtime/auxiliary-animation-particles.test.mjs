@@ -111,7 +111,9 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 			animationHolders
 		};
 		auxiliary.step( /** @type {any} */ (frame), /** @type {any} */ (bindings) );
-		return { animationHolders, wingActor: [ ...frame.next.values() ].find( a => a.model === WING_GLB ) };
+		const wingActor = [ ...frame.next.values() ].find( a => a.model === WING_GLB );
+		assert.ok( wingActor, "the wing handle has an actor" );
+		return { animationHolders, wingActor };
 	}
 	return { step };
 }

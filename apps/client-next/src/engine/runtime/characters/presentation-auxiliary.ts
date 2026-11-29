@@ -667,7 +667,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					// (the fairy wings' state 0 and 7 programs). Like a booth, its
 					// dispatch starts only once the programs are resident, so
 					// admission cannot consume a time-zero key.
-					if ( animation.sets.length && animation.paths.every( path => resources.ready( path ) ) ) {
+					if ( animation.sets.length && animation.paths.map( path => resources.ready( path ) ).every( Boolean ) ) {
 						const dispatch = child.dispatch.step(
 							layers,
 							child.delta( seconds ),
