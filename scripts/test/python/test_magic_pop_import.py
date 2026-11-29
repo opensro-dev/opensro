@@ -278,7 +278,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# The owner's balance (2026-11-30): a degree's Star chance is the
 	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
 	# leaves the pool while a degree-10 expendable (the stone the tree
-	# already has) keeps its authored chance.
+	# already has) stays and pays the curve's degree-10 chance.
 	# ================
 	def test_tier_odds_and_degree_ten_gear(self):
 		later_items = [
@@ -294,6 +294,9 @@ class MagicPopImportTest(unittest.TestCase):
 			pool_row(1, 41003, 3000, 3), pool_row(1, 41004, 8, 4, min_level=91),
 			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
 		]
+		self.assertEqual(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01"), 3000)
+		self.assertEqual(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_09"), 30)
+		self.assertIsNone(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09"))
 		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
 			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
 		with tempfile.TemporaryDirectory() as root:
@@ -306,9 +309,9 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
 			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
 			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
-			# The stone takes the tree's id and keeps its chance.
+			# The stone takes the tree's id and pays the degree curve.
 			self.assertEqual(by_entry["5"][pop.POOL_REWARD], str(NATIVE_STONE))
-			self.assertEqual(by_entry["5"][pop.POOL_CHANCE], "5000")
+			self.assertEqual(by_entry["5"][pop.POOL_CHANCE], "8")
 			self.assertEqual(summary["pool"]["dropped"], {"dropped: degree 10 gear": 1})
 			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
 
