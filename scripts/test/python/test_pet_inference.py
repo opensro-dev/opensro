@@ -223,6 +223,22 @@ class ArchiveKindTests(unittest.TestCase):
 		self.assertEqual(names["SN_COS_C_SOULHORSE"], "Soul Horse")
 
 	# ================
+	# test_kinds_sharing_a_template_never_share_an_identity
+	#
+	# Hell and Soul Horse both copy the Pegasus rows: every inferred
+	# character and scroll takes an identity the source and every other
+	# inferred row leave free.
+	# ================
+	def test_kinds_sharing_a_template_never_share_an_identity(self):
+		chars = [char_row("COS_C_PEGASUS_5", 205, "cos\\c_pegasus.bsr", "cos\\cos_c_pegasus.ddj", "5")]
+		scrolls = [scroll_row("ITEM_COS_C_PEGASUS_SCROLL", 250, "COS_C_PEGASUS_5")]
+		inferred, item_rows, _ = self.archive(chars, scrolls)
+		identities = [int(row[characters.ID_COLUMN]) for row in inferred] + [int(row[items.IDENTITY]) for row in item_rows]
+		self.assertEqual(len(identities), 4)
+		self.assertEqual(len(set(identities)), 4)
+		self.assertFalse(set(identities) & {205, 250})
+
+	# ================
 	# test_year_skin_tags_codes_and_renames_its_scroll
 	#
 	# The 2011 donkey keeps its levels under a tag family_of cannot strip,

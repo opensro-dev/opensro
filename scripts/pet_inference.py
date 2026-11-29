@@ -297,4 +297,31 @@ def infer_kinds(later_chars, later_items, texts, has_icon=lambda name: True, kin
 		chars += kind_chars
 		scrolls += kind_scrolls
 		text_rows += name_rows(kind, keys, texts)
+	taken = {int(row[characters.ID_COLUMN]) for row in later_chars if len(row) > characters.ID_COLUMN and INTEGER.match(row[characters.ID_COLUMN])}
+	taken |= {int(row[items.IDENTITY]) for row in later_items if len(row) > items.IDENTITY and INTEGER.match(row[items.IDENTITY])}
+	fresh_identities(chars, characters.ID_COLUMN, taken)
+	fresh_identities(scrolls, items.IDENTITY, taken)
 	return chars, scrolls, text_rows
+
+
+# ================
+# fresh_identities
+#
+# An inferred row starts as a copy of its template, identity included,
+# and two kinds can share one template (Hell and Soul Horse both take the
+# Pegasus rows). Every inferred row whose identity the source, or an
+# earlier inferred row, already holds takes the next free one above all
+# of them, so the rows are unique wherever they are read together (an
+# archive's itemdata is read whole). Character and item rows share one
+# identity space, so taken spans both. The importer still maps each to
+# its built identity.
+# ================
+def fresh_identities(rows, column, taken):
+	for row in rows:
+		value = row[column]
+		if INTEGER.match(value) and int(value) not in taken:
+			taken.add(int(value))
+			continue
+		identity = max(taken, default=0) + 1
+		row[column] = str(identity)
+		taken.add(identity)
