@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The steps are functions of their own modules, called by the runner: no
 # step runs code of this file, so its imports key none of them (#4251).
+import action_deadline  # noqa: E402
 import alexandria_map_tables  # noqa: E402
 import alexandria_npcs  # noqa: E402
 import area_music  # noqa: E402
@@ -488,7 +489,13 @@ def main():
 		"--explain", action="store_true",
 		help="print which steps a build would rerun and which key part moved; builds nothing (seconds)"
 	)
+	parser.add_argument(
+		"--action-deadline", type=float, default=None, metavar="SECONDS",
+		help="stop the build when one step runs longer (performance smokes: 5); default none, or "
+		"SRO_ACTION_DEADLINE_S; a cold rehearsal passes its own longer value (action_deadline.py)"
+	)
 	args = parser.parse_args()
+	action_deadline.configure(args.action_deadline)
 	if not stage1.flag_enabled():
 		raise SystemExit(f"{stage1.FLAG_ENV} is not on. Alexandria is port-only, not native.")
 	if not args.vsro_root:

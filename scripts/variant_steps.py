@@ -69,6 +69,7 @@ import variant_tree_reads
 import variant_blobs
 import variant_codec
 import variant_snapshot
+import action_deadline
 import child_outputs
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from sro_paths import REPO_ROOT, tree_state_root
@@ -898,9 +899,10 @@ class Runner:
 			self.view = variant_snapshot.SnapshotView(self.variant)
 		before = self.view.copy()
 		viewed = time.perf_counter()
-		value, reads, code, imported, functions, tree_reads = record_run(
-			lambda: step["function"](*arguments), self.variant
-		)
+		with action_deadline.Watch(step["name"], self.variant / ".state"):
+			value, reads, code, imported, functions, tree_reads = record_run(
+				lambda: step["function"](*arguments), self.variant
+			)
 		ran = time.perf_counter()
 		log = _last_run["writes"]
 		if log is not None and log.opaque is None and any(
