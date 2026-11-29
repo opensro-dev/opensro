@@ -19,6 +19,8 @@ import { spiritWoke } from "@/engine/foundation/gameplay/spirit-effects";
 import {
 	companionItemUseNotice,
 	cosItemUseTail,
+	isSummonFlower,
+	summonFlowerTail,
 	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
 import { globalChatTail, isGlobalChatItem } from "@/engine/foundation/gameplay/global-chat";
@@ -2248,6 +2250,10 @@ use
 				throw new Error( "Item use unavailable" );
 			}
 			if ( itemCooldown( itemCooldowns, item.typeFlags, now ) ) return null;
+			// Port-only, not native: a summon flower's right click enters
+			// placement mode. The ground click supplies the point; without
+			// one nothing goes out.
+			if ( isSummonFlower( item.typeFlags ) && !context?.summonFlowerPoint ) return null;
 			// The Global Chatting item carries its line (693C90); the
 			// name-change scroll carries its new name (#1689) and the
 			// weapon switch scroll its weapon and kind and the race switch
@@ -2261,6 +2267,17 @@ use
 				raceSwitchTail( context?.targetSlot ) :
 				isGlobalChatItem( item.typeFlags ) ?
 				Uint8Array.from( [ ...globalChatTail( message ?? "" ), ...encodeChatLinkRefs( links ) ] ) :
+				isSummonFlower( item.typeFlags ) ?
+				context?.summonFlowerPoint ?
+					summonFlowerTail(
+						context.summonFlowerPoint.region,
+						context.summonFlowerPoint.x,
+						context.summonFlowerPoint.y,
+						context.summonFlowerPoint.z
+					) :
+					// Port-only: the right click only enters placement mode.
+					// Nothing is sent until the ground click names a point.
+					new Uint8Array() :
 				cosItemUseTail( item.typeFlags, [ ...slots.values() ], companionContext( item.typeFlags, context ) );
 			const p = new Uint8Array( 3 + tail.length );
 			p.set( tail, 3 );

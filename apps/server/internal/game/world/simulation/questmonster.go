@@ -132,6 +132,10 @@ type QuestMonsterSpawn struct {
 	// (it passes 1 to the monster factory): a rarity-3 kind tells the
 	// division it appeared.
 	AnnounceUnique bool
+	// Inert drops every tactic, skill and aggression the spawn would
+	// otherwise inherit: the Magic POP summon flowers stand still and never
+	// strike (port-only, not native).
+	Inert bool
 }
 
 // questSpawnAttempts bounds the redraws of an AvoidClosedObjects spawn; the last draw stands.
@@ -274,6 +278,18 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		actor.Nest.Controls, actor.Nest.HasControls = from.Controls, from.HasControls
 		actor.Nest.ConditionalSkills = from.ConditionalSkills
 		actor.Nest.SightRange, actor.Nest.Aggressive = from.SightRange, from.Aggressive
+	}
+	if request.Inert {
+		// A summon flower is scenery with a field, not an actor: no
+		// tactics, no aggression, no skills, and every victim scan and
+		// damage door refuses it through Instance.InertScenery
+		// (port-only, not native).
+		actor.Nest.NativeTacticsFlags, actor.Nest.TargetPolicy = 0, 0
+		actor.Nest.Controls, actor.Nest.HasControls = monster.TacticsControls{}, false
+		actor.Nest.ConditionalSkills = [8]monster.ConditionalSkill{}
+		actor.Nest.SightRange, actor.Nest.Aggressive = 0, false
+		actor.Ref.DefaultSkillIDs = [10]uint32{}
+		actor.InertScenery = true
 	}
 	if request.HasRarity {
 		actor.Nest.RarityOverride, actor.Nest.HasRarityOverride = request.Rarity, true

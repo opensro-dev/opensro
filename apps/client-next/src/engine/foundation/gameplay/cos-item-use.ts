@@ -51,6 +51,15 @@ export interface CosItemUseContext {
 	// The name-change scroll's new name (#1689, port-only), from its
 	// entry window.
 	readonly renameName?: string;
+	// The Magic POP summon flower's clicked ground point (port-only, not
+	// native): region-local coordinates, the frame pick-destination.ts
+	// produces. Without it a flower use only enters placement mode.
+	readonly summonFlowerPoint?: {
+		readonly region: number;
+		readonly x: number;
+		readonly y: number;
+		readonly z: number;
+	};
 	// The weapon switch scroll's picked kind (port-only, weapon-switch.ts).
 	readonly weaponKind?: number;
 }
@@ -187,6 +196,43 @@ export function cosItemUseTail(
 	if ( !Number.isInteger( gid ) || gid <= 0 || gid > 0xffffffff ) throw Error( "Invalid companion identity" );
 	const tail = new Uint8Array( 4 );
 	new DataView( tail.buffer ).setUint32( 0, gid, true );
+	return tail;
+}
+
+/*
+================
+isSummonFlower
+
+3/3/3/20, ITEM_ETC_SUMMON_FLOWER_0N. A right click enters placement mode
+(port-only, not native: v1.150 has no such row).
+================
+*/
+export function isSummonFlower( flags: number ): boolean {
+	return (flags & 0x7c) === 0x6c && (flags >>> 7 & 15) === 3 && (flags >>> 11 & 31) === 20;
+}
+
+/*
+================
+summonFlowerTail
+
+The v1.696 ground-placement tail: region u16 then x, y, z f32, all
+little-endian, appended to the port's ordinary [u8 slot][u16 type]
+request. Region-local coordinates, as pick-destination.ts produces.
+================
+*/
+export function summonFlowerTail(
+	region: number,
+	x: number,
+	y: number,
+	z: number
+): Uint8Array {
+	if ( !Number.isInteger( region ) || region < 1 || region > 0xffff ) throw Error( "Invalid summon flower region" );
+	if ( ![ x, y, z ].every( Number.isFinite ) ) throw Error( "Invalid summon flower point" );
+	const tail = new Uint8Array( 14 ), view = new DataView( tail.buffer );
+	view.setUint16( 0, region, true );
+	view.setFloat32( 2, x, true );
+	view.setFloat32( 6, y, true );
+	view.setFloat32( 10, z, true );
 	return tail;
 }
 

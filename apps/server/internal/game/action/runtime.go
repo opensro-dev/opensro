@@ -197,6 +197,13 @@ type Runtime struct {
 	// settled marks (skillobjects.go, #3101).
 	skillObjectScopeMu    sync.Mutex
 	skillObjectScopeMarks map[string]skillObjectScopeMark
+	// summonFlowerReady holds the Magic POP flowers' in-memory reuse
+	// deadlines by character and item reference (summonflower.go,
+	// port-only, not native). Runtime-only and never persisted: an ended
+	// delay is pruned on the next read or insert, so the map holds one
+	// window's rows, not a process lifetime's.
+	summonFlowerMu    sync.Mutex
+	summonFlowerReady map[summonFlowerCooldownKey]int64
 	// staticRefs is the published static reference set
 	// (ground_references.go).
 	staticRefs staticRefCache

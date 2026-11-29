@@ -18,9 +18,11 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/skillobject"
 )
@@ -35,19 +37,41 @@ the caster's door; the first recipient pass follows one scan period later.
 ================
 */
 func (rt *Runtime) plantSkillField(division string, c *enterworld.Character, skill enterworld.SkillRow, now int64) bool {
+	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
+	_, ok := rt.plantSkillFieldAt(division, c, skill, at, 0, now)
+	return ok
+}
+
+/*
+================
+plantSkillFieldAt
+
+plantSkillField anchored on a named point: the Magic POP summons stand
+where the player clicked, not where the player stands (port-only, not
+native). The field belongs to the same owner and population lease.
+================
+*/
+func (rt *Runtime) plantSkillFieldAt(division string, c *enterworld.Character, skill enterworld.SkillRow, at simulation.Spawn, anchorGID uint32, now int64) (uint32, bool) {
 	field := skill.TimedEffect.Field
 	lease, present := rt.EntryPopulationLease(division, c.Name)
-	if !present {
-		return false
+	if !present || !field.Present {
+		return 0, false
 	}
-	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
-	_, err := rt.SkillObjects.Create(skillobject.Object{
+	object, err := rt.SkillObjects.Create(skillobject.Object{
 		Division: division, Population: lease, OwnerGID: enterworld.ObjectIDForCharacter(c), OwnerName: c.Name, CreatedMs: now,
+		AnchorGID: anchorGID,
 		Program: skillobject.Program{SkillID: skill.ID, DurationMs: skill.EffectDurationMs, ScanMs: enterworld.SkillFieldScanMs,
-			Radius: field.Radius, Field: true, Select: field.Select, MaxTargets: field.MaxTargets},
+			Radius: field.Radius, Field: true, Select: field.Select, MaxTargets: field.MaxTargets,
+			// A field anchored to a monster is that monster's effect: the
+			// summon flower is the visible object and the field itself is
+			// not replicated (port-only, not native).
+			Hidden: anchorGID != 0},
 		Spawn: wire.SkillObjectSpawn{Region: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z), Heading: at.Angle},
 	})
-	return err == nil
+	if err != nil {
+		return 0, false
+	}
+	return object.Spawn.GID, true
 }
 
 /*
@@ -69,22 +93,32 @@ that outlived its field would contradict the pass that takes the buff from
 anyone who steps out.
 ================
 */
-func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworld.Character, ownerPresent bool, nowMs int64) {
+func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworld.Character, ownerPresent bool, nowMs int64) []simulation.DivisionFrames {
 	object, due, retired := rt.SkillObjects.Advance(object.Spawn.GID, nowMs, ownerPresent)
 	if retired {
+		out := rt.retireMonsterFieldRecipients(object)
 		rt.retireFieldRecipients(object, object.Tracked, nowMs)
-		return
+		rt.retireSummonFlower(object, nowMs)
+		return out
 	}
 	if !due {
-		return
+		return nil
 	}
 	skill, known := rt.deps.SkillData().SkillByID(object.Program.SkillID)
 	if !known || !skill.TimedEffect.Pinned || !skill.TimedEffect.Field.Present {
-		return
+		return nil
+	}
+	// The Magic POP slow flower's field selects monsters, not characters
+	// (port-only, not native: no v1.150 field authors selector 16).
+	if skill.TimedEffect.Field.Select == enterworld.SelectMonster {
+		return rt.advanceMonsterField(object, owner, skill, nowMs)
 	}
 	center := fieldCenter(object)
 	var kept, left []skillobject.FieldRecipient
 	for _, r := range object.Tracked {
+		if r.Monster {
+			continue
+		}
 		c := rt.findCharacter(object.Division, r.Name)
 		if c == nil || enterworld.ObjectIDForCharacter(c) != r.GID {
 			continue
@@ -109,12 +143,166 @@ func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworl
 		admitted = append(admitted, c)
 	}
 	rider, _ := rt.skillDurationRider(object.Division, owner, skill)
-	for _, c := range rt.installTickRecipientEffects(object.Division, admitted, skill, rider, nowMs) {
-		kept = append(kept, skillobject.FieldRecipient{Name: c.Name, GID: enterworld.ObjectIDForCharacter(c)})
+	if fieldHeals(skill) {
+		// The Magic POP life flower's field heals each recipient once per
+		// puls (port-only, not native). Its heal(0,3,0,3) is a percent of
+		// the recipient's maximum, so the field installs with healAura. The
+		// heal owner installs the instance the field would, publishes its
+		// install frames to the recipient and its observers, and returns the
+		// recipients it actually admitted.
+		heal := skill
+		heal.Recovery.PulseMs = skill.TimedEffect.Field.PulseMs
+		_, installed := rt.installHealsOverTime(object.Division, owner, heal, admitted, healAura, true, nowMs, rt.tickDoors())
+		for _, c := range installed {
+			kept = append(kept, skillobject.FieldRecipient{Name: c.Name, GID: enterworld.ObjectIDForCharacter(c)})
+		}
+	} else {
+		for _, c := range rt.installTickRecipientEffects(object.Division, admitted, skill, rider, nowMs) {
+			kept = append(kept, skillobject.FieldRecipient{Name: c.Name, GID: enterworld.ObjectIDForCharacter(c)})
+		}
 	}
 	if !rt.SkillObjects.Track(object.Spawn.GID, kept) {
 		rt.retireFieldRecipients(object, kept, nowMs)
 	}
+	return nil
+}
+
+/*
+================
+fieldHeals
+
+Whether a field's own puls heals its recipients (the Magic POP life
+flower): the row authors heal, and its field names a period. Port-only, not
+native.
+================
+*/
+func fieldHeals(skill enterworld.SkillRow) bool {
+	return skill.Heal.Present && skill.TimedEffect.Field.PulseMs != 0
+}
+
+/*
+================
+advanceMonsterField
+
+One pass of a monster-selecting field (the Magic POP slow flower, port-only,
+not native): every tracked monster still inside is restamped once (a slot
+that ended is re-applied), one that left or died loses only the slow this
+field object placed, and the nearest living non-structure monsters up to
+MaxTargets take the row's status. A monster counts as a recipient only when
+the field's source actually holds the slot, and each monster is applied to
+at most once per pass. The status changes publish through the ordinary
+abnormal frames, as any hit's do.
+================
+*/
+func (rt *Runtime) advanceMonsterField(object skillobject.Object, owner *enterworld.Character, skill enterworld.SkillRow, nowMs int64) []simulation.DivisionFrames {
+	if rt.Monsters == nil || owner == nil {
+		return nil
+	}
+	records := fieldStatusRecords(object, skill, owner)
+	if len(records) == 0 {
+		return nil
+	}
+	source := records[0]
+	center := fieldCenter(object)
+	candidates := rt.Monsters.CombatCandidatesInPopulation(object.Division, object.Population, center,
+		float64(skill.TimedEffect.Field.Radius), nowMs, true)
+	inside := make(map[uint32]monster.Instance, len(candidates))
+	var order []uint32
+	for _, m := range candidates {
+		if m.CurrentHP == 0 || m.InertScenery {
+			continue
+		}
+		inside[m.Gid] = m
+		order = append(order, m.Gid)
+	}
+	var out []simulation.DivisionFrames
+	var kept, left []skillobject.FieldRecipient
+	attempted := make(map[uint32]bool, len(object.Tracked))
+	for _, r := range object.Tracked {
+		if !r.Monster {
+			continue
+		}
+		if _, present := inside[r.GID]; !present {
+			left = append(left, r)
+			continue
+		}
+		// Restamp: the slot may have ended. A monster another caster holds
+		// stays untracked, and this pass never applies to it twice.
+		attempted[r.GID] = true
+		if instance, effects, held := rt.Monsters.ApplyFieldStatus(object.Division, r.GID, source); held {
+			out = append(out, rt.fieldStatusFrames(object.Division, instance, effects)...)
+			kept = append(kept, r)
+		}
+	}
+	for _, r := range left {
+		if instance, effects, cleared := rt.Monsters.ClearFieldStatus(object.Division, r.GID, source.Status,
+			source.SourceGID); cleared {
+			out = append(out, rt.fieldStatusFrames(object.Division, instance, effects)...)
+		}
+	}
+	limit := int(skill.TimedEffect.Field.MaxTargets)
+	for _, gid := range order {
+		if limit != 0 && len(kept) >= limit {
+			break
+		}
+		if attempted[gid] {
+			continue
+		}
+		if instance, effects, held := rt.Monsters.ApplyFieldStatus(object.Division, gid, source); held {
+			out = append(out, rt.fieldStatusFrames(object.Division, instance, effects)...)
+			kept = append(kept, skillobject.FieldRecipient{GID: gid, Monster: true})
+		}
+	}
+	if !rt.SkillObjects.Track(object.Spawn.GID, kept) {
+		for _, r := range kept {
+			if instance, effects, cleared := rt.Monsters.ClearFieldStatus(object.Division, r.GID, source.Status,
+				source.SourceGID); cleared {
+				out = append(out, rt.fieldStatusFrames(object.Division, instance, effects)...)
+			}
+		}
+	}
+	return out
+}
+
+/*
+================
+fieldStatusFrames
+
+The frames a field's status change publishes: the ordinary monster abnormal
+run (the 376F speed pair and the public 33A6 mask) for the whole division,
+as every hit's statuses do. An empty effects value publishes nothing.
+================
+*/
+func (rt *Runtime) fieldStatusFrames(division string, instance monster.Instance, effects simulation.MonsterAbnormalEffects) []simulation.DivisionFrames {
+	frames := rt.monsterAbnormalFrames(division, instance, effects)
+	if len(frames) == 0 {
+		return nil
+	}
+	return []simulation.DivisionFrames{{DivisionID: division, SourceGID: instance.Gid, Frames: simFrames(frames)}}
+}
+
+/*
+================
+fieldStatusRecords
+
+The field's status records for one monster: the authored slow block, stamped
+with the field object itself as its source (the object's GID and an empty
+SourceName, not the owner's character GID or name). Field object GIDs are
+disjoint from character GIDs, so GID alone identifies the field and
+ForgetAbnormalSource(ownerName) on logout never zeroes the field's slot,
+while an owner's own skill slow on the same monster never matches it.
+Port-only, not native: no v1.150 field selects monsters.
+================
+*/
+func fieldStatusRecords(object skillobject.Object, skill enterworld.SkillRow, owner *enterworld.Character) []abnormal.Record {
+	param, present := skill.Abnormal.Param(abnormal.Slow)
+	if !present || owner == nil {
+		return nil
+	}
+	return []abnormal.Record{{
+		Status: abnormal.Slow, DurationMs: param.Args[0], Chance: param.Args[1],
+		Grade: uint8(param.Args[2]), SourceGID: object.Spawn.GID, SourceName: "",
+	}}
 }
 
 /*
@@ -208,6 +396,31 @@ func (rt *Runtime) retireFieldRecipients(object skillobject.Object, recipients [
 		}
 		rt.endEffectsInTickDoor(object.Division, c, rt.effects.RetireInstances(object.Division, c.Name, []uint32{token}), "skill-field-retire", nowMs)
 	}
+}
+
+/*
+================
+retireMonsterFieldRecipients
+
+A monster-selecting field's retirement takes its status from every tracked
+monster still standing (port-only, not native).
+================
+*/
+func (rt *Runtime) retireMonsterFieldRecipients(object skillobject.Object) []simulation.DivisionFrames {
+	if rt.Monsters == nil {
+		return nil
+	}
+	var out []simulation.DivisionFrames
+	for _, r := range object.Tracked {
+		if !r.Monster {
+			continue
+		}
+		if instance, effects, cleared := rt.Monsters.ClearFieldStatus(object.Division, r.GID, abnormal.Slow,
+			object.Spawn.GID); cleared {
+			out = append(out, rt.fieldStatusFrames(object.Division, instance, effects)...)
+		}
+	}
+	return out
 }
 
 /*
