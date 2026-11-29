@@ -1,3 +1,10 @@
+/*
+===========================================================================
+
+world_admission.go - population session admission and transfers
+
+===========================================================================
+*/
 package action
 
 import (
@@ -7,10 +14,17 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/temple"
 )
 
-// The authenticated transport owns a membership in one allocated lifetime.
-// A persisted packed ID is only an admission request, never a live lease.
+/*
+================
+populationAdmission
+
+The authenticated transport owns a membership in one allocated lifetime.
+A persisted packed ID is only an admission request, never a live lease.
+================
+*/
 type populationAdmission struct {
 	session        uint64
 	gid            uint32
@@ -20,6 +34,11 @@ type populationAdmission struct {
 	regionBound    bool
 }
 
+/*
+================
+admitPopulationSession
+================
+*/
 func (rt *Runtime) admitPopulationSession(division, name string, session uint64) error {
 	rt.recoverSookArena(division, rt.findCharacter(division, name))
 	c := rt.characterSnapshot(division, rt.findCharacter(division, name))
@@ -29,8 +48,24 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 	rt.Monsters.StartDivision(division)
 	id := instance.ID(domain.CharacterWorldInstance(c))
 	lease, exists := rt.Monsters.PopulationLease(division, id)
+	// The keeper identifies an allocation, not just a reusable wire slot
+	// (port choice, finding claim 6). Login cannot silently adopt a newly
+	// opened temple allocation with the old character's packed ID.
+	if keeper, held := c.InstanceGroupCooldowns[temple.Group]; exists && held && keeper.Layer == uint32(id) &&
+		keeper.Allocation != rt.instanceAllocation(division, lease) {
+		exists = false
+	}
 	if !exists {
-		return fmt.Errorf("world %08x is not allocated", uint32(id))
+		actor := rt.findCharacter(division, name)
+		if !rt.recoverClosedInstance(division, actor) {
+			return fmt.Errorf("world %08x is not allocated", uint32(id))
+		}
+		c = rt.characterSnapshot(division, actor)
+		id = instance.ID(domain.CharacterWorldInstance(c))
+		lease, exists = rt.Monsters.PopulationLease(division, id)
+		if !exists {
+			return fmt.Errorf("return world %08x is not allocated", uint32(id))
+		}
 	}
 	key := simulation.WorldKey(division, name)
 	gid := enterworld.ObjectIDForCharacter(c)
@@ -48,6 +83,7 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 		return fmt.Errorf("world %08x refused membership (native status %d)", uint32(id), status)
 	}
 	rt.characterAdmissions.Store(key, populationAdmission{session: session, gid: gid, lease: lease, division: division, name: name})
+	rt.noteInstanceOccupancy(division, lease)
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
 	return nil
 }
@@ -84,6 +120,8 @@ func (rt *Runtime) transferPopulationSession(division, name string, destination 
 	moved := owner
 	moved.lease, moved.regionBound = lease, false
 	rt.characterAdmissions.Store(key, moved)
+	rt.noteInstanceOccupancy(division, owner.lease)
+	rt.noteInstanceOccupancy(division, lease)
 	return owner, instance.Success
 }
 
@@ -112,8 +150,15 @@ func (rt *Runtime) restorePopulationSession(previous populationAdmission) {
 	}
 	rt.Monsters.LeavePopulationPC(current.division, current.lease, current.gid)
 	rt.characterAdmissions.Store(key, previous)
+	rt.noteInstanceOccupancy(current.division, current.lease)
+	rt.noteInstanceOccupancy(previous.division, previous.lease)
 }
 
+/*
+================
+leavePopulationSession
+================
+*/
 func (rt *Runtime) leavePopulationSession(division, name string) {
 	previous, exists := rt.characterAdmissions.LoadAndDelete(simulation.WorldKey(division, name))
 	if !exists || rt.Monsters == nil {
@@ -121,8 +166,14 @@ func (rt *Runtime) leavePopulationSession(division, name string) {
 	}
 	owner := previous.(populationAdmission)
 	rt.Monsters.LeavePopulationPC(division, owner.lease, owner.gid)
+	rt.noteInstanceOccupancy(division, owner.lease)
 }
 
+/*
+================
+CharacterPopulationLease
+================
+*/
 func (rt *Runtime) CharacterPopulationLease(division, name string, session uint64) (instance.Lease, bool) {
 	value, exists := rt.characterAdmissions.Load(simulation.WorldKey(division, name))
 	if !exists {
@@ -136,6 +187,11 @@ func (rt *Runtime) CharacterPopulationLease(division, name string, session uint6
 	return owner.lease, exists && current == owner.lease
 }
 
+/*
+================
+EntryPopulationLease
+================
+*/
 func (rt *Runtime) EntryPopulationLease(division, name string) (instance.Lease, bool) {
 	value, exists := rt.characterAdmissions.Load(simulation.WorldKey(division, name))
 	if !exists {

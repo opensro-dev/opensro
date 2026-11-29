@@ -12,6 +12,8 @@ entry layout.
 
 package monster
 
+import "strings"
+
 /*
 ================
 SummonEntry
@@ -108,6 +110,11 @@ SummonDue
 ================
 */
 func SummonDue(instance Instance) bool {
+	// Owner decision (port choice): pillars are passive alive; the
+	// death owner performs their authored ssou once, outside combat AI.
+	if instance.Ref.TemplePillar() {
+		return false
+	}
 	maximum := instance.EffectiveMaxHP()
 	return instance.CurrentHP != 0 && maximum != 0 && instance.SummonActionUntilMs == 0 &&
 		UniqueSummonPolicy(instance.Ref.BaseCodename()) != NoSummonPolicy &&
@@ -169,4 +176,16 @@ func SummonRandomWord(sample float64) uint32 {
 		return 32767
 	}
 	return uint32(sample * 32768)
+}
+
+/*
+================
+IsTemplePillar
+
+Only the seven base pillars own a summon skill (claim 2.1-2.3).
+================
+*/
+func IsTemplePillar(code string) bool {
+	return ForgottenWorldEntryEnabled() && (strings.HasPrefix(code, "MOB_GOD_PILLAR_TOGUI_") ||
+		strings.HasPrefix(code, "MOB_GOD_PILLAR_FLAME_") || strings.HasPrefix(code, "MOB_GOD_PILLAR_WRECK_"))
 }

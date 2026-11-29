@@ -377,6 +377,8 @@ type Character struct {
 	// unpacks it back onto the owning InventoryRow on load.
 	CubeStorages []CharacterCubeStorage `json:"cubeStorages,omitempty"`
 	World        *CharacterWorld        `json:"world,omitempty"`
+	// Top-level so a previous schema keeps the optional keeper on a rewrite.
+	InstanceGroupCooldowns map[string]InstanceGroupCooldown `json:"instanceGroupCooldowns,omitempty"`
 
 	// ActiveCOS is the server-authoritative summoned companion/transport.
 	// The item use that creates it consumes the ITEM_COS_* row and persists
@@ -1016,4 +1018,17 @@ type TimedSkillJob struct {
 	SkillID     uint32 `json:"skillId"`
 	Token       uint32 `json:"token"`
 	RemainingMs uint32 `json:"remainingMs"`
+}
+
+/*
+================
+InstanceGroupCooldown
+
+forgotten-world-entry-v1188.md claim 6: timed-job persistence (inferred).
+================
+*/
+type InstanceGroupCooldown struct {
+	Layer        uint32 `json:"layer"`
+	Allocation   uint64 `json:"allocation"`
+	ExpiryUnixMs int64  `json:"expiryUnixMs"`
 }

@@ -277,9 +277,15 @@ func producibleMonsters(source MonsterSource) (map[uint32]string, error) {
 		}
 		admit(id, SourceQuest)
 	}
+	// v1.188 claim 1.3: the kill hook, not a nest, produces pillars.
+	for id, ref := range template.Refs {
+		if monster.IsTemplePillar(ref.Codename) {
+			admit(id, "temple-pillar-trigger")
+		}
+	}
 	var summoners []uint32
 	for id := range produced {
-		if monster.UniqueSummonPolicy(template.Refs[id].BaseCodename()) != monster.NoSummonPolicy {
+		if monster.UniqueSummonPolicy(template.Refs[id].BaseCodename()) != monster.NoSummonPolicy || monster.IsTemplePillar(template.Refs[id].BaseCodename()) {
 			summoners = append(summoners, id)
 		}
 	}

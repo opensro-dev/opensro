@@ -69,12 +69,19 @@ The COOLTIME group and length of a scroll, or false when it has none.
 ================
 */
 func itemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
-	text := strings.TrimSpace(ref.ParamDescriptions[5])
+	description, field := 5, "itemParam6_2b0"
+	if ref.TypeIDs == templeHoleTypeIDs {
+		// Holes carry their COOLTIME in P10, not P6: the reference server's
+		// cooltime parser reads the item's whole parameter block
+		// (forgotten-world-entry-v1188.md claim 4.2).
+		description, field = 9, "itemParam10_2c0"
+	}
+	text := strings.TrimSpace(ref.ParamDescriptions[description])
 	if !strings.HasPrefix(text, itemCooltimePrefix) {
 		return 0, 0, false
 	}
 	group, err := strconv.ParseUint(strings.TrimPrefix(text, itemCooltimePrefix), 0, 32)
-	ms, ok := ref.NativeFields.Lookup("itemParam6_2b0")
+	ms, ok := ref.NativeFields.Lookup(field)
 	if err != nil || !ok || ms <= 0 || math.Trunc(ms) != ms || ms > float64(math.MaxInt32) {
 		return 0, 0, false
 	}

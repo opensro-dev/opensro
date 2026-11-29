@@ -1,3 +1,10 @@
+/*
+===========================================================================
+
+npcinterest.go - reconcile NPC publication with each session's world scope
+
+===========================================================================
+*/
 package simulation
 
 import (
@@ -6,10 +13,16 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
-// NpcVisibleAt is shared by bootstrap, ongoing publication and interaction.
-// Static NPCs and city gates use the same native message blocks as other
-// world objects. RegionScopeRing is a data-loading boundary, not visibility.
-// The explicit non-authored development roster retains its anchored contract.
+/*
+================
+NpcVisibleAt
+
+NpcVisibleAt is shared by bootstrap, ongoing publication and interaction.
+Static NPCs and city gates use the same native message blocks as other
+world objects. RegionScopeRing is a data-loading boundary, not visibility.
+The explicit non-authored development roster retains its anchored contract.
+================
+*/
 func NpcVisibleAt(npc NpcDef, viewer Spawn) bool {
 	if npc.Hidden {
 		return false
@@ -47,10 +60,16 @@ type NpcScopeBuffer struct {
 	frames []Frame
 }
 
-// NpcScopeFrames reconciles against transport-ADMITTED objects, including the
-// bootstrap list. Do not add a second "shown NPCs" cache: enqueue rejection,
-// reconnect and scene replacement must never leave a fictitious publication.
-// The pusher admits ScopeGID and the complete packet atomically for this scene.
+/*
+================
+NpcScopeFrames
+
+NpcScopeFrames reconciles against transport-ADMITTED objects, including the
+bootstrap list. Do not add a second "shown NPCs" cache: enqueue rejection,
+reconnect and scene replacement must never leave a fictitious publication.
+The pusher admits ScopeGID and the complete packet atomically for this scene.
+================
+*/
 func NpcScopeFrames(roster []NpcDef, session SessionSnapshot, nowMs int64) []Frame {
 	return NpcScopeFramesInto(&NpcScopeBuffer{}, roster, session, nowMs)
 }
@@ -80,7 +99,8 @@ func NpcScopeFramesInto(buffer *NpcScopeBuffer, roster []NpcDef, session Session
 	viewer := session.World.LiveSpawnAt(nowMs)
 	frames := buffer.frames[:0]
 	for _, npc := range roster {
-		visible := session.NpcsEnabled && NpcVisibleAt(npc, viewer)
+		visible := session.NpcsEnabled && NpcVisibleAt(npc, viewer) &&
+			(npc.OnlyCharacterID == 0 || npc.OnlyCharacterID == session.CharacterID)
 		if visible && !buffer.shown[npc.ObjectID] {
 			payload := BuildNpcCreateRow(npc, session.NpcAnchor)
 			// CICNPC single-create has the appear byte after the list body;

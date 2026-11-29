@@ -151,6 +151,11 @@ type questGate struct {
 	// label names a persistent-world gate's move in the store and the
 	// log (travelFixedGate).
 	label string
+	// Port choice: entry gate lives until this layer closes.
+	// Owner decision (port choice): only ownerID sees or enters it.
+	layer   instance.Lease
+	owner   string
+	ownerID int64
 }
 
 /*
@@ -192,6 +197,20 @@ quest gates' last recall point.
 ================
 */
 func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *travelPoint) (uint32, bool) {
+	return rt.spawnOffsetGate(questGate{world: world, spawn: fell, to: to})
+}
+
+/*
+================
+spawnOffsetGate
+
+The ordinary exit-gate placement with all gate identity set before add.
+Owner decision (port choice): a Hole gate must never be visible in the
+book before its owner restriction is installed; the scope tick runs apart
+from the item-use lane. Shared exit gates retain their zero owner.
+================
+*/
+func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
 	if rt.portals == nil || rt.portals.questGate == nil {
 		return 0, false
 	}
@@ -205,11 +224,11 @@ func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *t
 	if len(book.byGID) >= questGateGIDSpan {
 		return 0, false
 	}
-	spawn := fell
-	spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
-	spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
-	spawn.Angle = uint16(roll() * 65536)
-	return book.add(questGate{world: world, spawn: spawn, rows: []uint8{questGateRecallPoint}, to: to})
+	gate.spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
+	gate.spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
+	gate.spawn.Angle = uint16(roll() * 65536)
+	gate.rows = []uint8{questGateRecallPoint}
+	return book.add(gate)
 }
 
 /*
@@ -335,16 +354,17 @@ func (rt *Runtime) questGateDef(gate questGate) simulation.NpcDef {
 		building = rt.portals.questGate
 	}
 	return simulation.NpcDef{
-		ObjectID:      gate.gid,
-		RefObjID:      building.ref,
-		TidWord:       building.tid,
-		Codename:      building.code,
-		NameStrID:     building.nameStrID,
-		AuthoredSpawn: true,
-		Spawn:         gate.spawn,
-		Teleport:      &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
-		TalkFlags:     simulation.NpcTalkFlagTeleportGate,
-		Services:      simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
+		ObjectID:        gate.gid,
+		OnlyCharacterID: gate.ownerID,
+		RefObjID:        building.ref,
+		TidWord:         building.tid,
+		Codename:        building.code,
+		NameStrID:       building.nameStrID,
+		AuthoredSpawn:   true,
+		Spawn:           gate.spawn,
+		Teleport:        &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
+		TalkFlags:       simulation.NpcTalkFlagTeleportGate,
+		Services:        simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
 	}
 }
 
@@ -365,7 +385,7 @@ func (rt *Runtime) questGateFor(division string, c *enterworld.Character, gid ui
 	if !ok {
 		return questGate{}, false, false
 	}
-	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)), true
+	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)) && templeGateVisibleTo(gate, c), true
 }
 
 /*
@@ -438,6 +458,12 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	if rt.QuestTravelBlocks != nil && rt.QuestTravelBlocks(c)&operationMaskQuestTravel != 0 {
 		return portalFailure(errCodeGuideQuestBlock)
+	}
+	if gate.layer.ID != 0 {
+		if int(choice) >= len(gate.rows) {
+			return portalFailure(2)
+		}
+		return rt.enterTempleGate(division, c, gate)
 	}
 	if rt.hasSummonedTransportCOS(c) {
 		return portalFailure(errCodeGuideTransport)

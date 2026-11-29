@@ -30,6 +30,8 @@ overwritten.
 package action
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"sort"
 
 	"opensro.online/server/internal/domain"
@@ -48,9 +50,10 @@ layer ends only when its owner closes it.
 ================
 */
 type InstanceOpenRequest struct {
-	Division   string
-	Definition instance.DefinitionID
-	DeadlineMs int64
+	Division      string
+	Definition    instance.DefinitionID
+	DeadlineMs    int64
+	EmptyRemainMs int64
 }
 
 /*
@@ -79,8 +82,11 @@ it. Tracking is process-local, like the leases themselves.
 ================
 */
 type trackedInstanceWorld struct {
-	lease      instance.Lease
-	deadlineMs int64
+	lease         instance.Lease
+	deadlineMs    int64
+	allocation    uint64
+	emptyRemainMs int64
+	emptySinceMs  int64
 }
 
 /*
@@ -115,12 +121,23 @@ func (rt *Runtime) OpenInstanceWorld(req InstanceOpenRequest) (instance.Lease, i
 	if definition.NativeType == 0 {
 		return instance.Lease{}, instance.InvalidLayer
 	}
+	// Port choice: native records the layer; the port adds an allocation
+	// nonce because packed IDs are reused (research/findings/forgotten-world-entry-v1188.md claim 6).
+	// This identity is stored on the tracked allocation, never derived
+	// from the process-local Lease.Generation.
+	var nonce [8]byte
+	for binary.LittleEndian.Uint64(nonce[:]) == 0 {
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return instance.Lease{}, instance.MissingWorld
+		}
+	}
 	lease, opened := rt.Monsters.OpenInstanceLayer(req.Division, req.Definition)
 	if !opened {
 		return instance.Lease{}, instance.AllocationFull
 	}
 	rt.instanceWorlds.Store(instanceWorldKey{division: req.Division, id: lease.ID},
-		trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs})
+		trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs, allocation: binary.LittleEndian.Uint64(nonce[:]),
+			emptyRemainMs: req.EmptyRemainMs, emptySinceMs: rt.Now().UnixMilli()})
 	rt.instanceEvent(InstanceEventSetup, req.Division, req.Definition, lease.ID, nil, false)
 	return lease, instance.Success
 }
@@ -219,6 +236,7 @@ func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enter
 		})
 		return instance.NotMember
 	}
+	rt.noteInstanceOccupancy(division, lease)
 	rt.instanceEvent(InstanceEventEnter, division, lease.ID.Definition(), lease.ID, c, false)
 	// The entered character is now fully in - equipment, companions
 	// and quest state loaded - so the post-entry checkpoint follows
@@ -301,6 +319,9 @@ func (rt *Runtime) returnCharacterFromInstanceTo(division string, c *enterworld.
 		}
 		return true
 	})
+	if lease, open := rt.Monsters.PopulationLease(division, leaving); open {
+		rt.noteInstanceOccupancy(division, lease)
+	}
 	rt.instanceEvent(InstanceEventLeave, division, leaving.Definition(), leaving, c, false)
 	return instance.Success
 }
@@ -382,9 +403,10 @@ func (rt *Runtime) closeInstanceWorld(division string, lease instance.Lease) {
 		return
 	}
 	if _, ok := rt.Monsters.BeginPopulationRetirement(division, lease); !ok {
-		rt.untrackInstanceWorld(division, lease.ID)
+		rt.untrackInstanceWorld(division, lease)
 		return
 	}
+	rt.removeTempleEntryGates(division, lease)
 	for _, name := range rt.instanceResidentNames(division, lease) {
 		if c := rt.findCharacter(division, name); c != nil {
 			rt.returnCharacterFromInstance(division, c, rt.tickDoors())
@@ -426,15 +448,37 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 	})
 	for _, ref := range tracked {
 		unlock := rt.lockDivision(ref.key.division)
+		// The snapshot was taken before the division lock: reload the
+		// record, so a layer reallocated in between (same packed id, new
+		// lease) or an occupancy change is judged on its current state.
+		current, exists := rt.instanceWorlds.Load(ref.key)
+		if !exists || current.(trackedInstanceWorld).lease != ref.tracked.lease {
+			unlock()
+			continue
+		}
+		ref.tracked = current.(trackedInstanceWorld)
 		live, open := rt.Monsters.PopulationLease(ref.key.division, ref.key.id)
 		if !open || live != ref.tracked.lease {
-			rt.untrackInstanceWorld(ref.key.division, ref.key.id)
+			rt.untrackInstanceWorld(ref.key.division, ref.tracked.lease)
 			unlock()
 			continue
 		}
 		rt.instanceEvent(InstanceEventUpdate, ref.key.division, ref.key.id.Definition(), ref.key.id, nil, false)
+		// Port choice (claim 7.1): an empty layer keeps its gate during
+		// the authored empty-remain interval; its absolute deadline still
+		// evacuates residents through the existing close path.
+		emptyExpired := false
+		if ref.tracked.emptyRemainMs > 0 {
+			if len(rt.instanceResidentNames(ref.key.division, ref.tracked.lease)) > 0 {
+				ref.tracked.emptySinceMs = 0
+			} else if ref.tracked.emptySinceMs == 0 {
+				ref.tracked.emptySinceMs = nowMs
+			}
+			emptyExpired = ref.tracked.emptySinceMs != 0 && nowMs-ref.tracked.emptySinceMs >= ref.tracked.emptyRemainMs
+			rt.instanceWorlds.Store(ref.key, ref.tracked)
+		}
 		deadlinePassed := ref.tracked.deadlineMs != 0 && nowMs >= ref.tracked.deadlineMs
-		if deadlinePassed || rt.instanceWorldRetiring(ref.key.division, ref.tracked.lease) {
+		if deadlinePassed || emptyExpired || rt.instanceWorldRetiring(ref.key.division, ref.tracked.lease) {
 			rt.closeInstanceWorld(ref.key.division, ref.tracked.lease)
 		}
 		unlock()
@@ -503,15 +547,71 @@ func (rt *Runtime) releaseInstanceWorldIfEmpty(division string, lease instance.L
 	if !rt.Monsters.ReleasePopulation(division, lease) {
 		return false
 	}
-	rt.untrackInstanceWorld(division, lease.ID)
+	rt.untrackInstanceWorld(division, lease)
 	return true
 }
 
 /*
 ================
 untrackInstanceWorld
+
+Drops the tracked record and its entry gates only while the record still
+belongs to this lease: a packed id is reused, and a stale caller must not
+untrack the layer that now holds the slot.
 ================
 */
-func (rt *Runtime) untrackInstanceWorld(division string, id instance.ID) {
-	rt.instanceWorlds.Delete(instanceWorldKey{division: division, id: id})
+func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
+	rt.removeTempleEntryGates(division, lease)
+	key := instanceWorldKey{division: division, id: lease.ID}
+	if value, exists := rt.instanceWorlds.Load(key); exists && value.(trackedInstanceWorld).lease == lease {
+		rt.instanceWorlds.CompareAndDelete(key, value)
+	}
+}
+
+/*
+================
+instanceAllocation
+
+Only a live tracked lifetime can match a persisted keeper. After restart
+no tracked layer remains, even if the same packed slot is allocated again.
+================
+*/
+func (rt *Runtime) instanceAllocation(division string, lease instance.Lease) uint64 {
+	value, exists := rt.instanceWorlds.Load(instanceWorldKey{division: division, id: lease.ID})
+	if !exists {
+		return 0
+	}
+	tracked := value.(trackedInstanceWorld)
+	if tracked.lease != lease {
+		return 0
+	}
+	return tracked.allocation
+}
+
+/*
+================
+noteInstanceOccupancy
+
+Record the actual last leave time, rather than delaying the authored empty
+clock until the next tick. The caller holds the division lock.
+================
+*/
+func (rt *Runtime) noteInstanceOccupancy(division string, lease instance.Lease) {
+	key := instanceWorldKey{division: division, id: lease.ID}
+	value, exists := rt.instanceWorlds.Load(key)
+	if !exists {
+		return
+	}
+	tracked := value.(trackedInstanceWorld)
+	if tracked.lease != lease || tracked.emptyRemainMs == 0 {
+		return
+	}
+	if len(rt.instanceResidentNames(division, lease)) == 0 {
+		if tracked.emptySinceMs == 0 {
+			tracked.emptySinceMs = rt.Now().UnixMilli()
+		}
+	} else {
+		tracked.emptySinceMs = 0
+	}
+	rt.instanceWorlds.Store(key, tracked)
 }

@@ -36,6 +36,7 @@ import skytemple_import
 import styria_import
 import styria_items_import
 import switch_scroll_import
+import temple_entry_import
 import tomb_box_import
 import winter_event_import
 
@@ -52,6 +53,7 @@ LATER_LAYERS = (
 	# The GOD temple worlds ride SRO_CAP110_TEMPLE (with its cap-110
 	# pairing), on the later-world engine Jupiter shares.
 	("god", god_import.add_god),
+	("templeEntry", temple_entry_import.add_temple_entry),
 	("muhan", muhan_import.add_muhan),
 	("hunting2", hunting2_import.add_hunting2),
 	# The Styria Clash arena map (#3272): its own switch, on the
@@ -121,7 +123,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes"})
+VSRO_LAYERS = frozenset({"tombBoxes", "templeEntry"})
 
 
 # ================

@@ -1,3 +1,16 @@
+/*
+===========================================================================
+
+reward.go - monster kill rewards, quest kill credit and the defeat queue
+
+Owns the kill EXP/SP formulas (the native float spills and clamps), the
+quest kill credit and its party sharing by DivideType, and the queued
+monster defeat that drains after the death presentation. The kill also
+feeds the Forgotten World pillar trigger and the pillar's death summon
+(temple_pillar.go), both inert unless SRO_FORGOTTEN_WORLD_ENTRY is on.
+
+===========================================================================
+*/
 package action
 
 import (
@@ -22,27 +35,38 @@ import (
 // separate owners. The monster mover already excludes zero-HP instances.
 const monsterDeathPresentationRetention = 2 * time.Second
 
+/*
+================
+pendingMonsterDefeat
+================
+*/
 type pendingMonsterDefeat struct {
 	divisionID string
 	gid        uint32
 	dueAtMs    int64
 }
 
-// monsterKillReward derives the two independent retail progression lanes.
-// This is the full-damage solo arm of the reference server's chain:
-//
-//	the monster's solo kill reward
-//	  -> the player's monster kill rewards
-//	     -> the monster EXP formula
-//	     -> the monster SEXP formula
-//
-// RefObjChar.ExpToGive remains the monster authority, but reward rarity is a
-// dedicated native table (it is not the MaxHP multiplier). Both lanes share
-// the mastery-gap, monster/player-level and rarity factors. SEXP additionally
-// multiplies by 100 and divides by the level table's GUST_Mob_Exp; there is no 1:6
-// shortcut in the retail pipeline. Independent factors spill to float32.
-// EXP converts the product directly to int64; SEXP first spills
-// the product to float32 and then converts to a signed dword.
+/*
+================
+monsterKillReward
+
+monsterKillReward derives the two independent retail progression lanes.
+This is the full-damage solo arm of the reference server's chain:
+
+	the monster's solo kill reward
+	  -> the player's monster kill rewards
+	     -> the monster EXP formula
+	     -> the monster SEXP formula
+
+RefObjChar.ExpToGive remains the monster authority, but reward rarity is a
+dedicated native table (it is not the MaxHP multiplier). Both lanes share
+the mastery-gap, monster/player-level and rarity factors. SEXP additionally
+multiplies by 100 and divides by the level table's GUST_Mob_Exp; there is no 1:6
+shortcut in the retail pipeline. Independent factors spill to float32.
+EXP converts the product directly to int64; SEXP first spills
+the product to float32 and then converts to a signed dword.
+================
+*/
 func monsterKillReward(
 	character *enterworld.Character,
 	target monster.Instance,
@@ -51,6 +75,11 @@ func monsterKillReward(
 	return monsterContributionReward(character, target, levels, target.EffectiveMaxHP(), 1, false)
 }
 
+/*
+================
+monsterContributionReward
+================
+*/
 func monsterContributionReward(character *enterworld.Character, target monster.Instance, levels enterworld.LevelDataSource, damage uint32, recipientFactor float32, expShare bool) (int64, int64) {
 	if damage == 0 || target.EffectiveMaxHP() == 0 {
 		return 0, 0
@@ -115,8 +144,14 @@ func monsterContributionReward(character *enterworld.Character, target monster.I
 	return int64(float64(float32(exp)) * float64(recipientFactor)), int64(nativeRewardDword(float64(float32(skillExp)) * float64(recipientFactor)))
 }
 
-// The native EXP formula calls the 64-bit conversion helper, then replaces nonpositive
-// results with one. There is no signed-dword saturation in this EXP lane.
+/*
+================
+nativePositiveExpReward
+
+The native EXP formula calls the 64-bit conversion helper, then replaces nonpositive
+results with one. There is no signed-dword saturation in this EXP lane.
+================
+*/
 func nativePositiveExpReward(value float64) int64 {
 	if math.IsNaN(value) || value < 1 || value >= 0x1p63 {
 		return 1
@@ -124,6 +159,11 @@ func nativePositiveExpReward(value float64) int64 {
 	return int64(value)
 }
 
+/*
+================
+monsterPartyRelativeLevelBonus
+================
+*/
 func monsterPartyRelativeLevelBonus(playerLevel, monsterLevel int64, european bool) float32 {
 	if monsterLevel+3 <= playerLevel {
 		return 1
@@ -145,6 +185,11 @@ func monsterPartyRelativeLevelBonus(playerLevel, monsterLevel int64, european bo
 	return min(float32(4), max(float32(1), float32(float64(base)+float64(min(int64(13), gap+3))*float64(float32(.03)))))
 }
 
+/*
+================
+nativePositiveReward
+================
+*/
 func nativePositiveReward(value float32) int64 {
 	// The native SEXP formula clamps the floating value before conversion. An
 	// unordered comparison does not enter the clamp arm.
@@ -154,10 +199,16 @@ func nativePositiveReward(value float32) int64 {
 	return int64(nativeRewardDword(float64(value)))
 }
 
-// The native float conversion's SSE2 path (the native execution profile on the x64 server host)
-// stores to float64, then CVTTSD2SI returns a signed dword. Invalid inputs
-// produce 80000000; neither saturation nor Go's platform-dependent cast is
-// the instruction's contract. The kill EXP grant uses the same helper after sharing.
+/*
+================
+nativeRewardDword
+
+The native float conversion's SSE2 path (the native execution profile on the x64 server host)
+stores to float64, then CVTTSD2SI returns a signed dword. Invalid inputs
+produce 80000000; neither saturation nor Go's platform-dependent cast is
+the instruction's contract. The kill EXP grant uses the same helper after sharing.
+================
+*/
 func nativeRewardDword(value float64) int32 {
 	if math.IsNaN(value) || value >= 0x1p31 || value <= -0x1p31-1 {
 		return math.MinInt32
@@ -165,10 +216,16 @@ func nativeRewardDword(value float64) int32 {
 	return int32(value)
 }
 
-// monsterRewardGradeMultiplier ports the native reward grade multiplier.
-// The high party-monster nibble contributes x7.5. The low rarity nibble is
-// independent from HP scaling: champion x2, giant x15, titan x60, elite x4,
-// and type 7 x30. Static types 0/3/8 retain the current party factor.
+/*
+================
+monsterRewardGradeMultiplier
+
+monsterRewardGradeMultiplier ports the native reward grade multiplier.
+The high party-monster nibble contributes x7.5. The low rarity nibble is
+independent from HP scaling: champion x2, giant x15, titan x60, elite x4,
+and type 7 x30. Static types 0/3/8 retain the current party factor.
+================
+*/
 func monsterRewardGradeMultiplier(rarity uint8) float32 {
 	multiplier := float32(1)
 	if rarity>>4 == 1 {
@@ -192,10 +249,16 @@ func monsterRewardGradeMultiplier(rarity uint8) float32 {
 	}
 }
 
-// masteryGapProgressionRates ports the native mastery-gap progression rates.
-// A positive level-minus-mastery gap trades 10% EXP for 10% SEXP per level;
-// native clamps both signed directions to 0.1..1.9 instead of assuming the
-// persisted mastery can never be ahead of the character level.
+/*
+================
+masteryGapProgressionRates
+
+masteryGapProgressionRates ports the native mastery-gap progression rates.
+A positive level-minus-mastery gap trades 10% EXP for 10% SEXP per level;
+native clamps both signed directions to 0.1..1.9 instead of assuming the
+persisted mastery can never be ahead of the character level.
+================
+*/
 func masteryGapProgressionRates(level, maxMastery int64) (float32, float32) {
 	gap := float32(level - maxMastery)
 	expRate := float32(1) - gap*0.1
@@ -203,6 +266,11 @@ func masteryGapProgressionRates(level, maxMastery int64) (float32, float32) {
 	return clampRewardRate(expRate), clampRewardRate(skillExpRate)
 }
 
+/*
+================
+clampRewardRate
+================
+*/
 func clampRewardRate(value float32) float32 {
 	if value < 0.1 {
 		return 0.1
@@ -213,11 +281,17 @@ func clampRewardRate(value float32) float32 {
 	return value
 }
 
-// monsterLevelGapRewardScale ports the native monster level-gap reward scale.
-// Monsters up through ten levels above the player retain full credit, then
-// lose 2% per additional level. Monsters four-to-six levels below give 90%;
-// the seven-plus arm applies 15% per level beyond the first three. Native
-// clamps the resulting scale to 0.1..1.
+/*
+================
+monsterLevelGapRewardScale
+
+monsterLevelGapRewardScale ports the native monster level-gap reward scale.
+Monsters up through ten levels above the player retain full credit, then
+lose 2% per additional level. Monsters four-to-six levels below give 90%;
+the seven-plus arm applies 15% per level beyond the first three. Native
+clamps the resulting scale to 0.1..1.
+================
+*/
 func monsterLevelGapRewardScale(playerLevel, monsterLevel int64) float32 {
 	scale := float32(1)
 	if monsterLevel > playerLevel+10 {
@@ -239,11 +313,17 @@ func monsterLevelGapRewardScale(playerLevel, monsterLevel int64) float32 {
 	return scale
 }
 
-// monsterRelativeLevelBonus is the non-party arm of
-// the native relative level bonus. Current action has no party
-// contribution owner, so applying the native party-only 0.15/0.30/0.45
-// additions here would fabricate a group. The common relative-level term is
-// still exact and shared by Chinese and European characters.
+/*
+================
+monsterRelativeLevelBonus
+
+monsterRelativeLevelBonus is the non-party arm of
+the native relative level bonus. Current action has no party
+contribution owner, so applying the native party-only 0.15/0.30/0.45
+additions here would fabricate a group. The common relative-level term is
+still exact and shared by Chinese and European characters.
+================
+*/
 func monsterRelativeLevelBonus(playerLevel, monsterLevel int64) float32 {
 	if monsterLevel+3 <= playerLevel {
 		return 1
@@ -333,6 +413,7 @@ func (rt *Runtime) creditQuestKillInsideDoor(
 	if !alive || live.CurrentHP != 0 {
 		return frames, added
 	}
+	rt.triggerTemplePillar(divisionID, killer, live, now)
 	if rt.NoteQuestKillSite != nil {
 		rt.NoteQuestKillSite(killer, live.Ref.Codename, simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z})
 	}
@@ -640,10 +721,16 @@ func (rt *Runtime) applySharedKillCredit(divisionID string, killer, member *ente
 	return frames, added
 }
 
+/*
+================
+queueMonsterDefeat
+================
+*/
 func (rt *Runtime) queueMonsterDefeat(divisionID string, gid uint32, dueAtMs int64) {
 	if divisionID == "" || gid == 0 {
 		return
 	}
+	rt.summonTemplePillarOnDeath(divisionID, gid)
 	// Natively a structure keeps standing in its destroyed state.
 	if rt.Monsters != nil {
 		if row, ok := rt.Monsters.Get(divisionID, gid); ok && row.Ref.Structure {
@@ -660,6 +747,11 @@ func (rt *Runtime) queueMonsterDefeat(divisionID string, gid uint32, dueAtMs int
 	rt.pendingMonsterDefeatsMu.Unlock()
 }
 
+/*
+================
+drainMonsterDefeats
+================
+*/
 func (rt *Runtime) drainMonsterDefeats(nowMs int64) {
 	rt.pendingMonsterDefeatsMu.Lock()
 	kept := rt.pendingMonsterDefeats[:0]
