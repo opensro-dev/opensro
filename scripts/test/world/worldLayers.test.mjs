@@ -94,5 +94,5 @@ test("the resource closure follows a compound's branches", () => {
 		encoding: "utf8"
 	} );
 	assert.equal( run.status, 0, run.stderr );
-	assert.deepEqual( JSON.parse( run.stdout ), [ branches ] );
+	assert.deepEqual( JSON.parse( run.stdout ), [ { dependencies: branches } ] );
 });

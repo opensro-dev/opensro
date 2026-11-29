@@ -56,16 +56,16 @@ class ClosureWalkTests(unittest.TestCase):
 		path.write_bytes(raw)
 
 	def audit(self, requests):
-		if any(request["path"] in self.unparsable for request in requests):
-			raise ValueError("unparsable")
-		return [self.graph.get(request["path"], []) for request in requests]
+		# audit_outcomes' answer: each resource's dependencies, or its own refusal.
+		return [ValueError("unparsable") if request["path"] in self.unparsable else self.graph.get(request["path"], [])
+			for request in requests]
 
 	def fresh_output(self):
 		shutil.rmtree(self.output)
 		self.output.mkdir()
 
 	def run_walk(self, seeds, policy):
-		with patch.object(walk, "resource_dependencies", side_effect=self.audit), \
+		with patch.object(walk, "audit_outcomes", side_effect=self.audit), \
 				patch.object(walk.sro_pk2, "payload", side_effect=lambda data, entry: entry):
 			return walk.walk_closure(seeds, self.native, self.output, self.archives, policy)
 

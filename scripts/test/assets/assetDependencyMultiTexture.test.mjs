@@ -83,7 +83,7 @@ function dependenciesOf( resource ) {
 	const script = fileURLToPath( new URL( "../../analysis/cap110_asset_dependencies.mjs", import.meta.url ) );
 	const run = spawnSync( process.execPath, [ script ], { input: JSON.stringify( [ resource ] ), encoding: "utf8" } );
 	assert.equal( run.status, 0, run.stderr );
-	return JSON.parse( run.stdout )[0];
+	return JSON.parse( run.stdout )[0].dependencies;
 }
 
 test("a later BSR's multi-texture modifier names its texture as a dependency", () => {

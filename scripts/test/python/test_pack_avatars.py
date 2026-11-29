@@ -211,7 +211,7 @@ class PackTests(unittest.TestCase):
 				path = Path(folder) / name.replace("/", "_")
 				path.write_bytes(raw)
 				index[name] = sro_pk2.Entry(name, blob.add(path, len(raw)), len(raw))
-			with patch.object(packer.shared, "resource_dependencies", dependencies):
+			with patch.object(packer.shared, "audit_outcomes", dependencies):
 				surviving, dropped = packer.closure_completeness(rows, archives, natives)
 		self.assertEqual([row[items.CODENAME] for row in surviving], [GOOD])
 		self.assertEqual(dropped, [{"code": SCREENED, "missing": ["missing Data resource: res/item/gone.ddj"]}])
