@@ -197,7 +197,8 @@ def record_run(run, variant_root: Path | None = None):
 	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
 	_recording["reads"] = reads
 	_recording["tree"] = tree
-	_recording["writes"] = variant_snapshot.WriteLog()
+	_recording["writes"] = variant_snapshot.WriteLog(
+		None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT)
 	builtins.__import__ = recording_import
 	if tree is not None:
 		tree.start()
@@ -902,16 +903,6 @@ class Runner:
 		)
 		ran = time.perf_counter()
 		log = _last_run["writes"]
-		shared = sorted(path for path in (log.shared_writes if log is not None else ())
-			if os.path.normcase(path).startswith(os.path.normcase(str(self.variant / variant_settle.CONTENT_ROOT)) + os.sep))
-		if shared:
-			# Its bytes are also another name's (a blob, a linked tree): the
-			# write changed both. A managed writer replaces, never rewrites,
-			# a shared file (prepare_client_resources.write_atomically).
-			raise RuntimeError(
-				f"step {step['name']} wrote {len(shared)} shared file(s) in place, first {shared[0]}; "
-				"write them with write_atomically"
-			)
 		if log is not None and log.opaque is None and any(
 				os.path.normcase(path).startswith(root) and not child_outputs.read_only_package(path, root)
 				for path in code for root in variant_tree_reads.PACKAGE_CODE):

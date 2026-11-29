@@ -24,12 +24,7 @@ import {
 	writeRecordedFingerprint
 } from "./build/shared/resourceBuildFingerprint.mjs";
 import { buildSroResources, formatResourceBuildSummary } from "./build/resourceBuild.mjs";
-import {
-	beginPublication,
-	commitPublication,
-	ownerUnfinished,
-	publicationInterrupted
-} from "./build/shared/publicationLedger.mjs";
+import { beginPublication, commitPublication, ownerUnfinished } from "./build/shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "./rebuildLock.mjs";
 
 // Fail fast when the Python side of the pipeline is missing. convert_images.py
@@ -109,8 +104,9 @@ await withGeneratedAssetsLock( "SRO resource build", async () => {
 	beginPublication( "resource-build" );
 	// A lane whose inputs did not change replays its last result
 	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane. After an unfinished
-	// run every lane reruns: what it kept may be that run's partial bytes.
-	const laneMemo = process.env.SRO_LANE_MEMO === "0" ? undefined : { force: force || publicationInterrupted() };
+	// run only the lanes that ran in it rerun (their running markers): the
+	// rest did not write, and replay checks their outputs.
+	const laneMemo = process.env.SRO_LANE_MEMO === "0" ? undefined : { force };
 	const results = await buildSroResources( undefined, { laneMemo } );
 	await commitPublication();
 	await results.laneMemo?.commit();

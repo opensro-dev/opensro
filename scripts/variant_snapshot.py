@@ -70,27 +70,43 @@ WRITE_EVENTS = {
 
 
 class WriteLog:
-	def __init__(self):
+	def __init__(self, content_root: Path | None = None):
+		# The variant content root (absolute, case-folded): an in-place write
+		# of a shared file under it is refused (in_place).
+		self.content = None if content_root is None else os.path.normcase(os.path.abspath(content_root))
 		self.paths: set[str] = set()
 		self.opaque: str | None = None
 		# A child process or native call ran under a declaration: what the
 		# full verification checks (advance).
 		self.declared = False
 		self.declarations: list = []
-		# Files opened for writing in place while they shared their inode
-		# (with the blob store, the native tree, another variant): the
-		# write reached every other name of those bytes. Observed only; the
-		# runner fails the step (copy on write: write_atomically).
-		self.shared_writes: set[str] = set()
 
+	# ================
+	# in_place
+	#
+	# Refuses, before it runs, a write into the bytes of a content file that
+	# shares its inode (with the blob store, the native tree, another
+	# variant): it would change every other name of those bytes. The audit
+	# event comes before the open, so raising here leaves the file as it
+	# was; a managed writer replaces a shared file instead
+	# (prepare_client_resources.write_atomically). Nothing is changed on
+	# disk here.
+	# ================
 	def in_place(self, path):
-		if isinstance(path, int) or path is None:
+		if self.content is None or isinstance(path, int) or path is None:
 			return
 		try:
-			if os.lstat(path).st_nlink > 1:
-				self.shared_writes.add(os.path.abspath(os.fsdecode(os.fspath(path))))
+			absolute = os.path.abspath(os.fsdecode(os.fspath(path)))
+			if not os.path.normcase(absolute).startswith(self.content + os.sep):
+				return
+			links = os.lstat(absolute).st_nlink
 		except (OSError, TypeError):
-			pass
+			return
+		if links > 1:
+			raise PermissionError(
+				f"refused an in-place write of {absolute}: it shares its bytes with {links - 1} other name(s); "
+				"write it with write_atomically"
+			)
 
 	def add(self, path):
 		if isinstance(path, int) or path is None:

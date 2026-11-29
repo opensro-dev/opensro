@@ -210,17 +210,23 @@ def blobs_present(variant_root: Path, effect: list[list]) -> bool:
 # ================
 # blob_intact
 #
-# Whether the store holds the blob for sha with exactly those bytes (by
-# identity_digest: hashed once per file identity, again after any write
-# moves its time). A blob whose bytes are not its name's is removed (the
-# store's own name only; another link to the inode keeps its bytes), so
-# a corrupt blob never lays a corrupt file back: the caller runs the
-# step that makes it instead.
+# Whether the store holds the blob for sha with exactly those bytes. A
+# blob only the store names is immutable storage: the store writes it
+# once, under a staged name, and never opens it for writing, so its digest
+# is trusted by file identity (identity_digest). A blob that shares its
+# inode with another name (a native file, a variant file) is mutable
+# storage, written through that other name for all the store knows: it is
+# read and hashed every time, never taken from a cache. A blob whose
+# bytes are not its name's is removed (the store's own name only; another
+# link to the inode keeps its bytes), so a corrupt blob never lays a
+# corrupt file back: the caller runs the step that makes it instead.
 # ================
 def blob_intact(variant_root: Path, sha: str) -> bool:
 	blob = blob_path(variant_root, sha)
 	try:
-		if identity_digest(variant_root, blob) == sha:
+		stat = blob.stat()
+		actual = file_digest(blob) if stat.st_nlink > 1 else identity_digest(variant_root, blob, stat)
+		if actual == sha:
 			return True
 	except OSError:
 		return False

@@ -30,6 +30,7 @@ from unittest import mock
 from pathlib import Path
 
 import variant_blobs
+from prepare_client_resources import write_atomically
 import variant_codec
 import variant_settle
 import variant_steps
@@ -972,7 +973,22 @@ class SettleReports(unittest.TestCase):
 		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"good", "the step ran again")
 		self.assertEqual(counters["one"], 2)
 
-	def test_a_shared_file_written_in_place_fails_its_step(self):
+	def test_a_shared_blob_is_hashed_not_taken_from_the_identity_cache(self):
+		self.tree.mkdir(parents=True, exist_ok=True)
+		sha = variant_blobs.store_blob_bytes(self.variant, b"good")
+		blob = variant_blobs.blob_path(self.variant, sha)
+		os.link(blob, self.tree / "other-name.bin")
+		self.assertTrue(variant_blobs.blob_intact(self.variant, sha))
+		before = blob.stat()
+		# A write through the other name, its size and time put back: the
+		# identity cache still holds "good".
+		with open(self.tree / "other-name.bin", "r+b") as handle:
+			handle.write(b"evil")
+		os.utime(blob, ns=(before.st_atime_ns, before.st_mtime_ns))
+		self.assertFalse(variant_blobs.blob_intact(self.variant, sha))
+		self.assertFalse(blob.exists(), "the corrupt blob left the store")
+
+	def test_a_shared_file_is_never_written_in_place(self):
 		outside = Path(self.temp.name) / "native.txt"
 		outside.write_bytes(b"native")
 
@@ -986,8 +1002,27 @@ class SettleReports(unittest.TestCase):
 				handle.write(b"N")
 			return {"n": 2}
 
-		with self.assertRaisesRegex(RuntimeError, "shared file"):
+		with self.assertRaisesRegex(PermissionError, "refused an in-place write"):
 			run_build(self.variant, [("link", link, ()), ("rewrite", rewrite, ())])
+		self.assertEqual(outside.read_bytes(), b"native", "the shared bytes were never written")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"native")
+
+	def test_a_shared_file_replaced_atomically_keeps_the_other_name(self):
+		outside = Path(self.temp.name) / "native.txt"
+		outside.write_bytes(b"native")
+
+		def link():
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			os.link(outside, self.tree / "a" / "linked.txt")
+			return {"n": 1}
+
+		def replace():
+			write_atomically(self.tree / "a" / "linked.txt", b"rewritten")
+			return {"n": 2}
+
+		self.build([("link", link, ()), ("replace", replace, ())])
+		self.assertEqual(outside.read_bytes(), b"native")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"rewritten")
 
 
 if __name__ == "__main__":
