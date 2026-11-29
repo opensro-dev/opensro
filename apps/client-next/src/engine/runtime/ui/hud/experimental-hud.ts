@@ -183,6 +183,13 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						description: "Drifting clouds, sun glow and rim light."
 					},
 					{
+						// Port-only, not native: the world is drawn clear.
+						key: "hideWeather",
+						id: "experimental-hide-weather",
+						label: "Hide weather",
+						description: "No rain, snow or storm sky on your screen."
+					},
+					{
 						// Port-only, not native (#2094).
 						key: "ambientOcclusion",
 						id: "experimental-ambient-occlusion",
