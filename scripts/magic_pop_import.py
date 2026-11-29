@@ -23,7 +23,7 @@ byte-identical:
 
 and stages every prize item the tree lacks in its own shard
 (itemdata_190004.txt) under fresh, marker-kept identities. Every such item
-is v1.696 event Seal gear (ITEM_EVENT_*_RARE, degrees 1 to 10): the native
+is v1.696 event Seal gear (ITEM_EVENT_*_RARE, degrees 1 to 9): the native
 rare row with one cell more, the "maximum sockets" parameter, which the
 v1.150 layout has no reader for and which this import resets to its
 unused value. The event rows reuse the native names, models and icons;
@@ -32,8 +32,16 @@ the asset closure copies whatever this tree does not have yet.
 The pool rules (owner, 2026-11-27):
   - sets 1 and 2 only: the premium card's sets 3 and 4 are out of scope;
   - no degree-11 prize: a row whose minimum level cap (column 16) is 101
-    or more is dropped (degree 10 rows, cap 91, stay; the server
-    opens them at cap 90, gacha/catalog.go degree10OpensAt);
+    or more is dropped;
+  - no degree-10 gear (owner, 2026-11-30): the shard's 10th degree is
+    disabled until the level cap moves, so degree-10 equipment rows
+    (cap 91) are dropped like degree 11's; degree-10 expendables (the
+    alchemy stones) are not gear and stay;
+  - Seal-tier odds (owner, 2026-11-30, port-only): the later pool pays
+    Star, Moon and Sun entries of a degree at one chance; here a gear
+    entry's chance scales by its tier, Star x3, Moon x2, Sun x1 over 3,
+    the ladder the monster rare table keeps, so Sun stays the rarest
+    prize of its degree;
   - WITHHELD below: prizes the owner dropped, and win prizes whose wear
     effect a later change adds (each such change deletes its line);
   - the lose set ships every native prize as it is (owner, 2026-11-28):
@@ -93,7 +101,7 @@ GACHA_TABLES = (POOL_TABLE, NPC_MAP_TABLE, TREE_TABLE)
 # entry, ..., minimum level cap (the client shows a prize only when the
 # level cap reaches it, v1.696 0x7D47A0).
 POOL_COLUMNS = 20
-POOL_ENABLED, POOL_SET, POOL_REWARD, POOL_ENTRY, POOL_MIN_LEVEL = 0, 1, 2, 5, 15
+POOL_ENABLED, POOL_SET, POOL_REWARD, POOL_CHANCE, POOL_ENTRY, POOL_MIN_LEVEL = 0, 1, 2, 3, 5, 15
 NORMAL_SETS = ("1", "2")
 # Degree 11 opens at cap 101 (degree 10 at 91).
 DROPPED_MIN_LEVEL = 101
@@ -174,6 +182,37 @@ def gear_degree(row):
 		return 0
 	item_class = int(row[items.CLASS])
 	return (item_class - 1) // items.CLASSES_PER_DEGREE + 1 if item_class > 0 else 0
+
+
+# The Seal tiers by codename suffix (enterworld/itemgrade.go: A is Star,
+# B is Moon, C is Sun) and the odds weight of each (owner, 2026-11-30):
+# a gear entry's authored chance is its Star chance, and Moon and Sun
+# scale by 2/3 and 1/3, never below 1 in 10000.
+TIER_SUFFIXES = ("_A_RARE", "_B_RARE", "_C_RARE")
+TIER_WEIGHTS = (3, 2, 1)
+
+
+# ================
+# seal_tier
+#
+# The Seal tier a prize codename names, or None: only the plain rare
+# suffixes count (a _SET_A_RARE piece is the set family's other ladder
+# and its rows are degree 11, already dropped).
+# ================
+def seal_tier(code):
+	for tier, suffix in enumerate(TIER_SUFFIXES):
+		if code.endswith(suffix):
+			return tier
+	return None
+
+
+# ================
+# tier_chance
+#
+# One gear entry's chance under the tier ladder.
+# ================
+def tier_chance(chance, tier):
+	return max(1, chance * TIER_WEIGHTS[tier] // len(TIER_WEIGHTS))
 
 
 # ================
@@ -373,6 +412,17 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 			later_by_code.setdefault(row[items.CODENAME], row)
 		later_codes = {row[items.IDENTITY]: row[items.CODENAME] for row in later_rows}
 		pool, dropped = select_pool(read_later.rows(SOURCE_POOL), later_codes)
+		# Degree-10 gear leaves (owner, 2026-11-30): the shard's 10th
+		# degree is disabled until the cap moves. Expendables of that
+		# degree (the alchemy stones) are not gear and stay.
+		kept_pool = []
+		for row, code in pool:
+			if gear_degree(later_by_code[code]) == 10:
+				reason = "dropped: degree 10 gear"
+				dropped[reason] = dropped.get(reason, 0) + 1
+				continue
+			kept_pool.append((row, code))
+		pool = kept_pool
 		npc_rows = [row for row in read_later.rows(SOURCE_NPC_MAP) if row and row[0].strip()]
 		tree_rows = [row for row in read_later.rows(SOURCE_TREE) if row and row[0].strip()]
 		if any(len(row) != TREE_COLUMNS for row in tree_rows):
@@ -411,6 +461,11 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 	for row, code in pool:
 		cells = list(row)
 		cells[POOL_REWARD] = str(ids[code])
+		# Seal-tier odds (owner, 2026-11-30): the authored chance is the
+		# Star chance; Moon and Sun entries scale down the ladder.
+		tier = seal_tier(code)
+		if tier is not None and gear_degree(later_by_code[code]):
+			cells[POOL_CHANCE] = str(tier_chance(int(cells[POOL_CHANCE]), tier))
 		pool_out.append(cells)
 	staged.sort(key=lambda row: int(row[items.IDENTITY]))
 	manifest = safe_target(text_root, "itemdata.txt")
@@ -444,6 +499,7 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 			"The server reads gachaitemset_v1696.txt only with SRO_MAGIC_POP_V1696 on.",
 			"v1.696 authors no glow or seal row for ITEM_EVENT_ gear; none is added.",
 			"Premium card sets 3 and 4 are not staged.",
+			"Owner balance (2026-11-30, port-only): no degree-10 gear, and gear chances scale Star x3, Moon x2, Sun x1 over 3.",
 		],
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
