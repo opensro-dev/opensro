@@ -114,14 +114,33 @@ func TestNasrunLuckyDropsJewelOnlyInTheMiddle(t *testing.T) {
 /*
 ================
 TestNasrunLuckyDropsOffNative
+
+Both switches off is native; the system alone also pays no lucky drop.
+Winning rolls and imported prize rows cannot bypass the reward switch.
 ================
 */
 func TestNasrunLuckyDropsOffNative(t *testing.T) {
-	actor, _, result := tokenKillRoll(t, false, dropRollWinsAll, dropPrizeRefs, nil)
-	if bagCount(actor, nasrunDropSpiritMale) != 0 || bagCount(actor, nasrunDropJewel) != 0 {
-		t.Fatalf("off, the kill paid a drop: %+v", actor.MissionInventory)
-	}
-	if got := dropNotices(result.Frames); got != 0 {
-		t.Fatalf("off, %d actor drop notices", got)
+	for _, scenario := range []struct {
+		name   string
+		socket bool
+	}{
+		{name: "both off native", socket: false},
+		{name: "system only", socket: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			actor, partner, result := tokenKillWithOptions(t, nasrunKillOptions{
+				socket: scenario.socket, tokens: false, roll: dropRollWinsAll, prizes: dropPrizeRefs,
+			})
+			for _, character := range []*enterworld.Character{actor, partner} {
+				if character.NasrunTokens != 0 || bagCount(character, nasrunDropSpiritMale) != 0 ||
+					bagCount(character, nasrunDropSpiritFemale) != 0 || bagCount(character, nasrunDropJewel) != 0 {
+					t.Fatalf("rewards off paid character %s: tokens=%d bag=%+v",
+						character.Name, character.NasrunTokens, character.MissionInventory)
+				}
+			}
+			if dropNotices(result.Frames) != 0 || dropNotices(partnerFrames(result, partner.ID)) != 0 {
+				t.Fatal("rewards off sent a lucky-drop notice")
+			}
+		})
 	}
 }

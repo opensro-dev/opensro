@@ -3,8 +3,8 @@
 
 nasrun_drops.go - Devil's Spirit lucky drops paid in a unique's settlement
 
-Port-only, not native (#3456 step 3d), on with SRO_NASRUN, beside the
-token award (nasrun_tokens.go). The owner picked the odds (2026-11-16,
+Port-only, not native (#3456 step 3d), on with both SRO_NASRUN and
+SRO_NASRUN_UNIQUE_DROPS, beside the token award (nasrun_tokens.go). The owner picked the odds (2026-11-16,
 #3456): on a unique kill, each eligible contributor rolls for a Devil's
 Spirit (10 % easy, 20 % hard) and for Sabakun's jewel (90 %), under
 normal loot rights. The odds are game/nasrun/drops.go; this file rolls

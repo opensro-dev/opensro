@@ -470,8 +470,9 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 	assert.equal( mallTabCaptionLater( "MALL_HOT", 0 ), "Halloween Exclusive" );
 	assert.equal( mallTabCaptionLater( "MALL_HOT", 1 ), "Halloween Models" );
 	assert.equal( mallTabCaptionLater( "MALL_HOT", 2 ), "Recommended" );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 1 ), "Gears" );
 	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 0 ), undefined );
+	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 1 ), undefined );
+	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 2 ), undefined );
 	assert.equal( mallTabCaptionLater( "MALL_ARCHEMY", 2 ), "Others" );
 	assert.equal( mallBadgeMark( "new" )?.letter, "N" );
 	assert.equal( mallBadgeMark( "hot" )?.letter, "H" );

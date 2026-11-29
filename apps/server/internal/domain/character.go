@@ -470,7 +470,7 @@ type Character struct {
 	// on unique kills and spent at the token shop; NasrunTokenDay is the
 	// token day (nasrun.TokenDay) NasrunTokenDayCount belongs to, the
 	// tokens earned that day under the daily cap (port-only, not native:
-	// SRO_NASRUN, game/nasrun/tokens.go; schema 46). Bound to the
+	// SRO_NASRUN_UNIQUE_DROPS, game/nasrun/tokens.go; schema 46). Bound to the
 	// character: nothing moves a balance to another.
 	NasrunTokens        int64 `json:"nasrunTokens,omitempty"`
 	NasrunTokenDay      int64 `json:"nasrunTokenDay,omitempty"`
