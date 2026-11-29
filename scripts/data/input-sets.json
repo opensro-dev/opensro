@@ -19,6 +19,18 @@
 			"@go,version",
 			"!apps/server/.generated/game-data/1.150/server/manifest.json",
 			"!.generated/client-public/assets/packs/manifest.json"
+		],
+		"variant": [
+			"apps/client-next",
+			"apps/server",
+			"scripts",
+			"docs/features",
+			"docs/pet-expansion",
+			"package.json",
+			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
+			"@node,--version",
+			"@go,version"
 		]
 	}
 }
