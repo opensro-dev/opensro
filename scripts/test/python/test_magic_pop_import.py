@@ -277,10 +277,10 @@ class MagicPopImportTest(unittest.TestCase):
 	#
 	# The owner's balance (2026-11-30): a degree's Star chance is the
 	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
-	# leaves the pool while a degree-10 expendable (the stone the tree
-	# already has) stays and pays the curve's degree-10 chance.
+	# leaves the pool, and so does the Luck stone (a shop good), while
+	# the degree-10 argument never touches expendables as such.
 	# ================
-	def test_tier_odds_and_degree_ten_gear(self):
+	def test_tier_odds_degree_ten_and_shop_stones(self):
 		later_items = [
 			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
 			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
@@ -294,9 +294,6 @@ class MagicPopImportTest(unittest.TestCase):
 			pool_row(1, 41003, 3000, 3), pool_row(1, 41004, 8, 4, min_level=91),
 			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
 		]
-		self.assertEqual(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01"), 3000)
-		self.assertEqual(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_09"), 30)
-		self.assertIsNone(pop.stone_chance("ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09"))
 		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
 			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
 		with tempfile.TemporaryDirectory() as root:
@@ -305,14 +302,13 @@ class MagicPopImportTest(unittest.TestCase):
 			summary = self.run_import(later, native, output, {})
 			rows = self.pool(text_root)
 			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			self.assertEqual(sorted(by_entry), ["1", "2", "3", "5", "6"])
+			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
 			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
 			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
 			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
-			# The stone takes the tree's id and pays the degree curve.
-			self.assertEqual(by_entry["5"][pop.POOL_REWARD], str(NATIVE_STONE))
-			self.assertEqual(by_entry["5"][pop.POOL_CHANCE], "8")
-			self.assertEqual(summary["pool"]["dropped"], {"dropped: degree 10 gear": 1})
+			self.assertEqual(summary["pool"]["dropped"], {
+				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
+			})
 			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
 
 	# ================
@@ -454,11 +450,13 @@ class MagicPopImportTest(unittest.TestCase):
 			"ITEM_ETC_E090429_ROC_M": "pending: Roc flag",
 			"ITEM_ETC_E090429_GACHA_ROC_W": "pending: Roc flag",
 			"ITEM_ETC_E060529_GACHA_GOLDDRAGONFLAG_F": "pending: gold dragon flag",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01": "dropped: shop stone",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10": "dropped: shop stone",
 		}
 		for code, reason in cases.items():
 			self.assertTrue((pop.withheld_reason(code) or "").startswith(reason), code)
 		for code in ("ITEM_EVENT_CH_SWORD_01_A_RARE", "ITEM_ETC_E060517_MON_GENERATION_BOX",
-				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01",
+				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_01",
 				# The lose set ships as native (owner, 2026-11-28).
 				"ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100",
 				"ITEM_ETC_SUMMON_FLOWER_05", "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA"):

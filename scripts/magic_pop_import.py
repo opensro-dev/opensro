@@ -42,10 +42,10 @@ The pool rules (owner, 2026-11-27):
     entry's chance scales by its tier, Star x3, Moon x2, Sun x1 over 3,
     the ladder the monster rare table keeps, so Sun stays the rarest
     prize of its degree;
-  - stone odds (owner, 2026-11-30, port-only): the later pool pays the
-    Luck and Steady stones at 100% up to degree 7 (80/70/50% above);
-    here they pay the gear entries' degree curve below, so one rule
-    prices the whole machine;
+  - no Luck or Steady stones (owner, 2026-11-30): the Jangan alchemy
+    shop sells both at 5,000,000 gold (degrees 9, Steady also 10), so
+    a card-priced stone entry can only undercut that shop or, at gear
+    odds, trap the player; the stones leave the pool (WITHHELD below);
   - WITHHELD below: prizes the owner dropped, and win prizes whose wear
     effect a later change adds (each such change deletes its line);
   - the lose set ships every native prize as it is (owner, 2026-11-28):
@@ -129,6 +129,10 @@ CHARACTER_ID, CHARACTER_CODE = 1, 2
 WITHHELD = (
 	# Owner, 2026-11-27: the v1.696 fellow pets have no server lane.
 	(re.compile(r"^ITEM_(EVENT|PRE)_PET2_SCROLL_"), "dropped: PET2 fellow pet scroll"),
+	# Owner, 2026-11-30: the Luck and Steady stones are shop goods
+	# (5,000,000 gold at the Jangan alchemy shop); a card-priced entry
+	# can only undercut the shop or trap the player against it.
+	(re.compile(r"^ITEM_ETC_ARCHEMY_MAGICSTONE_(LUCK|SOLID)_\d\d$"), "dropped: shop stone"),
 	# Pending: event Spirits (3.1.14.x) grant no ability yet.
 	(re.compile(r"^ITEM_EVENT_AVATAR_[MW]_(NASRUN|AMALRUN)_UNIQUE$"), "pending: event Spirit"),
 	# Pending: event avatars (3.1.13.x) need their own import.
@@ -217,27 +221,6 @@ def seal_tier(code):
 # ================
 def tier_chance(chance, tier):
 	return max(1, chance * TIER_WEIGHTS[tier] // len(TIER_WEIGHTS))
-
-
-# The two special stones and the chance curve they pay (owner,
-# 2026-11-30): the gear entries' authored chances by degree, degrees
-# 1 to 10, per 10000. Every other stone kind keeps its authored row.
-STONE_CODES = re.compile(r"^ITEM_ETC_ARCHEMY_MAGICSTONE_(LUCK|SOLID)_(\d{2})$")
-DEGREE_CHANCES = (3000, 2400, 2100, 1500, 1200, 1000, 250, 100, 30, 8)
-
-
-# ================
-# stone_chance
-#
-# The curve chance of a Luck or Steady stone entry, or None for any
-# other prize.
-# ================
-def stone_chance(code):
-	match = STONE_CODES.match(code)
-	if match is None:
-		return None
-	degree = int(match.group(2))
-	return DEGREE_CHANCES[degree - 1] if 1 <= degree <= len(DEGREE_CHANCES) else None
 
 
 # ================
@@ -487,14 +470,10 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 		cells = list(row)
 		cells[POOL_REWARD] = str(ids[code])
 		# Seal-tier odds (owner, 2026-11-30): the authored chance is the
-		# Star chance; Moon and Sun entries scale down the ladder. A
-		# Luck or Steady stone pays the degree curve instead.
+		# Star chance; Moon and Sun entries scale down the ladder.
 		tier = seal_tier(code)
 		if tier is not None and gear_degree(later_by_code[code]):
 			cells[POOL_CHANCE] = str(tier_chance(int(cells[POOL_CHANCE]), tier))
-		stone = stone_chance(code)
-		if stone is not None:
-			cells[POOL_CHANCE] = str(stone)
 		pool_out.append(cells)
 	staged.sort(key=lambda row: int(row[items.IDENTITY]))
 	manifest = safe_target(text_root, "itemdata.txt")
@@ -528,7 +507,7 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 			"The server reads gachaitemset_v1696.txt only with SRO_MAGIC_POP_V1696 on.",
 			"v1.696 authors no glow or seal row for ITEM_EVENT_ gear; none is added.",
 			"Premium card sets 3 and 4 are not staged.",
-			"Owner balance (2026-11-30, port-only): no degree-10 gear, gear chances scale Star x3, Moon x2, Sun x1 over 3, and the Luck/Steady stones pay the gear degree curve.",
+			"Owner balance (2026-11-30, port-only): no degree-10 gear, gear chances scale Star x3, Moon x2, Sun x1 over 3, and no Luck/Steady stone prizes (shop goods).",
 		],
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
