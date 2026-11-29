@@ -664,6 +664,11 @@ class Runner:
 	# journal-less build starts from the cleared tree instead.
 	# ================
 	def begin(self, force: bool = False):
+		# Code keys, the tree check, repair and rollback: one action.
+		with action_deadline.Watch("begin", self.variant / ".state"):
+			return self.begin_action(force)
+
+	def begin_action(self, force: bool = False):
 		# What an earlier build kept and never took back is stale now.
 		variant_reuse.clear(self.variant)
 		self.fresh = force or self.journal is None
@@ -845,14 +850,18 @@ class Runner:
 	# key moved runs, recording a fresh effect.
 	# ================
 	def result(self, index: int):
+		# The whole action is under the deadline (action_deadline.py): key
+		# evaluation, the snapshot, the importer, the effect record, the
+		# blob store and the checkpoint, not the importer alone.
 		started = time.perf_counter()
-		build_progress.begin_step(self.steps[index]["name"])
-		try:
-			value, how = self.settle_step(index)
-		finally:
-			build_progress.end_step()
-		if how == "ran":
-			self.checkpoint()
+		with action_deadline.Watch(self.steps[index]["name"], self.variant / ".state"):
+			build_progress.begin_step(self.steps[index]["name"])
+			try:
+				value, how = self.settle_step(index)
+			finally:
+				build_progress.end_step()
+			if how == "ran":
+				self.checkpoint()
 		# One line a step, so a slow build names the step that cost it (#4251).
 		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
 		return value
@@ -899,10 +908,9 @@ class Runner:
 			self.view = variant_snapshot.SnapshotView(self.variant)
 		before = self.view.copy()
 		viewed = time.perf_counter()
-		with action_deadline.Watch(step["name"], self.variant / ".state"):
-			value, reads, code, imported, functions, tree_reads = record_run(
-				lambda: step["function"](*arguments), self.variant
-			)
+		value, reads, code, imported, functions, tree_reads = record_run(
+			lambda: step["function"](*arguments), self.variant
+		)
 		ran = time.perf_counter()
 		log = _last_run["writes"]
 		if log is not None and log.opaque is None and any(
@@ -990,6 +998,11 @@ class Runner:
 	# Journal the build that succeeded, in the state beside the tree.
 	# ================
 	def finish(self):
+		# The journal, the settle and the content ledger's commit: one action.
+		with action_deadline.Watch("finish", self.variant / ".state"):
+			return self.finish_action()
+
+	def finish_action(self):
 		variant_blobs.save_digests(self.variant)
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
