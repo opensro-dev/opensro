@@ -6,6 +6,7 @@ formats.mjs - native asset compilation
 ===========================================================================
 */
 import { readMeshCloth } from "../../shared/meshCloth.mjs";
+import { readBmsSectionOffsets } from "../../shared/bmsSections.mjs";
 import { parseModDataSection } from "../../shared/bsrModifiers.mjs";
 import path from "node:path";
 import { sha256Hex } from "../../shared/hash.mjs";
@@ -95,7 +96,7 @@ export function parseJmxBmsStaticMesh( buffer, sourcePath = "<memory>" ) {
 	const signature = readSignature( buffer, BMS_SIGNATURE, sourcePath );
 	ensureAvailable( buffer, 0, 0x3c, sourcePath );
 
-	const headerOffsets = readUInt32Array( buffer, 0x0c, 12 );
+	const headerOffsets = readBmsSectionOffsets( buffer, sourcePath );
 	const metadata = readBmsMetadata( buffer, sourcePath );
 	const vertices = readBmsStaticVertices( buffer, headerOffsets[0], headerOffsets[1], metadata, sourcePath );
 	const triangles = readBmsTriangleIndices( buffer, headerOffsets[2], headerOffsets[3], sourcePath );
@@ -134,6 +135,15 @@ export function parseJmxBmsStaticMesh( buffer, sourcePath = "<memory>" ) {
 // The v1.150 writer (CPrimMtrl_Serialize @00a62d90 -> 00a62cc0) has no such
 // field, and none of the 2374 v1.150 BMTs sets the bit; all 214 v1.696 BMTs
 // parse to their exact length with it (scan 2026-11-12, the word always 0).
+//
+// The v2.355 export also holds sets whose writer raised the flag WITHOUT
+// writing the field (25 of 4620 sets, every flagged material in the file;
+// 4 sets carry the field). No flag or tail byte tells them apart, and no
+// file mixes the two, so the layout is a per-file fact: read the set with
+// the field, and only when that reading does not land exactly at the end,
+// read it without. A set neither reading consumes exactly is refused.
+// Inference (no later reader was available to disassemble); scan
+// 2026-11-29, 0 sets where both readings fit.
 const BMT_NORMAL_MAP_FLAG = 0x2000;
 
 /*
@@ -147,15 +157,42 @@ kept as data only and is not a texture dependency.
 export function parseJmxBmtMaterialSet( buffer, sourcePath = "<memory>" ) {
 	const signature = readSignature( buffer, BMT_SIGNATURE, sourcePath );
 	ensureAvailable( buffer, SIGNATURE_BYTES, 4, sourcePath );
-
-	let offset = SIGNATURE_BYTES;
-	const materialCount = buffer.readUInt32LE( offset );
-	offset += 4;
-
+	const materialCount = buffer.readUInt32LE( SIGNATURE_BYTES );
 	if ( materialCount > MAX_BMT_MATERIALS ) {
 		throw new Error( `${sourcePath}: suspicious BMT material count ${materialCount}` );
 	}
 
+	let materials;
+	try {
+		materials = readBmtMaterials( buffer, materialCount, true, sourcePath );
+	} catch ( withField ) {
+		try {
+			materials = readBmtMaterials( buffer, materialCount, false, sourcePath );
+		} catch {
+			throw withField;
+		}
+	}
+
+	return {
+		sourcePath: normalizeAssetPath( sourcePath ),
+		signature,
+		byteLength: buffer.length,
+		materialCount,
+		materials
+	};
+}
+
+/*
+================
+readBmtMaterials
+
+One reading of the material list: normalMapField says whether a flagged
+material carries the later normal-map field. Throws unless the reading
+consumes the buffer exactly.
+================
+*/
+function readBmtMaterials( buffer, materialCount, normalMapField, sourcePath ) {
+	let offset = SIGNATURE_BYTES + 4;
 	const materials = [];
 	for ( let materialIndex = 0; materialIndex < materialCount; materialIndex += 1 ) {
 		const byteOffset = offset;
@@ -193,7 +230,7 @@ export function parseJmxBmtMaterialSet( buffer, sourcePath = "<memory>" ) {
 		offset += 3;
 
 		let normalMap = null;
-		if ( flags & BMT_NORMAL_MAP_FLAG ) {
+		if ( normalMapField && (flags & BMT_NORMAL_MAP_FLAG) ) {
 			const normalMapName = readCountedString( buffer, offset, sourcePath );
 			offset = normalMapName.nextOffset;
 			ensureAvailable( buffer, offset, 4, sourcePath );
@@ -224,14 +261,7 @@ export function parseJmxBmtMaterialSet( buffer, sourcePath = "<memory>" ) {
 	if ( offset !== buffer.length ) {
 		throw new Error( `${sourcePath}: consumed ${offset} bytes but file has ${buffer.length}` );
 	}
-
-	return {
-		sourcePath: normalizeAssetPath( sourcePath ),
-		signature,
-		byteLength: buffer.length,
-		materialCount,
-		materials
-	};
+	return materials;
 }
 
 /*

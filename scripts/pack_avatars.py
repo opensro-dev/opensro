@@ -57,6 +57,8 @@ TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.
 # The top-level folders an avatar's closure can touch in the flattened
 # export tree; effect programs (.efp) are indexed wherever they sit.
 RESOURCE_FOLDERS = ("res", "prim", "icon", "icon64", "server_dep", "effect", "slot_effect")
+# Particles.pk2 files (meshes/, textures/) in the export tree sit under this folder.
+PARTICLES_FOLDER = "particles"
 # The pet shards, clear of the importer's own outputs (pet_import
 # ARCHIVE_SOURCE writes the *_150000 shards) and named so each manifest
 # reader accepts them (skilldata_enc.SHARD_NAME).
@@ -110,23 +112,35 @@ class FileBlob:
 # export_archives
 #
 # (data, index) archives over the export tree. Data and Media see every
-# indexed path (lookups are exact per archive); Particles sees only the
-# effect programs, whose bare names the closure suffix-matches.
+# indexed path (lookups are exact per archive); Particles sees the effect
+# programs, whose bare names the closure suffix-matches, and the files
+# under PARTICLES_FOLDER at their Particles.pk2 paths (the export ships no
+# particle meshes or textures, so the owner's tree supplies the few an
+# avatar names, as the zip's own particles/ folder carries them).
 # ================
 def export_archives(root):
 	blob = FileBlob()
-	index = {}
+	index, particles = {}, {}
 	files = [path for path in root.rglob("*") if path.is_file()
-		and (path.relative_to(root).parts[0] in RESOURCE_FOLDERS or path.suffix.lower() == ".efp")]
+		and (path.relative_to(root).parts[0] in RESOURCE_FOLDERS + (PARTICLES_FOLDER,)
+			or path.suffix.lower() == ".efp")]
 	for path in sorted(files):
-		key = shared.normalized_path(path.relative_to(root).as_posix())
-		if key in index:
+		relative = path.relative_to(root)
+		entry_bytes = path.stat().st_size
+		if relative.parts[0] == PARTICLES_FOLDER:
+			key = shared.normalized_path(Path(*relative.parts[1:]).as_posix())
+			target = particles
+		else:
+			key = shared.normalized_path(relative.as_posix())
+			target = index
+		if key in target:
 			raise ValueError(f"duplicate export path: {key}")
-		index[key] = sro_pk2.Entry(key, blob.add(path, path.stat().st_size), path.stat().st_size)
+		target[key] = sro_pk2.Entry(key, blob.add(path, entry_bytes), entry_bytes)
+	particles.update({key: entry for key, entry in index.items() if key.endswith(".efp")})
 	archives = {
 		"Data": (blob, dict(index)),
 		"Media": (blob, dict(index)),
-		"Particles": (blob, {key: entry for key, entry in index.items() if key.endswith(".efp")}),
+		"Particles": (blob, particles),
 	}
 	return archives
 

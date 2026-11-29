@@ -262,6 +262,28 @@ def fake_pet_closure(pending, native, staging, archives, posture=None):
 	return records
 
 
+class ExportArchiveTests(unittest.TestCase):
+	# ================
+	# test_particles_folder_feeds_only_the_particles_archive
+	#
+	# A particle texture under the export's particles/ folder resolves at
+	# its Particles.pk2 path, and Data/Media never see it.
+	# ================
+	def test_particles_folder_feeds_only_the_particles_archive(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			(root / "particles" / "textures").mkdir(parents=True)
+			(root / "particles" / "textures" / "oura_25.ddj").write_bytes(b"glow")
+			(root / "res").mkdir()
+			(root / "res" / "spark.efp").write_bytes(b"efp")
+			archives = packer.export_archives(root)
+			blob, particles = archives["Particles"]
+			self.assertEqual(sorted(particles), ["res/spark.efp", "textures/oura_25.ddj"])
+			self.assertEqual(packer.sro_pk2.payload(blob, particles["textures/oura_25.ddj"]), b"glow")
+			self.assertNotIn("textures/oura_25.ddj", archives["Data"][1])
+			self.assertNotIn("particles/textures/oura_25.ddj", archives["Data"][1])
+
+
 class PetPackTests(unittest.TestCase):
 	# ================
 	# stage

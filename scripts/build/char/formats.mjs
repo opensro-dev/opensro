@@ -6,6 +6,7 @@ formats.mjs - native asset compilation
 ===========================================================================
 */
 import { readMeshCloth } from "../shared/meshCloth.mjs";
+import { readBmsSectionOffsets } from "../shared/bmsSections.mjs";
 import { parseModDataSection } from "../shared/bsrModifiers.mjs";
 // SRO skinned-character file parsers (build-time).
 // Formats reverse-engineered and validated against the native client.
@@ -289,7 +290,7 @@ parseSkinnedBms
 */
 export function parseSkinnedBms( buf, where = "<bms>" ) {
 	readSig( buf, BMS_SIG, where );
-	const ptr = readU32Array( buf, 0x0c, 12 );
+	const ptr = readBmsSectionOffsets( buf, where );
 
 	// metadata @0x3c: u32,u32,u32, meshName, materialName, then u32 vertexFlags
 	let o = 0x3c + 12;
