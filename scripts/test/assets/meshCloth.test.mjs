@@ -113,6 +113,16 @@ test("a character GLB drops an edge between two immovable vertices and the solvi
 	assert.ok( positions.every( Number.isFinite ) );
 	// The pins stay on their anchors.
 	assert.deepEqual( [ ...positions.subarray( 0, 6 ) ], [ ...anchors.subarray( 0, 6 ) ] );
+	// A broken native traversal is refused, never filtered into shape.
+	const parsed = readMeshCloth( bytes, offsets, 4, false );
+	for ( const order of [ [ 3, 1, 0 ], [ 3, 1, 1, 2 ], [ 3, 1, 0, 4 ] ] ) {
+		assert.throws( () => movableCloth( { ...parsed, order } ), /Invalid native cloth traversal/ );
+	}
+	assert.throws(
+		() => movableCloth( { ...parsed, constraints: [ ...parsed.constraints.slice( 0, 3 ), [ 0, 9, 1 ] ] } ),
+		/Invalid native cloth traversal/
+	);
+	assert.throws( () => movableCloth( { ...parsed, mobility: [ 0, 0, NaN, .5 ] } ), /Invalid native cloth traversal/ );
 	// Every edge immovable: there is no cloth to simulate.
 	const still = clothStreams( vertices.slice( 0, 2 ), [ [ 0, 1, .5 ] ], [ 0 ] );
 	assert.equal( movableCloth( readMeshCloth( still.bytes, still.offsets, 2, false ) ), undefined );
