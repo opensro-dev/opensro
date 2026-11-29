@@ -204,4 +204,26 @@ def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
 # Whether the store holds every blob an effect lays.
 # ================
 def blobs_present(variant_root: Path, effect: list[list]) -> bool:
-	return all(sha is None or blob_path(variant_root, sha).is_file() for _, sha in effect)
+	return all(sha is None or blob_intact(variant_root, sha) for _, sha in effect)
+
+
+# ================
+# blob_intact
+#
+# Whether the store holds the blob for sha with exactly those bytes (by
+# identity_digest: hashed once per file identity, again after any write
+# moves its time). A blob whose bytes are not its name's is removed (the
+# store's own name only; another link to the inode keeps its bytes), so
+# a corrupt blob never lays a corrupt file back: the caller runs the
+# step that makes it instead.
+# ================
+def blob_intact(variant_root: Path, sha: str) -> bool:
+	blob = blob_path(variant_root, sha)
+	try:
+		if identity_digest(variant_root, blob) == sha:
+			return True
+	except OSError:
+		return False
+	print(f"variant: blob {sha[:12]} does not hold its bytes; removed", flush=True)
+	blob.unlink(missing_ok=True)
+	return False

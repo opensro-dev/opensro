@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import child_outputs
 import tree_scan
 import variant_settle
 import variant_tree_reads
@@ -46,7 +47,9 @@ def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
 # 3 s each on an idle disk): 45 steps paid about 4.5 min a build for
 # what these events already name. A step that starts a process, loads a
 # native library or runs installed package code can change files no
-# event reports; it is opaque, and its snapshot is taken in full.
+# event reports; it is opaque, and its snapshot is taken in full, unless
+# its caller declared what the child writes (child_outputs.declared):
+# the declared paths join the log instead.
 #
 # os.mkdir is not one of them: a new folder holds no file the snapshot
 # counts, and each file later put in it raises its own event. Counted,
@@ -70,6 +73,24 @@ class WriteLog:
 	def __init__(self):
 		self.paths: set[str] = set()
 		self.opaque: str | None = None
+		# A child process or native call ran under a declaration: what the
+		# full verification checks (advance).
+		self.declared = False
+		self.declarations: list = []
+		# Files opened for writing in place while they shared their inode
+		# (with the blob store, the native tree, another variant): the
+		# write reached every other name of those bytes. Observed only; the
+		# runner fails the step (copy on write: write_atomically).
+		self.shared_writes: set[str] = set()
+
+	def in_place(self, path):
+		if isinstance(path, int) or path is None:
+			return
+		try:
+			if os.lstat(path).st_nlink > 1:
+				self.shared_writes.add(os.path.abspath(os.fsdecode(os.fspath(path))))
+		except (OSError, TypeError):
+			pass
 
 	def add(self, path):
 		if isinstance(path, int) or path is None:
@@ -86,14 +107,46 @@ class WriteLog:
 			if isinstance(mode, str):
 				if any(mark in mode for mark in ("w", "a", "x", "+")):
 					self.add(args[0])
+					if "x" not in mode:
+						self.in_place(args[0])
 			elif isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC):
 				self.add(args[0])
+				if flags & (os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_TRUNC) and not flags & os.O_EXCL:
+					self.in_place(args[0])
 		elif event in WRITE_EVENTS:
 			for position in WRITE_EVENTS[event]:
 				if position < len(args):
 					self.add(args[position])
+			if event == "os.truncate" and args:
+				self.in_place(args[0])
 		elif event in variant_tree_reads.OPAQUE_EVENTS:
-			self.opaque = self.opaque or event
+			# The three classes of child_outputs.py: a library on the
+			# read-only list, a call under a declaration (read-only, or a
+			# managed writer whose manifest is read when the step ends), or
+			# unknown, which keeps the full scan.
+			if event == "ctypes.dlopen" and args and child_outputs.read_only_library(args[0]):
+				return
+			declaration = child_outputs.active()
+			if declaration is None:
+				self.opaque = self.opaque or event
+				return
+			self.declared = True
+			if declaration not in self.declarations:
+				self.declarations.append(declaration)
+
+	# ================
+	# close
+	#
+	# After the step: each managed writer's manifest joins the log, and a
+	# writer whose manifest could not be read leaves the step unknown.
+	# ================
+	def close(self):
+		for declaration in self.declarations:
+			if declaration.writes is None:
+				self.opaque = self.opaque or "a managed writer named no readable output manifest"
+				continue
+			for path in declaration.writes:
+				self.add(path)
 
 
 # ================
@@ -159,12 +212,27 @@ class SnapshotView:
 	#
 	# The view after a step that changed these paths (a WriteLog), or a
 	# full scan when the log is opaque or missing, or names the content
-	# root or a folder above it.
+	# root or a folder above it. Under full verification
+	# (SRO_VERIFY_VARIANT_TREE=1) a log that leaned on a declaration is
+	# checked against a full scan, and a change it did not name refuses
+	# the build: a declaration that lies must not become trusted.
 	# ================
 	def advance(self, log: "WriteLog | None"):
 		if log is None or log.opaque is not None:
 			self.rescan()
 			return
+		self.advance_tracked(log)
+		if log.declared and os.environ.get(variant_settle.VERIFY_ENV) == "1":
+			tracked = self.files
+			self.rescan()
+			moved = sorted(key for key in set(tracked) | set(self.files)
+				if (tracked.get(key) or (None, None))[:2] != (self.files.get(key) or (None, None))[:2])
+			if moved:
+				raise RuntimeError(
+					f"a declared child process wrote {len(moved)} undeclared file(s), first {moved[0]}"
+				)
+
+	def advance_tracked(self, log: "WriteLog"):
 		content = os.path.normcase(os.path.join(self.root, self.content))
 		folders = []
 		for absolute in sorted(log.paths):

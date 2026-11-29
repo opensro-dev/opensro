@@ -29,6 +29,7 @@ with the stat machinery (plan slice B5).
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -46,6 +47,7 @@ from pathlib import Path
 from PIL import Image
 
 import state_document
+import tree_scan
 from build_parallelism import build_jobs
 from rebuild_lock import generated_assets_lock
 from sro_paths import EXTRACTED_ROOT, GAME_ROOT, GENERATED_ROOT
@@ -66,6 +68,15 @@ MANIFEST_PATH = GENERATED_ROOT / "intermediate" / "image-manifest.csv"
 # classifying 25k candidates by header took 186 s of every asset build.
 DISCOVERY_CACHE_PATH = GENERATED_ROOT / "intermediate" / "image-discovery.json"
 DISCOVERY_CACHE_FORMAT = "sro-image-discovery"
+# Each output PNG's SHA-256 by its size and mtime, so a run that converts
+# nothing names every output's content without reading it again. The
+# manifest carries the digests: it is the producer's content record of
+# the images, and the asset build's fingerprint reads it instead of
+# walking 30k outputs (resourceBuildFingerprint.mjs, #4337).
+OUTPUT_DIGEST_CACHE_PATH = GENERATED_ROOT / "intermediate" / "image-output-digests.json"
+OUTPUT_DIGEST_CACHE_FORMAT = "sro-image-output-digests"
+MANIFEST_HEADER = ["source", "output", "kind", "bytes", "sha256"]
+DIGEST_THREADS = 16
 SUPPORTED_EXTENSIONS = {".ddj", ".tga", ".dat"}
 PLAN_FORMAT = "sro-image-plan"
 # Assets handed to a worker per round trip: small enough to balance, large
@@ -120,9 +131,7 @@ def main() -> int:
     # The manifest is written only when it changes: a run that converts
     # nothing leaves its mtime, so the build's stat fingerprints over the
     # intermediate tree (the resource lane memo) stay hits.
-    manifest = io.StringIO(newline="")
-    writer = csv.writer(manifest)
-    writer.writerow(["source", "output", "kind", "bytes"])
+    rows: list[list] = []
 
     # Results come back in input order, so the manifest is identical
     # whatever the process count.
@@ -142,14 +151,8 @@ def main() -> int:
                     skipped += 1
                 else:
                     ok += 1
-                writer.writerow(
-                    [
-                        asset.relative.as_posix(),
-                        output_name(asset),
-                        asset.kind,
-                        detail,
-                    ]
-                )
+                source_bytes, sha = detail
+                rows.append([asset.relative.as_posix(), output_name(asset), asset.kind, source_bytes, sha])
 
             if index == 1 or index % 500 == 0 or index == len(assets):
                 elapsed = time.monotonic() - start
@@ -157,9 +160,18 @@ def main() -> int:
                     f"[{index}/{len(assets)}] converted={ok} skipped={skipped} failed={len(failed)} elapsed={elapsed:.1f}s"
                 )
 
+    fill_output_digests(rows)
+    manifest = io.StringIO(newline="")
+    writer = csv.writer(manifest)
+    writer.writerow(MANIFEST_HEADER)
+    writer.writerows(rows)
     data = manifest.getvalue().encode("utf-8")
-    if not MANIFEST_PATH.exists() or MANIFEST_PATH.read_bytes() != data:
-        MANIFEST_PATH.write_bytes(data)
+    # A partial run (filters) names only some outputs: it neither prunes nor
+    # replaces the full record.
+    if not filters:
+        prune_outputs({row[1] for row in rows})
+        if not MANIFEST_PATH.exists() or MANIFEST_PATH.read_bytes() != data:
+            state_document.write_atomically(MANIFEST_PATH, data)
 
     if failed:
         failure_path = GENERATED_ROOT / "intermediate" / "image-conversion-failures.txt"
@@ -225,19 +237,83 @@ def output_name(asset: ImageAsset) -> str:
 # ================
 # convert_one
 #
-# One asset in a worker process: ("skipped" | "converted", source bytes) or
-# ("failed", the error). Every conversion failure is reported, none raised.
-# mode is "force" (convert), "keep" (the caller holds a current output) or
-# "auto" (convert unless the output is newer than the source).
+# One asset in a worker process: ("skipped" | "converted", (source bytes,
+# output sha256 or None)) or ("failed", the error). A converted output is
+# hashed here, beside the write; a skipped one is named by the main
+# process's digest cache (fill_output_digests). Every conversion failure
+# is reported, none raised. mode is "force" (convert), "keep" (the caller
+# holds a current output) or "auto" (convert unless the output is newer
+# than the source).
 # ================
-def convert_one(asset: ImageAsset, mode: str) -> tuple[str, int | str]:
+def convert_one(asset: ImageAsset, mode: str) -> tuple[str, tuple[int, str | None] | str]:
     try:
         if mode == "keep" or mode == "auto" and output_is_fresh(asset):
-            return "skipped", asset.source.stat().st_size
+            return "skipped", (asset.source.stat().st_size, None)
         convert_asset(asset)
-        return "converted", asset.source.stat().st_size
+        return "converted", (asset.source.stat().st_size, file_sha256(asset.output))
     except Exception as exc:  # noqa: BLE001 - report all conversion failures.
         return "failed", str(exc)
+
+
+# ================
+# file_sha256
+# ================
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# ================
+# fill_output_digests
+#
+# The sha256 column for rows whose output was kept: from the digest cache
+# when the output's size and mtime are the ones it recorded, else read and
+# hashed. A converted row's digest (from its worker) is recorded too. The
+# cache keeps only the current outputs.
+# ================
+def fill_output_digests(rows: list[list]) -> None:
+    cache = state_document.read_document(OUTPUT_DIGEST_CACHE_PATH, OUTPUT_DIGEST_CACHE_FORMAT, "entries") or {}
+    entries: dict[str, list] = {}
+    pending = []
+    for row in rows:
+        output = OUTPUT_ROOT / row[1]
+        try:
+            stat = output.stat()
+        except OSError:
+            row[4] = "<missing>"
+            continue
+        if row[4] is None:
+            known = cache.get(row[1])
+            if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
+                row[4] = known[2]
+            else:
+                pending.append(row)
+                continue
+        entries[row[1]] = [stat.st_size, stat.st_mtime_ns, row[4]]
+    with ThreadPoolExecutor(max_workers=DIGEST_THREADS) as pool:
+        for row, sha in zip(pending, pool.map(lambda row: file_sha256(OUTPUT_ROOT / row[1]), pending)):
+            row[4] = sha
+            stat = (OUTPUT_ROOT / row[1]).stat()
+            entries[row[1]] = [stat.st_size, stat.st_mtime_ns, sha]
+    state_document.write_document(OUTPUT_DIGEST_CACHE_PATH, OUTPUT_DIGEST_CACHE_FORMAT, "entries", entries)
+
+
+# ================
+# prune_outputs
+#
+# Removes outputs no current source makes: an image whose source left the
+# extraction kept its PNG, and a publisher that copies a whole converted
+# folder (convertedImageFolder) published it. The previous manifest names
+# what the last run left, so only its rows are compared; without one the
+# output tree is listed once.
+# ================
+def prune_outputs(current: set[str]) -> None:
+    try:
+        with MANIFEST_PATH.open(newline="", encoding="utf-8") as handle:
+            previous = {row[1] for row in list(csv.reader(handle))[1:] if len(row) > 1}
+    except OSError:
+        previous = {relative for relative, _ in tree_scan.list_files(OUTPUT_ROOT)}
+    for relative in sorted(previous - current):
+        (OUTPUT_ROOT / relative).unlink(missing_ok=True)
 
 
 # ================

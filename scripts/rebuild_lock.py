@@ -626,11 +626,15 @@ def windows_process_alive(pid: int) -> bool:
 	# live lock holder would kill it (with exit code 0, no less). Query instead.
 	import ctypes
 
+	import child_outputs
+
 	PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 	ERROR_ACCESS_DENIED = 5
 	STILL_ACTIVE = 259
 
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	# The probe only asks the kernel; it writes no file.
+	with child_outputs.read_only():
+		kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 	handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
 	if not handle:
 		# Access denied means the pid exists but belongs to another user.

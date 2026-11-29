@@ -43,7 +43,7 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
-import { serverExportsKey } from "../char/npcModelRoster.mjs";
+import { cachedServerExportsKey } from "../char/npcModelRoster.mjs";
 import { codeClosure } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { crossCityTeleportEnabled } from "./crossCityTeleport.mjs";
@@ -54,6 +54,8 @@ import { muhanEnabled } from "./muhan.mjs";
 import { qinshiTombEnabled } from "./qinshiTomb.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
+import { ledgerRoot } from "./publicationLedger.mjs";
+import { gitRootLines, gitWorkTreeIdentity, producedTreeLines, publishedTreeLines } from "./treeIdentity.mjs";
 import { extractedRoot, gameRoot, generatedRoot, publicRoot, rebuildRoot } from "../world/paths.mjs";
 
 const serverSourceRoot = path.resolve(
@@ -64,13 +66,17 @@ const serverSourceRoot = path.resolve(
 // shared tree finds the last build's fingerprint (generatedRoot.mjs).
 const statePath = buildStatePath( "resource-build-fingerprint.json" );
 
+// v13: roots name their identity instead of being walked (treeIdentity.mjs,
+// #4337): source roots by git, extracted/ by the variant content ledger,
+// the public tree by the publication ledger and the pack manifest, the
+// converted images by the converter's manifests.
 // v12: the server exports' bytes replace the Go sources behind them (#4337).
 // v11: source roots hash by content; rebuild-assets is the image conversion only.
 // v10: the effective tomb posture joined the knobs (#2024 follow-up).
 // v9: the pet design joined; it moved from scripts/build into the server (#1631).
 // v8: the Qin-Shi tomb overlay knob and the enterworld roots joined.
 // v7: the code closure and the pack-layout baseline joined the roots.
-const FINGERPRINT_VERSION = 12;
+const FINGERPRINT_VERSION = 13;
 const DIRECTORY_CONCURRENCY = 32;
 // How deep a directory root's recorded folder hashes go: two levels name
 // "public/assets/images" rather than "public", without one row per file.
@@ -80,14 +86,20 @@ const MOVED_ROOTS_SHOWN = 12;
 // The content hashes of the source roots: their own cache, so the lanes
 // keying themselves at once never race the pack builder's.
 const SOURCE_HASH_CACHE_PATH = buildStatePath( "source-hash-cache.json" );
-// What the lanes read from .generated/intermediate: the image conversion
-// (convert_images.py's OUTPUT_ROOT, MANIFEST_PATH, DISCOVERY_CACHE_PATH and
-// failure list). The texture-variant, block-texture and terrain-tile
-// caches there belong to steps no lane memo covers, and each keys itself
-// by its own digests; counting them made a build that refilled one miss
-// every lane on the next.
-const IMAGE_CONVERSION_PARTS = [
-	"images",
+// The code closure under the checkout's identity (codeEntriesClosure). The
+// path holds the checkout's name: worktrees share the build state.
+const CODE_CLOSURE_CACHE_PATH = buildStatePath(
+	`code-closure-${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
+);
+const CODE_CLOSURE_CACHE_VERSION = 1;
+// What the lanes read from .generated/intermediate: the image conversion,
+// named by its producer's manifests (convert_images.py MANIFEST_PATH,
+// DISCOVERY_CACHE_PATH and the failure list). The manifest names every
+// converted image with its source and size, and the converter rewrites it
+// on any conversion, so the 30,766 images below it are not walked. The
+// texture-variant, block-texture and terrain-tile caches there belong to
+// steps no lane memo covers, and each keys itself by its own digests.
+const IMAGE_CONVERSION_MANIFESTS = [
 	"image-manifest.csv",
 	"image-discovery.json",
 	"image-conversion-failures.txt"
@@ -188,7 +200,9 @@ const FINGERPRINT_ROOTS = [
 		absolutePath: path.join( rebuildRoot, "docs", "pet-expansion", "assets" ),
 		source: true
 	},
-	{ label: "extracted", absolutePath: extractedRoot },
+	// Named by the record its producer (the variant build) writes last; a
+	// tree without one (a plain local extraction) is walked.
+	{ label: "extracted", absolutePath: extractedRoot, produced: true },
 	{ label: "client-executable", absolutePath: path.join( gameRoot, "SRO_Client.exe" ) },
 	// The effects builder checks the archive itself against its evidence.
 	{ label: "particle-archive", absolutePath: path.join( gameRoot, "Particles.pk2" ) },
@@ -227,7 +241,7 @@ const FINGERPRINT_ROOTS = [
 	{
 		label: "rebuild-assets",
 		absolutePath: path.join( generatedRoot, "intermediate" ),
-		parts: IMAGE_CONVERSION_PARTS
+		parts: IMAGE_CONVERSION_MANIFESTS
 	},
 	{ label: "build-scripts", absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
 	{
@@ -241,7 +255,8 @@ const FINGERPRINT_ROOTS = [
 		source: true
 	},
 	{ label: "lock-helper", absolutePath: path.join( rebuildRoot, "scripts", "rebuildLock.mjs" ), source: true },
-	{ label: "public", absolutePath: publicRoot }
+	// Named by the publication ledger (publishedTreeLines).
+	{ label: "public", absolutePath: publicRoot, published: true }
 ];
 
 // The retail and converted inputs every lane may read (laneMemo.mjs): not
@@ -340,7 +355,7 @@ exports key, a knob) reads a few roots instead of the whole tree's
 ================
 */
 export async function computeResourceBuildFingerprint(
-	keys = { serverExports: serverExportsKey },
+	keys = { serverExports: cachedServerExportsKey },
 	{ select = undefined, codeRoots = true } = {}
 ) {
 	const startedAt = performance.now();
@@ -455,10 +470,7 @@ names it) and the pack-layout baseline when one is set.
 ================
 */
 async function dynamicRoots( withCode = true ) {
-	const files = new Set();
-	for ( const entry of withCode ? CODE_ENTRIES : [] ) {
-		for ( const file of await codeClosure( entry ) ) files.add( file );
-	}
+	const files = new Set( withCode ? await codeEntriesClosure() : [] );
 	const roots = [ ...files ].sort().map( ( absolutePath ) => ({
 		label: `code:${path.relative( rebuildRoot, absolutePath ).split( path.sep ).join( "/" )}`,
 		absolutePath,
@@ -467,6 +479,44 @@ async function dynamicRoots( withCode = true ) {
 	const baseline = process.env.SRO_ASSET_PACK_BASELINE?.trim();
 	if ( baseline ) roots.push( { label: "pack-baseline", absolutePath: path.resolve( baseline ) } );
 	return roots;
+}
+
+/*
+================
+codeEntriesClosure
+
+The code closure of CODE_ENTRIES, memoised under the checkout's git
+identity (gitWorkTreeIdentity): the closure is a function of the
+checkout's sources alone, and walking it read every module on each call
+(0.85 s of a 1.25 s warm fingerprint, #4337). Outside a git work tree it
+is walked every time.
+================
+*/
+async function codeEntriesClosure() {
+	const walk = async () => {
+		const files = new Set();
+		for ( const entry of CODE_ENTRIES ) {
+			for ( const file of await codeClosure( entry ) ) files.add( file );
+		}
+		return [ ...files ].sort();
+	};
+	const identity = await gitWorkTreeIdentity( rebuildRoot );
+	if ( identity === null ) return walk();
+	const recorded = await readJsonOrUndefined( CODE_CLOSURE_CACHE_PATH );
+	if (
+		recorded?.version === CODE_CLOSURE_CACHE_VERSION && recorded.identity === identity &&
+		Array.isArray( recorded.files )
+	) {
+		return recorded.files.map( file => path.join( rebuildRoot, file ) );
+	}
+	const files = await walk();
+	const relative = files.map( file => path.relative( rebuildRoot, file ).split( path.sep ).join( "/" ) );
+	await writeStateFile(
+		CODE_CLOSURE_CACHE_PATH,
+		`${JSON.stringify( { version: CODE_CLOSURE_CACHE_VERSION, identity, files: relative } )}
+`
+	);
+	return files;
 }
 
 /*
@@ -566,6 +616,11 @@ async function collectRoot( root, lines, hashes ) {
 		}
 		return;
 	}
+	const named = await namedLines( root );
+	if ( named !== null ) {
+		lines.push( ...named );
+		return;
+	}
 	let rootStat;
 	try {
 		rootStat = await stat( root.absolutePath );
@@ -582,6 +637,27 @@ async function collectRoot( root, lines, hashes ) {
 	}
 
 	await walkDirectory( root, lines, hashes );
+}
+
+/*
+================
+namedLines
+
+A root's lines from the owner of its identity (treeIdentity.mjs), or null
+when none can name it and the root is walked: a source root outside a git
+work tree, a produced tree without its producer's record.
+================
+*/
+async function namedLines( root ) {
+	if ( root.source ) return gitRootLines( root );
+	if ( root.produced ) return producedTreeLines( root );
+	if ( root.published ) {
+		return publishedTreeLines( root, {
+			ledgerRoot: ledgerRoot(),
+			assetsRoot: path.join( root.absolutePath, "assets" )
+		} );
+	}
+	return null;
 }
 
 /*

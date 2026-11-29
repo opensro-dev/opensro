@@ -19,7 +19,10 @@ convert_images therefore refuses to run unless its roots sit in SCRATCH.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import csv
+import hashlib
 import importlib
+import io
 import os
 import shutil
 import sys
@@ -105,6 +108,41 @@ class ImageConversionJobsTest(unittest.TestCase):
 		self.assertEqual(len(serial_outputs), SOURCE_COUNT)
 		self.assertEqual(serial_manifest, parallel_manifest)
 		self.assertEqual(serial_outputs, parallel_outputs)
+
+	def test_the_manifest_names_each_output_by_its_content(self) -> None:
+		manifest, outputs = convert("1")
+		rows = list(csv.reader(io.StringIO(manifest.decode("utf-8"))))
+		self.assertEqual(rows[0], convert_images.MANIFEST_HEADER)
+		for row in rows[1:]:
+			self.assertEqual(row[4], hashlib.sha256(outputs[row[1]]).hexdigest(), row[1])
+
+	def test_a_kept_output_is_named_without_reading_it(self) -> None:
+		convert("1")
+		read = []
+		original = convert_images.file_sha256
+		convert_images.file_sha256 = lambda path: read.append(path) or original(path)
+		try:
+			os.environ["SRO_FORCE_IMAGE_CONVERT"] = "0"
+			sys.argv = ["convert_images.py"]
+			self.assertEqual(convert_images.main(), 0)
+		finally:
+			convert_images.file_sha256 = original
+		self.assertEqual(read, [], "every kept output came from the digest cache")
+
+	def test_an_output_whose_source_left_is_pruned(self) -> None:
+		convert("1")
+		source = SCRATCH / "game" / "extracted" / "Media_extracted" / "icon" / f"icon_{SOURCE_COUNT - 1:02}.tga"
+		output = convert_images.OUTPUT_ROOT / "Media_extracted" / "icon" / f"icon_{SOURCE_COUNT - 1:02}.png"
+		self.assertTrue(output.exists())
+		saved = source.read_bytes()
+		source.unlink()
+		try:
+			manifest, outputs = convert("1")
+			self.assertFalse(output.exists(), "a stale PNG a folder publisher would copy")
+			self.assertEqual(len(outputs), SOURCE_COUNT - 1)
+			self.assertNotIn(output.name, manifest.decode("utf-8"))
+		finally:
+			source.write_bytes(saved)
 
 	def test_the_job_count_must_be_a_positive_integer(self) -> None:
 		for raw in ("0", "-1", "two"):

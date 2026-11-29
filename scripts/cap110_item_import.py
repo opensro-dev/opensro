@@ -23,6 +23,7 @@ import subprocess
 
 import alexandria_npcs as text_tables
 import cap110_items as items
+import child_outputs
 import import_vsro_alexandria as tables
 import published_ids
 import sro_pk2
@@ -79,10 +80,12 @@ def normalized_path(value):
 # resource_dependencies
 # ================
 def resource_dependencies(requests):
-	result = subprocess.run(
-		["node", str(REPO_ROOT / "scripts" / "analysis" / "cap110_asset_dependencies.mjs")],
-		input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
-	)
+	# The audit answers on stdout and writes no file.
+	with child_outputs.read_only():
+		result = subprocess.run(
+			["node", str(REPO_ROOT / "scripts" / "analysis" / "cap110_asset_dependencies.mjs")],
+			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
+		)
 	if result.returncode != 0:
 		# The exit status names a child killed from outside (empty stderr,
 		# as under memory pressure on 2026-11-15); stderr alone said nothing.

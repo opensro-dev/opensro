@@ -9,7 +9,8 @@ scanning the whole tree before and after every step. Each case here runs
 one kind of change under record_run and checks the moved view against a
 full scan: a write, an atomic replace, a remove, a tree removal, a folder
 rename, a copy, a time change, a path written in another case, and a
-step that starts a process (opaque, so scanned in full).
+step that starts a process (opaque, so scanned in full, unless it
+declares what the child writes; full verification checks the claim).
 
 ===========================================================================
 """
@@ -22,8 +23,30 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import child_outputs
 import variant_snapshot
 import variant_steps
+
+
+# ================
+# read_only_run
+#
+# A child process declared read-only (child_outputs.read_only).
+# ================
+def read_only_run(argv):
+	with child_outputs.read_only():
+		subprocess.run(argv, check=True)
+
+
+# ================
+# writer_run
+#
+# A managed writer: the child writes files and names each in the output
+# manifest it finds in SRO_OUTPUT_MANIFEST.
+# ================
+def writer_run(code):
+	with child_outputs.writer() as manifest:
+		subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, **manifest.env})
 
 
 class SnapshotViewTest(unittest.TestCase):
@@ -106,6 +129,58 @@ class SnapshotViewTest(unittest.TestCase):
 		log = self.check(lambda: subprocess.run(
 			[sys.executable, "-c", f"open({str(target)!r}, 'wb').write(b'c')"], check=True))
 		self.assertIsNotNone(log.opaque)
+
+	def test_a_read_only_child_is_tracked(self):
+		log = self.check(lambda: read_only_run([sys.executable, "-c", "print(1)"]))
+		self.assertIsNone(log.opaque, "a declaration replaces the full scan")
+		self.assertTrue(log.declared)
+
+	def test_a_managed_writer_names_its_outputs(self):
+		target = self.content / "a" / "child.txt"
+		gone = self.content / "keep.txt"
+		code = "; ".join([
+			"import os",
+			f"open({str(target)!r}, 'wb').write(b'c')",
+			f"os.remove({str(gone)!r})",
+			f"open(os.environ['SRO_OUTPUT_MANIFEST'], 'w').write({str(target) + chr(10) + str(gone)!r})",
+		])
+		log = self.check(lambda: writer_run(code))
+		self.assertIsNone(log.opaque)
+		self.assertIn(os.path.abspath(target), log.paths)
+
+	def test_a_writer_without_its_manifest_is_unknown(self):
+		target = self.content / "a" / "child.txt"
+
+		def body():
+			with child_outputs.writer() as manifest:
+				os.unlink(manifest.manifest)
+				subprocess.run([sys.executable, "-c", f"open({str(target)!r}, 'wb').write(b'c')"], check=True)
+
+		log = self.check(body)
+		self.assertIsNotNone(log.opaque, "no manifest: the full scan")
+
+	def test_a_read_only_native_library_is_no_writer(self):
+		import ctypes
+		log = self.check(lambda: ctypes.CDLL("kernel32") if os.name == "nt" else None)
+		self.assertIsNone(log.opaque)
+
+	# A declaration that lies is caught by the full verification: the tree
+	# moved where the log did not say, and the build stops.
+	def test_full_verification_refuses_an_undeclared_child_write(self):
+		target = self.content / "a" / "child.txt"
+		view = variant_snapshot.SnapshotView(self.variant)
+		variant_steps.record_run(lambda: read_only_run(
+			[sys.executable, "-c", f"open({str(target)!r}, 'wb').write(b'c')"]), self.variant)
+		saved = os.environ.get("SRO_VERIFY_VARIANT_TREE")
+		os.environ["SRO_VERIFY_VARIANT_TREE"] = "1"
+		try:
+			with self.assertRaisesRegex(RuntimeError, "undeclared"):
+				view.advance(variant_steps._last_run["writes"])
+		finally:
+			if saved is None:
+				os.environ.pop("SRO_VERIFY_VARIANT_TREE", None)
+			else:
+				os.environ["SRO_VERIFY_VARIANT_TREE"] = saved
 
 	# ================
 	# test_the_runner_code_a_write_runs_is_no_step_code

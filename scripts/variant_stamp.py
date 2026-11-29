@@ -330,7 +330,7 @@ def stale_parts(variant_root: Path, inputs: dict, required_files=()) -> list[str
 	missing = [name for name in required_files if not (Path(variant_root) / name).exists()]
 	if missing:
 		return [f"missing {name}" for name in missing]
-	difference = variant_settle.ledger_difference(variant_root)
+	difference = variant_settle.tree_difference(variant_root)
 	if difference:
 		return [f"the variant tree changed since it was built: {difference}"]
 	return []

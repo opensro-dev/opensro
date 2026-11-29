@@ -43,6 +43,7 @@ import alexandria_npcs as text_tables
 import avatar_archive
 import cap110_item_import as shared
 import cap110_items as items
+import child_outputs
 import import_vsro_alexandria as tables
 import mall_avatar_import as importer
 import pet_import as pets
@@ -194,10 +195,12 @@ def export_text_row(row):
 # run_screen
 # ================
 def run_screen(mode, requests):
-	result = subprocess.run(
-		["node", str(REPO_ROOT / "scripts" / "analysis" / "avatar_model_screen.mjs"), mode],
-		input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
-	)
+	# The screen answers on stdout and writes no file.
+	with child_outputs.read_only():
+		result = subprocess.run(
+			["node", str(REPO_ROOT / "scripts" / "analysis" / "avatar_model_screen.mjs"), mode],
+			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
+		)
 	if result.returncode != 0:
 		raise ValueError(f"avatar model screen failed:\n{result.stderr}")
 	return json.loads(result.stdout)

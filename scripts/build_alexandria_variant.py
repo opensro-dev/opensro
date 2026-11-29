@@ -456,9 +456,16 @@ def stamped_build(args, vsro_root, imported, variant):
 	# Files the rebuild left byte-identical get their old mtime back, so the
 	# asset build's (size, mtime) caches still hit (variant_settle.py).
 	phases.enter("settle")
-	settled = variant_settle.settle(variant, build_jobs())
-	log(f"settle: {settled['files']} files, {settled['restored']} unchanged kept their time, "
-		f"{settled['changed']} changed, {settled['unread']} matched unread")
+	# The runner's finish settled every path its steps, replays, repairs
+	# and rollbacks moved. A second pass runs only when the directory check
+	# finds a folder that moved since (a write outside the runner).
+	moved = variant_settle.quick_difference(variant)
+	if moved is None:
+		log("settle: the runner's ledger covers the tree")
+	else:
+		settled = variant_settle.settle(variant, build_jobs(), changed=())
+		log(f"settle ({moved}): {settled['files']} files in {settled['folders']} folders settled, "
+			f"{settled['restored']} unchanged kept their time, {settled['changed']} changed, {settled['unread']} matched unread")
 	# Stamped with what the build read before it started; a source that
 	# moved under it leaves no stamp, so the next run rebuilds.
 	phases.enter("stamp")
