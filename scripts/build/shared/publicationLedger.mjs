@@ -40,9 +40,10 @@ rewrite that restores the old size and time still records its new hash.
 A recorded digest is trusted only from a run that finished. Opening a
 publication writes <owner>.dirty before any output changes; only a commit
 removes it. A run that failed or was killed leaves it, and the next run of
-that owner trusts none of the old record's digests: every kept file is
-hashed again. A kept file that is missing, or whose size moved, is hashed
-too. The readers after the build (release_data.assets_covered) take no
+that owner reruns its builders (publicationInterrupted): a kept file must
+hash to its last committed digest, or the commit refuses. A kept file that
+is missing, or whose size moved, is refused in any run; nothing is blessed
+by hashing it after the fact. The readers after the build (release_data.assets_covered) take no
 digest while any marker stands. What the normal path cannot see, an
 outside edit that keeps the size and restores the time, is found by the
 explicit full check, verifyRecordedDigests.
@@ -57,7 +58,7 @@ build, the ledger report and the packager refuse it.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { containedPublicFile } from "./assetPaths.mjs";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
@@ -155,6 +156,18 @@ export function beginPublication( owner, { complete = true } = {} ) {
 
 /*
 ================
+ownerUnfinished
+
+Whether owner's last run left its dirty marker (read before its next
+publication opens).
+================
+*/
+export function ownerUnfinished( owner ) {
+	return existsSync( dirtyMarker( owner ) );
+}
+
+/*
+================
 dirtyMarker
 
 The file that says owner's outputs may be changing: written before a run
@@ -163,6 +176,19 @@ touches any, removed only by its commit.
 */
 function dirtyMarker( owner ) {
 	return path.join( ledgerRoot(), `${owner}.dirty` );
+}
+
+/*
+================
+publicationInterrupted
+
+Whether the open owner's last run did not finish (its dirty marker was
+there): its builders must rerun rather than keep outputs, which that run
+may have overwritten.
+================
+*/
+export function publicationInterrupted() {
+	return current?.interrupted === true;
 }
 
 /*
@@ -299,32 +325,46 @@ export async function commitPublication() {
 	current = null;
 	const target = path.join( ledgerRoot(), `${owner}.json` );
 	const previous = await readOwner( target );
-	// After an interrupted run the old digests may describe bytes that run
-	// overwrote: none is reused.
 	const recorded = new Map(
-		interrupted ?
-			[] :
-			Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
+		Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
 	);
 	const merged = new Set( files.values() );
 	if ( !complete ) { for ( const file of previous?.files ?? [] ) merged.add( file ); }
 	const written = {};
+	const refused = [];
 	let hashed = 0;
 	for ( const file of [ ...merged ].sort() ) {
 		const key = file.toLowerCase();
 		let digest = digests.get( key );
-		// A kept file, or a partial run's untouched file: what its owner
-		// recorded. With no record of it, its bytes are read once.
-		if ( digest === KEPT || (digest === undefined && !files.has( key )) ) digest = recorded.get( key );
-		// A recorded digest holds only for a file still there at its size.
-		if ( Array.isArray( digest ) && digests.get( key ) !== digest && (await sizeOf( file )) !== digest[1] ) {
-			digest = undefined;
-		}
-		if ( !Array.isArray( digest ) ) {
+		const kept = digest === KEPT || (digest === undefined && !files.has( key ));
+		if ( kept ) {
+			// A kept file (or a partial run's untouched one) is its owner's
+			// last committed output, or the commit refuses: an output that
+			// moved since, or that an interrupted run may have overwritten,
+			// is never blessed by hashing it now.
+			const committed = recorded.get( key );
+			const check = await keptDigest( file, committed, interrupted );
+			hashed += check.hashed;
+			if ( !check.digest ) {
+				// A partial run's untouched file that is gone leaves the record
+				// (the audit names it); a claimed one refuses the commit.
+				if ( digest === KEPT || (await sizeOf( file )) !== null ) refused.push( file );
+				continue;
+			}
+			digest = check.digest;
+		} else if ( !Array.isArray( digest ) ) {
+			// Written by this run without its bytes in hand (a copy).
 			digest = await fileDigest( file );
 			hashed += 1;
 		}
 		if ( digest ) written[file] = digest;
+	}
+	if ( refused.length > 0 ) {
+		// The marker stays: the next run of this owner reruns its builders.
+		throw new Error(
+			`Publication ${owner} keeps ${refused.length} output(s) that are not its last committed bytes ` +
+				`(${refused.slice( 0, 3 ).join( ", " )}${refused.length > 3 ? ", ..." : ""}): rerun their builders`
+		);
 	}
 	await mkdir( ledgerRoot(), { recursive: true } );
 	const temporary = `${target}.${process.pid}.tmp`;
@@ -339,6 +379,28 @@ export async function commitPublication() {
 	await rename( temporary, target );
 	await rm( dirtyMarker( owner ), { force: true } );
 	return { owner, files: merged.size, hashed };
+}
+
+/*
+================
+keptDigest
+
+A kept file's digest, or null when it is not its owner's committed
+output: gone, a size that moved, or (after an interrupted run, which may
+have overwritten it) bytes that hash differently. A file with no
+committed digest (a version 1 record) is hashed, except after an
+interrupted run, when nothing vouches for it.
+================
+*/
+async function keptDigest( file, committed, interrupted ) {
+	if ( !Array.isArray( committed ) ) {
+		if ( interrupted ) return { digest: null, hashed: 0 };
+		return { digest: await fileDigest( file ), hashed: 1 };
+	}
+	if ( (await sizeOf( file )) !== committed[1] ) return { digest: null, hashed: 0 };
+	if ( !interrupted ) return { digest: committed, hashed: 0 };
+	const actual = await fileDigest( file );
+	return { digest: actual && actual[0] === committed[0] ? committed : null, hashed: 1 };
 }
 
 /*

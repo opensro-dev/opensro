@@ -618,28 +618,50 @@ function killedRun( owner, file, bytes ) {
 	assert.equal( run.status, 9, String( run.stderr ) );
 }
 
-test("a run killed after overwriting an output leaves its marker, and the next run rehashes the kept file", async () => {
+test("a run killed after overwriting an output never has those bytes blessed; the rerun restores them", async () => {
 	const file = await publicFile( "/assets/data/killed.json", "good" );
 	ledger.beginPublication( "trust-killed" );
 	ledger.claimPublicFile( file, Buffer.from( "good" ) );
 	await ledger.commitPublication();
 	killedRun( "trust-killed", file, "bad!" );
 	const marker = path.join( ledger.ledgerRoot(), "trust-killed.dirty" );
-	assert.ok( (await stat( marker )).isFile() );
-	// The record still names the old bytes; it must not be believed.
+	assert.ok( ledger.ownerUnfinished( "trust-killed" ) );
+	// A builder that keeps the file as current: the commit refuses it and
+	// the marker stays, so the record never names "bad!".
+	ledger.beginPublication( "trust-killed" );
+	assert.equal( ledger.publicationInterrupted(), true );
+	await ledger.claimKeptOutput( file, [] );
+	await assert.rejects( ledger.commitPublication(), /not its last committed bytes/ );
 	assert.deepEqual( (await recordedDigests( "trust-killed" ))["/assets/data/killed.json"], [
 		await sha( "good" ),
 		4
 	] );
+	assert.ok( (await stat( marker )).isFile() );
+	// The rerun builder writes its output again: committed, marker gone.
 	ledger.beginPublication( "trust-killed" );
-	await ledger.claimKeptOutput( file, [] );
-	const { hashed } = await ledger.commitPublication();
-	assert.equal( hashed, 1 );
+	await writeFile( file, "good" );
+	ledger.claimPublicFile( file, Buffer.from( "good" ) );
+	await ledger.commitPublication();
 	assert.deepEqual( (await recordedDigests( "trust-killed" ))["/assets/data/killed.json"], [
-		await sha( "bad!" ),
+		await sha( "good" ),
 		4
 	] );
 	await assert.rejects( stat( marker ), { code: "ENOENT" } );
+	assert.equal( ledger.ownerUnfinished( "trust-killed" ), false );
+});
+
+test("after an unfinished run a kept file that still holds its committed bytes is kept", async () => {
+	const file = await publicFile( "/assets/data/untouched.json", "same" );
+	ledger.beginPublication( "trust-untouched" );
+	ledger.claimPublicFile( file, Buffer.from( "same" ) );
+	await ledger.commitPublication();
+	ledger.beginPublication( "trust-untouched" );
+	ledger.abandonPublication();
+	ledger.beginPublication( "trust-untouched" );
+	await ledger.claimKeptOutput( file, [] );
+	const { hashed } = await ledger.commitPublication();
+	assert.equal( hashed, 1 );
+	assert.equal( ledger.ownerUnfinished( "trust-untouched" ), false );
 });
 
 test("an abandoned run keeps its marker", async () => {
@@ -648,7 +670,7 @@ test("an abandoned run keeps its marker", async () => {
 	assert.ok( (await stat( path.join( ledger.ledgerRoot(), "trust-abandoned.dirty" ) )).isFile() );
 });
 
-test("a kept file that is gone or changed size is hashed, not taken from the record", async () => {
+test("a kept file that is gone or changed size is refused, never rehashed", async () => {
 	const gone = await publicFile( "/assets/data/kept-gone.json", "here" );
 	const grown = await publicFile( "/assets/data/kept-grown.json", "small" );
 	ledger.beginPublication( "trust-kept" );
@@ -660,11 +682,10 @@ test("a kept file that is gone or changed size is hashed, not taken from the rec
 	ledger.beginPublication( "trust-kept" );
 	await ledger.claimKeptOutput( gone, [] );
 	await ledger.claimKeptOutput( grown, [] );
-	const { hashed } = await ledger.commitPublication();
-	assert.equal( hashed, 2 );
+	await assert.rejects( ledger.commitPublication(), /2 output\(s\)/ );
 	const digests = await recordedDigests( "trust-kept" );
-	assert.equal( digests["/assets/data/kept-gone.json"], undefined );
-	assert.deepEqual( digests["/assets/data/kept-grown.json"], [ await sha( "much larger" ), 11 ] );
+	assert.deepEqual( digests["/assets/data/kept-grown.json"], [ await sha( "small" ), 5 ] );
+	assert.ok( ledger.ownerUnfinished( "trust-kept" ) );
 });
 
 test("the full check finds a same-size outside edit with its time restored, a missing file and conflicting owners", async () => {
