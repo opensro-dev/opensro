@@ -50,19 +50,21 @@ These are inferences and port choices, not native evidence:
   71-89, Shipwreck 91-109) and grades 0, 1, 3, 6, 8, inside the temple loader's wider 35-109 window
   (`monster/temple.go`). Nothing raises the player level cap.
 - **NPC rows stay out.** The export also places the worlds' 132 NPC attendants (instance and field NPCs, all
-  level 0). They are roster content for the NPC slice, not monsters, and never reach the population or the shard.
-- **No authored loot.** The import writes no reward table; the kinds drop on the native posture.
+  level 0). They are roster content for the NPC slice (#4891), not monsters, and never reach the population
+  or the shard.
+- **No authored loot.** The import writes no reward table; the kinds drop on the native posture. v1.188's
+  region drops are #4892.
 - **Identity band.** The import's character and skill shards own the 190000 band (120000 is the cap-110
   family's, 130000-150000 the pet import's, 160000 the Sky Temple's, 170000 Jupiter's, 180000 the second
   hunting grounds'). Identities are marker-persistent across rebuilds.
 - **Region names.** The later client codes all 497 regions `xxx` and its zone-name table carries no rows for
   them; the only authored names are the Korean regioncode names. The merge adds no code or zone rows rather
-  than inventing any.
+  than inventing any. v1.188's `_RefRegion` names the four areas (#4893).
 - **Entry and driving rules are the admission slice's** (#1800 step 3 slice 4: entry, the per-band level
   refusal, party layering, and what the second spawn kind does at spawn time - until then it rides the row as
   a preserved fact, as `monster/temple.go` records). Flame Mountain's interior geometry is the later client's
-  DOF tree, published into the client's dungeon catalogue by its own slice (the Jupiter interiors' #3295
-  posture). Until those land, the bands stand registered with their populations and terrain, and no way in.
+  DOF tree, published into the client's dungeon catalogue by its own slice (#4890, the Jupiter interiors'
+  #3295 posture). Until those land, the bands stand registered with their populations and terrain, and no way in.
 
 The server side is unchanged by this import: `monster.AppendTemple` reads `cap110-temple.txt` behind the same
 switch, `world/temple` owns the band identity table, and `instance.TempleDefinitions` registers the worlds.
@@ -75,8 +77,9 @@ skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allo
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
 `GROUP_INS_GOD` entry cooldown (300 minutes). Flame Holes refuse with `0x183e` until the interior ships.
-The in-world trigger engine, BIG_GATE structures, party recall, quests and attendants remain later slices
-of #1800; no additional issue is needed for those already scoped slices.
+Later slices: the in-world trigger engine and BIG_GATE structures (#4889), the Flame Mountain interior
+(#4890), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall, quests and
+elite damage are #4490's (U9-04, U17-03, U3-10).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
