@@ -462,3 +462,131 @@ test("kept public paths do not keep the text they were read from", () => {
 	const retained = retainedAfterPaths();
 	assert.ok( retained < 8, `${retained.toFixed( 1 )} MB stayed reachable after the texts were dropped` );
 });
+
+// ============================================================================
+// Digests (version 2): the record carries each claimed file's sha256 and size.
+
+/*
+================
+recordedDigests
+================
+*/
+async function recordedDigests( owner ) {
+	const record = JSON.parse( await readFile( path.join( ledger.ledgerRoot(), `${owner}.json` ), "utf8" ) );
+	assert.equal( record.version, 2 );
+	return record.digests;
+}
+
+/*
+================
+sha
+================
+*/
+async function sha( text ) {
+	const { createHash } = await import( "node:crypto" );
+	return createHash( "sha256" ).update( text ).digest( "hex" );
+}
+
+test("a claim with the written bytes records their digest without reading the file", async () => {
+	ledger.beginPublication( "digest-written" );
+	// The file on disk differs: the bytes the writer held are the claim.
+	const file = await publicFile( "/assets/data/written.json", "on disk" );
+	ledger.claimPublicFile( file, Buffer.from( "written" ) );
+	const { hashed } = await ledger.commitPublication();
+	assert.equal( hashed, 0 );
+	assert.deepEqual( (await recordedDigests( "digest-written" ))["/assets/data/written.json"], [
+		await sha( "written" ),
+		7
+	] );
+});
+
+test("a same-size rewrite with its old time restored records the new hash", async () => {
+	const file = await publicFile( "/assets/data/same-size.json", "aaaa" );
+	ledger.beginPublication( "digest-restored" );
+	ledger.claimPublicFile( file );
+	await ledger.commitPublication();
+	const before = await stat( file );
+	await writeFile( file, "bbbb" );
+	const { utimes } = await import( "node:fs/promises" );
+	await utimes( file, before.atime, before.mtime );
+	// Rewritten and claimed without bytes (a copy): hashed again, never
+	// matched on size and time.
+	ledger.beginPublication( "digest-restored" );
+	ledger.claimPublicFile( file );
+	await ledger.commitPublication();
+	assert.deepEqual( (await recordedDigests( "digest-restored" ))["/assets/data/same-size.json"], [
+		await sha( "bbbb" ),
+		4
+	] );
+});
+
+test("a kept output keeps its recorded digest; a deleted one is recorded as absent", async () => {
+	const kept = await publicFile( "/assets/data/kept.json", "kept" );
+	const gone = await publicFile( "/assets/data/gone.json", "gone" );
+	ledger.beginPublication( "digest-kept" );
+	ledger.claimPublicFile( kept, Buffer.from( "kept" ) );
+	ledger.claimPublicFile( gone, Buffer.from( "gone" ) );
+	await ledger.commitPublication();
+	await rm( gone );
+	ledger.beginPublication( "digest-kept" );
+	await ledger.claimKeptOutput( kept, [] );
+	ledger.claimPublicFile( gone );
+	const { hashed } = await ledger.commitPublication();
+	const digests = await recordedDigests( "digest-kept" );
+	assert.deepEqual( digests["/assets/data/kept.json"], [ await sha( "kept" ), 4 ] );
+	assert.equal( digests["/assets/data/gone.json"], undefined );
+	// Only the missing file was looked for; the kept one was not read.
+	assert.equal( hashed, 1 );
+});
+
+test("a file that changes owner is recorded by its new owner only", async () => {
+	const file = await publicFile( "/assets/data/moved.json", "moved" );
+	ledger.beginPublication( "digest-old-owner" );
+	ledger.claimPublicFile( file, Buffer.from( "moved" ) );
+	await ledger.commitPublication();
+	ledger.beginPublication( "digest-old-owner" );
+	await ledger.commitPublication();
+	ledger.beginPublication( "digest-new-owner" );
+	ledger.claimPublicFile( file, Buffer.from( "moved" ) );
+	await ledger.commitPublication();
+	assert.equal( (await recordedDigests( "digest-old-owner" ))["/assets/data/moved.json"], undefined );
+	assert.deepEqual( (await recordedDigests( "digest-new-owner" ))["/assets/data/moved.json"], [
+		await sha( "moved" ),
+		5
+	] );
+});
+
+test("an interrupted run leaves the last record whole", async () => {
+	const file = await publicFile( "/assets/data/interrupted.json", "first" );
+	ledger.beginPublication( "digest-interrupted" );
+	ledger.claimPublicFile( file, Buffer.from( "first" ) );
+	await ledger.commitPublication();
+	const before = await recordedDigests( "digest-interrupted" );
+	// The run fails before its commit: nothing of it is written.
+	ledger.beginPublication( "digest-interrupted" );
+	ledger.claimPublicFile( file, Buffer.from( "second" ) );
+	ledger.abandonPublication();
+	assert.deepEqual( await recordedDigests( "digest-interrupted" ), before );
+});
+
+test("a version 1 record still counts and is upgraded by its next run", async () => {
+	const file = await publicFile( "/assets/data/legacy.json", "legacy" );
+	await mkdir( ledger.ledgerRoot(), { recursive: true } );
+	await writeFile(
+		path.join( ledger.ledgerRoot(), "digest-legacy.json" ),
+		JSON.stringify( {
+			format: "sro-publication-ledger",
+			version: 1,
+			owner: "digest-legacy",
+			files: [ "/assets/data/legacy.json" ]
+		} )
+	);
+	assert.ok( (await ledger.readClaims()).owners.get( "digest-legacy" ).has( "/assets/data/legacy.json" ) );
+	ledger.beginPublication( "digest-legacy" );
+	await ledger.claimKeptOutput( file, [] );
+	await ledger.commitPublication();
+	assert.deepEqual( (await recordedDigests( "digest-legacy" ))["/assets/data/legacy.json"], [
+		await sha( "legacy" ),
+		6
+	] );
+});

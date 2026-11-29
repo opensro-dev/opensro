@@ -85,6 +85,18 @@ class SnapshotViewTest(unittest.TestCase):
 			(self.content / "x" / "y" / "z.txt").write_bytes(b"z")
 		self.check(body)
 
+	# A folder made under one that exists, with mkdir(parents=True) as
+	# replace_file does: the view stays exact, and the existing folder is
+	# not rescanned (its files keep the entries the view already had).
+	def test_a_new_folder_under_a_full_one_rescans_nothing(self):
+		def body():
+			(self.content / "a" / "new" / "deep").mkdir(parents=True, exist_ok=True)
+			(self.content / "a").mkdir(parents=True, exist_ok=True)
+			(self.content / "a" / "new" / "deep" / "n.txt").write_bytes(b"n")
+		log = self.check(body)
+		folder = os.path.normcase(str(self.content / "a"))
+		self.assertNotIn(folder, {os.path.normcase(path) for path in log.paths})
+
 	@unittest.skipUnless(os.path.normcase("A") == "a", "case-insensitive volumes only")
 	def test_other_case(self):
 		self.check(lambda: (self.content / "A" / "ONE.TXT").write_bytes(b"cased"))

@@ -32,7 +32,7 @@ export async function publishFileFromTemp( temporaryPath, targetPath, options = 
 		try {
 			if ( (await readFile( targetPath )).equals( bytes ) ) {
 				await rm( temporaryPath, { force: true } );
-				claimPublicFile( targetPath );
+				claimPublicFile( targetPath, bytes );
 				return false;
 			}
 		} catch {
@@ -43,7 +43,7 @@ export async function publishFileFromTemp( temporaryPath, targetPath, options = 
 	for ( let attempt = 1; attempt <= WINDOWS_RENAME_ATTEMPTS; attempt += 1 ) {
 		try {
 			await rename( temporaryPath, targetPath );
-			claimPublicFile( targetPath );
+			claimPublicFile( targetPath, bytes );
 			return true;
 		} catch ( error ) {
 			if ( error.code !== "EPERM" ) {
@@ -66,7 +66,7 @@ export async function publishFileFromTemp( temporaryPath, targetPath, options = 
 		throw decorateHeldFileError( error, targetPath );
 	}
 	await rm( temporaryPath, { force: true } );
-	claimPublicFile( targetPath );
+	claimPublicFile( targetPath, bytes );
 	return true;
 }
 
@@ -82,7 +82,7 @@ forces the write.
 */
 export async function publishBytesAtomically( targetPath, bytes, options = {} ) {
 	if ( options.skipIfUnchanged !== false && (await holdsBytes( targetPath, bytes )) ) {
-		claimPublicFile( targetPath );
+		claimPublicFile( targetPath, bytes );
 		return false;
 	}
 	const temporaryPath = options.temporaryPath ?? `${targetPath}.tmp`;

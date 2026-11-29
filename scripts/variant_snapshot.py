@@ -47,10 +47,17 @@ def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
 # what these events already name. A step that starts a process, loads a
 # native library or runs installed package code can change files no
 # event reports; it is opaque, and its snapshot is taken in full.
+#
+# os.mkdir is not one of them: a new folder holds no file the snapshot
+# counts, and each file later put in it raises its own event. Counted,
+# it rescanned the folder named, and mkdir(parents=True) names the first
+# folder that exists: a step adding a folder under Data_extracted
+# rescanned its 65,045 files (about 4.5 s) for no change (r205 rehearsal,
+# opensro #4337).
 # ================
 WRITE_EVENTS = {
 	"os.remove": (0,), "os.rmdir": (0,), "os.rename": (0, 1), "os.replace": (0, 1), "os.link": (1,),
-	"os.symlink": (1,), "os.truncate": (0,), "os.utime": (0,), "os.chmod": (0,), "os.mkdir": (0,),
+	"os.symlink": (1,), "os.truncate": (0,), "os.utime": (0,), "os.chmod": (0,),
 	"shutil.copyfile": (1,), "shutil.copymode": (1,), "shutil.copystat": (1,), "shutil.copytree": (1,),
 	"shutil.rmtree": (0,), "shutil.move": (0, 1),
 	# shutil.copy2 on Windows copies through CopyFile2 and raises no
