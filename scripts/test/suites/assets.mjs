@@ -39,6 +39,7 @@ export default {
 		"scripts/test/assets/nativeMipGenerator.test.mjs",
 		"scripts/test/assets/skyImagePublication.test.mjs",
 		"scripts/test/assets/nativeCharacterTextures.test.mjs",
+		"scripts/test/assets/skeletonBoneLookup.test.mjs",
 		"scripts/test/assets/moonlitThiefSuit.test.mjs",
 		"scripts/test/assets/equipmentGlowJoin.test.mjs",
 		"scripts/test/assets/fontAtlasPublication.test.mjs",

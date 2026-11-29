@@ -417,6 +417,28 @@ export function parseBsk( buf, where = "<bsk>" ) {
 
 /*
 ================
+findBone
+
+The skeleton index a mesh's bone name binds to. The native skeleton lookup
+(0xa64bd0, called from PrimGeometry_BakeSkinBlendWeights at 0xa855f5) walks
+the bones in order and compares with _stricmp (0x9cce93), so the first bone
+whose name matches regardless of case wins: the Hell/Soul Horse mesh's
+"Bip01 R Forearm" binds to c_pegasus.bsk's "Bip01 R ForeArm".
+================
+*/
+export function findBone( skeleton, name ) {
+	if ( !skeleton.byFoldedName ) {
+		skeleton.byFoldedName = new Map();
+		for ( const bone of skeleton.bones ) {
+			const folded = bone.name.toLowerCase();
+			if ( !skeleton.byFoldedName.has( folded ) ) skeleton.byFoldedName.set( folded, bone.index );
+		}
+	}
+	return skeleton.byFoldedName.get( name.toLowerCase() );
+}
+
+/*
+================
 readTransform
 ================
 */
