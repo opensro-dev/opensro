@@ -14,6 +14,8 @@ together, as in v1.188 (its GDR_AVATAR_SLOT_05 has no dress dependency).
 SRO_NASRUN is also the build switch that imports the Spirit's item rows
 (scripts/nasrun_import.py). The GameWorld reads it for the socket: off,
 nothing can be put in slot 4 and the avatar rules are v1.150's.
+SRO_NASRUN_UNIQUE_DROPS separately gates OpenSRO's unique rewards,
+token shop goods and mall restriction; it requires SRO_NASRUN too.
 
 ===========================================================================
 */
@@ -27,6 +29,9 @@ import (
 
 const (
 	Env = "SRO_NASRUN"
+
+	// UniqueDropsEnv owns the authored unique rewards and mall restriction.
+	UniqueDropsEnv = "SRO_NASRUN_UNIQUE_DROPS"
 
 	// typeKindMask keeps TID1..TID3 of an item's packed type word
 	// (tid1<<2 | tid2<<5 | tid3<<7 | tid4<<11), dropping bit 0.
@@ -61,6 +66,18 @@ func Enabled(value string) bool {
 		return true
 	}
 	return false
+}
+
+/*
+================
+UniqueDropsEnabled
+
+Port-only, not native (#4360): unique rewards and their token shops
+require the Devil's Spirit system as well as the owner's unique-only rule.
+================
+*/
+func UniqueDropsEnabled(getenv func(string) string) bool {
+	return Enabled(getenv(Env)) && Enabled(getenv(UniqueDropsEnv))
 }
 
 /*

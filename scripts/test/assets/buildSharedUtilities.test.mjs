@@ -313,6 +313,17 @@ test("shared JMX readers expose one counted-string contract and validate bounds"
 	assert.deepEqual( readUInt32Array( counted, 7, 1, "fixture.bsr" ), [ 42 ] );
 	assert.throws( () => readCountedString( counted.subarray( 0, 5 ), 0, "short.bsr" ), /past 5/ );
 
+	// A later writer pads a path with NULs inside the count: the value ends at
+	// the first NUL, the count still places the next field.
+	const padded = Buffer.alloc( 4 + 8 + 4 );
+	padded.writeUInt32LE( 8, 0 );
+	padded.write( "a.bms", 4, "latin1" );
+	padded.writeUInt32LE( 7, 12 );
+	const read = readCountedString( padded, 0, "padded.bsr" );
+	assert.equal( read.value, "a.bms" );
+	assert.equal( read.nextOffset, 12 );
+	assert.equal( padded.readUInt32LE( read.nextOffset ), 7 );
+
 	const primitives = Buffer.alloc( 15 );
 	primitives.writeUInt8( 7, 0 );
 	primitives.writeInt16LE( -2, 1 );

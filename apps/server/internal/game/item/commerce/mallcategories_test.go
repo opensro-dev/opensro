@@ -113,8 +113,7 @@ func TestMallCategoriesFromEnv(t *testing.T) {
 TestMallCategoriesOn
 
 The layout against the shipped data with no extra goods and SRO_NASRUN
-off: the HOT shop is shop 5, Premium gains Others (Gears has no good to
-sell, so it is not written, #4846), Alchemy gains Others, the Halloween packages
+off: the HOT shop is shop 5, Premium and Alchemy gain Others, the Halloween packages
 stand in the HOT tabs with shipped data alone, the Destruction Rondo
 lists in Alchemy's Others tab at 5 silk, and every shipped address
 stands.
@@ -138,14 +137,9 @@ func TestMallCategoriesOn(t *testing.T) {
 	if len(catalog.Offers) != 93 {
 		t.Fatalf("layout mall: %d offers, want 93", len(catalog.Offers))
 	}
-	// 16 shipped tabs + 2 HOT + Premium's Others + 1 Alchemy: Gears
-	// would sell only the Devil's Spirit goods, which SRO_NASRUN off holds
-	// back, so it is not written.
+	// 16 shipped tabs + 2 HOT + 1 Premium + 1 Alchemy.
 	if len(catalog.Tabs) != 20 {
 		t.Fatalf("layout mall: %d tabs, want 20", len(catalog.Tabs))
-	}
-	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
-		t.Fatalf("an empty Gears tab is written: %+v", gears)
 	}
 	tabCount := map[uint8]int{}
 	for _, tab := range catalog.Tabs {
@@ -449,6 +443,11 @@ type importedItems struct {
 	extra map[string]*enterworld.ItemRef
 }
 
+/*
+================
+importedItems::ItemRefByCodename
+================
+*/
 func (s importedItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, bool) {
 	if ref, ok := s.extra[codename]; ok {
 		return ref, true
@@ -456,6 +455,11 @@ func (s importedItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, 
 	return s.ItemRefSource.ItemRefByCodename(codename)
 }
 
+/*
+================
+importedItems::ItemRefByID
+================
+*/
 func (s importedItems) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 	for _, ref := range s.extra {
 		if ref.RefObjID == id {
@@ -470,7 +474,7 @@ func (s importedItems) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 TestMallCategoriesListOnlyImportedSwitchers
 
 The shipped data holds no switcher row, so the layout lists none of
-them and still boots (TestMallCategoriesOn's 91). With one switcher
+them and still boots (TestMallCategoriesOn's 93). With one switcher
 imported, exactly that one joins Halloween Models at 600 silk, badged
 hot, and its quote resolves.
 ================

@@ -825,9 +825,9 @@ type Runtime struct {
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
-	// NasrunTokens pays Devil's Spirit tokens on unique kills
-	// (SRO_NASRUN; nasrun_tokens.go; port-only, not native). False is
-	// native: no kill pays a token.
+	// NasrunTokens enables unique tokens, lucky drops and mall withholding
+	// (SRO_NASRUN && SRO_NASRUN_UNIQUE_DROPS; port-only, not native).
+	// False pays no rewards and leaves the system's mall goods available.
 	NasrunTokens bool
 	// MagicCube admits deposit/withdraw and the non-empty sell /
 	// consignment refusals (SRO_MAGIC_CUBE; game/magiccube; port-only,

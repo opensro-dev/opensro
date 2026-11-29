@@ -170,7 +170,7 @@ func ExtraGoodsFromEnv() ([]ExtraGood, error) {
 	if active {
 		goods = regroupJanganAlchemy(goods)
 	}
-	// The Devil's Spirit token goods (SRO_NASRUN) are not this setting's:
+	// The Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS) are not this setting's:
 	// the shop builders append NasrunGoodsFromEnv beside it, so the rules
 	// page's extra-goods row reads only SRO_SHOP_EXTRA_GOODS.
 	return goods, nil
