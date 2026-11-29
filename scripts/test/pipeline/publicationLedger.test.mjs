@@ -590,3 +590,102 @@ test("a version 1 record still counts and is upgraded by its next run", async ()
 		6
 	] );
 });
+
+// ============================================================================
+// Trust: a digest is reused only from a run that finished.
+
+/*
+================
+killedRun
+
+A child process opens owner's publication, overwrites file with bytes and
+claims it, then dies before the commit.
+================
+*/
+function killedRun( owner, file, bytes ) {
+	const script = `
+		const ledger = await import( ${
+		JSON.stringify( new URL( "../../build/shared/publicationLedger.mjs", import.meta.url ).href )
+	} );
+		const { writeFileSync } = await import( "node:fs" );
+		ledger.beginPublication( ${JSON.stringify( owner )} );
+		writeFileSync( ${JSON.stringify( file )}, ${JSON.stringify( bytes )} );
+		ledger.claimPublicFile( ${JSON.stringify( file )}, Buffer.from( ${JSON.stringify( bytes )} ) );
+		process.exit( 9 );`;
+	const run = spawnSync( process.execPath, [ "--input-type=module", "-e", script ], {
+		env: { ...process.env, SRO_GENERATED_ROOT: root }
+	} );
+	assert.equal( run.status, 9, String( run.stderr ) );
+}
+
+test("a run killed after overwriting an output leaves its marker, and the next run rehashes the kept file", async () => {
+	const file = await publicFile( "/assets/data/killed.json", "good" );
+	ledger.beginPublication( "trust-killed" );
+	ledger.claimPublicFile( file, Buffer.from( "good" ) );
+	await ledger.commitPublication();
+	killedRun( "trust-killed", file, "bad!" );
+	const marker = path.join( ledger.ledgerRoot(), "trust-killed.dirty" );
+	assert.ok( (await stat( marker )).isFile() );
+	// The record still names the old bytes; it must not be believed.
+	assert.deepEqual( (await recordedDigests( "trust-killed" ))["/assets/data/killed.json"], [
+		await sha( "good" ),
+		4
+	] );
+	ledger.beginPublication( "trust-killed" );
+	await ledger.claimKeptOutput( file, [] );
+	const { hashed } = await ledger.commitPublication();
+	assert.equal( hashed, 1 );
+	assert.deepEqual( (await recordedDigests( "trust-killed" ))["/assets/data/killed.json"], [
+		await sha( "bad!" ),
+		4
+	] );
+	await assert.rejects( stat( marker ), { code: "ENOENT" } );
+});
+
+test("an abandoned run keeps its marker", async () => {
+	ledger.beginPublication( "trust-abandoned" );
+	ledger.abandonPublication();
+	assert.ok( (await stat( path.join( ledger.ledgerRoot(), "trust-abandoned.dirty" ) )).isFile() );
+});
+
+test("a kept file that is gone or changed size is hashed, not taken from the record", async () => {
+	const gone = await publicFile( "/assets/data/kept-gone.json", "here" );
+	const grown = await publicFile( "/assets/data/kept-grown.json", "small" );
+	ledger.beginPublication( "trust-kept" );
+	ledger.claimPublicFile( gone, Buffer.from( "here" ) );
+	ledger.claimPublicFile( grown, Buffer.from( "small" ) );
+	await ledger.commitPublication();
+	await rm( gone );
+	await writeFile( grown, "much larger" );
+	ledger.beginPublication( "trust-kept" );
+	await ledger.claimKeptOutput( gone, [] );
+	await ledger.claimKeptOutput( grown, [] );
+	const { hashed } = await ledger.commitPublication();
+	assert.equal( hashed, 2 );
+	const digests = await recordedDigests( "trust-kept" );
+	assert.equal( digests["/assets/data/kept-gone.json"], undefined );
+	assert.deepEqual( digests["/assets/data/kept-grown.json"], [ await sha( "much larger" ), 11 ] );
+});
+
+test("the full check finds a same-size outside edit with its time restored, a missing file and conflicting owners", async () => {
+	const edited = await publicFile( "/assets/data/verify-edited.json", "1234" );
+	const missing = await publicFile( "/assets/data/verify-missing.json", "gone" );
+	const shared = await publicFile( "/assets/data/verify-shared.json", "one" );
+	ledger.beginPublication( "verify-a" );
+	ledger.claimPublicFile( edited, Buffer.from( "1234" ) );
+	ledger.claimPublicFile( missing, Buffer.from( "gone" ) );
+	ledger.claimPublicFile( shared, Buffer.from( "one" ) );
+	await ledger.commitPublication();
+	ledger.beginPublication( "verify-b" );
+	ledger.claimPublicFile( shared, Buffer.from( "two" ) );
+	await ledger.commitPublication();
+	const before = await stat( edited );
+	await writeFile( edited, "5678" );
+	const { utimes } = await import( "node:fs/promises" );
+	await utimes( edited, before.atime, before.mtime );
+	await rm( missing );
+	const result = await ledger.verifyRecordedDigests();
+	assert.ok( result.mismatched.includes( "/assets/data/verify-edited.json" ) );
+	assert.ok( result.missing.includes( "/assets/data/verify-missing.json" ) );
+	assert.ok( result.conflicting.includes( "/assets/data/verify-shared.json" ) );
+});

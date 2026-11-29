@@ -37,6 +37,16 @@ written; any other claim (a copy, a caller that wrote the file itself) is
 hashed once at commit. A size and mtime never stand in for a digest: a
 rewrite that restores the old size and time still records its new hash.
 
+A recorded digest is trusted only from a run that finished. Opening a
+publication writes <owner>.dirty before any output changes; only a commit
+removes it. A run that failed or was killed leaves it, and the next run of
+that owner trusts none of the old record's digests: every kept file is
+hashed again. A kept file that is missing, or whose size moved, is hashed
+too. The readers after the build (release_data.assets_covered) take no
+digest while any marker stands. What the normal path cannot see, an
+outside edit that keeps the size and restores the time, is found by the
+explicit full check, verifyRecordedDigests.
+
 Claims are checked against what the claimed manifests name
 (referencedFiles): a named file no step claimed exists only because of an
 earlier run on this machine, so a fresh clone would not have it, and the
@@ -47,7 +57,8 @@ build, the ledger report and the packager refuse it.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { containedPublicFile } from "./assetPaths.mjs";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { PUBLISH_FAMILIES, REFRESH_FAMILIES } from "../../tasks/assets.mjs";
@@ -128,7 +139,30 @@ export function beginPublication( owner, { complete = true } = {} ) {
 	// digests: lower-cased path -> [sha256, size] from the bytes written,
 	// or KEPT for a file kept as current; a claim with neither is hashed
 	// at commit.
-	current = { owner, complete, files: new Map(), walked: new Set(), digests: new Map() };
+	// interrupted: an earlier run of this owner left its dirty marker, so
+	// nothing its record says about a kept file is trusted.
+	const marker = dirtyMarker( owner );
+	let interrupted = false;
+	try {
+		mkdirSync( ledgerRoot(), { recursive: true } );
+		writeFileSync( marker, `${process.pid}\n`, { flag: "wx" } );
+	} catch ( error ) {
+		if ( error.code !== "EEXIST" ) throw error;
+		interrupted = true;
+	}
+	current = { owner, complete, files: new Map(), walked: new Set(), digests: new Map(), interrupted };
+}
+
+/*
+================
+dirtyMarker
+
+The file that says owner's outputs may be changing: written before a run
+touches any, removed only by its commit.
+================
+*/
+function dirtyMarker( owner ) {
+	return path.join( ledgerRoot(), `${owner}.dirty` );
 }
 
 /*
@@ -261,12 +295,16 @@ previous record; a partial run merges into it.
 */
 export async function commitPublication() {
 	if ( !current ) throw new Error( "No open publication" );
-	const { owner, complete, files, digests } = current;
+	const { owner, complete, files, digests, interrupted } = current;
 	current = null;
 	const target = path.join( ledgerRoot(), `${owner}.json` );
 	const previous = await readOwner( target );
+	// After an interrupted run the old digests may describe bytes that run
+	// overwrote: none is reused.
 	const recorded = new Map(
-		Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
+		interrupted ?
+			[] :
+			Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
 	);
 	const merged = new Set( files.values() );
 	if ( !complete ) { for ( const file of previous?.files ?? [] ) merged.add( file ); }
@@ -278,6 +316,10 @@ export async function commitPublication() {
 		// A kept file, or a partial run's untouched file: what its owner
 		// recorded. With no record of it, its bytes are read once.
 		if ( digest === KEPT || (digest === undefined && !files.has( key )) ) digest = recorded.get( key );
+		// A recorded digest holds only for a file still there at its size.
+		if ( Array.isArray( digest ) && digests.get( key ) !== digest && (await sizeOf( file )) !== digest[1] ) {
+			digest = undefined;
+		}
 		if ( !Array.isArray( digest ) ) {
 			digest = await fileDigest( file );
 			hashed += 1;
@@ -295,7 +337,71 @@ export async function commitPublication() {
 	};
 	await writeFile( temporary, JSON.stringify( record ) );
 	await rename( temporary, target );
+	await rm( dirtyMarker( owner ), { force: true } );
 	return { owner, files: merged.size, hashed };
+}
+
+/*
+================
+sizeOf
+
+A public file's size, or null when it is not there.
+================
+*/
+async function sizeOf( publicPath ) {
+	try {
+		return (await stat( publicFilePath( publicPath ) )).size;
+	} catch ( error ) {
+		if ( error.code === "ENOENT" ) return null;
+		throw error;
+	}
+}
+
+/*
+================
+publicFilePath
+================
+*/
+function publicFilePath( publicPath ) {
+	return path.join( CLIENT_PUBLIC_ROOT, ...publicPath.split( "/" ).filter( Boolean ) );
+}
+
+/*
+================
+verifyRecordedDigests
+
+The explicit full check: every committed record's files hashed from disk
+and compared with their recorded digests. Returns { checked, mismatched,
+missing, conflicting, dirty }: files whose bytes differ, recorded files
+that are gone, paths two owners recorded with different digests, and the
+owners whose last run did not finish.
+================
+*/
+export async function verifyRecordedDigests() {
+	const result = { checked: 0, mismatched: [], missing: [], conflicting: [], dirty: [] };
+	let names = [];
+	try {
+		names = await readdir( ledgerRoot() );
+	} catch ( error ) {
+		if ( error.code !== "ENOENT" ) throw error;
+	}
+	const seen = new Map();
+	for ( const name of names.sort() ) {
+		if ( name.endsWith( ".dirty" ) ) result.dirty.push( name.slice( 0, -".dirty".length ) );
+		if ( !name.endsWith( ".json" ) ) continue;
+		const record = await readOwner( path.join( ledgerRoot(), name ) );
+		for ( const [file, digest] of Object.entries( record?.digests ?? {} ) ) {
+			const key = file.toLowerCase();
+			const other = seen.get( key );
+			if ( other && other.digest[0] !== digest[0] ) result.conflicting.push( file );
+			seen.set( key, { owner: record.owner, digest } );
+			const actual = await fileDigest( file );
+			result.checked += 1;
+			if ( actual === null ) result.missing.push( file );
+			else if ( actual[0] !== digest[0] || actual[1] !== digest[1] ) result.mismatched.push( file );
+		}
+	}
+	return result;
 }
 
 /*
@@ -308,9 +414,7 @@ not there (the audit names it).
 */
 async function fileDigest( publicPath ) {
 	try {
-		return digestOf(
-			await readFile( path.join( CLIENT_PUBLIC_ROOT, ...publicPath.split( "/" ).filter( Boolean ) ) )
-		);
+		return digestOf( await readFile( publicFilePath( publicPath ) ) );
 	} catch ( error ) {
 		if ( error.code === "ENOENT" ) return null;
 		throw error;
