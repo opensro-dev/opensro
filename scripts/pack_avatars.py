@@ -46,6 +46,7 @@ import cap110_items as items
 import import_vsro_alexandria as tables
 import mall_avatar_import as importer
 import pet_import as pets
+import pet_inference
 import pet_rows
 import skilldata_enc as skill_tables
 import sro_pk2
@@ -54,6 +55,8 @@ from sro_paths import EXTRACTED_ROOT, REPO_ROOT
 
 SHARD_NAME = importer.AVATARS_SOURCE["shard"]
 TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
+# Where an inferred pet's name and scroll text are written.
+OBJECT_TEXT_TABLE = "textdata_object.txt"
 # The top-level folders an avatar's closure can touch in the flattened
 # export tree; effect programs (.efp) are indexed wherever they sit.
 RESOURCE_FOLDERS = ("res", "prim", "icon", "icon64", "server_dep", "effect", "slot_effect")
@@ -391,20 +394,30 @@ def model_path(row):
 # pack_pets
 #
 # The export's pets, as pet_import selects them: (character rows, scroll
-# rows, skill rows, resource entries, report). Selection runs on the
-# export's own tables against the native tree; each chosen family's
-# original rows are kept, and its model and scroll icons are closed over
-# like an avatar's, one family at a time so one broken closure drops one
-# family. closure is a seam for tests.
+# rows, skill rows, resource entries, object-text rows, report).
+# Selection runs on the export's own tables, plus pet_inference's
+# ARCHIVE_KINDS for the models only this archive ships, against the
+# native tree; each chosen family's rows are kept, and its model and
+# scroll icons are closed over like an avatar's, one family at a time so
+# one broken closure drops one family. texts maps an object-text key to
+# its converted row (export_text_row); closure is a seam for tests.
 # ================
-def pack_pets(archives, native, closure=None):
+def pack_pets(archives, native, texts, closure=None):
 	closure = closure or shared.copy_resource_closure
 	media, index = archives["Media"]
 	_data, data_index = archives["Data"]
 	if not later_tables.Archive.media(media, index).has("characterdata.txt"):
-		return [], [], [], {}, {"families": [], "excluded": []}
+		return [], [], [], {}, [], {"families": [], "excluded": []}
 	later_chars, later_items, _text = pets.later_tables_from_media(media, index, object_text_required=False)
 	native_chars, native_items = pets.native_tables(native)
+	icon_root = Path(native) / pets.ICON_ROOT
+
+	def has_icon(name):
+		return (icon_root / name).is_file() or ("icon/" + name) in index
+
+	inferred_chars, inferred_scrolls, text_rows = pet_inference.infer_kinds(
+		later_chars, later_items, texts, has_icon, kinds=pet_inference.ARCHIVE_KINDS)
+	later_chars, later_items = later_chars + inferred_chars, later_items + inferred_scrolls
 
 	def missing(family, rows):
 		for row in rows:
@@ -448,7 +461,10 @@ def pack_pets(archives, native, closure=None):
 	if needed:
 		read = later_tables.Archive.media(media, index)
 		skill_rows = [row for row in skill_tables.client_skill_rows(read) if len(row) > 3 and row[1] in needed]
-	return char_rows, item_rows, skill_rows, entries, {"families": families, "excluded": excluded}
+	chosen = {row[text_tables.NAME_KEY_COLUMN] for row in char_rows}
+	chosen |= {row[column] for row in item_rows for column in (items.NAME_KEY, items.DESCRIPTION_KEY)}
+	text_rows = [row for row in text_rows if row[text_tables.TEXT_KEY_COLUMN] in chosen]
+	return char_rows, item_rows, skill_rows, entries, text_rows, {"families": families, "excluded": excluded}
 
 
 # ================
@@ -509,7 +525,10 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 	surviving, dropped = completeness(surviving, archives, natives)
 	excluded += dropped
 	final = surviving
-	pet_chars, pet_items, pet_skills, pet_entries, pet_report = pack_pets(archives, native)
+	pet_chars, pet_items, pet_skills, pet_entries, pet_text, pet_report = pack_pets(
+		archives, native, {key: row for key, (_name, row) in texts.items()})
+	for row in pet_text:
+		texts.setdefault(row[text_tables.TEXT_KEY_COLUMN], (OBJECT_TEXT_TABLE, row))
 	with tempfile.TemporaryDirectory() as staging:
 		records = shared.copy_asset_closure(final, native, Path(staging), archives)
 		entries = {}

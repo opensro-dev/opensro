@@ -665,6 +665,9 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 							entry.clips.some( clip => typeof clip !== "string" )
 						) throw Error( "Invalid auxiliary avatar" );
 						modelAmbientParticles( entry.particleModifiers );
+						modelAnimationParticles( entry.particleModifiers );
+						modelAnimationBindings( entry.animationBindings );
+						modelModifierSets( entry.modifierSets );
 					}
 					for (
 						const entries of [

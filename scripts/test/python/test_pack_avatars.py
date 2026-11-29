@@ -290,9 +290,10 @@ class PetPackTests(unittest.TestCase):
 	#
 	# The avatar export plus four pet kinds: a fresh dog, a cat whose
 	# closure fails, a bird with no model in either tree, and the native
-	# wolf. The native tree carries the wolf.
+	# wolf. The native tree carries the wolf. goldpig adds the Gold Pig
+	# and the Black Pig model only this archive ships (an archive kind).
 	# ================
-	def stage(self, root):
+	def stage(self, root, goldpig=False):
 		export, native = PackTests.stage(self, root)
 		text_root = export / "server_dep" / "silkroad" / "textdata"
 		(export / "res" / "cos").mkdir(parents=True)
@@ -306,11 +307,19 @@ class PetPackTests(unittest.TestCase):
 		]
 		scrolls = [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG"), scroll("ITEM_PET_CAT", 9004, "COS_P_CAT"),
 			scroll("ITEM_PET_BIRD", 9006, "COS_P_BIRD"), scroll("ITEM_PET_WOLF", 3000, "COS_P_WOLF")]
+		names = {}
+		if goldpig:
+			for model in ("p_goldpig", "p_blackpig"):
+				(export / "res" / "cos" / (model + ".bsr")).write_bytes(model.encode())
+			chars.append(char_row("COS_P_GOLDPIG", 9007, model="cos\\p_goldpig.bsr"))
+			scrolls.append(scroll("ITEM_COS_P_GOLDPIG_SCROLL", 9008, "COS_P_GOLDPIG"))
+			names = {"SN_COS_P_GOLDPIG": "Gold Pig", "SN_ITEM_COS_P_GOLDPIG_SCROLL": "Gold Pig Summon Scroll"}
 		later_fixtures.write_sharded(text_root, "characterdata.txt", {"CharacterData_5000.txt": chars})
 		(text_root / "itemdata.txt").write_bytes(utf16([["ItemData_5000.txt"], ["ItemData_9000.txt"]]))
 		(text_root / "ItemData_9000.txt").write_bytes(utf16(scrolls))
 		texts = importer.tables.table_rows((text_root / "textdata_object.txt").read_bytes())
 		texts += [export_text("SN_" + code, code.title()) for code in ("COS_P_DOG", "ITEM_PET_DOG", "COS_P_CAT", "ITEM_PET_CAT")]
+		texts += [export_text(key, english) for key, english in names.items()]
 		(text_root / "textdata_object.txt").write_bytes(utf16(texts))
 		wolf_chars, wolf_items = native_wolf()
 		base = native / importer.TEXT_ROOT
@@ -322,8 +331,8 @@ class PetPackTests(unittest.TestCase):
 	# ================
 	# pack
 	# ================
-	def pack(self, folder):
-		export, native = self.stage(Path(folder))
+	def pack(self, folder, goldpig=False):
+		export, native = self.stage(Path(folder), goldpig)
 		output = Path(folder) / "opensro_avatars.zip"
 		with patch.object(packer.shared, "copy_asset_closure", fake_copy), \
 				patch.object(packer.shared, "copy_resource_closure", fake_pet_closure):
@@ -356,6 +365,34 @@ class PetPackTests(unittest.TestCase):
 			self.assertIn("data/res/cos/newpet.bsr", names)
 			self.assertNotIn("data/res/cos/cat.bsr", names)
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in texts})
+
+	# ================
+	# test_an_archive_only_model_packs_as_its_inferred_kind
+	#
+	# The Black Pig model has no row anywhere; pet_inference's archive
+	# kind builds it from the Gold Pig's rows, names it, and packs it.
+	# Nullsfav (monsown.bsr) has no model in this export, so it is left
+	# out as any model-less pet is.
+	# ================
+	def test_an_archive_only_model_packs_as_its_inferred_kind(self):
+		with tempfile.TemporaryDirectory() as folder:
+			_native, output, report = self.pack(folder, goldpig=True)
+			self.assertIn("COS_P_BLACKPIG", report["pets"])
+			excluded = {entry["family"]: entry["missing"] for entry in report["petsExcluded"]}
+			self.assertEqual(excluded["COS_P_NULLSFAV"], ["model"])
+			text = "media/" + importer.tables.TEXTDATA
+			with zipfile.ZipFile(output) as archive:
+				names = archive.namelist()
+				chars = importer.tables.table_rows(archive.read(text + packer.PET_CHAR_SHARD))
+				scrolls = importer.tables.table_rows(archive.read(text + packer.PET_ITEM_SHARD))
+				texts = importer.tables.table_rows(archive.read(text + "textdata_object.txt"))
+			black = [row for row in chars if row[characters.CODENAME_COLUMN] == "COS_P_BLACKPIG"]
+			self.assertEqual(black[0][characters.MODEL_COLUMN], "cos\\p_blackpig.bsr")
+			self.assertIn("ITEM_COS_P_BLACKPIG_SCROLL", [row[items.CODENAME] for row in scrolls])
+			self.assertIn("data/res/cos/p_blackpig.bsr", names)
+			english = {row[1]: row[characters.TEXT_ENGLISH_COLUMN] for row in texts}
+			self.assertEqual(english["SN_COS_P_BLACKPIG"], "Black Pig")
+			self.assertEqual(english["SN_ITEM_COS_P_BLACKPIG_SCROLL"], "Black Pig Summon Scroll")
 
 	# ================
 	# test_the_importer_takes_the_packed_pet
