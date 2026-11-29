@@ -351,8 +351,23 @@ export function parseSkinnedBms( buf, where = "<bms>" ) {
 		}
 	}
 
-	// indices @ptr[2]: u32 triangleCount, then triangleCount*3 u16
-	const iOff = ptr[2];
+	// indices @ptr[2]: u32 triangleCount, then triangleCount*3 u16. The
+	// sections are contiguous, so the skin walked above ends where the
+	// indices begin. Two v1.696-era archive tops (nesta22 tops4a) carry a
+	// pointer table 16 bytes short from ptr[2] on: ptr[2] lands inside the
+	// weights and reads 0xFFFF triangles past the file's end. The walked
+	// offset is the section's real start there, and the same delta
+	// corrects the later pointers (the cloth streams).
+	const walked = rigid ? sp : sp + vertexCount * 6;
+	const shift = walked !== ptr[2] && !indexSectionFits( buf, ptr[2], vertexCount ) &&
+			indexSectionFits( buf, walked, vertexCount ) ?
+		walked - ptr[2] :
+		0;
+	if ( shift === 0 && !indexSectionFits( buf, ptr[2], vertexCount ) ) {
+		throw Error( `${where}: BMS index section at ${ptr[2]} does not fit the file (${buf.length} bytes)` );
+	}
+	const sections = shift === 0 ? ptr : ptr.map( ( offset, i ) => i >= 2 && offset ? offset + shift : offset );
+	const iOff = sections[2];
 	const triangleCount = buf.readUInt32LE( iOff );
 	const indices = new Uint16Array( triangleCount * 3 );
 	for ( let i = 0; i < indices.length; i += 1 ) indices[i] = buf.readUInt16LE( iOff + 4 + i * 2 );
@@ -370,8 +385,26 @@ export function parseSkinnedBms( buf, where = "<bms>" ) {
 		boneWeights,
 		indices,
 		rigid,
-		cloth: readMeshCloth( buf, ptr, vertexCount )
+		cloth: readMeshCloth( buf, sections, vertexCount )
 	};
+}
+
+/*
+================
+indexSectionFits
+
+Whether a triangle list at offset fits the file and names only real
+vertices.
+================
+*/
+function indexSectionFits( buf, offset, vertexCount ) {
+	if ( offset + 4 > buf.length ) return false;
+	const triangleCount = buf.readUInt32LE( offset );
+	if ( offset + 4 + triangleCount * 6 > buf.length ) return false;
+	for ( let i = 0; i < triangleCount * 3; i += 1 ) {
+		if ( buf.readUInt16LE( offset + 4 + i * 2 ) >= vertexCount ) return false;
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------- BSK skeleton
