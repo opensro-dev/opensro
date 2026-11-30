@@ -161,8 +161,7 @@ func TestTempleHoleUseRefusals(t *testing.T) {
 		}, templeUseWorld},
 		{"low level", 63, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(34) }, templeUseLevel},
 		{"high level", 63, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(51) }, templeUseLevel},
-		{"Flame", 69, func(_ *Runtime, _ *enterworld.Character, _ *enterworld.ItemRef) {}, templeUseWorld},
-		{"level before Flame", 69, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(1) }, templeUseLevel},
+		{"Flame low level", 69, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(1) }, templeUseLevel},
 		{"cooldown", 63, func(rt *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) {
 			c.ItemGroupCooldowns = map[uint32]int64{0x71: rt.Now().UnixMilli() + 1}
 		}, wire.ErrCodeItemReuseDelay},
@@ -185,9 +184,6 @@ func TestTempleHoleUseRefusals(t *testing.T) {
 			if c.MissionInventory[len(c.MissionInventory)-1].StackCount != 2 || len(rt.questGates.byGID) != 0 ||
 				c.ItemGroupCooldowns[0x71] != before.ItemGroupCooldowns[0x71] {
 				t.Fatal("refusal changed inventory, cooldown or gates")
-			}
-			if tc.name == "Flame" && out.DiagnosticRefusal == "" {
-				t.Fatal("Flame refusal lacks its port-only diagnostic")
 			}
 		})
 	}
@@ -234,7 +230,20 @@ TestTempleHoleUseAndGateEntry
 ================
 */
 func TestTempleHoleUseAndGateEntry(t *testing.T) {
-	for _, worldID := range []int{63, 77} {
+	// One world per area with the native _RefInstance_World_Start_Pos row
+	// its worlds start at (entry finding claim 7.2), written out here rather
+	// than read back through temple.Entry: Togui, Flame Mountain (its
+	// interior 0x8012 ships since #4890) and the Shipwreck.
+	areas := []struct {
+		worldID int
+		start   temple.StartPosition
+	}{
+		{63, temple.StartPosition{RegionID: 32484, X: 1063, Y: 693, Z: 1125}},
+		{69, temple.StartPosition{RegionID: 0x8012, X: 10897, Y: 165, Z: -6110}},
+		{77, temple.StartPosition{RegionID: 29427, X: 264, Y: -770, Z: 1745}},
+	}
+	for _, area := range areas {
+		worldID, start := area.worldID, area.start
 		t.Run(templeTestWorldName(worldID), func(t *testing.T) {
 			rt, c, ref, clock := templeEntryFixture(t, worldID)
 			out := templeUse(rt, c, ref)
@@ -271,7 +280,10 @@ func TestTempleHoleUseAndGateEntry(t *testing.T) {
 			if domain.CharacterWorldInstance(c) != uint32(gate.layer.ID) || c.World.InstanceReturn == nil {
 				t.Fatalf("entry failed: %+v", out)
 			}
-			_, start, _ := temple.Entry(worldID)
+			_, entryStart, placed := temple.Entry(worldID)
+			if !placed || entryStart != start {
+				t.Fatalf("temple.Entry start %+v, want the native row %+v", entryStart, start)
+			}
 			pose := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
 			if pose.RegionID != start.RegionID || pose.X != start.X || pose.Y != start.Y || pose.Z != start.Z {
 				t.Fatalf("arrival %+v, want %+v", pose, start)

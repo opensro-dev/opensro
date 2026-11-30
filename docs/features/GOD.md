@@ -33,7 +33,7 @@ bits, minimap tiles, and every Data file the native tree lacks.
 | Part | Result (real inputs) |
 | --- | --- |
 | Regions | 497 distinct region ids across the 22 worlds (the tier copies share geography): Togui's 48 sectors, the Shipwreck's 448, Flame Mountain's single region |
-| Interiors | 1 dungeon region (bit 15 set, Flame Mountain): its `ainavdata` rides the Data pass |
+| Interiors | 1 dungeon region (bit 15 set, Flame Mountain): its `ainavdata` and its `flame.dof` tree ride the Data pass, and the dungeon catalogue publishes the region from them |
 | Monsters | 272 kinds: 72 `MOB_GOD_TOGUI_` (levels 36-68), 104 `MOB_GOD_FLAME_` (71-89), 96 `MOB_GOD_GHOST_` (91-109) |
 | Placements | 1,616 nests: 696 Togui, 552 Flame Mountain, 368 Shipwreck; 512 carry the database's second spawn kind |
 | Worlds | The 22 `INS_GOD_*` bands as already registered (instanced, 50 layers, 4 or 8 residents a layer); this import changes no registration |
@@ -62,9 +62,8 @@ These are inferences and port choices, not native evidence:
   than inventing any. v1.188's `_RefRegion` names the four areas (#4893).
 - **Entry and driving rules are the admission slice's** (#1800 step 3 slice 4: entry, the per-band level
   refusal, party layering, and what the second spawn kind does at spawn time - until then it rides the row as
-  a preserved fact, as `monster/temple.go` records). Flame Mountain's interior geometry is the later client's
-  DOF tree, published into the client's dungeon catalogue by its own slice (#4890, the Jupiter interiors'
-  #3295 posture). Until those land, the bands stand registered with their populations and terrain, and no way in.
+  a preserved fact, as `monster/temple.go` records). Flame Mountain's interior is published as its own note
+  below.
 
 The server side is unchanged by this import: `monster.AppendTemple` reads `cap110-temple.txt` behind the same
 switch, `world/temple` owns the band identity table, and `instance.TempleDefinitions` registers the worlds.
@@ -76,10 +75,9 @@ The entry chain is a qualifying open-world normal-monster kill → Dimension Pil
 skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allocated world's start position.
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
-`GROUP_INS_GOD` entry cooldown (300 minutes). Flame Holes refuse with `0x183e` until the interior ships.
-Later slices: the in-world trigger engine and BIG_GATE structures (#4889), the Flame Mountain interior
-(#4890), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall, quests and
-elite damage are #4490's (U9-04, U17-03, U3-10).
+`GROUP_INS_GOD` entry cooldown (300 minutes). Later slices: the in-world trigger engine and BIG_GATE
+structures (#4889), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall,
+quests and elite damage are #4490's (U9-04, U17-03, U3-10).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
@@ -142,3 +140,23 @@ Native provenance: the research findings `forgotten-world-entry-v1188` (claims 1
 `trigger-load-monster-v1188` (the trigger action's landing ring, rarity and parameters), each
 verified against the v1.188 server and clients. The findings cite the disassembly and the shard rows;
 this doc keeps their behaviour, wire words and counts rather than addresses.
+
+## Flame Mountain interior (#4890)
+
+Flame Mountain's nests stand in one interior, the later clients' dungeon 18: region `0x8012` (32786),
+`Dungeon\Property\flame\flame.dof`. Both later clients' `dungeon/dungeoninfo.txt` bind index 18 to that file,
+and the DOF's embedded general region id is `0x8012` (the port's `temple.FlameMountainRegion`); the v1.150
+client's table has no row 18. The GOD import's Data pass already copies the DOF and every file it references -
+the room BSRs under `res/dun/property/flame/`, their BMS meshes and materials, the
+`prim/ani/dun/property/flame/` animations and the `prim/lightmap/dun/property/flame/` lightmaps - because the
+native tree has none of them.
+
+`dungeonInfo.mjs` publishes the region through the dungeon catalogue the way the Jupiter interiors do (#3295):
+the row joins only when `flame.dof` sits beside `dungeoninfo.txt` in the variant build, and the dungeon builders
+publish `0x8012`'s bundle from the DOF's blocks, resolving each block's BSR, its BMS and that mesh's material,
+lightmap and animations from the same Data tree. A build without the temple switch has no such file and its
+catalogue is byte-identical.
+
+With the interior published, the entry chain no longer refuses Flame Mountain's Dimension Holes: a Hole that
+opens world 69-76 raises its gate like Togui's and its user arrives at the Flame start position in `0x8012`
+(`_RefInstance_World_Start_Pos`, entry finding claim 7.2).
