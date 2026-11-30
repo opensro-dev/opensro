@@ -45,6 +45,8 @@ type Record struct {
 	MoveSlowPercent uint8
 	// SavageRend identifies the wolf skill that owns this bleeding record.
 	SavageRend bool
+	// Solo Survival snapshots the caster's build penalty when the status lands.
+	ArenaDamageReduction uint8
 }
 
 /*
@@ -320,4 +322,13 @@ func Roll(in RollInput, random Random) []Record {
 		out = append(out, r)
 	}
 	return out
+}
+
+/*
+================
+ScalePeriodicDamage
+================
+*/
+func (r *Record) ScalePeriodicDamage(damage uint32) uint32 {
+	return uint32(uint64(damage) * uint64(100-r.ArenaDamageReduction) / 100)
 }

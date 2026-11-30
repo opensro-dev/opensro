@@ -270,6 +270,13 @@ func (rt *Runtime) rollPlayerOnMonster(division string, c *enterworld.Character,
 	}
 	random := &abnormalRandom{rt: rt, actor: criticalActor{division: division, character: c.Name}}
 	records := abnormal.Roll(in, random)
+	if len(records) > 0 && rt.sookRun(division, c) != nil {
+		reduction := sookDamageReduction(c)
+		for i := range records {
+			records[i].ArenaDamageReduction = reduction
+			records[i].Damage1C = records[i].ScalePeriodicDamage(records[i].Damage1C)
+		}
+	}
 	return records, random.err
 }
 

@@ -914,3 +914,44 @@ func TestSookResurrectionScrollsPreserveInventory(t *testing.T) {
 		t.Fatal("scroll relocated corpse")
 	}
 }
+
+/*
+================
+TestSookBuildDamage
+================
+*/
+func TestSookBuildDamage(t *testing.T) {
+	for _, tc := range []struct {
+		model     string
+		intellect int64
+		want      uint32
+	}{
+		{"CHAR_CH_TEST", 49, 100},
+		{"CHAR_CH_TEST", 50, 100},
+		{"CHAR_CH_TEST", 51, 80},
+		{"CHAR_EU_TEST", 49, 80},
+		{"CHAR_EU_TEST", 51, 64},
+	} {
+		c := instanceWorldTestCharacter(11, "Survivor")
+		strength := int64(50)
+		c.ModelCodename, c.Strength, c.Intellect = tc.model, &strength, &tc.intellect
+		rt, clock := sookFixture(t, c)
+		now := clock.Now().UnixMilli()
+		hit := combat.Result{Damage: 101, PhysicalDamage: 50, MagicalDamage: 51}
+		if got := rt.sookDamageBoost(testDivision, c.Name, hit, now); got != hit {
+			t.Fatalf("outside arena: %+v", got)
+		}
+		rt.enterSookArena(testDivision, c)
+		for _, surge := range []uint32{1, 2} {
+			if surge > 1 {
+				run := rt.sookRun(testDivision, c)
+				run.program.DamageUntil, run.program.DamageMultiplier = now+1000, surge
+			}
+			got := rt.sookDamageBoost(testDivision, c.Name, hit, now)
+			factor := tc.want * surge
+			if got.Damage != 101*factor/100 || got.PhysicalDamage != 50*factor/100 || got.MagicalDamage != 51*factor/100 {
+				t.Fatalf("%s INT %d surge %d: %+v", tc.model, tc.intellect, surge, got)
+			}
+		}
+	}
+}

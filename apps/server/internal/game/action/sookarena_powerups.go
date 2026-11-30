@@ -463,24 +463,52 @@ func (rt *Runtime) tickSookFirePit(run *sookArenaRun, c *enterworld.Character, n
 
 /*
 ================
-sookDamageBoost - saturate the wire's native damage field.
+sookDamageBoost - apply build balance and Damage Surge before rounding and saturation.
 ================
 */
 func (rt *Runtime) sookDamageBoost(division, name string, result combat.Result, now int64) combat.Result {
 	if rt.sookArena == nil {
 		return result
 	}
-	value, ok := rt.sookArena.runs.Load(simulation.WorldKey(division, name))
+	_, ok := rt.sookArena.runs.Load(simulation.WorldKey(division, name))
 	if !ok {
 		return result
 	}
-	if run := value.(*sookArenaRun); now < run.program.DamageUntil && rt.sookRun(division, rt.findCharacter(division, name)) == run {
-		factor := uint64(max(uint32(2), min(uint32(10), run.program.DamageMultiplier)))
-		result.Damage = uint32(min(uint64(wire.MaxSkillActionDamage), uint64(result.Damage)*factor))
-		result.PhysicalDamage = uint32(min(uint64(math.MaxUint32), uint64(result.PhysicalDamage)*factor))
-		result.MagicalDamage = uint32(min(uint64(math.MaxUint32), uint64(result.MagicalDamage)*factor))
+	c := rt.findCharacter(division, name)
+	run := rt.sookRun(division, c)
+	if run == nil {
+		return result
 	}
+	percent := uint64(100 - sookDamageReduction(c))
+	if now < run.program.DamageUntil {
+		percent *= uint64(max(uint32(2), min(uint32(10), run.program.DamageMultiplier)))
+	}
+	if percent == 100 {
+		return result
+	}
+	scale := func(damage, limit uint32) uint32 {
+		return uint32(min(uint64(limit), uint64(damage)*percent/100))
+	}
+	result.Damage = scale(result.Damage, wire.MaxSkillActionDamage)
+	result.PhysicalDamage = scale(result.PhysicalDamage, math.MaxUint32)
+	result.MagicalDamage = scale(result.MagicalDamage, math.MaxUint32)
 	return result
+}
+
+/*
+================
+sookDamageReduction
+================
+*/
+func sookDamageReduction(c *enterworld.Character) uint8 {
+	percent := 100
+	if domain.ResolveCharacterRaceIndex(c) == domain.RaceEurope {
+		percent = 80
+	}
+	if domain.CharacterIntellect(c) > domain.CharacterStrength(c) {
+		percent = percent * 80 / 100
+	}
+	return uint8(100 - percent)
 }
 
 /*
