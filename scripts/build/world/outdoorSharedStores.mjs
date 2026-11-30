@@ -29,8 +29,8 @@ import {
 	commitSharedRecord,
 	outdoorBuilderHash,
 	outdoorRecordsRoot,
-	readAllSectorUsage,
 	readObjectUsageAggregate,
+	readSectorUsage,
 	readSharedRecord,
 	withOutdoorPublicationLock
 } from "./outdoorRegionLedger.mjs";
@@ -280,7 +280,10 @@ after the published bytes verify.
 ================
 */
 export async function buildOutdoorSharedRenderResources( options = {} ) {
-	return withOutdoorPublicationLock( options, () => buildOutdoorSharedRenderResourcesUnlocked( options ) );
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		() => buildOutdoorSharedRenderResourcesUnlocked( options )
+	);
 }
 
 async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
@@ -386,59 +389,64 @@ naming the stale store; used before routing may publish.
 ================
 */
 export async function assertOutdoorSharedStoresCurrent( options ) {
-	return withOutdoorPublicationLock( options, async () => {
-		const sourceRoot = options.extractedRoot ?? extractedRoot;
-		const outputPublicRoot = options.publicRoot ?? publicRoot;
-		const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
-		const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceRoot ));
-		const render = readSharedRecord( recordsRoot, "render-assets" );
-		const objects = readSharedRecord( recordsRoot, "object-index" );
-		if ( !render || !objects || render.builderHash !== builderHash || objects.builderHash !== builderHash ) {
-			throw new Error( "Outdoor shared stores have no current records under this builder" );
-		}
-		const renderReads = recordedReads( render, sourceRoot );
-		const renderDigest = await contentDigestOfFileSet(
-			[ ...(await renderDependencyFiles( sourceRoot )), ...renderReads ],
-			sourceRoot
-		);
-		if ( render.inputDigest !== renderDigest || !(await sharedRecordOutputsStand( render, outputPublicRoot )) ) {
-			throw new Error( "Outdoor shared render store is stale" );
-		}
-		const objectInfoPath = path.join( sourceRoot, "Map_extracted", "object.ifo" );
-		const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
-		const usage = await collectOutdoorObjectUsage( options.sectors, {
-			extractedRoot: sourceRoot,
-			jobs: options.jobs,
-			recordsRoot,
-			builderHash,
-			readOnly: true,
-			// The builder's verified generation flows through when
-			// the caller holds it (same action, same lock): those
-			// sectors are not re-read or re-parsed for this gate.
-			preparedSectorUsage: options.preparedSectorUsage ?? null
-		} );
-		const definitions = usage.objectIds.map( ( objectId ) => {
-			const entry = objectInfo.entriesById[String( objectId )];
-			if ( !entry ) {
-				throw new Error( `Outdoor object ${objectId} is missing from object.ifo` );
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		async () => {
+			const sourceRoot = options.extractedRoot ?? extractedRoot;
+			const outputPublicRoot = options.publicRoot ?? publicRoot;
+			const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
+			const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceRoot ));
+			const render = readSharedRecord( recordsRoot, "render-assets" );
+			const objects = readSharedRecord( recordsRoot, "object-index" );
+			if ( !render || !objects || render.builderHash !== builderHash || objects.builderHash !== builderHash ) {
+				throw new Error( "Outdoor shared stores have no current records under this builder" );
 			}
-			return {
-				objectId,
-				flags: entry.flags,
-				sourcePath: entry.sourcePath,
-				placementCount: usage.placementCountsByObjectId.get( objectId )
-			};
-		} );
-		const objectReads = recordedReads( objects, sourceRoot );
-		const dependencyDigest = await contentDigestOfFileSet( [ objectInfoPath, ...objectReads ], sourceRoot );
-		if (
-			objects.inputDigest !==
-				sha256Hex( Buffer.from( `${dependencyDigest}\0${objectUsageDigest( definitions )}`, "utf8" ) ) ||
-			!(await sharedRecordOutputsStand( objects, outputPublicRoot ))
-		) {
-			throw new Error( "Outdoor shared object store is stale" );
+			const renderReads = recordedReads( render, sourceRoot );
+			const renderDigest = await contentDigestOfFileSet(
+				[ ...(await renderDependencyFiles( sourceRoot )), ...renderReads ],
+				sourceRoot
+			);
+			if (
+				render.inputDigest !== renderDigest || !(await sharedRecordOutputsStand( render, outputPublicRoot ))
+			) {
+				throw new Error( "Outdoor shared render store is stale" );
+			}
+			const objectInfoPath = path.join( sourceRoot, "Map_extracted", "object.ifo" );
+			const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
+			const usage = await collectOutdoorObjectUsage( options.sectors, {
+				extractedRoot: sourceRoot,
+				jobs: options.jobs,
+				recordsRoot,
+				builderHash,
+				readOnly: true,
+				// The builder's verified generation flows through when
+				// the caller holds it (same action, same lock): those
+				// sectors are not re-read or re-parsed for this gate.
+				preparedSectorUsage: options.preparedSectorUsage ?? null
+			} );
+			const definitions = usage.objectIds.map( ( objectId ) => {
+				const entry = objectInfo.entriesById[String( objectId )];
+				if ( !entry ) {
+					throw new Error( `Outdoor object ${objectId} is missing from object.ifo` );
+				}
+				return {
+					objectId,
+					flags: entry.flags,
+					sourcePath: entry.sourcePath,
+					placementCount: usage.placementCountsByObjectId.get( objectId )
+				};
+			} );
+			const objectReads = recordedReads( objects, sourceRoot );
+			const dependencyDigest = await contentDigestOfFileSet( [ objectInfoPath, ...objectReads ], sourceRoot );
+			if (
+				objects.inputDigest !==
+					sha256Hex( Buffer.from( `${dependencyDigest}\0${objectUsageDigest( definitions )}`, "utf8" ) ) ||
+				!(await sharedRecordOutputsStand( objects, outputPublicRoot ))
+			) {
+				throw new Error( "Outdoor shared object store is stale" );
+			}
 		}
-	} );
+	);
 }
 
 /*
@@ -447,7 +455,10 @@ buildOutdoorSharedObjectResources
 ================
 */
 export async function buildOutdoorSharedObjectResources( options ) {
-	return withOutdoorPublicationLock( options, () => buildOutdoorSharedObjectResourcesUnlocked( options ) );
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		() => buildOutdoorSharedObjectResourcesUnlocked( options )
+	);
 }
 
 async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
@@ -669,20 +680,26 @@ export function outdoorObjectIndexMatchesDefinitions( index, definitions ) {
 ================
 collectOutdoorObjectUsage
 
-Per-sector usage comes from the sector-usage rows: a sector's .o2
-is parsed only when its content hash or the builder (its parser)
-moved. The world aggregate is maintained by transactional delta
-(commitSectorUsageDelta): the stored aggregate is adjusted by the
-changed sectors alone - old pairs from the rows read before the
-pass, new pairs from the parse - plus added and departed sectors,
-and commits with the changed rows in one transaction. Sectors a
-producer in this same action already established
-(options.preparedSectorUsage, the builder handing its verified
-generation to the publication gate) or whose content hash the
-caller already holds (options.knownO2Hashes) are not read again:
-their rows or handed pairs stand for exactly those bytes. Only a
-sector with neither witness is read, and then one buffer serves
-both the hash and the parse.
+Per-sector usage comes from the producer manifests already in the
+store - the sector-usage rows and the usage aggregate - not from
+rescanning the extraction. A sector's .o2 is read only when no
+witness covers it (a prepared usage handed over by this action's
+builder, a caller-held content hash, a usage row, or the stored
+aggregate's recorded hash for that sector), and parsed only when
+its content hash or the builder (its parser) moved; rows load one
+sector at a time by indexed query, never as a whole-table scan.
+
+The aggregate is maintained by transactional delta
+(commitSectorUsageDelta) under one rule: only contributions that
+belong to the previous aggregate are ever subtracted. A sector
+belongs exactly when the aggregate's sectorHashes name it, and its
+old pairs count only while its usage row verifies against that
+recorded hash (signature "<builder>:<recorded hash>"). A sector
+that was removed and returns was not in the previous aggregate,
+so nothing is subtracted for it - its pairs are simply added. Any
+inconsistency - an aggregate claiming a sector whose row is gone
+or does not verify - reconstructs the aggregate from the verified
+usage established in this pass rather than adjusting a lie.
 ================
 */
 async function collectOutdoorObjectUsage( sectors, options ) {
@@ -691,10 +708,14 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 	// gate silently disabled the cache for exactly the default root).
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
 	const builderHash = options.builderHash ?? "";
-	const rowsBefore = readAllSectorUsage( recordsRoot );
 	const storedAggregate = readObjectUsageAggregate( recordsRoot );
-	const sectorUsage = new Map();
+	const aggregateUsable = Boolean(
+		storedAggregate && storedAggregate.builderHash === builderHash &&
+			Array.isArray( storedAggregate.counts ) && storedAggregate.sectorHashes
+	);
+	let aggregateInconsistent = false;
 	const established = new Map();
+	const signatureFor = ( contentHash ) => `${builderHash}:${contentHash}`;
 
 	await mapWithConcurrency( sectors, options.jobs, async ( sector ) => {
 		const id = String( sector.id );
@@ -703,24 +724,43 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 			established.set( id, { contentHash: prepared.contentHash, ids: prepared.ids } );
 			return;
 		}
-		const signatureFor = ( contentHash ) => `${builderHash}:${contentHash}`;
-		const knownHash = options.knownO2Hashes?.get( id );
-		const row = rowsBefore.get( id );
-		if ( knownHash && row && row.signature === signatureFor( knownHash ) ) {
-			established.set( id, { contentHash: knownHash, ids: row.ids } );
-			return;
-		}
 		const o2Path = path.join(
 			options.extractedRoot,
 			"Map_extracted",
 			String( sector.sectorY ),
 			`${sector.sectorX}.o2`
 		);
-		const bytes = await readFile( o2Path );
-		const contentHash = sha256Hex( bytes );
+		let contentHash = prepared?.contentHash ?? options.knownO2Hashes?.get( id ) ?? null;
+		let bytes = null;
+		if ( !contentHash ) {
+			bytes = await readFile( o2Path );
+			contentHash = sha256Hex( bytes );
+		}
+		// A sector the aggregate already covers at exactly this hash
+		// is unchanged: its pairs come from its row (one indexed
+		// query), and the row must verify against the recorded hash -
+		// an aggregate claiming a sector whose row does not verify
+		// is inconsistent and is reconstructed below.
+		if ( aggregateUsable && storedAggregate.sectorHashes[id] === contentHash ) {
+			const row = readSectorUsage( recordsRoot, id );
+			if ( row && row.signature === signatureFor( contentHash ) ) {
+				established.set( id, { contentHash, ids: row.ids, rowSignature: row.signature } );
+				return;
+			}
+			aggregateInconsistent = true;
+		}
+		const row = readSectorUsage( recordsRoot, id );
 		if ( row && row.signature === signatureFor( contentHash ) ) {
-			established.set( id, { contentHash, ids: row.ids } );
+			established.set( id, { contentHash, ids: row.ids, rowSignature: row.signature } );
 			return;
+		}
+		if ( !bytes ) {
+			bytes = await readFile( o2Path );
+			contentHash = sha256Hex( bytes );
+			if ( row && row.signature === signatureFor( contentHash ) ) {
+				established.set( id, { contentHash, ids: row.ids, rowSignature: row.signature } );
+				return;
+			}
 		}
 		const placements = parseJmxMapObjectPlacementO2( bytes, o2Path );
 		const counts = new Map();
@@ -729,60 +769,97 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 		}
 		established.set( id, {
 			contentHash,
-			ids: [ ...counts ].sort( ( left, right ) => left[0] - right[0] )
+			ids: [ ...counts ].sort( ( left, right ) => left[0] - right[0] ),
+			rowSignature: row ? row.signature : null,
+			oldIds: row ? row.ids : null
 		} );
 	} );
 
-	// The aggregate, by delta from the stored one when it speaks for
-	// this builder: subtract the old pairs of every sector whose
-	// content moved (and of sectors the world no longer has), add
-	// the new pairs. Without a stored aggregate for this builder the
-	// counts are summed from the pairs at hand, once, and committed
-	// as the aggregate later passes adjust.
-	const placementCountsByObjectId = new Map();
-	const applyPairs = ( pairs, sign ) => {
+	const applyPairs = ( counts, pairs, sign ) => {
 		for ( const [objectId, count] of pairs ) {
-			const next = (placementCountsByObjectId.get( objectId ) ?? 0) + sign * count;
-			if ( next > 0 ) placementCountsByObjectId.set( objectId, next );
-			else placementCountsByObjectId.delete( objectId );
+			const next = (counts.get( objectId ) ?? 0) + sign * count;
+			if ( next > 0 ) counts.set( objectId, next );
+			else counts.delete( objectId );
 		}
 	};
-	const aggregateCurrent = storedAggregate && storedAggregate.builderHash === builderHash &&
-		storedAggregate.counts && storedAggregate.sectorHashes;
-	if ( aggregateCurrent ) {
-		for ( const [objectId, count] of storedAggregate.counts ) {
-			placementCountsByObjectId.set( objectId, count );
+	// The verified old pairs of a sector that belonged to the stored
+	// aggregate, or null when they cannot be verified against its
+	// recorded hash.
+	const verifiedOldPairs = ( id, entry ) => {
+		const recorded = storedAggregate.sectorHashes[id];
+		if ( recorded === undefined ) return undefined;
+		if ( entry && entry.oldIds && entry.rowSignature === signatureFor( recorded ) ) {
+			return entry.oldIds;
 		}
+		const row = readSectorUsage( recordsRoot, id );
+		return row && row.signature === signatureFor( recorded ) ? row.ids : null;
+	};
+
+	let placementCountsByObjectId = null;
+	if ( aggregateUsable && !aggregateInconsistent ) {
+		const counts = new Map( storedAggregate.counts );
 		for ( const [id, usage] of established ) {
 			if ( storedAggregate.sectorHashes[id] === usage.contentHash ) continue;
-			if ( rowsBefore.has( id ) ) applyPairs( rowsBefore.get( id ).ids, -1 );
-			applyPairs( usage.ids, 1 );
+			const oldPairs = verifiedOldPairs( id, usage );
+			if ( oldPairs === null ) {
+				aggregateInconsistent = true;
+				break;
+			}
+			if ( oldPairs ) applyPairs( counts, oldPairs, -1 );
+			applyPairs( counts, usage.ids, 1 );
 		}
-		for ( const id of Object.keys( storedAggregate.sectorHashes ) ) {
-			if ( !established.has( id ) && rowsBefore.has( id ) ) {
-				applyPairs( rowsBefore.get( id ).ids, -1 );
+		if ( !aggregateInconsistent ) {
+			for ( const id of Object.keys( storedAggregate.sectorHashes ) ) {
+				if ( established.has( id ) ) continue;
+				const oldPairs = verifiedOldPairs( id, null );
+				if ( oldPairs === null ) {
+					aggregateInconsistent = true;
+					break;
+				}
+				if ( oldPairs ) applyPairs( counts, oldPairs, -1 );
 			}
 		}
-	} else {
-		for ( const usage of established.values() ) applyPairs( usage.ids, 1 );
+		if ( !aggregateInconsistent ) placementCountsByObjectId = counts;
 	}
-	for ( const [id, usage] of established ) sectorUsage.set( id, usage );
+	if ( !placementCountsByObjectId ) {
+		// Reconstruction: the aggregate is absent, speaks for another
+		// builder, or proved inconsistent - the counts are summed
+		// from the verified usage this pass established, and what
+		// commits below replaces the aggregate wholesale.
+		placementCountsByObjectId = new Map();
+		for ( const usage of established.values() ) {
+			applyPairs( placementCountsByObjectId, usage.ids, 1 );
+		}
+	}
 
+	const sectorUsage = new Map(
+		[ ...established ].map( ( [id, usage] ) => [ id, { contentHash: usage.contentHash, ids: usage.ids } ] )
+	);
 	if ( !options.readOnly ) {
 		const changedRows = [];
 		for ( const [id, usage] of established ) {
-			const signature = `${builderHash}:${usage.contentHash}`;
-			if ( rowsBefore.get( id )?.signature !== signature ) {
+			const signature = signatureFor( usage.contentHash );
+			const rowSignature = usage.rowSignature ??
+				readSectorUsage( recordsRoot, id )?.signature ?? null;
+			if ( rowSignature !== signature ) {
 				changedRows.push( [ id, { signature, ids: usage.ids } ] );
 			}
 		}
-		commitSectorUsageDelta( recordsRoot, changedRows, {
+		const nextAggregate = {
 			builderHash,
 			counts: [ ...placementCountsByObjectId ].sort( ( left, right ) => left[0] - right[0] ),
 			sectorHashes: Object.fromEntries(
 				[ ...established ].map( ( [id, usage] ) => [ id, usage.contentHash ] )
 			)
-		} );
+		};
+		// A no-op build commits nothing: no rows changed and the
+		// aggregate already says exactly this.
+		const aggregateStands = aggregateUsable && !aggregateInconsistent &&
+			JSON.stringify( storedAggregate.counts ) === JSON.stringify( nextAggregate.counts ) &&
+			JSON.stringify( storedAggregate.sectorHashes ) === JSON.stringify( nextAggregate.sectorHashes );
+		if ( changedRows.length > 0 || !aggregateStands ) {
+			commitSectorUsageDelta( recordsRoot, changedRows, nextAggregate );
+		}
 	}
 
 	return {

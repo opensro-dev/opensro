@@ -266,7 +266,10 @@ export async function loadOutdoorWorldRegionResourceGroup( options = {} ) {
 	// Validation runs under the publication lock: the index, the
 	// shared stores and every region record are read as one consistent
 	// generation, never mid-build.
-	return withOutdoorPublicationLock( options, () => loadOutdoorWorldRegionResourceGroupUnlocked( options ) );
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		() => loadOutdoorWorldRegionResourceGroupUnlocked( options )
+	);
 }
 
 async function loadOutdoorWorldRegionResourceGroupUnlocked( options ) {
@@ -347,7 +350,10 @@ publishOutdoorWorldRegionRouting
  * exist first; the Vite dev adapter may opt into an on-demand backing source.
  */
 export async function publishOutdoorWorldRegionRouting( options = {} ) {
-	return withOutdoorPublicationLock( options, () => publishOutdoorWorldRegionRoutingUnlocked( options ) );
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		() => publishOutdoorWorldRegionRoutingUnlocked( options )
+	);
 }
 
 async function publishOutdoorWorldRegionRoutingUnlocked( options ) {
@@ -431,7 +437,14 @@ buildOutdoorWorldRegionResources
 ================
 */
 export async function buildOutdoorWorldRegionResources( options = {} ) {
-	return withOutdoorPublicationLock( options, () => buildOutdoorWorldRegionResourcesUnlocked( options ) );
+	// The lock covers the extraction root the build reads: the
+	// input generation established from it (sector usage, shared
+	// context) is immutable while this action owns it, which is
+	// what lets those identities flow to the publication gate.
+	return withOutdoorPublicationLock(
+		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		() => buildOutdoorWorldRegionResourcesUnlocked( options )
+	);
 }
 
 async function buildOutdoorWorldRegionResourcesUnlocked( options ) {

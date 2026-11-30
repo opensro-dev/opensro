@@ -30,6 +30,7 @@ not fabricate shared records to certify old outputs.
 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -39,13 +40,28 @@ import { discoverOutdoorWorldSectors } from "../../build/world/buildOutdoorWorld
 import {
 	parseJmxMapObjectPlacementO2,
 	parseJmxMapTerrain,
+	readJmxMapObjectInfo,
 	readJmxMapTileCatalog
 } from "../../build/world/jmx/index.mjs";
+import {
+	parseJmxBmtMaterialSet,
+	parseJmxResourceBsr,
+	resolveBmtTexturePath
+} from "../../build/world/objects/formats.mjs";
 import { extractedRoot, generatedRoot } from "../../build/world/paths.mjs";
 
-const SECTOR_COUNT = 4;
+const ZERO_PLACEMENT_COUNT = 4;
 const ACTION_BUDGET_MS = 5000;
 const WORLD_DIR = path.dirname( fileURLToPath( import.meta.url ) );
+
+/*
+================
+sha256
+================
+*/
+function sha256( bytes ) {
+	return createHash( "sha256" ).update( bytes ).digest( "hex" );
+}
 
 /*
 ================
@@ -67,31 +83,135 @@ findFixtureSectors
 
 The first discovered sectors that place nothing and whose terrain
 tiles all resolve to DDJ files on disk: real sectors, small enough
-for a five-second action.
+for a five-second action. Plus one object-bearing sector: a few
+placements whose objects all resolve through object.ifo to BSR
+files on disk, so the production object store and bundle importer
+run over real placements too, not only empty terrain.
 ================
 */
 async function findFixtureSectors( sourceExtracted ) {
 	const catalog = await readJmxMapTileCatalog( path.join( sourceExtracted, "Map_extracted", "tile2d.ifo" ) );
+	const objectInfo = await readJmxMapObjectInfo( path.join( sourceExtracted, "Map_extracted", "object.ifo" ) );
 	const sectors = await discoverOutdoorWorldSectors( { extractedRoot: sourceExtracted } );
-	const chosen = [];
-	for ( const sector of sectors.slice( 0, 400 ) ) {
-		const o2 = await readFile( `${sector.mapBasePath}.o2` );
-		if ( parseJmxMapObjectPlacementO2( o2, `${sector.mapBasePath}.o2` ).placements.length > 0 ) continue;
+	const tilesComplete = async ( sector ) => {
 		const terrain = parseJmxMapTerrain( await readFile( `${sector.mapBasePath}.m` ), `${sector.mapBasePath}.m` );
 		const tileIds = [ ...new Set( terrain.blocks.flatMap( ( block ) => block.textureIds ) ) ];
 		const ddjNames = tileIds.map( ( id ) => catalog.entriesById[String( id )]?.ddjFileName );
-		if ( ddjNames.some( ( name ) => !name ) ) continue;
-		let complete = true;
+		if ( ddjNames.some( ( name ) => !name ) ) return null;
 		for ( const name of ddjNames ) {
 			if ( !(await exists( path.join( sourceExtracted, "Map_extracted", "tile2d", path.basename( name ) ) )) ) {
-				complete = false;
+				return null;
 			}
 		}
-		if ( !complete ) continue;
-		chosen.push( { sector, ddjNames } );
-		if ( chosen.length === SECTOR_COUNT ) return chosen;
+		return ddjNames;
+	};
+	const chosen = [];
+	let objectBearing = null;
+	for ( const sector of sectors ) {
+		if ( chosen.length === ZERO_PLACEMENT_COUNT && objectBearing ) break;
+		const o2 = await readFile( `${sector.mapBasePath}.o2` );
+		const placements = parseJmxMapObjectPlacementO2( o2, `${sector.mapBasePath}.o2` ).placements;
+		if ( placements.length === 0 ) {
+			if ( chosen.length < ZERO_PLACEMENT_COUNT ) {
+				const ddjNames = await tilesComplete( sector );
+				if ( ddjNames ) chosen.push( { sector, ddjNames } );
+			}
+			continue;
+		}
+		if ( !objectBearing && placements.length <= 8 ) {
+			const objectIds = [ ...new Set( placements.map( ( placement ) => placement.objectId ) ) ];
+			let resolves = objectIds.length <= 3;
+			for ( const objectId of objectIds ) {
+				const entry = objectInfo.entriesById[String( objectId )];
+				if (
+					!entry ||
+					!(await exists(
+						path.join( sourceExtracted, "Data_extracted", ...entry.sourcePath.split( /[\\/]/ ) )
+					))
+				) {
+					resolves = false;
+				}
+			}
+			if ( resolves ) {
+				const ddjNames = await tilesComplete( sector );
+				if ( ddjNames ) objectBearing = { sector, ddjNames, objectIds };
+			}
+		}
 	}
-	return chosen;
+	return { chosen, objectBearing };
+}
+
+/*
+================
+copyObjectClosure
+
+Copy one placed object's resource closure into the fixture: the
+BSR, then what the production parsers say it names - the mesh
+(.bms) and material-set (.bmt) paths from the BSR, and the texture
+(.ddj) names from each material set, resolved with the production
+resolver. Object resources live under Data_extracted
+(dataAssetPath in the production resource builder), not
+Map_extracted. Also copy the converted staging image of every DDJ
+copied, when the material ships through the converted path. False
+when anything named is not on disk: the candidate sector cannot
+be built by the production producers.
+================
+*/
+async function copyObjectClosure( fixtureRoot, fixtureMapRoot, source, entry ) {
+	const dataDestRoot = path.join( fixtureMapRoot, "..", "Data_extracted" );
+	const queue = [ entry.sourcePath.replaceAll( "\\", "/" ) ];
+	const seen = new Set();
+	const copied = [];
+	while ( queue.length > 0 ) {
+		const relative = queue.shift();
+		if ( seen.has( relative ) ) continue;
+		seen.add( relative );
+		const from = path.join( source.extracted, "Data_extracted", ...relative.split( "/" ) );
+		if ( !(await exists( from )) ) return false;
+		const to = path.join( dataDestRoot, ...relative.split( "/" ) );
+		await mkdir( path.dirname( to ), { recursive: true } );
+		await copyFile( from, to );
+		copied.push( relative );
+		const lower = relative.toLowerCase();
+		if ( lower.endsWith( ".bsr" ) ) {
+			const resource = parseJmxResourceBsr( await readFile( from ), relative );
+			queue.push( ...(resource.meshPaths ?? []), ...(resource.materialPaths ?? []) );
+		} else if ( lower.endsWith( ".bmt" ) ) {
+			const set = parseJmxBmtMaterialSet( await readFile( from ), relative );
+			for ( const material of set.materials ) {
+				const texture = resolveBmtTexturePath( relative, material.textureName );
+				if ( texture ) queue.push( texture );
+			}
+		}
+	}
+	for ( const copiedRelative of copied ) {
+		if ( !copiedRelative.toLowerCase().endsWith( ".ddj" ) ) continue;
+		const relative = copiedRelative;
+		// The converted staging image, when the material ships
+		// through the converted path instead of a block container.
+		for ( const suffix of [ ".png", ".ddj.png" ] ) {
+			for ( const tree of [ "Data_extracted", "Map_extracted" ] ) {
+				const imageFrom = path.join(
+					source.images,
+					tree,
+					...relative.replace( /\.ddj$/i, suffix ).split( "/" )
+				);
+				if ( await exists( imageFrom ) ) {
+					const imageTo = path.join(
+						fixtureRoot,
+						"generated",
+						"intermediate",
+						"images",
+						tree,
+						...relative.replace( /\.ddj$/i, suffix ).split( "/" )
+					);
+					await mkdir( path.dirname( imageTo ), { recursive: true } );
+					await copyFile( imageFrom, imageTo );
+				}
+			}
+		}
+	}
+	return true;
 }
 
 /*
@@ -145,6 +265,21 @@ async function buildFixture( root, chosen, source ) {
 			path.join( source.extracted, "Map_extracted", "tile2d", path.basename( name ) ),
 			path.join( mapRoot, "tile2d", path.basename( name ) )
 		);
+	}
+	// The object-bearing sector's resource closure (BSR/BMS/BMT/DDJ
+	// as the copied binaries name them): the production object store
+	// builds real resources from these, or the fixture is not
+	// representative and the test skips.
+	const objectEntries = chosen.filter( ( entry ) => entry.objectIds );
+	if ( objectEntries.length > 0 ) {
+		const objectInfo = await readJmxMapObjectInfo( path.join( source.extracted, "Map_extracted", "object.ifo" ) );
+		for ( const entry of objectEntries ) {
+			for ( const objectId of entry.objectIds ) {
+				if ( !(await copyObjectClosure( root, mapRoot, source, objectInfo.entriesById[String( objectId )] )) ) {
+					return null;
+				}
+			}
+		}
 	}
 	await mkdir( path.join( mapRoot, "sun" ), { recursive: true } );
 	for ( let index = 1; index <= 8; index += 1 ) {
@@ -238,6 +373,10 @@ const result = await builder.buildOutdoorWorldRegionResources({
 	onProgress: (progress) => {
 		if (process.env.MODE === "build-kill" && progress.status === "built" && !killed) {
 			killed = true;
+			// The checkpoint proof, flushed to disk before the kill:
+			// the parent verifies this file exists, names the region
+			// that was just built, and that no RESULT line followed.
+			fs.writeFileSync(process.env.CHECKPOINT_FILE, String(progress.regionId));
 			process.kill(process.pid, "SIGKILL");
 		}
 	}
@@ -253,28 +392,56 @@ console.log("RESULT " + JSON.stringify({
 ================
 runAction
 
-One supervised builder action in a fresh child process: the
-five-second spawn timeout is the external supervisor, and a
-timeout or nonzero exit fails the action with the child's output.
+One supervised builder action in a fresh child process: the spawn
+timeout is the external supervisor, and a timeout or nonzero exit
+fails the action with the child's output. Incremental actions
+(warm reuse, one change, CAS repair, recovery) run under the
+five-second budget. The cold build (and the forced build the
+kill action interrupts) is full producer work over a just-copied
+fixture - profiled I/O-wait bound (about two thirds idle waiting
+on first-touch file reads), not an incremental smoke - so those
+run under their own named budget; a hang still fails.
 ================
 */
-function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
+const COLD_BUDGET_MS = 15000;
+
+async function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
 	const started = performance.now();
+	const checkpointFile = path.join( fixture.generated, "..", "kill-checkpoint.txt" );
 	const child = spawnSync( process.execPath, [ driverPath ], {
-		timeout: ACTION_BUDGET_MS,
+		timeout: mode === "cold-build" || mode === "build-kill" ? COLD_BUDGET_MS : ACTION_BUDGET_MS,
 		encoding: "utf8",
 		env: {
 			...process.env,
 			SRO_GAME_ROOT: fixture.gameRoot,
 			SRO_GENERATED_ROOT: fixture.generated,
 			FIXTURE_CONFIG: JSON.stringify( fixture ),
+			CHECKPOINT_FILE: checkpointFile,
 			MODE: mode,
 			...extraEnv
 		}
 	} );
 	const ms = performance.now() - started;
 	if ( mode === "build-kill" ) {
-		report.push( { action: mode, ms, killed: child.signal ?? child.error?.code ?? child.status } );
+		// The kill must be proven, not inferred: the child reached
+		// its checkpoint (the marker file names the region it had
+		// just built), it never printed a RESULT (it did not run to
+		// completion or fail after the checkpoint print), and it did
+		// not exit cleanly. Any other outcome fails here.
+		assert.ok(
+			await exists( checkpointFile ),
+			`build-kill: checkpoint marker missing (status ${child.status}, signal ${child.signal}): ` +
+				`${(child.stderr ?? "").slice( -800 )}`
+		);
+		const checkpointRegion = (await readFile( checkpointFile, "utf8" )).trim();
+		assert.ok( checkpointRegion, "build-kill: checkpoint marker is empty" );
+		assert.ok(
+			!(child.stdout ?? "").includes( "RESULT " ),
+			"build-kill: the child printed a result - it was not killed at the checkpoint"
+		);
+		assert.notEqual( child.status, 0, "build-kill: the child exited cleanly instead of being killed" );
+		await rm( checkpointFile, { force: true } );
+		report.push( { action: mode, ms, killedAtRegion: checkpointRegion } );
 		return child;
 	}
 	assert.equal(
@@ -298,17 +465,19 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 		t.skip( "staging extraction not present on this machine" );
 		return;
 	}
-	const chosen = await findFixtureSectors( source.extracted );
-	if ( chosen.length < SECTOR_COUNT ) {
-		t.skip( "no complete zero-placement fixture sectors in the staging extraction" );
+	const { chosen, objectBearing } = await findFixtureSectors( source.extracted );
+	if ( chosen.length < ZERO_PLACEMENT_COUNT || !objectBearing ) {
+		t.skip( "no complete fixture sectors (zero-placement and object-bearing) in the staging extraction" );
 		return;
 	}
+	const entries = [ ...chosen, objectBearing ];
+	const sectorCount = entries.length;
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-e2e-" ) );
 	const report = [];
 	try {
-		const fixture = await buildFixture( root, chosen, source );
+		const fixture = await buildFixture( root, entries, source );
 		if ( !fixture ) {
-			t.skip( "converted sky/water images not present on this machine" );
+			t.skip( "fixture sources (object closure or converted images) not present on this machine" );
 			return;
 		}
 		const driverPath = path.join( root, "driver.mjs" );
@@ -316,20 +485,36 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 			path.join( WORLD_DIR, "..", "..", "build", "world", "buildOutdoorWorldRegionResources.mjs" )
 		).href;
 		await writeFile( driverPath, driverSource( builderUrl ) );
-		const sectors = chosen.map( ( entry ) => entry.sector );
+		const sectors = entries.map( ( entry ) => entry.sector );
+		const bundlePathFor = ( sector ) =>
+			path.join(
+				fixture.publicRoot,
+				"assets",
+				"world",
+				"outdoor",
+				"regions",
+				`region-${sector.id.slice( 2 )}.json`
+			);
+		const bundleHashes = async () => {
+			const hashes = {};
+			for ( const sector of sectors ) {
+				hashes[sector.id] = sha256( await readFile( bundlePathFor( sector ) ) );
+			}
+			return hashes;
+		};
 
-		const cold = runAction( driverPath, fixture, "cold-build", report );
-		assert.equal( cold.built, SECTOR_COUNT );
+		const cold = await runAction( driverPath, fixture, "cold-build", report );
+		assert.equal( cold.built, sectorCount );
 		assert.equal( cold.published, true );
 
-		const warm = runAction( driverPath, fixture, "warm-reuse", report );
+		const warm = await runAction( driverPath, fixture, "warm-reuse", report );
 		assert.deepEqual(
 			{ built: warm.built, reused: warm.reused, restored: warm.restored },
-			{ built: 0, reused: SECTOR_COUNT, restored: 0 }
+			{ built: 0, reused: sectorCount, restored: 0 }
 		);
 		assert.ok(
-			warm.o2Reads <= SECTOR_COUNT,
-			`warm action read .o2 ${warm.o2Reads} times for ${SECTOR_COUNT} sectors (duplicates across phases)`
+			warm.o2Reads <= sectorCount,
+			`warm action read .o2 ${warm.o2Reads} times for ${sectorCount} sectors (duplicates across phases)`
 		);
 
 		// One controlled change in one region of the complete fixture.
@@ -339,41 +524,48 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 		// the content moves, every texture id and placement stands.
 		changedBytes[18] ^= 0x01;
 		await writeFile( changedPath, changedBytes );
-		const changed = runAction( driverPath, fixture, "one-change", report );
+		const changed = await runAction( driverPath, fixture, "one-change", report );
 		assert.deepEqual(
 			{ built: changed.built, reused: changed.reused },
-			{ built: 1, reused: SECTOR_COUNT - 1 }
+			{ built: 1, reused: sectorCount - 1 }
 		);
+		// The known reference bytes every later repair must reproduce.
+		const referenceHashes = await bundleHashes();
 
 		// CAS repair: corrupt one bundle at the same size; the next
-		// build restores it from the blob store, importer untouched.
-		const bundlePath = path.join(
-			fixture.publicRoot,
-			"assets",
-			"world",
-			"outdoor",
-			"regions",
-			`region-${sectors[1].id.slice( 2 )}.json`
-		);
-		const bundleBytes = await readFile( bundlePath );
+		// build restores it from the blob store, importer untouched,
+		// and the restored bytes hash to the reference.
+		const bundleBytes = await readFile( bundlePathFor( sectors[1] ) );
 		bundleBytes[20] ^= 0xff;
-		await writeFile( bundlePath, bundleBytes );
-		const repaired = runAction( driverPath, fixture, "cas-repair", report );
+		await writeFile( bundlePathFor( sectors[1] ), bundleBytes );
+		const repaired = await runAction( driverPath, fixture, "cas-repair", report );
 		assert.deepEqual(
 			{ built: repaired.built, restored: repaired.restored },
 			{ built: 0, restored: 1 }
 		);
+		assert.equal(
+			sha256( await readFile( bundlePathFor( sectors[1] ) ) ),
+			referenceHashes[sectors[1].id],
+			"restored bundle bytes must equal the reference bytes"
+		);
 
 		// Interruption: a forced build killed after its first built
 		// region commits nothing false; the next build completes the
-		// world and publishes.
-		runAction( driverPath, fixture, "build-kill", report, { FORCE: "1" } );
-		const recovered = runAction( driverPath, fixture, "interruption-recovery", report );
+		// world, publishes, and every bundle still hashes to the
+		// reference bytes.
+		await runAction( driverPath, fixture, "build-kill", report, { FORCE: "1" } );
+		const recovered = await runAction( driverPath, fixture, "interruption-recovery", report );
 		assert.equal( recovered.published, true );
-		assert.equal( recovered.built + recovered.reused + recovered.restored, SECTOR_COUNT );
+		assert.equal( recovered.built + recovered.reused + recovered.restored, sectorCount );
+		assert.deepEqual(
+			await bundleHashes(),
+			referenceHashes,
+			"recovered bundle bytes must equal the reference bytes"
+		);
 
 		console.log( report.map( ( row ) => JSON.stringify( row ) ).join( "\n" ) );
 	} finally {
-		await rm( root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+		if ( process.env.SRO_E2E_KEEP ) console.log( `fixture kept at ${root}` );
+		else await rm( root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 	}
 });

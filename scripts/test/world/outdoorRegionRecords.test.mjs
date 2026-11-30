@@ -146,11 +146,21 @@ async function runChild( world, name, source ) {
 /*
 ================
 killChild
+
+Kill a child that has printed READY (its checkpoint) and prove the
+kill landed there: the parent delivered SIGKILL and the child did
+not exit cleanly. A child that failed on its own, or that ran to
+completion, cannot masquerade as a checkpoint kill.
 ================
 */
 async function killChild( child ) {
-	child.kill( "SIGKILL" );
-	await new Promise( ( resolve ) => child.on( "exit", resolve ) );
+	const sent = child.kill( "SIGKILL" );
+	const exit = await new Promise( ( resolve ) =>
+		child.on( "exit", ( code, signal ) => resolve( { code, signal } ) )
+	);
+	assert.ok( sent && child.killed, "the parent must deliver SIGKILL to the checkpointed child" );
+	assert.notEqual( exit.code, 0, `child exited cleanly (${exit.code}/${exit.signal}) instead of being killed` );
+	return exit;
 }
 
 /*

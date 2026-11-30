@@ -15,11 +15,14 @@ against the five-second incremental smoke budget.
 ===========================================================================
 */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { publicPathToFile } from "../../build/shared/assetPaths.mjs";
 import {
 	closeOutdoorActionStore,
@@ -34,6 +37,16 @@ import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH } from "../../build/world/consta
 
 const BUILDER = "fixture-builder";
 const SMOKE_BUDGET_MS = 5000;
+const LEDGER_URL = pathToFileURL(
+	path.join(
+		path.dirname( fileURLToPath( import.meta.url ) ),
+		"..",
+		"..",
+		"build",
+		"world",
+		"outdoorRegionLedger.mjs"
+	)
+).href;
 
 /*
 ================
@@ -83,7 +96,7 @@ async function makeFixture() {
 		// A directory listing among the tracked reads: its recorded
 		// identity must relocate with the tree like any file read.
 		await readdir( path.join( options.extractedRoot, "Map_extracted", "res" ) );
-		const geometry = await readFile( geometryPath );
+		const geometry = await readFile( path.join( options.extractedRoot, "Map_extracted", "res", "fixture.bsr" ) );
 		return {
 			bsr: options.objectDefinitions.map( ( definition ) => ({
 				objectId: definition.objectId,
@@ -276,6 +289,143 @@ test("the usage aggregate moves by transactional delta: one sector changes, one 
 		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
 		assert.deepEqual( aggregate.counts, [ [ 7, 2 ] ] );
 		assert.deepEqual( Object.keys( aggregate.sectorHashes ), [ "0x0102" ] );
+
+		// Sector2 returns with the same content it left with: it was
+		// not in the previous aggregate, so nothing is subtracted
+		// for it - its placements are simply added back.
+		await buildOutdoorSharedObjectResources( both );
+		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual( aggregate.counts, [ [ 7, 5 ] ], "reintroduced sector adds, never subtracts first" );
+		assert.deepEqual( Object.keys( aggregate.sectorHashes ).sort(), [ "0x0102", "0x0103" ] );
+	} finally {
+		await cleanup( fixture );
+	}
+});
+
+test("an inconsistent aggregate is reconstructed from verified rows, and commitSectorUsage keeps it consistent", async () => {
+	const fixture = await makeFixture();
+	try {
+		await buildOutdoorSharedObjectResources( fixture.options );
+		let aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual( aggregate.counts, [ [ 7, 2 ] ] );
+
+		// A single-row commit outside a collection pass: the row and
+		// the aggregate must keep describing the same generation.
+		commitSectorUsage( fixture.recordsRoot, fixture.sector.id, {
+			signature: `${BUILDER}:${sha256( Buffer.from( "sector bytes, generation nine" ) )}`,
+			ids: [ [ 7, 9 ] ]
+		} );
+		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual(
+			aggregate.counts,
+			[ [ 7, 9 ] ],
+			"single-row commit adjusts the aggregate in its transaction"
+		);
+		assert.equal(
+			aggregate.sectorHashes[fixture.sector.id],
+			sha256( Buffer.from( "sector bytes, generation nine" ) )
+		);
+
+		// Corrupt the aggregate's recorded hash for the sector: the
+		// row no longer verifies against it, so the next pass must
+		// reconstruct the aggregate from the verified usage it
+		// establishes (parsing the real .o2... the fixture's .o2 is
+		// not parseable, so give the sector a real one first whose
+		// row the collector trusts, then corrupt only the aggregate).
+		const realO2 = encodeO2( 4 );
+		await writeFile( `${fixture.sector.mapBasePath}.o2`, realO2 );
+		commitSectorUsage( fixture.recordsRoot, fixture.sector.id, {
+			signature: `${BUILDER}:${sha256( realO2 )}`,
+			ids: [ [ 7, 4 ] ]
+		} );
+		closeOutdoorActionStore( fixture.recordsRoot );
+		const db = new DatabaseSync( path.join( fixture.recordsRoot, "outdoor-actions.sqlite" ) );
+		const row = db.prepare( "SELECT value FROM meta WHERE key = 'objectUsageAggregate'" ).get();
+		const corrupted = JSON.parse( row.value );
+		corrupted.sectorHashes[fixture.sector.id] = sha256( Buffer.from( "a hash no row verifies against" ) );
+		corrupted.counts = [ [ 7, 111 ] ];
+		db.prepare( "UPDATE meta SET value = ? WHERE key = 'objectUsageAggregate'" )
+			.run( JSON.stringify( corrupted ) );
+		db.close();
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual(
+			aggregate.counts,
+			[ [ 7, 4 ] ],
+			"reconstructed from the verified row, not adjusted from 111"
+		);
+		assert.equal( aggregate.sectorHashes[fixture.sector.id], sha256( realO2 ) );
+	} finally {
+		await cleanup( fixture );
+	}
+});
+
+test("a writer killed mid-delta leaves rows and aggregate in the same generation", async () => {
+	const fixture = await makeFixture();
+	try {
+		await buildOutdoorSharedObjectResources( fixture.options );
+		// The child rewrites the sector's row (and, in the same
+		// transaction, the aggregate) back and forth; the parent
+		// kills it mid-loop. Whichever generation won, the aggregate
+		// must equal the sum of exactly the rows it names.
+		const childPath = path.join( fixture.root, "delta-writer.mjs" );
+		await writeFile(
+			childPath,
+			`
+			import { commitSectorUsage, closeOutdoorActionStore } from ${JSON.stringify( LEDGER_URL )};
+			const root = ${JSON.stringify( fixture.recordsRoot )};
+			const sector = ${JSON.stringify( fixture.sector.id )};
+			const builder = ${JSON.stringify( BUILDER )};
+			let flip = false;
+			console.log( "READY" );
+			for ( let index = 0; index < 100000; index += 1 ) {
+				flip = !flip;
+				commitSectorUsage( root, sector, {
+					signature: builder + ":" + (flip ? "a".repeat( 64 ) : "b".repeat( 64 )),
+					ids: [ [ 7, flip ? 3 : 5 ] ]
+				} );
+			}
+			closeOutdoorActionStore( root );
+		`
+		);
+		const child = spawn( process.execPath, [ childPath ], { stdio: [ "ignore", "pipe", "pipe" ] } );
+		await new Promise( ( resolve, reject ) => {
+			child.stdout.once( "data", resolve );
+			child.once( "exit", () => reject( new Error( "delta writer exited before READY" ) ) );
+		} );
+		// Let it commit some generations, then kill it mid-loop.
+		await new Promise( ( resolve ) => setTimeout( resolve, 250 ) );
+		child.kill( "SIGKILL" );
+		const exit = await new Promise( ( resolve ) =>
+			child.on( "exit", ( code, signal ) => resolve( { code, signal } ) )
+		);
+		assert.ok( child.killed, "the parent must have delivered the kill" );
+		assert.notEqual( exit.code, 0, "the child must not have exited cleanly" );
+
+		closeOutdoorActionStore( fixture.recordsRoot );
+		const aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.ok( aggregate, "the aggregate survives the kill" );
+		const db = new DatabaseSync( path.join( fixture.recordsRoot, "outdoor-actions.sqlite" ), { readOnly: true } );
+		const counts = new Map();
+		for ( const [sectorId, recordedHash] of Object.entries( aggregate.sectorHashes ) ) {
+			const row = db.prepare( "SELECT * FROM sectorusage WHERE id = ?" ).get( sectorId );
+			assert.ok( row, `aggregate names ${sectorId} but its row is gone` );
+			assert.equal(
+				row.signature,
+				`${aggregate.builderHash}:${recordedHash}`,
+				"row and aggregate in one generation"
+			);
+			for ( const [objectId, count] of JSON.parse( row.ids ) ) {
+				counts.set( objectId, (counts.get( objectId ) ?? 0) + count );
+			}
+		}
+		db.close();
+		assert.deepEqual(
+			aggregate.counts,
+			[ ...counts ].sort( ( left, right ) => left[0] - right[0] ),
+			"aggregate counts equal the rows it names after a mid-delta kill"
+		);
 	} finally {
 		await cleanup( fixture );
 	}
@@ -285,7 +435,7 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 	const fixture = await makeFixture();
 	const movedRoot = `${fixture.root}-moved`;
 	try {
-		await buildOutdoorSharedObjectResources( fixture.options );
+		const first = await buildOutdoorSharedObjectResources( fixture.options );
 		assert.equal( fixture.calls.count, 1 );
 
 		// The whole checkout moves - records, public tree, extraction -
@@ -297,8 +447,7 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 		await rm( fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 		const movedRecordsRoot = path.join( movedRoot, "records" );
 		try {
-			const started = performance.now();
-			await buildOutdoorSharedObjectResources( {
+			const movedOptions = {
 				sectors: [ fixture.sector ],
 				extractedRoot: path.join( movedRoot, "extracted" ),
 				publicRoot: path.join( movedRoot, "public" ),
@@ -306,13 +455,28 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 				builderHash: BUILDER,
 				jobs: 1,
 				buildObjectResources: fixture.options.buildObjectResources
-			} );
+			};
+			const started = performance.now();
+			await buildOutdoorSharedObjectResources( movedOptions );
 			const movedMs = performance.now() - started;
 			assert.equal( fixture.calls.count, 1, "a relocated tree must reuse, not rebuild against the old root" );
 			assert.ok(
 				movedMs < SMOKE_BUDGET_MS,
 				`relocated warm build ${movedMs.toFixed( 0 )}ms over the smoke budget`
 			);
+
+			// And a rebuild after relocation works against the moved
+			// tree: the moved geometry changes, the store rebuilds,
+			// and the new content-addressed mesh lands under the
+			// moved public root with a new name.
+			await writeFile(
+				path.join( movedRoot, "extracted", "Map_extracted", "res", "fixture.bsr" ),
+				"geometry generation B, changed after the move"
+			);
+			const rebuilt = await buildOutdoorSharedObjectResources( movedOptions );
+			assert.equal( fixture.calls.count, 2, "a change after relocation must rebuild" );
+			assert.notEqual( rebuilt.index.meshFiles[0].sha256, first.index.meshFiles[0].sha256 );
+			await stat( publicPathToFile( rebuilt.index.meshFiles[0].publicPath, movedOptions.publicRoot ) );
 		} finally {
 			closeOutdoorActionStore( movedRecordsRoot );
 		}

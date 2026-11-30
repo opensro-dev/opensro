@@ -78,8 +78,10 @@ const writerContext = new AsyncLocalStorage();
 withOutdoorPublicationLock
 
 Exclusive publication ownership for the outdoor trees: one writer at
-a time across the records root and the public root, spanning the
-whole action (materialization, verification, stat, database commit).
+a time across the records root, the public root and (when the caller
+names it) the extracted root the action reads its inputs from,
+spanning the whole action (materialization, verification, stat,
+database commit).
 The locks are separate small SQLite databases beside the locked roots
 - a BEGIN IMMEDIATE held for the action's duration - so the action
 database itself stays free for readers, and OS process death releases
@@ -91,7 +93,16 @@ or be excluded externally.
 ================
 */
 export async function withOutdoorPublicationLock( options, action ) {
-	const roots = [ outdoorRecordsRoot( options.recordsRoot ), options.publicRoot ?? publicRoot ];
+	// Extraction is a locked root too when the caller names it:
+	// prepared input identities established from the extracted tree
+	// are only as immutable as the generation that produced them,
+	// and that generation is owned by holding the extraction root
+	// against every other cooperating writer for the whole action.
+	const roots = [
+		outdoorRecordsRoot( options.recordsRoot ),
+		options.publicRoot ?? publicRoot,
+		...(options.extractedRoot ? [ options.extractedRoot ] : [])
+	];
 	const lockPaths = [
 		...new Set( roots.map( ( root ) => {
 			mkdirSync( root, { recursive: true } );
@@ -396,14 +407,81 @@ export function readSectorUsage( recordsRoot, sectorId ) {
 
 export function commitSectorUsage( recordsRoot, sectorId, usage ) {
 	const { db } = openOutdoorActionStore( recordsRoot );
-	db.prepare( "INSERT OR REPLACE INTO sectorusage ( id, signature, ids ) VALUES ( ?, ?, ? )" )
-		.run( String( sectorId ), usage.signature, JSON.stringify( usage.ids ) );
+	const id = String( sectorId );
+	// One transaction with the aggregate maintenance below: this
+	// single-row writer must not independently invalidate aggregate
+	// consistency, so the row and the aggregate it feeds always
+	// describe the same generation.
+	db.exec( "BEGIN" );
+	try {
+		const oldRow = db.prepare( "SELECT * FROM sectorusage WHERE id = ?" ).get( id );
+		db.prepare( "INSERT OR REPLACE INTO sectorusage ( id, signature, ids ) VALUES ( ?, ?, ? )" )
+			.run( id, usage.signature, JSON.stringify( usage.ids ) );
+		maintainAggregateForSectorRow( db, id, oldRow, usage );
+		db.exec( "COMMIT" );
+	} catch ( error ) {
+		db.exec( "ROLLBACK" );
+		throw error;
+	}
 }
 
 /*
 ================
-readAllSectorUsage / readObjectUsageAggregate /
-commitSectorUsageDelta
+maintainAggregateForSectorRow
+
+Keep the stored usage aggregate consistent with one sector row
+being (re)written outside a collection pass, inside the caller's
+transaction. No aggregate is a consistent state (the next pass
+reconstructs it). An aggregate for this row's builder is adjusted:
+the sector's old contribution is subtracted only when the sector
+belongs to that aggregate and the old row verifies against its
+recorded hash. Anything else - another builder's aggregate, or an
+old row that does not verify - drops the aggregate rather than
+letting it certify pairs it no longer describes; the next pass
+reconstructs it from verified rows.
+================
+*/
+function maintainAggregateForSectorRow( db, sectorId, oldRow, usage ) {
+	const raw = db.prepare( "SELECT value FROM meta WHERE key = ?" ).get( "objectUsageAggregate" );
+	if ( !raw ) return;
+	const drop = () => db.prepare( "DELETE FROM meta WHERE key = ?" ).run( "objectUsageAggregate" );
+	const aggregate = JSON.parse( raw.value );
+	const separator = typeof usage.signature === "string" ? usage.signature.lastIndexOf( ":" ) : -1;
+	const builderHash = separator > 0 ? usage.signature.slice( 0, separator ) : null;
+	const contentHash = separator > 0 ? usage.signature.slice( separator + 1 ) : null;
+	if (
+		!builderHash || !aggregate.counts || !aggregate.sectorHashes ||
+		aggregate.builderHash !== builderHash
+	) {
+		drop();
+		return;
+	}
+	const counts = new Map( aggregate.counts );
+	const apply = ( pairs, sign ) => {
+		for ( const [objectId, count] of pairs ) {
+			const next = (counts.get( objectId ) ?? 0) + sign * count;
+			if ( next > 0 ) counts.set( objectId, next );
+			else counts.delete( objectId );
+		}
+	};
+	const recorded = aggregate.sectorHashes[sectorId];
+	if ( recorded !== undefined ) {
+		if ( !oldRow || oldRow.signature !== `${builderHash}:${recorded}` ) {
+			drop();
+			return;
+		}
+		apply( JSON.parse( oldRow.ids ), -1 );
+	}
+	aggregate.sectorHashes[sectorId] = contentHash;
+	apply( usage.ids, 1 );
+	aggregate.counts = [ ...counts ].sort( ( left, right ) => left[0] - right[0] );
+	db.prepare( "INSERT OR REPLACE INTO meta ( key, value ) VALUES ( ?, ? )" )
+		.run( "objectUsageAggregate", JSON.stringify( aggregate ) );
+}
+
+/*
+================
+readObjectUsageAggregate / commitSectorUsageDelta
 
 The object-usage aggregate, maintained transactionally by delta:
 one row in meta holding the builder it belongs to, every sector's
@@ -419,15 +497,6 @@ is the producer manifest later phases consume instead of rescanning
 sectors.
 ================
 */
-export function readAllSectorUsage( recordsRoot ) {
-	const { db } = openOutdoorActionStore( recordsRoot );
-	const rows = new Map();
-	for ( const row of db.prepare( "SELECT * FROM sectorusage" ).all() ) {
-		rows.set( String( row.id ), { signature: row.signature, ids: JSON.parse( row.ids ) } );
-	}
-	return rows;
-}
-
 export function readObjectUsageAggregate( recordsRoot ) {
 	return readMeta( recordsRoot, "objectUsageAggregate" );
 }
@@ -1097,6 +1166,7 @@ export async function prepareRegionSharedContext(
 	}
 	const mapRoot = path.join( extractedRootPath, "Map_extracted" );
 	let index = null;
+	let indexDigest = null;
 	try {
 		const indexBytes = await readFile( publicPathToFile( OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, publicRootPath ) );
 		const objectRecord = readSharedRecord( recordsRoot, "object-index" );
@@ -1106,6 +1176,7 @@ export async function prepareRegionSharedContext(
 		// standing here.
 		if ( objectRecord && objectRecord.outputSha256 === sha256Hex( indexBytes ) ) {
 			index = JSON.parse( indexBytes.toString( "utf8" ) );
+			indexDigest = objectRecord.outputSha256;
 		}
 	} catch ( error ) {
 		if ( error.code !== "ENOENT" ) throw error;
@@ -1200,16 +1271,30 @@ export async function prepareRegionSharedContext(
 			} );
 		}
 	}
+	const tileDigest = await fileDigestOrAbsent( path.join( mapRoot, "tile2d.ifo" ) );
+	// The generation stamp of everything this context verified: the
+	// two producer manifests' digests, the tile catalogue and every
+	// prepared sector's .o2 content hash. A consumer handed this
+	// context re-derives the stamp from the context's own fields
+	// before trusting it (findStaleOutdoorRegions), so a context
+	// assembled from mixed generations has no standing.
+	const generation = sha256Hex(
+		`${renderDigest}:${tileDigest}:${indexDigest}:` +
+			[ ...o2HashById ].sort( ( [a], [b] ) => compareText( a, b ) )
+				.map( ( [id, hash] ) => `${id}=${hash}` ).join( "\n" )
+	);
 	return {
 		recordsRoot,
 		index,
+		indexDigest,
 		bsrById,
 		meshBySourcePath,
 		materialBySourcePath,
 		usageById,
 		o2HashById,
 		renderDigest,
-		tileDigest: await fileDigestOrAbsent( path.join( mapRoot, "tile2d.ifo" ) )
+		tileDigest,
+		generation
 	};
 }
 
@@ -1387,7 +1472,28 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	// they flow through instead of being re-derived - no .o2 is
 	// re-read and no usage re-parsed here. A standalone caller
 	// (the production loader) brings neither and establishes its
-	// own, exactly as before.
+	// own, exactly as before. Prepared identities are only ever
+	// consumed inside the lock that owns their generation (the
+	// lock covers the extraction root they were established from),
+	// and a prepared context must re-derive its own generation
+	// stamp: identities assembled from mixed generations - or
+	// offered by a caller holding no lock - have no standing here.
+	if ( options.preparedSharedContext || options.preparedSectorUsage ) {
+		if ( !writerContext.getStore()?.active ) {
+			throw new Error( "prepared outdoor identities require the publication lock that owns their generation" );
+		}
+		const prepared = options.preparedSharedContext;
+		if ( prepared ) {
+			const expected = sha256Hex(
+				`${prepared.renderDigest}:${prepared.tileDigest}:${prepared.indexDigest}:` +
+					[ ...prepared.o2HashById ].sort( ( [a], [b] ) => compareText( a, b ) )
+						.map( ( [id, hash] ) => `${id}=${hash}` ).join( "\n" )
+			);
+			if ( expected !== prepared.generation ) {
+				throw new Error( "prepared outdoor shared context is not one verified generation" );
+			}
+		}
+	}
 	const preparedSectors = setRecord ?
 		sectors :
 		sectors.filter( ( sector ) => recordFor( sector.id ) );
