@@ -4187,6 +4187,17 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
+		if ( panel === "Styria Clash" && (id === "styria-apply" || id === "styria-cancel") ) {
+			// Port-only (#3648): the window's Apply and Cancel send the
+			// manager conversation's own choice (its talk list carries
+			// that choice as npc-choice:<n> in the same frame, so the
+			// button cannot borrow the id).
+			const choices = styriaConversationChoices( view?.gameplay?.npcConversation );
+			const choice = id === "styria-apply" ? choices.apply : choices.cancel;
+			if ( choice !== undefined ) sendGameplay( { kind: "npc-choice", choice } );
+			dirty = true;
+			return;
+		}
 		if ( panel === "Job Honor Rank" && id.startsWith( "job-honor-" ) ) {
 			const honorState = jobHonor.state( Date.now() );
 			if ( id.startsWith( "job-honor-tab:" ) ) {

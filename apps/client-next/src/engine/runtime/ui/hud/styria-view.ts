@@ -197,8 +197,13 @@ export function styriaView( input: StyriaViewInput ): StyriaOp[] {
 	}
 	const choice = feed.ownState === 1 ? input.choices.cancel : input.choices.apply;
 	if ( choice !== undefined ) {
+		// The button sends the conversation's choice but keeps its own
+		// identity: the talk list carries the same choice as
+		// npc-choice:<n> in this same frame, and a control's identity
+		// belongs to the instance, not the action. ui.ts translates
+		// these two ids back to the choice (styriaConversationChoices).
 		button(
-			"npc-choice:" + choice,
+			feed.ownState === 1 ? "styria-cancel" : "styria-apply",
 			copy( feed.ownState === 1 ? "UIIT_PORT_STYRIA_CANCEL" : "UIIT_PORT_STYRIA_APPLY" ),
 			[ ox + STYRIA_WIDTH / 2 - 90, oy + STYRIA_HEIGHT - 52, 180, 24 ]
 		);

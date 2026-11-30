@@ -797,6 +797,86 @@ test("NPC UI uses authored talk bounds and native fonts through option, accept, 
 	}
 });
 
+test("Styria manager conversation and registration window keep separate control identities", () => {
+	const frames = [], game = createGameplay( frame => frames.push( frame ) );
+	const f = uiFixture( command => {
+		if ( command.kind === "gameplay" ) game.command( command.command, now, npc );
+	} );
+	const npc = { gid: 7, kind: "npc", regionId: 1, x: 0, y: 0, z: 0, heading: 0, name: "Arena Manager" };
+	f.state.entities.push( npc );
+	/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */ let semantics;
+	let now = 100;
+	game.seed( { gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0 } );
+	/*
+	================
+	settle
+	================
+	*/
+	function settle() {
+		const state = game.take();
+		if ( state ) f.state.gameplay = state;
+		for ( let i = 0; i < 50; i++ ) semantics = f.ui.step( f.state, now++ ) ?? semantics;
+	}
+	/*
+	================
+	reply
+	================
+	*/
+	function reply( kind, prompt, options = [] ) {
+		const str = s => {
+			const b = Buffer.from( s ), n = Buffer.alloc( 2 );
+			n.writeUInt16LE( b.length );
+			return Buffer.concat( [ n, b ] );
+		};
+		game.receive( {
+			opcode: 0x3773,
+			payload: Buffer.concat( [
+				Buffer.of( kind ),
+				str( prompt ),
+				...(kind === 4 ? [ Buffer.of( options.length ), ...options.map( str ) ] : [])
+			] )
+		}, now );
+		settle();
+	}
+	/*
+	================
+	styriaStatus
+	================
+	*/
+	function styriaStatus() {
+		const p = new Uint8Array( 56 ), v = new DataView( p.buffer );
+		v.setBigUint64( 5, 200_000n, true );
+		v.setBigUint64( 13, 100_000n, true );
+		p[29] = 255;
+		v.setUint16( 31, 2, true );
+		v.setUint16( 33, 1, true );
+		v.setBigUint64( 48, 150_000n, true );
+		game.receive( { opcode: 0x3fc8, payload: p }, now );
+	}
+	try {
+		styriaStatus();
+		game.command( { kind: "select", gid: 7 }, now, npc );
+		game.receive( { opcode: 0xb45a, payload: Buffer.from( "0107000000000200000000", "hex" ) }, now );
+		settle();
+		assert.ok( defined( semantics ).controls.some( c => c.id === "npc-talk" ) );
+		f.ui.event( { kind: "activate", id: "npc-talk" } );
+		settle();
+		reply( 4, "SN_NPC_SD_ARENA_MANAGER_BS", [ "UIIT_PORT_STYRIA_APPLY", "SN_TALK" ] );
+		// The manager's dialogue lists Apply as npc-choice:5 and the
+		// registration window raised beside it offers the same action:
+		// one frame must carry both, under separate identities.
+		const ids = defined( semantics ).controls.map( c => c.id );
+		assert.equal( ids.filter( id => id === "npc-choice:5" ).length, 1 );
+		assert.equal( ids.filter( id => id === "styria-apply" ).length, 1 );
+		f.ui.event( { kind: "activate", id: "styria-apply" } );
+		settle();
+		assert.deepEqual( [ ...frames.at( -1 ).payload ], [ 5 ] );
+	} finally {
+		f.dispose();
+		game.dispose();
+	}
+});
+
 test("quest objectives repaint native progress, per-node status and color after updates and reopen", () => {
 	const f = uiFixture(), quests = createQuests( () => {} );
 	const captures = [];

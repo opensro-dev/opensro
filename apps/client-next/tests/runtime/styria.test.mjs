@@ -226,8 +226,34 @@ test("the registration window offers the conversation's own Apply choice", () =>
 	assert.ok( texts.some( value => value === "Starts in 0:50" ) );
 	assert.ok( texts.some( value => value === "Applicants:  Hunters 2  ·  Thieves 1" ) );
 	const button = ops.find( op => op.kind === "button" );
-	assert.equal( button.id, "npc-choice:5" );
+	// The choice rides the click, not the id: the talk list carries
+	// the same choice as npc-choice:5 in the same frame.
+	assert.equal( button.id, "styria-apply" );
 	assert.equal( button.label, "Join Styria Clash" );
+});
+
+test("an applicant's window offers Cancel under its own identity", () => {
+	const styria = createStyria();
+	styria.receive( statusFrame( {
+		phase: 0,
+		nextStartMs: 200_000,
+		windowOpensMs: 100_000,
+		ownSide: 0,
+		ownState: 1,
+		serverNowMs: 150_000
+	} ) );
+	const hud = createStyriaHud();
+	hud.reconcile( styria.current(), styria.result(), 1000 );
+	const ops = styriaView( {
+		origin: [ 0, 0 ],
+		tile: "",
+		state: hud.state( 1000 ),
+		copy,
+		choices: { cancel: 6 }
+	} );
+	const button = ops.find( op => op.kind === "button" );
+	assert.equal( button.id, "styria-cancel" );
+	assert.equal( button.label, "Cancel Registration" );
 });
 
 test("the result window speaks the verdict and the paid figures; the strip keeps the score", () => {
