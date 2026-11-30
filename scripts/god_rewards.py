@@ -24,13 +24,15 @@ the shape of cap110-rewards.txt, which the server joins at startup
 A group keeps the members the variant installs, at their authored weights;
 a rule whose group keeps none is left out and listed in the summary. The
 degree-11 set pieces come from SRO_CAP110_ITEMS, so the Shipwreck boss's
-eight shield/weapon rules join there and every talisman rule waits. With
-nothing kept, no file is written and the bosses drop only what the native
-passes roll.
+eight shield/weapon rules join wherever those pieces are installed; the
+talismans' 44 join wherever the temple stages them. With nothing kept, no
+file is written and the bosses drop only what the native passes roll.
 
-Waiting on #4898: the 32 ITEM_TALISMAN_* members are TypeID 3/3/12/5, a
-kind v1.150 never had and no slice stages, so their four groups keep no
-member and their rules wait. The join ships them the day the items do.
+The 32 ITEM_TALISMAN_* members are TypeID 3/3/12/5, a kind the v1.150
+client never had; temple_talisman_import stages them (#4898) while
+SRO_CAP110_TEMPLE is on, in a layer before this join runs, so their four
+groups keep their members wherever the temple is installed. A tree
+without them leaves those 44 rules waiting.
 
 ===========================================================================
 """

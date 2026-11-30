@@ -231,11 +231,31 @@ group keeps none waits and is listed in the build summary, and with nothing kept
 
 The degree-11 members come from `SRO_CAP110_ITEMS`: the Shipwreck boss's four shield and four
 weapon rules (8 of the 52) join wherever those 18 pieces are installed. The 32 `ITEM_TALISMAN_*`
-members are TypeID 3/3/12/5, a kind v1.150 never had; no slice stages them yet (#4898), so their
-four groups keep no member and the other 44 rules wait. The 22 `ENVY_DROP` Hole fixed rows are the
-entry chain's (#4879) and are not carried twice. The `MOB_GOD_*` kinds still roll the ordinary
-category passes like any monster; the overlay adds only their authored assigned rules, so nothing
-doubles up.
+members are TypeID 3/3/12/5, a kind v1.150 never had; `scripts/temple_talisman_import.py` stages them
+while `SRO_CAP110_TEMPLE` is on ([Talismans](#talismans-4898)), so their four groups keep their
+members: all 52 rules join where the degree-11 pieces are installed too, and the 44 talisman rules
+join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry chain's (#4879) and are
+not carried twice. The `MOB_GOD_*` kinds still roll the ordinary category passes like any monster;
+the overlay adds only their authored assigned rules, so nothing doubles up.
+
+## Talismans (#4898)
+
+The 32 raw talismans are native rows: four themed sets of eight (`TOGUI`, `FLAME`, `WRECK_A`,
+`WRECK_B`), TypeID 3/3/12/5, stack 50, the shared icon `item\etc\talisman.ddj`, the drop model
+`item\etc\drop_ch_eventbox.bsr`, and the one description `SN_ITEM_TALISMAN_TT_DESC` the original
+writes for all of them. They are staged from the pinned v1.696 client, whose 32 rows are the VSRO
+1.188 client's own apart from the numeric id and the Korean name cell; neither is read here.
+
+`scripts/temple_talisman_import.py` runs as a later layer before `god` (`variant_later_layers.py`),
+because the rewards join reads the installed items: with the talismans not yet in the tree their
+four drop groups would keep no member and their 44 rules would wait. The layer rides
+`SRO_CAP110_TEMPLE`, keeps the identities in `.opensro-temple-talismans.json` so a rebuild never
+moves an item, and writes `itemdata_190005.txt`, the shard it owns alone. A switch off reaps exactly
+what the marker records.
+
+Registering a talisman in the Collection Book (its themes, its stories and the theme reward) is the
+next slice (#4898, slice 2). Until then using a talisman is refused by the server's existing
+unsupported-family path, so the items exist to be dropped and kept, not used.
 
 ## Attendants (#4891)
 
