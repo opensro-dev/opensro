@@ -141,9 +141,13 @@ func callback(b *Block, o Owner, event int, slot *Slot) {
 		switch {
 		case event == eventStart || event == eventUpdate && b.SpeedOwner == 1:
 			if b.Mask&Frostbite.Bit() == 0 {
-				b.applyModifier(0x17, 3, abnormalSource, 75)
-				b.applyModifier(0x18, 3, abnormalSource, 75)
-				b.applyModifier(0x8c, 3, abnormalSource, 125)
+				move, action := float32(75), float32(125)
+				if slot.MoveSlowPercent > 0 {
+					move, action = float32(100-min(slot.MoveSlowPercent, 100)), 100
+				}
+				b.applyModifier(0x17, 3, abnormalSource, move)
+				b.applyModifier(0x18, 3, abnormalSource, move)
+				b.applyModifier(0x8c, 3, abnormalSource, action)
 				o.ParamsChanged(true)
 				b.SpeedOwner = 8
 			}

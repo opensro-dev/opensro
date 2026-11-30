@@ -4235,7 +4235,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( id.startsWith( "pet-skill:" ) && view?.gameplay?.petTraining?.gid === cosGid ) {
 			const skill = view?.gameplay?.petTraining?.skills.find( entry => entry.id === Number( id.slice( 10 ) ) );
-			if ( skill?.action && skill.level > 0 ) {
+			if ( skill?.action && skill.effectiveLevel > 0 ) {
 				sendGameplay( {
 					kind: "cos-training",
 					gid: cosGid,
@@ -13464,7 +13464,8 @@ export function createUi( ports: UiPorts ) {
 					const protection = shieldGauge(
 						next.entities.find( e => e.gid === game?.localGid ),
 						(local?.hp ?? 0) / Math.max( 1, hpMax ?? 1 ),
-						next.simulationTimeMs ?? 0
+						next.simulationTimeMs ?? 0,
+						hpMax
 					);
 					const warning = (options.hpWarning && vitalWarning( local?.hp, hpMax )) ||
 						(options.mpWarning && vitalWarning( local?.mp, mpMax ));
@@ -13570,16 +13571,28 @@ export function createUi( ports: UiPorts ) {
 										], full )
 									);
 								}
-								const hpText = `${Math.max( 0, Math.min( current, max ) )} / ${max}`;
+								let hpText = `${Math.max( 0, Math.min( current, max ) )} / ${max}`;
 								if ( vital === "HP" && protection.shield > 0 ) {
+									const label = p.GDR_PMI_TXT_HP!, width = authoredClientRect( label, px, py )[2];
+									const amount = `+${protection.amount}`;
+									hpText = [ `${hpText}  ${amount}`, `${current}  ${amount}`, amount ].find(
+										value => text.run( value, 0, label.fontIndex ).width <= width
+									) ?? amount;
 									authoredText(
 										{ ...p["GDR_PMI_TXT_HP"]!, color: [ 0, 0, 0, 1 ] },
 										px + 1,
 										py + 1,
-										hpText
+										hpText,
+										true
 									);
 								}
-								authoredText( p["GDR_PMI_TXT_" + vital]!, px, py, hpText );
+								authoredText(
+									p["GDR_PMI_TXT_" + vital]!,
+									px,
+									py,
+									hpText,
+									vital === "HP" && protection.amount > 0
+								);
 							}
 						}
 						// Native caution atlas: eight 128x32 cells, four columns, 100ms per cell.
@@ -21857,7 +21870,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										r: UiRect = [ gx + 37 + 36 * col, gy + 3, 32, 32 ],
 										alpha = !revealed ?
 											1 :
-											skill.level === 0 ?
+											skill.effectiveLevel === 0 ?
 											0x80 / 0xff :
 											!action && !skill.slotted ?
 											0.65 :
@@ -21873,7 +21886,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											);
 										}
 									}
-									if ( skill.learnable ) {
+									if ( Math.max( skill.level, skill.effectiveLevel ) >= design.maxLevel ) {
+										authoredImage(
+											{ ...levelUp, texture: ROOT + "interface/skill/skl_level_max.png" },
+											r[0],
+											r[1]
+										);
+									} else if ( skill.learnable ) {
 										authoredButton(
 											{
 												...levelUp,
@@ -21887,15 +21906,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											design.name,
 											busy
 										);
-									} else if ( skill.level >= design.maxLevel ) {
-										authoredImage(
-											{ ...levelUp, texture: ROOT + "interface/skill/skl_level_max.png" },
-											r[0],
-											r[1]
-										);
 									}
 									const prerequisiteMet = design.option === 1 ||
-										(state!.skills.find( entry => entry.id === skill.id - 1 )?.level ?? 0) >=
+										(state!.skills.find( entry => entry.id === skill.id - 1 )?.effectiveLevel ??
+												0) >=
 											(petSkillDesign( design.id - 1 )?.maxLevel ?? design.maxLevel);
 									controls.push( {
 										id: "pet-skill:" + design.id,
@@ -21909,12 +21923,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										),
 										rect: r,
 										kind: "button",
-										disabled: busy || !action || !skill.live || skill.level === 0 ||
+										disabled: busy || !action || !skill.live || skill.effectiveLevel === 0 ||
 											(action && !!petRowCooldown( state!, i, quickslotTime )),
 										selected: skill.slotted,
-										draggable: skill.action && skill.live && skill.level > 0
+										draggable: skill.action && skill.live && skill.effectiveLevel > 0
 									} );
-									if ( skill.level > 0 && (action || skill.slotted) ) {
+									if ( skill.effectiveLevel > 0 && (action || skill.slotted) ) {
 										const timer = petCooldownQuads( state!, i, quickslotTime, r, full );
 										for ( const q of timer ) if ( q.texture ) paths.push( q.texture );
 										quads.push( ...timer.filter( q => !q.texture || resources.has( q.texture ) ) );

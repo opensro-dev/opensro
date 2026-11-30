@@ -29,7 +29,7 @@ test("Hunting Howl accepts only local recipient state, expires and clears", asyn
 	const game = { localGid: 100002, vitals: [], petHowl: owner.howl() };
 	const row = buffBoard( game, 4100 ).find( row => row.id === "pet-howl" );
 	assert.equal( row?.fraction, 0.5 );
-	assert.match( row?.helpText ?? "", /Attack speed \+500%/ );
+	assert.match( row?.helpText ?? "", /Basic attack rate \+500%\nSkill cast rate \+20%/ );
 	assert.equal( buffBoard( game, 8100 ).some( row => row.id === "pet-howl" ), false );
 	const first = owner.howl();
 	v.setUint32( 0, 99999, true );

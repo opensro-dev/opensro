@@ -66,10 +66,13 @@ func TestExpandedPetFramesDoNotReuseReleasedProtocols(t *testing.T) {
 	if !ok || releasedPet.Chat != 1 || releasedPet.Companions != 3 {
 		t.Fatalf("released protocol 15 changed: %+v", releasedPet)
 	}
-	if Current <= 15 || WantedContract != 2 || ChatContract != 2 || CompanionsContract != 3 {
+	if released, ok := ContractsOf(25); !ok || released.Companions != 3 {
+		t.Fatalf("released protocol 25 changed: %+v", released)
+	}
+	if Current <= 25 || WantedContract != 2 || ChatContract != 2 || CompanionsContract < 4 {
 		t.Fatal("named pet links need a new protocol while retaining main's wanted contract")
 	}
-	for _, declared := range []string{"13", "14", "15"} {
+	for _, declared := range []string{"13", "14", "15", "25"} {
 		if reached, recorder := serve(t, http.MethodPost, declared); reached || recorder.Code != http.StatusUpgradeRequired {
 			t.Fatalf("a protocol-%s browser would receive incompatible pet frames", declared)
 		}

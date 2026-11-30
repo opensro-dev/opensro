@@ -252,7 +252,9 @@ export function buffBoard(
 				path: petSkillIcon( design ),
 				uv: petSkillIconUV( design ),
 				label: "Hunting Howl",
-				helpText: `Hunting Howl\nAttack speed +${howl.speedPercent}%`,
+				helpText: `Hunting Howl\nBasic attack rate +${howl.speedPercent}%\nSkill cast rate +${
+					Number( (howl.speedPercent / 25).toFixed( 1 ) )
+				}%`,
 				fraction: Math.min( 1, (howl.expiresAtMs - timeMs) / 8000 )
 			} );
 		}

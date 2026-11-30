@@ -92,7 +92,8 @@ checks) reads the same numbers the client ships.
 // entry ids 1..12, which a 24 tab shows as its hard-coded v1.150 prizes
 // (gacha-catalog.ts), so it would pay a prize other than the one it
 // shows. 24, 23 and 22 are refused.
-export const RELEASE_PROTOCOL = 25;
+// Protocol 26 reads ten-second Blood Hunt shields on 0x3FB2. Older tabs reject the hunt flag.
+export const RELEASE_PROTOCOL = 26;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

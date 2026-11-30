@@ -48,7 +48,7 @@ func TestExecutionThreshold(t *testing.T) {
 				t.Fatal("base threshold changed")
 			}
 			bonus := 0.0
-			if rank >= D.Rules.Rank2Level || s.Option > 1 {
+			if s.Option != 3 && (rank >= D.Rules.Rank2Level || s.Option > 1) {
 				bonus = 5
 			}
 			if ExecutionThreshold(s, rank, true) != s.ValueAt(rank)+bonus {

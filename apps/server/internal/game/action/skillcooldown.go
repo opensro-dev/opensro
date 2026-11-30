@@ -35,7 +35,7 @@ func (rt *Runtime) playerSkillCooldown(division string, character *enterworld.Ch
 		return skill.CoolTimeMs
 	}
 	percent, _ := stats.Param(actionSpeedParameter)
-	return skill.CooldownDurationMs(percent)
+	return skill.CooldownDurationMs(rt.playerSkillActionPercent(division, character, skill, percent))
 }
 
 /*
@@ -56,7 +56,7 @@ func (rt *Runtime) registerPlayerSkillCooldown(division string, character *enter
 		stats, _, err := rt.playerCombatStats(division, character)
 		if err == nil {
 			percent, _ := stats.Param(actionSpeedParameter)
-			character.SkillActionRecoveryUntilMs = now + int64(skill.ActionRecoveryDurationMs(percent))
+			character.SkillActionRecoveryUntilMs = now + int64(skill.ActionRecoveryDurationMs(rt.playerSkillActionPercent(division, character, skill, percent)))
 		}
 	}
 	skill.CoolTimeMs = rt.playerSkillCooldown(division, character, skill)
@@ -107,4 +107,20 @@ func (rt *Runtime) EntryActionSpeed(division, name string) float32 {
 		return 100
 	}
 	return percent
+}
+
+/*
+================
+playerSkillActionPercent
+
+The keeper carries Howl's basic attack factor. Use its smaller cast
+factor for skills while preserving other action-speed modifiers.
+================
+*/
+func (rt *Runtime) playerSkillActionPercent(division string, c *enterworld.Character, skill enterworld.SkillRow, percent float32) float32 {
+	if isPinnedBaseAttack(c, skill.Codename) {
+		return percent
+	}
+	howl := rt.wolfHowlFor(division, c)
+	return float32(float64(percent) * howl.attackRate() / howl.castRate())
 }

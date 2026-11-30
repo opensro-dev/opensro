@@ -46,10 +46,12 @@ type petShield struct {
 	amount, maxHP    uint32
 	until, publishAt int64
 	burst            *[petShieldBurstTargets]uint32
+	hunt             bool
 }
 type petShieldStore struct {
 	sync.Mutex
-	rows map[petShieldKey]petShield
+	rows     map[petShieldKey]petShield
+	huntRows map[petShieldKey]petShield
 }
 
 /*
@@ -57,18 +59,25 @@ type petShieldStore struct {
 petShieldFrame
 
 Fixed 21-byte port frame: recipient, absorption HP, reference max HP, remaining
-milliseconds, caster and flags (bit0 = expiry explosion). No native opcode changes.
+milliseconds, caster and flags (bit0 = expiry explosion, bit1 = Blood Hunt). No native opcode changes.
 ================
 */
 func petShieldFrame(s petShield, now int64, explode bool) wire.Frame {
 	p := binary.LittleEndian.AppendUint32(nil, s.key.gid)
 	p = binary.LittleEndian.AppendUint32(p, s.amount)
 	p = binary.LittleEndian.AppendUint32(p, s.maxHP)
-	p = binary.LittleEndian.AppendUint32(p, frameRemainingMs(s.until, now, petShieldDuration))
+	duration := petShieldDuration
+	if s.hunt {
+		duration = wolfHuntShieldMs
+	}
+	p = binary.LittleEndian.AppendUint32(p, frameRemainingMs(s.until, now, duration))
 	p = binary.LittleEndian.AppendUint32(p, s.source.gid)
 	flags := byte(0)
 	if explode {
 		flags = 1
+	}
+	if s.hunt {
+		flags = 2
 	}
 	p = append(p, flags)
 	return wire.Frame{Opcode: petShieldOpcode, Payload: p}
@@ -197,15 +206,19 @@ func (rt *Runtime) absorbPetShield(division string, gid, damage uint32, now int6
 	rt.petShields.Lock()
 	defer rt.petShields.Unlock()
 	key := petShieldKey{division, gid}
-	s, ok := rt.petShields.rows[key]
-	if !ok || s.until <= now {
-		return damage
+	// Spend Blood Hunt first so Iron Hide keeps its own expiry and burst.
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.huntRows, rt.petShields.rows} {
+		s, exists := rows[key]
+		if !exists || s.until <= now || s.amount == 0 || damage == 0 {
+			continue
+		}
+		absorbed := min(damage, s.amount)
+		s.amount -= absorbed
+		damage -= absorbed
+		s.publishAt = 0
+		rows[key] = s
 	}
-	absorbed := min(damage, s.amount)
-	s.amount -= absorbed
-	s.publishAt = 0
-	rt.petShields.rows[key] = s
-	return damage - absorbed
+	return damage
 }
 
 /*
@@ -219,11 +232,13 @@ death, logout, unsummon and departure from eligible combat cancel the shield.
 func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 	rt.petShields.Lock()
 	var due []petShield
-	for key, s := range rt.petShields.rows {
-		if s.publishAt <= now || s.until <= now {
-			due = append(due, s)
-			s.publishAt = now + 500
-			rt.petShields.rows[key] = s
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.rows, rt.petShields.huntRows} {
+		for key, s := range rows {
+			if s.publishAt <= now || s.until <= now {
+				due = append(due, s)
+				s.publishAt = now + 500
+				rows[key] = s
+			}
 		}
 	}
 	rt.petShields.Unlock()
@@ -231,14 +246,27 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 		if order := cmp.Compare(a.key.division, b.key.division); order != 0 {
 			return order
 		}
-		return cmp.Compare(a.key.gid, b.key.gid)
+		if order := cmp.Compare(a.key.gid, b.key.gid); order != 0 {
+			return order
+		}
+		if a.hunt == b.hunt {
+			return 0
+		}
+		if a.hunt {
+			return 1
+		}
+		return -1
 	})
 	var out []simulation.DivisionFrames
 	for _, s := range due {
 		unlock := rt.lockDivision(s.key.division)
 		// A cast/hit may have changed this row while we waited for its division.
 		rt.petShields.Lock()
-		current, exists := rt.petShields.rows[s.key]
+		rows := rt.petShields.rows
+		if s.hunt {
+			rows = rt.petShields.huntRows
+		}
+		current, exists := rows[s.key]
 		rt.petShields.Unlock()
 		if !exists {
 			unlock()
@@ -246,11 +274,12 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 		}
 		s = current
 		owner := rt.characterSnapshotCompanionAdmitted(s.key.division, rt.findCharacter(s.key.division, s.source.name), nil)
-		valid := owner != nil && enterworld.CharacterAlive(owner) && (rt.sookRun(s.key.division, owner) != nil || !rt.inTown(s.key.division, owner))
-		if valid {
+		valid := owner != nil && enterworld.CharacterAlive(owner) && rt.petShieldRecipientAllowed(s.key.division, owner) &&
+			(rt.sookRun(s.key.division, owner) != nil || !rt.inTown(s.key.division, owner))
+		if valid && !s.hunt {
 			pet := owner.CompanionByGID(s.source.gid)
 			session := rt.petSessionFor(s.key.division, owner.Name, s.source.gid)
-			valid = pet != nil && pet.Summoned && pet.CurrentHP > 0 && session != nil && session.ready && rt.petShieldRecipientAllowed(s.key.division, owner)
+			valid = pet != nil && pet.Summoned && pet.CurrentHP > 0 && session != nil && session.ready
 		}
 		var recipient *enterworld.Character
 		if valid && s.name != "" {
@@ -272,7 +301,7 @@ func (rt *Runtime) advancePetShields(now int64) []simulation.DivisionFrames {
 		explode := valid && expired && s.burst != nil && s.amount > 0
 		if expired || !valid || s.amount == 0 {
 			rt.petShields.Lock()
-			delete(rt.petShields.rows, s.key)
+			delete(rows, s.key)
 			rt.petShields.Unlock()
 			remaining := s.amount
 			s.amount = 0
@@ -376,10 +405,12 @@ The next tick publishes zero; a disconnected party recipient cannot burst.
 func (rt *Runtime) retirePetShields(division, name string) {
 	rt.petShields.Lock()
 	defer rt.petShields.Unlock()
-	for key, shield := range rt.petShields.rows {
-		if key.division == division && (strings.EqualFold(shield.name, name) || strings.EqualFold(shield.source.name, name)) {
-			shield.amount, shield.publishAt, shield.burst = 0, 0, nil
-			rt.petShields.rows[key] = shield
+	for _, rows := range []map[petShieldKey]petShield{rt.petShields.rows, rt.petShields.huntRows} {
+		for key, shield := range rows {
+			if key.division == division && (strings.EqualFold(shield.name, name) || strings.EqualFold(shield.source.name, name)) {
+				shield.amount, shield.publishAt, shield.burst = 0, 0, nil
+				rows[key] = shield
+			}
 		}
 	}
 }
