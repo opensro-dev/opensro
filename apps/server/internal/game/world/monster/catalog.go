@@ -612,6 +612,18 @@ func (instance Instance) IsUnique() bool {
 
 /*
 ==================
+Announces
+
+Whether the shard is told of this instance's spawn and death, and its
+kill is recorded: a grade-3 unique only (RarityAnnounces).
+==================
+*/
+func (instance Instance) Announces() bool {
+	return RarityAnnounces(instance.Rarity())
+}
+
+/*
+==================
 EffectiveMaxHP
 
 EffectiveMaxHP returns the per-instance maximum the v1.150 target-status

@@ -763,7 +763,7 @@ func normalizeGeneratedMonsterSpawn(spawn monster.SpawnPoint) monster.SpawnPoint
 ================
 UniqueReturnAnchors
 
-The field nests of unique monsters (monster type 3), from the static
+The field nests of unique monsters (grade 3 or 8), from the static
 template rather than live spawn timing. Port-only, not native: they are
 the reverse return scroll's map destinations (action/reversemap.go).
 ================

@@ -27,7 +27,8 @@ func TestUniqueNoticesBroadcastBeyondVisibility(t *testing.T) {
 
 func TestUniqueNoticesFollowLifecycleNotVisibility(t *testing.T) {
 	for _, rarity := range []uint8{0, 1, 3, 4, 8} {
-		unique := rarity == 3 || rarity == 8
+		// Grade 8 is a unique but never announced (#4921).
+		unique := rarity == 3
 		t.Run(string(rune('0'+rarity)), func(t *testing.T) {
 			s := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: {TidWord: 0x00C6, RefObjID: 1, MaxHP: 100, MonsterType: rarity}}, []monster.NestRow{{SpawnPoint: monster.SpawnPoint{RefObjID: 1, RegionID: 0x62aa}, MaxCount: 1, Respawn: true, RespawnDelayMinSec: 10, RespawnDelayMaxSec: 10}}))
 			now := time.Unix(100, 0)

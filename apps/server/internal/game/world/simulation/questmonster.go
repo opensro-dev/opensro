@@ -366,7 +366,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	state.listRegionGid(spawn.RegionID, actor.Gid)
 	armLifetimeLocked(state, actor, request.NowMs)
 	armQuestLifetimeLocked(state, actor.Gid, request.NowMs+request.LifetimeMs, request.LifetimeMs > 0)
-	if request.AnnounceUnique && actor.IsUnique() {
+	if request.AnnounceUnique && actor.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeAppear, ref.RefObjID, ""))
 		state.markUniqueSpawn(ref.RefObjID, actor.Gid, spawn.RegionID, request.NowMs)
 	}

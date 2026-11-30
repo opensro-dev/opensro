@@ -743,7 +743,7 @@ func (s *MonsterState) spawnChainInstanceLocked(state *divisionMonsterState, nes
 	state.instances.set(gid, instance)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
-	if instance.IsUnique() {
+	if instance.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(5, ref.RefObjID, ""))
 		state.markUniqueSpawn(ref.RefObjID, gid, nest.RegionID, nowMs)
 	}

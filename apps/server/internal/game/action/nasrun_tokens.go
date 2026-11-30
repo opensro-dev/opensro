@@ -117,12 +117,15 @@ payNasrunTokensInsideDoor
 
 Pays each eligible contributor of a fatal unique hit and returns the
 notices: the actor's travel on the reply, the others' as recipient
-frames. A GM-spawned unique is conjured, not hunted, and pays nothing,
+frames. The owner's codename table (nasrun.UniqueTokens) alone names
+the paying uniques, at either grade: Black Snake is a grade-8 boss on
+its hard list (#4921), and a monster outside it pays nothing. A
+GM-spawned unique is conjured, not hunted, and pays nothing,
 as for the seal board; an arena kill pays nothing either.
 ================
 */
 func (rt *Runtime) payNasrunTokensInsideDoor(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) ([]wire.Frame, []RecipientFrames) {
-	if !rt.NasrunTokens || arena || !impact.Fatal || impact.Instance.GMSpawned || !impact.Instance.IsUnique() {
+	if !rt.NasrunTokens || arena || !impact.Fatal || impact.Instance.GMSpawned {
 		return nil, nil
 	}
 	award := nasrun.UniqueTokens(impact.Instance.Ref.BaseCodename())
