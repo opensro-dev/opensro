@@ -377,7 +377,7 @@ var etcGroups = map[[2]int64]string{
 	{11, 1}: "alchemy/magic-stone", {11, 2}: "alchemy/attribute-stone", {11, 3}: "alchemy/tablet",
 	{11, 4}: "alchemy/material", {11, 5}: "alchemy/element", {11, 6}: "alchemy/rondo",
 	{11, 7}: "alchemy/special-stone",
-	{12, 1}: "guild-soldier", {12, 2}: "guild-crest", {12, 3}: "guild-recall",
+	{12, 1}: "guild-soldier", {12, 2}: "guild-crest", {12, 3}: "guild-recall", {12, 5}: "talisman",
 	{13, 0}: "skill-restoration", {13, 1}: "mall-scroll", {13, 4}: "premium-ticket", {13, 5}: "skill-time-ticket",
 	{13, 6}: "resurrection-scroll", {13, 7}: "repair-hammer", {13, 8}: "gender-change", {13, 9}: "skin-change",
 	{13, 10}: "warehouse-ticket", {13, 11}: "reinforce-scroll", {13, 12}: "pet-extension", {13, 13}: "special-scroll",

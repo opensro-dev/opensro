@@ -100,6 +100,7 @@ func TestItemTypePathsFollowTheTooltipNames(t *testing.T) {
 		{3, 3, 1, 1}:  "etc/potion-hp",
 		{3, 3, 10, 2}: "etc/alchemy/lucky-powder",
 		{3, 3, 11, 5}: "etc/alchemy/element",
+		{3, 3, 12, 5}: "etc/talisman",
 	} {
 		if got := itemTypePath(ids); got != want {
 			t.Errorf("%v -> %q, want %q", ids, got, want)
