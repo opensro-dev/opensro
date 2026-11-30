@@ -56,9 +56,10 @@ func bandedLevelCost(t *testing.T, levels enterworld.LevelDataSource, bands Grow
 TestDefaultGrowthBandsKeepASmoothCurve
 
 The bands the live shard deploys. Every adjacent pair inside the beta
-bands (1..89) stays within maxAdjacentLevelStep, which covers every band
-edge, and levels 90..99 cost exactly the native kill count (no band, the
-retail grind under the 100 cap).
+bands (1..89) stays within maxAdjacentLevelStep, which covers the band
+edges between boosted levels; the 89 -> 90 step out of the boost is the
+deliberate return to the retail grind, and levels 90..99 are pinned to
+exactly the native kill count instead (no band, the 100 cap).
 ================
 */
 func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
