@@ -9,7 +9,7 @@ the station is talkable-to when the line of sight is clear or the
 straight walk toward it rests within talk distance. The gate itself
 (npcrange.go, the action package) owns the decision to ask; this file
 owns only the geometry, on the same clip seams LineOfSight walks
-(runtime.go). Nobody moves and no clip statistics are counted.
+(constrain.go). Nobody moves and no clip statistics are counted.
 
 ===========================================================================
 */

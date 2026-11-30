@@ -58,6 +58,8 @@ The native attack-target validation for a COS target, in the attackable check's 
     team-mate's companion reaches the PvP chain and books as a player
     kill. Zero admits.
 
+In a Battle Arena world the arena's check (battleArenaAttackRefusal)
+replaces steps 2 to 4 and the chain after them.
 ================
 */
 func (rt *Runtime) cosTargetRefusal(division string, caster *enterworld.Character, target combatTarget, now int64) uint16 {
@@ -78,13 +80,19 @@ func (rt *Runtime) cosTargetRefusalWith(division string, caster *enterworld.Char
 		target.cosRef.TidWord>>11 == domain.PickupPetBand {
 		return 0x3006
 	}
+	owner := target.snapshot
+	// A Battle Arena world's check replaces steps 2 to 4: its play gate
+	// answers first, then it reads the COS's own body mode and its
+	// owner's side, and not the owner's body mode (battlearena_attack.go).
+	if code, arena := rt.battleArenaAttackRefusal(division, caster, caster.NativeBodyStatus, owner, target.cos.NativeBodyStatus, now); arena {
+		return code
+	}
 	if caster.NativeBodyStatus == untouchableBodyStatus {
 		return 0x3020
 	}
 	if target.cos.NativeBodyStatus >= mercenaryBodyProtectedFirst && target.cos.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return 0x3020
 	}
-	owner := target.snapshot
 	if owner.NativeBodyStatus >= mercenaryBodyProtectedFirst && owner.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return 0x3020
 	}

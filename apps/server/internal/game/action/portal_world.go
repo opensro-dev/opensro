@@ -323,12 +323,18 @@ func (rt *Runtime) moveWorldMembership(division string, c *enterworld.Character,
 setCharacterWorld
 
 Writes the semantic world a PC now resides in. The default world is the
-absent value, so field characters keep their records unchanged.
+absent value, so field characters keep their records unchanged. An event
+membership belongs to the layer it was granted on: moving to any other
+world ends it, so the character data the destination sends already
+carries no team (the Battle Arena's team byte, battlearena_field.go).
 ================
 */
 func setCharacterWorld(c *enterworld.Character, world instance.ID) {
 	if c.World == nil {
 		c.World = &domain.CharacterWorld{}
+	}
+	if c.EventMembership != nil && c.EventMembership.ID != uint32(world) {
+		c.EventMembership = nil
 	}
 	if uint32(world) == domain.DefaultWorldInstance {
 		c.World.PackedInstance = nil

@@ -108,6 +108,11 @@ func (h *Hub) dispatch(s *Session, f Frame) {
 	// unwinds: a slow handler that panics is still counted.
 	started := time.Now()
 	defer func() { h.metrics.timing.recordHandler(f.Opcode, time.Since(started)) }()
+	// The request gate (requestgate.go) runs under the same recover: a
+	// request it consumed never reaches its handler.
+	if h.gateConsumed(s, f.Opcode, f.Payload) {
+		return
+	}
 	fn(s, f.Opcode, f.Payload)
 }
 

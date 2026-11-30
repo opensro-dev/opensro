@@ -372,6 +372,32 @@ func (rt *Runtime) advanceMonsterAbnormal(division string, gid uint32, nowMs int
 
 /*
 ================
+abnormalFatalHitOwner
+
+The player the reference server's monster-death event names for a death
+in this update: the attacker of the tick that emptied the HP. A status
+tick lands through the victim's own hit processing with the record's
+source looked up by id as the attacker (or none for a source gone from
+the world, or a dead source's non-lethal tick), and that processing
+raises the death event with it; a pet's or COS's attacker becomes its
+owner on the way. Hits stop at the death (monsterAbnormalOwner.Hit), so
+on a fatal update the fatal tick is the last one. Used for the Battle
+Arena's kill credit only; the rewards keep the roster's owner above.
+================
+*/
+func abnormalFatalHitOwner(ctx monsterAbnormalContext, division string, hits []simulation.MonsterAbnormalHit) *enterworld.Character {
+	if len(hits) == 0 {
+		return nil
+	}
+	fatal := hits[len(hits)-1]
+	if !fatal.Credited {
+		return nil
+	}
+	return ctx.rewardOwner(division, fatal.SourceGID, fatal.SourceName)
+}
+
+/*
+================
 advanceMonsterAbnormalInPass
 
 advanceMonsterAbnormal within a pass: rosters carries the pass's
@@ -401,6 +427,7 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 	roster := rt.passRoster(rosters, division, character, nowMs)
 	// A pet's or COS's burn credits its owner's rewards but no quest kill.
 	roster.companionKill = companion
+	roster.arenaKiller, roster.arenaKillerSet = abnormalFatalHitOwner(ctx, division, plan.Effects.Hits), true
 	var impact simulation.MonsterDamageResult
 	var settlement monsterSettlement
 	commit := func() bool {
@@ -438,6 +465,9 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 			}
 		}
 	}
+	// The pass's door has closed: a sharing kill's deferred fan-out
+	// runs now, before the settlement is published (#4883).
+	rt.settleQuestKillShares(division, &settlement)
 	var public []wire.Frame
 	var private []privateFrames
 	send := func(id int64, frames ...wire.Frame) {

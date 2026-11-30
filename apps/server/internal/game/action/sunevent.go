@@ -9,7 +9,8 @@ prepareSelectedDrop, where every monster drop ends: while it is on, a
 non-unique monster's Sun pick drops nothing, while a unique kill keeps
 its Sun pick. The shop rule is separate and permanent (owner
 2026-10-20): ConfigureCommerce withholds every Sun offer from the NPC
-shops whatever the drop rule says, through SunShopExcluded below.
+shops whatever the drop rule says, through SunShopExcluded below, but
+for the Battle Arena store's tabs (owner 2026-11-26, commerce/withhold.go).
 
 ===========================================================================
 */

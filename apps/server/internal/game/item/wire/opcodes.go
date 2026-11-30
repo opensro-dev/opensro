@@ -225,6 +225,14 @@ const (
 	// CGInterface_ShowSystemNotification 689CDE: table index 0xD1 + 3): an
 	// honor-priced package the character's honor points cannot pay.
 	ErrCodeNotEnoughHonor uint8 = 0xD4
+	// ErrCodeNotEnoughArenaCoin is UIIT_MGS_ARENA_NOT_ENOUGH_COIN (port-only,
+	// SRO_BATTLE_ARENA, #3910): the v1.188 server's payment check returns
+	// 0x184D for a coin-priced package the bag's arena coins cannot pay
+	// (its shop-payment check), and the VSRO client's notice table shows
+	// that string for it (the VSRO client's case 0x184D at 7B9613). The
+	// v1.150 client authors nothing at 01:4D; the reply lanes carry the low
+	// byte, as everywhere in this table.
+	ErrCodeNotEnoughArenaCoin uint8 = 0x4D
 	// ErrCodeLevelRequired is UIIT_MSG_STRGERR_HIGHER_LEVEL_REQUIRED
 	// (01:10, banner + guide): the character level is below the item's
 	// RequiredLevel floor (native full-mask CSOItem_Query_789C60 bit

@@ -122,14 +122,17 @@ ExtraGood
 
 One configured offer: the authored tab name, the item and its price. The
 operator's setting prices in gold; Currency is set only by the token
-goods (nasrungoods.go), and zero means gold.
+goods (nasrungoods.go), and zero means gold. ArenaCoinPrice is the
+second, arena coin row of a Battle Arena store good (arenastore.go);
+zero means none.
 ================
 */
 type ExtraGood struct {
-	Tab      string
-	Codename string
-	Price    uint64
-	Currency uint8
+	Tab            string
+	Codename       string
+	Price          uint64
+	Currency       uint8
+	ArenaCoinPrice uint64
 }
 
 /*
@@ -215,12 +218,22 @@ func LoadWithExtraGoods(dir string, refs enterworld.ItemRefSource, extra []Extra
 	if err != nil {
 		return nil, err
 	}
+	// The arena store's tab ids count from the authored tabs alone (the
+	// roster derives them the same way), so the largest authored id is
+	// read before the Jangan tabs join and the arena tabs register after
+	// them: neither feature moves the other's ids.
+	authoredMax := c.maxTabID()
 	if hasJanganAlchemyGoods(extra) {
 		goodsOff, err := AboveDegree9GoodsOffFromEnv()
 		if err != nil {
 			return nil, err
 		}
 		if err := c.registerJanganAlchemyTabs(goodsOff); err != nil {
+			return nil, err
+		}
+	}
+	if hasArenaStoreGoods(extra) {
+		if err := c.registerArenaStoreTabs(authoredMax); err != nil {
 			return nil, err
 		}
 	}
@@ -274,7 +287,7 @@ func (c *Catalog) AddExtraGoods(goods []ExtraGood, refs enterworld.ItemRefSource
 			currency = PaymentGold
 		}
 		added[tab] = append(added[tab], Offer{Slot: uint8(next[tab]), Ref: content.Ref, Price: good.Price,
-			Currency: currency, Stack: content.Stack, Contents: []Content{content}})
+			Currency: currency, ArenaCoinPrice: good.ArenaCoinPrice, Stack: content.Stack, Contents: []Content{content}})
 		next[tab]++
 	}
 	for tab, offers := range added {

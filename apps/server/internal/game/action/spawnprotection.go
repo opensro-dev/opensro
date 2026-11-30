@@ -115,6 +115,23 @@ publish, or nil.
 ================
 */
 func (rt *Runtime) grantReviveUntouchable(division string, character *enterworld.Character, nowMs int64) []wire.Frame {
+	grace := int64(reviveUntouchableMs)
+	if definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(character)).Definition()); ok && definition.Siege() {
+		grace = siegeReviveUntouchableMs
+	}
+	return rt.grantUntouchable(division, character, nowMs, grace)
+}
+
+/*
+================
+grantUntouchable
+
+The revival's grant for any length: body mode 2 now, its restore
+scheduled graceMs later. Same door, owner token and GM exception as
+grantReviveUntouchable.
+================
+*/
+func (rt *Runtime) grantUntouchable(division string, character *enterworld.Character, nowMs, grace int64) []wire.Frame {
 	if character.NativeBodyStatus == 3 || character.NativeBodyStatus == 4 {
 		return nil
 	}
@@ -122,10 +139,6 @@ func (rt *Runtime) grantReviveUntouchable(division string, character *enterworld
 	if !character.TransitionBodyStatus(domain.BodyStatusTransition{Value: untouchableBodyStatus, Owner: owner}) &&
 		character.BodyStatusOwner != owner {
 		return nil
-	}
-	grace := int64(reviveUntouchableMs)
-	if definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(character)).Definition()); ok && definition.Siege() {
-		grace = siegeReviveUntouchableMs
 	}
 	rt.bodyRestores.schedule(bodyRestore{
 		division: division,

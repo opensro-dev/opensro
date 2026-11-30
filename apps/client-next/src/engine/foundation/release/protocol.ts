@@ -26,6 +26,14 @@ checks) reads the same numbers the client ships.
 // protocol 20 unbumped the same way: only a shard running the arena
 // sends it, and a tab that predates it drops the frame and simply
 // never shows the arena windows.
+// The Battle Arena's native 0x34D2 notices (battle-arena.ts, #3910) ride
+// protocol 20 unbumped as well: a tab that predates them, or one on a
+// shard without SRO_BATTLE_ARENA, drops the frame. Its manager's NPC grant does not:
+// the v1.188 server appends a u16 to it (13 bytes), which a tab before
+// #3910 refuses as an unsupported grant, so a shard with
+// SRO_BATTLE_ARENA on serves only protocol 26 (the shard's
+// releaseprotocol.RequireFrom): an older tab gets the 426 that reloads it
+// at its next enter-world or transport token.
 // The port-only 0x3FD2 / 0x7FD2 attendance calendar snapshot and request
 // (attendance.ts, #3255) ride protocol 20 unbumped like Styria's 0x3FC8: a
 // tab that predates them drops the snapshot and never sends the request.
@@ -93,7 +101,10 @@ checks) reads the same numbers the client ships.
 // (gacha-catalog.ts), so it would pay a prize other than the one it
 // shows. 24, 23 and 22 are refused.
 // Protocol 26 reads ten-second Blood Hunt shields on 0x3FB2. Older tabs reject the hunt flag.
-export const RELEASE_PROTOCOL = 26;
+// Protocol 27 reads the Battle Arena manager's state word on the 0xB45A
+// select grant (#3910); 26 stays served, except by a shard with the
+// opt-in SRO_BATTLE_ARENA on, which serves only 27.
+export const RELEASE_PROTOCOL = 27;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

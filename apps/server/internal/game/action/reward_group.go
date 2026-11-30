@@ -66,6 +66,12 @@ type rewardRoster struct {
 	// companionKill: the fatal hit came from a pet or COS, which the
 	// original's quest kill event never credits (creditQuestKillInsideDoor).
 	companionKill bool
+	// arenaKiller, when arenaKillerSet, replaces the settlement's actor
+	// as the Battle Arena's killer (battleArenaMonsterKill): a status
+	// tick's death names the fatal tick's attacker, nil when that tick
+	// carries none (monsterabnormal.go). Rewards keep the actor.
+	arenaKiller    *enterworld.Character
+	arenaKillerSet bool
 }
 
 /*
@@ -334,6 +340,10 @@ type monsterSettlement struct {
 	otherPublic         []wire.Frame
 	others              []RecipientFrames
 	drops               []grounditem.Item
+	// questShares: the quest-kill shares this settlement's door
+	// deferred (#4883). The lane that held the door runs them
+	// (settleQuestKillShares) before it publishes the kill.
+	questShares []questKillShareJob
 }
 
 /*
@@ -391,6 +401,14 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if !impact.Fatal || impact.Instance.Ref.TrainingDummy {
 		return out
 	}
+	// Port-only (#3910): a kill inside a Battle Arena match's layer
+	// scores for the arena (battlearena_score.go).
+	arenaKiller := actor
+	if roster.arenaKillerSet {
+		arenaKiller = roster.arenaKiller
+	}
+	out.public = append(out.public, rt.battleArenaMonsterKill(division, arenaKiller, impact,
+		simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, now)...)
 	if actor != nil && countSeals && !roster.companionKill && !impact.Instance.Ref.Structure {
 		rt.refreshWolfHunt(division, actor)
 	}
@@ -599,9 +617,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		}
 	}
 	if !roster.companionKill && actor != nil && arena == nil {
-		frames, drops := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
+		frames, drops, share := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, frames...)
 		out.drops = append(out.drops, drops...)
+		if share != nil {
+			out.questShares = append(out.questShares, *share)
+		}
 	}
 	// Port-only, not native (killstats.go): the kill counts once, in
 	// the fatal actor's band - or the winning representative's when a

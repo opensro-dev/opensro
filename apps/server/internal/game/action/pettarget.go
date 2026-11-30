@@ -34,7 +34,9 @@ Natively the COS check rejects a companion in body mode 2 and player or companio
 victims in modes 2 through 4 before consulting the owner's attack
 permission, and the attackable check also rejects a companion victim whose owner
 is in modes 2 through 4. Read the companion's own mode: owner transitions
-do not always propagate to it.
+do not always propagate to it. In a Battle Arena world the arena's check
+reads only each object's own mode, so a companion victim is not refused
+for its owner's.
 ================
 */
 func petAttackBodyAllowed(pet *enterworld.CharacterCOS, target combatTarget) bool {
@@ -45,6 +47,9 @@ func petAttackBodyAllowed(pet *enterworld.CharacterCOS, target combatTarget) boo
 		target.cos.NativeBodyStatus <= mercenaryBodyProtectedLast {
 		return false
 	}
+	if target.cos != nil && battleArenaWorld(target.snapshot) {
+		return true
+	}
 	return target.snapshot == nil || target.snapshot.NativeBodyStatus < mercenaryBodyProtectedFirst ||
 		target.snapshot.NativeBodyStatus > mercenaryBodyProtectedLast
 }
@@ -52,12 +57,19 @@ func petAttackBodyAllowed(pet *enterworld.CharacterCOS, target combatTarget) boo
 /*
 ================
 resolvePetCombatTarget
+
+A guild soldier's player and COS victims pass its owner's world
+relation (worldPlayerEnemy), except in a Battle Arena world: there the
+arena's check alone judges a companion's attack (the callers run it,
+battlearena_attack.go), and it has no such test.
 ================
 */
 func (rt *Runtime) resolvePetCombatTarget(step petCombatStep, gid uint32) (petCombatTarget, bool) {
 	if step.pet.NativeBodyStatus == untouchableBodyStatus {
 		return petCombatTarget{}, false
 	}
+	soldier := step.ref.TidWord>>11 == domain.MercenaryBand
+	arena := rt.battleArena != nil && battleArenaWorld(step.snapshot)
 	target, found := rt.resolveCombatTarget(step.key.division, step.snapshot, gid, step.nowMs)
 	if !found {
 		return petCombatTarget{}, false
@@ -66,7 +78,7 @@ func (rt *Runtime) resolvePetCombatTarget(step petCombatStep, gid uint32) (petCo
 		return petCombatTarget{}, false
 	}
 	if target.cos != nil {
-		if step.ref.TidWord>>11 == domain.MercenaryBand && !rt.worldPlayerEnemy(step.key.division, step.snapshot, target.snapshot) {
+		if soldier && !arena && !rt.worldPlayerEnemy(step.key.division, step.snapshot, target.snapshot) {
 			return petCombatTarget{}, false
 		}
 		cos, ref := target.cos, target.cosRef
@@ -74,8 +86,8 @@ func (rt *Runtime) resolvePetCombatTarget(step petCombatStep, gid uint32) (petCo
 		return petCombatTarget{combatTarget: target, cos: cos, cosRef: ref}, true
 	}
 	if target.snapshot != nil {
-		if step.ref.TidWord>>11 == domain.MercenaryBand &&
-			(!mercenaryBodyVisible(target.snapshot.NativeBodyStatus) || !rt.worldPlayerEnemy(step.key.division, step.snapshot, target.snapshot)) {
+		if soldier && (!mercenaryBodyVisible(target.snapshot.NativeBodyStatus) ||
+			!arena && !rt.worldPlayerEnemy(step.key.division, step.snapshot, target.snapshot)) {
 			return petCombatTarget{}, false
 		}
 		if ride := ridingCOS(target.snapshot); ride != 0 {

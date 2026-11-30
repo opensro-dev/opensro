@@ -7,7 +7,8 @@ Every stage is the production path and every failure keeps its stage
 name, so the report can name why a bot never entered instead of
 shrinking the denominator. A bot that enters holds its session for the
 step, answers keepalives, acknowledges its stream position, and counts
-what the server sends it.
+what the server sends it. The entry itself (enterBot) is shared with
+the arena bots (arena_bot.go), which play after it instead of holding.
 
 ===========================================================================
 */
@@ -52,19 +53,37 @@ type botResult struct {
 
 /*
 ================
-runBot
+enteredBot
 
-Sign in, take both tickets, connect, enter the world, then hold until
-the step context ends. The returned row always names the bot; a failure
-names its stage.
+A bot inside the world: its connection (read and ack loops running),
+the Agent client it signed in with, and the enter-world answer's
+structured blob (the bootstrap DTO), which the arena bot reads for its
+references and its own entry.
 ================
 */
-func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botResult {
+type enteredBot struct {
+	conn  *gameConn
+	agent *agentClient
+	blob  []byte
+}
+
+/*
+================
+enterBot
+
+Sign in, take both tickets, connect and enter the world, then announce
+game-ready. early (nil for the load bots) sees every bootstrap frame
+that precedes the enter-world answer. On success the caller owns the
+connection (close it); on failure the row names the stage and the
+connection is already closed.
+================
+*/
+func enterBot(ctx context.Context, cfg runConfig, acct botAccount, index int, early func(transport.Frame)) (*enteredBot, botResult) {
 	row := botResult{Account: acct.ID, Character: acct.Character}
-	fail := func(stage string, err error) botResult {
+	fail := func(stage string, err error) (*enteredBot, botResult) {
 		row.FailedStage = stage
 		row.Error = err.Error()
-		return row
+		return nil, row
 	}
 	started := time.Now()
 
@@ -72,7 +91,7 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 	if err != nil {
 		return fail("agent-client", err)
 	}
-	if err := agent.login(acct.ID, acct.Password); err != nil {
+	if err := loginPatiently(ctx, agent, acct.ID, acct.Password, cfg.loginRetries, loginBusyWait); err != nil {
 		return fail("login", err)
 	}
 	if row.Character == "" {
@@ -93,7 +112,12 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 	if err != nil {
 		return fail("connect", err)
 	}
-	defer conn.close()
+	bound := false
+	defer func() {
+		if !bound {
+			conn.close()
+		}
+	}()
 
 	bind, err := agent.enterWorldToken(row.Character)
 	if err != nil {
@@ -115,8 +139,8 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 
 	// The enter-world answer arrives in order among the bootstrap
 	// frames; everything before it is world state the bot counts.
-	entered := false
-	for !entered {
+	var blob []byte
+	for blob == nil {
 		select {
 		case <-ctx.Done():
 			return fail("enterworld", ctx.Err())
@@ -133,6 +157,9 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 				continue
 			}
 			if frame.Opcode != transport.OpEnterWorldResult {
+				if early != nil {
+					early(frame)
+				}
 				continue
 			}
 			result, err := transport.DecodeEnterWorldResult(frame.Payload)
@@ -142,7 +169,10 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 			if !result.OK {
 				return fail("enterworld", fmt.Errorf("refused with native error code %d", result.NativeErrorCode))
 			}
-			entered = true
+			blob = result.Blob
+			if blob == nil {
+				blob = []byte{}
+			}
 		}
 	}
 	if err := conn.writeFrame(transport.Frame{Opcode: opGameReady}); err != nil {
@@ -150,6 +180,31 @@ func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botR
 	}
 	row.EnteredAt = time.Now()
 	row.EnterMillis = time.Since(started).Milliseconds()
+	bound = true
+	return &enteredBot{conn: conn, agent: agent, blob: blob}, row
+}
+
+/*
+================
+runBot
+
+Sign in, take both tickets, connect, enter the world, then hold until
+the step context ends. The returned row always names the bot; a failure
+names its stage.
+================
+*/
+func runBot(ctx context.Context, cfg runConfig, acct botAccount, index int) botResult {
+	bot, row := enterBot(ctx, cfg, acct, index, nil)
+	if bot == nil {
+		return row
+	}
+	conn := bot.conn
+	defer conn.close()
+	fail := func(stage string, err error) botResult {
+		row.FailedStage = stage
+		row.Error = err.Error()
+		return row
+	}
 
 	// Hold: drain and count until the step ends or the socket dies.
 	holdStarted := time.Now()

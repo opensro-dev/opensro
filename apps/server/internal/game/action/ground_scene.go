@@ -70,6 +70,7 @@ detached snapshot enterworld takes for game-ready, so no lock is needed.
 func (rt *Runtime) ReconcileScene(s *transport.Session, divisionID string, c *enterworld.Character) {
 	rt.ReconcileGroundScope(s, divisionID, c)
 	rt.startTeleportGrace(divisionID, c.Name)
+	rt.startBattleArenaArrivalGrace(divisionID, c)
 	frame, loaded := rt.sceneTradeStars(c)
 	if !loaded {
 		return
