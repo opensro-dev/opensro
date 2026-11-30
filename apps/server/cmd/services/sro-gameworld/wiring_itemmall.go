@@ -80,7 +80,7 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 		log.Infof("mall: earned-silk purchases stay bound (%s=off, native)", action.EnvEarnedSilkTradable)
 	}
 	// SRO_MALL_P2W_SCROLLS_OFF (port-only, not native, owner 2026-11-28):
-	// the damage, resurrection and instant return scrolls leave the mall
+	// the damage and resurrection scrolls leave the mall
 	// (commerce/mallp2wscrolls.go); off is the shipped mall.
 	items.MallP2WScrollsOff, err = commerce.MallP2WScrollsOffFromEnv()
 	if err != nil {

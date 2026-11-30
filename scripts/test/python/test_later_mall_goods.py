@@ -145,10 +145,10 @@ class LaterMallGoodsTest(unittest.TestCase):
 	#
 	# Unset in the build env, the switch takes the shard profile's
 	# word (the registry default when the profile is silent); an
-	# explicit env word wins either way. Under this repo's own
-	# profile the degree 10+ goods are enabled (#4924), so a build
-	# whose shell never exported the profile lists them: the unset
-	# read follows the profile and does not withhold.
+	# explicit env word wins either way. A build whose shell never
+	# exported the profile takes this repo's own profile: since
+	# #4924 (cap 100) that profile lists the degree 10+ goods, so
+	# the unset read lists them too.
 	# ================
 	def test_the_goods_switch_reads_the_deployed_posture(self):
 		registry = '{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true}'

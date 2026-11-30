@@ -169,8 +169,8 @@ func (rt *Runtime) withholdUniqueOnlyGoods(catalog *commerce.MallCatalog) {
 withholdP2WScrolls
 
 Port-only, not native (owner 2026-11-28): with MallP2WScrollsOff the mall
-stops selling every package holding a damage, resurrection or instant
-return scroll (commerce.P2WScrollItems). Owned scrolls keep their use.
+stops selling every package holding a damage or resurrection scroll
+(commerce.P2WScrollItems). Owned scrolls keep their use.
 ================
 */
 func (rt *Runtime) withholdP2WScrolls(catalog *commerce.MallCatalog) {
