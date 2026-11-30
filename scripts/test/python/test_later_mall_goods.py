@@ -53,9 +53,9 @@ TREE_DRESS_ID = "29411"
 # A built tree holding items: a mapping names each one's identity,
 # any other collection numbers them from 9000.
 # ================
-def tree_of(items, creatures=(), tabs=("MALL_ARCHEMY_ATHANASIA", "MALL_PET_B_SILK", "MALL_AVATAR_DRESS"), current=None, carry=()):
+def tree_of(items, creatures=(), tabs=("MALL_ARCHEMY_ATHANASIA", "MALL_PET_B_SILK", "MALL_AVATAR_DRESS"), current=None, carry=(), degrees=None, goods_off=False):
 	ids = dict(items) if isinstance(items, dict) else {code: str(9000 + n) for n, code in enumerate(sorted(items))}
-	return goods.TreeView(ids, set(creatures), current or empty(), set(tabs), set(carry))
+	return goods.TreeView(ids, set(creatures), current or empty(), set(tabs), set(carry), degrees or {}, goods_off)
 
 
 # ================
@@ -77,7 +77,8 @@ class LaterMallGoodsTest(unittest.TestCase):
 	#
 	# The D10 Immortal stone: v1.150 lists D1..D9 in slots 0..8, v1.696
 	# adds D10 at 57 silk. It takes slot 9 and keeps its price; the
-	# second-currency payment row (2048) does not travel.
+	# second-currency payment row (2048) does not travel. (The goods
+	# switch off, its native posture; the next test holds it on.)
 	# ================
 	def test_a_later_degree_lists_after_the_native_ones_at_its_later_price(self):
 		current = empty()
@@ -91,6 +92,28 @@ class LaterMallGoodsTest(unittest.TestCase):
 		self.assertEqual(rows["refshopgoods.txt"][0][2:5], ["MALL_ARCHEMY_ATHANASIA", package, "9"])
 		self.assertEqual([(row[3], row[4]) for row in rows["refpricepolicyofitem.txt"]], [("2", "57"), ("4", "0")])
 		self.assertEqual(rows["refpackageitem.txt"][0][2], "20113")
+
+	# ================
+	# test_a_degree_10_or_above_good_stays_out_while_the_goods_switch_is_on
+	#
+	# The same D10 stone and its D11 twin, with the goods switch on
+	# (the shipped posture, owner 2026-11-30): both stay out on their
+	# degree and nothing of them is written; the native D9 row the tree
+	# already lists is not this step's to touch.
+	# ================
+	def test_a_degree_10_or_above_good_stays_out_while_the_goods_switch_is_on(self):
+		current = empty()
+		later_good(current, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", 8, "51", 20112)
+		later = empty()
+		later_good(later, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10", 9, "57", 20113,
+			payments=("2", "4", "2048"))
+		later_good(later, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_11", 10, "64", 20114)
+		degrees = {"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10": 10, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_11": 11}
+		rows, summary = goods.goods_rows(later, tree_of(set(degrees), current=current, degrees=degrees, goods_off=True))
+		self.assertEqual(summary["listed"], 0)
+		self.assertEqual(summary["packages"], [])
+		self.assertTrue(all(not table for table in rows.values()))
+		self.assertEqual(summary["unlisted"], {"degree 10+ good withheld by the goods switch": 2})
 
 	# ================
 	# test_a_gold_shop_package_joins_the_mall_on_its_own_package

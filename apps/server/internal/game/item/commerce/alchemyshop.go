@@ -23,6 +23,15 @@ carries moves to it, so the alchemy stones tab is degree 9 alone. The
 tab exists only in the regrouped shape: the switch off sells no degree
 10 stone beyond today's.
 
+The whole degree 10 stock - this tab, the smith's degree 10 Steady
+stone and the degree 10-11 Lucky Powders of the extra-goods default -
+sells only while SRO_ABOVE_DEGREE9_GOODS_OFF is off (its native, unset
+value). The shipped shard sets it on (owner 2026-11-30: no degree 10+
+item is sold anywhere while the level cap is 90, and a switch brings
+them back), which leaves the three degree 9 tabs and degree 9 goods;
+flipping it off restores the stock at a restart. Goods already in a
+bag are untouched either way.
+
 The four tabs are synthesized at load, never authored: their ids are the
 largest authored tab id + 1 to + 4 (in tab order), which the roster
 projection in simulation derives from the same tables, and their names in
@@ -46,6 +55,14 @@ import (
 
 // EnvJanganAlchemyShop names the switch: "on" (the default) or "off".
 const EnvJanganAlchemyShop = "SRO_JANGAN_ALCHEMY_SHOP"
+
+// EnvAboveDegree9GoodsOff names the switch: "on" withholds every
+// degree 10+ good from the shops (this shop's degree 10 stock and the
+// extra-goods default's degree 10-11 powders); unset or "off" is the
+// native posture and sells them as authored. The Item Mall's step
+// reads the same switch at build (later_mall_goods.py), and the drop
+// rule's own switch (SRO_ABOVE_DEGREE9_DROPS_OFF) is its sibling.
+const EnvAboveDegree9GoodsOff = "SRO_ABOVE_DEGREE9_GOODS_OFF"
 
 // The extra-goods tabs the feature regroups, and the reserved tab names
 // its four synthesized tabs travel under in an extra-goods list.
@@ -209,6 +226,19 @@ func JanganAlchemyShopFromEnv() (bool, error) {
 
 /*
 ================
+AboveDegree9GoodsOffFromEnv
+
+The switch alone: unset or off sells the degree 10+ goods (the native
+posture); anything else but an on value is a boot error naming the
+setting.
+================
+*/
+func AboveDegree9GoodsOffFromEnv() (bool, error) {
+	return switchFromEnv(EnvAboveDegree9GoodsOff, false)
+}
+
+/*
+================
 JanganAlchemyShopActiveFromEnv
 
 Whether the regroup applies in this process (the public rules publish
@@ -260,13 +290,25 @@ func janganEntries(tab string, goods []janganGood) string {
 ================
 janganSmithDefault
 
-The smith's share of the extra-goods default: the elixirs, then its five
-stones.
+The smith's share of the extra-goods default: the elixirs, then its
+stones. While the degree 10 goods are off (off true), its degree 10
+Steady stone stays out, as the regrouped shape holds it.
 ================
 */
-func janganSmithDefault() string {
+func janganSmithDefault(off bool) string {
+	stones := janganSmithMagicStones
+	if off {
+		kept := make([]janganGood, 0, len(stones))
+		for _, good := range stones {
+			if good.codename == "ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10" {
+				continue
+			}
+			kept = append(kept, good)
+		}
+		stones = kept
+	}
 	return janganEntries(janganSmithTab, janganElixirGoods) +
-		janganEntries(janganSmithTab, janganSmithMagicStones)
+		janganEntries(janganSmithTab, stones)
 }
 
 /*
@@ -291,16 +333,23 @@ The four tabs' custom goods as extra goods on the reserved tab names:
 the elixir recipes and the powders, the attribute stones, the magic
 stones (the grocer's, then the smith's at their prices) and the degree
 10 stones. A smith's stone the degree 10 tab sells (Steady 10) is sold
-there alone.
+there alone. While the degree 10 goods are off (off true) the powders
+stop at degree 9 and the degree 10 tab's goods - Steady 10 with them -
+go unsold.
 ================
 */
-func janganAlchemyTabGoods() []ExtraGood {
+func janganAlchemyTabGoods(off bool) []ExtraGood {
 	onD10Tab := make(map[string]bool, len(janganD10StoneGoods))
 	for _, good := range janganD10StoneGoods {
 		onD10Tab[good.codename] = true
 	}
+	powders := janganPowderGoods
+	if off {
+		// janganPowderGoods is degree-ascending: degree 9 alone.
+		powders = janganPowderGoods[:1]
+	}
 	var goods []ExtraGood
-	for _, good := range append(append([]janganGood{}, janganElixirGoods...), janganPowderGoods...) {
+	for _, good := range append(append([]janganGood{}, janganElixirGoods...), powders...) {
 		goods = append(goods, ExtraGood{Tab: janganElixirsTab, Codename: good.codename, Price: good.price})
 	}
 	for _, good := range janganAttrStoneGoods {
@@ -312,8 +361,10 @@ func janganAlchemyTabGoods() []ExtraGood {
 		}
 		goods = append(goods, ExtraGood{Tab: janganMagicStonesTab, Codename: good.codename, Price: good.price})
 	}
-	for _, good := range janganD10StoneGoods {
-		goods = append(goods, ExtraGood{Tab: janganD10StonesTab, Codename: good.codename, Price: good.price})
+	if !off {
+		for _, good := range janganD10StoneGoods {
+			goods = append(goods, ExtraGood{Tab: janganD10StonesTab, Codename: good.codename, Price: good.price})
+		}
 	}
 	return goods
 }
@@ -325,10 +376,11 @@ regroupJanganAlchemy
 The default list regrouped: the smith's and grocer's alchemy entries
 come out (the grocer's powder with them; the other grocers keep theirs)
 and the four tabs' goods go in: the same goods, Steady 10 moved to the
-degree 10 tab, and the degree 10 stones that tab adds.
+degree 10 tab, and the degree 10 stones that tab adds. While the
+degree 10 goods are off (off true), that stock stays out instead.
 ================
 */
-func regroupJanganAlchemy(goods []ExtraGood) []ExtraGood {
+func regroupJanganAlchemy(goods []ExtraGood, off bool) []ExtraGood {
 	kept := make([]ExtraGood, 0, len(goods))
 	for _, good := range goods {
 		if good.Tab == janganSmithTab || good.Tab == janganGrocerTab {
@@ -336,7 +388,7 @@ func regroupJanganAlchemy(goods []ExtraGood) []ExtraGood {
 		}
 		kept = append(kept, good)
 	}
-	return append(kept, janganAlchemyTabGoods()...)
+	return append(kept, janganAlchemyTabGoods(off)...)
 }
 
 /*
@@ -365,9 +417,11 @@ Gives the catalogue the four synthesized tabs: ids above every authored
 tab (the roster derives the same ids) and the elixirs tab seeded with
 the grocer's authored alchemy offers, renumbered from slot 0 in authored
 order, so the native goods keep their prices at the head of the tab.
+While the degree 10 goods are off (off true) the degree 10 tab is not
+registered, and the roster shows three tabs the same way.
 ================
 */
-func (c *Catalog) registerJanganAlchemyTabs() error {
+func (c *Catalog) registerJanganAlchemyTabs(off bool) error {
 	grocer, ok := c.tabIDs[janganGrocerTab]
 	if !ok {
 		return fmt.Errorf("%s: unknown shop tab %s", EnvJanganAlchemyShop, janganGrocerTab)
@@ -381,7 +435,9 @@ func (c *Catalog) registerJanganAlchemyTabs() error {
 	c.tabIDs[janganElixirsTab] = maxID + janganElixirsOffset
 	c.tabIDs[janganAttrStonesTab] = maxID + janganAttrStonesOffset
 	c.tabIDs[janganMagicStonesTab] = maxID + janganMagicStonesOffset
-	c.tabIDs[janganD10StonesTab] = maxID + janganD10StonesOffset
+	if !off {
+		c.tabIDs[janganD10StonesTab] = maxID + janganD10StonesOffset
+	}
 	authored := append([]Offer(nil), c.Tabs[grocer]...)
 	sort.Slice(authored, func(i, j int) bool { return authored[i].Slot < authored[j].Slot })
 	for i := range authored {

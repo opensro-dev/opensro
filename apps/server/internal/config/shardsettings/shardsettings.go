@@ -697,6 +697,10 @@ var Settings = []Setting{
 	// polls run. The registry default keeps today's drops; the release
 	// controls switch it on.
 	{Env: "SRO_ABOVE_DEGREE9_DROPS_OFF", NomadVar: "above_degree9_drops_off", Default: "off", Catalogue: true},
+	// Owner, 2026-11-30: the drops rule's sibling for shops - no degree
+	// 10+ item is sold anywhere while the level cap is 90. The registry
+	// default keeps the authored stock; the release controls switch it on.
+	{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true},
 	{Env: "SRO_BETA_DROP_CAP", NomadVar: "beta_drop_cap", Default: "0", Catalogue: true, Validation: ValueBetaGrowth},
 	// Owner, 2026-10-19: gold falls at 100 times retail (was 250).
 	{Env: "SRO_BETA_GOLD_RATE", NomadVar: "beta_gold_rate", Default: "1", Catalogue: true, Validation: ValueBetaGrowth},

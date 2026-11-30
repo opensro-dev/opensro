@@ -41,7 +41,8 @@ shared backing array.
 ================
 */
 func sharedNpcWorldRoster(dir string) []NpcDef {
-	key := dir + "|" + strconv.FormatBool(janganAlchemyShopActive()) + "|" + os.Getenv(alexandria.EnvAlexandria)
+	key := dir + "|" + strconv.FormatBool(janganAlchemyShopActive()) + "|" +
+		strconv.FormatBool(janganAboveDegree9GoodsOff()) + "|" + os.Getenv(alexandria.EnvAlexandria)
 	sharedRosterMu.Lock()
 	roster, ok := sharedRosters[key]
 	if !ok {

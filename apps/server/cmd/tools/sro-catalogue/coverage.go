@@ -78,6 +78,7 @@ var catalogueReaders = map[string]string{
 	"SRO_STACK_SIZES":                        "shardItems reads it (enterworld.StackSizesFromEnv) into items.json's stack caps",
 	"SRO_ALEXANDRIA":                         "BuildNpcs' roster reads it (simulation.LoadNpcWorldRoster hides the city while off, alexandria.Hidden)",
 	"SRO_ALEXANDRIA_HIDE_D11_GOODS":          "shardShops reads it (commerce.AlexandriaHideD11GoodsFromEnv) to withhold Alexandria's degree-11 goods from the shops",
+	"SRO_ABOVE_DEGREE9_GOODS_OFF":            "shardShops reads it (commerce.AboveDegree9GoodsOffFromEnv) to withhold degree 10+ goods from the shops; the mall's build step reads the same switch",
 }
 
 // catalogueExempt lists every other shard setting with the reason it
