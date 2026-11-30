@@ -6,6 +6,7 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 ===========================================================================
 */
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
+import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
 import {
 	backgroundDrawDistance,
 	brightnessGamma,
@@ -546,7 +547,8 @@ export function createRenderer(
 		},
 		presentationCamera: () => presentationCamera,
 		audioListener: () => soundListener,
-		setWeather: value => world.weather( value ),
+		// Experimental > Hide weather draws the world clear (shown-weather.ts).
+		setWeather: value => world.weather( shownWeather( value, experimental.hideWeather ) ),
 		setWorldLayers: value => world.worldLayers( value ),
 		setWorldClock: value => world.clock( value ),
 		setCharacterModel: characters.model,
