@@ -3,8 +3,10 @@
 
 uniquenotices.go - the shard's unique appearance and death notices
 
-A unique's spawn and death are told to the whole division
-(0x3058, kinds 5 and 6). Each population queues its own notices; the tick
+A grade-3 unique's spawn and death are told to the whole division
+(0x3058, kinds 5 and 6), and only its kill is recorded: the v1.188
+server builds both notices for grade 3 alone (monster.RarityAnnounces),
+so a grade-8 boss spawns, dies and falls unannounced (#4921). Each population queues its own notices; the tick
 drains them once per division. The overworld population always speaks.
 An instance layer speaks only when its world announces its uniques
 (AnnounceUniqueWorld): the v1.188 reference server asks each world
@@ -58,7 +60,7 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name stri
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.Arena || instance.CurrentHP != 0 || !instance.IsUnique() || state.uniqueDeaths[gid] {
+	if !ok || instance.Arena || instance.CurrentHP != 0 || !instance.Announces() || state.uniqueDeaths[gid] {
 		return 0, false
 	}
 	if state.uniqueDeaths == nil {

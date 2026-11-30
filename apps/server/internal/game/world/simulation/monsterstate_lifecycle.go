@@ -746,7 +746,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	state.instances.set(gid, instance)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
-	if instance.IsUnique() {
+	if instance.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(5, ref.RefObjID, ""))
 		state.markUniqueSpawn(ref.RefObjID, gid, spawn.RegionID, nowMs)
 	}
@@ -857,10 +857,10 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	if !exists || !attached && !instance.NestDetached && instance.SummonerGID == 0 {
 		return false
 	}
-	if !instance.Arena && instance.IsUnique() && !state.uniqueDeaths[gid] {
+	if !instance.Arena && instance.Announces() && !state.uniqueDeaths[gid] {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(6, instance.Ref.RefObjID, "???"))
 	}
-	if instance.IsUnique() {
+	if instance.Announces() {
 		state.markUniqueDeath(instance.Ref.RefObjID, gid)
 	}
 	delete(state.uniqueDeaths, gid)
