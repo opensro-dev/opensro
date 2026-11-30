@@ -59,7 +59,11 @@ const (
 // ships empty: the rewards the store sells are the project owner's to
 // decide (#3910), so the exchanger keeps its talk rows and both tabs,
 // which list nothing. Filling it from arenaStoreLaterStock (or any
-// other rows) stocks the store and changes nothing else.
+// other rows) stocks the store and changes nothing else. One caution
+// for that fill: the reference stock's degree 10 and 11 rows stand
+// outside the goods switch (SRO_ABOVE_DEGREE9_GOODS_OFF) that keeps
+// degree 10+ goods off every other shelf while the cap is 90, so a
+// fill under that posture must leave those rows out, as the shops do.
 var arenaStoreListing []arenaStoreGood
 
 // arenaStoreLaterStock is the v1.696 client's stock exactly, every
