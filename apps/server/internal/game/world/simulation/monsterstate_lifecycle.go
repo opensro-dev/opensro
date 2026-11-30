@@ -386,7 +386,7 @@ func (s *MonsterState) newNestRuntime(index int) *nestRuntime {
 	// cap-110 families carry their own kind on the same field without
 	// population evidence; that kind's spawn-time meaning stays with
 	// its own slices, so it never arms here.
-	n := &nestRuntime{enabled: true, respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
+	n := &nestRuntime{enabled: !s.templeDormantNest(nest), respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
 		partyArmed: nest.RetailEvidence && nest.SpawnType == 1}
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
 	return n

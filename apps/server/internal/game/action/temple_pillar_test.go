@@ -57,10 +57,13 @@ func TestTemplePillarKillHook(t *testing.T) {
 			rt.deps = templeEntryDeps{Dependencies: rt.deps}
 			refs := map[uint32]monster.MonsterRef{
 				1: {RefObjID: 1, Codename: "MOB_ENTRY_TEST_KILL", MaxHP: 100, Level: uint8(tc.monsterLevel), MonsterType: tc.rarity},
-				2: {RefObjID: 2, Codename: code, MaxHP: 100,
-					TemplePillarControls: &monster.TacticsControls{SightRange: 130, AggressType: 0}},
+				2: {RefObjID: 2, Codename: code, MaxHP: 100, DimensionPillar: true},
 			}
-			rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(refs, nil))
+			pillarTemplate := monster.TemplateFromParts(refs, nil)
+			pillarTemplate.PillarControls = map[uint32]monster.TacticsControls{
+				2: {SightRange: 130, AggressType: 0},
+			}
+			rt.Monsters = simulation.NewMonsterState(pillarTemplate)
 			// A point well inside its sector, so a ring landing stays in
 			// the killer's region and its planar distance is the radius.
 			at := simulation.Spawn{RegionID: instanceWorldTestStart.RegionID, X: 1000, Y: 20, Z: 1000, Angle: 45}
@@ -82,14 +85,15 @@ func TestTemplePillarKillHook(t *testing.T) {
 			}
 			rt.Monsters.ApplyDamage(testDivision, gid, 100000)
 			target, _ := rt.Monsters.Get(testDivision, gid)
-			// Draw one is the kill roll; the ring's angle, band and
-			// fraction follow.
+			// The first two words are the kill roll (roll 1 on two zero
+			// words: a hit; the widest words on a miss); the placement
+			// draws follow.
 			draws := 0
 			rt.Monsters.SetRandomSource(func() float64 {
 				draws++
-				if draws == 1 {
+				if draws <= 2 {
 					if tc.hit {
-						return temple.PillarProbability / 2
+						return 0
 					}
 					return 1
 				}
@@ -128,11 +132,11 @@ func TestTemplePillarKillHook(t *testing.T) {
 					t.Fatalf("an excluded kill drew %d, want none", draws)
 				}
 			case !tc.hit:
-				if draws != 1 {
-					t.Fatalf("a missed kill drew %d, want only its one chance roll", draws)
+				if draws != 2 {
+					t.Fatalf("a missed kill drew %d words, want only its one chance roll", draws)
 				}
-			case draws < 5:
-				t.Fatalf("a landed kill drew %d, want the chance roll and four placement draws", draws)
+			case draws < 6:
+				t.Fatalf("a landed kill drew %d, want the chance roll and the placement draws", draws)
 			}
 		})
 	}
@@ -176,7 +180,7 @@ func TestTemplePillarCannotAttackAlive(t *testing.T) {
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	rt, clock, c, actor := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) {
 		ref.Codename = "MOB_GOD_PILLAR_TOGUI_35_50"
-		ref.TemplePillarControls = &monster.TacticsControls{}
+		ref.DimensionPillar = true
 		ref.DefaultSkillIDs[0] = 2
 	})
 	before := enterworld.CurrentHP(c)
@@ -205,7 +209,7 @@ func TestTemplePillarDefeatPerformsSummonOnce(t *testing.T) {
 	c := instanceWorldTestCharacter(21, "PillarKiller")
 	rt, clock := newInstanceWorldRuntime(t, c)
 	refs := map[uint32]monster.MonsterRef{
-		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DefaultSkillIDs: [10]uint32{100}, TemplePillarControls: &monster.TacticsControls{}},
+		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DefaultSkillIDs: [10]uint32{100}, DimensionPillar: true},
 		2: {RefObjID: 2, Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", MaxHP: 50},
 	}
 	skill := monster.SummonSkill{Present: true}

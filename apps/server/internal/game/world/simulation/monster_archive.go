@@ -58,7 +58,11 @@ type archivedMonster struct {
 	gmSpawned bool
 	arena     bool
 	inert     bool
-	hp, maxHP uint32
+	// The pillar death latch rides the cold record: the resident row
+	// owns it (Instance no longer carries it), and freeze must not
+	// clear it, or a sleeping pillar corpse could summon twice.
+	templeDeathSummoned bool
+	hp, maxHP           uint32
 }
 
 /*

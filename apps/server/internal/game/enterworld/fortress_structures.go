@@ -11,6 +11,12 @@ structures in _SiegeFortressStruct and installs new ones through
 _SiegeFortressStructInsert; nothing in the server creates a fortress's
 first structures, which a new shard's database holds.
 
+The Forgotten World's gate zones use the same table and spawn path
+(forgotten-world-triggers-v1188.md claim 5): their Param1 is the OBJECT
+kind 4 and their world is INS_GOD_*. Only with SRO_FORGOTTEN_WORLD_ENTRY
+on do they join; each new layer then stands its gates closed until a
+trigger switches one on.
+
 INFERENCE: a fresh shard's fortress holds, on every placed zone of kinds 1
 (fort stone, guard towers) and 3 (gates), that zone's default structure.
 Kind 2 zones (barricades) are nests that start vacant: a barricade stands
@@ -32,6 +38,7 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 const (
@@ -40,6 +47,9 @@ const (
 	eventZoneBuilt     = "1"
 	eventZoneBarricade = "2"
 	eventZoneGate      = "3"
+	// eventZoneGodObject is the Forgotten World gates' OBJECT kind (the
+	// zone's _RefEventZone Param1; forgotten-world-triggers-v1188.md claim 5).
+	eventZoneGodObject = "4"
 )
 
 /*
@@ -91,35 +101,68 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			refs[ref.Codename] = ref
 		}
 	}
+	templeGateZones := template.TempleTriggers != nil
 	var nests []monster.NestRow
 	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, "eventzonedata.txt")) {
-		if len(row) < 11 || row[0] != "1" || (row[4] != eventZoneBuilt && row[4] != eventZoneBarricade && row[4] != eventZoneGate) {
+		if len(row) < 11 || row[0] != "1" {
 			continue
 		}
 		world := strings.TrimSpace(row[10])
-		if !strings.HasPrefix(world, "INS_FORT_") {
+		zoneName := strings.TrimSpace(row[2])
+		godZone := templeGateZones && row[4] == eventZoneGodObject && strings.HasPrefix(zoneName, "POS_STRUCTURE_GOD_")
+		if !godZone && (row[4] != eventZoneBuilt && row[4] != eventZoneBarricade && row[4] != eventZoneGate) {
 			continue
 		}
-		zone, ok := placed[strings.TrimSpace(row[2])]
+		if !godZone && !strings.HasPrefix(world, "INS_FORT_") {
+			continue
+		}
+		zone, ok := placed[zoneName]
 		if !ok {
+			if godZone {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q has no objectstring placement (rebuild the server game data)", zoneName)
+			}
 			continue
 		}
 		ref, ok := refs[strings.TrimSpace(row[9])]
 		if !ok || ref.MaxHP == 0 {
+			if godZone {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q names missing structure %q", zoneName, row[9])
+			}
 			continue
 		}
 		id, err := strconv.ParseUint(row[1], 10, 32)
 		if err != nil || id == 0 {
-			return monster.Template{}, fmt.Errorf("fortress structures: event zone %q has no id", row[2])
+			return monster.Template{}, fmt.Errorf("fortress structures: event zone %q has no id", zoneName)
 		}
-		nests = append(nests, monster.NestRow{
-			WorldCode:     world,
-			SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
-			PolicyPinned:  true,
-			MaxCount:      1,
-			EventStructID: uint32(id),
-			StartVacant:   row[4] == eventZoneBarricade,
-		})
+		nest := func(worldCode string) monster.NestRow {
+			return monster.NestRow{
+				WorldCode:     worldCode,
+				SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
+				PolicyPinned:  true,
+				MaxCount:      1,
+				EventStructID: uint32(id),
+				StartVacant:   !godZone && row[4] == eventZoneBarricade,
+			}
+		}
+		if godZone {
+			// The gate rows' world column is "xxx": the worlds come from the
+			// triggers that switch the zone, not from eventzonedata
+			// (forgotten-world-triggers-v1188.md claim 5). Tier worlds share
+			// geography, so one zone can stand in several worlds.
+			worlds := template.TempleTriggers.WorldsForZone(zoneName)
+			if len(worlds) == 0 {
+				return monster.Template{}, fmt.Errorf("temple gate zone %q is switched by no world trigger", zoneName)
+			}
+			for _, worldID := range worlds {
+				code, known := temple.CodeName(worldID)
+				if !known {
+					return monster.Template{}, fmt.Errorf("temple gate zone %q names unknown world %d", zoneName, worldID)
+				}
+				nests = append(nests, nest(code))
+			}
+			continue
+		}
+		nests = append(nests, nest(world))
 	}
 	return template.WithAdditionalNests(nests), nil
 }

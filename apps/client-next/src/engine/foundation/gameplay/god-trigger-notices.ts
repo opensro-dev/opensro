@@ -1,0 +1,75 @@
+/*
+===========================================================================
+
+god-trigger-notices.ts - the Forgotten World trigger notices and gate state
+
+The v1.188 trigger actions send two frames (forgotten-world-triggers-v1188.md
+claims 5 and 6):
+
+	0x300C {u16 0x0C1C, u8 window, string UIIT key}
+	    window 1 is the notify window (the centre notice); window 2 is a
+	    system line in the chat log.
+	0x351E {u32 gid, u8 kind, u8 flag}
+	    kind 0x10 is an OBJECT event zone; flag 1 opens it and 0 closes it.
+
+The browser client is the only client this server ships to, so it decodes
+the later envelope directly instead of folding it onto v1.150's 0x3058.
+
+===========================================================================
+*/
+import type { SystemNotice } from "./system-notices";
+import { GOD_TRIGGER_NOTICE_OPCODE, EVENT_ZONE_STATE_OPCODE } from "@/engine/contracts/opcodes";
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+
+const GOD_TRIGGER_SUBCODE = 0x0c1c;
+const WINDOW_NOTIFY = 1;
+const WINDOW_SYSTEM = 2;
+const EVENT_ZONE_KIND_OBJECT = 0x10;
+
+/*
+================
+eventZoneState
+
+One 0x351E payload, or null for another kind. The caller still owns the
+object lookup: a zone gid this client never received does nothing.
+================
+*/
+export interface EventZoneState {
+	readonly gid: number;
+	readonly kind: number;
+	readonly flag: number;
+}
+
+export function eventZoneState( payload: Uint8Array ): EventZoneState | null {
+	if ( payload.length < 5 ) throw Error( "Truncated event zone state" );
+	const view = viewOf( payload ), kind = payload[4]!;
+	if ( kind !== EVENT_ZONE_KIND_OBJECT ) return null;
+	if ( payload.length !== 6 ) throw Error( "Invalid event zone state" );
+	return { gid: view.getUint32( 0, true ), kind, flag: payload[5]! };
+}
+
+/*
+================
+godTriggerNotice
+
+One 0x300C 0x0C1C notice. Window 1 prints on the centre banner, window 2
+as a system chat line; any other window shows nothing. A key the copy table
+lacks renders empty and prints nothing.
+================
+*/
+export function godTriggerNotice( opcode: number, payload: Uint8Array ): SystemNotice | null {
+	if ( opcode !== GOD_TRIGGER_NOTICE_OPCODE ) return null;
+	// Another 0x300C sub-code is a notice family this port does not decode.
+	// Only the trigger's own sub-code is ours to judge.
+	if ( payload.length < 2 || viewOf( payload ).getUint16( 0, true ) !== GOD_TRIGGER_SUBCODE ) return null;
+	if ( payload.length < 5 ) throw Error( "Truncated trigger notice" );
+	const view = viewOf( payload );
+	const window = payload[2]!, length = view.getUint16( 3, true );
+	if ( payload.length !== 5 + length ) throw Error( "Invalid trigger notice length" );
+	const key = new TextDecoder( "utf-8", { fatal: true } ).decode( payload.subarray( 5 ) );
+	if ( window === WINDOW_NOTIFY ) return { key, value: 0, nativeType: 0, banner: true, bannerOnly: true };
+	if ( window === WINDOW_SYSTEM ) return { key, value: 0, nativeType: 5 };
+	return null;
+}
+
+export { EVENT_ZONE_STATE_OPCODE };

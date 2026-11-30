@@ -239,7 +239,9 @@ func (rt *Runtime) enterTempleGate(division string, c *enterworld.Character, gat
 		})
 		return portalFailure(errCodeGateMoveFailed)
 	}
-	return OpResult{Frames: rt.questTeleportFrames(c, gateInstanceTravel, gate.gid)}
+	frames := rt.questTeleportFrames(c, gateInstanceTravel, gate.gid)
+	frames = append(frames, rt.triggerTempleEntrance(division, c, gate.layer, nowMs)...)
+	return OpResult{Frames: frames}
 }
 
 /*

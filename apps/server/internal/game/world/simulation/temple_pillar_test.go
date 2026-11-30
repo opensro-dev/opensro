@@ -27,7 +27,7 @@ func TestTemplePillarDeathSummonsBothTuples(t *testing.T) {
 	t.Setenv(monster.EnvCap110Temple, "on")
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	refs := map[uint32]monster.MonsterRef{
-		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, TemplePillarControls: &monster.TacticsControls{}},
+		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DimensionPillar: true},
 		2: {RefObjID: 2, Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", MaxHP: 50},
 	}
 	s := NewMonsterState(monster.TemplateFromParts(refs, nil))
@@ -130,10 +130,12 @@ func TestTemplePillarDeathSummonScatters(t *testing.T) {
 	t.Setenv(monster.EnvCap110Temple, "on")
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	refs := map[uint32]monster.MonsterRef{
-		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, TemplePillarControls: &monster.TacticsControls{}},
+		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DimensionPillar: true},
 		2: {RefObjID: 2, Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", MaxHP: 50, BodyRadius: 4},
 	}
-	s := NewMonsterState(monster.TemplateFromParts(refs, nil))
+	template := monster.TemplateFromParts(refs, nil)
+	template.PillarControls = map[uint32]monster.TacticsControls{1: {}}
+	s := NewMonsterState(template)
 	s.StartDivision("pillar")
 	lease, open := s.PopulationLease("pillar", instance.Pack(1, 1))
 	if !open {

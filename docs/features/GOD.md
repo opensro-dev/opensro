@@ -15,7 +15,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 | --- | --- | --- |
 | `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, and its in-world triggers, gates and notices; off by default, requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
@@ -78,9 +78,9 @@ The entry chain is a qualifying open-world normal-monster kill → Dimension Pil
 skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allocated world's start position.
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
-`GROUP_INS_GOD` entry cooldown (300 minutes). Later slices: the in-world trigger engine and BIG_GATE
-structures (#4889) and the attendants (#4891); the bosses' drops are "Drops (#4892)" below. Party recall,
-quests and elite damage are #4490's (U9-04, U17-03, U3-10).
+`GROUP_INS_GOD` entry cooldown (300 minutes). Later slices: the attendants (#4891); the bosses' drops
+are "Drops (#4892)" below. Party recall, quests and elite damage are #4490's (U9-04, U17-03, U3-10). The
+in-world triggers and BIG_GATE structures are Phase 2 below (#4889).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
@@ -144,6 +144,48 @@ Native provenance: the research findings `forgotten-world-entry-v1188` (claims 1
 verified against the v1.188 server and clients. The findings cite the disassembly and the shard rows;
 this doc keeps their behaviour, wire words and counts rather than addresses.
 
+## Phase 2: in-world triggers (#4889)
+
+The v1.188 shard binds 350 triggers to worlds 63-84. Each has one event (`MONSTER_KILL` or
+`WORLD_ENTRANCE`), at most one condition (a hive's kill total or one monster codename) and an ordered
+action list: activate dormant nests, open or close a gate event zone, post a notice in the notify or
+system window, or spawn a monster beside a player. This phase ports that engine, the dormant nests and
+the gates; the evidence is `forgotten-world-triggers-v1188.md`, claims 1-6 and its inference list.
+
+| Part | Result |
+| --- | --- |
+| Data | `scripts/build/import_temple_trigger_evidence.py` writes the committed `scripts/data/temple-trigger-source.json`: the 350 triggers, 320 hive totals, 52 active `POS_STRUCTURE_GOD_*` zones and the 18 notice keys their actions name |
+| Dormant nests | A temple `SpawnType` 1 nest starts disabled; `ACTION_MONSTER_ACTIVE_NEST` enables it in that layer, and it then hatches on its own timer up to its authored count |
+| Kills | Each kill of a hive's monster adds one to that layer's counter; the trigger fires when the counter reaches the sum of the hive's nests' `dwMaxTotalCount` |
+| Gates | The 52 zones stand closed in every new layer; `SWITCH_EVENTZONE` changes the gate's state word and sends `0x351E {gid, 0x10, flag}` to the layer's players (flag 1 open, 0 closed) |
+| Notices | `0x300C {u16 0x0C1C, u8 window, UIIT key}`: window 1 is the notify window, window 2 the system chat line |
+| Entrance | Entering a layer fires its repeat entrance trigger: the system line at once, the notify copy after the authored 20 s delay |
+| Curse ghosts | `ACTION_MONSTER_LOAD_MONSTER` spawns `NUM_INPUT_2` (clamped to 1..250) of its codename around each anchor player, at `NUM_INPUT_1`'s rarity, on the action's one `FLOAT_INPUT` roll |
+
+The build stages the trigger file, the gate zones' `eventzonedata.txt` rows, the gate structure kinds and
+the notice texts from the pinned VSRO client; the gates' placements come from the v1.696 client's
+`objectstring.ifo` (the source the GOD region merge already reads). The switch off removes all of it.
+
+Inferences and port choices (the finding marks them; each is recorded in code):
+
+- **Fire once.** A non-repeat trigger fires at most once per layer; a repeat trigger every time. The 22
+  repeat triggers are the entrance notices.
+- **Delays.** A delayed action runs on the layer's tick. If the layer closed first, the action is dropped.
+- **Targets.** `TARGET_PLAYER_ALL` is every resident, `EVENT_USER` the kill's killer or the entering
+  character, `RANDOM` one random resident.
+- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; it does not
+  block movement, as the fortress gates do not yet (#4894). The browser client hides an
+  opened gate rather than inventing an open animation.
+- **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
+  every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
+  (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
+  landing keeps a nonzero-rarity monster on the player, while rarity 0 is not spawned. `FLOAT_INPUT` is
+  one chance roll for the whole action run, before any target or spawn, stored as
+  `trunc(value x 1,000,000)` capped at 1,000,000 and rolled in 1..1,000,000. `NUM_INPUT_2` is the count
+  per anchor player, read back as a byte and clamped to 1..250; each monster lands on the 300-unit ring
+  described above.
+- **Structure kind.** The gate rows pack as OBJECT event zones rather than CICATStruct, so the port marks
+  the staged `STRUCTURE_GOD_*` kinds as structures and gives them the structure create row.
 ## Flame Mountain interior (#4890)
 
 Flame Mountain's nests stand in one interior, the later clients' dungeon 18: region `0x8012` (32786),

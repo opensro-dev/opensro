@@ -252,9 +252,11 @@ func TestTemplePillarLandsInsideADungeonAnchor(t *testing.T) {
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	const code = "MOB_GOD_PILLAR_TOGUI_35_50"
 	anchor := Spawn{RegionID: 0x800e, X: 9919, Y: 100, Z: 24}
-	state := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
-		1: {RefObjID: 1, Codename: code, MaxHP: 100, TemplePillarControls: &monster.TacticsControls{SightRange: 130}},
-	}, nil))
+	template := monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: code, MaxHP: 100, DimensionPillar: true},
+	}, nil)
+	template.PillarControls = map[uint32]monster.TacticsControls{1: {SightRange: 130}}
+	state := NewMonsterState(template)
 	state.SetRandomSource(func() float64 { return 0 })
 	// Only the anchor's dungeon region grounds a point.
 	state.SetSpawnGroundResolver(func(regionID uint16, _ float64, authoredY, _ float64) (float64, bool) {

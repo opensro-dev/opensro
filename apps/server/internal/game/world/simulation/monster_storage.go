@@ -187,6 +187,14 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	if s.byGID == nil {
 		s.byGID = make(map[uint32]uint32)
 	}
+	// The pillar death latch is storage-owned: Instance no longer
+	// carries it, so a rewrite must keep the resident row's flag.
+	latch := false
+	if exists {
+		latch = s.hot[slot].row.templeDeathSummoned
+	} else if r, cold := s.cold[gid]; cold {
+		latch = r.templeDeathSummoned
+	}
 	s.removeCold(gid)
 	if row.Abnormal != nil {
 		sparse |= sparseAbnormal
@@ -214,7 +222,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
 		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
-		row.SummonSightRange, row.SummonerFollowRange, row.TempleDeathSummoned}
+		row.SummonSightRange, row.SummonerFollowRange, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
 		nestRegion: row.Nest.RegionID, trainingDummy: row.Ref.TrainingDummy}
 	if exists {
@@ -284,7 +292,6 @@ itself (#3027).
 ================
 */
 func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
-	dst.TempleDeathSummoned = r.templeDeathSummoned
 	dst.ConditionalUsed = r.conditionalUsed
 	dst.Gid = gid
 	dst.Ref = r.ref.Value()
@@ -440,6 +447,41 @@ func (s *monsterStorage) lookupAtInto(dst *monster.Instance, slot uint32, gid ui
 	}
 	s.hotFill(dst, gid, &s.hot[slot].row)
 	return true
+}
+
+/*
+================
+templeDeathSummoned
+
+The pillar death latch lives on the resident row only: Instance is the
+2 KB per-actor expansion the leg snapshots copy, so the one-shot flag
+never rides it (the tick allocation budget counts those copies).
+================
+*/
+func (s *monsterStorage) templeDeathSummoned(gid uint32) bool {
+	if slot, ok := s.hotSlotOf(gid); ok {
+		return s.hot[slot].row.templeDeathSummoned
+	}
+	if r, exists := s.cold[gid]; exists {
+		return r.templeDeathSummoned
+	}
+	return false
+}
+
+/*
+================
+markTempleDeathSummoned
+================
+*/
+func (s *monsterStorage) markTempleDeathSummoned(gid uint32) {
+	if slot, ok := s.hotSlotOf(gid); ok {
+		s.hot[slot].row.templeDeathSummoned = true
+		return
+	}
+	if r, exists := s.cold[gid]; exists {
+		r.templeDeathSummoned = true
+		s.cold[gid] = r
+	}
 }
 
 // monsterSlot.residency values.
@@ -817,6 +859,7 @@ func (s *monsterStorage) freeze(gid uint32) {
 		return
 	}
 	if r, ok := s.archive.put(row.value(gid)); ok {
+		r.templeDeathSummoned = row.templeDeathSummoned
 		if s.cold == nil {
 			s.cold = make(map[uint32]archivedMonster)
 		}
