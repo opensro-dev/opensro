@@ -121,14 +121,14 @@ func TestWolfSeventhAttackRadiusAndIndependentCounters(t *testing.T) {
 	at := rt.LiveSpawnFor(testDivision, c)
 	at.X += 100 // Exactly10m from the wolf/owner; target body radius must not extend it.
 	near := wolfSpawnAt(t, rt, c, at, clock.NowMs())
-	wolfWeaken(t, rt, near, 1)
+	wolfWeaken(t, rt, near, 19999)
 	at.X++
 	far := wolfSpawnAt(t, rt, c, at, clock.NowMs())
 	wolfWeaken(t, rt, far, 1)
 	at.X -= 20
 	at.Z += 20
 	equal := wolfSpawnAt(t, rt, c, at, clock.NowMs())
-	wolfWeaken(t, rt, equal, 25300) // exactly Execute III's 25.3% threshold
+	wolfWeaken(t, rt, equal, 20000) // exactly Execute III's 20% threshold
 	for range 6 {
 		rt.wolfExecuteAttack(testDivision, c, c.ActiveCOS.GID, 0, []uint32{trigger.Gid}, clock.NowMs())
 	}
@@ -218,7 +218,7 @@ func TestWolfOwnerRealMultiImpactAndAreaCountOnce(t *testing.T) {
 	for _, area := range []bool{false, true} {
 		t.Run(fmt.Sprint(area), func(t *testing.T) {
 			rt, clock, c, _ := wolfFieldFixture(t, 3)
-			learnPetBook(t, c, 15)
+			learnPetBook(t, c, 11)
 			// The pet fixture replaces item references; restore the real owner weapon.
 			armed, _, _, _ := newCombatTestRuntime(t, 100000)
 			weapon, _ := armed.deps.ItemReferences().ItemRefByCodename("ITEM_CH_SWORD_01_A")
@@ -246,7 +246,7 @@ func TestWolfOwnerRealMultiImpactAndAreaCountOnce(t *testing.T) {
 				t.Fatal(result.DiagnosticRefusal)
 			}
 			state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
-			if state.wolfHits[1] != 1 || state.wolf.huntHits != 1 {
+			if state.wolfHits[1] != 1 || state.wolf.blood[wolfBloodOwner].count != 1 {
 				t.Fatalf("one action counted impacts/targets: %v", state.wolfHits)
 			}
 		})
@@ -269,27 +269,5 @@ func TestWolfRealPetAttackChargesSweep(t *testing.T) {
 	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
 	if state.wolfHits != [2]uint8{} {
 		t.Fatal("seventh pet attack did not consume its own counter", state.wolfHits)
-	}
-}
-
-/*
-================
-TestWolfOwnerPlayerHitsBuildNoStacks
-
-An owner's PK hit is not an attack on prey: the kit stays PvE only.
-================
-*/
-func TestWolfOwnerPlayerHitsBuildNoStacks(t *testing.T) {
-	rt, clock, c, mob := wolfFieldFixture(t, 1)
-	learnPetBook(t, c, 11) // Bloodscent II grows the owner's own pool.
-	player := enterworld.ObjectIDForCharacter(c) + 1
-	rt.wolfExecuteAttack(testDivision, c, 0, 1, []uint32{player}, clock.NowMs())
-	state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
-	if state.wolf.blood[1] != 0 {
-		t.Fatal("a player hit built owner Bloodscent")
-	}
-	rt.wolfExecuteAttack(testDivision, c, 0, 1, []uint32{player, mob.Gid}, clock.NowMs())
-	if state.wolf.blood[1] != 1 {
-		t.Fatal("the monster hit of a mixed action did not count once", state.wolf.blood)
 	}
 }

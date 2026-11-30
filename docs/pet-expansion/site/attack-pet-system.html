@@ -80,11 +80,11 @@ Content is a dated implementation snapshot; operator settings live in ../ATTACK-
 </ul></details></article>
 <article class="pet-card"><p class="role">Wolf · Physical attack</p><h3>Hunt down your prey</h3><p>A physical damage specialist. Bleeding, wounded targets and finishing blows reward sustained pressure.</p>
 <details open><summary>Wolf skill families</summary><ul class="skill-list">
-<li><strong>Active · Hunting Howl</strong><span>Grants attack speed for 8 seconds: wolf, then owner, then nearby party. No enemy target needed; strongest howl wins. Maximum bonus +500%.</span></li>
+<li><strong>Active · Hunting Howl</strong><span>Raises basic attack rate for 8 seconds. Book I buffs the wolf, Book II adds the owner, and Book III adds nearby party members. Maximum bonuses are +500% basic attack rate and +20% skill cast rate for affected players. The strongest howl wins.</span></li>
 <li><strong>Active · Savage Rend</strong><span>A commanded physical bite with 6-second bleeding. Advanced books cleave up to 3 or 5 enemies; the final book deals extra direct damage against bleeding targets.</span></li>
-<li><strong>Passive · Execute</strong><span>A damaging hit can finish a non-unique monster below its remaining-health threshold. Blocked hits do not execute.</span></li>
-<li><strong>Passive · Bloodscent</strong><span>Damaging attack actions build damage stacks for 6 seconds. Later books add a separate owner pool and critical chance. Stack limits: 5, 8, 10. Damage per stack: I 1–2%, II 2–3%, III 3–4%. Owner charges appear beside the top-left buffs; gold marks full stacks or a next-hit release.</span></li>
-<li><strong>Passive · Blood Hunt</strong><span>Four hits mark one enemy for a stronger Savage Rend. Later books share wolf/owner charges; the final book also bursts nearby bleeding enemies.</span></li>
+<li><strong>Passive · Execute</strong><span>A damaging hit can finish a non-unique monster below its remaining-health threshold. At Book III the target must be strictly below 20% HP, including when bleeding. Blocked hits do not execute.</span></li>
+<li><strong>Passive · Bloodscent</strong><span>Damaging attacks build damage stacks against the current enemy. Switching enemies or going 6 seconds without a hit clears stacks. Later books give the owner a separate pool, and Book III adds critical chance.</span></li>
+<li><strong>Passive · Blood Hunt</strong><span>Book I makes the wolf pounce automatically on its current target from up to 8 m, once every 8 seconds. At Book II your monster kills immediately refresh Pounce, and its bite slows movement by 30% for 3 seconds. Book III reaches 12 m, interrupts non-boss casts and grants shield equal to each monster's remaining HP when Pounce or Savage Rend kills it, including cleave and bleed kills. Further qualifying kills add to the remaining shield and refresh its 10-second timer. Pounces require a clear path in PvE.</span></li>
 </ul></details></article>
 <article class="pet-card"><p class="role">Penguin · Magic</p><h3>Control the battlefield</h3><p>Strong magical offense with less health and physical defense. Magical attack improves its damage; defensive gear helps it survive.</p>
 <details open><summary>Penguin skill families</summary><ul class="skill-list">
@@ -114,7 +114,7 @@ Content is a dated implementation snapshot; operator settings live in ../ATTACK-
 </tbody></table></div>
 <p style="margin-top:14px">Books I and II have ten learnable ranks; Book III has one. A book's next rank may need a higher pet level even when that book is already unlocked. The tooltip shows the exact requirement.</p>
 <p>A pet starts with one training point and earns another every two pet levels. Points are shared across all five rows: you must choose where to invest. Special test pets may have extra points; those are not normal progression.</p>
-<p>The highest learned book in each passive row is always active automatically. Earlier books are replaced, cannot be manually selected, and do not add another copy of the bonus.</p>
+<p>The highest available book in each passive row activates automatically. Gear bonuses count toward the previous book’s rank-10 requirement once a point is spent. If gear comes off and the requirement is lost, the earlier passive resumes and spent points stay invested.</p>
 </div></section>
 <section class="panel" id="cooldowns"><h2>Commands, quickslots &amp; cooldowns</h2><div class="body">
 <ul>

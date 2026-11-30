@@ -20,6 +20,9 @@ import { uiFixture } from "../helpers/ui-fixture.mjs";
 const stall = await import( "../../src/engine/foundation/gameplay/stall.ts" );
 const hud = await import( "../../src/engine/runtime/ui/hud/stall-hud.ts" );
 const storage = await import( "../../src/engine/foundation/gameplay/storage-room.ts" );
+const { createGameplay } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+);
 
 const POTION = 3630, OWNER = 0x30d41;
 const refs = new Map( [ [ POTION, 0x60 | 0x0c ] ] );
@@ -435,6 +438,115 @@ test("a warehouse deposit above the u32 range travels wide; every other gold mov
 	assert.equal( guild.payload[0], 0x20 );
 	// A withdraw has no wide form: the server never reads one.
 	assert.throws( () => move( storage.STORAGE_GOLD_WITHDRAW, 10000000000 ), /Invalid storage gold/ );
+});
+
+test("a wide deposit's echo settles the room instead of ending the session", () => {
+	const sent = [];
+	const game = createGameplay( frame => sent.push( frame ) );
+	game.bootstrap( {
+		simulationProtocolVersion: 1,
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		storageGoldDepositLimit: 10000000000,
+		character: { gold: "12000000000" },
+		refItemSnapshot: [ { refObjId: 1, typeFlags: 0xec } ]
+	} );
+	const npc = {
+		refObjId: 1,
+		gid: 7,
+		name: "Warehouse",
+		kind: /** @type {const} */ ("npc"),
+		regionId: 1,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0
+	};
+	game.seed( { ...npc, gid: 1, kind: /** @type {const} */ ("player") } );
+	game.command( { kind: "select", gid: 7 }, 0, npc );
+	const grant = Buffer.alloc( 11 );
+	grant[0] = 1;
+	grant.writeUInt32LE( 7, 1 );
+	grant.writeUInt32LE( 4, 6 );
+	game.receive( frame( 0xb45a, [ ...grant ] ), 1 );
+	game.command( { kind: "storage-open", gid: 7 }, 2, undefined );
+	game.receive( frame( 0x3126, u64( 0 ) ), 3 );
+	game.receive( frame( 0x321a, [ 150, 0 ] ), 4 );
+	game.receive( frame( 0xb338, [ 1, 4, 0, 0, 0 ] ), 5 );
+
+	game.command(
+		{ kind: "storage-move", move: { type: 0x0c, source: 0, destination: 0, quantity: 0, gold: 6000000000 } },
+		6,
+		undefined
+	);
+	const request = defined( sent.pop(), "deposit request" );
+	assert.equal( request.opcode, 0x706d );
+	assert.equal( request.payload.length, 9 );
+	// The wide echo: [1][0x0C][u64 amount]. The settle used to match only
+	// the six-byte narrow form and threw on this one, which ended the
+	// session on the first deposit past 4,294,967,295
+	// (BR-261129-1959-9E49); the deposit itself had already committed.
+	game.receive( frame( 0xb06d, [ 1, 0x0c, ...u64( 6000000000 ) ] ), 7 );
+	game.receive( frame( 0x30b3, [ 1, ...u64( 6000000000 ), 0 ] ), 8 );
+	const after = defined( game.take(), "snapshot" );
+	assert.equal( after.storage?.gold, "6000000000" );
+	assert.equal( after.progression?.gold, "6000000000" );
+});
+
+test("the withdraw draft clamps to one move's u32, so confirming always sends", () => {
+	for (
+		const [room, draft, gold] of /** @type {[string, string, number][]} */ ([
+			[ "6000000000", "4294967295", 4294967295 ],
+			[ "3000000000", "3000000000", 3000000000 ]
+		])
+	) {
+		const sent = [],
+			f = uiFixture(
+				/** @type {() => void} */ (/** @param {any} command */ command => {
+					sent.push( command );
+				})
+			);
+		try {
+			const game = {
+				...f.state.gameplay,
+				inventoryPending: false,
+				progression: { gold: "0", masteries: [] },
+				storage: { npc: 7, phase: "open", capacity: 150, gold: room, items: [] }
+			};
+			const state = { ...f.state, gameplay: game };
+			let now = 0, scene;
+			const click = ( /** @type {string} */ id ) => {
+				f.ui.event( { kind: "activate", id } );
+				scene = f.ui.step( state, ++now ) ?? scene;
+			};
+			f.ui.step( state, now );
+			click( "storage-gold" );
+			f.ui.event( {
+				kind: "edit",
+				id: "gold-amount",
+				value: room,
+				start: room.length,
+				end: room.length,
+				composing: false
+			} );
+			scene = f.ui.step( state, ++now ) ?? scene;
+			assert.equal(
+				defined( scene ).controls.find( c => c.id === "gold-amount" )?.value,
+				draft,
+				"the withdraw draft clamps to the move's width"
+			);
+			click( "drop-gold" );
+			assert.deepEqual( sent.pop(), {
+				kind: "gameplay",
+				command: {
+					kind: "storage-move",
+					move: { type: 0x0b, source: 0, destination: 0, quantity: 0, gold }
+				}
+			} );
+		} finally {
+			f.dispose();
+		}
+	}
 });
 
 test("the world entry's deposit cap above the u32 range reaches the dialog", () => {

@@ -831,14 +831,30 @@ def add_archive_pets(native, output, earlier_codes=(), env=os.environ):
 				prior.get("skills", {}))
 			report["skills"] = skills
 		_merge_name_text(output, char_rows, item_rows, later_text, report)
-		# The archive's resources join the staging tree at their pk2
-		# paths, so the model builder reads one tree for every source.
-		for key in sorted(data_index):
-			target = safe_target(output / "Data_extracted", data_index[key].path)
-			if not target.exists():
-				write_atomically(target, sro_pk2.payload(data, data_index[key]))
+		lay_archive_resources(output, archives)
 	_list_in_mall(output, native, item_rows, report, prior, ARCHIVE_SOURCE)
 	return _write_pass(output, ARCHIVE_SOURCE, char_rows, item_rows, report)
+
+
+# ================
+# lay_archive_resources
+#
+# The archive's Data and Particles join the staging tree at their pk2
+# paths, so the model builder reads one tree for every source. Particles
+# too: a pet's BSR names its own effect programs (the Circus Bear's
+# stand1, the summer ghost's pick), and the asset build refuses a model
+# whose runtime-reachable EFP closure is incomplete. A file the tree
+# already holds is kept.
+# ================
+def lay_archive_resources(output, archives):
+	for kind, folder in (("Data", "Data_extracted"), ("Particles", "Particles_extracted")):
+		if kind not in archives:
+			continue
+		blob, index = archives[kind]
+		for key in sorted(index):
+			target = safe_target(Path(output) / folder, index[key].path)
+			if not target.exists():
+				write_atomically(target, sro_pk2.payload(blob, index[key]))
 
 
 # ================

@@ -1,14 +1,15 @@
 # Devil's Spirit (Nasrun) item rows
 
-Port-only, not native. The default stays v1.150, and the switch below is off by default. This is the first
-step of #3348: the item rows land, inert, so the Devil's Spirit's mechanics (its socket, awakening clock and
-alchemy) can follow without another data pass.
+Port-only, not native to v1.150. Both switches default off; the production profile enables both.
+`SRO_NASRUN` enables the later-client system and its carried Item Mall rows. The separate
+`SRO_NASRUN_UNIQUE_DROPS` switch enables OpenSRO's authored unique-only supply rule (#4360).
 
 ## Switch
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_NASRUN` | Build | The fifteen Nasrun item rows, their name texts and their resources |
+| `SRO_NASRUN` | Build and server | The fifteen item rows, names and resources; the Spirit system and carried mall listings |
+| `SRO_NASRUN_UNIQUE_DROPS` | Server | Port-only, not native: unique tokens, lucky drops, honor token goods and mall withholding; acts only with `SRO_NASRUN` on |
 
 The build reads the VSRO client (`SRO_VSRO_ROOT`, the variant build's own source). The v1.696 client is not
 needed.
@@ -30,7 +31,9 @@ item tables, remembered in `.opensro-nasrun.json` so a rebuild never moves an it
 `textdataname.txt`. Their icons and drop models are copied from the VSRO archives. Off removes the shard, its
 manifest line, the names it added and the marker, so the tables are byte-identical to a build without it.
 
-## Why the rows are inert
+## The initial item-only import
+
+At the first import checkpoint (#3348), before the mechanics below landed:
 
 - The wearables fit no equipment or avatar socket the port admits (avatars are 3/1/13 only), so they can be
   carried but not worn.
@@ -67,7 +70,7 @@ at a time up to +10 (`internal/game/item/alchemy/nasrun.go`):
 - The chance is the table alone: Lucky options, avatar luck and the shard's rate table do not change it.
 - Refusals use the native codes: a lucky powder staged with the jewel (0x0a), a Spirit at +10 (0x0f), a native
   elixir on a Spirit or the jewel on native gear (0x09). Off, a Spirit is no target (0x10).
-- The token shop sells the jewel for 20 tokens beside the Spirits.
+- With both switches on, the token shop sells the jewel for 20 tokens beside the Spirits.
 
 ## What a worn Spirit gives (#3456, 3c follow-up)
 
@@ -113,7 +116,7 @@ awakening (`internal/game/action/spiritextend.go`, `internal/game/nasrun/extensi
   `UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE` ("You cannot use this while you are wearing it.", imported into
   the text build). This port's client refuses it the same way at the drop and at the armed cursor. The server
   keeps the reference's bag-only read: a sender without that gate gets the slot refusal (0x1882).
-- Every honor shop's second tab sells the gear twice: for 10 tokens and for 5,000,000 gold, the owner's upkeep price.
+- With both switches on, every honor shop's second tab sells the gear twice: for 10 tokens and for 5,000,000 gold, the owner's upkeep price.
 - The Spirits and the gear are staged bound, as v1.150's own honor goods: no trade, merchant sale, warehouse or drop
   (CanTrade, CanSell, CanBorrow, CanDrop all 0).
 - The v1.188 server also sends 0x3078 {2, slot, seconds left}, which the v1.150 client has no handler for, so the
@@ -121,8 +124,8 @@ awakening (`internal/game/action/spiritextend.go`, `internal/game/nasrun/extensi
 
 ## The lucky drops (#3456 step 3d)
 
-With `SRO_NASRUN` on, each eligible contributor to a unique kill rolls a Devil's Spirit and Sabakun's jewel into
-their bag, beside the token award (`internal/game/action/nasrun_drops.go`, odds in `internal/game/nasrun/drops.go`):
+With both `SRO_NASRUN` and `SRO_NASRUN_UNIQUE_DROPS` on, each eligible contributor to a unique kill rolls a
+Devil's Spirit and Sabakun's jewel into their bag, beside the token award (`internal/game/action/nasrun_drops.go`, odds in `internal/game/nasrun/drops.go`):
 
 - A Spirit at 10 % on an easy unique and 20 % on a hard one; the jewel at 90 % on both (owner, 2026-11-27).
   The families are the token ones, below the level band and one per account, as for the tokens.
@@ -132,19 +135,35 @@ their bag, beside the token award (`internal/game/action/nasrun_drops.go`, odds 
 
 ## The mall listing (#3456 step 5)
 
-The Devil's Spirit and Sabakun's jewel come from uniques only (owner, 2026-11-25; #4360): while the lucky drops
-run, the mall withholds every package holding a Spirit or the jewel (`action/itemmall.go`,
-`withholdUniqueOnlyGoods`), and a buy of one gets the existing refusal. The token shop keeps selling the Spirits,
-as its tokens are unique rewards too.
+`SRO_NASRUN` keeps the carried later-client mall rows independently of `SRO_MALL_CATEGORIES`:
+Awakening Item (`MALL_PREMIUM_NASRUN`) sells the six A grade Spirits at 150 silk each, and Others
+(`MALL_PREMIUM_NASRUN_ETC`) sells extension gear at 50 silk. Port-only, not native: with the category
+layout (`SRO_MALL_CATEGORIES`) on too, OpenSRO also authors Sabakun's Jewel at 30 silk in the carried Others
+tab, only when its item row and that tab exist. No native build sells the jewel, so `SRO_NASRUN` alone serves
+the later client's mall as it shipped, without it.
+`addNasrunMallRows` reuses `addMallExtraRows` / `authorMallPackage` for that package.
 
-| Goods | In the Item Mall | Where they come from |
-| --- | --- | --- |
-| The six A grade Spirits | withheld | unique kills (10 % / 20 %), the honor token shops |
-| Sabakun's jewel | withheld | unique kills (90 %), the honor token shops |
-| The extension gear | Premium > Gears, 50 silk, badged new | the mall, the honor token shops |
+With `SRO_NASRUN_UNIQUE_DROPS` on too, the Devil's Spirit and Sabakun's Jewel come from uniques and their
+tokens (owner decision, 2026-11-28; #4360). `dropNasrunMallTables` removes Awakening Item and its goods
+before `LoadMall` computes tab and slot addresses; `addNasrunMallRows` authors no jewel. Others keeps
+extension gear. `action.withholdUniqueOnlyGoods` remains the safety net for any other package containing
+a Spirit or jewel, and purchases of withheld offers get the existing refusal. Honor shops sell the
+Spirits, jewel and extension gear only with both switches on. Existing token balances are untouched.
 
-- The listing itself stays in `internal/game/item/commerce/mallcategories.go` (`nasrunGoods`: Spirits 150, gear
-  50, jewel 30). The withholding removes the Spirit and jewel offers when the mall loads.
+| `SRO_NASRUN` | `SRO_NASRUN_UNIQUE_DROPS` | `SRO_MALL_CATEGORIES` | Premium tabs and goods |
+| --- | --- | --- | --- |
+| off | any | off | Premium (shipped) |
+| off | any | on | Premium; layout Others with 3 summon scrolls |
+| on | off | off | Premium; Awakening Item (6 Spirits, 150 silk); Others (extension 50) |
+| on | off | on | Same, plus jewel 30 and 3 summon scrolls in carried Others |
+| on | on | off | Premium; Others (extension 50) |
+| on | on | on | Premium; Others (extension 50, 3 summon scrolls) |
+
+- The layout's `nasrunGoods` entries only badge existing offers as new; they author no listing or price.
+  `resolveMallCategoryTab` routes summon scrolls to carried Others when present, so the layout adds no
+  second Others or Gears tab.
+- With the system off, `dropNasrunMallTables` removes both carried Nasrun tabs and their goods. Without
+  carried tabs, imported item rows alone add no Nasrun goods. The layout without optional imports has
+  93 offers.
 - The S grade `_UNIQUE` pair is never listed: the later mall sells it only as a Premium Mall copy, and that shop is
   never ported (owner decision on #4240).
-- Off, or with the items' rows unstaged, the catalogue is the shipped 91 offers exactly (#3331).

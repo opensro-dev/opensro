@@ -194,6 +194,12 @@ func (rt *Runtime) handlePetTraining(division string, c *enterworld.Character, p
 			companion.Refund(pet)
 			refusal = ""
 		}
+		if refusal == "" && gear && pet.Training.Queued != 0 {
+			skill, ok := companion.PetSkill(pet, pet.Training.Queued)
+			if !ok || companion.EffectiveLevel(pet, skill, companion.ModifiersFor(pet)) == 0 {
+				pet.Training.Queued = 0
+			}
+		}
 		if refusal == "" && pet.ResolveStacks > 0 && state != nil {
 			skill, _, learned := companion.Spirit(pet)
 			if !learned || skill.ID != state.trained.resolveBook {
@@ -299,7 +305,7 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 		r := companion.AdvanceCharges(t.Rows[row], nowMs)
 		if r.Capacity == 0 {
 			for _, def := range companion.SkillsForPet(pet) {
-				if def.Row == row && def.EffectName() == companion.BroodSkill && companion.Level(pet, def) > 0 {
+				if def.Row == row && def.EffectName() == companion.BroodSkill && companion.EffectiveLevel(pet, def, m) > 0 {
 					r = companion.BroodRow(r, def, companion.EffectiveLevel(pet, def, m), nowMs, m)
 				}
 			}
@@ -313,14 +319,13 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 	for _, s := range companion.SkillsForPet(pet) {
 		lvl := companion.Level(pet, s)
 		eff := companion.EffectiveLevel(pet, s, m)
-		bonus := m.SkillBonus
-		if pet.Training.TreeVersion >= 2 {
-			bonus += m.RowSkillBonus[s.Row]
-		}
 		row := wire.PetSkillRow{ID: s.ID, Level: lvl, EffectiveLevel: eff,
 			NextPetLevel: companion.NextLevelRequirement(s, lvl),
 			Value:        uint16(max(0, s.ValueAt(max(eff, 1))*10)),
-			NextValue:    uint16(max(0, s.ValueAt(uint8(min(255, int(min(lvl+1, s.MaxLevel))+bonus)))*10))}
+			NextValue:    uint16(max(0, s.ValueAt(max(companion.NextEffectiveLevel(pet, s, m), 1))*10))}
+		if eff >= s.MaxLevel {
+			row.NextPetLevel = 0
+		}
 		if s.Active {
 			row.Flags |= wire.PetSkillAction
 			if t.Queued == s.ID {

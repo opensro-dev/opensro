@@ -389,10 +389,12 @@ creditQuestKillInsideDoor
 The original raises the quest kill event for the player whose blow killed
 the monster, not for the reward representative: that player's kill
 missions count it and its gather missions roll their quest drops, owned by
-it. In a party with both EXP and item auto-share, the same event is
-shared by the quest's DivideType instead (shareQuestKill): the killer
-alone is never the whole story there. The caller holds the fatal hit's
-door, as for applyMonsterKillInsideDoor.
+it. In a party with both EXP and item auto-share, the same event would be
+shared by the quest's DivideType instead (shareQuestKill), but that
+fan-out opens character doors of its own, so it must never run here: the
+caller holds the fatal hit's door (#4883 self-deadlocked the store when
+it did). Until the fan-out moves outside the door, the kill is credited
+to the killer alone, as before the share.
 ==================
 */
 func (rt *Runtime) creditQuestKillInsideDoor(
@@ -417,11 +419,10 @@ func (rt *Runtime) creditQuestKillInsideDoor(
 	if rt.NoteQuestKillSite != nil {
 		rt.NoteQuestKillSite(killer, live.Ref.Codename, simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z})
 	}
-	if shareFrames, shareDrops, shared := rt.shareQuestKill(divisionID, killer, target, pose, now); shared {
-		frames = append(frames, shareFrames...)
-		added = append(added, shareDrops...)
-		return frames, added
-	}
+	// #4883 hot fix: no shareQuestKill from inside this door. The fan-out
+	// reads party members through characterSnapshot (a store read door)
+	// and credits each one through his own update door; both re-enter
+	// the store lock the caller already holds for writing.
 	if rt.UpdateQuestKill != nil {
 		questFrames, _ := rt.UpdateQuestKill(killer, live.Ref.Codename, live.Rarity())
 		frames = append(frames, questFrames...)

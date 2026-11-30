@@ -368,7 +368,6 @@ func (rt *Runtime) statModifierWritesFrom(division string, writes []paramkeeper.
 	writes = append(writes, rt.jobSuitWrites(c)...)
 	writes = append(writes, rt.hwanWrites(c)...)
 	writes = append(writes, rt.wolfHowlWrites(division, c)...)
-	writes = append(writes, rt.wolfBloodWrites(division, c)...)
 	return append(writes, rt.penguinMagicWrites(division, c)...)
 }
 

@@ -194,7 +194,9 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	}()
 	if state.combat != nil && state.combat.target == targetGID {
 		// The owner taking up the fight the pet already has makes it theirs.
-		state.combat.ordered = state.combat.ordered || !order.relayed
+		if !order.relayed {
+			state.combat.ordered = true
+		}
 		return OpResult{}
 	}
 	// The native battle target change keeps the strategy; a new BATTLE
@@ -212,6 +214,7 @@ func (rt *Runtime) admitPetAttack(order petAttackRequest) OpResult {
 	if state.stallTarget == targetGID {
 		state.stallTarget, state.stallUntilMs = 0, 0
 	}
+	state.wolf.blood[wolfBloodPet].retarget(targetGID)
 	state.combat = intent
 	// Entering BATTLE is a state change.
 	resetPetStuck(state)
@@ -261,6 +264,7 @@ type petCombatStep struct {
 	trained *petTrainedStrike
 	// announced: the strike's cast already went out at its windup.
 	announced bool
+	huntTier  int
 }
 
 /*
@@ -340,7 +344,11 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 		return nil, false
 	}
 	at := step.state.mover.AnyFollower().Position(step.nowMs)
-	if intent.castToken == 0 && !spacing.Contains(at, targetAt) {
+	var lunge []wire.Frame
+	if intent.castToken == 0 && step.nowMs >= intent.nextAttackMs {
+		lunge = rt.beginWolfHunt(&step, target, spacing, at)
+	}
+	if step.huntTier == 0 && intent.castToken == 0 && !spacing.Contains(at, targetAt) {
 		follower := step.state.mover.AnyFollower()
 		distance := simulation.WorldDistance2D(at, targetAt)
 		yield := petYield{at: at, fields: log.Fields{
@@ -372,7 +380,7 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 	if intent.castToken == 0 && step.nowMs < intent.nextAttackMs {
 		return frames, true
 	}
-	if skill.ActionCastingTimeMs != 0 {
+	if step.huntTier == 0 && skill.ActionCastingTimeMs != 0 {
 		if intent.castToken == 0 {
 			intent.castToken = atomic.AddUint32(&rt.castTokenCounter, 1)
 			intent.releaseAtMs = step.nowMs + int64(skill.ActionCastingTimeMs) + 1
@@ -393,6 +401,11 @@ func (rt *Runtime) advancePetCombat(step petCombatStep) (frames []simulation.Fra
 	}
 	step.announced = intent.castToken != 0
 	skill, step.trained = rt.petTrainedDecide(step, skill, target)
+	if step.huntTier != 0 {
+		skill.ActionCastingTimeMs = 0
+		step.state.public = append(step.state.public, lunge...)
+		frames = append(frames, simFrames(lunge)...)
+	}
 	strike, ok := rt.strikePetTargets(step, target, skill)
 	if !ok {
 		rt.petDiagnostic(step.key.division, step.snapshot.Name, step.pet.GID, "fight ended: the strike was refused", log.Fields{"target": intent.target, "skill": skill.ID})
@@ -508,8 +521,14 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	if err != nil {
 		return petStrikeResult{}, false
 	}
+	var bloodDamage float64
 	if step.trained != nil {
 		attacker, defender = petTrainedStats(step.trained, target, attacker, defender)
+		if companion.PetKind(step.pet.Codename) == "Wolf" {
+			damage, crit := wolfBloodBonus(step, wolfBloodPet, target.Gid, step.trained.mods)
+			bloodDamage = damage
+			attacker.CriticalRate += crit
+		}
 	}
 	actor := criticalActor{division: division, monster: step.pet.GID}
 	formulas := make([]combat.Result, 0, skill.Attack.ImpactCount)
@@ -524,7 +543,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 		return petStrikeResult{}, false
 	}
 	if step.trained != nil {
-		rt.petTrainedDamage(step.trained, target, formulas)
+		rt.petTrainedDamage(step.trained, target, formulas, bloodDamage)
 	}
 	ownerGID := enterworld.ObjectIDForCharacter(step.snapshot)
 	level := step.pet.Level
@@ -536,6 +555,28 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 		actor: actor, credit: ownerGID, level: level, from: step.state.mover.AnyFollower().Position(step.nowMs)}, skill, target, formulas, step.nowMs)
 	if !planned {
 		return petStrikeResult{}, false
+	}
+	rend := step.trained != nil && step.trained.rend
+	if rend {
+		for i := range plans {
+			for j := range plans[i].Abnormal {
+				record := &plans[i].Abnormal[j]
+				record.SavageRend = record.Status == abnormal.Bleeding
+			}
+		}
+	}
+	if step.huntTier >= 2 {
+		for i, plan := range plans {
+			if formulas[i].Blocked || plan.Damage == 0 {
+				continue
+			}
+			plans[i].Abnormal = append(plan.Abnormal, abnormal.Record{
+				Status: abnormal.Slow, DurationMs: wolfHuntSlowMs, Grade: petStatusGrade,
+				MoveSlowPercent: wolfHuntSlowPercent, SourceGID: step.pet.GID, TargetGID: target.Gid,
+			})
+			plans[i].AbnormalSources = rt.Monsters.PrepareAbnormalSources(division, plans[i].Abnormal)
+			break
+		}
 	}
 	if step.trained != nil && step.trained.coldExtension {
 		for i := range plans {
@@ -607,6 +648,17 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	}
 	fatal := committed[len(committed)-1].Fatal
 	public := rt.monsterImpactAbnormalFrames(division, target.Gid, committed)
+	if step.huntTier == 3 && hpDamage > 0 && !target.IsUnique() {
+		public = append(public, rt.interruptMonsterCast(division, target.Gid)...)
+	}
+	if step.huntTier == 3 && fatal {
+		rt.grantWolfHuntShield(step, committed[len(committed)-1].Applied)
+	} else if rend && fatal {
+		rt.grantRendKillShield(step, committed[len(committed)-1].Applied)
+	}
+	if step.huntTier != 0 {
+		trainedFrames = append(trainedFrames, wolfEmoteFrame(step.pet.GID, wolfHuntFirstBook+uint8(step.huntTier-1)))
+	}
 	if step.trained != nil && step.trained.rend && !step.announced {
 		// Port-only: the Savage Rend emote (its skill ID) plays the client's
 		// pet-rend clip; like the trained frames below it reaches viewers and owner.

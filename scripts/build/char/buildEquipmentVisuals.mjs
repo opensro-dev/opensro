@@ -36,7 +36,7 @@ import { parseCharacterBsr } from "./formats.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { loadVisualChanges, NASRUN_SKILL_MARKER } from "./visualChanges.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "./laterAnimationSets.mjs";
-import { wornEffectRows } from "./equipmentParticles.mjs";
+import { isAnimatedHandle, wornEffectRows } from "./equipmentParticles.mjs";
 import { equipmentGlowCatalog, equipmentGlowModelIds, equipmentGlowGlb } from "./equipmentGlowMetadata.mjs";
 import { publishEquipmentParticleMetadata } from "./equipmentParticles.mjs";
 import { modelReadRoots, publicAssetsRoot, publicRoot } from "../world/paths.mjs";
@@ -176,7 +176,7 @@ async function animatedEquipmentEntry( row, paths, cache ) {
 	if ( cache.has( key ) ) return cache.get( key );
 	const bsr = parseCharacterBsr( await loadDataAsset( source ), source );
 	let entry = null;
-	if ( bsr.skeletonPath && bsr.skeletonAttachBone && bsr.animationPaths.length ) {
+	if ( isAnimatedHandle( bsr ) ) {
 		const name = sha256Hex( source ).slice( 0, 20 ),
 			auxiliary = await buildAuxiliarySet( source, `/assets/char/equipment/equipment_aux_${name}.glb`, "EQ0" );
 		// The body draws nothing of its own; the auxiliary handle is the item.

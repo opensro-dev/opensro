@@ -97,7 +97,8 @@ const (
 	// rewards and tags the seasonal decoration's placements with their
 	// world layer (see WorldContract 1). Protocol 16 grows a pet chat
 	// link to name its pet (see ChatContract 2).
-	Current = 25
+	// Protocol 26 admits ten-second Blood Hunt shields on 0x3FB2.
+	Current = 26
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -121,7 +122,8 @@ const (
 	// the one shown. The reference fetch that carries the pool is
 	// ordinary play, so all three are refused with the 426 that
 	// reloads them.
-	Oldest = 25
+	// Protocol 25 rejects the Blood Hunt flag and duration.
+	Oldest = 26
 	// The market contract: 1 carries the port-only consignment market
 	// (SRO_CONSIGNMENT) on control opcode 20 both ways, and the server
 	// pushes it unasked: a sale's proceeds and notice to an online
@@ -201,7 +203,8 @@ const (
 	// one wire byte (#801), so an item-mall transport's 141 to 177 slots
 	// decode; 1 added populated summoners and concurrent COS lifetimes and
 	// refused a bag over 140.
-	CompanionsContract = 3
+	// Contract 4 adds Blood Hunt shield grants and retirement.
+	CompanionsContract = 4
 	// The EnterWorld DTO: 3 lets a re-entry omit the session constants
 	// (refObjSnapshot, magicOptionSnapshot) when its request states the
 	// digest the bootstrap named (#4421); 2 was the first browser DTO.
@@ -236,6 +239,7 @@ var history = map[int]Contracts{
 	17: {Bootstrap: 2, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1},
 	21: {Bootstrap: 2, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	24: {Bootstrap: 3, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
+	25: {Bootstrap: 3, Roster: 2, References: 4, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	Current: {Bootstrap: BootstrapContract, Roster: RosterContract, References: ReferencesContract, Companions: CompanionsContract,
 		Effects: EffectsContract, Friends: FriendsContract, Notices: NoticesContract, Movement: MovementContract, Wanted: WantedContract,
 		Chat: ChatContract, World: WorldContract, Market: MarketContract},

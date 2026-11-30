@@ -171,6 +171,20 @@ class Cap110MonstersTest(unittest.TestCase):
 			monsters.merge_skills([skill(101, "SKILL_CH_OTHER")], [skill(12, "MSKILL_SD_ATTACK")], [12], {"MSKILL_SD_ATTACK": 101})
 
 	# ================
+	# test_skill_closure_follows_chains_until_a_native_skill
+	#
+	# The avatar packer ships skill_closure(source, defaults) and the
+	# importer merges the same closure: a default skill brings its chain,
+	# and a native codename ends the walk there.
+	# ================
+	def test_skill_closure_follows_chains_until_a_native_skill(self):
+		source = [skill(12, "MSKILL_PET_ATTACK", 9), skill(9, "MSKILL_PET_BASE", 5), skill(5, "MSKILL_BASE", 4), skill(4, "MSKILL_DEEP")]
+		self.assertEqual(sorted(monsters.skill_closure(source, [12])), [4, 5, 9, 12])
+		self.assertEqual(sorted(monsters.skill_closure(source, [12], {"MSKILL_BASE"})), [5, 9, 12])
+		with self.assertRaises(ValueError):
+			monsters.skill_closure(source[:1], [12])
+
+	# ================
 	# test_tomb_codes_admit_elite_and_unique_while_the_field_does_not
 	# ================
 	def test_tomb_codes_admit_elite_and_unique_while_the_field_does_not(self):

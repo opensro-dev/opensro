@@ -81,6 +81,12 @@ type PlaneFeatures struct {
 	// region except the anti-bot stone, with the client's
 	// UIIT_MSG_COS_CREATE_DUNGEON; the stone row opts out of this field.
 	MonsterSummonScrolls bool
+	// SummonFlowerFields: a Magic POP summon flower's standing field
+	// (action/summonflower.go). Inference from the v1.696 tooltip, which
+	// refuses the flower in the Secret Tomb and the Temple of
+	// Destruction: the field is an outdoor feature. Port-only, not
+	// native (v1.150 has neither the item nor the field).
+	SummonFlowerFields bool
 }
 
 /*
@@ -97,7 +103,7 @@ func featuresFor(kind PlaneKind) PlaneFeatures {
 	}
 	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, UniqueReturnAnchors: true, Dormancy: true,
 		SpawnTerrainLift: true, SpawnStrandedRescue: true, QuestGatherAreas: true, HelpCallSight: true,
-		MonsterSummonScrolls: true}
+		MonsterSummonScrolls: true, SummonFlowerFields: true}
 }
 
 /*

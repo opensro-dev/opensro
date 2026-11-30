@@ -84,6 +84,7 @@ export interface EntityState {
 		readonly kind: 1 | 2;
 	};
 	readonly petCounterPulse?: { readonly revision: number; readonly atMs: number; };
+	readonly huntShield?: EntityState["shield"];
 	readonly shield?: {
 		readonly amount: number;
 		readonly maxHp: number;

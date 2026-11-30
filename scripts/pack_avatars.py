@@ -41,11 +41,13 @@ import tempfile
 
 import alexandria_npcs as text_tables
 import avatar_archive
+import cap110_monsters
 import cap110_item_import as shared
 import cap110_items as items
 import import_vsro_alexandria as tables
 import mall_avatar_import as importer
 import pet_import as pets
+import pet_inference
 import pet_rows
 import skilldata_enc as skill_tables
 import sro_pk2
@@ -54,9 +56,13 @@ from sro_paths import EXTRACTED_ROOT, REPO_ROOT
 
 SHARD_NAME = importer.AVATARS_SOURCE["shard"]
 TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
+# Where an inferred pet's name and scroll text are written.
+OBJECT_TEXT_TABLE = "textdata_object.txt"
 # The top-level folders an avatar's closure can touch in the flattened
 # export tree; effect programs (.efp) are indexed wherever they sit.
 RESOURCE_FOLDERS = ("res", "prim", "icon", "icon64", "server_dep", "effect", "slot_effect")
+# Particles.pk2 files (meshes/, textures/) in the export tree sit under this folder.
+PARTICLES_FOLDER = "particles"
 # The pet shards, clear of the importer's own outputs (pet_import
 # ARCHIVE_SOURCE writes the *_150000 shards) and named so each manifest
 # reader accepts them (skilldata_enc.SHARD_NAME).
@@ -110,23 +116,35 @@ class FileBlob:
 # export_archives
 #
 # (data, index) archives over the export tree. Data and Media see every
-# indexed path (lookups are exact per archive); Particles sees only the
-# effect programs, whose bare names the closure suffix-matches.
+# indexed path (lookups are exact per archive); Particles sees the effect
+# programs, whose bare names the closure suffix-matches, and the files
+# under PARTICLES_FOLDER at their Particles.pk2 paths (the export ships no
+# particle meshes or textures, so the owner's tree supplies the few an
+# avatar names, as the zip's own particles/ folder carries them).
 # ================
 def export_archives(root):
 	blob = FileBlob()
-	index = {}
+	index, particles = {}, {}
 	files = [path for path in root.rglob("*") if path.is_file()
-		and (path.relative_to(root).parts[0] in RESOURCE_FOLDERS or path.suffix.lower() == ".efp")]
+		and (path.relative_to(root).parts[0] in RESOURCE_FOLDERS + (PARTICLES_FOLDER,)
+			or path.suffix.lower() == ".efp")]
 	for path in sorted(files):
-		key = shared.normalized_path(path.relative_to(root).as_posix())
-		if key in index:
+		relative = path.relative_to(root)
+		entry_bytes = path.stat().st_size
+		if relative.parts[0] == PARTICLES_FOLDER:
+			key = shared.normalized_path(Path(*relative.parts[1:]).as_posix())
+			target = particles
+		else:
+			key = shared.normalized_path(relative.as_posix())
+			target = index
+		if key in target:
 			raise ValueError(f"duplicate export path: {key}")
-		index[key] = sro_pk2.Entry(key, blob.add(path, path.stat().st_size), path.stat().st_size)
+		target[key] = sro_pk2.Entry(key, blob.add(path, entry_bytes), entry_bytes)
+	particles.update({key: entry for key, entry in index.items() if key.endswith(".efp")})
 	archives = {
 		"Data": (blob, dict(index)),
 		"Media": (blob, dict(index)),
-		"Particles": (blob, {key: entry for key, entry in index.items() if key.endswith(".efp")}),
+		"Particles": (blob, particles),
 	}
 	return archives
 
@@ -377,20 +395,31 @@ def model_path(row):
 # pack_pets
 #
 # The export's pets, as pet_import selects them: (character rows, scroll
-# rows, skill rows, resource entries, report). Selection runs on the
-# export's own tables against the native tree; each chosen family's
-# original rows are kept, and its model and scroll icons are closed over
-# like an avatar's, one family at a time so one broken closure drops one
-# family. closure is a seam for tests.
+# rows, skill rows, resource entries, object-text rows, report).
+# Selection runs on the export's own tables, plus pet_inference's
+# ARCHIVE_KINDS for the models only this archive ships, against the
+# native tree; each chosen family's rows are kept, and its model, its
+# portraits (the character rows' icons, the pet window's picture) and its
+# scroll icons are closed over like an avatar's, one family at a time so
+# one broken closure drops one family. texts maps an object-text key to
+# its converted row (export_text_row); closure is a seam for tests.
 # ================
-def pack_pets(archives, native, closure=None):
+def pack_pets(archives, native, texts, closure=None):
 	closure = closure or shared.copy_resource_closure
 	media, index = archives["Media"]
 	_data, data_index = archives["Data"]
 	if not later_tables.Archive.media(media, index).has("characterdata.txt"):
-		return [], [], [], {}, {"families": [], "excluded": []}
+		return [], [], [], {}, [], {"families": [], "excluded": []}
 	later_chars, later_items, _text = pets.later_tables_from_media(media, index, object_text_required=False)
 	native_chars, native_items = pets.native_tables(native)
+	icon_root = Path(native) / pets.ICON_ROOT
+
+	def has_icon(name):
+		return (icon_root / name).is_file() or ("icon/" + name) in index
+
+	inferred_chars, inferred_scrolls, text_rows = pet_inference.infer_kinds(
+		later_chars, later_items, texts, has_icon, kinds=pet_inference.ARCHIVE_KINDS)
+	later_chars, later_items = later_chars + inferred_chars, later_items + inferred_scrolls
 
 	def missing(family, rows):
 		for row in rows:
@@ -410,6 +439,7 @@ def pack_pets(archives, native, closure=None):
 			excluded.append({"family": family, "missing": ["scroll row wider than the native layout"]})
 			continue
 		pending = {("Data", "res/" + model_path(row)) for row in rows}
+		pending |= portrait_assets(rows, has_icon)
 		pending |= items.direct_assets(scrolls)
 		try:
 			with tempfile.TemporaryDirectory() as staging:
@@ -427,14 +457,36 @@ def pack_pets(archives, native, closure=None):
 		item_rows += scrolls
 		families.append(family)
 	needed = {
-		value for row in char_rows for value in row[text_tables.NATIVE_DEFAULT_SKILL_AT:text_tables.NATIVE_DEFAULT_SKILL_END]
+		value for row in char_rows for value in row[text_tables.LATER_DEFAULT_SKILL_AT:text_tables.LATER_DEFAULT_SKILL_END]
 		if value.isdigit() and int(value)
 	}
 	skill_rows = []
 	if needed:
 		read = later_tables.Archive.media(media, index)
-		skill_rows = [row for row in skill_tables.client_skill_rows(read) if len(row) > 3 and row[1] in needed]
-	return char_rows, item_rows, skill_rows, entries, {"families": families, "excluded": excluded}
+		client = [row for row in skill_tables.client_skill_rows(read) if len(row) > 9]
+		# The importer merges each default skill with its chain
+		# (cap110_monsters.merge_skills); ship the same closure.
+		closure = cap110_monsters.skill_closure(client, sorted(int(value) for value in needed))
+		skill_rows = [row for row in client if int(row[1]) in closure]
+	chosen = {row[text_tables.NAME_KEY_COLUMN] for row in char_rows}
+	chosen |= {row[column] for row in item_rows for column in (items.NAME_KEY, items.DESCRIPTION_KEY)}
+	text_rows = [row for row in text_rows if row[text_tables.TEXT_KEY_COLUMN] in chosen]
+	return char_rows, item_rows, skill_rows, entries, text_rows, {"families": families, "excluded": excluded}
+
+
+# ================
+# portrait_assets
+#
+# The portraits a family's character rows name. A portrait neither tree
+# holds stays out of the closure: pet_import reports it (missingIcons)
+# and the pet still summons, as a native row with an unused icon does.
+# ================
+def portrait_assets(rows, has_icon):
+	names = {
+		row[text_tables.ICON_COLUMN].replace("\\", "/") for row in rows
+		if len(row) > text_tables.ICON_COLUMN and row[text_tables.ICON_COLUMN] not in ("", items.UNUSED)
+	}
+	return {("Media", "icon/" + name) for name in names if has_icon(name.lower())}
 
 
 # ================
@@ -495,7 +547,10 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 	surviving, dropped = completeness(surviving, archives, natives)
 	excluded += dropped
 	final = surviving
-	pet_chars, pet_items, pet_skills, pet_entries, pet_report = pack_pets(archives, native)
+	pet_chars, pet_items, pet_skills, pet_entries, pet_text, pet_report = pack_pets(
+		archives, native, {key: row for key, (_name, row) in texts.items()})
+	for row in pet_text:
+		texts.setdefault(row[text_tables.TEXT_KEY_COLUMN], (OBJECT_TEXT_TABLE, row))
 	with tempfile.TemporaryDirectory() as staging:
 		records = shared.copy_asset_closure(final, native, Path(staging), archives)
 		entries = {}

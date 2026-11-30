@@ -80,8 +80,9 @@ func (p *pendingProjectileCast) castCloseAtMs(nowMs int64, castingMs uint32, dur
 		return nowMs + int64(castingMs) + durationMs
 	}
 	started := p.startedAtMs
-	if started == 0 && p.releaseAtMs > 0 {
-		started = p.releaseAtMs - int64(castingMs) - 1
+	if p.releaseAtMs > 0 {
+		// The scheduled windup already includes Hunting Howl at cast start.
+		return max(nowMs, p.releaseAtMs-1+durationMs)
 	}
 	return max(nowMs, started+int64(castingMs)+durationMs)
 }
@@ -142,7 +143,7 @@ func (rt *Runtime) prepareSelfCast(division string, c *enterworld.Character, cas
 	p.cast = cast
 	p.token = atomic.AddUint32(&rt.castTokenCounter, 1)
 	p.startedAtMs = now
-	p.releaseAtMs = now + int64(skill.ActionCastingTimeMs) + 1
+	p.releaseAtMs = now + rt.wolfHowlActionMs(division, c, skill.ActionCastingTimeMs, false) + 1
 	rt.pendingSkillFinalizesMu.Lock()
 	rt.pendingProjectileCasts = append(rt.pendingProjectileCasts, p)
 	rt.installCurrentSkillCommandLocked(division, c, p.token, skill)
@@ -170,7 +171,7 @@ func (rt *Runtime) prepareProjectileCast(division string, c *enterworld.Characte
 	pending.rootID = rootID
 	pending.token = atomic.AddUint32(&rt.castTokenCounter, 1)
 	pending.startedAtMs = now
-	pending.releaseAtMs = now + int64(skill.ActionCastingTimeMs) + 1
+	pending.releaseAtMs = now + rt.wolfHowlActionMs(division, c, skill.ActionCastingTimeMs, false) + 1
 	pending.stealthStrike = c.NativeBodyStatus == 6
 	rt.pendingSkillFinalizesMu.Lock()
 	rt.pendingProjectileCasts = append(rt.pendingProjectileCasts, pending)

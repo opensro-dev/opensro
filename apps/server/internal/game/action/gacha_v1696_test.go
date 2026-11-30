@@ -497,8 +497,9 @@ TestV1696LosePrizesWithoutAnEffectAreRefused
 The owner ships the v1.696 lose set as native (2026-11-28), effects or
 not. Until a prize's effect lands, its use must be refused with nothing
 spent, never reach another family: the skill point scroll (3/3/3/12), the
-alchemy catalyst (3/3/11/17), the summon flowers (3/3/3/20) and the Hwan
-look items (3/3/13/13, Param1 6).
+alchemy catalyst (3/3/11/17) and the Hwan look items (3/3/13/13, Param1 6).
+The summon flowers are served (3/3/3/20, summonflower.go), so they are
+not in this list; flower 01 is admitted and refused on use instead.
 ================
 */
 func TestV1696LosePrizesWithoutAnEffectAreRefused(t *testing.T) {
@@ -509,7 +510,6 @@ func TestV1696LosePrizesWithoutAnEffectAreRefused(t *testing.T) {
 	}{
 		{"ITEM_EVENT_SKILLPOINT_SCROLL", [4]int64{3, 3, 3, 12}, 0},
 		{"ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100", [4]int64{3, 3, 11, 17}, 0},
-		{"ITEM_ETC_SUMMON_FLOWER_01", [4]int64{3, 3, 3, 20}, 0},
 		{"ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA", [4]int64{3, 3, 13, 13}, 6},
 	} {
 		ref := &enterworld.ItemRef{Codename: tc.codename, TypeIDs: tc.typeIDs,

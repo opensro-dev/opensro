@@ -3,7 +3,7 @@
 
 nasrungoods.go - the Devil's Spirit token shop's goods
 
-Port-only, not native (#3456 step 3b), on with SRO_NASRUN; off ships the
+Port-only, not native (#3456 step 3b), on with both Nasrun switches; off ships the
 v1.150 stock exactly. Tokens are earned on unique kills (step 3a,
 game/nasrun/tokens.go) and spent here.
 
@@ -94,11 +94,11 @@ func NasrunGoods() []ExtraGood {
 ================
 NasrunGoodsFromEnv
 
-NasrunGoods while SRO_NASRUN is on, else nil (the native stock).
+NasrunGoods while both Nasrun switches are on, else nil (the native stock).
 ================
 */
 func NasrunGoodsFromEnv() []ExtraGood {
-	if !nasrun.Enabled(os.Getenv(nasrun.Env)) {
+	if !nasrun.UniqueDropsEnabled(os.Getenv) {
 		return nil
 	}
 	return NasrunGoods()

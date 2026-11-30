@@ -157,8 +157,7 @@ a protocol error, never a partial one.
 					(p.length === 20 && (p[17]! > 5 || p[18]! > 5 || p[19]! > 5)) ||
 					(p.length >= 17 &&
 						(p[12]! > 4 ||
-							(p[12] === 0) !==
-								(viewOf( p ).getUint32( 13, true ) === 0)))
+							(p[12] === 0 && viewOf( p ).getUint32( 13, true ) !== 0)))
 				) {
 					throw Error( "Invalid pet skill counters" );
 				}

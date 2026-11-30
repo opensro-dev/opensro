@@ -45,6 +45,12 @@ type healOverTime struct {
 	lastPulseMs   int64
 	durationMs    int64
 	periodMs      int64
+	// routine is how one pulse reads the row's heal block: a cast heal
+	// raises its flat amount (healCast), a standing field's pulse takes the
+	// authored percent of the recipient's maximum (healAura). The Magic POP
+	// life flower's heal(0,3,0,3) is percent of max, so its field installs
+	// with healAura (port-only, not native).
+	routine healRoutine
 }
 
 /*
@@ -54,7 +60,13 @@ installHealsOverTime
 Install the row's effect on every recipient and open its heal. Each
 recipient is installed inside its own door, after the caster's charge;
 one whose door refuses (gone, dead) or whose buffs refuse the replacement
-is skipped, as the party heal skips it. The effect frames are public.
+is skipped, as the party heal skips it. observerScoped publishes the install
+frames to each recipient and its observers (publishBodyStatus), as a field's
+other buff installs are; a cast instead returns them for its own result.
+The returned recipients are exactly the ones that received an instance: a
+caller that caps a set (a field's MaxTargets) counts only those. routine is
+how each pulse reads the row's heal block (a cast heal raises its flat
+amount, a standing field takes the percent of the recipient's maximum).
 
 Inferred: the caster's own instance is a self application (context mode
 1), anyone else's a recipient one (mode 2), as the timed self and targeted
@@ -63,12 +75,15 @@ through the row's replacement rules (auraReplacementAllowed), whose
 stopped instance stops pulsing.
 ==================
 */
-func (rt *Runtime) installHealsOverTime(division string, caster *enterworld.Character, skill enterworld.SkillRow, recipients []*enterworld.Character, now int64, doors characterDoors) []wire.Frame {
+func (rt *Runtime) installHealsOverTime(division string, caster *enterworld.Character, skill enterworld.SkillRow,
+	recipients []*enterworld.Character, routine healRoutine, observerScoped bool, now int64, doors characterDoors,
+) ([]wire.Frame, []*enterworld.Character) {
 	casterView := rt.characterSnapshotCombat(division, caster)
 	if casterView == nil {
-		return nil
+		return nil, nil
 	}
 	var public []wire.Frame
+	var installedRecipients []*enterworld.Character
 	for _, who := range recipients {
 		if who == nil || !rt.healOverTimeReplacementAllowed(division, caster, who, skill) {
 			continue
@@ -89,7 +104,16 @@ func (rt *Runtime) installHealsOverTime(division string, caster *enterworld.Char
 		}) {
 			continue
 		}
-		public = append(public, installed...)
+		// A field's tick has no handler answer: its install frames are the
+		// recipient's own effect and go to it and its observers, as
+		// installTickRecipientEffects publishes a field's ordinary buffs,
+		// never to the whole division. A cast returns them in its result
+		// instead, where the support owner has always put them.
+		if observerScoped {
+			rt.publishBodyStatus(division, who.Name, installed)
+		} else {
+			public = append(public, installed...)
+		}
 
 		heal := healOverTime{
 			division:      division,
@@ -101,12 +125,14 @@ func (rt *Runtime) installHealsOverTime(division string, caster *enterworld.Char
 			lastPulseMs:   now,
 			durationMs:    int64(skill.EffectDurationMs),
 			periodMs:      int64(skill.Recovery.PulseMs),
+			routine:       routine,
 		}
 		rt.healOverTimeMu.Lock()
 		rt.healsOverTime = append(rt.healsOverTime, heal)
 		rt.healOverTimeMu.Unlock()
+		installedRecipients = append(installedRecipients, who)
 	}
-	return public
+	return public, installedRecipients
 }
 
 /*
@@ -190,7 +216,7 @@ func (rt *Runtime) pulseHealOverTime(heal healOverTime, now int64) []simulation.
 	var frame wire.Frame
 	healingThreat := makeSkillHealingThreat(heal.division, heal.caster, who, skill)
 	healed := rt.deps.UpdateDeferred(who, "heal-over-time-pulse", func() bool {
-		hp, mp, ok := rt.skillHealAmounts(heal.division, who, heal.caster, skill, healCast)
+		hp, mp, ok := rt.skillHealAmounts(heal.division, who, heal.caster, skill, heal.routine)
 		if !ok {
 			return false
 		}

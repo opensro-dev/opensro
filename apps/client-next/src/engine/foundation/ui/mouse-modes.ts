@@ -49,6 +49,37 @@ export function shortcutButton( mode: 0 | 1 ): number {
 
 /*
 ================
+worldMousedownActions
+
+What one world mousedown does, in the order the platform applies it: while
+a Magic POP summon-flower placement is armed, the secondary button cancels
+it and the mode's shortcut button uses no quickslot. Without an arm the
+secondary button is whatever the mode says (mode 1's quickslot, or mode 0's
+camera-drag button), so a right-click alone never emits a cancel event
+(port-only, not native).
+================
+*/
+export interface WorldMousedownActions {
+	readonly cancel: boolean;
+	readonly shortcut: boolean;
+}
+
+export function worldMousedownActions(
+	mode: 0 | 1,
+	button: number,
+	blocked: boolean,
+	armed: boolean
+): WorldMousedownActions {
+	if ( blocked ) return { cancel: false, shortcut: false };
+	return {
+		cancel: armed && button === BUTTON_RIGHT,
+		// Mode 0's shortcut is the wheel (button 1), mode 1's the right (2).
+		shortcut: button === shortcutButton( mode ) && !armed
+	};
+}
+
+/*
+================
 mouseModeLabel
 
 The options window's text for a mode.

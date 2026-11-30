@@ -80,10 +80,14 @@ struct Args { indexCount: atomic<u32>, instanceCount: u32, firstIndex: u32, base
 var<workgroup> keptAt: u32;
 var<workgroup> kept: u32;
 
+// The test is a sum against zero, never x < -(r + eps): in this shader
+// Dawn's HLSL on AMD (rdna-3, Chrome 158) mis-evaluates the negated form
+// and reports every sphere outside, so every culled draw draws nothing.
+// The sum is the same test (standalone WebGPU repro, 2026-11-30).
 fn inside(first: u32, sphere: vec4f) -> bool {
 	for (var i = 0u; i < ${PLANES}u; i++) {
 		let plane = view.planes[first + i];
-		if (dot(plane.xyz, sphere.xyz) + plane.w < -(sphere.w + ${CULL_EPSILON.toFixed( 1 )})) { return false; }
+		if (dot(plane.xyz, sphere.xyz) + plane.w + sphere.w + ${CULL_EPSILON.toFixed( 1 )} < 0.0) { return false; }
 	}
 	return true;
 }

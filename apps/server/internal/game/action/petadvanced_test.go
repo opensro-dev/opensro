@@ -170,14 +170,22 @@ func TestAdvancedExecutePreservesUniqueImmunity(t *testing.T) {
 	_, strike := rt.petTrainedDecide(step, enterworld.SkillRow{}, petCombatTarget{monster: &mob})
 	mob.CurrentHP = 1000
 	hit := []combat.Result{{Damage: 1}}
-	rt.petTrainedDamage(strike, mob, hit)
+	rt.petTrainedDamage(strike, mob, hit, 0)
 	if hit[0].Damage != 1000 {
 		t.Fatal("advanced Execute did not finish weak target")
 	}
+	mob.Nest.HasRarityOverride, mob.Nest.RarityOverride = true, 4
+	mob.CurrentHP = mob.Ref.MaxHP
+	hit = []combat.Result{{Damage: 1}}
+	rt.petTrainedDamage(strike, mob, hit, 0)
+	if hit[0].Damage != mob.CurrentHP {
+		t.Fatal("Execute did not use the giant's effective maximum HP")
+	}
+	mob.CurrentHP = 1000
 	mob.Ref.MonsterType = 3
 	mob.Nest.HasRarityOverride = false
 	hit = []combat.Result{{Damage: 1}}
-	rt.petTrainedDamage(strike, mob, hit)
+	rt.petTrainedDamage(strike, mob, hit, 0)
 	if hit[0].Damage != 1 {
 		t.Fatal("Execute bypassed unique immunity")
 	}

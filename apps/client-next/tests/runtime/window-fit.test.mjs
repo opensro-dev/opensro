@@ -262,16 +262,18 @@ test("captionWords keeps the leading words that fit", () => {
 });
 
 test("every Experimental description fits its line", () => {
+	// Every row that does not fit, not the first: one run names them all.
+	const over = [];
 	for ( const tab of EXPERIMENTAL_TABS ) {
 		for ( const row of experimentalRows( tab ) ) {
 			// A row with a parent is indented, and its line shorter by as much.
 			const width = EXPERIMENTAL_DESCRIPTION_WIDTH - (row.parent ? EXPERIMENTAL_INDENT : 0);
-			assert.ok(
-				advance( row.description ) <= width,
-				`${row.label}: ${advance( row.description )} > ${width}`
-			);
+			if ( advance( row.description ) > width ) {
+				over.push( `${row.label}: ${advance( row.description )} > ${width}` );
+			}
 		}
 	}
+	assert.deepEqual( over, [] );
 });
 
 test("a tooltip stays inside a narrow screen", () => {

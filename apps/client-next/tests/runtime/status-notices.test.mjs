@@ -29,6 +29,7 @@ const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
 const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
+const { MAGIC_CUBE_COPY } = await import( "../../src/engine/foundation/gameplay/magic-cube.ts" );
 const copy = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
 
 test("invitee acknowledgement reports refusals and timeout retires only a party prompt", () => {
@@ -448,11 +449,18 @@ test("inventory refusal family routes native text, country split and conditional
 			count++;
 			assert.equal( n.nativeType, code === 0x71 ? 0 : 5 );
 			assert.equal( n.bannerOnly, code === 0x71 ? true : undefined );
-			assert.ok( n.key in copy, n.key );
-			assert.ok( !/%[sd]/.test( copy[n.key] ), "unexpected formatting arguments: " + n.key );
+			// hudCopy (ui.ts) falls back to the Magic Cube rows v1.150's tables lack.
+			const text = copy[n.key] || MAGIC_CUBE_COPY[n.key];
+			assert.ok( text, n.key );
+			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
 	}
-	assert.equal( count, 159 );
+	// 159 v1.150 rows plus the three later-client rows (native-notice.ts
+	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E and storage limit 0xFE.
+	assert.equal( count, 159 + 3 );
+	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
+	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
+	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
 	assert.equal( notice( 0xff ), null );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 1, 0 ) ), null );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );

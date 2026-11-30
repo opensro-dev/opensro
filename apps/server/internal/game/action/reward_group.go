@@ -391,6 +391,9 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if !impact.Fatal || impact.Instance.Ref.TrainingDummy {
 		return out
 	}
+	if actor != nil && countSeals && !roster.companionKill && !impact.Instance.Ref.Structure {
+		rt.refreshWolfHunt(division, actor)
+	}
 	arena := rt.sookPopulation(division, impact.Population)
 	if arena != nil {
 		arena.program.Kill(now)

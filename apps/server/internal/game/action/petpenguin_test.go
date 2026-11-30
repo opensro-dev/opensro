@@ -344,7 +344,7 @@ func TestPenguinShatterControlEffectsAndHalfKillingDamage(t *testing.T) {
 				want, ownerWant = 100, 100
 			}
 			hits := []combat.Result{{Damage: 100}}
-			rt.petTrainedDamage(&petTrainedStrike{shatter: 10}, mob, hits)
+			rt.petTrainedDamage(&petTrainedStrike{shatter: 10}, mob, hits, 0)
 			if hits[0].Damage != want {
 				t.Fatal("pet Shatter control bonus", hits)
 			}

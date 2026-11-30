@@ -199,7 +199,7 @@ func newGameplayPlane(
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
-	items.NasrunTokens = items.NasrunSocket
+	items.NasrunTokens = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
 	items.TombBoxes = tombbox.Enabled(os.Getenv(tombbox.Env))
 	items.Guilds = deps.Guilds
@@ -336,7 +336,7 @@ func newGameplayPlane(
 		return nil, err
 	}
 	extraGoods = append(extraGoods, xlGoods...)
-	// SRO_NASRUN (port-only, not native, #3456 3b): the Devil's Spirit
+	// SRO_NASRUN_UNIQUE_DROPS (port-only, not native, #3456 3b): the Devil's Spirit
 	// token goods on the honor stores (commerce/nasrungoods.go).
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
 	// SRO_ALEXANDRIA_HIDE_D11_GOODS (port-only, not native, #2842):
