@@ -57,9 +57,11 @@ These are inferences and port choices, not native evidence:
 - **Identity band.** The import's character and skill shards own the 190000 band (120000 is the cap-110
   family's, 130000-150000 the pet import's, 160000 the Sky Temple's, 170000 Jupiter's, 180000 the second
   hunting grounds'). Identities are marker-persistent across rebuilds.
-- **Region names.** The later client codes all 497 regions `xxx` and its zone-name table carries no rows for
-  them; the only authored names are the Korean regioncode names. The merge adds no code or zone rows rather
-  than inventing any. v1.188's `_RefRegion` names the four areas (#4893).
+- **Region names (#4893).** The merge joins the later client's zone-name table by region id, and that table
+  names all 497 regions: Togui Village, Flame Mountain, Inside of the Shipwreck and Outside of the
+  Shipwreck (`forgotten-world-region-names.md` claim 3). The later client codes every one `xxx`, so the
+  regioncode merge adds no code - and the port needs none: the client resolves a region's name by its id
+  (`map-tools.ts`, `regionName`).
 - **Entry and driving rules are the admission slice's** (#1800 step 3 slice 4: entry, the per-band level
   refusal, party layering, and what the second spawn kind does at spawn time - until then it rides the row as
   a preserved fact, as `monster/temple.go` records). Flame Mountain's interior is published as its own note
@@ -76,8 +78,8 @@ skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allo
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
 `GROUP_INS_GOD` entry cooldown (300 minutes). Later slices: the in-world trigger engine and BIG_GATE
-structures (#4889), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall,
-quests and elite damage are #4490's (U9-04, U17-03, U3-10).
+structures (#4889), the attendants (#4891) and region drops (#4892). Party recall, quests and elite
+damage are #4490's (U9-04, U17-03, U3-10).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
