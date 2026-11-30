@@ -64,14 +64,17 @@ import re
 from contextlib import ExitStack
 from pathlib import Path
 
+import alexandria_npcs as characters
 import alexandria_npcs as text_tables
 import cap110_item_import as shared
 import cap110_items as items
 import cap110_monsters as cap110
+import cap110_skill_effects as effects
 import import_vsro_alexandria as tables
 import jupiter_import as jupiter
 import later_mall_goods as goods
 import later_tables
+import later_world_import
 import mall_avatar_import as avatars
 import nasrun_import as nasrun
 import published_ids
@@ -84,8 +87,12 @@ ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-magic-pop.json"
 FORMAT = "opensro-magic-pop-v1"
 # The mall bands run gears 190000, Nasrun 190001, honor goods 190002 and
-# the Magic Cubes 190003; 340000 is the pet import's item shard.
+# the Magic Cubes 190003; 340000 is the pet import's item shard. The
+# Magic POP layer owns the whole 190004 band: its prize items, the summon
+# flower structure kinds those prizes place and the skills the kinds run.
 ITEM_SHARD = "itemdata_190004.txt"
+CHARACTER_SHARD = "characterdata_190004.txt"
+SKILL_SHARD = "skilldata_190004.txt"
 NAME_TABLE = "textdataname.txt"
 UI_TABLE = "textuisystem.txt"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
@@ -147,6 +154,24 @@ WITHHELD = (
 # The lose set (gachanpcmap column 4 of the normal card).
 LOSE_SET = "2"
 EXPENDABLE = ("3", "3")
+
+# The summon flower structure kinds: the item's first parameter description
+# names the kind; the kind's default skill (column 84) is the field skill.
+# Flower 01 is staged for PR B but stays refused on use, see the server's
+# summonflower.go.
+FLOWER_KIND_PREFIX = "STRUCTURE_SUMMON_FLOWER_"
+FLOWER_KIND_IDS = (41225, 41226, 41227, 41228, 41229)
+# The ambient animation sets the kinds play. No skill column reaches them,
+# so they are handed to stage_kinds beside the skills it stages.
+FLOWER_EFFECT_BASES = tuple(f"EFFECT_AM_{code}" for code in
+	("STRUCTURE_SUMMON_FLOWER_01", "STRUCTURE_SUMMON_FLOWER_02", "STRUCTURE_SUMMON_FLOWER_03",
+		"STRUCTURE_SUMMON_FLOWER_04", "STRUCTURE_SUMMON_FLOWER_05"))
+FLOWER_DEATH_BASE = "SKILL_SUMMON_FLOWER_01_DEAD"
+# The staged skills' own texts, which no object or item row names. The
+# v1.696 client ships the names; its skill descriptions are absent, and
+# none is synthesized.
+FLOWER_SKILL_TEXTS = tuple(f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)) + tuple(
+	f"SN_SKILL_SUMMON_FLOWER_{number:02d}_TT_DESC" for number in range(1, 6))
 
 # The v1.696 event gear's twentieth parameter (0-based cells 156, 157):
 # "maximum sockets the item may hold", 0 or 3. The v1.150 rare row keeps
@@ -334,7 +359,19 @@ def remove_assets(output, records):
 # later files and the marker. The texts went before this runs.
 # ================
 def remove_import(output, prior, marker, text_root):
+	if (text_root / effects.SKILL_EFFECT_TABLE).exists():
+		effects.reap_later_effects(text_root, prior)
+	owned_names = set(prior.get("nameSymbols", []))
+	if owned_names:
+		name_path = safe_target(text_root, NAME_TABLE)
+		if name_path.exists():
+			write_atomically(name_path, cap110.encode_rows(
+				cap110.drop_symboled_rows(characters.translation_rows(name_path.read_bytes()), owned_names)))
 	safe_target(text_root, ITEM_SHARD).unlink(missing_ok=True)
+	for name in (CHARACTER_SHARD, SKILL_SHARD):
+		safe_target(text_root, name).unlink(missing_ok=True)
+	cap110.unlist_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
+	cap110.unlist_shard(text_root, "skilldata.txt", SKILL_SHARD)
 	manifest = safe_target(text_root, "itemdata.txt")
 	if manifest.exists():
 		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
@@ -388,6 +425,59 @@ def convert_carried(row, identity):
 
 
 # ================
+# flower_rows
+#
+# The five STRUCTURE_SUMMON_FLOWER_01..05 rows from the later
+# characterdata, converted to the 120-column layout. The ids are pinned:
+# the item rows' first parameter description names them, so a source that
+# moves one refuses rather than staging a kind no prize places.
+# ================
+def flower_rows(read):
+	found = {}
+	for row in read.rows("characterdata.txt"):
+		if len(row) <= characters.CODENAME_COLUMN:
+			continue
+		code = row[characters.CODENAME_COLUMN]
+		if code in found or not code.startswith(FLOWER_KIND_PREFIX) or int(row[characters.ID_COLUMN]) not in FLOWER_KIND_IDS:
+			continue
+		converted = characters.convert_character(row)
+		if converted[characters.TID_COLUMNS[0]:characters.TID4_COLUMN + 1] != ["1", "2", "1", "8"]:
+			raise ValueError(f"Magic POP flower {code} is not a 1/2/1/8 structure")
+		found[code] = converted
+	missing = [identity for identity in FLOWER_KIND_IDS
+		if identity not in {int(row[characters.ID_COLUMN]) for row in found.values()}]
+	if missing:
+		raise ValueError(f"Magic POP flower kinds are absent from the later characterdata: {missing}")
+	return found
+
+
+# ================
+# stage_flowers
+#
+# The prize closure the item rows cannot carry: the five structure kinds
+# (all five, so PR B's taunt flower needs no importer change), their
+# skills, names, characterinfo rows and ambient animation sets on
+# later_world_import.stage_kinds, then the kinds' own models. The model
+# walk also copies their materials and idle particles. The skills' effect
+# programs and sound tracks are later_presentation's pass in the builder.
+# Returns the stage summary and the asset records its marker owns.
+# ================
+def stage_flowers(native, output, read, text_root, prior, archives):
+	refs = flower_rows(read)
+	staged = later_world_import.stage_kinds(
+		"Magic POP flowers", read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		lambda code: code.startswith(FLOWER_KIND_PREFIX),
+		# The death base is an animation/effect base alone: v1.696
+		# skilldata has no row for it, so it is not a staged skill.
+		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,))
+	models = {("Data", shared.normalized_path(row[characters.MODEL_COLUMN]))
+		for row in refs.values() if row[characters.MODEL_COLUMN].lower() not in ("", "xxx")}
+	assets = shared.copy_resource_closure(models, native, output,
+		{"Data": archives["Data"], "Particles": archives["Particles"]}, posture=shared.WALK_EVERYTHING)
+	return staged, assets
+
+
+# ================
 def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
@@ -436,6 +526,7 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 		if any(len(row) != TREE_COLUMNS for row in tree_rows):
 			raise ValueError(f"refgachatreeforclientuidata rows must have {TREE_COLUMNS} columns")
 		check_machine(read, npc_rows)
+		flowers, flower_assets = stage_flowers(native, output, read_later, text_root, prior, archives)
 
 		present = tree_item_ids(read)
 		missing = sorted({code for _, code in pool if code not in present})
@@ -450,9 +541,11 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 
 		later_texts = [row for name in nasrun.LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
 		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
-		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged)
+		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged,
+			extra=sorted(FLOWER_SKILL_TEXTS))
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
+		absent_skill_texts = sorted(set(FLOWER_SKILL_TEXTS) - set(added_texts) - known)
 		ui_path = safe_target(text_root, UI_TABLE)
 		ui_raw = read.file(UI_TABLE, missing=b"")
 		labels, absent_labels = ui_labels(ui_raw, tree_rows, read_later)
@@ -460,6 +553,7 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 		assets = shared.copy_asset_closure(gear, native, output, archives, worn=True) if gear else []
 		if carried:
 			assets += shared.copy_asset_closure(carried, native, output, archives, worn=False)
+		assets += flower_assets
 	kept_paths = {(record["archive"], record["path"]) for record in assets}
 	remove_assets(output, [record for record in prior.get("assets", [])
 		if (record["archive"], record["path"]) not in kept_paths])
@@ -500,7 +594,11 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 		"laterArchiveHashes": identities,
 		"pool": {"rows": len(pool_out), "perSet": per_set, "dropped": dict(sorted(dropped.items()))},
 		"items": {row[items.CODENAME]: int(row[items.IDENTITY]) for row in staged},
+		"characters": flowers["characters"], "skills": flowers["skills"],
+		"animationBases": flowers["animationBases"], "effectBases": flowers["effectBases"],
+		"characterInfo": flowers["characterInfo"], "nameSymbols": flowers["nameSymbols"],
 		"texts": added_texts, "absentDescriptions": absent_descriptions,
+		"absentTexts": absent_skill_texts,
 		"uiTexts": sorted(row[1] for row in labels), "absentUiTexts": absent_labels,
 		"assets": assets,
 		"limits": [

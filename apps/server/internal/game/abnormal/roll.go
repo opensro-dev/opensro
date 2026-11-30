@@ -41,6 +41,10 @@ type Record struct {
 	// SourceName is the port's durable caster identity; native resolves the
 	// source through ObjMgr by +4C alone.
 	SourceName string
+	// MoveSlowPercent overrides movement only for a port-only slow.
+	MoveSlowPercent uint8
+	// SavageRend identifies the wolf skill that owns this bleeding record.
+	SavageRend bool
 }
 
 /*

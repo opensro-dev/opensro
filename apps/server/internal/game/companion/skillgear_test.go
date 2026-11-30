@@ -53,12 +53,12 @@ func TestIndividualSkillBlues(t *testing.T) {
 				p.Training.Levels[s.Index()] = 1
 				want := uint8(1)
 				if pet.Name == a.Pets && s.Row == int((a.SkillID-1)%15)/3 {
-					want = 16
+					want = min(s.MaxLevel, 16)
 				}
 				if got := EffectiveLevel(&p, s, m); got != want {
 					t.Fatalf("%s on %s skill %s = %d, want %d", a.ID, pet.Name, s.Name, got, want)
 				}
-				p.Training.Levels[s.Index()] = 0
+				p.Training.Levels[s.Index()] = s.MaxLevel
 			}
 		}
 	}

@@ -56,6 +56,8 @@ MonsterAbnormalHit
 ================
 */
 type MonsterAbnormalHit struct {
+	Applied    uint32 // HP removed by this tick, excluding overkill.
+	SavageRend bool
 	Status     abnormal.Status
 	SourceGID  uint32
 	CreditGID  uint32
@@ -412,8 +414,10 @@ func (o *monsterAbnormalOwner) Hit(source uint32, credited bool, damage uint32, 
 		return
 	}
 	hit := MonsterAbnormalHit{Status: status, SourceGID: source, SourceName: o.names[source], CreditGID: o.sources[source].CreditGID, Credited: credited, Damage: damage, Reason: reason}
+	hit.SavageRend = status == abnormal.Bleeding && o.block.Slots[status].SavageRend
+	hit.Applied = min(o.instance.CurrentHP, damage)
 	o.fx.Hits = append(o.fx.Hits, hit)
-	o.instance.CurrentHP -= min(o.instance.CurrentHP, damage)
+	o.instance.CurrentHP -= hit.Applied
 }
 
 /*

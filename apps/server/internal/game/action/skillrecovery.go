@@ -316,7 +316,8 @@ func (rt *Runtime) acceptSupportSkillPhase(
 				recipients = append(recipients, rt.findCharacterByGid(division, gid))
 			}
 		}
-		curePublic = append(curePublic, rt.installHealsOverTime(division, character, skill, recipients, now, doors)...)
+		installed, _ := rt.installHealsOverTime(division, character, skill, recipients, healCast, false, now, doors)
+		curePublic = append(curePublic, installed...)
 	case partyResu:
 		cureRecipients = append(cureRecipients, rt.proposePartyResurrection(division, snapshot, skill, party, now)...)
 	case partyHeal:
@@ -393,7 +394,7 @@ func (rt *Runtime) acceptSupportSkillPhase(
 			division,
 			snapshot.Name,
 			enterworld.ObjectIDForCharacter(snapshot),
-			release.castCloseAtMs(now, skill.ActionCastingTimeMs, int64(skill.ActionDurationMs)),
+			release.castCloseAtMs(now, skill.ActionCastingTimeMs, rt.wolfHowlActionMs(division, snapshot, skill.ActionDurationMs, false)),
 			wire.SkillCastFinalizeFrame(token),
 		)
 

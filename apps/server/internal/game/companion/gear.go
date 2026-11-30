@@ -185,13 +185,12 @@ type Modifiers struct {
 
 /*
 ================
-ModifiersFor
+gearModifiersFor
 
-The always-on modifiers: worn gear and the stat passives. Conditional
-passives (Execute, Shatter, Bloodlust, ...) are read at the strike.
+Worn gear is evaluated before passives since it can satisfy book prerequisites.
 ================
 */
-func ModifiersFor(p *domain.CharacterCOS) Modifiers {
+func gearModifiersFor(p *domain.CharacterCOS) Modifiers {
 	var m Modifiers
 	pet := PetKind(p.Codename)
 	for slot, g := range p.Training.Gear {
@@ -211,8 +210,20 @@ func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 			}
 		}
 	}
+	return m
+}
+
+/*
+================
+ModifiersFor
+
+The always-on modifiers from worn gear and active stat passives.
+================
+*/
+func ModifiersFor(p *domain.CharacterCOS) Modifiers {
+	m := gearModifiersFor(p)
 	for row := ActiveRowCount; row < RowCount; row++ {
-		s, ok := SlottedPassive(p, row)
+		s, ok := slottedPassive(p, row, m)
 		if !ok {
 			continue
 		}

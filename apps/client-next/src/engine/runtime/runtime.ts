@@ -198,6 +198,12 @@ export function startRuntime(
 		// the mover places a worker publication's pose on the frame clock with
 		// it (#1441b).
 		let simulationOriginMs: number | undefined;
+		// Port-only, not native: a Magic POP summon flower waits for its
+		// ground click. The worker owns the arm and double-click guard and
+		// publishes the arm in the gameplay state; this owner only draws the
+		// placement cursor, forwards clicks (never selecting an entity), and
+		// cancels on Escape or the secondary button.
+		const summonFlowerArmed = () => presentation.gameplay()?.summonFlowerPlacement != null;
 		const renderer = own(
 			createRenderer( canvas, random, audio.enqueue, diagnostics )
 		);
@@ -453,6 +459,15 @@ export function startRuntime(
 				navigation.retry();
 				return;
 			}
+			// Port-only: the platform's secondary button cancels an armed
+			// flower placement (see the pointer handler in platform.ts). The
+			// worker owns the arm, so the cancel is always safe.
+			if ( event.kind === "activate" && event.id === "summon-flower-cancel" ) {
+				if ( summonFlowerArmed() ) {
+					simulation.session( { kind: "gameplay", command: { kind: "summon-flower-cancel" } } );
+				}
+				return;
+			}
 			if ( frontend && event.kind === "activate" ) {
 				if ( event.id === "frontend:reveal" ) {
 					frontend.reveal();
@@ -500,7 +515,16 @@ export function startRuntime(
 					return;
 				}
 			}
-			if ( event.kind === "key" && event.code === "Escape" ) frontend.dialogAction( "dock:warning-cancel" );
+			if ( event.kind === "key" && event.code === "Escape" ) {
+				// Port-only, not native: Escape while a flower is armed is the
+				// placement's cancel alone. The key event does not reach the
+				// UI handler, so no window closes and no menu opens.
+				if ( summonFlowerArmed() ) {
+					simulation.session( { kind: "gameplay", command: { kind: "summon-flower-cancel" } } );
+					return;
+				}
+				frontend.dialogAction( "dock:warning-cancel" );
+			}
 			if ( event.kind === "hover" && event.id?.startsWith( "create:" ) ) {
 				frontend.creationAction( "create:explain", event.id.split( ":" )[1] );
 			}
@@ -813,6 +837,8 @@ export function startRuntime(
 			const local = presentation.read( game.localGid );
 			// 6989A5 -> 6813E0: a dead player's own corpse remains clickable;
 			// selecting it reopens confirmation type 3 without a gameplay packet.
+			// This precedes the placement: a dead player's arm is already
+			// cancelled, and the corpse click keeps its native meaning.
 			if ( local?.appearanceState?.[0] === 2 ) {
 				const corpse = renderer.pickEntity( x, y, 0, input.blindHeld(), true );
 				if ( corpse === game.localGid ) {
@@ -821,11 +847,32 @@ export function startRuntime(
 				}
 				return;
 			}
+			// Port-only, not native: a placing flower takes the left click as
+			// its ground point, whatever stands under the cursor. It never
+			// selects or approaches an entity, so the click cannot desync the
+			// worker's arm. A browser dblclick is ignored; the worker owns
+			// double-click suppression so an in-flight inventory transaction or
+			// a coalesced same-slot re-arm cannot wedge this owner.
+			if ( game.summonFlowerPlacement ) {
+				if ( doubleClick ) return;
+				const placing = renderer.pickGround( x, y );
+				simulation.session( {
+					kind: "gameplay",
+					command: placing ?
+						{ kind: "ground-move", query: placing } :
+						{ kind: "summon-flower-cancel" }
+				} );
+				return;
+			}
 			// 698740: SHIFT sets 692680's filter flag, which also takes dead
 			// players (a corpse to select, or to whisper).
 			const gid = renderer.pickEntity( x, y, game.localGid, input.blindHeld(), shift ),
 				entity = gid === null ? null : presentation.read( gid ),
-				attackable = entity?.kind === "monster" && entity.appearanceState?.[0] !== 2,
+				// 85FB20 publishes the attack-flags word: a spawn that
+				// published none (a Magic POP summon flower) is never
+				// engaged.
+				attackable = entity?.kind === "monster" && entity.appearanceState?.[0] !== 2 &&
+					((entity.attackFlags ?? 0x10) & 0x10) !== 0,
 				now = performance.now();
 			// A browser dblclick after a promoted pair would attack a second time.
 			const attack = doubleClick ?
@@ -1053,7 +1100,8 @@ export function startRuntime(
 				point => {
 					worldPointer = point;
 					frontend.pointer( point );
-				}
+				},
+				summonFlowerArmed
 			)
 		);
 		platform.setMovementDump( bugReport.dumpMovement );
@@ -1608,7 +1656,8 @@ export function startRuntime(
 						hoverGid === null ? undefined : presentation.read( hoverGid ),
 						hoverLocal ? presentation.read( hoverLocal ) : undefined,
 						false,
-						input.altHeld()
+						input.altHeld(),
+						summonFlowerArmed()
 					)
 				);
 				markStage( "hover" );

@@ -359,6 +359,8 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		return rt.installPeriodicCast(periodicCast{division: divisionID, character: character,
 			snapshot: snapshot, skill: skill, cast: cast, target: primary, attacker: attacker, now: nowMs, release: release, doors: doors})
 	}
+	wolf, _ := rt.wolfCompanion(divisionID, character, 0, nowMs)
+	attacker = wolfOwnerBloodStats(wolf, target.Gid, attacker)
 	formulas := make([]combat.Result, 0, skill.Attack.ImpactCount)
 	if skill.Threat.Only {
 		return rt.releaseTaunt(tauntCast{division: divisionID, character: character, snapshot: snapshot,
@@ -533,12 +535,12 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 			CasterGid: enterworld.ObjectIDForCharacter(snapshot), InstanceToken: instanceToken}, target.Gid, impacts, travel.point)
 	}
 	success := wire.SkillCastSingleTargetResultFrame(wireResult)
-	closeAt := nowMs + int64(actionLifecycleMs) - int64(skill.ActionDurationMs) + rt.wolfHowlActionMs(divisionID, snapshot, skill.ActionDurationMs)
+	closeAt := nowMs + int64(actionLifecycleMs) - int64(skill.ActionDurationMs) + rt.wolfHowlActionMs(divisionID, snapshot, skill.ActionDurationMs, basic)
 	if release == nil {
 		rt.queueSkillFinalize(divisionID, snapshot.Name, enterworld.ObjectIDForCharacter(snapshot), nowMs+int64(skill.ActionCastingTimeMs), wire.SkillCastReleaseFrame(instanceToken, target.Gid))
 	} else {
 		success = wire.SkillCastReleaseResultFrame(wireResult)
-		closeAt = release.castCloseAtMs(nowMs, skill.ActionCastingTimeMs, rt.wolfHowlActionMs(divisionID, snapshot, skill.ActionDurationMs))
+		closeAt = release.castCloseAtMs(nowMs, skill.ActionCastingTimeMs, rt.wolfHowlActionMs(divisionID, snapshot, skill.ActionDurationMs, basic))
 	}
 	if skill.ActionHandler == enterworld.SkillActionProjectile {
 		flight := projectileFlightMs(playerPose, targetAt, skill.ProjectileSpeed)
@@ -639,6 +641,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		for _, impact := range committed {
 			if impact.Damage > 0 {
 				rt.penguinOwnerHit(divisionID, character, skill, []monster.Instance{target}, formulas, nowMs)
+				if wolf.state != nil {
+					rt.wolfBloodAttack(wolf, wolfBloodOwner, target.Gid)
+				}
 				rt.wolfExecuteAttack(divisionID, character, 0, 1, []uint32{target.Gid}, nowMs)
 				break
 			}

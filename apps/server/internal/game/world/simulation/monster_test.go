@@ -210,3 +210,55 @@ func TestMonsterBodyStatusRidesTheSpawnRow(t *testing.T) {
 		t.Fatalf("an ordinary monster spawns with body byte %d", row[bodyByte])
 	}
 }
+
+/*
+================
+TestMonsterCreateRowPublishesNoAttackForSceneryOnly
+
+Inert scenery (the Magic POP summon flowers) publishes the client's
+attack-flags word as zero, so no attack cursor or engage is offered for
+it. A protected body mode (2 through 4, the Pandora box) keeps the word it
+always had: its refusal is the direct attack's 0x3020, not a spawn flag,
+so no existing monster changes.
+================
+*/
+func TestMonsterCreateRowPublishesNoAttackForSceneryOnly(t *testing.T) {
+	scenery := monster.Instance{
+		Gid: 400002, CurrentHP: 100, BodyStatus: 2, InertScenery: true,
+		Ref: monster.MonsterRef{RefObjID: 42, Codename: "STRUCTURE_SUMMON_FLOWER_02", Name: "Flower", MaxHP: 100},
+	}
+	def := MonsterWireDefFromInstance(scenery, 0)
+	if !def.NoAttack {
+		t.Fatal("inert scenery did not publish the no-attack word")
+	}
+	row := BuildMonsterCreateRow(def, 400002, Spawn{RegionID: 0x655e, X: 10, Y: 20, Z: 30})
+	if row[45] != 3 {
+		t.Fatalf("name mask = %#x, want 3 (name + attack flags)", row[45])
+	}
+	name := []byte(def.Name)
+	flagsAt := 48 + len(name)
+	if got := binary.LittleEndian.Uint32(row[flagsAt : flagsAt+4]); got != 0 {
+		t.Fatalf("attack flags = %#x, want 0", got)
+	}
+	if row[flagsAt+4] != def.Rarity || len(row) != flagsAt+5 {
+		t.Fatalf("row after the attack flags = % X, want the rarity byte alone", row[flagsAt:])
+	}
+
+	// A protected body mode that is not scenery keeps the native shape.
+	box := monster.Instance{
+		Ref:       monster.MonsterRef{RefObjID: 2, MaxHP: 1000, Codename: "MOB_EVENT_PANDORA"},
+		CurrentHP: 1000, BodyStatus: 2,
+	}
+	boxRow := BuildMonsterCreateRow(MonsterWireDefFromInstance(box, 0), 400003, Spawn{RegionID: 0x655e})
+	if boxRow[45] != 1 {
+		t.Fatalf("the box's name mask = %#x, want the native 1", boxRow[45])
+	}
+	// An ordinary monster keeps it too.
+	plain := monster.Instance{
+		Gid: 400004, CurrentHP: 100,
+		Ref: monster.MonsterRef{RefObjID: 43, Codename: "MOB_CH_MANGNYANG", Name: "Mangyang", MaxHP: 100},
+	}
+	if MonsterWireDefFromInstance(plain, 0).NoAttack {
+		t.Fatal("an ordinary monster published the no-attack word")
+	}
+}

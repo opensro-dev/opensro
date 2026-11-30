@@ -40,6 +40,7 @@ test("every wolf signal plays published, compiling, wolf-only effect programs", 
 		0xda,
 		...wolf.WOLF_HOWL,
 		...wolf.WOLF_REND,
+		...wolf.WOLF_HUNT_LUNGE,
 		wolf.WOLF_EXECUTED,
 		wolf.WOLF_SWEEP,
 		wolf.WOLF_HUNT,
@@ -71,7 +72,14 @@ test("every wolf signal plays published, compiling, wolf-only effect programs", 
 	assert.equal( wolf.wolfEffectKind( wolf.WOLF_EXECUTED ), "victim" );
 	assert.equal( wolf.wolfEffectKind( wolf.WOLF_BLOOD_FULL ), "strike" );
 	for (
-		const action of [ ...wolf.WOLF_HOWL, ...wolf.WOLF_REND, wolf.WOLF_EXECUTED, wolf.WOLF_SWEEP, wolf.WOLF_HUNT ]
+		const action of [
+			...wolf.WOLF_HOWL,
+			...wolf.WOLF_REND,
+			...wolf.WOLF_HUNT_LUNGE,
+			wolf.WOLF_EXECUTED,
+			wolf.WOLF_SWEEP,
+			wolf.WOLF_HUNT
+		]
 	) {
 		assert.ok( wolf.wolfEffectSound( action ), `signal ${action} is silent` );
 	}
