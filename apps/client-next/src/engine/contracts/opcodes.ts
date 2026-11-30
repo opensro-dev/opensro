@@ -24,6 +24,8 @@ foundation/gameplay/arena-chest.ts.
 // 0x3xxx: one-way notices (mostly server pushes; 0x3012 rides client to server)
 export const GAME_READY_OPCODE = 0x3012;
 export const EVENT_NOTICE_OPCODE = 0x3058;
+export const GOD_TRIGGER_NOTICE_OPCODE = 0x300c;
+export const EVENT_ZONE_STATE_OPCODE = 0x351e;
 export const FLAG_WAR_EVENT_OPCODE = 0x30a9;
 export const POINTS_UPDATE_OPCODE = 0x30b3;
 export const GACHA_WIN_ANNOUNCE_OPCODE = 0x30c0;

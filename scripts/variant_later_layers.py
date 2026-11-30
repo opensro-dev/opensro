@@ -37,6 +37,7 @@ import styria_import
 import styria_items_import
 import switch_scroll_import
 import temple_entry_import
+import temple_trigger_import
 import tomb_box_import
 import winter_event_import
 
@@ -54,6 +55,10 @@ LATER_LAYERS = (
 	# pairing), on the later-world engine Jupiter shares.
 	("god", god_import.add_god),
 	("templeEntry", temple_entry_import.add_temple_entry),
+	# The Forgotten World's in-world triggers, gates and notices (#4889):
+	# the same SRO_FORGOTTEN_WORLD_ENTRY switch, after the entry content
+	# it dresses.
+	("templeTriggers", temple_trigger_import.add_temple_triggers),
 	("muhan", muhan_import.add_muhan),
 	("hunting2", hunting2_import.add_hunting2),
 	# The Styria Clash arena map (#3272): its own switch, on the
@@ -123,7 +128,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes", "templeEntry"})
+VSRO_LAYERS = frozenset({"tombBoxes", "templeEntry", "templeTriggers"})
 
 
 # ================

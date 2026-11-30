@@ -17,6 +17,22 @@ import type { EntityState } from "@/engine/contracts/world";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 const STRUCTURE_HEADQUARTERS_BAND = 5;
+// The Forgotten World gate rows' TID4 (their _RefEventZone OBJECT kind).
+const STRUCTURE_GOD_GATE_BAND = 4;
+
+/*
+================
+spawnedZoneEnabled
+
+Whether a structure spawn row carries an open Forgotten World gate zone. The
+gate state word's bit 2 is the port's open flag; only GOD gate kinds (TID4 4)
+read it, so an open fortress gate or a destroyed structure never hides here.
+================
+*/
+export function spawnedZoneEnabled( kind: string, tidWord: number, structureState: number | undefined ): boolean {
+	return kind === "structure" && (tidWord >>> 11) === STRUCTURE_GOD_GATE_BAND && structureState !== undefined &&
+		(structureState & 2) !== 0;
+}
 
 /*
 ================
@@ -115,7 +131,16 @@ export function decodeCharacterSpawn(
 	const spawnAppearance = appear ? u8() : undefined;
 	if ( o !== p.length ) throw new Error( "Invalid character spawn length" );
 	return {
-		...(kind === "structure" ? { structureHp, eventStructId, structureState } : {}),
+		...(kind === "structure" ?
+			{
+				structureHp,
+				eventStructId,
+				structureState,
+				// Port choice: the gate state word's open bit (2) lets a late joiner's
+				// spawn row carry the zone's open state the 0x351E push carries live.
+				...(spawnedZoneEnabled( kind, tidWord, structureState ) ? { zoneEnabled: true } : {})
+			} :
+			{}),
 		spawnAppearance,
 		guildId,
 		guildName,

@@ -407,6 +407,7 @@ func (rt *Runtime) closeInstanceWorld(division string, lease instance.Lease) {
 		return
 	}
 	rt.removeTempleEntryGates(division, lease)
+	rt.releaseTempleTriggers(division, lease)
 	for _, name := range rt.instanceResidentNames(division, lease) {
 		if c := rt.findCharacter(division, name); c != nil {
 			rt.returnCharacterFromInstance(division, c, rt.tickDoors())
@@ -483,6 +484,9 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 		}
 		unlock()
 	}
+	// Delayed trigger actions run after the expiry pass, so a layer closed
+	// this tick drops its state before any action can land.
+	rt.advanceTempleTriggers(nowMs)
 }
 
 /*
@@ -562,6 +566,7 @@ untrack the layer that now holds the slot.
 */
 func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
 	rt.removeTempleEntryGates(division, lease)
+	rt.releaseTempleTriggers(division, lease)
 	key := instanceWorldKey{division: division, id: lease.ID}
 	if value, exists := rt.instanceWorlds.Load(key); exists && value.(trackedInstanceWorld).lease == lease {
 		rt.instanceWorlds.CompareAndDelete(key, value)

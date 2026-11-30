@@ -122,7 +122,60 @@ func AppendTemple(template Template, textdataDir string, enabled bool) (Template
 			return Template{}, fmt.Errorf("temple entry missing pillar %s", code)
 		}
 	}
+	defs, err := temple.LoadDefinitions(filepath.Join(textdataDir, "temple-triggers.json"))
+	if err != nil {
+		return Template{}, err
+	}
+	if err := checkTempleTriggerRefs(template, defs); err != nil {
+		return Template{}, err
+	}
+	template.TempleTriggers = defs
 	return template, nil
+}
+
+/*
+================
+checkTempleTriggerRefs
+
+The trigger data names monsters, nests, hives and gate structures the
+population must hold. A missing one stops boot by name rather than leaving
+an action that can never run (forgotten-world-triggers-v1188.md claims 1-5).
+================
+*/
+func checkTempleTriggerRefs(template Template, defs *temple.Definitions) error {
+	known := make(map[string]bool, len(template.Refs))
+	for _, ref := range template.Refs {
+		known[ref.Codename] = true
+	}
+	for _, code := range defs.Codenames() {
+		if !known[code] {
+			return fmt.Errorf("temple triggers name unknown monster %s", code)
+		}
+	}
+	for _, zone := range defs.Zones() {
+		if !known[zone.Structure] {
+			return fmt.Errorf("temple trigger zone %s names unknown structure %s", zone.Name, zone.Structure)
+		}
+	}
+	nests := make(map[uint32]bool, len(template.Nests))
+	for _, nest := range template.Nests {
+		if nest.NestID != 0 {
+			nests[nest.NestID] = true
+		}
+	}
+	for _, nest := range defs.ActiveNests() {
+		if !nests[nest] {
+			return fmt.Errorf("temple triggers name unknown nest %d", nest)
+		}
+	}
+	for id, hive := range defs.Hives() {
+		for _, nest := range hive.Nests {
+			if !nests[nest] {
+				return fmt.Errorf("temple trigger hive %d names unknown nest %d", id, nest)
+			}
+		}
+	}
+	return nil
 }
 
 /*

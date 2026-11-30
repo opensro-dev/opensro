@@ -15,7 +15,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 | --- | --- | --- |
 | `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, and its in-world triggers, gates and notices; off by default, requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
@@ -77,9 +77,10 @@ skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allo
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
 `GROUP_INS_GOD` entry cooldown (300 minutes). Flame Holes refuse with `0x183e` until the interior ships.
-Later slices: the in-world trigger engine and BIG_GATE structures (#4889), the Flame Mountain interior
+Later slices: the Flame Mountain interior
 (#4890), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall, quests and
-elite damage are #4490's (U9-04, U17-03, U3-10).
+elite damage are #4490's (U9-04, U17-03, U3-10). The in-world triggers and BIG_GATE structures are Phase 2
+below (#4889).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
@@ -123,3 +124,40 @@ Native provenance: `forgotten-world-entry-v1188.md`, claims 1-7, server SHA-256
 `bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290`.
 The Hole checks (`0x4a08e0`), world checks (`0x609c30`), code mapping (`0x5f9950`),
 entry keeper (`0x60a070`) and summon count (`0x597060`) were read from that executable.
+
+## Phase 2: in-world triggers (#4889)
+
+The v1.188 shard binds 350 triggers to worlds 63-84. Each has one event (`MONSTER_KILL` or
+`WORLD_ENTRANCE`), at most one condition (a hive's kill total or one monster codename) and an ordered
+action list: activate dormant nests, open or close a gate event zone, post a notice in the notify or
+system window, or spawn a monster beside a player. This phase ports that engine, the dormant nests and
+the gates; the evidence is `forgotten-world-triggers-v1188.md`, claims 1-6 and its inference list.
+
+| Part | Result |
+| --- | --- |
+| Data | `scripts/build/import_temple_trigger_evidence.py` writes the committed `scripts/data/temple-trigger-source.json`: the 350 triggers, 320 hive totals, 52 active `POS_STRUCTURE_GOD_*` zones and the 18 notice keys their actions name |
+| Dormant nests | A temple `SpawnType` 1 nest starts disabled; `ACTION_MONSTER_ACTIVE_NEST` enables it in that layer, and it then hatches on its own timer up to its authored count |
+| Kills | Each kill of a hive's monster adds one to that layer's counter; the trigger fires when the counter reaches the sum of the hive's nests' `dwMaxTotalCount` |
+| Gates | The 52 zones stand closed in every new layer; `SWITCH_EVENTZONE` changes the gate's state word and sends `0x351E {gid, 0x10, flag}` to the layer's players (flag 1 open, 0 closed) |
+| Notices | `0x300C {u16 0x0C1C, u8 window, UIIT key}`: window 1 is the notify window, window 2 the system chat line |
+| Entrance | Entering a layer fires its repeat entrance trigger: the system line at once, the notify copy after the authored 20 s delay |
+| Curse ghosts | `ACTION_MONSTER_LOAD_MONSTER` spawns its codename beside the target player, with the action's count and probability |
+
+The build stages the trigger file, the gate zones' `eventzonedata.txt` rows, the gate structure kinds and
+the notice texts from the pinned VSRO client; the gates' placements come from the v1.696 client's
+`objectstring.ifo` (the source the GOD region merge already reads). The switch off removes all of it.
+
+Inferences and port choices (the finding marks them; each is recorded in code):
+
+- **Fire once.** A non-repeat trigger fires at most once per layer; a repeat trigger every time. The 22
+  repeat triggers are the entrance notices.
+- **Delays.** A delayed action runs on the layer's tick. If the layer closed first, the action is dropped.
+- **Targets.** `TARGET_PLAYER_ALL` is every resident, `EVENT_USER` the kill's killer or the entering
+  character, `RANDOM` one random resident.
+- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; it does not
+  block movement, as the fortress gates do not yet (#4894). The browser client hides an
+  opened gate rather than inventing an open animation.
+- **`LOAD_MONSTER`.** `NUM_INPUT_2` is the spawn count and `FLOAT_INPUT` the per-spawn probability;
+  `NUM_INPUT_1` (`0`, `1` or `6` in the data) is not read, as the finding records.
+- **Structure kind.** The gate rows pack as OBJECT event zones rather than CICATStruct, so the port marks
+  the staged `STRUCTURE_GOD_*` kinds as structures and gives them the structure create row.

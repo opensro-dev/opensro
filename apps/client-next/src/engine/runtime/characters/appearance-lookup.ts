@@ -182,6 +182,10 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 	================
 	*/
 	function resourceFor( entity: EntityState ): Resource | undefined {
+		// 0x351E kind 0x10 flag 1: the Forgotten World zone object is open.
+		// The native zone enables its model only while closed; the port hides
+		// the standing gate instead of guessing an open animation.
+		if ( entity.zoneEnabled ) return undefined;
 		// Port-only reserved summon namespace; a native pet name cannot change its model.
 		const egg = entity.kind === "cos" && entity.gid >= 0x08000000 && entity.gid < 0x0a800000 &&
 			entity.name === "Stormbrood Egg";

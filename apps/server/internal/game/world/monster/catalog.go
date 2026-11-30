@@ -12,6 +12,7 @@ import (
 	"iter"
 	"math"
 	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/world/temple"
 	"sort"
 
 	"opensro.online/server/internal/domain"
@@ -35,6 +36,9 @@ adapter joins by codename, region, and the rounded anchor coordinates.
 ==================
 */
 type NestRow struct {
+	// NestID is the source Tab_RefNest dwNestID for a later population
+	// (the temple triggers name nests by it); zero for v1.150 anchors.
+	NestID uint32
 	// WorldCode joins the source hive's GameWorldID to the authored world
 	// definition by name; numeric IDs from another version are not portable.
 	WorldCode         string
@@ -171,6 +175,9 @@ type Template struct {
 	Refs            map[uint32]MonsterRef
 	Nests           []NestRow
 	EvidenceMatches int
+	// TempleTriggers is the staged Forgotten World in-world trigger data
+	// (world/temple/trigger.go). Nil with SRO_FORGOTTEN_WORLD_ENTRY off.
+	TempleTriggers *temple.Definitions
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -351,6 +358,7 @@ func (t Template) WithAdditionalNests(nests []NestRow) Template {
 	result := TemplateFromParts(t.Refs, combined)
 	result.EvidenceMatches = t.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), t.SummonRefs...)
+	result.TempleTriggers = t.TempleTriggers
 	return result
 }
 

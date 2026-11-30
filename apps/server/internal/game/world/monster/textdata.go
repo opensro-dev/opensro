@@ -314,6 +314,21 @@ func structureTidGate(w uint16) bool {
 
 /*
 ==================
+godEventZoneStructure
+
+The Forgotten World gate rows are OBJECT event zones, not the fortress
+structures' CICATStruct band: they pack as monsters but stand as immutable
+zone objects (forgotten-world-triggers-v1188.md claim 5). The port decodes
+them with the structure create row so a switch can open and close them, so
+the prefix marks them here. Only the staged STRUCTURE_GOD_* kinds carry it.
+==================
+*/
+func godEventZoneStructure(codename string) bool {
+	return strings.HasPrefix(codename, "STRUCTURE_GOD_")
+}
+
+/*
+==================
 LoadMonsterRefs
 
 LoadMonsterRefs scans every characterdata*.txt under textdataDir and
@@ -405,7 +420,8 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				continue
 			}
 			word := tidWordFromColumns(charBit, tid1, tid2, tid3)
-			structure := structureTidGate(word)
+			codename := strings.TrimSpace(cols[colCodename])
+			structure := structureTidGate(word) || godEventZoneStructure(codename)
 			if !monsterTidGate(word) && !structure {
 				continue
 			}
@@ -462,7 +478,6 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				// preserves packet alignment; it is not the normal UI source.
 				displayName = strings.TrimSpace(cols[colCodename])
 			}
-			codename := strings.TrimSpace(cols[colCodename])
 			var recoveryHP uint32
 			if len(cols) > colRecoveryHP {
 				recoveryHP, _ = columnUint32(cols, colRecoveryHP)

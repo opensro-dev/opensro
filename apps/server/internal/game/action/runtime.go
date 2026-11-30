@@ -81,6 +81,9 @@ type Runtime struct {
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
+	// templeTriggers is the Forgotten World in-world trigger state per
+	// layer (temple_trigger.go); empty with SRO_FORGOTTEN_WORLD_ENTRY off.
+	templeTriggers templeTriggerBook
 	// jobWeeks holds, per division, the last week JobWeekTick handed to the
 	// store (jobrank.go).
 	jobWeeks sync.Map

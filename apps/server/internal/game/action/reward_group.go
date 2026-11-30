@@ -610,6 +610,13 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		}
 	}
 	rt.countKillStatKill(killer, now)
+	// The Forgotten World's in-world triggers see every fatal settlement,
+	// including a companion's killing blow (the roster's winning
+	// representative is then the pet's owner). This is the one hook, so a
+	// kill counts once however it died.
+	if killer != nil {
+		rt.triggerTempleKill(division, killer, impact.Instance, now)
+	}
 	// The winter Snow Slave Hunting Event counts the kill
 	// (winter_missions.go).
 	rt.reportWinterKill(division, killer, impact.Instance, now)
