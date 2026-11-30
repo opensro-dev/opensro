@@ -85,14 +85,15 @@ func TestTemplePillarKillHook(t *testing.T) {
 			}
 			rt.Monsters.ApplyDamage(testDivision, gid, 100000)
 			target, _ := rt.Monsters.Get(testDivision, gid)
-			// Draw one is the kill roll; the ring's angle, band and
-			// fraction follow.
+			// The first two words are the kill roll (roll 1 on two zero
+			// words: a hit; the widest words on a miss); the placement
+			// draws follow.
 			draws := 0
 			rt.Monsters.SetRandomSource(func() float64 {
 				draws++
-				if draws == 1 {
+				if draws <= 2 {
 					if tc.hit {
-						return temple.PillarProbability / 2
+						return 0
 					}
 					return 1
 				}
@@ -131,11 +132,11 @@ func TestTemplePillarKillHook(t *testing.T) {
 					t.Fatalf("an excluded kill drew %d, want none", draws)
 				}
 			case !tc.hit:
-				if draws != 1 {
-					t.Fatalf("a missed kill drew %d, want only its one chance roll", draws)
+				if draws != 2 {
+					t.Fatalf("a missed kill drew %d words, want only its one chance roll", draws)
 				}
-			case draws < 5:
-				t.Fatalf("a landed kill drew %d, want the chance roll and four placement draws", draws)
+			case draws < 6:
+				t.Fatalf("a landed kill drew %d, want the chance roll and the placement draws", draws)
 			}
 		})
 	}

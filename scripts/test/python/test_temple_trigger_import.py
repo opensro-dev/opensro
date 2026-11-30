@@ -45,6 +45,30 @@ class TempleTriggerImportTest(unittest.TestCase):
 		self.assertEqual(gate["actions"][1]["text"], "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR")
 
 	# ================
+	# test_load_monster_rarity
+	#
+	# NUM_INPUT_1 of LOAD_MONSTER is the spawn rarity, not an unused
+	# input: every shipped row holds its named monster's own
+	# _RefObjCommon.Rarity (0, 1 or 6), as the v1.188 trace reads it
+	# (trigger-load-monster-v1188.md claim 6).
+	# ================
+	def test_load_monster_rarity(self):
+		source = json.loads(triggers.SOURCE.read_text(encoding="utf-8"))
+		rows = [action for world in source["worlds"].values() for trigger in world
+			for action in trigger["actions"] if action["kind"] == "LOAD_MONSTER"]
+		self.assertEqual(len(rows), 8)
+		for action in rows:
+			self.assertIn(action["rarity"], (0, 1, 6), action["codeName"])
+			self.assertEqual(action["rarity"], action["monsterRarity"], action["codeName"])
+		by_name = {action["codeName"]: action["rarity"] for action in rows}
+		self.assertEqual(by_name, {
+			"MOB_GOD_GHOST_CURSE_A1": 0, "MOB_GOD_GHOST_CURSE_A2": 1,
+			"MOB_GOD_GHOST_CURSE_A3": 6, "MOB_GOD_GHOST_CURSE_A4": 6,
+			"MOB_GOD_GHOST_CURSE_B1": 0, "MOB_GOD_GHOST_CURSE_B2": 1,
+			"MOB_GOD_GHOST_CURSE_B3": 6, "MOB_GOD_GHOST_CURSE_B4": 6,
+		})
+
+	# ================
 	# test_off_path_removes_its_rows
 	# ================
 	def test_off_path_removes_its_rows(self):

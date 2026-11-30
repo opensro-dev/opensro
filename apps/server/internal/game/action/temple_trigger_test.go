@@ -9,6 +9,7 @@ package action
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -65,7 +66,7 @@ func templeTriggerDocument() map[string]any {
 					"condition": map[string]any{"kind": "MONSTER_KILL", "codeName": "MOB_GOD_GHOST_UNDINE_BOSS"},
 					"actions": []any{map[string]any{
 						"kind": "LOAD_MONSTER", "delayMs": 0, "codeName": "MOB_GOD_GHOST_CURSE_A1",
-						"count": 1, "unused": 6, "probability": 1, "target": "EVENT_USER",
+						"count": 1, "rarity": 6, "probability": 1, "target": "EVENT_USER",
 					}},
 				})
 		}
@@ -103,12 +104,19 @@ func itoaWorld(value int) string {
 
 /*
 ================
-loadTempleTestDefinitions
+loadTempleTestDocument
+
+The staged fixture, optionally edited before the loader reads it. mutate
+is how a test authors a trigger parameter the shared fixture fixes.
 ================
 */
-func loadTempleTestDefinitions(t *testing.T) *temple.Definitions {
+func loadTempleTestDocument(t *testing.T, mutate func(map[string]any)) *temple.Definitions {
 	t.Helper()
-	data, err := json.Marshal(templeTriggerDocument())
+	document := templeTriggerDocument()
+	if mutate != nil {
+		mutate(document)
+	}
+	data, err := json.Marshal(document)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +129,23 @@ func loadTempleTestDefinitions(t *testing.T) *temple.Definitions {
 		t.Fatal(err)
 	}
 	return defs
+}
+
+/*
+================
+templeBossLoadMonster
+
+World 63's boss trigger (id 30) and its one LOAD_MONSTER action.
+================
+*/
+func templeBossLoadMonster(document map[string]any) map[string]any {
+	for _, row := range document["worlds"].(map[string]any)["63"].([]any) {
+		trigger := row.(map[string]any)
+		if trigger["id"] == 30 {
+			return trigger["actions"].([]any)[0].(map[string]any)
+		}
+	}
+	return nil
 }
 
 /*
@@ -144,6 +169,31 @@ trigger data, so a SpawnType 1 nest stays armed and kills fire nothing.
 ================
 */
 func newTempleTriggerRuntimeWithEntry(t *testing.T, entry bool) (*Runtime, *fakeClock, instance.Lease) {
+	return newTempleTriggerRuntimeWith(t, entry, nil)
+}
+
+/*
+================
+newTempleTriggerRuntimeWith
+
+The fixture with the staged document edited before it is loaded. Every
+layer fixture is the same one character in world 63 unless the caller adds
+residents.
+================
+*/
+func newTempleTriggerRuntimeWith(t *testing.T, entry bool, mutate func(map[string]any)) (*Runtime, *fakeClock, instance.Lease) {
+	return newTempleTriggerRuntimeWithResidents(t, entry, mutate)
+}
+
+/*
+================
+newTempleTriggerRuntimeWithResidents
+
+The same fixture with extra characters admitted into the layer beside the
+built-in one, for the actions that target every resident.
+================
+*/
+func newTempleTriggerRuntimeWithResidents(t *testing.T, entry bool, mutate func(map[string]any), mates ...*enterworld.Character) (*Runtime, *fakeClock, instance.Lease) {
 	t.Helper()
 	if entry {
 		t.Setenv(monster.EnvForgottenWorldEntry, "on")
@@ -156,7 +206,7 @@ func newTempleTriggerRuntimeWithEntry(t *testing.T, entry bool) (*Runtime, *fake
 	}
 	var defs *temple.Definitions
 	if entry {
-		defs = loadTempleTestDefinitions(t)
+		defs = loadTempleTestDocument(t, mutate)
 	}
 	world, _, ok := temple.Entry(temple.FirstWorldID)
 	if !ok {
@@ -164,13 +214,21 @@ func newTempleTriggerRuntimeWithEntry(t *testing.T, entry bool) (*Runtime, *fake
 	}
 	c := instanceWorldTestCharacter(21, "TriggerHero")
 	c.Level = testInt64(int64(world.MinLevel))
-	rt, clock := newInstanceWorldRuntime(t, c)
+	characters := append([]*enterworld.Character{c}, mates...)
+	for _, mate := range mates {
+		mate.Level = testInt64(int64(world.MinLevel))
+	}
+	rt, clock := newInstanceWorldRuntime(t, characters...)
 	refs := map[uint32]monster.MonsterRef{
 		1: {RefObjID: 1, Codename: "MOB_GOD_TOGUI_HIVE", MaxHP: 100, Level: uint8(world.MinLevel)},
 		2: {RefObjID: 2, Codename: "MOB_GOD_TOGUI_DORMANT", MaxHP: 100, Level: uint8(world.MinLevel)},
 		3: {RefObjID: 3, Codename: "STRUCTURE_GOD_BIG_GATE_TOGUI_1", MaxHP: 100, Structure: true, TypeID4: 4},
 		4: {RefObjID: 4, Codename: "MOB_GOD_GHOST_UNDINE_BOSS", MaxHP: 100, Level: uint8(world.MinLevel)},
 		5: {RefObjID: 5, Codename: "MOB_GOD_GHOST_CURSE_A1", MaxHP: 100, Level: uint8(world.MinLevel)},
+		// A shipped monster whose default-tactics evidence has a normal
+		// and a champion row with different sight, so a test can tell
+		// which list the spawn asked for.
+		6: {RefObjID: 6, Codename: "MOB_CH_GYO", MaxHP: 100, Level: uint8(world.MinLevel)},
 	}
 	point := func(ref uint32) monster.SpawnPoint {
 		return monster.SpawnPoint{RefObjID: ref, RegionID: 32484, X: 1063, Y: 693, Z: 1125}
@@ -189,13 +247,17 @@ func newTempleTriggerRuntimeWithEntry(t *testing.T, entry bool) (*Runtime, *fake
 	rt.Monsters = simulation.NewMonsterState(template)
 	rt.Monsters.SetTimeSource(clock.Now)
 	rt.Monsters.SetRandomSource(func() float64 { return 0.5 })
-	admitInstanceWorldCharacter(t, rt, c, 1, simulation.ChinaStartProfile())
+	for index, character := range characters {
+		admitInstanceWorldCharacter(t, rt, character, uint64(index+1), simulation.ChinaStartProfile())
+	}
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{Division: testDivision, Definition: instance.DefinitionID(world.ID)})
 	if status != instance.Success {
 		t.Fatalf("open world: status %d", status)
 	}
-	if status := rt.TransferCharacterToInstance(testDivision, c, lease, simulation.Spawn{RegionID: 32484, X: 1063, Y: 693, Z: 1125}); status != instance.Success {
-		t.Fatalf("transfer: status %d", status)
+	for _, character := range characters {
+		if status := rt.TransferCharacterToInstance(testDivision, character, lease, simulation.Spawn{RegionID: 32484, X: 1063, Y: 693, Z: 1125}); status != instance.Success {
+			t.Fatalf("transfer: status %d", status)
+		}
 	}
 	rt.Monsters.AdvancePopulation(clock.NowMs() + monster.NestHiveTickMs)
 	return rt, clock, lease
@@ -310,34 +372,323 @@ func TestTempleTriggerEntrance(t *testing.T) {
 
 /*
 ================
-TestTempleTriggerLoadMonster
+spawnTempleBoss
+
+The codename-triggered fixture monster, so no nest timer is involved.
 ================
 */
-func TestTempleTriggerLoadMonster(t *testing.T) {
-	rt, clock, lease := newTempleTriggerRuntime(t)
-	c := rt.findCharacter(testDivision, "TriggerHero")
+func spawnTempleBoss(t *testing.T, rt *Runtime, lease instance.Lease, nowMs int64) monster.Instance {
+	t.Helper()
 	gid, spawned := rt.Monsters.SpawnQuestMonsterGID(simulation.QuestMonsterSpawn{
 		Division: testDivision, Population: lease, Codename: "MOB_GOD_GHOST_UNDINE_BOSS",
-		Position: simulation.Spawn{RegionID: 32484, X: 1063, Y: 693, Z: 1125}, FixedPosition: true, NowMs: clock.NowMs(),
+		Position: simulation.Spawn{RegionID: 32484, X: 1063, Y: 693, Z: 1125}, FixedPosition: true, NowMs: nowMs,
 	})
 	if !spawned {
 		t.Fatal("boss fixture")
 	}
 	boss, _ := rt.Monsters.Get(testDivision, gid)
-	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
-	found := false
-	expected := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+	return boss
+}
+
+/*
+================
+templeGhosts
+
+Every monster of one codename that an action left in the layer's anchor
+region, in gid order.
+================
+*/
+func templeGhosts(rt *Runtime, lease instance.Lease, code string) []monster.Instance {
+	var ghosts []monster.Instance
 	for _, actor := range rt.Monsters.PopulationInstances(testDivision, lease, []uint16{32484}) {
-		if actor.Ref.Codename == "MOB_GOD_GHOST_CURSE_A1" {
-			found = true
-			if actor.Spawn.RegionID != expected.RegionID || actor.Spawn.X != expected.X ||
-				actor.Spawn.Y != expected.Y || actor.Spawn.Z != expected.Z {
-				t.Fatalf("curse ghost at %+v, want the target player %+v", actor.Spawn, expected)
-			}
+		if actor.Ref.Codename == code {
+			ghosts = append(ghosts, actor)
 		}
 	}
-	if !found {
-		t.Fatal("load-monster spawned no curse ghost")
+	return ghosts
+}
+
+/*
+================
+TestTempleTriggerLoadMonster
+
+The action lands its monster on the native 300-unit banded ring around the
+anchor player, not on the player's exact point, and carries NUM_INPUT_1 as
+the spawned rarity: 6 takes the native x4 HP multiplier
+(trigger-load-monster-v1188.md).
+================
+*/
+func TestTempleTriggerLoadMonster(t *testing.T) {
+	rt, clock, lease := newTempleTriggerRuntime(t)
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	ghosts := templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")
+	if len(ghosts) != 1 {
+		t.Fatalf("load-monster spawned %d curse ghosts, want one", len(ghosts))
+	}
+	ghost := ghosts[0]
+	if ghost.Rarity() != 6 {
+		t.Fatalf("curse ghost rarity = %d, want the action's NUM_INPUT_1 (6)", ghost.Rarity())
+	}
+	if ghost.CurrentHP != 400 {
+		t.Fatalf("curse ghost HP = %d, want the rarity-6 x4 of 100", ghost.CurrentHP)
+	}
+	anchor := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+	if ghost.Spawn.RegionID != anchor.RegionID {
+		t.Fatalf("curse ghost landed in region %04x, want the anchor's %04x", ghost.Spawn.RegionID, anchor.RegionID)
+	}
+	// The fixture's constant draw puts the band in the outer third, so the
+	// monster must stand on the ring and not on the player's exact point.
+	if distance := math.Hypot(ghost.Spawn.X-anchor.X, ghost.Spawn.Z-anchor.Z); distance < 200 || distance > 300 {
+		t.Fatalf("curse ghost landed %.2f from the player, want the 300-unit ring's outer third", distance)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterSpawnsCountPerAnchor
+
+A passing roll spawns NUM_INPUT_2 monsters around the anchor player.
+================
+*/
+func TestTempleTriggerLoadMonsterSpawnsCountPerAnchor(t *testing.T) {
+	rt, clock, lease := newTempleTriggerRuntimeWith(t, true, func(document map[string]any) {
+		action := templeBossLoadMonster(document)
+		action["count"], action["probability"] = 3, 1
+	})
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	if ghosts := len(templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")); ghosts != 3 {
+		t.Fatalf("load-monster spawned %d curse ghosts, want the count 3", ghosts)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterChanceZeroSpawnsNothing
+
+FLOAT_INPUT is the chance that the action fires at all.
+================
+*/
+func TestTempleTriggerLoadMonsterChanceZeroSpawnsNothing(t *testing.T) {
+	rt, clock, lease := newTempleTriggerRuntimeWith(t, true, func(document map[string]any) {
+		action := templeBossLoadMonster(document)
+		action["count"], action["probability"] = 3, 0
+	})
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	if ghosts := len(templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")); ghosts != 0 {
+		t.Fatalf("a zero chance spawned %d curse ghosts", ghosts)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterRollsChanceOncePerRun
+
+Native rolls the chance once, before any spawn. The first two words here
+make that roll pass (roll 1 against 500,000); every later draw is the
+maximum, which a per-spawn roll would fail, so three ghosts prove the
+count was not gated per monster.
+================
+*/
+func TestTempleTriggerLoadMonsterRollsChanceOncePerRun(t *testing.T) {
+	rt, clock, lease := newTempleTriggerRuntimeWith(t, true, func(document map[string]any) {
+		action := templeBossLoadMonster(document)
+		action["count"], action["probability"] = 3, 0.5
+	})
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	// The boss's own quest spawn is done: from here the action's roll is
+	// the next draw.
+	draws := 0
+	rt.Monsters.SetRandomSource(func() float64 {
+		draws++
+		if draws <= 2 {
+			return 0
+		}
+		return 1
+	})
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	if ghosts := len(templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")); ghosts != 3 {
+		t.Fatalf("one passing roll spawned %d curse ghosts, want the count 3", ghosts)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterClampsCount
+
+NUM_INPUT_2 is read back as a byte and then clamped to 1..250
+(trigger-load-monster-v1188.md): 250 and 251 and 255 clamp at 250, 256
+wraps to 0 and takes the floor of 1, 400 wraps to 144, and 0 takes the
+floor.
+================
+*/
+func TestTempleTriggerLoadMonsterClampsCount(t *testing.T) {
+	cases := []struct {
+		name  string
+		count int
+		want  int
+	}{
+		{"at the cap", 250, 250},
+		{"just above the cap", 251, 250},
+		{"byte edge at the cap", 255, 250},
+		{"byte wraps to zero", 256, 1},
+		{"byte wraps below the cap", 400, 144},
+		{"zero takes the floor", 0, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, clock, lease := newTempleTriggerRuntimeWith(t, true, func(document map[string]any) {
+				action := templeBossLoadMonster(document)
+				action["count"], action["probability"] = tc.count, 1
+			})
+			c := rt.findCharacter(testDivision, "TriggerHero")
+			boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+			rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+			if ghosts := len(templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")); ghosts != tc.want {
+				t.Fatalf("load-monster spawned %d curse ghosts, want the clamp %d", ghosts, tc.want)
+			}
+		})
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterSpawnsAroundEveryAnchor
+
+TARGET_PLAYER_ALL ranks every resident as an anchor, and the action's one
+passing roll then spawns the count around each of them: four monsters for
+two residents and a count of 2. The draw count is the roll's two words plus
+five per monster, which a per-resident roll would exceed.
+================
+*/
+func TestTempleTriggerLoadMonsterSpawnsAroundEveryAnchor(t *testing.T) {
+	mate := instanceWorldTestCharacter(22, "TriggerMate")
+	rt, clock, lease := newTempleTriggerRuntimeWithResidents(t, true, func(document map[string]any) {
+		action := templeBossLoadMonster(document)
+		action["count"], action["probability"], action["target"] = 2, 1, "ALL"
+	}, mate)
+	// A second anchor 600 units off the first, so each 300-unit ring
+	// belongs to one player alone.
+	rt.Worlds.Update(simulation.WorldKey(testDivision, mate.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(mate) },
+		func(w *simulation.WorldState) {
+			w.Spawn = simulation.Spawn{RegionID: 32484, X: 1663, Y: 693, Z: 1125}
+			w.SpawnSet = true
+		})
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	draws := 0
+	rt.Monsters.SetRandomSource(func() float64 {
+		draws++
+		if draws <= 2 {
+			return 0 // the chance roll passes: roll 1
+		}
+		return 0.5 // placement, so each ring is a visible distance out
+	})
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	ghosts := templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")
+	if len(ghosts) != 4 {
+		t.Fatalf("load-monster spawned %d curse ghosts, want 2 around each of 2 players", len(ghosts))
+	}
+	anchors := []simulation.Spawn{
+		rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs()),
+		rt.liveSpawn(simulation.WorldKey(testDivision, mate.Name), mate, clock.NowMs()),
+	}
+	owned := make([]int, len(anchors))
+	for _, ghost := range ghosts {
+		nearest, nearestDistance := -1, 0.0
+		for index, anchor := range anchors {
+			distance := math.Hypot(ghost.Spawn.X-anchor.X, ghost.Spawn.Z-anchor.Z)
+			if nearest < 0 || distance < nearestDistance {
+				nearest, nearestDistance = index, distance
+			}
+		}
+		if nearestDistance > 300 {
+			t.Fatalf("curse ghost landed %.2f from its nearest player, want the 300-unit ring", nearestDistance)
+		}
+		owned[nearest]++
+	}
+	if owned[0] != 2 || owned[1] != 2 {
+		t.Fatalf("curse ghosts per player = %v, want 2 and 2", owned)
+	}
+	if want := 2 + len(ghosts)*5; draws != want {
+		t.Fatalf("the action drew %d words, want the one roll and five per monster (%d)", draws, want)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterFailingRollSpawnsNothing
+
+A failed roll visits no target at all, for TARGET_PLAYER_ALL too: nothing
+spawns and the action drew the roll's two words once.
+================
+*/
+func TestTempleTriggerLoadMonsterFailingRollSpawnsNothing(t *testing.T) {
+	mate := instanceWorldTestCharacter(22, "TriggerMate")
+	rt, clock, lease := newTempleTriggerRuntimeWithResidents(t, true, func(document map[string]any) {
+		action := templeBossLoadMonster(document)
+		action["count"], action["probability"], action["target"] = 2, 0.5, "ALL"
+	}, mate)
+	c := rt.findCharacter(testDivision, "TriggerHero")
+	boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+	draws := 0
+	rt.Monsters.SetRandomSource(func() float64 {
+		draws++
+		return 1 // the roll's widest words: 741824 against 500000
+	})
+	rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+	if ghosts := len(templeGhosts(rt, lease, "MOB_GOD_GHOST_CURSE_A1")); ghosts != 0 {
+		t.Fatalf("a failed roll spawned %d curse ghosts", ghosts)
+	}
+	if draws != 2 {
+		t.Fatalf("a failed roll drew %d words, want one roll's two words", draws)
+	}
+}
+
+/*
+================
+TestTempleTriggerLoadMonsterRarityPicksTactics
+
+The action passes NUM_INPUT_1 as the tactics grade, so a champion-rarity
+row takes the champion list and a rarity-0 row the normal one. MOB_CH_GYO's
+shipped default-tactics evidence separates them: sight 100 for champion,
+115 for normal (trigger-load-monster-v1188.md).
+================
+*/
+func TestTempleTriggerLoadMonsterRarityPicksTactics(t *testing.T) {
+	cases := []struct {
+		name      string
+		rarity    int
+		wantSight float64
+	}{
+		{"normal", 0, 115},
+		{"champion", 1, 100},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, clock, lease := newTempleTriggerRuntimeWith(t, true, func(document map[string]any) {
+				action := templeBossLoadMonster(document)
+				action["codeName"], action["rarity"] = "MOB_CH_GYO", tc.rarity
+			})
+			c := rt.findCharacter(testDivision, "TriggerHero")
+			boss := spawnTempleBoss(t, rt, lease, clock.NowMs())
+			rt.triggerTempleKill(testDivision, c, boss, clock.NowMs())
+			spawned := templeGhosts(rt, lease, "MOB_CH_GYO")
+			if len(spawned) != 1 {
+				t.Fatalf("load-monster spawned %d MOB_CH_GYO, want one", len(spawned))
+			}
+			if spawned[0].Nest.SightRange != tc.wantSight {
+				t.Fatalf("rarity %d took the sight %.0f list, want the %.0f one", tc.rarity,
+					spawned[0].Nest.SightRange, tc.wantSight)
+			}
+		})
 	}
 }
 

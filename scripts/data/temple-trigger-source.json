@@ -8089,7 +8089,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_A1",
             "count": 1,
-            "unused": 0,
+            "rarity": 0,
+            "monsterRarity": 0,
             "probability": 1.0,
             "target": "RANDOM"
           },
@@ -8472,7 +8473,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_A2",
             "count": 1,
-            "unused": 1,
+            "rarity": 1,
+            "monsterRarity": 1,
             "probability": 1.0,
             "target": "RANDOM"
           },
@@ -8708,7 +8710,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_A3",
             "count": 1,
-            "unused": 6,
+            "rarity": 6,
+            "monsterRarity": 6,
             "probability": 1.0,
             "target": "EVENT_USER"
           },
@@ -9422,7 +9425,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_A4",
             "count": 1,
-            "unused": 6,
+            "rarity": 6,
+            "monsterRarity": 6,
             "probability": 1.0,
             "target": "EVENT_USER"
           },
@@ -9719,7 +9723,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_B1",
             "count": 1,
-            "unused": 0,
+            "rarity": 0,
+            "monsterRarity": 0,
             "probability": 1.0,
             "target": "RANDOM"
           },
@@ -10102,7 +10107,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_B2",
             "count": 1,
-            "unused": 1,
+            "rarity": 1,
+            "monsterRarity": 1,
             "probability": 1.0,
             "target": "EVENT_USER"
           },
@@ -10326,7 +10332,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_B3",
             "count": 1,
-            "unused": 6,
+            "rarity": 6,
+            "monsterRarity": 6,
             "probability": 1.0,
             "target": "RANDOM"
           },
@@ -10755,7 +10762,8 @@
             "delayMs": 0,
             "codeName": "MOB_GOD_GHOST_CURSE_B4",
             "count": 1,
-            "unused": 6,
+            "rarity": 6,
+            "monsterRarity": 6,
             "probability": 1.0,
             "target": "RANDOM"
           },

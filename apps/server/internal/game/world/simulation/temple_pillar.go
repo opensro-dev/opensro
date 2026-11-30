@@ -47,8 +47,12 @@ func (s *MonsterState) SpawnTemplePillar(request QuestMonsterSpawn) bool {
 	// The trigger row's NUM_INPUT_1 is 0 for every pillar: the monster
 	// spawns at rarity 0, which is the rarity a blocked point drops.
 	request.HasRarity, request.Rarity = true, 0
+	// The action's FLOAT_INPUT is 0.001, stored as 1000 millionths, and
+	// rolled once: the trigger loader's own conversion
+	// (trigger-load-monster-v1188.md). Excluded kills returned above and
+	// never reach this draw.
 	s.mu.Lock()
-	rolled := s.random() < temple.PillarProbability
+	rolled := s.triggerChanceMillionthsLocked(temple.Millionths(temple.PillarProbability))
 	s.mu.Unlock()
 	if !rolled {
 		return false

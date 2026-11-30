@@ -160,7 +160,7 @@ the gates; the evidence is `forgotten-world-triggers-v1188.md`, claims 1-6 and i
 | Gates | The 52 zones stand closed in every new layer; `SWITCH_EVENTZONE` changes the gate's state word and sends `0x351E {gid, 0x10, flag}` to the layer's players (flag 1 open, 0 closed) |
 | Notices | `0x300C {u16 0x0C1C, u8 window, UIIT key}`: window 1 is the notify window, window 2 the system chat line |
 | Entrance | Entering a layer fires its repeat entrance trigger: the system line at once, the notify copy after the authored 20 s delay |
-| Curse ghosts | `ACTION_MONSTER_LOAD_MONSTER` spawns its codename beside the target player, with the action's count and probability |
+| Curse ghosts | `ACTION_MONSTER_LOAD_MONSTER` spawns `NUM_INPUT_2` (clamped to 1..250) of its codename around each anchor player, at `NUM_INPUT_1`'s rarity, on the action's one `FLOAT_INPUT` roll |
 
 The build stages the trigger file, the gate zones' `eventzonedata.txt` rows, the gate structure kinds and
 the notice texts from the pinned VSRO client; the gates' placements come from the v1.696 client's
@@ -176,7 +176,13 @@ Inferences and port choices (the finding marks them; each is recorded in code):
 - **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; it does not
   block movement, as the fortress gates do not yet (#4894). The browser client hides an
   opened gate rather than inventing an open animation.
-- **`LOAD_MONSTER`.** `NUM_INPUT_2` is the spawn count and `FLOAT_INPUT` the per-spawn probability;
-  `NUM_INPUT_1` (`0`, `1` or `6` in the data) is not read, as the finding records.
+- **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
+  every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
+  (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
+  landing keeps a nonzero-rarity monster on the player, while rarity 0 is not spawned. `FLOAT_INPUT` is
+  one chance roll for the whole action run, before any target or spawn, stored as
+  `trunc(value x 1,000,000)` capped at 1,000,000 and rolled in 1..1,000,000. `NUM_INPUT_2` is the count
+  per anchor player, read back as a byte and clamped to 1..250; each monster lands on the 300-unit ring
+  described above.
 - **Structure kind.** The gate rows pack as OBJECT event zones rather than CICATStruct, so the port marks
   the staged `STRUCTURE_GOD_*` kinds as structures and gives them the structure create row.

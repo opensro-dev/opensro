@@ -6,8 +6,8 @@ temple_trigger.go - the Forgotten World trigger engine's per-layer runtime
 The definitions and their pure evaluation live in world/temple/trigger.go.
 This file owns one layer's state - the fired set, the per-hive kill
 counters and the pending delayed actions - and performs each action
-(forgotten-world-triggers-v1188.md claims 3-6 and "Not read from the
-binary"). A layer's state is created on its first kill or entry and dropped
+(forgotten-world-triggers-v1188.md claims 3-6 and trigger-load-monster-v1188.md).
+A layer's state is created on its first kill or entry and dropped
 when the layer closes.
 
 Port-only to v1.150, behind SRO_FORGOTTEN_WORLD_ENTRY.
@@ -299,8 +299,9 @@ func (rt *Runtime) releaseTempleTriggers(division string, lease instance.Lease) 
 ================
 executeTempleAction
 
-Performs one action (claims 4-6 and the LOAD_MONSTER inference) and returns
-the frames its targets must receive.
+Performs one action (claims 4-6 and the LOAD_MONSTER parameters,
+trigger-load-monster-v1188.md) and returns the frames its targets must
+receive.
 ================
 */
 func (rt *Runtime) executeTempleAction(run templeActionRun, nowMs int64) []templeDelivery {
@@ -344,21 +345,47 @@ func (rt *Runtime) executeTempleAction(run templeActionRun, nowMs int64) []templ
 		frame := wire.Frame{Opcode: wire.OpEventNotice, Payload: wire.EncodeGodTriggerNotice(window, action.Text)}
 		return rt.templeDeliveries(run.key.division, run.key.lease, action.Target, run.eventUser, frame)
 	case temple.ActionLoadMonster:
+		// Native rolls the action's chance once, before any target or
+		// spawn, so one failed roll visits no player and one passing roll
+		// spawns the full count around every anchor
+		// (trigger-load-monster-v1188.md).
+		if !rt.Monsters.TriggerChanceMillionths(action.ChanceMillionths) {
+			return nil
+		}
+		// The native read: the count as a byte, then the 1..250 clamp.
+		count := min(max(int(uint8(action.Count)), templeLoadMonsterMinCount), templeLoadMonsterMaxCount)
 		for _, target := range rt.templeTargets(run.key.division, run.key.lease, action.Target, run.eventUser) {
 			position := rt.liveSpawn(simulation.WorldKey(run.key.division, target.Name), target, nowMs)
-			for spawn := 0; spawn < action.Count; spawn++ {
-				if !rt.Monsters.TriggerChance(action.Probability) {
-					continue
-				}
-				rt.Monsters.SpawnQuestMonster(simulation.QuestMonsterSpawn{
+			for spawn := 0; spawn < count; spawn++ {
+				// Each monster lands on the trigger action's native ring
+				// (SpawnLoadMonster), carrying NUM_INPUT_1 as its rarity:
+				// the rarity picks its HP multiplier and tactics list, and
+				// decides what a blocked landing does.
+				rt.Monsters.SpawnLoadMonster(simulation.QuestMonsterSpawn{
 					Division: run.key.division, Population: run.key.lease, Codename: action.Codename,
-					Position: position, FixedPosition: true, NowMs: nowMs,
+					Position: position, NowMs: nowMs,
+					HasRarity: true, Rarity: action.Rarity, TacticsGrade: action.Rarity,
 				})
 			}
 		}
 	}
 	return nil
 }
+
+/*
+================
+templeLoadMonsterMinCount, templeLoadMonsterMaxCount
+
+The native LOAD_MONSTER count clamp: NUM_INPUT_2 is read back as a byte
+first, so a staged count above 255 wraps to its low byte (256 is 0 and
+spawns the floor of 1, 400 is 144), and the byte is then clamped to 1..250
+(trigger-load-monster-v1188.md).
+================
+*/
+const (
+	templeLoadMonsterMinCount = 1
+	templeLoadMonsterMaxCount = 250
+)
 
 /*
 ================

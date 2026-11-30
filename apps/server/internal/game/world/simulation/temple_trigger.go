@@ -92,15 +92,35 @@ func (s *MonsterState) ActivateNest(division string, lease instance.Lease, nestI
 
 /*
 ================
-TriggerChance
+TriggerChanceMillionths
 
-One draw from the population's entropy owner for a trigger probability.
+The action's one chance roll, from the population's entropy owner. Native
+draws two 15-bit rand() words into one 30-bit value, takes it modulo one
+million and adds one, so the roll is 1..1,000,000; the action fires when
+its stored chance is at least the roll. A zero chance therefore never
+fires and a full 1,000,000 always does
+(trigger-load-monster-v1188.md).
 ================
 */
-func (s *MonsterState) TriggerChance(chance float64) bool {
+func (s *MonsterState) TriggerChanceMillionths(chance uint32) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.random() < chance
+	hit := s.triggerChanceMillionthsLocked(chance)
+	s.mu.Unlock()
+	return hit
+}
+
+/*
+================
+triggerChanceMillionthsLocked
+
+The roll itself. The caller holds s.mu: the pillar's kill hook already
+holds it around its eligibility lookups and asks for the roll before
+releasing (trigger-load-monster-v1188.md).
+================
+*/
+func (s *MonsterState) triggerChanceMillionthsLocked(chance uint32) bool {
+	roll := ((s.randomWord()<<15)|s.randomWord())%temple.ChanceSpanMillionths + 1
+	return chance >= roll
 }
 
 /*

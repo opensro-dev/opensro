@@ -6,8 +6,10 @@ import_temple_trigger_evidence.py - the v1.188 in-world trigger projection
 Read-only shard extraction: the 350 trigger rows bound to the Forgotten
 World worlds 63-84, their hives' nest totals, the 52 active gate zones and
 the notice keys their actions name (forgotten-world-triggers-v1188.md
-claims 1, 3 and 5). The build consumes this committed normalized evidence;
-nothing here is read at run time.
+claims 1, 3 and 5). A LOAD_MONSTER action carries NUM_INPUT_1 beside the
+named monster's own _RefObjCommon.Rarity, so the projection shows the two
+agree (trigger-load-monster-v1188.md). The build consumes this committed
+normalized evidence; nothing here is read at run time.
 
 Only the action and condition kinds the 350 rows use are admitted. Any
 other kind is refused by name, so a shard that grew a rule the port does
@@ -183,13 +185,14 @@ def project(path):
 			"_RefTriggerConditionParam", "_RefTriggerAction", "_RefTriggerActionParam",
 			"_RefTriggerBindEvent", "_RefTriggerBindCondition", "_RefTriggerBindAction",
 			"_RefGameWorldBindTriggerCategory", "_RefTriggerCategoryBindTrigger",
-			"_RefEventZone", "Tab_RefNest", "Tab_RefHive")
+			"_RefEventZone", "Tab_RefNest", "Tab_RefHive", "_RefObjCommon")
 		tables = {name: read_table(backup, columns, name) for name in names}
 		trigger_rows = by_id(tables["_RefTrigger"])
 		common = by_id(tables["_RefTriggerCommon"])
 		events = by_id(tables["_RefTriggerEvent"])
 		conditions = by_id(tables["_RefTriggerCondition"])
 		actions = by_id(tables["_RefTriggerAction"])
+		monsters = {row["CodeName128"]: row for row in tables["_RefObjCommon"]}
 		bind_events = {}
 		for row in tables["_RefTriggerBindEvent"]:
 			bind_events.setdefault(int(row["TriggerID"]), []).append(row)
@@ -260,8 +263,13 @@ def project(path):
 						action["target"] = TARGETS[target]
 						notices.add(action["text"])
 					else:
-						action.update({"codeName": values["MONSTER_SELECT"],
-							"count": int(values["NUM_INPUT_2"]), "unused": int(values["NUM_INPUT_1"]),
+						monster_code = values["MONSTER_SELECT"]
+						monster_row = monsters.get(monster_code)
+						if monster_row is None:
+							raise ValueError(f"trigger {trigger_id} load-monster names unknown monster {monster_code}")
+						action.update({"codeName": monster_code,
+							"count": int(values["NUM_INPUT_2"]), "rarity": int(values["NUM_INPUT_1"]),
+							"monsterRarity": int(monster_row["Rarity"]),
 							"probability": float(values["FLOAT_INPUT"])})
 						target = values["TARGET_PLAYER_INS_SELECT"]
 						if target not in TARGETS:

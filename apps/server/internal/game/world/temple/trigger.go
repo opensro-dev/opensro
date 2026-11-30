@@ -17,9 +17,40 @@ package temple
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 )
+
+// ChanceSpanMillionths is the native LOAD_MONSTER chance denominator: the
+// loader stores FLOAT_INPUT as trunc(value x 1,000,000) capped here, and
+// one roll spans 1..1,000,000 (trigger-load-monster-v1188.md).
+const ChanceSpanMillionths uint32 = 1_000_000
+
+// maxSpawnRarity is the last row of the native spawn's HP multiplier table,
+// 0..8 (trigger-load-monster-v1188.md). The port's monster spawn reads the
+// same nine rows (monster.Instance.EffectiveMaxHP), so a row above it has
+// no meaning here and stops boot rather than being guessed at.
+const maxSpawnRarity = 8
+
+/*
+================
+Millionths
+
+One FLOAT_INPUT probability as the native loader stores it: trunc(value x
+1,000,000), capped at the roll's span, read through the column's float32
+type so a value whose float32 form truncates lower (0.0007 stores 699,
+not 700) matches the original (trigger-load-monster-v1188.md). The
+LOAD_MONSTER rows and the pillar trigger's row share it.
+================
+*/
+func Millionths(probability float64) uint32 {
+	chance := uint32(math.Trunc(float64(float32(probability)) * float64(ChanceSpanMillionths)))
+	if chance > ChanceSpanMillionths {
+		return ChanceSpanMillionths
+	}
+	return chance
+}
 
 // EventKind is the trigger event that starts an evaluation.
 type EventKind uint8
@@ -76,23 +107,25 @@ const (
 Action
 
 One trigger action. Only the fields its Kind reads carry a value; the
-others stay zero. UnusedInput records NUM_INPUT_1 of LOAD_MONSTER, which
-the native loader never reads (forgotten-world-triggers-v1188.md,
-"Not read from the binary").
+others stay zero. Rarity is LOAD_MONSTER's NUM_INPUT_1, the spawn rarity
+(the low nibble): it picks the monster's HP multiplier, its tactics list
+and the blocked-point rule. ChanceMillionths is its FLOAT_INPUT as the
+native loader stores it, trunc(value x 1,000,000) capped at 1,000,000: one
+roll per action run, never one per monster (trigger-load-monster-v1188.md).
 ================
 */
 type Action struct {
-	Kind        ActionKind
-	DelayMs     int64
-	Nest        uint32
-	Zone        string
-	Open        bool
-	Text        string
-	Target      TargetKind
-	Codename    string
-	Count       int
-	UnusedInput int
-	Probability float64
+	Kind             ActionKind
+	DelayMs          int64
+	Nest             uint32
+	Zone             string
+	Open             bool
+	Text             string
+	Target           TargetKind
+	Codename         string
+	Count            int
+	Rarity           uint8
+	ChanceMillionths uint32
 }
 
 /*
@@ -210,7 +243,7 @@ type stagedAction struct {
 	Target      string  `json:"target"`
 	CodeName    string  `json:"codeName"`
 	Count       int     `json:"count"`
-	Unused      int     `json:"unused"`
+	Rarity      *int    `json:"rarity"`
 	Probability float64 `json:"probability"`
 }
 
@@ -289,7 +322,7 @@ func LoadDefinitions(path string) (*Definitions, error) {
 		for _, row := range rows {
 			trigger, err := row.build()
 			if err != nil {
-				return nil, fmt.Errorf("temple triggers: world %d trigger %d: %w", world, row.ID, err)
+				return nil, fmt.Errorf("temple triggers: %s: world %d trigger %d: %w", path, world, row.ID, err)
 			}
 			triggers = append(triggers, trigger)
 		}
@@ -395,12 +428,25 @@ func (row stagedTrigger) build() (Trigger, error) {
 			}
 			action.Text, action.Target = staged.Text, target
 		case ActionLoadMonster:
-			if staged.CodeName == "" || staged.Count <= 0 || !targetKnown ||
-				staged.Probability < 0 || staged.Probability > 1 {
+			// A staged file older than the rarity field carries
+			// "unused" instead, which json.Unmarshal drops silently;
+			// without this refusal every rarity-1 and rarity-6 ghost
+			// would spawn as a rank-and-file one.
+			if staged.Rarity == nil {
+				return Trigger{}, fmt.Errorf("load-monster action has no rarity (the staged file predates it; rebuild temple-triggers.json)")
+			}
+			// A negative count is a corrupt projection rather than a
+			// native value: the execute converts to the byte first, but
+			// no shipped row is negative, so boot names it instead of
+			// wrapping it.
+			if staged.CodeName == "" || staged.Count < 0 || !targetKnown ||
+				staged.Probability < 0 || staged.Probability > 1 ||
+				*staged.Rarity < 0 || *staged.Rarity > maxSpawnRarity {
 				return Trigger{}, fmt.Errorf("load-monster action is invalid")
 			}
-			action.Codename, action.Count, action.UnusedInput = staged.CodeName, staged.Count, staged.Unused
-			action.Probability, action.Target = staged.Probability, target
+			action.Codename, action.Count, action.Target = staged.CodeName, staged.Count, target
+			action.Rarity = uint8(*staged.Rarity)
+			action.ChanceMillionths = Millionths(staged.Probability)
 		}
 		if action.DelayMs < 0 {
 			return Trigger{}, fmt.Errorf("negative action delay")
