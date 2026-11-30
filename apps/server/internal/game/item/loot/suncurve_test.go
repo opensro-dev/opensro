@@ -33,6 +33,20 @@ func TestSunCurveFixLevelsDegree8WithDegree9(t *testing.T) {
 		t.Fatalf("fix on: level 71 degree-8 Sun width %d, want the floor %d",
 			classWidth(on, sunDegree8Group), sunDegree8FloorWidth)
 	}
+	// The floor is the degree-9 parity number, not an accident of the
+	// constant: the degree-9 Sun class carries 29 pockets and the
+	// shipped seal keep lands it at one in three, so degree 8 must
+	// carry ceil(29/3) = 10 for a degree-8 Sun to expect a degree-9
+	// one's kills. Pinning the relation keeps a retune of either side
+	// from silently un-levelling the degrees.
+	native88 := equipment.classes[1][87]
+	if width9 := classWidth(native88, sunClassGroup); width9 != 29 {
+		t.Fatalf("level 88 degree-9 Sun width %d, want the shipped 29", width9)
+	}
+	if want := (29 + 2) / 3; sunDegree8FloorWidth != want {
+		t.Fatalf("degree-8 Sun floor %d, want the degree-9 parity %d (29 at the one-in-three keep)",
+			sunDegree8FloorWidth, want)
+	}
 	// Every other class keeps its native width: only the Sun class and
 	// the thresholds behind it move.
 	for _, class := range native71 {
