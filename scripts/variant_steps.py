@@ -307,13 +307,20 @@ def parts_key(name: str, parts: dict) -> str:
 # arguments_digest
 #
 # A step's own arguments by value, so a flag the builder reads for it
-# (the shops' port_stock) keys the step that receives it. Paths key as
-# their text, bytes by content, sets in order.
+# (the shops' port_stock) keys the step that receives it. Bytes key by
+# content, sets in order. A path never keys as its absolute text: it
+# keys relative to the first of `roots` that holds it (the variant, the
+# checkout, a registered source root), so the same freeze in a different
+# checkout, or the same sources under a different folder, keys the same
+# (#4337: avatars-v1696 went stale on arguments when the freeze checkout
+# moved). What a path's content is belongs to the sources key, which
+# fingerprints what the step actually read. A path under no root keys
+# by its name alone.
 # ================
-def arguments_digest(values) -> str:
+def arguments_digest(values, roots=()) -> str:
 	def plain(value):
 		if isinstance(value, Path):
-			return {"@path": str(value)}
+			return {"@path": relative_argument_path(value, roots)}
 		if isinstance(value, bytes):
 			return {"@bytes": hashlib.sha256(value).hexdigest()}
 		if isinstance(value, (tuple, list)):
@@ -326,6 +333,22 @@ def arguments_digest(values) -> str:
 			return value
 		raise variant_codec.Unrecordable(f"a step argument of type {type(value).__name__}")
 	return hashlib.sha256(json.dumps(plain(values), sort_keys=True).encode("utf-8")).hexdigest()
+
+
+# ================
+# relative_argument_path
+#
+# A path argument's key text: relative to the root that holds it, or
+# its final name when no root does.
+# ================
+def relative_argument_path(value: Path, roots) -> str:
+	resolved = value.resolve()
+	for root in roots:
+		try:
+			return resolved.relative_to(Path(root).resolve()).as_posix()
+		except ValueError:
+			continue
+	return value.name
 
 
 #============================================================================
@@ -418,7 +441,7 @@ class Runner:
 			# Digested now: an argument the key cannot hold fails at
 			# registration, not halfway through a build.
 			"name": name, "function": function, "arguments": tuple(arguments), "later": later,
-			"argumentsKey": arguments_digest(tuple(arguments)),
+			"argumentsKey": arguments_digest(tuple(arguments), (self.variant, self.code_root, *self.roots)),
 			"roots": [str(Path(root).resolve()) for root in roots],
 		})
 
@@ -927,7 +950,7 @@ class Runner:
 			return variant_codec.decode_result(entry["result"], self.variant), "current"
 		# Every earlier step is settled, so their results are in hand.
 		later = tuple(step["later"]()) if step["later"] else ()
-		later_key = arguments_digest(later) if later else ""
+		later_key = arguments_digest(later, (self.variant, self.code_root, *self.roots)) if later else ""
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
 		# A replay lays the effect from the store; with a blob gone it
 		# cannot, so the step runs (a cleared or damaged store).

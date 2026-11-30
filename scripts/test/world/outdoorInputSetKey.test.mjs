@@ -1,19 +1,20 @@
 /*
 ===========================================================================
 
-outdoorInputSetKey.test.mjs - the outdoor reuse check's whole-set key
+outdoorInputSetKey.test.mjs - the outdoor reuse check's whole-set key and records
 
 #4337 item 35: findStaleOutdoorRegions hashed every region's inputs on
-every build (3860 regions) even when all were reused. These tests pin the
-whole-set key that replaces that: an unchanged input set is recognised
-from stat signatures alone and makes no per-region digest calls, and one
-moved region is the only region re-hashed and the only one named stale.
-Fixture trees only - no retail data.
+every build (3860 regions) even when all were reused. These tests pin
+the set record and directory probe that replace that, and the rule
+that a matching set record never vouches on its own: every region's
+record must exist under this builder and its output must stand, or
+the region is named. Fixture trees only - no retail data.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -23,22 +24,42 @@ import {
 	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH
 } from "../../build/world/constants.mjs";
 import {
+	closeOutdoorActionStore,
+	commitRegionRecord,
 	findStaleOutdoorRegions,
+	openOutdoorActionStore,
+	outdoorInputDirectories,
 	outdoorInputSetKey,
 	outdoorRegionInputDigest,
 	outdoorRegionInputSignature,
 	outdoorSharedInputDigest,
-	readRegionLedger,
-	writeTerrainTileLedger
+	probeDirectoryStats,
+	readRegionRecords,
+	writeOutdoorSetRecord
 } from "../../build/world/outdoorRegionLedger.mjs";
+
+const FIXTURE_BUILDER = "fixture-builder-a";
+const OTHER_BUILDER = "fixture-builder-b";
+
+/*
+================
+bundlePath
+
+The public bundle file a fixture sector's record describes.
+================
+*/
+function bundlePath( world, sector ) {
+	return publicPathToFile( `/assets/world/outdoor/regions/region-${sector.id}.json`, world.publicRoot );
+}
 
 /*
 ================
 makeFixtureWorld
 
-A three-sector world in a temp tree: each sector's four input files under
-Map_extracted, the shared inputs outdoorSharedInputDigest reads, and a
-ledger path of its own. Nothing here touches the retail extraction.
+A three-sector world in a temp tree: each sector's four input files
+under Map_extracted, the shared inputs outdoorSharedInputDigest reads,
+a records root of its own, and a written bundle per sector. Nothing
+here touches the retail extraction.
 ================
 */
 async function makeFixtureWorld() {
@@ -65,36 +86,51 @@ async function makeFixtureWorld() {
 		await writeFile( navmeshPath, `${id} navmesh` );
 		sectors.push( { id, mapBasePath, navmeshPath } );
 	}
-	return { root, extractedRoot, publicRoot, sectors, ledgerPath: path.join( root, "ledger.json" ) };
+	const world = { root, extractedRoot, publicRoot, sectors, recordsRoot: path.join( root, "records" ) };
+	await mkdir( world.recordsRoot, { recursive: true } );
+	for ( const sector of sectors ) {
+		const file = bundlePath( world, sector );
+		await mkdir( path.dirname( file ), { recursive: true } );
+		await writeFile( file, `${sector.id} bundle bytes` );
+	}
+	return world;
 }
 
 /*
 ================
-primeFixtureLedger
+primeFixtureRecords
 
-Record the ledger a full build would write: every sector's digest and
-stat signature, the shared digest, and the whole-set key over them.
+Commit the records a full build would: every sector's digest, stat
+signature and output stat under FIXTURE_BUILDER, then the set record
+over them, directories included.
 ================
 */
-const FIXTURE_BUILDER = "fixture-builder-a";
-const OTHER_BUILDER = "fixture-builder-b";
-
-async function primeFixtureLedger( world, builderHash = FIXTURE_BUILDER ) {
+async function primeFixtureRecords( world, builderHash = FIXTURE_BUILDER ) {
 	const sharedDigest = await outdoorSharedInputDigest( world.extractedRoot, world.publicRoot );
-	const inputs = new Map();
-	const builders = new Map();
-	const inputStats = new Map();
+	const signatures = new Map();
 	for ( const sector of world.sectors ) {
-		inputs.set( sector.id, await outdoorRegionInputDigest( sector, sharedDigest ) );
-		builders.set( sector.id, builderHash );
-		inputStats.set( sector.id, await outdoorRegionInputSignature( sector ) );
+		const signature = await outdoorRegionInputSignature( sector );
+		signatures.set( sector.id, signature );
+		const info = await stat( bundlePath( world, sector ) );
+		const bytes = await readFile( bundlePath( world, sector ) );
+		await commitRegionRecord( world.recordsRoot, {
+			id: sector.id,
+			builderHash,
+			inputDigest: await outdoorRegionInputDigest( sector, sharedDigest ),
+			signature,
+			sharedDigest,
+			outputSha256: createHash( "sha256" ).update( bytes ).digest( "hex" ),
+			outputSize: info.size,
+			outputMtimeMs: info.mtimeMs,
+			tiles: [],
+			references: []
+		} );
 	}
-	await writeTerrainTileLedger( new Map(), new Map(), inputs, {
-		ledgerPath: world.ledgerPath,
-		builders,
-		inputStats,
-		setKey: outdoorInputSetKey( builderHash, sharedDigest, inputStats ),
-		sharedDigest
+	await writeOutdoorSetRecord( world.recordsRoot, {
+		builderHash,
+		sharedDigest,
+		setKey: outdoorInputSetKey( builderHash, sharedDigest, signatures ),
+		directories: await probeDirectoryStats( outdoorInputDirectories( world.sectors ) )
 	} );
 	return sharedDigest;
 }
@@ -127,33 +163,42 @@ function checkFixture( world, counter, builderHash = FIXTURE_BUILDER ) {
 		publicRoot: world.publicRoot,
 		sectors: world.sectors,
 		jobs: 1,
-		ledgerPath: world.ledgerPath,
+		recordsRoot: world.recordsRoot,
 		builderHash,
 		regionDigest: countingDigest( counter )
 	} );
 }
 
-test("an unchanged input set is vouched by the set key with no per-region digest call", async () => {
+/*
+================
+cleanup
+================
+*/
+async function cleanup( world ) {
+	closeOutdoorActionStore( world.recordsRoot );
+	await rm( world.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+}
+
+test("an unchanged input set is vouched with no per-region digest call", async () => {
 	const world = await makeFixtureWorld();
 	try {
-		const sharedDigest = await primeFixtureLedger( world );
-		const ledger = await readRegionLedger( world.ledgerPath );
-		assert.equal( ledger.sharedDigest, sharedDigest );
-		assert.equal( ledger.inputStats.size, world.sectors.length );
-		assert.ok( ledger.setKey );
+		const sharedDigest = await primeFixtureRecords( world );
+		const records = await readRegionRecords( world.recordsRoot );
+		assert.equal( records.size, world.sectors.length );
+		assert.equal( records.get( "r1" ).sharedDigest, sharedDigest );
 
 		const counter = { calls: 0 };
 		assert.deepEqual( await checkFixture( world, counter ), [] );
 		assert.equal( counter.calls, 0 );
 	} finally {
-		await rm( world.root, { recursive: true, force: true } );
+		await cleanup( world );
 	}
 });
 
 test("one moved region is the only region re-hashed and the only one named stale", async () => {
 	const world = await makeFixtureWorld();
 	try {
-		await primeFixtureLedger( world );
+		await primeFixtureRecords( world );
 		const moved = world.sectors[1];
 		await writeFile( `${moved.mapBasePath}.m`, "r2.m bytes, rewritten longer" );
 
@@ -161,71 +206,21 @@ test("one moved region is the only region re-hashed and the only one named stale
 		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
 		assert.equal( counter.calls, 1 );
 	} finally {
-		await rm( world.root, { recursive: true, force: true } );
+		await cleanup( world );
 	}
 });
 
 test("a shared input moving re-hashes every region under the new shared digest", async () => {
 	const world = await makeFixtureWorld();
 	try {
-		await primeFixtureLedger( world );
+		await primeFixtureRecords( world );
 		await writeFile( path.join( world.extractedRoot, "Map_extracted", "object.ifo" ), "objects, renumbered" );
 
 		const counter = { calls: 0 };
 		assert.deepEqual( await checkFixture( world, counter ), [ "r1", "r2", "r3" ] );
 		assert.equal( counter.calls, 3 );
 	} finally {
-		await rm( world.root, { recursive: true, force: true } );
-	}
-});
-
-test("a region recorded under another builder is stale alone; its neighbours stand", async () => {
-	const world = await makeFixtureWorld();
-	try {
-		// The kill test of #4337, at the level the ledger decides: a run
-		// under other code recorded r2 (as an interrupted changed-code run
-		// would leave it), then the code reverted. Only r2 is stale; the
-		// regions the reverted builder built keep their records, and no
-		// region is re-hashed for the builder check.
-		await primeFixtureLedger( world );
-		const ledger = await readRegionLedger( world.ledgerPath );
-		ledger.builders.set( "r2", OTHER_BUILDER );
-		await writeTerrainTileLedger( ledger.tiles, ledger.references, ledger.inputs, {
-			ledgerPath: world.ledgerPath,
-			builders: ledger.builders,
-			inputStats: ledger.inputStats,
-			setKey: null,
-			sharedDigest: ledger.sharedDigest
-		} );
-
-		const counter = { calls: 0 };
-		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
-		assert.equal( counter.calls, 0 );
-	} finally {
-		await rm( world.root, { recursive: true, force: true } );
-	}
-});
-
-test("the ledger keeps regions recorded under different builders side by side", async () => {
-	const world = await makeFixtureWorld();
-	try {
-		await primeFixtureLedger( world );
-		const ledger = await readRegionLedger( world.ledgerPath );
-		ledger.builders.set( "r1", OTHER_BUILDER );
-		await writeTerrainTileLedger( ledger.tiles, ledger.references, ledger.inputs, {
-			ledgerPath: world.ledgerPath,
-			builders: ledger.builders,
-			inputStats: ledger.inputStats,
-			setKey: null,
-			sharedDigest: ledger.sharedDigest
-		} );
-
-		const reread = await readRegionLedger( world.ledgerPath );
-		assert.equal( reread.builders.get( "r1" ), OTHER_BUILDER );
-		assert.equal( reread.builders.get( "r2" ), FIXTURE_BUILDER );
-		assert.equal( reread.builders.get( "r3" ), FIXTURE_BUILDER );
-	} finally {
-		await rm( world.root, { recursive: true, force: true } );
+		await cleanup( world );
 	}
 });
 
@@ -240,7 +235,7 @@ test("a content change preserving size and mtime keeps the recorded digest stand
 		const file = `${sector.mapBasePath}.m`;
 		const pinned = new Date( "2026-01-01T00:00:00.000Z" );
 		await utimes( file, pinned, pinned );
-		await primeFixtureLedger( world );
+		await primeFixtureRecords( world );
 		await writeFile( file, "r1.m bytex" );
 		await utimes( file, pinned, pinned );
 
@@ -248,6 +243,85 @@ test("a content change preserving size and mtime keeps the recorded digest stand
 		assert.deepEqual( await checkFixture( world, counter ), [] );
 		assert.equal( counter.calls, 0 );
 	} finally {
-		await rm( world.root, { recursive: true, force: true } );
+		await cleanup( world );
+	}
+});
+
+test("a region recorded under another builder is stale alone; its neighbours stand", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		// A run under other code recorded r2 (as an interrupted
+		// changed-code run would leave it), then the code reverted. Only
+		// r2 is stale; no region is re-hashed for the builder check.
+		await primeFixtureRecords( world );
+		const records = await readRegionRecords( world.recordsRoot );
+		await commitRegionRecord( world.recordsRoot, { ...records.get( "r2" ), builderHash: OTHER_BUILDER } );
+
+		const counter = { calls: 0 };
+		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
+		assert.equal( counter.calls, 0 );
+	} finally {
+		await cleanup( world );
+	}
+});
+
+test("a corrupted output is stale even while the set record matches", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		await primeFixtureRecords( world );
+		// Same size, new bytes, new mtime: the stat check must fall to
+		// content and name the region, set record notwithstanding.
+		const file = bundlePath( world, world.sectors[1] );
+		await writeFile( file, "r2 bundle bytex" );
+
+		const counter = { calls: 0 };
+		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
+	} finally {
+		await cleanup( world );
+	}
+});
+
+test("a missing region record is stale even while the set record matches", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		await primeFixtureRecords( world );
+		openOutdoorActionStore( world.recordsRoot ).db.prepare( "DELETE FROM regions WHERE id = ?" ).run( "r2" );
+
+		const counter = { calls: 0 };
+		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
+	} finally {
+		await cleanup( world );
+	}
+});
+
+test("mixed generations beside a surviving set record: the foreign regions are named", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		// A full build under A, then an interrupted build under B that
+		// committed r1's record and overwrote r2's bundle without
+		// committing it, then back to A with A's set record intact.
+		await primeFixtureRecords( world );
+		const records = await readRegionRecords( world.recordsRoot );
+		await commitRegionRecord( world.recordsRoot, { ...records.get( "r1" ), builderHash: OTHER_BUILDER } );
+		await writeFile( bundlePath( world, world.sectors[1] ), "r2 bundle bytes from the interrupted build" );
+
+		const counter = { calls: 0 };
+		assert.deepEqual( await checkFixture( world, counter ), [ "r1", "r2" ] );
+	} finally {
+		await cleanup( world );
+	}
+});
+
+test("two records roots are fully isolated stores", async () => {
+	const world = await makeFixtureWorld();
+	const otherRoot = path.join( world.root, "other-records" );
+	try {
+		await primeFixtureRecords( world );
+		assert.equal( (await readRegionRecords( world.recordsRoot )).size, 3 );
+		assert.equal( (await readRegionRecords( otherRoot )).size, 0 );
+		await access( path.join( world.recordsRoot, "outdoor-actions.sqlite" ) );
+	} finally {
+		closeOutdoorActionStore( otherRoot );
+		await cleanup( world );
 	}
 });

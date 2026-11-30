@@ -24,7 +24,7 @@ sector; without the digest the old bundle named ids the new index lacked
 
 ===========================================================================
 */
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { stampIsCurrent, writeStamp } from "../shared/codeStamp.mjs";
@@ -37,15 +37,27 @@ import {
 } from "./constants.mjs";
 import { buildOutdoorSharedObjectResources, buildOutdoorSharedRenderResources } from "./outdoorSharedStores.mjs";
 import {
+	commitRegionRecord,
 	findStaleOutdoorRegions,
+	materializeBundle,
 	outdoorBuilderHash,
+	outdoorInputDirectories,
 	outdoorInputSetKey,
+	outdoorRecordsRoot,
 	outdoorRegionInputDigest,
 	outdoorRegionInputSignature,
 	outdoorSharedInputDigest,
-	readRegionLedger,
-	writeTerrainTileLedger
+	probeDirectoryStats,
+	pruneRegionRecords,
+	readLegacyRegionLedger,
+	readRegionRecords,
+	regionOutputStands,
+	regionRecordCurrent,
+	restoreRegionFromStore,
+	storeBundleBlob,
+	writeOutdoorSetRecord
 } from "./outdoorRegionLedger.mjs";
+import { sha256Hex } from "../shared/hash.mjs";
 import {
 	copyReferencedTerrainTileImages,
 	migrateCachedTerrainTileReferences,
@@ -82,9 +94,6 @@ const OUTDOOR_WORLD_INDEX_PATH = publicPathToFile( OUTDOOR_WORLD_INDEX_PUBLIC_PA
 // Names the code stamp of the shared outdoor stores (not the regions:
 // each region's record carries its own builder hash in the ledger).
 const OUTDOOR_CODE_STAMP = "outdoor-world";
-// Built regions between ledger flushes: a stopped build loses at most
-// this many regions' records, never the whole set.
-const LEDGER_FLUSH_REGIONS = 25;
 
 /*
 ================
@@ -281,6 +290,7 @@ export async function loadOutdoorWorldRegionResourceGroup( options = {} ) {
 			sectors,
 			jobs: normalizeJobs( options.jobs ),
 			publicRoot: options.publicRoot,
+			recordsRoot: options.recordsRoot,
 			ledgerPath: options.ledgerPath
 		} );
 		if ( stale.length > 0 ) {
@@ -395,105 +405,170 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 	// now only vouches for the shared stores, and it is written after a
 	// successful build, never deleted before one.
 	const builderHash = await outdoorBuilderHash( sourceExtractedRoot );
-	const codeCurrent = await stampIsCurrent( OUTDOOR_CODE_STAMP, builderHash );
+	// A build with its own records or output root keeps its own stamp:
+	// the shared stores it forces are the ones under its roots, so the
+	// stamp that vouches for them is keyed by those roots.
+	const stampName = options.recordsRoot || options.publicRoot ?
+		`${OUTDOOR_CODE_STAMP}-${sha256Hex( `${outdoorRecordsRoot( options.recordsRoot )}|${options.publicRoot ?? ""}` ).slice( 0, 12 )}` :
+		OUTDOOR_CODE_STAMP;
+	const codeCurrent = await stampIsCurrent( stampName, builderHash );
 	const force = Boolean( options.force );
 	const forceShared = force || Boolean( options.forceShared ) || !codeCurrent;
 
+	const outputPublicRoot = options.publicRoot ?? publicRoot;
 	const mapRoot = path.join( sourceExtractedRoot, "Map_extracted" );
 	const [objectInfo, tileCatalog, sharedRender, sharedObjects] = await Promise.all( [
 		readJmxMapObjectInfo( path.join( mapRoot, "object.ifo" ) ),
 		readJmxMapTileCatalog( path.join( mapRoot, "tile2d.ifo" ) ),
-		buildOutdoorSharedRenderResources( { force: forceShared } ),
+		buildOutdoorSharedRenderResources( { force: forceShared, publicRoot: outputPublicRoot } ),
 		buildOutdoorSharedObjectResources( {
 			sectors,
 			extractedRoot: sourceExtractedRoot,
 			gameRoot: sourceGameRoot,
 			jobs,
-			force: forceShared
+			force: forceShared,
+			publicRoot: outputPublicRoot
 		} )
 	] );
 
 	let built = 0;
 	let reused = 0;
-	const {
-		tiles: tilesByRegion,
-		references: referencesByRegion,
-		inputs: inputsByRegion,
-		builders: buildersByRegion,
-		inputStats: inputStatsByRegion,
-		sharedDigest: ledgerSharedDigest
-	} = await readRegionLedger();
-	// The ledger is the regions' committed record: it is flushed as
-	// regions complete (every LEDGER_FLUSH_REGIONS built), so a build
-	// stopped anywhere keeps the records of the regions it finished,
-	// each under the builder hash that built it. Writes are chained:
-	// concurrent region workers never write it at the same time.
-	let ledgerWrites = Promise.resolve();
-	let builtSinceFlush = 0;
-	const flushLedger = () => {
-		ledgerWrites = ledgerWrites.then( () =>
-			writeTerrainTileLedger( tilesByRegion, referencesByRegion, inputsByRegion, {
-				builders: buildersByRegion,
-				inputStats: inputStatsByRegion,
-				setKey: null,
-				sharedDigest: ledgerSharedDigest === sharedDigest ? sharedDigest : null
-			} )
-		);
-		return ledgerWrites;
-	};
+	let adopted = 0;
+	let restored = 0;
+	let completed = 0;
+	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
+	const records = await readRegionRecords( recordsRoot );
+	// Migration evidence only: the single-file ledger records are read
+	// once, and a region it vouches for is adopted below, not rebuilt.
+	const legacy = records.size === 0 ? await readLegacyRegionLedger( options.ledgerPath ) : null;
 	// After the shared stores above: their published bytes join every digest.
-	const sharedDigest = await outdoorSharedInputDigest( sourceExtractedRoot, publicRoot );
-	// This run's signatures, the whole-set key's input: the ledger map may
-	// still name sectors discovery no longer finds, the key must not.
+	const sharedDigest = await outdoorSharedInputDigest( sourceExtractedRoot, outputPublicRoot );
+	// The warm path is the signature shortcut in the loop: a region
+	// whose input files kept their size and mtime is not re-read or
+	// re-hashed (four stats), and its output is stat-checked against
+	// its record. Nothing is read or hashed while both stand.
+	const inputDirectories = outdoorInputDirectories( sectors );
+	// This run's signatures, the whole-set key's input: only sectors
+	// discovery found, never records of regions that are gone.
 	const runSignatures = new Map();
-	await mapWithConcurrency( selectedSectors, jobs, async ( sector, index ) => {
+	const currentSectors = new Set();
+	await mapWithConcurrency( selectedSectors, jobs, async ( sector ) => {
+		const regionId = String( sector.id );
 		const publicPath = outdoorRegionBundlePublicPath( sector.id );
-		const outputPath = publicPathToFile( publicPath, publicRoot );
+		const outputPath = publicPathToFile( publicPath, outputPublicRoot );
+		let record = records.get( regionId );
 		// A region whose input files kept their size and mtime since its
 		// digest was recorded is not re-read or re-hashed: the recorded
-		// digest stands, while the shared digest it was folded under stands.
-		const recordedSignature = inputStatsByRegion.get( String( sector.id ) );
+		// digest stands, while the shared digest it was folded under
+		// stands. The signature is a value here, never state: it is
+		// persisted only inside a record committed after a build.
 		const signature = await outdoorRegionInputSignature( sector );
-		inputStatsByRegion.set( String( sector.id ), signature );
-		runSignatures.set( String( sector.id ), signature );
-		const inputDigest = !force && ledgerSharedDigest === sharedDigest &&
-				signature === recordedSignature && inputsByRegion.has( String( sector.id ) ) ?
-			inputsByRegion.get( String( sector.id ) ) :
+		runSignatures.set( regionId, signature );
+		const inputDigest = !force && record && record.sharedDigest === sharedDigest &&
+				signature === record.signature ?
+			record.inputDigest :
 			await outdoorRegionInputDigest( sector, sharedDigest );
-		if ( !force && inputsByRegion.get( String( sector.id ) ) === inputDigest &&
-				buildersByRegion.get( String( sector.id ) ) === builderHash && (await exists( outputPath )) ) {
-			// Reuse keeps the bundle, not a promise that its images still exist.
-			let tiles = tilesByRegion.get( String( sector.id ) );
-			// A ledger hit names the references the bundle held when it was
-			// recorded; when the probe's answer moved since, re-read and migrate
-			// the bundle rather than publish under a reference it does not hold.
-			if ( tiles && !(await terrainTileReferencesCurrent( tiles, sourceExtractedRoot )) ) {
-				tiles = undefined;
+
+		if ( !force && regionRecordCurrent( record, builderHash, inputDigest ) &&
+				(await regionOutputStands( record, outputPath )) ) {
+			// Reuse keeps the bundle, not a promise that its images still
+			// exist. A record whose tiles the probe no longer names falls
+			// through to a rebuild: the old path migrated the bundle in
+			// place under the old record, which an interrupted run could
+			// leave describing bytes it never committed.
+			if ( record.tiles && (await terrainTileReferencesCurrent( record.tiles, sourceExtractedRoot )) ) {
+				await copyReferencedTerrainTileImages( record.tiles, sourceExtractedRoot );
+				// A kept bundle claims itself and what it names (its lightmaps).
+				await claimKeptOutput( outputPath, record.references ?? [] );
+				reused += 1;
+				currentSectors.add( regionId );
+				completed += 1;
+				reportProgress( options, {
+					phase: "regions",
+					completed,
+					total: selectedSectors.length,
+					regionId: sector.id,
+					status: "reused"
+				} );
+				return;
 			}
-			let references = referencesByRegion.get( String( sector.id ) );
-			if ( !tiles ) {
-				tiles = await refreshCachedTerrainTileBundle( outputPath, sourceExtractedRoot );
-				tilesByRegion.set( String( sector.id ), tiles );
-				// A migration may have rewritten the bundle: re-read what it names.
-				references = undefined;
-			} else {
+		}
+
+		if ( !force ) {
+			// Restore before any importer runs: an earlier committed
+			// action for exactly this builder and these inputs (an
+			// A -> B -> A return, a damaged materialization) comes back
+			// from the blob store with zero importer executions.
+			const restoredRecord = await restoreRegionFromStore( recordsRoot, regionId, builderHash, inputDigest, outputPath );
+			if ( restoredRecord && restoredRecord.tiles &&
+					(await terrainTileReferencesCurrent( restoredRecord.tiles, sourceExtractedRoot )) ) {
+				records.set( regionId, restoredRecord );
+				await copyReferencedTerrainTileImages( restoredRecord.tiles, sourceExtractedRoot );
+				await claimKeptOutput( outputPath, restoredRecord.references ?? [] );
+				restored += 1;
+				currentSectors.add( regionId );
+				completed += 1;
+				reportProgress( options, {
+					phase: "regions",
+					completed,
+					total: selectedSectors.length,
+					regionId: sector.id,
+					status: "restored"
+				} );
+				return;
+			}
+		}
+
+		if ( !force && !record && legacy && legacy.inputs.get( regionId ) === inputDigest &&
+				(await exists( outputPath )) ) {
+			// Adoption, verified - never trusted: the legacy ledger's
+			// digest must equal the digest of the inputs as they stand
+			// now (inputDigest above is computed in full when no record
+			// exists), the bundle must parse and own this sector's frame
+			// (assertIndependentOutdoorBundle), and its tile references
+			// must be current. A corrupt or foreign legacy bundle fails
+			// one of these and is rebuilt below, not certified.
+			const bytes = await readFile( outputPath );
+			const text = bytes.toString( "utf8" );
+			let adoptedBundle = null;
+			try {
+				adoptedBundle = JSON.parse( text );
+				assertIndependentOutdoorBundle( adoptedBundle, sector );
+			} catch {
+				adoptedBundle = null;
+			}
+			const tiles = adoptedBundle ? bundleTerrainTiles( adoptedBundle ) : null;
+			if ( adoptedBundle && tiles && (await terrainTileReferencesCurrent( tiles, sourceExtractedRoot )) ) {
+				const outputSha256 = await storeBundleBlob( recordsRoot, bytes );
+				const info = await stat( outputPath );
+				record = {
+					id: regionId,
+					builderHash,
+					inputDigest,
+					signature,
+					sharedDigest,
+					outputSha256,
+					outputSize: info.size,
+					outputMtimeMs: info.mtimeMs,
+					tiles,
+					references: namedPublicPaths( text )
+				};
+				await commitRegionRecord( recordsRoot, record );
+				records.set( regionId, record );
 				await copyReferencedTerrainTileImages( tiles, sourceExtractedRoot );
+				await claimKeptOutput( outputPath, record.references );
+				adopted += 1;
+				currentSectors.add( regionId );
+				completed += 1;
+				reportProgress( options, {
+					phase: "regions",
+					completed,
+					total: selectedSectors.length,
+					regionId: sector.id,
+					status: "adopted"
+				} );
+				return;
 			}
-			if ( !references ) {
-				references = namedPublicPaths( await readFile( outputPath, "utf8" ) );
-				referencesByRegion.set( String( sector.id ), references );
-			}
-			// A kept bundle claims itself and what it names (its lightmaps).
-			await claimKeptOutput( outputPath, references );
-			reused += 1;
-			reportProgress( options, {
-				phase: "regions",
-				completed: index + 1,
-				total: selectedSectors.length,
-				regionId: sector.id,
-				status: "reused"
-			} );
-			return;
 		}
 
 		const bundle = await buildJmxWorldRegionBundle( {
@@ -513,55 +588,91 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 			waterResources: sharedRender.water
 		} );
 		assertIndependentOutdoorBundle( bundle, sector );
-		const text = await writeCompactJson( outputPath, bundle );
-		tilesByRegion.set( String( sector.id ), bundleTerrainTiles( bundle ) );
-		referencesByRegion.set( String( sector.id ), namedPublicPaths( text ) );
-		inputsByRegion.set( String( sector.id ), inputDigest );
-		buildersByRegion.set( String( sector.id ), builderHash );
-		built += 1;
-		builtSinceFlush += 1;
-		if ( builtSinceFlush >= LEDGER_FLUSH_REGIONS ) {
-			builtSinceFlush = 0;
-			await flushLedger();
+		// Generate, store, materialize, verify, commit - in that order.
+		// Nothing before the record commit is believed by any later run:
+		// the blob is immutable and unreferenced until a record names it,
+		// and the materialized bundle is checked against the record that
+		// is about to replace it, never the other way round.
+		const bytes = Buffer.from( JSON.stringify( bundle ), "utf8" );
+		const outputSha256 = await storeBundleBlob( recordsRoot, bytes );
+		await materializeBundle( recordsRoot, outputSha256, outputPath );
+		if ( sha256Hex( await readFile( outputPath ) ) !== outputSha256 ) {
+			throw new Error( `outdoor ${regionId}: bundle at ${publicPath} does not verify against its blob` );
 		}
+		const info = await stat( outputPath );
+		record = {
+			id: regionId,
+			builderHash,
+			inputDigest,
+			signature,
+			sharedDigest,
+			outputSha256,
+			outputSize: info.size,
+			outputMtimeMs: info.mtimeMs,
+			tiles: bundleTerrainTiles( bundle ),
+			references: namedPublicPaths( bytes.toString( "utf8" ) )
+		};
+		await commitRegionRecord( recordsRoot, record );
+		records.set( regionId, record );
+		built += 1;
+		currentSectors.add( regionId );
+		completed += 1;
 		reportProgress( options, {
 			phase: "regions",
-			completed: index + 1,
+			completed,
 			total: selectedSectors.length,
 			regionId: sector.id,
 			status: "built"
 		} );
 	} );
 
-	// The whole-set key vouches for the input set only when this run saw
-	// every sector (the same gate as the code stamp below); a partial run
-	// refreshes the signatures it touched and leaves the key unwritten. The
-	// recorded shared digest stands only while every recorded input digest
-	// was computed under it: a partial run under a moved shared digest
-	// leaves the set mixed and records none.
+	// A partial run (regionIds) proves nothing about the sectors it did
+	// not select: routing is published only when every sector of the
+	// world is current - selected ones from this run's work, the rest
+	// from their committed records under this builder and signature.
 	const fullRun = selectedSectors.length === sectors.length;
-	await ledgerWrites;
-	await writeTerrainTileLedger( tilesByRegion, referencesByRegion, inputsByRegion, {
-		builders: buildersByRegion,
-		inputStats: inputStatsByRegion,
-		setKey: fullRun ? outdoorInputSetKey( builderHash, sharedDigest, runSignatures ) : null,
-		sharedDigest: fullRun || ledgerSharedDigest === sharedDigest ? sharedDigest : null
-	} );
-	const missingBundlePaths = await findMissingBundlePaths( descriptor.regions, jobs );
+	if ( !fullRun ) {
+		await mapWithConcurrency( sectors, jobs, async ( sector ) => {
+			const regionId = String( sector.id );
+			if ( currentSectors.has( regionId ) ) return;
+			const record = records.get( regionId );
+			if ( record && record.builderHash === builderHash &&
+					(await outdoorRegionInputSignature( sector )) === record.signature &&
+					record.sharedDigest === sharedDigest &&
+					(await regionOutputStands( record, publicPathToFile( outdoorRegionBundlePublicPath( sector.id ), outputPublicRoot ) )) ) {
+				currentSectors.add( regionId );
+			}
+		} );
+	}
+	const everySectorCurrent = sectors.every( ( sector ) => currentSectors.has( String( sector.id ) ) );
+	if ( fullRun ) {
+		// Regions discovery no longer finds keep no record and no set
+		// voucher: a removed region must not survive in the records.
+		await pruneRegionRecords( recordsRoot, sectors.map( ( sector ) => sector.id ) );
+		await writeOutdoorSetRecord( recordsRoot, {
+			builderHash,
+			sharedDigest,
+			setKey: outdoorInputSetKey( builderHash, sharedDigest, runSignatures ),
+			directories: await probeDirectoryStats( inputDirectories )
+		} );
+	}
 	let published = false;
 	let catalog;
-	if ( missingBundlePaths.length === 0 ) {
+	const missingBundlePaths = everySectorCurrent ? [] : await findMissingBundlePaths( descriptor.regions, jobs, outputPublicRoot );
+	if ( everySectorCurrent ) {
 		const routing = await publishOutdoorWorldRegionRouting( {
 			sectors,
 			descriptor,
 			jobs,
+			indexPath: options.indexPath,
+			publicRoot: outputPublicRoot,
 			updateCatalog: options.updateCatalog
 		} );
 		catalog = routing.catalog;
 		published = true;
 	}
-	if ( !codeCurrent && published && selectedSectors.length === sectors.length ) {
-		await writeStamp( OUTDOOR_CODE_STAMP, builderHash );
+	if ( !codeCurrent && published && fullRun ) {
+		await writeStamp( stampName, builderHash );
 	}
 
 	return {
@@ -570,6 +681,8 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 		selectedSectorCount: selectedSectors.length,
 		built,
 		reused,
+		adopted,
+		restored,
 		jobs,
 		published,
 		missingBundlePaths,

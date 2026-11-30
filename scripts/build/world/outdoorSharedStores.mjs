@@ -28,14 +28,28 @@ import {
 } from "./constants.mjs";
 import { copyReferencedSkyImages, resolveSkyTextures } from "./assets/copySkyImages.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./assets/copyWaterImages.mjs";
-import { exists, publishedJson, writeJson } from "./io.mjs";
+import { exists, publishedJson } from "./io.mjs";
+import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { parseJmxMapObjectPlacementO2, readJmxMapObjectInfo } from "./jmx/index.mjs";
 import { buildTitleSectorObjectResources } from "./objects/buildTitleSectorObjectResources.mjs";
 import { publicRoot } from "./paths.mjs";
 
-const OUTDOOR_WORLD_OBJECT_INDEX_PATH = publicPathToFile( OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, publicRoot );
-const OUTDOOR_WORLD_SHARED_RENDER_PATH = publicPathToFile( OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH, publicRoot );
 export const OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH = "/assets/world/outdoor/object-meshes";
+
+/*
+================
+sharedStorePaths
+
+The two stores' files under one public root (the builder's output
+root, never a second root of this module's choosing).
+================
+*/
+function sharedStorePaths( root ) {
+	return {
+		objectIndexPath: publicPathToFile( OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, root ),
+		sharedRenderPath: publicPathToFile( OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH, root )
+	};
+}
 
 /*
 ================
@@ -43,11 +57,12 @@ buildOutdoorSharedRenderResources
 ================
 */
 export async function buildOutdoorSharedRenderResources( options = {} ) {
-	if ( !options.force && (await exists( OUTDOOR_WORLD_SHARED_RENDER_PATH )) ) {
-		const existing = JSON.parse( await readFile( OUTDOOR_WORLD_SHARED_RENDER_PATH, "utf8" ) );
+	const { sharedRenderPath } = sharedStorePaths( options.publicRoot ?? publicRoot );
+	if ( !options.force && (await exists( sharedRenderPath )) ) {
+		const existing = JSON.parse( await readFile( sharedRenderPath, "utf8" ) );
 		validateSharedRenderResources( existing );
 		// The kept resources claim the sky and water textures they name.
-		await claimKeptOutput( OUTDOOR_WORLD_SHARED_RENDER_PATH );
+		await claimKeptOutput( sharedRenderPath );
 		return existing;
 	}
 
@@ -70,7 +85,10 @@ export async function buildOutdoorSharedRenderResources( options = {} ) {
 			waveTexturePublicPaths: waterTextures.waveTexturePublicPaths
 		}
 	};
-	await writeJson( OUTDOOR_WORLD_SHARED_RENDER_PATH, shared );
+	// Atomic rename, never an in-place overwrite: a kill mid-publish
+	// leaves the previous store whole under the previous stamp, which
+	// does not vouch for this builder and forces the rebuild again.
+	await publishBytesAtomically( sharedRenderPath, Buffer.from( JSON.stringify( shared ), "utf8" ) );
 	return shared;
 }
 
@@ -80,6 +98,8 @@ buildOutdoorSharedObjectResources
 ================
 */
 export async function buildOutdoorSharedObjectResources( options ) {
+	const outputPublicRoot = options.publicRoot ?? publicRoot;
+	const { objectIndexPath } = sharedStorePaths( outputPublicRoot );
 	const objectInfoPath = path.join( options.extractedRoot, "Map_extracted", "object.ifo" );
 	const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
 	const usage = await collectOutdoorObjectUsage( options.sectors, {
@@ -104,13 +124,13 @@ export async function buildOutdoorSharedObjectResources( options ) {
 			placementCount: usage.placementCountsByObjectId.get( objectId )
 		};
 	} );
-	if ( !options.force && (await exists( OUTDOOR_WORLD_OBJECT_INDEX_PATH )) ) {
-		const index = JSON.parse( await readFile( OUTDOOR_WORLD_OBJECT_INDEX_PATH, "utf8" ) );
+	if ( !options.force && (await exists( objectIndexPath )) ) {
+		const index = JSON.parse( await readFile( objectIndexPath, "utf8" ) );
 		validateObjectResourceIndex( index );
 		// Code stamps cannot notice added source sectors. Check their complete
 		// object usage before trusting a shared index from an earlier region set.
 		if ( outdoorObjectIndexMatchesDefinitions( index, objectDefinitions ) ) {
-			await claimKeptOutput( OUTDOOR_WORLD_OBJECT_INDEX_PATH );
+			await claimKeptOutput( objectIndexPath );
 			return { index, collisionResources: collisionResourcesFromIndex( index ) };
 		}
 	}
@@ -136,7 +156,7 @@ export async function buildOutdoorSharedObjectResources( options ) {
 		const bytes = Buffer.from( `${JSON.stringify( wrapper )}\n`, "utf8" );
 		const sha256 = sha256Hex( bytes );
 		const publicPath = `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/${sha256}.json`;
-		const outputPath = publicPathToFile( publicPath, publicRoot );
+		const outputPath = publicPathToFile( publicPath, outputPublicRoot );
 		// Content-addressed: a forced rebuild still leaves identical bytes alone,
 		// so their mtimes, sidecars and pack hashes stay fresh.
 		if ( options.force || !(await exists( outputPath )) ) {
@@ -168,7 +188,9 @@ export async function buildOutdoorSharedObjectResources( options ) {
 		version: 1,
 		meshFiles
 	};
-	await writeJson( OUTDOOR_WORLD_OBJECT_INDEX_PATH, index );
+	// Atomic rename, as the shared render store: a kill mid-publish
+	// leaves the previous index whole under the previous stamp.
+	await publishBytesAtomically( objectIndexPath, Buffer.from( JSON.stringify( index ), "utf8" ) );
 
 	return {
 		index,
