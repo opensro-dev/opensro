@@ -13,6 +13,10 @@ and database snapshot publish the tier's rows; this cap admits their
 levels. The gameworld warns at startup when the loaded table requires
 a mastery above the cap.
 
+The 100 stop (owner 2026-11-30) is a stopping level only: it admits the
+degree-10 levels of the same installed curve and lifts no expansion
+rule - enterworld's expansion stays exactly the 110 value.
+
 ===========================================================================
 */
 package progression
@@ -24,6 +28,10 @@ import (
 )
 
 const EnvLevelCap = "SRO_LEVEL_CAP"
+
+// Degree10LevelCap is the degree-10 stopping level on the same switch.
+const Degree10LevelCap int64 = 100
+
 const ExpansionLevelCap int64 = 110
 
 /*
@@ -37,10 +45,12 @@ func LevelCapFromEnv() (int64, error) {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvLevelCap))) {
 	case "", "0", "off", "false", "90":
 		return LevelCap, nil
+	case "100":
+		return Degree10LevelCap, nil
 	case "110":
 		return ExpansionLevelCap, nil
 	default:
-		return 0, fmt.Errorf("%s must be off, 90 or 110", EnvLevelCap)
+		return 0, fmt.Errorf("%s must be off, 90, 100 or 110", EnvLevelCap)
 	}
 }
 
@@ -52,8 +62,9 @@ A standalone runtime's zero value keeps the native stopping level.
 ================
 */
 func (rt *Runtime) levelCap() int64 {
-	if rt.LevelLimit == ExpansionLevelCap {
-		return ExpansionLevelCap
+	switch rt.LevelLimit {
+	case Degree10LevelCap, ExpansionLevelCap:
+		return rt.LevelLimit
 	}
 	return LevelCap
 }

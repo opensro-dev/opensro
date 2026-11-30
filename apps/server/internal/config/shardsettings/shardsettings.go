@@ -114,9 +114,10 @@ var Settings = []Setting{
 	// before the native totals went live keep the beta's 5,000 budget; new
 	// characters train under the native totals. "off" is native for all.
 	{Env: "SRO_BETA_MASTERY_EARLY", NomadVar: "beta_mastery_early", Default: "off", Validation: ValueSwitch},
-	// Port-only, not native: the 110 cap. Owner, 2026-10-27: the default is
-	// the native 90 (the non-native rule: the off value is native); the
-	// cap-110 expansion names 110 when it ships (#1751).
+	// Port-only, not native: the raised caps. Owner, 2026-10-27: the default
+	// is the native 90 (the non-native rule: the off value is native); the
+	// cap-110 expansion names 110 when it ships (#1751), and the degree-10
+	// stop names 100 (owner, 2026-11-30).
 	{Env: "SRO_LEVEL_CAP", NomadVar: "level_cap", Default: "90", Catalogue: true},
 	// Port-only, not native: database-authored Alexandria field population.
 	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true},
