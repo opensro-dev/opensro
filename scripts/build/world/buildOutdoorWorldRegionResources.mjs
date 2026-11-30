@@ -9,12 +9,15 @@ publishes the region index and catalog once every bundle exists. A region whose 
 is reused, and its terrain tiles are re-published from the terrain tile
 ledger, so reuse never leaves a bundle naming images that are gone.
 
-Reuse trusts only bundles this builder's current code wrote: the code stamp
-(shared/codeStamp.mjs) covers this module and everything it imports, and a
-stamp that does not match forces every region and shared index to rebuild.
-Code is not the whole of it: a region is reused only while the digest of its
-inputs (its sector's .m/.t/.o2 and navmesh, plus the shared catalogues its
-object ids resolve through) matches the one recorded when it was built. An
+Reuse trusts only bundles this builder's current code wrote, region by
+region: the ledger records each region's input digest beside the builder
+hash that built it (outdoorRegionLedger.mjs), and a region is reused only
+while both match. Code that moved rebuilds the regions it does not vouch
+for and no others; there is no global stamp to delete, so an interrupted
+run invalidates nothing it never touched (#4337). Code is not the whole
+of it: a region is reused only while the digest of its inputs (its
+sector's .m/.t/.o2 and navmesh, plus the shared catalogues its object
+ids resolve through) matches the one recorded when it was built. An
 import that renumbers a sector's objects (Baghdad's, 11-16) rebuilds that
 sector; without the digest the old bundle named ids the new index lacked
 ("Missing navigation BSR 2631"). The resource build refuses stale bundles.
@@ -24,7 +27,7 @@ sector; without the digest the old bundle named ids the new index lacked
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
-import { codeHash, invalidateStamp, stampIsCurrent, writeStamp } from "../shared/codeStamp.mjs";
+import { stampIsCurrent, writeStamp } from "../shared/codeStamp.mjs";
 import { claimKeptOutput, detachedString, namedPublicPaths } from "../shared/publicationLedger.mjs";
 import {
 	OUTDOOR_WORLD_AREA,
@@ -35,6 +38,7 @@ import {
 import { buildOutdoorSharedObjectResources, buildOutdoorSharedRenderResources } from "./outdoorSharedStores.mjs";
 import {
 	findStaleOutdoorRegions,
+	outdoorBuilderHash,
 	outdoorInputSetKey,
 	outdoorRegionInputDigest,
 	outdoorRegionInputSignature,
@@ -50,13 +54,11 @@ import {
 import { OUTDOOR_WORLD_REGION_CATALOG_PUBLIC_PATH, overlayWorldRegionCatalog } from "./buildWorldRegionCatalog.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
-import { sha256Hex } from "../shared/hash.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exists, writeCompactJson, writeJson } from "./io.mjs";
 
 import { readJmxMapObjectInfo, readJmxMapTileCatalog } from "./jmx/index.mjs";
 import { buildJmxWorldRegionBundle } from "./maploader/buildMapLoaderRegionBundle.mjs";
-import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
 import { extractedRoot, gameRoot, normalizeRegionId, publicRoot, toHex16 } from "./paths.mjs";
 
 export const OUTDOOR_WORLD_SOURCE_NAME = "mission-outdoor-global";
@@ -69,6 +71,7 @@ export {
 } from "./constants.mjs";
 export {
 	findStaleOutdoorRegions,
+	outdoorBuilderHash,
 	outdoorRegionInputDigest,
 	outdoorSharedInputDigest,
 	readTerrainTileLedger
@@ -76,8 +79,12 @@ export {
 export { outdoorObjectIndexMatchesDefinitions } from "./outdoorSharedStores.mjs";
 
 const OUTDOOR_WORLD_INDEX_PATH = publicPathToFile( OUTDOOR_WORLD_INDEX_PUBLIC_PATH, publicRoot );
-// Names the code stamp of every outdoor reuse cache (regions, shared indexes).
+// Names the code stamp of the shared outdoor stores (not the regions:
+// each region's record carries its own builder hash in the ledger).
 const OUTDOOR_CODE_STAMP = "outdoor-world";
+// Built regions between ledger flushes: a stopped build loses at most
+// this many regions' records, never the whole set.
+const LEDGER_FLUSH_REGIONS = 25;
 
 /*
 ================
@@ -379,23 +386,18 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 		};
 	}
 
-	// Output from older builder code is never reused; a partial run (regionIds)
-	// rebuilds what it selects and leaves the stamp stale for the next full run.
-	// The seasonal layer table (worldLayers.mjs) changes the bundles' layer
-	// tags and the .o2 files beside it without touching any code, so its
-	// bytes join the stamp: a new or removed layer import rebuilds every region.
-	const layerTable = await readFile( path.join( sourceExtractedRoot, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
-		error => {
-			if ( error.code === "ENOENT" ) return Buffer.alloc( 0 );
-			throw error;
-		}
-	);
-	const builderHash = sha256Hex( `${await codeHash( import.meta.url )}:${sha256Hex( layerTable )}` );
+	// The builder hash (code closure plus the seasonal layer table, whose
+	// bytes change the bundles' layer tags without touching any code) keys
+	// every region's record in the ledger: a region this hash does not
+	// vouch for rebuilds, and no other does. The old single code stamp was
+	// deleted here before anything built, so one interrupted run with
+	// different code threw away every region's reuse (#4337); the stamp
+	// now only vouches for the shared stores, and it is written after a
+	// successful build, never deleted before one.
+	const builderHash = await outdoorBuilderHash( sourceExtractedRoot );
 	const codeCurrent = await stampIsCurrent( OUTDOOR_CODE_STAMP, builderHash );
-	// This run writes with other code: the old stamp must not survive it.
-	if ( !codeCurrent ) await invalidateStamp( OUTDOOR_CODE_STAMP );
-	const force = Boolean( options.force ) || !codeCurrent;
-	const forceShared = force || Boolean( options.forceShared );
+	const force = Boolean( options.force );
+	const forceShared = force || Boolean( options.forceShared ) || !codeCurrent;
 
 	const mapRoot = path.join( sourceExtractedRoot, "Map_extracted" );
 	const [objectInfo, tileCatalog, sharedRender, sharedObjects] = await Promise.all( [
@@ -417,9 +419,28 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 		tiles: tilesByRegion,
 		references: referencesByRegion,
 		inputs: inputsByRegion,
+		builders: buildersByRegion,
 		inputStats: inputStatsByRegion,
 		sharedDigest: ledgerSharedDigest
 	} = await readRegionLedger();
+	// The ledger is the regions' committed record: it is flushed as
+	// regions complete (every LEDGER_FLUSH_REGIONS built), so a build
+	// stopped anywhere keeps the records of the regions it finished,
+	// each under the builder hash that built it. Writes are chained:
+	// concurrent region workers never write it at the same time.
+	let ledgerWrites = Promise.resolve();
+	let builtSinceFlush = 0;
+	const flushLedger = () => {
+		ledgerWrites = ledgerWrites.then( () =>
+			writeTerrainTileLedger( tilesByRegion, referencesByRegion, inputsByRegion, {
+				builders: buildersByRegion,
+				inputStats: inputStatsByRegion,
+				setKey: null,
+				sharedDigest: ledgerSharedDigest === sharedDigest ? sharedDigest : null
+			} )
+		);
+		return ledgerWrites;
+	};
 	// After the shared stores above: their published bytes join every digest.
 	const sharedDigest = await outdoorSharedInputDigest( sourceExtractedRoot, publicRoot );
 	// This run's signatures, the whole-set key's input: the ledger map may
@@ -439,7 +460,8 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 				signature === recordedSignature && inputsByRegion.has( String( sector.id ) ) ?
 			inputsByRegion.get( String( sector.id ) ) :
 			await outdoorRegionInputDigest( sector, sharedDigest );
-		if ( !force && inputsByRegion.get( String( sector.id ) ) === inputDigest && (await exists( outputPath )) ) {
+		if ( !force && inputsByRegion.get( String( sector.id ) ) === inputDigest &&
+				buildersByRegion.get( String( sector.id ) ) === builderHash && (await exists( outputPath )) ) {
 			// Reuse keeps the bundle, not a promise that its images still exist.
 			let tiles = tilesByRegion.get( String( sector.id ) );
 			// A ledger hit names the references the bundle held when it was
@@ -495,7 +517,13 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 		tilesByRegion.set( String( sector.id ), bundleTerrainTiles( bundle ) );
 		referencesByRegion.set( String( sector.id ), namedPublicPaths( text ) );
 		inputsByRegion.set( String( sector.id ), inputDigest );
+		buildersByRegion.set( String( sector.id ), builderHash );
 		built += 1;
+		builtSinceFlush += 1;
+		if ( builtSinceFlush >= LEDGER_FLUSH_REGIONS ) {
+			builtSinceFlush = 0;
+			await flushLedger();
+		}
 		reportProgress( options, {
 			phase: "regions",
 			completed: index + 1,
@@ -512,9 +540,11 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 	// was computed under it: a partial run under a moved shared digest
 	// leaves the set mixed and records none.
 	const fullRun = selectedSectors.length === sectors.length;
+	await ledgerWrites;
 	await writeTerrainTileLedger( tilesByRegion, referencesByRegion, inputsByRegion, {
+		builders: buildersByRegion,
 		inputStats: inputStatsByRegion,
-		setKey: fullRun ? outdoorInputSetKey( sharedDigest, runSignatures ) : null,
+		setKey: fullRun ? outdoorInputSetKey( builderHash, sharedDigest, runSignatures ) : null,
 		sharedDigest: fullRun || ledgerSharedDigest === sharedDigest ? sharedDigest : null
 	} );
 	const missingBundlePaths = await findMissingBundlePaths( descriptor.regions, jobs );

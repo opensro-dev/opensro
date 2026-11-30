@@ -261,7 +261,7 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 	const { findStaleOutdoorRegions, outdoorRegionInputDigest, outdoorSharedInputDigest } = await import(
 		"../../build/world/buildOutdoorWorldRegionResources.mjs"
 	);
-	const { outdoorInputSetKey, outdoorRegionInputSignature } = await import(
+	const { outdoorBuilderHash, outdoorInputSetKey, outdoorRegionInputSignature } = await import(
 		"../../build/world/outdoorRegionLedger.mjs"
 	);
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-inputs-" ) );
@@ -282,16 +282,18 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 		const shared = await outdoorSharedInputDigest( extracted );
 		const built = await outdoorRegionInputDigest( sector, shared );
 		const signature = await outdoorRegionInputSignature( sector );
+		const builderHash = await outdoorBuilderHash( extracted );
 		await mkdir( path.join( generatedRoot, "intermediate" ), { recursive: true } );
 		await writeFile(
 			path.join( generatedRoot, "intermediate", "outdoor-terrain-tiles.json" ),
 			JSON.stringify( {
-				version: 7,
+				version: 8,
 				regions: {},
 				references: {},
 				inputs: { [sector.id]: built },
+				builders: { [sector.id]: builderHash },
 				inputStats: { [sector.id]: signature },
-				setKey: outdoorInputSetKey( shared, new Map( [ [ sector.id, signature ] ] ) ),
+				setKey: outdoorInputSetKey( builderHash, shared, new Map( [ [ sector.id, signature ] ] ) ),
 				sharedDigest: shared
 			} )
 		);

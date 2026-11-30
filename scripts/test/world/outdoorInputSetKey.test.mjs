@@ -76,18 +76,24 @@ Record the ledger a full build would write: every sector's digest and
 stat signature, the shared digest, and the whole-set key over them.
 ================
 */
-async function primeFixtureLedger( world ) {
+const FIXTURE_BUILDER = "fixture-builder-a";
+const OTHER_BUILDER = "fixture-builder-b";
+
+async function primeFixtureLedger( world, builderHash = FIXTURE_BUILDER ) {
 	const sharedDigest = await outdoorSharedInputDigest( world.extractedRoot, world.publicRoot );
 	const inputs = new Map();
+	const builders = new Map();
 	const inputStats = new Map();
 	for ( const sector of world.sectors ) {
 		inputs.set( sector.id, await outdoorRegionInputDigest( sector, sharedDigest ) );
+		builders.set( sector.id, builderHash );
 		inputStats.set( sector.id, await outdoorRegionInputSignature( sector ) );
 	}
 	await writeTerrainTileLedger( new Map(), new Map(), inputs, {
 		ledgerPath: world.ledgerPath,
+		builders,
 		inputStats,
-		setKey: outdoorInputSetKey( sharedDigest, inputStats ),
+		setKey: outdoorInputSetKey( builderHash, sharedDigest, inputStats ),
 		sharedDigest
 	} );
 	return sharedDigest;
@@ -115,13 +121,14 @@ checkFixture
 findStaleOutdoorRegions over the fixture world with a counting digest.
 ================
 */
-function checkFixture( world, counter ) {
+function checkFixture( world, counter, builderHash = FIXTURE_BUILDER ) {
 	return findStaleOutdoorRegions( {
 		extractedRoot: world.extractedRoot,
 		publicRoot: world.publicRoot,
 		sectors: world.sectors,
 		jobs: 1,
 		ledgerPath: world.ledgerPath,
+		builderHash,
 		regionDigest: countingDigest( counter )
 	} );
 }
@@ -167,6 +174,56 @@ test("a shared input moving re-hashes every region under the new shared digest",
 		const counter = { calls: 0 };
 		assert.deepEqual( await checkFixture( world, counter ), [ "r1", "r2", "r3" ] );
 		assert.equal( counter.calls, 3 );
+	} finally {
+		await rm( world.root, { recursive: true, force: true } );
+	}
+});
+
+test("a region recorded under another builder is stale alone; its neighbours stand", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		// The kill test of #4337, at the level the ledger decides: a run
+		// under other code recorded r2 (as an interrupted changed-code run
+		// would leave it), then the code reverted. Only r2 is stale; the
+		// regions the reverted builder built keep their records, and no
+		// region is re-hashed for the builder check.
+		await primeFixtureLedger( world );
+		const ledger = await readRegionLedger( world.ledgerPath );
+		ledger.builders.set( "r2", OTHER_BUILDER );
+		await writeTerrainTileLedger( ledger.tiles, ledger.references, ledger.inputs, {
+			ledgerPath: world.ledgerPath,
+			builders: ledger.builders,
+			inputStats: ledger.inputStats,
+			setKey: null,
+			sharedDigest: ledger.sharedDigest
+		} );
+
+		const counter = { calls: 0 };
+		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
+		assert.equal( counter.calls, 0 );
+	} finally {
+		await rm( world.root, { recursive: true, force: true } );
+	}
+});
+
+test("the ledger keeps regions recorded under different builders side by side", async () => {
+	const world = await makeFixtureWorld();
+	try {
+		await primeFixtureLedger( world );
+		const ledger = await readRegionLedger( world.ledgerPath );
+		ledger.builders.set( "r1", OTHER_BUILDER );
+		await writeTerrainTileLedger( ledger.tiles, ledger.references, ledger.inputs, {
+			ledgerPath: world.ledgerPath,
+			builders: ledger.builders,
+			inputStats: ledger.inputStats,
+			setKey: null,
+			sharedDigest: ledger.sharedDigest
+		} );
+
+		const reread = await readRegionLedger( world.ledgerPath );
+		assert.equal( reread.builders.get( "r1" ), OTHER_BUILDER );
+		assert.equal( reread.builders.get( "r2" ), FIXTURE_BUILDER );
+		assert.equal( reread.builders.get( "r3" ), FIXTURE_BUILDER );
 	} finally {
 		await rm( world.root, { recursive: true, force: true } );
 	}

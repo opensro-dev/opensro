@@ -20,7 +20,9 @@ region file (#4337 item 35).
 */
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
+import { codeHash } from "../shared/codeStamp.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -44,7 +46,13 @@ const TERRAIN_TILE_LEDGER_PATH = path.join( generatedRoot, "intermediate", "outd
 // ledger the shared digest those digests were computed under plus one
 // whole-set key over the signatures, so an unchanged input set skips the
 // per-region pass entirely; a v6 ledger records no signatures.
-const TERRAIN_TILE_LEDGER_VERSION = 7;
+// v8: each region also records the builder hash that built it
+// (outdoorBuilderHash), so reuse is a per-region decision: a run whose
+// code moved rebuilds only the regions its own key does not vouch for,
+// and an interrupted run can no longer invalidate regions it never
+// touched (the old single code stamp was deleted before building,
+// #4337). A v7 ledger records no builder and vouches for nothing.
+const TERRAIN_TILE_LEDGER_VERSION = 8;
 
 /*
 ================
@@ -73,12 +81,13 @@ export async function readRegionLedger( ledgerPath = TERRAIN_TILE_LEDGER_PATH ) 
 		const ledger = JSON.parse( await readFile( ledgerPath, "utf8" ) );
 		if (
 			ledger.version === TERRAIN_TILE_LEDGER_VERSION && ledger.regions && ledger.references && ledger.inputs &&
-			ledger.inputStats
+			ledger.inputStats && ledger.builders
 		) {
 			return {
 				tiles: new Map( Object.entries( ledger.regions ) ),
 				references: new Map( Object.entries( ledger.references ) ),
 				inputs: new Map( Object.entries( ledger.inputs ) ),
+				builders: new Map( Object.entries( ledger.builders ) ),
 				inputStats: new Map( Object.entries( ledger.inputStats ) ),
 				setKey: ledger.setKey ?? null,
 				sharedDigest: ledger.sharedDigest ?? null
@@ -91,6 +100,7 @@ export async function readRegionLedger( ledgerPath = TERRAIN_TILE_LEDGER_PATH ) 
 		tiles: new Map(),
 		references: new Map(),
 		inputs: new Map(),
+		builders: new Map(),
 		inputStats: new Map(),
 		setKey: null,
 		sharedDigest: null
@@ -118,11 +128,37 @@ export async function writeTerrainTileLedger( tilesByRegion, referencesByRegion,
 			regions: sorted( tilesByRegion ),
 			references: sorted( referencesByRegion ),
 			inputs: sorted( inputsByRegion ),
+			builders: sorted( cache.builders ?? new Map() ),
 			inputStats: sorted( cache.inputStats ?? new Map() ),
 			setKey: cache.setKey ?? null,
 			sharedDigest: cache.sharedDigest ?? null
 		} )
 	);
+}
+
+/*
+================
+outdoorBuilderHash
+
+The builder identity every region record is keyed by: the code closure
+of buildOutdoorWorldRegionResources.mjs (codeStamp.mjs) plus the
+seasonal layer table's bytes, which change the bundles' layer tags
+without touching any code. It replaces the single "outdoor-world" code
+stamp: a hash names what built a region, it never forces one.
+================
+*/
+export async function outdoorBuilderHash( extractedRootPath ) {
+	const builderFile = path.join(
+		path.dirname( fileURLToPath( import.meta.url ) ),
+		"buildOutdoorWorldRegionResources.mjs"
+	);
+	const layerTable = await readFile( path.join( extractedRootPath, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
+		( error ) => {
+			if ( error.code === "ENOENT" ) return Buffer.alloc( 0 );
+			throw error;
+		}
+	);
+	return sha256Hex( `${await codeHash( builderFile )}:${sha256Hex( layerTable )}` );
 }
 
 /*
@@ -197,10 +233,10 @@ recorded digests vouch for every bundle and the per-region pass never
 runs; on a miss it names the regions whose signatures moved.
 ================
 */
-export function outdoorInputSetKey( sharedDigest, signaturesByRegion ) {
+export function outdoorInputSetKey( builderHash, sharedDigest, signaturesByRegion ) {
 	const lines = [ ...signaturesByRegion ].sort( ( [a], [b] ) => compareText( a, b ) )
 		.map( ( [regionId, signature] ) => `${regionId}=${signature}` );
-	return sha256Hex( `${sharedDigest}:${lines.join( "\n" )}` );
+	return sha256Hex( `${builderHash}:${sharedDigest}:${lines.join( "\n" )}` );
 }
 
 /*
@@ -253,12 +289,13 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	const sectors = options.sectors;
 	const regionDigest = options.regionDigest ?? outdoorRegionInputDigest;
 	const ledger = await readRegionLedger( options.ledgerPath );
+	const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceExtractedRoot ));
 	const sharedDigest = await outdoorSharedInputDigest( sourceExtractedRoot, options.publicRoot );
 	const signatures = new Map();
 	await mapWithConcurrency( sectors, options.jobs ?? 1, async ( sector ) => {
 		signatures.set( String( sector.id ), await outdoorRegionInputSignature( sector ) );
 	} );
-	if ( ledger.setKey !== null && outdoorInputSetKey( sharedDigest, signatures ) === ledger.setKey ) {
+	if ( ledger.setKey !== null && outdoorInputSetKey( builderHash, sharedDigest, signatures ) === ledger.setKey ) {
 		return [];
 	}
 	const sharedMoved = ledger.sharedDigest === null || ledger.sharedDigest !== sharedDigest;
@@ -270,11 +307,17 @@ export async function findStaleOutdoorRegions( options = {} ) {
 			return;
 		}
 		// The signature stands where the digest was recorded and the shared
-		// digest stands with it: these bytes are the digested bytes.
+		// digest stands with it: these bytes are the digested bytes. The
+		// bundle must also be this builder's: one recorded under other
+		// code is stale whatever its inputs, but only that region is.
 		if ( !sharedMoved && signatures.get( String( sector.id ) ) === ledger.inputStats.get( String( sector.id ) ) ) {
+			if ( ledger.builders.get( String( sector.id ) ) !== builderHash ) {
+				stale.push( sector.id );
+			}
 			return;
 		}
-		if ( recorded !== (await regionDigest( sector, sharedDigest )) ) {
+		if ( recorded !== (await regionDigest( sector, sharedDigest )) ||
+				ledger.builders.get( String( sector.id ) ) !== builderHash ) {
 			stale.push( sector.id );
 		}
 	} );
