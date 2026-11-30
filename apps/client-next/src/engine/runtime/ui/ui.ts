@@ -10635,11 +10635,16 @@ export function createUi( ports: UiPorts ) {
 					// and 59A430 caps a warehouse deposit at 100,000,000
 					// (0x5f5e100). SRO_RAISED_GOLD_CAPS raises that cap. The trade
 					// table holds a u32 unless SRO_WIDE_TRADE_GOLD is on (#4264).
+					// A withdrawal rides the same native u32 (only deposits widen),
+					// so its draft clamps to that width too: a draft no confirm
+					// could send left the button dead on a room past the range
+					// (BR-261129-1959-9E49).
 					const raw = event.value.replace( /[^0-9]/g, "" ).slice( 0, 20 ),
 						carried = BigInt( view?.gameplay?.progression?.gold ?? 0 ),
 						depositCap = storageGoldDepositLimit( view?.gameplay?.storageGoldDepositLimit ),
+						room = BigInt( view?.gameplay?.storage?.gold ?? 0 ),
 						limit = goldDialog === "withdraw" ?
-							BigInt( view?.gameplay?.storage?.gold ?? 0 ) :
+							(room > NATIVE_TRADE_GOLD_MAX ? NATIVE_TRADE_GOLD_MAX : room) :
 							goldDialog === "deposit" && carried > depositCap ?
 							depositCap :
 							goldDialog === "exchange" && view?.gameplay?.wideTradeGold !== true &&
