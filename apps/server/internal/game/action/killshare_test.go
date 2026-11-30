@@ -139,50 +139,29 @@ func (book *killShareBook) wantCredits(t *testing.T, name string, refID uint32, 
 
 /*
 ================
-TestPartyKillSharesByTheQuestsRule
+TestPartyKillInsideDoorCreditsKillerAlone
 
-One real kill in a party sharing experience and items: the turn quest
-goes to the killer (first in turn), the every-holder quest to the only
-near holder, the gather quest to both near holders' drop rolls, and
-the killer-only quests to the killer alone. Far and other-world
-holders take nothing; the killer's chains ran exactly once.
+#4883 hot fix: one real kill in a party sharing experience and items
+still takes the solo lane, because this credit runs with the fatal
+hit's door held and the DivideType fan-out opens doors of its own. The
+fan-out's own rule stays covered by TestPartyKillTurnRotates, which
+calls it outside any door.
 ================
 */
-func TestPartyKillSharesByTheQuestsRule(t *testing.T) {
+func TestPartyKillInsideDoorCreditsKillerAlone(t *testing.T) {
 	rt, _, killer, target := newCombatTestRuntime(t, 1)
 	book := seedKillShareParty(t, rt, killer, 0x3)
 	out := rt.HandleTargetInteract(testDivision, killer, wire.SkillAction{ActionId: 2, HasTarget: true, TargetGid: target.Gid}.Encode())
 	assertAndSeparateActionSession(t, out)
-	book.wantCredits(t, killer.Name, 101, 1)
-	book.wantCredits(t, "Near1", 101, 0)
-	book.wantCredits(t, "Near2", 102, 1)
-	book.wantCredits(t, "Far", 102, 0)
-	book.wantCredits(t, "OtherWorld", 102, 0)
-	book.wantCredits(t, killer.Name, 106, 1)
-	book.wantCredits(t, "Near3", 106, 0)
-	for name := range book.credits {
-		for refID := range book.credits[name] {
-			if refID == 105 {
-				t.Fatalf("quest 105 credited to %s without the killer holding it", name)
-			}
-		}
+	if book.soloKill != 1 || book.soloDrops != 1 {
+		t.Fatalf("the sharing party did not take the solo lane: kills=%d drops=%d", book.soloKill, book.soloDrops)
 	}
-	if book.drops["Near2"] != 1 || book.drops["Near3"] != 1 || book.drops["OtherWorld"] != 0 {
-		t.Fatalf("gather drop rolls: %+v", book.drops)
+	if len(book.credits) != 0 || len(book.drops) != 0 || len(book.events) != 0 || len(book.pushed) != 0 {
+		t.Fatalf("the fan-out ran inside the door: credits=%+v drops=%+v events=%+v pushed=%+v",
+			book.credits, book.drops, book.events, book.pushed)
 	}
-	if book.soloKill != 0 || book.soloDrops != 0 {
-		t.Fatalf("the solo lane ran in a sharing party: %d/%d", book.soloKill, book.soloDrops)
-	}
-	if book.chains != 1 {
-		t.Fatalf("the killer's chains ran %d times", book.chains)
-	}
-	if book.pushed["Near2"] == 0 || book.pushed["Far"] != 0 {
-		t.Fatalf("progress went to the wrong sessions: %+v", book.pushed)
-	}
-	// The event reached every credited member - Near3 by its gather
-	// roll alone, so its kill exchanges run - and nobody uncredited.
-	if book.events["Near3"] != 1 || book.events["Near1"] != 0 || book.events["Far"] != 0 || book.events["OtherWorld"] != 0 {
-		t.Fatalf("kill events: %+v", book.events)
+	if book.chains != 0 {
+		t.Fatalf("the killer's chains ran %d times inside the door", book.chains)
 	}
 }
 
