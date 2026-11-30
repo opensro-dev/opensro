@@ -38,8 +38,8 @@ import (
 // (MOB_EV_WINTER_SNOWMAN, the v1.696 row the Christmas import adds,
 // scripts/winter_event_import.py) as a special target whose fixed damage
 // is 1 (combat.OneDamageCap); its MaxHP 5 at level 1 makes five hits.
-// The row exists only in a game root the winter import ran on, so a
-// native root never meets it.
+// The row exists only in a game root the winter import built, and only
+// SRO_CHRISTMAS_EVENT spawns it (#4925), so a native game never meets it.
 var oneDamageHitCodenames = map[string]bool{
 	"MOB_EV_WINTER_SNOWMAN": true,
 }

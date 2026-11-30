@@ -263,8 +263,9 @@ MOB_EV_WINTER_SNOWMAN there with damage 1; a hit on a listed monster,
 direct or periodic, takes that word in place of the formula's. Every
 damage formula a monster defender meets ends here: the att lanes
 (ResolveCalculation), the fixed pdmg hit, the life steal and the hawk's
-periodic hit (HawkDamage). The row exists only where the winter import
-ran (SRO_CHRISTMAS_EVENT), so a native root never meets it.
+periodic hit (HawkDamage). The row exists only in a root the winter
+import built from the v1.696 client, and only SRO_CHRISTMAS_EVENT spawns
+it (#4925), so a native game never meets it.
 ================
 */
 func OneDamageCap(defender Stats, damage uint32) uint32 {

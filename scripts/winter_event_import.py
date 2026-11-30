@@ -3,9 +3,15 @@
 
 winter_event_import.py - the Christmas event's later monsters
 
-Port-only, not native. Off unless SRO_CHRISTMAS_EVENT is "1", "on" or
-"true" when the variant builds; the server spawns these kinds behind the
-same switch (action/christmas_waves.go).
+Port-only, not native. The rows are game data, built in whenever the
+pinned v1.696 client is there (SRO_V1696_ROOT), whatever the event
+switch says (#4925): SRO_CHRISTMAS_EVENT and its mode decide at boot
+what the server spawns and hands out (action/christmas_waves.go, the
+So-ok exchange), never what the build stages. With the switch off
+nothing spawns these kinds or creates these items, so the native game
+is unchanged; the rows only let items a character still holds after
+the event resolve, where a rebuild with the switch off used to reap
+them and lock every holder out of the world.
 
 The v1.150 client has a Christmas event (the stolen socks, event group
 1) but no winter monsters. The later clients' winter event brings
@@ -57,9 +63,9 @@ buff carries), sealed (the SoX shine on its icon, "Sealed" in its
 tooltip), English text of its own, and the v1.696 Unknown Liquid's icon
 under a path of its own (author_luck_potion, copy_luck_icon).
 
-The kind merge is later_world_import's (stage_kinds); the switch off
-removes exactly the rows and files the marker records (reap_monsters,
-reap_items).
+The kind merge is later_world_import's (stage_kinds); a build without
+the later client removes exactly the rows and files the marker records
+(reap_monsters, reap_items).
 
 ===========================================================================
 """
@@ -82,11 +88,9 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 
+# The server's switch for the event these rows serve; it gates spawns and
+# gifts at boot, never the build.
 FLAG = "SRO_CHRISTMAS_EVENT"
-# Which Christmas event the switch runs; the winter event (blank or
-# "winter") and So-Ok's Christmas Gift are the two that spawn these kinds.
-MODE_ENV = "SRO_CHRISTMAS_EVENT_MODE"
-SPAWNING_MODES = ("", "winter", "so_ok_2006")
 ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-winter-event.json"
 # The 240000 identity band: 210000 is the Constantinople fortress's,
@@ -177,20 +181,6 @@ SPEC = later_world_import.WorldImport(
 
 
 # ================
-# flag_enabled
-#
-# The switch on in a mode that spawns these kinds, read the way the
-# server reads it (progression/christmas_mode.go: case-insensitive, a
-# blank mode is the winter event). The decoration mode (#4676) and an
-# unknown mode spawn none, so the import stays off for them.
-# ================
-def flag_enabled(env=os.environ):
-	if env.get(FLAG, "").strip().lower() not in tables.FLAG_ON:
-		return False
-	return env.get(MODE_ENV, "").strip().lower() in SPAWNING_MODES
-
-
-# ================
 # admits
 #
 # One later character row against the import: a winter event monster,
@@ -204,9 +194,9 @@ def admits(row):
 # ================
 # add_winter_monsters
 #
-# The variant layer's entry point (variant_later_layers.py). Off, or
-# without the v1.696 client, a previous import is reaped and no archive
-# is read.
+# The variant layer's entry point (variant_later_layers.py). Without the
+# v1.696 client a previous import is reaped and no archive is read; with
+# it the rows are staged whatever the event switch says (#4925).
 # ================
 def add_winter_monsters(native, out, env=os.environ):
 	native, output = Path(native).resolve(), Path(out).resolve()
@@ -216,11 +206,11 @@ def add_winter_monsters(native, out, env=os.environ):
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	text_root = output / later_world_import.TEXT_ROOT
 	root = env.get(ROOT_ENV, "").strip()
-	if not flag_enabled(env) or not root:
+	if not root:
 		reap_items(output, prior)
 		reap_sounds(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
-		return {"enabled": False, "reason": "off" if not flag_enabled(env) else f"{ROOT_ENV} is not set"}
+		return {"enabled": False, "reason": f"{ROOT_ENV} is not set"}
 	reap_sounds(output, prior)
 	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
 	with ExitStack() as stack:
