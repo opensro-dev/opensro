@@ -44,6 +44,12 @@ Port-only, owner decisions 2026-11-16:
     Absorption scrolls (5 + 5) the Unicorn summon (10); Global Chatting
     (5) the 2005 Santa Glove or Muffler, red or blue, cut for the
     wearer's sex (job-slot cosmetics, 1.25 each).
+  - owner removal (2026-11-30): the Reverse Return Scroll (4.095) and
+    the Scarabaeus and Ostrich ride-pet scrolls (6 each) come out: the
+    mall sells all three for silk the free grant nearly gives away
+    (14, 1 and 1 silk), and a gift at that price is no gift (the
+    owner's drop rule). Their weight spreads over the rest by the
+    roll's normalisation.
 
 ===========================================================================
 */
@@ -96,10 +102,7 @@ var christmasGifts = []HalloweenGift{
 	{Codename: "ITEM_EVENT_BALLOON_A_EDENP_DMG_UP", Count: 1, Weight: 5},
 	{Codename: "ITEM_EVENT_BALLOON_B_EDENP_INT", Count: 1, Weight: 5},
 	{Codename: "ITEM_EVENT_BALLOON_B_EDENP_STR", Count: 1, Weight: 5},
-	{Codename: "ITEM_MALL_REVERSE_RETURN_SCROLL", Count: 1, Weight: 4.095},
-	{Codename: "ITEM_COS_C_SCARABAEUS_SCROLL", Count: 1, Weight: 6},
 	{Codename: "ITEM_COS_C_WILDPIG_SCROLL", Count: 1, Weight: 6},
-	{Codename: "ITEM_COS_C_OSTRICH_SCROLL", Count: 1, Weight: 6},
 	{Codename: "ITEM_COS_C_PEGASUS_SCROLL", Count: 1, Weight: 6},
 	{Codename: "ITEM_COS_C_RUDOLPH", Count: 1, Weight: 6},
 	// The owner's additions (see the header).

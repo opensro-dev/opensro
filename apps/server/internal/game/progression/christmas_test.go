@@ -92,14 +92,16 @@ TestChristmasGiftTableKeepsTheNativeWeights
 The table is QEV_WINTER_EVENT_2009's without the avatars and the degree
 11 weapons (0.905%), 99.095, less the five rows the owner swapped out
 (Instant Return Scroll 15, Repair Hammer 15, the two 20% scrolls 5 each,
-Global Chatting 5: 45), plus the owner's three scrolls, party summon
+Global Chatting 5: 45) and the three rows the owner's drop rule removes
+(the Reverse Return Scroll at 4.095 and the Scarabaeus and Ostrich
+scrolls at 6 each: 16.095), plus the owner's three scrolls, party summon
 scroll and Pandora's Box at 5 each (25) and the swap's seasonal gifts at
 the swapped-out weights (45); the four balloons weigh 5 each, and every
 later gift is in the table.
 ================
 */
 func TestChristmasGiftTableKeepsTheNativeWeights(t *testing.T) {
-	const nativeKept, ownerAdditions, balloonWeight = 99.095 - 45, 25.0 + 45, 5.0
+	const nativeKept, ownerAdditions, balloonWeight = 99.095 - 45 - 16.095, 25.0 + 45, 5.0
 	total := 0.0
 	weights := map[string]float64{}
 	for _, gift := range ChristmasGifts() {
@@ -108,6 +110,14 @@ func TestChristmasGiftTableKeepsTheNativeWeights(t *testing.T) {
 	}
 	if math.Abs(total-nativeKept-ownerAdditions) > 1e-9 {
 		t.Fatalf("table weighs %v, want %v", total, nativeKept+ownerAdditions)
+	}
+	// The owner's drop rule: no row the mall sells for silk the free
+	// grant nearly gives away (the Reverse Return Scroll at 14, the
+	// Scarabaeus and Ostrich scrolls at 1 each).
+	for _, gone := range []string{"ITEM_MALL_REVERSE_RETURN_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL", "ITEM_COS_C_OSTRICH_SCROLL"} {
+		if _, ok := weights[gone]; ok {
+			t.Fatalf("%s is back in the table; the owner's drop rule took it out", gone)
+		}
 	}
 	for _, codename := range ChristmasLaterGifts {
 		if weights[codename] != balloonWeight {
