@@ -1,0 +1,1238 @@
+{
+  "format": "opensro-temple-attendant-source-v1",
+  "sourceSHA256": "b4d85a043ebce36c8704768dce0dfa63ff9418c8489241d8441b7902e28fa37a",
+  "worlds": {
+    "63": [
+      {
+        "nest": 30044,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 30047,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 30048,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33309,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33310,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33311,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "64": [
+      {
+        "nest": 30214,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 30215,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 30216,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33312,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33313,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33314,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "65": [
+      {
+        "nest": 30427,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 30428,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 30429,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33315,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33316,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33317,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "66": [
+      {
+        "nest": 30656,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 30657,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 30658,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33318,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33319,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33320,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "69": [
+      {
+        "nest": 30842,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 30843,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 30919,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33328,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      },
+      {
+        "nest": 33329,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33331,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33332,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      }
+    ],
+    "70": [
+      {
+        "nest": 31154,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 31155,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 31156,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33333,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33334,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33335,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33336,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "77": [
+      {
+        "nest": 31227,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 29427,
+        "x": 330.04998779296875,
+        "y": -780.0,
+        "z": 1412.030029296875,
+        "direction": 0
+      },
+      {
+        "nest": 31228,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 29427,
+        "x": 183.0500030517578,
+        "y": -780.0,
+        "z": 1578.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 31826,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28663,
+        "x": 1899.22998046875,
+        "y": -981.0,
+        "z": 1261.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 33363,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28657,
+        "x": 1771.6800537109375,
+        "y": -870.0,
+        "z": 1231.4000244140625,
+        "direction": 0
+      },
+      {
+        "nest": 33365,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 27636,
+        "x": 1273.949951171875,
+        "y": -850.0,
+        "z": 283.0199890136719,
+        "direction": 0
+      },
+      {
+        "nest": 33366,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28920,
+        "x": 786.239990234375,
+        "y": -890.0,
+        "z": 155.83999633789062,
+        "direction": 0
+      }
+    ],
+    "67": [
+      {
+        "nest": 31342,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 31343,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 31344,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33321,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33322,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33323,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "68": [
+      {
+        "nest": 31701,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32484,
+        "x": 1196.3699951171875,
+        "y": 700.25,
+        "z": 975.5999755859375,
+        "direction": 0
+      },
+      {
+        "nest": 31702,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32484,
+        "x": 896.239990234375,
+        "y": 692.1599731445312,
+        "z": 1122.5400390625,
+        "direction": 0
+      },
+      {
+        "nest": 31703,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 31459,
+        "x": 395.92999267578125,
+        "y": 792.469970703125,
+        "z": 1775.3299560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33324,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31717,
+        "x": 1153.0699462890625,
+        "y": 647.3599853515625,
+        "z": 1763.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33325,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31972,
+        "x": 453.45001220703125,
+        "y": 765.8699951171875,
+        "z": 1741.9100341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33326,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 31715,
+        "x": 295.25,
+        "y": 790.47998046875,
+        "z": 447.2799987792969,
+        "direction": 0
+      }
+    ],
+    "79": [
+      {
+        "nest": 31953,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28644,
+        "x": 1414.2900390625,
+        "y": -255.0,
+        "z": 1575.1600341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33136,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28644,
+        "x": 1484.1500244140625,
+        "y": -257.0,
+        "z": 1670.5799560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33379,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28647,
+        "x": 1860.699951171875,
+        "y": -220.0,
+        "z": 1262.0400390625,
+        "direction": 0
+      },
+      {
+        "nest": 33380,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28640,
+        "x": 478.260009765625,
+        "y": -120.0,
+        "z": 650.9500122070312,
+        "direction": 0
+      }
+    ],
+    "78": [
+      {
+        "nest": 31959,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 29427,
+        "x": 330.04998779296875,
+        "y": -780.0,
+        "z": 1412.030029296875,
+        "direction": 0
+      },
+      {
+        "nest": 31960,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 29427,
+        "x": 183.0500030517578,
+        "y": -780.0,
+        "z": 1578.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 31961,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28663,
+        "x": 1899.22998046875,
+        "y": -981.0,
+        "z": 1261.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 33367,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 27636,
+        "x": 1273.949951171875,
+        "y": -850.0,
+        "z": 283.0199890136719,
+        "direction": 0
+      },
+      {
+        "nest": 33368,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28920,
+        "x": 786.239990234375,
+        "y": -890.0,
+        "z": 155.83999633789062,
+        "direction": 0
+      },
+      {
+        "nest": 33369,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28657,
+        "x": 1771.6800537109375,
+        "y": -870.0,
+        "z": 1231.4000244140625,
+        "direction": 0
+      }
+    ],
+    "81": [
+      {
+        "nest": 32035,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 29427,
+        "x": 330.04998779296875,
+        "y": -780.0,
+        "z": 1412.030029296875,
+        "direction": 0
+      },
+      {
+        "nest": 32036,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 29427,
+        "x": 183.0500030517578,
+        "y": -780.0,
+        "z": 1578.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 32037,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28663,
+        "x": 1899.22998046875,
+        "y": -981.0,
+        "z": 1261.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 33373,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 27636,
+        "x": 1273.949951171875,
+        "y": -850.0,
+        "z": 283.0199890136719,
+        "direction": 0
+      },
+      {
+        "nest": 33374,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28920,
+        "x": 786.239990234375,
+        "y": -890.0,
+        "z": 155.83999633789062,
+        "direction": 0
+      },
+      {
+        "nest": 33375,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28657,
+        "x": 1771.6800537109375,
+        "y": -870.0,
+        "z": 1231.4000244140625,
+        "direction": 0
+      }
+    ],
+    "82": [
+      {
+        "nest": 32073,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 29427,
+        "x": 330.04998779296875,
+        "y": -780.0,
+        "z": 1412.030029296875,
+        "direction": 0
+      },
+      {
+        "nest": 32074,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 29427,
+        "x": 183.0500030517578,
+        "y": -780.0,
+        "z": 1578.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 32075,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28663,
+        "x": 1899.22998046875,
+        "y": -981.0,
+        "z": 1261.780029296875,
+        "direction": 0
+      },
+      {
+        "nest": 33376,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 27636,
+        "x": 1273.949951171875,
+        "y": -850.0,
+        "z": 283.0199890136719,
+        "direction": 0
+      },
+      {
+        "nest": 33377,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28920,
+        "x": 786.239990234375,
+        "y": -890.0,
+        "z": 155.83999633789062,
+        "direction": 0
+      },
+      {
+        "nest": 33378,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28657,
+        "x": 1771.6800537109375,
+        "y": -870.0,
+        "z": 1231.4000244140625,
+        "direction": 0
+      }
+    ],
+    "71": [
+      {
+        "nest": 32130,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32131,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32132,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33337,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33338,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33339,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33340,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "72": [
+      {
+        "nest": 32319,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32320,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32321,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33341,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33342,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33343,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33344,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "73": [
+      {
+        "nest": 32453,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32454,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32455,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33345,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33346,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33347,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33348,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "74": [
+      {
+        "nest": 32544,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32545,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32546,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33349,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33350,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33351,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33352,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "75": [
+      {
+        "nest": 32632,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32633,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32634,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33353,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33354,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33355,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33356,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "76": [
+      {
+        "nest": 32720,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": 10751.490234375,
+        "y": 165.72000122070312,
+        "z": -6106.83984375,
+        "direction": 0
+      },
+      {
+        "nest": 32721,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 10894.33984375,
+        "y": 159.52000427246094,
+        "z": -6258.10986328125,
+        "direction": 0
+      },
+      {
+        "nest": 32722,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 32786,
+        "x": -705.5900268554688,
+        "y": 143.80999755859375,
+        "z": 1233.0,
+        "direction": 0
+      },
+      {
+        "nest": 33357,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -3780.969970703125,
+        "y": 78.55999755859375,
+        "z": -7943.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33358,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7537.990234375,
+        "y": 78.51000213623047,
+        "z": -1848.4599609375,
+        "direction": 0
+      },
+      {
+        "nest": 33359,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": -7107.7900390625,
+        "y": 161.5800018310547,
+        "z": 3290.8798828125,
+        "direction": 0
+      },
+      {
+        "nest": 33360,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 32786,
+        "x": 2033.9200439453125,
+        "y": 78.51000213623047,
+        "z": -3925.330078125,
+        "direction": 0
+      }
+    ],
+    "80": [
+      {
+        "nest": 32811,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28644,
+        "x": 1414.2900390625,
+        "y": -255.0,
+        "z": 1575.1600341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33137,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28644,
+        "x": 1484.1500244140625,
+        "y": -257.0,
+        "z": 1670.5799560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33381,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28640,
+        "x": 478.260009765625,
+        "y": -120.0,
+        "z": 650.9500122070312,
+        "direction": 0
+      },
+      {
+        "nest": 33382,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28647,
+        "x": 1860.699951171875,
+        "y": -220.0,
+        "z": 1262.0400390625,
+        "direction": 0
+      }
+    ],
+    "83": [
+      {
+        "nest": 32870,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28644,
+        "x": 1414.2900390625,
+        "y": -255.0,
+        "z": 1575.1600341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33138,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28644,
+        "x": 1484.1500244140625,
+        "y": -257.0,
+        "z": 1670.5799560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33383,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28647,
+        "x": 1860.699951171875,
+        "y": -220.0,
+        "z": 1262.0400390625,
+        "direction": 0
+      },
+      {
+        "nest": 33384,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28640,
+        "x": 478.260009765625,
+        "y": -120.0,
+        "z": 650.9500122070312,
+        "direction": 0
+      }
+    ],
+    "84": [
+      {
+        "nest": 32929,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28644,
+        "x": 1414.2900390625,
+        "y": -255.0,
+        "z": 1575.1600341796875,
+        "direction": 0
+      },
+      {
+        "nest": 33139,
+        "codeName": "NPC_INS_EXIT_TELEPORT",
+        "region": 28644,
+        "x": 1484.1500244140625,
+        "y": -257.0,
+        "z": 1670.5799560546875,
+        "direction": 0
+      },
+      {
+        "nest": 33385,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28640,
+        "x": 478.260009765625,
+        "y": -120.0,
+        "z": 650.9500122070312,
+        "direction": 0
+      },
+      {
+        "nest": 33386,
+        "codeName": "NPC_FWORLD_RECALL_PARTY",
+        "region": 28647,
+        "x": 1860.699951171875,
+        "y": -220.0,
+        "z": 1262.0400390625,
+        "direction": 0
+      }
+    ]
+  }
+}

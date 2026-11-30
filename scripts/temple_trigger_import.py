@@ -6,9 +6,11 @@ temple_trigger_import.py - the v1.188 Forgotten World in-world triggers
 SRO_FORGOTTEN_WORLD_ENTRY (requires SRO_CAP110_TEMPLE) stages the trigger
 definitions the server's in-world engine reads, the 52 gate event zones,
 their 52 structure kinds and the notice texts their actions name
-(forgotten-world-triggers-v1188.md claims 1, 4 and 5). Gates are placed by
-the v1.696 client's objectstring.ifo, the source the GOD regions merge
-already reads.
+(forgotten-world-triggers-v1188.md claims 1, 4 and 5). It also stages the
+two attendant NPC character rows, their names and models, and the
+committed placements of the worlds' 132 attendants
+(forgotten-world-attendants.md claim 1). Gates are placed by the v1.696
+client's objectstring.ifo, the source the GOD regions merge already reads.
 
 The switch off removes exactly what the marker records, on a reused tree
 as for the entry layer. Nothing here runs without both switches.
@@ -41,9 +43,13 @@ MARKER = ".opensro-temple-triggers.json"
 CHARACTER_SHARD = "characterdata_370000.txt"
 SKILL_SHARD = "skilldata_370000.txt"
 TRIGGER_FILE = "temple-triggers.json"
+ATTENDANT_FILE = "temple-attendants.json"
 ZONE_IFO = "Data_extracted/navmesh/objectstring.god.portonly.ifo"
 TEXT_ROOT = later_world_import.TEXT_ROOT
 SOURCE = Path(__file__).with_name("data") / "temple-trigger-source.json"
+ATTENDANT_SOURCE = Path(__file__).with_name("data") / "temple-attendant-source.json"
+ATTENDANT_FORMAT = "opensro-temple-attendant-source-v1"
+ATTENDANT_KINDS = ("NPC_FWORLD_RECALL_PARTY", "NPC_INS_EXIT_TELEPORT")
 NAVMESH = Path("Data_extracted") / "navmesh"
 
 
@@ -62,6 +68,24 @@ def enabled(env=os.environ):
 # ================
 def source_zones(source):
 	return {name: row for name, row in source["zones"].items()}
+
+
+# ================
+# attendant_refs
+#
+# The two attendant character rows, converted to the v1.150 layout from
+# the client's character map. A missing row or a row outside the NPC
+# class refuses by codename: the shard's 132 placements must all resolve
+# to one of the two kinds (forgotten-world-attendants.md claim 1).
+# ================
+def attendant_refs(refs):
+	selected = {}
+	for code in ATTENDANT_KINDS:
+		row = refs.get(code)
+		if row is None or not characters.is_npc(row):
+			raise ValueError(f"missing v1.188 attendant NPC row: {code}")
+		selected[code] = characters.convert_character(row)
+	return selected
 
 
 # ================
@@ -115,6 +139,7 @@ def zone_rows(read, zone_names):
 def remove_owned(output, prior):
 	text_root = output / TEXT_ROOT
 	(text_root / TRIGGER_FILE).unlink(missing_ok=True)
+	(text_root / ATTENDANT_FILE).unlink(missing_ok=True)
 	(text_root / CHARACTER_SHARD).unlink(missing_ok=True)
 	(text_root / SKILL_SHARD).unlink(missing_ok=True)
 	cap110.unlist_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
@@ -181,6 +206,9 @@ def add_temple_triggers(vsro_root, native, output, env=os.environ):
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
 	god_import.require_v1696_pin(v1696_root, ("Data",))
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))
+	attendant_evidence = json.loads(ATTENDANT_SOURCE.read_text(encoding="utf-8"))
+	if attendant_evidence.get("format") != ATTENDANT_FORMAT:
+		raise ValueError(f"{ATTENDANT_SOURCE.name} is not {ATTENDANT_FORMAT}")
 	zones = source_zones(evidence)
 	zone_names = set(zones)
 	text_root = output / TEXT_ROOT
@@ -191,13 +219,18 @@ def add_temple_triggers(vsro_root, native, output, env=os.environ):
 		archives, hashes = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
 		read = later_tables.Archive.media(media, index)
-		refs = {code: row for code, row in later_tables.characters(read).items()
-			if code in {zone["structure"] for zone in zones.values()}}
-		missing = sorted({zone["structure"] for zone in zones.values()} - set(refs))
+		gate_codes = {zone["structure"] for zone in zones.values()}
+		character_refs = later_tables.characters(read)
+		gate_refs = {code: row for code, row in character_refs.items()
+			if code in gate_codes}
+		missing = sorted(gate_codes - set(gate_refs))
 		if missing:
 			raise ValueError("the pinned VSRO client lacks gate structures: " + str(missing))
-		staged = later_world_import.stage_kinds("Forgotten World gates", read, refs, text_root, prior,
-			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in refs)
+		# The attendants share the shard, so both kind sets stage in one
+		# allocation; the gate structures keep their characterinfo rows.
+		refs = {**gate_refs, **attendant_refs(character_refs)}
+		staged = later_world_import.stage_kinds("Forgotten World gates and attendants", read, refs, text_root, prior,
+			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in gate_refs, allocation_order=sorted(gate_refs))
 		rows = zone_rows(read, zone_names)
 		zone_path = text_root / "eventzonedata.txt"
 		current = tables.table_rows(zone_path.read_bytes())
@@ -228,9 +261,12 @@ def add_temple_triggers(vsro_root, native, output, env=os.environ):
 	ifo = "JMXVOBJI1000\n" + str(len(placements)) + "\n" + "\n".join(placements) + "\n"
 	write_atomically(output / ZONE_IFO, ifo.encode("latin1"))
 	write_atomically(text_root / TRIGGER_FILE, SOURCE.read_bytes())
+	write_atomically(text_root / ATTENDANT_FILE, ATTENDANT_SOURCE.read_bytes())
 	summary = {"enabled": True, "triggerFile": TRIGGER_FILE, "zoneIds": sorted(zone["id"] for zone in zones.values()),
 		"zoneNames": sorted(zone_names), "assets": models, "archiveHashes": hashes,
 		"sourceSHA256": evidence["sourceSHA256"], "characterShard": CHARACTER_SHARD,
+		"attendantFile": ATTENDANT_FILE, "attendantSourceSHA256": attendant_evidence["sourceSHA256"],
+		"attendants": sum(len(rows) for rows in attendant_evidence["worlds"].values()),
 		**staged, "uiTexts": sorted(set(prior.get("uiTexts", [])) | set(ui_added))}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary

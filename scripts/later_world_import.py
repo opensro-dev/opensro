@@ -396,6 +396,21 @@ def fill_layer_english(texts, english):
 
 
 # ================
+# allocation_codes
+#
+# The order characters allocate in: the codes in first, in that order,
+# then the rest as given. A caller's priority list keeps the ids an
+# earlier family had before a second family joined its import, on a
+# clean tree and on a rebuild alike.
+# ================
+def allocation_codes(codes, first=()):
+	codes = list(codes)
+	present = set(codes)
+	lead = list(dict.fromkeys(code for code in first if code in present))
+	return lead + [code for code in codes if code not in set(lead)]
+
+
+# ================
 # stage_kinds
 #
 # Stage converted later kinds into the variant: allocate their
@@ -404,13 +419,14 @@ def fill_layer_english(texts, english):
 # the skill manifest, add their names, and merge their skill effects
 # and characterinfo rows. refs maps codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
-# import claims; extra_skills names skills to stage that no kind's
-# skill columns reach, and authored_skills are whole skill rows the
+# import claims; allocation_order names codes that allocate before the
+# rest (allocation_codes); extra_skills names skills to stage that no
+# kind's skill columns reach, and authored_skills are whole skill rows the
 # import writes itself (port-only content no client carries), staged the
-# same way under identities above the later client's. unnamed names kinds the later client authors
-# with a name symbol it gives no text row (Muhan's change forms, all
-# SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged without one, as
-# the client ships them; every other name without a row refuses, by
+# same way under identities above the later client's. unnamed names kinds
+# the later client authors with a name symbol it gives no text row (Muhan's
+# change forms, all SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged
+# without one, as the client ships them; every other name without a row refuses, by
 # symbol. english maps a name symbol to the English the layer authors
 # for it (fill_layer_english). A kind the tree already holds (native,
 # or an earlier layer's) refuses by name: one codename stands in one
@@ -425,13 +441,14 @@ def fill_layer_english(texts, english):
 # exactly what this build owned.
 # ================
 def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shard, info_owned, extra_skills=(),
-		unnamed=frozenset(), english=None, extra_effect_bases=(), authored_skills=()):
+		unnamed=frozenset(), english=None, allocation_order=(), extra_effect_bases=(), authored_skills=()):
 	native_chars = cap110.tree_characters(text_root, character_shard)
 	standing = sorted(set(refs) & {r[2] for r in native_chars if len(r) > 2})
 	if standing:
 		raise ValueError(f"{label} kinds {standing}: each already stands in the character tables")
 	occupied = published_ids.occupied_objects(text_root, (character_shard,))
-	allocated = cap110.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
+	allocated = cap110.allocate_characters(occupied,
+		allocation_codes(sorted(refs), allocation_order), prior.get("characters", {}))
 	for code, row in refs.items():
 		row[1] = str(allocated[code])
 	native_skills = cap110.tree_skills(text_root, skill_shard)
