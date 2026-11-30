@@ -316,14 +316,78 @@ func (rt *Runtime) prepareUniqueDrops(ctx uniqueDropContext) []grounditem.Item {
 // guaranteed reward must not go missing on an ordinary draw.
 const uniqueSealAttempts = 32
 
+// uniqueSunChanceDomain is the domain the per-unique Sun chances are counted
+// in: 10000 means a guaranteed Sun every kill.
+const uniqueSunChanceDomain uint32 = 10000
+
+// uniqueSunChances is the guaranteed Seal of Sun chance of each field unique,
+// in uniqueSunChanceDomain units, keyed by the shipped base codename (owner
+// 2026-11-30). A build-locked STR/INT copy shares its base's chance; every
+// other unique, and an _L2/_L3 or _CLON row, draws no Sun at all. The
+// website's catalogue publishes this same table.
+var uniqueSunChances = map[string]uint32{
+	"MOB_CH_TIGERWOMAN": 100,  // Tiger Girl
+	"MOB_EU_KERBEROS":   100,  // Cerberus
+	"MOB_AM_IVY":        500,  // Captain Ivy
+	"MOB_OA_URUCHI":     500,  // Uruchi
+	"MOB_KK_ISYUTARU":   800,  // Isyutaru
+	"MOB_TK_BONELORD":   1000, // Lord Yarkan
+	"MOB_RM_TAHOMET":    1500, // Demon Shaitan
+	"MOB_TQ_WHITESNAKE": 5000, // BeakYung the White Viper
+	"MOB_TQ_BLACKSNAKE": 2500, // SoSo the Black Viper
+}
+
+/*
+================
+uniqueSunChance
+
+The guaranteed Seal of Sun chance of this unique, in uniqueSunChanceDomain
+units, and whether the unique has one at all. The codename is the reference's
+own, so a build-locked copy resolves through its base (monster.
+StrIntBaseCodename).
+================
+*/
+func uniqueSunChance(codename string) (uint32, bool) {
+	if chance, ok := uniqueSunChances[codename]; ok {
+		return chance, true
+	}
+	if base, ok := monster.StrIntBaseCodename(codename); ok {
+		return uniqueSunChances[base], true
+	}
+	return 0, false
+}
+
+/*
+================
+rollUniqueSun
+
+Whether this unique kill leaves its guaranteed Seal of Sun. The draw happens
+only for a unique the table names with a positive chance, so a unique outside
+it consumes no roll. false, false is a failed draw; the caller keeps the
+drops it already has.
+================
+*/
+func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
+	chance, ok := uniqueSunChance(codename)
+	if !ok || chance == 0 {
+		return false, true
+	}
+	roll, ok := rt.rollCombinedMillion()
+	if !ok {
+		return false, false
+	}
+	return roll%uniqueSunChanceDomain < chance, true
+}
+
 /*
 ================
 uniqueSealRewards
 
-The seal tiers one unique kill rewards, in drop order, with the draw each is
-guaranteed on: 0 means every kill. Owner decision 2026-12-01 (superseding
-2026-10-26): a Star every kill, a Moon one kill in five and a Sun one kill
-in ten, on top of whatever the ordinary rare rolls bring.
+The seal tiers every unique kill rewards unconditionally, in drop order, with
+the draw each is guaranteed on: 0 means every kill. Owner decision
+2026-12-01 (superseding 2026-10-26): a Star every kill and a Moon one kill in
+five. The Sun is not here: it is the unique's own chance (uniqueSunChances),
+drawn last so the reward order stays Star, Moon, Sun.
 ================
 */
 var uniqueSealRewards = []struct {
@@ -332,7 +396,23 @@ var uniqueSealRewards = []struct {
 }{
 	{enterworld.SealStar, 0},
 	{enterworld.SealMoon, 5},
-	{enterworld.SealSun, 10},
+}
+
+/*
+================
+UniqueSunChances
+
+The guaranteed Seal of Sun chance of every unique, in per-10000 units, keyed
+by base codename. It is a copy of the table, so a reader cannot change the
+rule the server rolls; the website's catalogue publishes it.
+================
+*/
+func UniqueSunChances() map[string]uint32 {
+	chances := make(map[string]uint32, len(uniqueSunChances))
+	for codename, chance := range uniqueSunChances {
+		chances[codename] = chance
+	}
+	return chances
 }
 
 /*
@@ -340,11 +420,12 @@ var uniqueSealRewards = []struct {
 prepareUniqueSeals
 
 One unique kill's guaranteed sealed equipment: the highest degree the drop
-level offers (loot.SealGroupAt; degree 9 at the native cap, degree 11 once
-the cap-110 catalog moves it), one named seal each. The Star leaves every
-kill, the Moon one in five, the Sun one in ten (uniqueSealRewards). The
-seal rates and the Sun class widening do not thin these: they are the
-reward, not a rare roll.
+level offers (loot.SealGroupAt; degree 9 at the native cap, degree 10 at cap
+100, degree 11 once the cap-110 catalog fills it), one named seal each. The
+Star leaves every kill, the Moon one in five (uniqueSealRewards) and the Sun
+at the unique's own chance (uniqueSunChances), so a unique outside the table
+leaves no Sun at all. The seal rates and the Sun class widening do not thin
+these: they are the reward, not a rare roll.
 ================
 */
 func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
@@ -367,15 +448,36 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 				continue
 			}
 		}
-		group, ok := loot.SealGroupAt(level, reward.tier)
-		if !ok {
-			continue
+		if item, ok := rt.prepareGuaranteedSeal(level, reward.tier, country, ctx); ok {
+			drops = append(drops, item)
 		}
-		if item, ok := rt.prepareSealEquipment(country, group, level, ctx); ok {
+	}
+	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.Codename)
+	if !ok {
+		return drops
+	}
+	if sun {
+		if item, ok := rt.prepareGuaranteedSeal(level, enterworld.SealSun, country, ctx); ok {
 			drops = append(drops, item)
 		}
 	}
 	return drops
+}
+
+/*
+================
+prepareGuaranteedSeal
+
+One guaranteed seal tier at the drop level: the degree's seal bucket for the
+tier and its sealed pick.
+================
+*/
+func (rt *Runtime) prepareGuaranteedSeal(level uint8, tier int, country uint8, ctx uniqueDropContext) (grounditem.Item, bool) {
+	group, ok := loot.SealGroupAt(level, tier)
+	if !ok {
+		return grounditem.Item{}, false
+	}
+	return rt.prepareSealEquipment(country, group, level, ctx)
 }
 
 /*

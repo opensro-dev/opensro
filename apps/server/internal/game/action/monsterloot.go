@@ -183,24 +183,52 @@ const dropGradeSeven = 7
 uniqueDropTableLevel
 
 The level a unique's equipment tables roll at. Native, and with
-SRO_UNIQUE_MAX_LEVEL_LOOT off, it is the unique's own level. On, a unique
-in the installed catalog's top loot band (loot.UniqueInTopLootBand: own
-level within ten of the top) rolls at the shard's highest installed level
-(loot.UniqueDropLevel: 90 native, 110 with the cap-110 catalog), never
-below the unique's own level; every other unique keeps its own level.
-Port-only, not native (owner 2026-10-25, narrowed 2026-10-26): the
-level-gap exemption admitted the capped hunter's kill, and only the
-top-band uniques pay the top table for it.
+SRO_UNIQUE_MAX_LEVEL_LOOT off, it is the unique's own level. On, every
+unique rolls at the level cap's degree (loot.UniqueCapDropLevel: 90 native,
+100 at cap 100, 110 with the cap-110 catalog), whatever the unique's own
+level: a level-120 unique at cap 90 rolls at 90. While
+SRO_ABOVE_DEGREE9_DROPS_OFF runs, the level is clamped to the native 90 so
+that switch keeps its own rule. Port-only, not native (owner 2026-11-30,
+replacing the top-band rule): the level-gap exemption admitted the capped
+hunter's kill, and now every unique pays the cap's table for it.
+
+Runtime.UniqueCapDropLevel overrides the catalogue lookup; production leaves
+it nil, and a test injects the level an absent cap-110 catalogue would hold.
 ================
 */
 func (rt *Runtime) uniqueDropTableLevel(mob monster.Instance) uint8 {
 	if !rt.UniqueRules.MaxLevelLoot || !RollsUniqueDrops(mob.Rarity()) {
 		return mob.Ref.Level
 	}
-	if !loot.UniqueInTopLootBand(mob.Ref.Level) {
-		return mob.Ref.Level
+	resolve := rt.UniqueCapDropLevel
+	if resolve == nil {
+		resolve = loot.UniqueCapDropLevel
 	}
-	return max(mob.Ref.Level, loot.UniqueDropLevel())
+	level := resolve(uniqueLevelCapByte(rt.LevelCap))
+	if rt.AboveDegree9Drops.Off() {
+		level = min(level, loot.NativeDropLevel)
+	}
+	return level
+}
+
+// maxLevelCapByte is the largest shard level cap a byte-keyed loot table can
+// name. The configured caps (90, 100, 110) are far below it; the clamp only
+// keeps a malformed value from wrapping.
+const maxLevelCapByte int64 = 255
+
+/*
+================
+uniqueLevelCapByte
+
+The shard's level cap as the loot tables read it. Zero (or an unset cap)
+stays zero, which UniqueCapDropLevel reads as the native 90.
+================
+*/
+func uniqueLevelCapByte(levelCap int64) uint8 {
+	if levelCap <= 0 {
+		return 0
+	}
+	return uint8(min(levelCap, maxLevelCapByte))
 }
 
 /*
@@ -394,17 +422,16 @@ func (rt *Runtime) prepareEquipmentDrop(
 equipmentGroup
 
 The class an equipment pick rolls from. Native, and for every ordinary
-monster, the level row's own weighted class (selectEquipmentGroup). A
-top-band unique under SRO_UNIQUE_MAX_LEVEL_LOOT draws its ordinary
-(non-seal) equipment from the level's highest class instead, because the
-strength tiers of one degree differ by required level and a unique reward
-should be the top one; below the band the pick keeps the row's own class
-distribution, as do the seal tiers picked by prepareUniqueSeals.
+monster, the level row's own weighted class (selectEquipmentGroup). With
+SRO_UNIQUE_MAX_LEVEL_LOOT on, every unique draws its ordinary (non-seal)
+equipment from that level's highest class instead, because the strength
+tiers of one degree differ by required level and a unique reward should be
+the top one; the seal tiers picked by prepareUniqueSeals keep their own
+selection.
 ================
 */
 func (rt *Runtime) equipmentGroup(monster monster.Instance, level uint8, rare bool) (int, bool) {
-	if !rare && rt.UniqueRules.MaxLevelLoot && RollsUniqueDrops(monster.Rarity()) &&
-		loot.UniqueInTopLootBand(monster.Ref.Level) {
+	if !rare && rt.UniqueRules.MaxLevelLoot && RollsUniqueDrops(monster.Rarity()) {
 		return loot.SpecialEquipmentGroup(level)
 	}
 	return rt.selectEquipmentGroup(level, rare)
@@ -761,12 +788,13 @@ func (rt *Runtime) planMonsterKillLoot(
 			admitted = append(kept, tickets...)
 		}
 	}
-	// Port-only, not native (owner 2026-10-25, rates 2026-12-01):
-	// SRO_UNIQUE_SEAL_DROPS is the unique kill's guarantee — one Seal of
-	// Star every kill, a Moon one in five and a Sun one in ten, at the
-	// highest degree the drop level offers. Appended after admission and
-	// the drop cap like the ticket, so neither can take it; the ordinary
-	// rare rolls may still add seals on top.
+	// Port-only, not native (owner 2026-10-25, rates 2026-12-01 and
+	// 2026-11-30): SRO_UNIQUE_SEAL_DROPS is the unique kill's guarantee —
+	// one Seal of Star every kill, a Moon one in five and a Sun at the
+	// unique's own chance (prepareUniqueSeals), at the highest degree the
+	// drop level offers. Appended after admission and the drop cap like the
+	// ticket, so neither can take it; the ordinary rare rolls may still add
+	// seals on top.
 	if rt.UniqueRules.SealDrops {
 		for _, seal := range rt.prepareUniqueSeals(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}) {
 			seal.OwnerJID = ownerJID
