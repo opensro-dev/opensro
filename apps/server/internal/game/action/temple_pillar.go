@@ -21,9 +21,11 @@ import (
 ================
 triggerTemplePillar
 
-forgotten-world-entry-v1188.md claims 1.1-1.3 (the pillar trigger's condition
-and action rows).
-Excluded kills never consult the simulation RNG.
+forgotten-world-entry-v1188.md claims 1.1-1.3 (the pillar trigger's
+condition and action rows). The pillar lands on the native LOAD_MONSTER
+ring around the event user, not on its exact point
+(trigger-load-monster-v1188.md). Excluded kills never consult the
+simulation RNG.
 ================
 */
 func (rt *Runtime) triggerTemplePillar(division string, killer *enterworld.Character, target monster.Instance, nowMs int64) {
@@ -40,12 +42,9 @@ func (rt *Runtime) triggerTemplePillar(division string, killer *enterworld.Chara
 	if !admitted || uint32(lease.ID) != domain.DefaultWorldInstance {
 		return
 	}
-	// Claim 1.3: the pillar stands at the event user. A named point with
-	// no radius sample is grounded like a nest respawn, so open-world
-	// cave floors (INS_DEFAULT too) admit it where a radius sample is refused.
 	rt.Monsters.SpawnTemplePillar(simulation.QuestMonsterSpawn{
 		Division: division, Population: lease, Codename: code,
-		Position: rt.liveSpawn(simulation.WorldKey(division, killer.Name), killer, nowMs), FixedPosition: true, NowMs: nowMs,
+		Position: rt.liveSpawn(simulation.WorldKey(division, killer.Name), killer, nowMs), NowMs: nowMs,
 	})
 }
 
@@ -53,8 +52,9 @@ func (rt *Runtime) triggerTemplePillar(division string, killer *enterworld.Chara
 ================
 summonTemplePillarOnDeath
 
-Owner decision (port choice): the defeat lane performs the pillar's
-first authored summon skill once. Alive pillars never enter combat AI.
+Native: the pillar's only skill is a death skill, cast once in the dead
+state; a living pillar has no skill it may use, and its tactics carry no
+aggression (v1.188 trace, Forgotten World pillar death summon finding).
 ================
 */
 func (rt *Runtime) summonTemplePillarOnDeath(division string, gid uint32) {

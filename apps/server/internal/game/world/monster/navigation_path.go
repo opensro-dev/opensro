@@ -23,6 +23,39 @@ func (p *NavigationPath) Rest() Pose     { return p.rest }
 func (p *NavigationPath) Goal() Pose     { return p.goal }
 func (p *NavigationPath) Result() uint32 { return p.result }
 
+/*
+================
+NavigationPath.PoseAt
+
+Samples the admitted chord from -> rest at fraction t in [0, 1] using the
+retained surface height owner.
+================
+*/
+func (p *NavigationPath) PoseAt(t float64) Pose {
+	if t <= 0 {
+		return p.from
+	}
+	if t >= 1 {
+		return p.rest
+	}
+	planar := worldgeom.Interpolate(
+		worldgeom.RegionXZ{RegionID: p.from.RegionID, X: p.from.X, Z: p.from.Z},
+		worldgeom.RegionXZ{RegionID: p.rest.RegionID, X: p.rest.X, Z: p.rest.Z},
+		t,
+	)
+	pose := Pose{
+		RegionID: planar.RegionID,
+		X:        planar.X,
+		Y:        p.from.Y + (p.rest.Y-p.from.Y)*t,
+		Z:        planar.Z,
+		Heading:  p.rest.Heading,
+	}
+	if y, ok := p.height(t, pose); ok {
+		pose.Y = y
+	}
+	return pose
+}
+
 // AdoptNavigation binds the immutable path to exactly this segment. A later
 // replacement/settle cannot accidentally reuse an old surface cursor.
 func (m *MoverState) AdoptNavigation(path *NavigationPath) { m.navigation = path }

@@ -28,20 +28,11 @@ var templeHoleTypeIDs = [4]int64{3, 3, 12, 7}
 // The existing item/portal replies carry the low byte of their native
 // 0x18xx/0x1Cxx result word: the Hole handler's (claim 4.3) and the world
 // entry check's, as the reference server maps them to the wire (claim 5).
-// The town-only result below is a
-// separate owner decision (port choice), not a native refusal.
 const (
 	templeUseInInstance uint8 = 0x4b // 0x184b
 	templeUseWorld      uint8 = 0x3e // 0x183e
 	templeUseLevel      uint8 = 0x51 // 0x1851
 	templeUseFull       uint8 = 0x52 // 0x1852
-	// Owner decision (port choice): a Hole opens only in town. The later
-	// client's own text for it (UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN) is
-	// result word 0x1C37 on its instance-world replies, which the item-use
-	// reply cannot carry; until those replies are ported (party recall
-	// slice), the refusal is the native category-01 "cannot be used" byte.
-	templeUseNotTown    uint8 = 0x3e
-	templeUnknownGate   uint8 = 0x02 // Existing unknown-gid portal response.
 	templeEnterFull     uint8 = 0x25 // 0x1C25
 	templeEnterOutfit   uint8 = 0x2b // 0x1C2B: job or PvP cape
 	templeEnterLevel    uint8 = 0x2c // 0x1C2C
@@ -54,8 +45,10 @@ const (
 ================
 useTempleHole
 
-Claim 4.3 (the reference server's Hole handler) supplies the native checks. Owner decision (port
-choice): require town after these checks, with no party requirement. Only
+Claim 4.3 (the reference server's Hole handler) supplies the native checks.
+Its only location rule is the instance-world refusal: a Hole is accepted
+anywhere in the normal world, with no party requirement and no town or
+region flag (v1.188 trace, Forgotten World hole location finding). Only
 successful allocation and gate creation consume the Hole and its cooldown.
 ================
 */
@@ -87,12 +80,6 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		// 62-64). Remove this refusal with the Flame interior slice.
 		*result = itemUseFailure(templeUseWorld)
 		result.DiagnosticRefusal = "port-only: Flame Mountain interior is not available"
-		return false
-	}
-	// Owner decision (port choice): use the existing live-position town
-	// predicate (_RefRegion.IsBattleField), shared with party summon/stalls.
-	if !rt.inTown(division, c) {
-		*result = itemUseFailure(templeUseNotTown)
 		return false
 	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
@@ -152,8 +139,11 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 ================
 templeGateVisibleTo
 
-Owner decision (port choice): private gates behave as unknown gids to
-other characters, for both selection and entry. Shared gates have no owner.
+Native: the Hole's gate admits only the character who used the Hole, and
+another player's client never shows it (v1.188 trace, Forgotten World gate
+access finding). The port realises "not shown" by sending the gate only to
+its owner, where v1.188 broadcasts it to the layer and the client skips it:
+the same result for every player. Shared gates have no owner.
 ================
 */
 func templeGateVisibleTo(gate questGate, c *enterworld.Character) bool {
@@ -164,13 +154,16 @@ func templeGateVisibleTo(gate questGate, c *enterworld.Character) bool {
 ================
 templeGateRefusal
 
-Claim 5.2 (the world entry check and its wire mapping): checks in native order after the
-owner decision (port choice): only the Hole user can see or enter its gate.
+Claim 5.2 (the world entry check and its wire mapping): checks in native
+order. The gate's access rule runs first, as native runs it before the
+destination check: a character other than the Hole's user is refused with
+0x1C2F, even though its client never shows the gate (Forgotten World gate
+access finding, claim 3).
 ================
 */
 func (rt *Runtime) templeGateRefusal(division string, c *enterworld.Character, gate questGate, nowMs int64) uint8 {
 	if !templeGateVisibleTo(gate, c) {
-		return templeUnknownGate
+		return errCodeGateNoRight
 	}
 	if !monster.ForgottenWorldEntryEnabled() || rt.Monsters == nil {
 		return errCodeGateMoveFailed

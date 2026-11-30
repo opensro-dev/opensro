@@ -79,6 +79,8 @@ type Waypoint struct {
 	Chokepoint     bool
 	// Scenic marks a solo Trader's off-road bend; a run stuck on it skips it.
 	Scenic bool
+	// Roam marks a local stroll or formation drift that never searches a detour road.
+	Roam bool
 }
 
 /*

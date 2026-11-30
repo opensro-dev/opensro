@@ -292,6 +292,90 @@ func (r *Runtime) ObserveVitals(division, name string, hp, mp int64, transportLo
 
 /*
 ================
+ActorObservation
+
+Authoritative server-actor vitals and cargo state sampled once per tick.
+================
+*/
+type ActorObservation struct {
+	HP, MP          int64
+	COSHP, COSMaxHP int64
+	TransportLost   bool
+	HasCargo        bool
+}
+
+/*
+================
+ObserveActorPreStep
+
+Applies cargo, character vitals, transport vitals, and escort-rejoin checks
+under a single Runtime lock hold on the 100ms tick.
+================
+*/
+func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservation, nowMs int64) bool {
+	r.mu.Lock()
+	unit := r.findAgentLocked(division, name)
+	if unit == nil {
+		r.mu.Unlock()
+		return false
+	}
+	if unit.Role == RoleThief {
+		unit.carriesGoods = obs.HasCargo
+	}
+	if unit.Role == RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 && !obs.HasCargo {
+		unit.CargoStacks = 0
+	}
+	mustRejoin := r.escortMustRejoinLocked(unit)
+	if unit.RespawnPending {
+		r.mu.Unlock()
+		return mustRejoin
+	}
+	if obs.COSMaxHP <= 0 {
+		unit.transportHPPercent = FullHPPercent
+	} else {
+		unit.transportHPPercent = HPPercent(obs.COSHP, obs.COSMaxHP)
+	}
+	if unit.DeadUntilMs > 0 {
+		if obs.HP > 0 {
+			r.reviveInPlaceLocked(unit, obs.HP, obs.MP)
+			if unit.Role == RoleTrader && obs.TransportLost {
+				r.completeRespawnLocked(unit, nowMs)
+			}
+		} else if nowMs >= unit.DeadUntilMs {
+			r.completeRespawnLocked(unit, nowMs)
+		}
+		mustRejoin = r.escortMustRejoinLocked(unit)
+		r.mu.Unlock()
+		return mustRejoin
+	}
+	if obs.TransportLost && obs.HP > 0 && unit.Role == RoleTrader {
+		stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
+		regionID := unit.RegionID
+		unit.CargoStacks = 0
+		r.contracts.Cancel(unit.Division, unit.Name)
+		r.completeRespawnLocked(unit, nowMs)
+		mustRejoin = r.escortMustRejoinLocked(unit)
+		r.mu.Unlock()
+		r.memories.RecordRobberyOrKill(division, name, "", stolenGold, regionID, "", nowMs)
+		return mustRejoin
+	}
+	dead := obs.HP <= 0
+	if !dead {
+		unit.HP, unit.MP = int(obs.HP), int(obs.MP)
+	}
+	damage := unit.MaxHP
+	r.mu.Unlock()
+	if dead {
+		r.RecordPlayerStrike(division, name, "", damage, true, nowMs)
+		r.mu.Lock()
+		mustRejoin = r.escortMustRejoinLocked(r.findAgentLocked(division, name))
+		r.mu.Unlock()
+	}
+	return mustRejoin
+}
+
+/*
+================
 ObserveTransportVitals
 
 Tracks active transport HP percentage for trader potion sustain.

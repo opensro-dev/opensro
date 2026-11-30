@@ -21,9 +21,12 @@ import (
 ================
 SpawnTemplePillar
 
-Claim 1.3 of forgotten-world-entry-v1188.md: one pillar at the event
-user, p=0.001.
-Port choice: zero offset, no cap, ordinary area-unload lifetime.
+Claim 1.3 of forgotten-world-entry-v1188.md: one pillar on p=0.001, rolled
+once per qualifying kill. The pillar then lands through the shared
+LOAD_MONSTER placement (SpawnLoadMonster): the v1.188 trigger action's
+300-unit banded ring, with its rarity-0 blocked-point rule
+(trigger-load-monster-v1188.md). Port choice: no cap, ordinary area-unload
+lifetime.
 ================
 */
 func (s *MonsterState) SpawnTemplePillar(request QuestMonsterSpawn) bool {
@@ -41,13 +44,17 @@ func (s *MonsterState) SpawnTemplePillar(request QuestMonsterSpawn) bool {
 	request.TacticsFrom = &monster.NestRow{Controls: controls, HasControls: true,
 		SightRange: float64(controls.SightRange), Aggressive: controls.AggressType == 0,
 		TargetPolicy: controls.ChangeTarget, NativeTacticsFlags: controls.Flags}
+	// The trigger row's NUM_INPUT_1 is 0 for every pillar: the monster
+	// spawns at rarity 0, which is the rarity a blocked point drops.
+	request.HasRarity, request.Rarity = true, 0
 	s.mu.Lock()
 	rolled := s.random() < temple.PillarProbability
 	s.mu.Unlock()
 	if !rolled {
 		return false
 	}
-	return s.SpawnQuestMonster(request)
+	_, spawned := s.SpawnLoadMonster(request)
+	return spawned
 }
 
 // Claim 2.2: the reference server's summon consumer caps each tuple at 50.
@@ -57,9 +64,14 @@ const templeSummonTupleLimit = 50
 ================
 SpawnTemplePillarDeath
 
-Owner decision (port choice): perform the authored ssou once on death,
-with independent children at the pillar's position. They must outlive the
-corpse instead of inheriting the ordinary live-summoner control binding.
+Native: the pillar's only skill is a death skill (AI type 'D'), cast once
+while the monster is in the dead state; nothing fires while it lives, and
+it has no HP-band or timed skill (v1.188 trace, Forgotten World pillar
+death summon finding). The port casts the authored ssou once on death,
+placing each child on the ordinary skill-summon ring around the pillar
+(the summon path's own banded distance and angle, forgotten-world-entry
+claim 2.2), with independent children (port choice: they must outlive the
+corpse rather than inherit the ordinary live-summoner control binding).
 ================
 */
 func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill monster.SummonSkill, nowMs int64) int {
@@ -95,11 +107,18 @@ func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill
 		if entry.RefObjID == 0 {
 			continue
 		}
+		ref := s.template.Refs[entry.RefObjID]
 		count := min(monster.SummonRandomWord(s.random())%(entry.Maximum-entry.Minimum+1)+entry.Minimum, templeSummonTupleLimit)
+		radius := parent.BodyRadius() + ref.BodyRadius + 30
 		for i := uint32(0); i < count; i++ {
+			point := summonRingPoint(ref.RefObjID, pose, radius, s.randomWord)
+			point, valid := s.resolveSpawnGround(point, pose.Y)
+			if !valid {
+				continue
+			}
 			requests = append(requests, QuestMonsterSpawn{
-				Division: division, Population: state.lease, Codename: s.template.Refs[entry.RefObjID].Codename,
-				Position: Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, FixedPosition: true, NowMs: nowMs,
+				Division: division, Population: state.lease, Codename: ref.Codename,
+				Position: Spawn{RegionID: point.RegionID, X: point.X, Y: point.Y, Z: point.Z}, FixedPosition: true, NowMs: nowMs,
 				HasRarity: true, Rarity: entry.Grade & 15, TacticsGrade: entry.Grade,
 			})
 		}

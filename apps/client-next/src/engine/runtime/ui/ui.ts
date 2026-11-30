@@ -19,6 +19,10 @@ const ACTION_EXCHANGE = 1006;
 const JOB_ALIAS_MODIFY_GOLD_PER_LEVEL = 50000;
 // The native trade table holds a u32 of gold (0x706D move 0x0D).
 const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
+// The native ceiling on the gold one item move carries (0x5f5e100): a
+// ground drop past it lands at the ceiling whatever the draft says, and
+// no raised-cap setting widens a drop the way it widens a deposit.
+const NATIVE_GOLD_DROP_MAX = 100000000n;
 // GDR_COS_INFO_NAME_BTN in ifcosinfo.txt: the pet's Name button.
 const COS_INFO_NAME_BUTTON = 26;
 // The Friends list (iffriend.txt id 30, 328 x 256): eleven 23-pixel
@@ -10757,7 +10761,10 @@ export function createUi( ports: UiPorts ) {
 					// A withdrawal rides the same native u32 (only deposits widen),
 					// so its draft clamps to that width too: a draft no confirm
 					// could send left the button dead on a room past the range
-					// (BR-261129-1959-9E49).
+					// (BR-261129-1959-9E49). A ground drop clamps to the item
+					// move's native ceiling over the bag's gold: an oversized
+					// draft confirmed fine and the drop silently landed at the
+					// ceiling instead of the typed amount (#4901).
 					const raw = event.value.replace( /[^0-9]/g, "" ).slice( 0, 20 ),
 						carried = BigInt( view?.gameplay?.progression?.gold ?? 0 ),
 						depositCap = storageGoldDepositLimit( view?.gameplay?.storageGoldDepositLimit ),
@@ -10766,6 +10773,8 @@ export function createUi( ports: UiPorts ) {
 							(room > NATIVE_TRADE_GOLD_MAX ? NATIVE_TRADE_GOLD_MAX : room) :
 							goldDialog === "deposit" && carried > depositCap ?
 							depositCap :
+							goldDialog === "drop" && carried > NATIVE_GOLD_DROP_MAX ?
+							NATIVE_GOLD_DROP_MAX :
 							goldDialog === "exchange" && view?.gameplay?.wideTradeGold !== true &&
 								carried > NATIVE_TRADE_GOLD_MAX ?
 							NATIVE_TRADE_GOLD_MAX :

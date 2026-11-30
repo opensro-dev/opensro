@@ -144,7 +144,7 @@ TestArenaStoreTabsLeaveTheJanganTabsWhereTheRosterPutsThem
 ================
 */
 func TestArenaStoreTabsLeaveTheJanganTabsWhereTheRosterPutsThem(t *testing.T) {
-	jangan := janganAlchemyTabGoods()
+	jangan := janganAlchemyTabGoods(false)
 	if len(jangan) == 0 {
 		t.Skip("no Jangan alchemy goods")
 	}

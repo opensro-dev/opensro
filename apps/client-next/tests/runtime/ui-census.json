@@ -3646,7 +3646,7 @@
 					"writes": 2
 				},
 				"gold": {
-					"reads": 3,
+					"reads": 4,
 					"writes": 1
 				},
 				"inventory": {

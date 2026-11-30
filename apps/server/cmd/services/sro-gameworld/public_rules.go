@@ -209,6 +209,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
 	xlPotionsOn, _ := commerce.JanganXLPotionsFromEnv()
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
+	aboveDegree9GoodsOff, _ := commerce.AboveDegree9GoodsOffFromEnv()
 	thiefCartTownAreasOn, _ := townarea.ThiefCartTownAreasFromEnv()
 	petPages, _ := companion.PetInventoryPagesFromEnv()
 	storagePages, _ := storagePagesFromEnv()
@@ -265,7 +266,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Instanced group hunting for the optional cap-110 expansion."},
 			{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
 				Native: "There is no way into Forgotten World.",
-				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used in town opens a gate to Togui Village or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices. Flame Mountain stays closed.",
+				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices. Flame Mountain stays closed.",
 				Why:    "Ports the v1.188 entry chain for the optional Forgotten World."},
 			{Flag: monster.EnvSkytemple, On: monster.SkytempleEnabled(),
 				Native: "There is no Sky Temple.",
@@ -444,6 +445,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Monsters drop items of every degree their level allows, degree 10 and 11 included in the new areas.",
 				Now:    "No monster drops an item above degree 9: equipment, elixirs, Lucky Powder, stones, tablets or elements. Every degree-9-and-below drop keeps its chance, and items already owned are kept.",
 				Why:    "The level cap stays 90 while community polls decide what the new areas drop; this keeps new degree-10 gear out of the economy until they close."},
+			{Flag: commerce.EnvAboveDegree9GoodsOff, On: aboveDegree9GoodsOff,
+				Native: "The port's later-client stock sells degree 10 stones and degree 10-11 Lucky Powder in the shops, and degree 10-11 Astral and Immortal stones in the Item Mall.",
+				Now:    "No shop and no Item Mall sells an item above degree 9: Jangan's 10th-degree tab is gone, and degree 9 is the strongest stone or powder on any shelf. Items already owned are kept.",
+				Why:    "The level cap stays 90, so degree 10+ items stay out of the economy from every source, shops included; the switch brings the stock back when the cap rises."},
 			{Flag: nasrun.Env, On: nasrun.Enabled(os.Getenv(nasrun.Env)), Native: "Avatar storage holds four avatars: hat, dress, attachment and flag.", Now: "A fifth avatar socket holds a Devil's Spirit. The Item Mall lists Spirits and extension gear, and with SRO_MALL_CATEGORIES on also the authored Sabakun's Jewel offer, unless SRO_NASRUN_UNIQUE_DROPS reserves the Spirits and the jewel for uniques.", Why: "Optional port-only step toward the later Devil's Spirit (#3456)."},
 			{Flag: nasrun.UniqueDropsEnv, On: nasrun.UniqueDropsEnabled(os.Getenv),
 				Native: "The later Item Mall sells Devil's Spirits; uniques award no Spirit tokens or lucky drops.",

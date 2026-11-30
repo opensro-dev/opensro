@@ -94,11 +94,26 @@ A layer's absolute deadline closes it after two hours. An empty layer remains av
 from allocation or the last resident's departure; entry resets that empty clock. Closure removes the gate
 and returns residents to their InstanceReturn anchor. Login into a closed allocation restores the anchor
 or the appointed rebirth point, without allocating a world from a saved packed ID. Gate access is checked
-in one function. Owner decision (port choice): only the Hole user sees and can select or enter the gate;
-no party is needed. Hole use requires town via the same live-position `_RefRegion.IsBattleField` predicate
-as party summon/stalls. A Hole used outside town answers the native item-use refusal `0x3E` ("cannot be used"). The later client's own
-text for it, `UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN`, is result word `0x1C37` on its instance-world replies
-(v1.696 client router at `0xbe95cd`), which arrive with the party recall slice.
+in one function.
+
+Two rules the first entry build had as port choices are native:
+
+- **A Hole works anywhere outside an instance world.** Neither the server nor either client tests a town,
+  a safe zone, a region type or a region flag; `0x184b` is the only location refusal, and it is a Type-1
+  (instance) world. The clients' town wording is the message for that refusal.
+- **The Hole's gate is owner-only.** It admits only the character who used the Hole, never a party member,
+  and another player's client never shows it. A use by anyone else answers the access rule's refusal
+  `0x1C2F`. The port realises "not shown" by sending the gate to its owner alone, where v1.188 broadcasts
+  it into the layer and the client skips it: the same result for every player.
+
+A pillar that a qualifying kill spawns lands on the native 300-unit banded ring around the killer: 70 of
+101 rolls land in 200..300 units, 20 in 100..200 and 11 in 0..100, with a uniform angle and a facing
+drawn apart (the trigger action's LOAD_MONSTER placement). The spawn resolves both the killer's point and
+the landing point, then line-checks the walk between them: a blocked walk leaves the rarity-0 pillar
+unspawned instead of moving it onto the killer, where a monster of another rarity lands there. The pillar
+summons its authored `ENVY_DROP` monsters only when it dies: its one skill is a death skill cast once in
+the dead state, its tactics carry no aggression, and nothing fires while it lives. Each `ENVY_DROP` lands
+on its own point of the ordinary skill-summon ring around the pillar, independent of the corpse.
 
 The retail backup's 22 Hole drop rows preserve their authored 0..1 tries and ratios 0.3/0.2/0.2/0.1 by
 grade, so the effective per-kill rate includes the zero-try outcome. `import_temple_entry_evidence.py`
@@ -107,23 +122,27 @@ reads only this hash-pinned retail backup; the older loot evidence generator rem
 The Nomad job variable is outside the worktree in the private ops tree and has not been applied here.
 The entry flag remains off by default, and `config/shard-settings.json` is unchanged.
 
-The plan's port choices are:
+The entry slice's rules are:
 
-| Point left open by the finding | Port choice |
+| Point | Rule |
 | --- | --- |
-| Pillar lifetime and caps | No cap; ordinary spawned monster until killed or its area unloads |
-| Pillar summon timing | Owner decision (port choice): passive while alive; default ssou tuples once on death, at its position |
-| Hole town or party requirement | Owner decision (port choice): town only; no party |
-| Gate access | Owner decision (port choice): owner-only publication, selection and entry; native entry checks still apply |
+| Pillar lifetime and caps | Port choice: no cap; ordinary spawned monster until killed or its area unloads |
+| Pillar landing | Native: the 300-unit banded ring around the killer; a blocked walk drops the rarity-0 pillar |
+| Pillar summon timing | Native: the only skill is a death skill, cast once in the dead state; nothing while alive |
+| Hole location rule | Native: anywhere in the normal world outside an instance world; no party check on use |
+| Gate access | Native: only the character who used the Hole, no party; other clients never show it |
 | Gate lifetime | Until its destination layer closes |
 | Layer lifetime | Authored two-hour deadline and ten-minute empty-remain interval |
 | Death, return and close | Existing instance behavior and InstanceReturn evacuation |
 | Cooldown client notice | Refusal `0x1C32` only; no invented notification packet |
 
-Native provenance: `forgotten-world-entry-v1188.md`, claims 1-7, server SHA-256
-`bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290`.
-The Hole checks (`0x4a08e0`), world checks (`0x609c30`), code mapping (`0x5f9950`),
-entry keeper (`0x60a070`) and summon count (`0x597060`) were read from that executable.
+Native provenance: the research findings `forgotten-world-entry-v1188` (claims 1-7),
+`forgotten-world-hole-location-v1188` (a Hole works anywhere outside an instance world),
+`forgotten-world-gate-access-v1188` (the gate is owner-only and other clients hide it),
+`forgotten-world-pillar-death-summon-v1188` (the pillar summons only on death) and
+`trigger-load-monster-v1188` (the trigger action's landing ring, rarity and parameters), each
+verified against the v1.188 server and clients. The findings cite the disassembly and the shard rows;
+this doc keeps their behaviour, wire words and counts rather than addresses.
 
 ## Phase 2: in-world triggers (#4889)
 
