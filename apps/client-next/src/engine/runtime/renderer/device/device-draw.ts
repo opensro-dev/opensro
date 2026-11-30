@@ -159,9 +159,9 @@ export class DeviceDraw implements GeometryDraw {
 	The draw's submitted counts were chosen outside its arguments
 	buffer (the CPU culls of object-cull.ts and index-cull.ts on
 	adapters without indirect draws): a persistent recording baked the
-	counts it drew with (frame.ts recordPersistent, which trusts that
-	a culled draw's counts are the GPU's), so a changed pair records
-	again. GPU-culled draws never call this; their recordings read
+	counts it drew with (frame.ts recordPersistent, which trusts the
+	owning cull to announce every count it chooses), so a changed pair
+	records again. GPU-culled draws never call this; their recordings read
 	the counts from the arguments buffer.
 	================
 	*/

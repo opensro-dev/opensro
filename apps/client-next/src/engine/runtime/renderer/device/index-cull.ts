@@ -46,6 +46,7 @@ a still camera dispatches nothing and the arguments keep their counts.
 ===========================================================================
 */
 import { RANGE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
+import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { createBufferSlabs, type BufferSlice } from "./buffer-slabs";
 import { DeviceDraw } from "./device-draw";
 import type { Retire } from "./retirement";
@@ -162,12 +163,7 @@ centre xyz and radius, grown by CULL_EPSILON as in the shaders.
 ================
 */
 export function sphereInFrustum( planes: Float64Array, sphere: readonly number[] ): boolean {
-	for ( let plane = 0; plane < PLANES; plane++ ) {
-		const at = plane * 5, length = planes[at + 4]! || 1;
-		const dot = planes[at]! * sphere[0]! + planes[at + 1]! * sphere[1]! + planes[at + 2]! * sphere[2]!;
-		if ( dot / length + planes[at + 3]! / length + sphere[3]! + CULL_EPSILON < 0 ) return false;
-	}
-	return true;
+	return visibleFrustumSphere( planes, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! + CULL_EPSILON );
 }
 
 /*
@@ -510,7 +506,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraw
 						{ binding: 0, resource: { buffer: viewBuffer } },
 						{ binding: 1, resource: { buffer: args! } },
 						{ binding: 2, resource: entry.ranges!.binding },
-						{ binding: 3, resource: entry.source.binding },
+						{ binding: 3, resource: entry.source!.binding },
 						{ binding: 4, resource: { buffer: entry.draw.indices } }
 					]
 				} );

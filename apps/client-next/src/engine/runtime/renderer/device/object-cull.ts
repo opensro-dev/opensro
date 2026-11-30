@@ -230,6 +230,11 @@ export function createObjectCull( device: GPUDevice, retire: Retire, indirectDra
 			argWords[slot * ARG_WORDS + 1] = 0;
 			if ( indirectDraws ) DeviceDraw.drawIndirect( draw, args!, slot * ARG_BYTES );
 			writeSlot( slot, draw, true );
+			// As in index-cull's adopt: until the first cull decides, the CPU
+			// path submits nothing. After writeSlot, which keeps the owner's
+			// count in the slot record (cullOnCpu reads the total from there).
+			// The encode runs first today, so this is parity insurance.
+			if ( !indirectDraws ) DeviceDraw.select( draw, draw.indexCount, 0 );
 		},
 		/*
 		================

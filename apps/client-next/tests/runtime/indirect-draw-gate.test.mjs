@@ -124,6 +124,7 @@ test("on a gated adapter an object draw is chosen on the CPU and never indirect"
 	);
 	cull.adopt( draw, [ 0, 0, 0, 1 ] );
 	assert.equal( draw.indirect, null );
+	assert.equal( draw.instanceCount, 0, "nothing is submitted until the first cull decides" );
 	cull.view( boxPlanes( 100 ), null );
 	cull.encode( encoder );
 	assert.equal( draw.instanceCount, 7, "a sphere in view keeps every instance" );
