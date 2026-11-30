@@ -234,13 +234,15 @@ func (rt *Runtime) selectEquipmentGroup(level uint8, rare bool) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active()) {
+	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active() || rt.SunCurveFix) {
 		// Port-only, not native, beta balance: the degree-9 Star and Moon
 		// band runs to level 94 while the beta seal rates are on
-		// (loot/sealband.go, owner 2026-10-13), and the Sun class is wider
-		// while the Sun rate is (loot/sunscale.go, owner 2026-10-20); the
-		// two compose, band first. Neither, and the roll is the native one.
-		return loot.ComposedRareGroup(level, roll, rt.SealRates.Enabled(), rt.SunRate.MassMultiplier())
+		// (loot/sealband.go, owner 2026-10-13), the Sun class is wider
+		// while the Sun rate is, and the degree-8 Sun class sits at its
+		// floor while the curve fix is (loot/sunscale.go, owners
+		// 2026-10-20 and 2026-12-01); they compose, band first. None of
+		// them, and the roll is the native one.
+		return loot.ComposedRareGroup(level, roll, rt.SealRates.Enabled(), rt.SunRate.MassMultiplier(), rt.SunCurveFix)
 	}
 	return loot.EquipmentGroup(level, rare, roll)
 }
@@ -572,6 +574,11 @@ func (rt *Runtime) prepareEquipmentDropKind(monster monster.Instance, at simulat
 	}, at, droppedBy, now)
 }
 
+// uniquePopTicketCount is the guaranteed Magic Pop tickets of one unique
+// kill (port-only, not native; owner 2026-12-01: two, raised from the one
+// of 2026-10-20).
+const uniquePopTicketCount = 2
+
 // consumableMixNames are the drop mix's names for the planner's seven
 // consumable categories (loot.ConsumableFamilies order).
 var consumableMixNames = [7]string{"potion", "cure", "scroll", "elixir", "ammo", "stone", "tablet"}
@@ -722,32 +729,42 @@ func (rt *Runtime) planMonsterKillLoot(
 		}
 	}
 
-	// Port-only, not native (owner 2026-10-20): with SRO_UNIQUE_POP_TICKET
-	// a unique kill leaves exactly one Magic Pop ticket. The native
-	// assigned rows already carry the card at probability 1.0 (two for
-	// the Bone Lord and the Roc), so every admitted native card is
-	// retired and this one guaranteed card replaces them: never zero,
-	// never two. It is appended after admission and the drop cap, like
-	// the unique prepass, so neither can take it; a plan is one kill
-	// (reward_group.go plans once per kill), so a party kill also leaves
-	// exactly one. Off, the native rows flow as generated.
+	// Port-only, not native (owner 2026-10-20, count raised 2026-12-01):
+	// with SRO_UNIQUE_POP_TICKET a unique kill leaves exactly two Magic
+	// Pop tickets. The native assigned rows already carry the card at
+	// probability 1.0 (two for the Bone Lord and the Roc), so every
+	// admitted native card is retired and the guaranteed two replace
+	// them: never one, never three. They are appended after admission
+	// and the drop cap, like the unique prepass, so neither can take
+	// them; a plan is one kill (reward_group.go plans once per kill), so
+	// a party kill also leaves exactly two. Off, the native rows flow as
+	// generated. If a guaranteed ticket cannot be prepared the native
+	// cards stay, rather than retiring them for a partial guarantee.
 	if rt.UniqueRules.PopTicket && RollsUniqueDrops(monster.Rarity()) {
-		if ticket, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: gacha.CardCodename, Count: 1, Assigned: true}, at, snapshot.Name, now); ok {
+		tickets := make([]grounditem.Item, 0, uniquePopTicketCount)
+		for range uniquePopTicketCount {
+			ticket, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: gacha.CardCodename, Count: 1, Assigned: true}, at, snapshot.Name, now)
+			if !ok {
+				tickets = nil
+				break
+			}
+			ticket.OwnerJID = ownerJID
+			tickets = append(tickets, rt.scatterMonsterDrop(ticket, at, monster.Rarity()))
+		}
+		if tickets != nil {
 			kept := admitted[:0]
 			for _, planned := range admitted {
 				if planned.Codename != gacha.CardCodename {
 					kept = append(kept, planned)
 				}
 			}
-			ticket.OwnerJID = ownerJID
-			ticket = rt.scatterMonsterDrop(ticket, at, monster.Rarity())
-			admitted = append(kept, ticket)
+			admitted = append(kept, tickets...)
 		}
 	}
-	// Port-only, not native (owner 2026-10-25, narrowed 2026-10-26):
+	// Port-only, not native (owner 2026-10-25, rates 2026-12-01):
 	// SRO_UNIQUE_SEAL_DROPS is the unique kill's guarantee — one Seal of
-	// Star every kill and a Moon one in ten, at the highest degree the drop
-	// level offers. There is no guaranteed Sun. Appended after admission and
+	// Star every kill, a Moon one in five and a Sun one in ten, at the
+	// highest degree the drop level offers. Appended after admission and
 	// the drop cap like the ticket, so neither can take it; the ordinary
 	// rare rolls may still add seals on top.
 	if rt.UniqueRules.SealDrops {

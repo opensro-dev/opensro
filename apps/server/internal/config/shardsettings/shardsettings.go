@@ -496,6 +496,9 @@ var Settings = []Setting{
 	// v1.150 machine. Server and browser: the pool rides the public
 	// references, not the catalogue.
 	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
+	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
 	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
 	// only: the catalogue publishes no Magic Pop pool, so nothing it
 	// publishes changes; a pool export is its own change (#2542).
@@ -729,6 +732,11 @@ var Settings = []Setting{
 	// is capped at the Moon class's width, so a Sun expects about twice
 	// a Moon's kills; the cap supersedes the eleven-a-week calibration.
 	{Env: "SRO_SUN_DROP_RATE", NomadVar: "sun_drop_rate", Default: "2", Catalogue: true},
+	// Owner, 2026-12-01: the degree-8 Sun class widens to the degree-9
+	// class's effective width, so no degree's field Sun is the harder one
+	// (progression/suncurve.go); the shipped shard names it explicitly
+	// because the rate above defaults on.
+	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
 	// always leave exactly one Magic Pop ticket; "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},

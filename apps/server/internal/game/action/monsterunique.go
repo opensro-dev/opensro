@@ -321,10 +321,9 @@ const uniqueSealAttempts = 32
 uniqueSealRewards
 
 The seal tiers one unique kill rewards, in drop order, with the draw each is
-guaranteed on: 0 means every kill. Owner decision 2026-10-26 (the round-1
-shape, held through round 2): a Star every kill and a Moon one kill in ten,
-on top of whatever the ordinary rare rolls bring. There is no guaranteed
-Sun: it stays on the ordinary rare roll for uniques as for everyone else.
+guaranteed on: 0 means every kill. Owner decision 2026-12-01 (superseding
+2026-10-26): a Star every kill, a Moon one kill in five and a Sun one kill
+in ten, on top of whatever the ordinary rare rolls bring.
 ================
 */
 var uniqueSealRewards = []struct {
@@ -332,7 +331,8 @@ var uniqueSealRewards = []struct {
 	oneIn uint32
 }{
 	{enterworld.SealStar, 0},
-	{enterworld.SealMoon, 10},
+	{enterworld.SealMoon, 5},
+	{enterworld.SealSun, 10},
 }
 
 /*
@@ -342,8 +342,9 @@ prepareUniqueSeals
 One unique kill's guaranteed sealed equipment: the highest degree the drop
 level offers (loot.SealGroupAt; degree 9 at the native cap, degree 11 once
 the cap-110 catalog moves it), one named seal each. The Star leaves every
-kill, the Moon one in ten; no Sun is guaranteed. The seal rates and the
-Sun class widening do not thin these: they are the reward, not a rare roll.
+kill, the Moon one in five, the Sun one in ten (uniqueSealRewards). The
+seal rates and the Sun class widening do not thin these: they are the
+reward, not a rare roll.
 ================
 */
 func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {

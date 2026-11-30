@@ -41,9 +41,9 @@ func sealCounts(drops []grounditem.Item) map[string]int {
 TestUniqueSealRewardsApplyToACopy
 
 The same kill, once as the shipped unique and once as its STR copy, under
-SRO_UNIQUE_MAX_LEVEL_LOOT and SRO_UNIQUE_SEAL_DROPS: both leave one
-degree-9 Seal of Star and one Seal of Moon, and no guaranteed Sun. The
-copy's own codename keys nothing on this path.
+SRO_UNIQUE_MAX_LEVEL_LOOT and SRO_UNIQUE_SEAL_DROPS: both leave the
+guaranteed degree-9 Seal of Star, Moon and Sun (every draw at roll 0).
+The copy's own codename keys nothing on this path.
 ================
 */
 func TestUniqueSealRewardsApplyToACopy(t *testing.T) {
@@ -69,11 +69,8 @@ func TestUniqueSealRewardsApplyToACopy(t *testing.T) {
 	copy.Nest.HasRarityOverride, copy.Nest.RarityOverride = true, 3
 
 	baseCounts, copyCounts := plan(base), plan(copy)
-	if copyCounts["_09_A_RARE"] != 1 || copyCounts["_09_B_RARE"] != 1 {
-		t.Fatalf("copy seals = %v, want one Star and one Moon", copyCounts)
-	}
-	if copyCounts["_09_C_RARE"] != 0 {
-		t.Fatalf("copy seals = %v, want no guaranteed Sun", copyCounts)
+	if copyCounts["_09_A_RARE"] != 1 || copyCounts["_09_B_RARE"] != 1 || copyCounts["_09_C_RARE"] != 1 {
+		t.Fatalf("copy seals = %v, want one Star, one Moon and one Sun", copyCounts)
 	}
 	for suffix, want := range baseCounts {
 		if copyCounts[suffix] != want {
