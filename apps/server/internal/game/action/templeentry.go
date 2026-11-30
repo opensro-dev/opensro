@@ -33,7 +33,6 @@ const (
 	templeUseWorld      uint8 = 0x3e // 0x183e
 	templeUseLevel      uint8 = 0x51 // 0x1851
 	templeUseFull       uint8 = 0x52 // 0x1852
-	templeUnknownGate   uint8 = 0x02 // Existing unknown-gid portal response.
 	templeEnterFull     uint8 = 0x25 // 0x1C25
 	templeEnterOutfit   uint8 = 0x2b // 0x1C2B: job or PvP cape
 	templeEnterLevel    uint8 = 0x2c // 0x1C2C
@@ -156,14 +155,15 @@ func templeGateVisibleTo(gate questGate, c *enterworld.Character) bool {
 templeGateRefusal
 
 Claim 5.2 (the world entry check and its wire mapping): checks in native
-order. A gate that names an owner (the Hole's) answers any other character
-as an unknown gid, as native refuses that character's use and its client
-never shows the gate (Forgotten World gate access finding).
+order. The gate's access rule runs first, as native runs it before the
+destination check: a character other than the Hole's user is refused with
+0x1C2F, even though its client never shows the gate (Forgotten World gate
+access finding, claim 3).
 ================
 */
 func (rt *Runtime) templeGateRefusal(division string, c *enterworld.Character, gate questGate, nowMs int64) uint8 {
 	if !templeGateVisibleTo(gate, c) {
-		return templeUnknownGate
+		return errCodeGateNoRight
 	}
 	if !monster.ForgottenWorldEntryEnabled() || rt.Monsters == nil {
 		return errCodeGateMoveFailed

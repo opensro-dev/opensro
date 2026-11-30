@@ -74,6 +74,11 @@ const (
 	// errCodeGateMoveFailed is the low byte the reference case 3 answers
 	// when the resolved point cannot be entered (its move failure).
 	errCodeGateMoveFailed uint8 = 0x03
+	// errCodeGateNoRight is the low byte of the gate access rule's refusal
+	// (0x1C2F): the native gate click runs its rule before anything else
+	// and answers a character other than the gate's owner with it
+	// (Forgotten World gate access finding, claim 3).
+	errCodeGateNoRight uint8 = 0x2f
 )
 
 /*
@@ -377,12 +382,28 @@ func (rt *Runtime) questGateDef(gate questGate) simulation.NpcDef {
 ================
 questGateFor
 
-The gate a gid names, when it stands in the character's own world. The
-second result reports a gate gid at all (a gate in another world is
-still the gate band's, never another owner's object).
+The gate a gid names, when it stands in the character's own world and may
+be shown to it (templeGateVisibleTo). The second result reports a gate gid
+at all (a gate in another world is still the gate band's, never another
+owner's object).
 ================
 */
 func (rt *Runtime) questGateFor(division string, c *enterworld.Character, gid uint32) (questGate, bool, bool) {
+	gate, here, isGate := rt.questGateForUse(division, c, gid)
+	return gate, here && templeGateVisibleTo(gate, c), isGate
+}
+
+/*
+================
+questGateForUse
+
+The gate a gid names when it stands in the character's own world, whether
+or not it is shown to it: a use of someone else's owner-only gate answers
+its access refusal rather than an unknown gid, as native does
+(Forgotten World gate access finding, claim 3).
+================
+*/
+func (rt *Runtime) questGateForUse(division string, c *enterworld.Character, gid uint32) (questGate, bool, bool) {
 	book := &rt.questGates
 	book.mu.Lock()
 	gate, ok := book.byGID[gid]
@@ -390,7 +411,7 @@ func (rt *Runtime) questGateFor(division string, c *enterworld.Character, gid ui
 	if !ok {
 		return questGate{}, false, false
 	}
-	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)) && templeGateVisibleTo(gate, c), true
+	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)), true
 }
 
 /*
@@ -439,6 +460,11 @@ teleport service), then case 3 (the quest operation bit 0x1C17, a
 summoned transport 0x1C10, the gate's own requirement - the quest gates
 carry none - the choice in range, else 2), then the move to the resolved
 point, leaving the instance like the layer's own return does.
+
+A gate that names an owner runs its access rule before the port's own
+selection guard: a character other than the owner is refused with the
+native 0x1C2F, even though its client never received the gate to select
+(Forgotten World gate access finding, claim 3).
 ================
 */
 func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid uint32, choice uint8) OpResult {
@@ -447,11 +473,14 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	if selected, ok := rt.Selected.Get(division, c.Name); !ok || selected != gid {
+	gate, here, _ := rt.questGateForUse(division, c, gid)
+	if !here {
 		return portalFailure(2)
 	}
-	gate, here, _ := rt.questGateFor(division, c, gid)
-	if !here {
+	if !templeGateVisibleTo(gate, c) {
+		return portalFailure(errCodeGateNoRight)
+	}
+	if selected, ok := rt.Selected.Get(division, c.Name); !ok || selected != gid {
 		return portalFailure(2)
 	}
 	def := rt.questGateDef(gate)

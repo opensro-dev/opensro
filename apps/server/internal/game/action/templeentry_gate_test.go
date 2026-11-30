@@ -188,9 +188,19 @@ func TestTempleEntryGateIsOwnerOnly(t *testing.T) {
 	if _, selected := rt.Selected.Get(testDivision, visitor.Name); selected {
 		t.Fatal("private gate became the visitor's selection")
 	}
-	assertTempleGateRefusal(t, rt, visitor, gate, templeUnknownGate)
-	if got := rt.templeGateRefusal(testDivision, visitor, gate, rt.Now().UnixMilli()); got != templeUnknownGate {
-		t.Fatal("direct gate admission accepted a non-owner")
+	// Native (claim 3): the gate runs its access rule first, so a use by
+	// another character is the access refusal 0x1C2F; it is not moved.
+	assertTempleGateRefusal(t, rt, visitor, gate, errCodeGateNoRight)
+	rt.Selected.Clear(testDivision, visitor.Name)
+	forged := rt.HandlePortal(testDivision, visitor, wire.NewWriter(6).U32(gate.gid).U8(gateInstanceTravel).U8(0).Payload())
+	if len(forged.Frames) != 1 || !bytes.Equal(forged.Frames[0].Payload, portalFailure(errCodeGateNoRight).Frames[0].Payload) {
+		t.Fatalf("forged use %+v, want the access refusal", forged.Frames)
+	}
+	if domain.CharacterWorldInstance(visitor) != domain.DefaultWorldInstance {
+		t.Fatal("the refused use moved the visitor")
+	}
+	if got := rt.templeGateRefusal(testDivision, visitor, gate, rt.Now().UnixMilli()); got != errCodeGateNoRight {
+		t.Fatalf("direct gate admission answered %02x, want the access refusal", got)
 	}
 	templeClick(rt, owner, gate)
 	if domain.CharacterWorldInstance(owner) != uint32(gate.layer.ID) {

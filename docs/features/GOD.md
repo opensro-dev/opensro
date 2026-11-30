@@ -101,9 +101,9 @@ Two rules the first entry build had as port choices are native:
   a safe zone, a region type or a region flag; `0x184b` is the only location refusal, and it is a Type-1
   (instance) world. The clients' town wording is the message for that refusal.
 - **The Hole's gate is owner-only.** It admits only the character who used the Hole, never a party member,
-  and another player's client never shows it. The port realises "not shown" by sending the gate to its
-  owner alone, where v1.188 broadcasts it into the layer and the client skips it: the same result for
-  every player.
+  and another player's client never shows it. A use by anyone else answers the access rule's refusal
+  `0x1C2F`. The port realises "not shown" by sending the gate to its owner alone, where v1.188 broadcasts
+  it into the layer and the client skips it: the same result for every player.
 
 A pillar that a qualifying kill spawns lands on the native 300-unit banded ring around the killer: 70 of
 101 rolls land in 200..300 units, 20 in 100..200 and 11 in 0..100, with a uniform angle and a facing
@@ -111,7 +111,8 @@ drawn apart (the trigger action's LOAD_MONSTER placement). The spawn resolves bo
 the landing point, then line-checks the walk between them: a blocked walk leaves the rarity-0 pillar
 unspawned instead of moving it onto the killer, where a monster of another rarity lands there. The pillar
 summons its authored `ENVY_DROP` monsters only when it dies: its one skill is a death skill cast once in
-the dead state, its tactics carry no aggression, and nothing fires while it lives.
+the dead state, its tactics carry no aggression, and nothing fires while it lives. Each `ENVY_DROP` lands
+on its own point of the ordinary skill-summon ring around the pillar, independent of the corpse.
 
 The retail backup's 22 Hole drop rows preserve their authored 0..1 tries and ratios 0.3/0.2/0.2/0.1 by
 grade, so the effective per-kill rate includes the zero-try outcome. `import_temple_entry_evidence.py`

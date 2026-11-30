@@ -65,9 +65,10 @@ Native: the pillar's only skill is a death skill (AI type 'D'), cast once
 while the monster is in the dead state; nothing fires while it lives, and
 it has no HP-band or timed skill (v1.188 trace, Forgotten World pillar
 death summon finding). The port casts the authored ssou once on death,
-with independent children at the pillar's position (port choice: children
-must outlive the corpse rather than inherit the ordinary live-summoner
-control binding).
+placing each child on the ordinary skill-summon ring around the pillar
+(the summon path's own banded distance and angle, forgotten-world-entry
+claim 2.2), with independent children (port choice: they must outlive the
+corpse rather than inherit the ordinary live-summoner control binding).
 ================
 */
 func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill monster.SummonSkill, nowMs int64) int {
@@ -104,11 +105,18 @@ func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill
 		if entry.RefObjID == 0 {
 			continue
 		}
+		ref := s.template.Refs[entry.RefObjID]
 		count := min(monster.SummonRandomWord(s.random())%(entry.Maximum-entry.Minimum+1)+entry.Minimum, templeSummonTupleLimit)
+		radius := parent.BodyRadius() + ref.BodyRadius + 30
 		for i := uint32(0); i < count; i++ {
+			point := summonRingPoint(ref.RefObjID, pose, radius, s.randomWord)
+			point, valid := s.resolveSpawnGround(point, pose.Y)
+			if !valid {
+				continue
+			}
 			requests = append(requests, QuestMonsterSpawn{
-				Division: division, Population: state.lease, Codename: s.template.Refs[entry.RefObjID].Codename,
-				Position: Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, FixedPosition: true, NowMs: nowMs,
+				Division: division, Population: state.lease, Codename: ref.Codename,
+				Position: Spawn{RegionID: point.RegionID, X: point.X, Y: point.Y, Z: point.Z}, FixedPosition: true, NowMs: nowMs,
 				HasRarity: true, Rarity: entry.Grade & 15, TacticsGrade: entry.Grade,
 			})
 		}
