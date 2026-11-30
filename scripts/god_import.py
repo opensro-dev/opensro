@@ -32,11 +32,13 @@ operator's own and never committed:
 
 The export's NPC rows (the worlds' instance and field attendants) stay
 out of every population: roster content for the NPC slice, not
-monsters. No authored drops: the monsters keep the native loot posture
-until their drop tables are imported. The switch off removes exactly
-the rows and files the marker records, monster and region-merge
-alike. Entry and the bands' driving rules are the admission slice's
-(#1800 step 3 slice 4), scoped in docs/features/GOD.md.
+monsters. The bosses' and treasure boxes' authored drops join the items
+the variant installs, as god-rewards.txt (#4892, god_rewards.py); the 32
+talisman members are a kind v1.150 never had and wait (#4898). The
+switch off removes exactly the rows and files the marker records,
+monster and region-merge alike, and the rewards file. Entry and the
+bands' driving rules are the admission slice's (#1800 step 3 slice 4),
+scoped in docs/features/GOD.md.
 
 The machinery is later_world_import's; this module is the GOD spec
 (its flags, shards and worlds) and the shape functions that are truly
@@ -50,6 +52,7 @@ import os
 from pathlib import Path
 
 import cap110_monsters as cap110
+import god_rewards
 import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
@@ -290,13 +293,16 @@ def add_god(native, out, v1696_root=None, source_root=None):
 	lacks, the regions' minimap tiles and names, and the monster
 	population. Port-only, not native; the temple switch off, the
 	monster and region-merge outputs a previous build enrolled are
-	reaped and no archive is read. The pairing refusal comes first,
-	before any archive.
+	reaped, the rewards file goes, and no archive is read. The pairing
+	refusal comes first, before any archive.
 	"""
 	if not temple_enabled():
+		god_rewards.remove_rewards(Path(out) / TEXT_ROOT)
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, False, archive_pins)
+	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, False, archive_pins)
+	summary["rewards"] = god_rewards.add_rewards(Path(out) / TEXT_ROOT)
+	return summary
 
 
 # ================

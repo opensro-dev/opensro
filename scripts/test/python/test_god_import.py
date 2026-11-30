@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 import god_import as god  # noqa: E402
+import god_rewards  # noqa: E402
 import later_world_import as later  # noqa: E402
 
 CONTROLS = {
@@ -316,6 +317,47 @@ class GodImportTest(unittest.TestCase):
 			effects_text = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
 			self.assertIn("MOB_NATIVE", effects_text)
 			self.assertNotIn("MOB_GOD_TOGUI_KIND", effects_text)
+
+	# ================
+	# test_on_joins_the_installed_rewards
+	#
+	# add_god is where the GOD layer is staged, so the rewards overlay is
+	# written there too: the committed evidence joined to the items this
+	# variant installs. With one degree-11 shield installed, the four
+	# Shipwreck shield rules join and 48 wait.
+	# ================
+	def test_on_joins_the_installed_rewards(self):
+		with tempfile.TemporaryDirectory() as root:
+			native, output = Path(root) / "native", Path(root) / "output"
+			native.mkdir()
+			text_root = output / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			piece = ["0"] * 13
+			piece[0], piece[1], piece[2], piece[9:13] = "1", "8", "ITEM_CH_SHIELD_11_SET_A_RARE", ["3", "1", "4", "1"]
+			later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [piece]})
+			with mock.patch.dict(os.environ, ON), \
+				mock.patch.object(god.later_world_import, "add_world", return_value={"enabled": True}):
+				summary = god.add_god(native, output)
+			self.assertEqual(summary["rewards"]["random"], 4)
+			self.assertEqual(len(summary["rewards"]["waiting"]), 48)
+			written = json.loads((text_root / god_rewards.REWARDS_FILE).read_text(encoding="utf-8"))
+			self.assertEqual({rule["Monster"] for rule in written["Random"]},
+				{f"MOB_GOD_GHOST_UNDINE_B{n}" for n in range(1, 5)})
+			self.assertEqual(list(written["Groups"]), ["3000010"])
+
+	# ================
+	# test_off_rebuild_removes_the_rewards_file
+	# ================
+	def test_off_rebuild_removes_the_rewards_file(self):
+		with tempfile.TemporaryDirectory() as root:
+			native, output = Path(root) / "native", Path(root) / "output"
+			native.mkdir()
+			text_root = output / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			(text_root / god_rewards.REWARDS_FILE).write_text("{}", encoding="utf-8")
+			with mock.patch.dict(os.environ, OFF):
+				self.assertEqual(god.add_god(native, output), {"enabled": False})
+			self.assertFalse((text_root / god_rewards.REWARDS_FILE).exists())
 
 	# ================
 	# test_npcs_stay_out

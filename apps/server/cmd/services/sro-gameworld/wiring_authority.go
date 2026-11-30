@@ -160,6 +160,12 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 	if err := loot.InitRoc(textdataDir, monster.RocEnabled()); err != nil {
 		return authorityTextdata{}, err
 	}
+	// Port-only, not native (#4892): the Forgotten World bosses' and
+	// treasure boxes' authored rewards, after the Roc overlay so neither
+	// changes a rule the other owns.
+	if err := loot.InitGod(textdataDir, monster.TempleEnabled()); err != nil {
+		return authorityTextdata{}, err
+	}
 	if err := loot.InitTempleEntry(textdataDir, monster.ForgottenWorldEntryEnabled()); err != nil {
 		return authorityTextdata{}, err
 	}
