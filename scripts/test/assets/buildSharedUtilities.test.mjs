@@ -268,12 +268,46 @@ test("shared concurrency, recursive walking, binary, and dungeon readers retain 
 		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
 	] );
 
+	// The Flame Mountain interior (#4890) is the later clients' dungeon
+	// 18, region 0x8012, and joins only once the GOD import's DOF sits
+	// beside the table: the read above proved its absence adds nothing.
+	const flameDungeon = path.join( root, "property", "flame" );
+	await mkdir( flameDungeon, { recursive: true } );
+	await writeFile( path.join( flameDungeon, "flame.dof" ), "x" );
+	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 32786, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
 	// A row the table itself declares keeps its authored name and is not
 	// appended twice.
-	await writeFile( path.join( root, "dungeoninfo.txt" ), '32787 "authored\\interior.dof"\r\n' );
+	await writeFile(
+		path.join( root, "dungeoninfo.txt" ),
+		'32787 "authored\\interior.dof"\r\n32786 "authored\\flame.dof"\r\n'
+	);
 	await writeFile( path.join( jupiterPiety, "piety_boss_uno.dof" ), "x" );
 	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
 		{ regionId: 32787, dofName: "authored\\interior.dof" },
+		{ regionId: 32786, dofName: "authored\\flame.dof" },
+		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
+	// The later clients' authored row names the dungeon by its index with a
+	// service column first (`service index "dof"`): index 18 is sector
+	// 0x8012, the same dungeon as the table's 32786, so the authored row
+	// wins and exactly one row covers 0x8012 (#4890).
+	await writeFile(
+		path.join( root, "dungeoninfo.txt" ),
+		'1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
+	);
+	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
+		{ regionId: 18, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
 		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
 		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
 		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
