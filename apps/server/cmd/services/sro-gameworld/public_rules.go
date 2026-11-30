@@ -266,7 +266,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Instanced group hunting for the optional cap-110 expansion."},
 			{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
 				Native: "There is no way into Forgotten World.",
-				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices. Flame Mountain stays closed.",
+				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village, Flame Mountain or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices.",
 				Why:    "Ports the v1.188 entry chain for the optional Forgotten World."},
 			{Flag: monster.EnvSkytemple, On: monster.SkytempleEnabled(),
 				Native: "There is no Sky Temple.",

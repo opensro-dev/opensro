@@ -368,3 +368,50 @@ func TestPartyKillWithoutBothShareBitsStaysSolo(t *testing.T) {
 		t.Fatalf("solo path: kills=%d credits=%+v drops=%d", book.soloKill, book.credits, book.soloDrops)
 	}
 }
+
+/*
+================
+TestAreaKillSharesTheQuestKillWithTheParty
+
+#4883, the area lane: an area strike's settlements deferred their
+share jobs inside the strike's door, but the lane's aggregation
+dropped them, so an area kill in a sharing party credited nobody -
+not even the killer. Every victim's fan-out must run once the door
+closes, with no door opened inside another.
+================
+*/
+func TestAreaKillSharesTheQuestKillWithTheParty(t *testing.T) {
+	rt, targets := areaFixture(t, 1)
+	c := rt.findCharacter(testDivision, "asd2")
+	door := lockTestDoors(t, rt)
+	book := seedKillShareParty(t, rt, c, 0x3)
+	skill := shippedOffense(t, "SKILL_CH_LIGHTNING_CHUNDUNG_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	c.Skills = append(c.Skills, skill.ID)
+	c.Intellect = testInt64(200)
+	c.CurrentMP = testInt64(1000)
+	result := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: targets[0].Gid}.Encode())
+	if len(result.Frames) == 0 || result.Frames[0].Opcode != wire.OpSkillCastResult {
+		t.Fatalf("area refused %+v", result)
+	}
+	if door.broke != 0 {
+		t.Fatalf("a door opened inside another door %d times (#4883)", door.broke)
+	}
+	// Three victims die in the volume; each kill shares by the quest
+	// rule: the turn quest rotates killer, Near1, killer, the
+	// every-holder and gather quests credit their near holders on
+	// every kill.
+	book.wantCredits(t, c.Name, 101, 2)
+	book.wantCredits(t, "Near1", 101, 1)
+	book.wantCredits(t, "Near2", 102, 3)
+	book.wantCredits(t, c.Name, 106, 3)
+	if book.drops["Near2"] != 3 || book.drops["Near3"] != 3 {
+		t.Fatalf("gather drop rolls: %+v", book.drops)
+	}
+	if book.soloKill != 0 || book.soloDrops != 0 {
+		t.Fatalf("the solo lane ran in a sharing party: %d/%d", book.soloKill, book.soloDrops)
+	}
+	if book.chains != 3 {
+		t.Fatalf("the killer's chains ran %d times", book.chains)
+	}
+}

@@ -6,7 +6,11 @@ dungeonInfo.mjs - read dungeoninfo.txt admission rows for dungeon regions
 Reads Data_extracted/dungeon/dungeoninfo.txt (CP949 text) and appends the
 six Qin-Shi Tomb (jinsi) dungeon floor entries (regions 7..2 ->
 Dungeon\china\jinsi_floor01..06.dof) when their retail JMXVDOF files are
-present alongside dungeoninfo.txt. In v1.150, regioninfo.txt (#FIELD
+present alongside dungeoninfo.txt. Authored rows name a dungeon by its
+index (the v1.150 table's `index "dof"`, the later clients' `service
+index "dof"`), and a dungeon's sector id is 0x8000 | index, so a row and
+a table entry are the same dungeon when their sectors match. In v1.150,
+regioninfo.txt (#FIELD
 jinsi: 2..7 128 ALL -> 0x8002..0x8007) and teleportdata.txt (gates 49..135
 on -32761..-32766) already declare all six floors, and Data.pk2 ships
 china/jinsi_floor01..06.dof with embedded generalRegionId headers
@@ -23,6 +27,16 @@ import has no such files, so its rows - and every byte built from them -
 are unchanged. The native dungeoninfo entries remain the admission
 authority: these rows publish geometry for regions the server admits
 through the temple worlds; no gate or entry is created here.
+
+The same rule appends the Flame Mountain interior (#4890): the later
+clients' dungeon 18, region 32786 (0x8012), which the GOD import copies
+(SRO_CAP110_TEMPLE) as Dungeon\Property\flame\flame.dof. Both later
+clients' dungeoninfo.txt bind that index to the file and the DOF's
+embedded general region id is 0x8012, the port's temple.FlameMountainRegion,
+so the binding is the data's own. A build without the import has no such
+file and its rows are unchanged. An authored row naming that dungeon by
+its index (18) and this table's row by its region id (32786) are one
+dungeon, so the authored row wins and no second bundle is written.
 
 ===========================================================================
 */
@@ -55,6 +69,15 @@ const JUPITER_TEMPLE_DUNGEON_INFO_ROWS = Object.freeze( [
 		relativeDofPath: "jupiter/piety/piety_boss_upi.dof"
 	},
 	{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof", relativeDofPath: "jupiter/hide/hide.dof" }
+] );
+
+// Port-only, not native (#4890): the Flame Mountain interior of the GOD
+// worlds. The later clients' dungeoninfo.txt binds dungeon 18 to this
+// DOF, the file's embedded general region id is 0x8012 (32786), and the
+// GOD import copies the file (dungeon/property/flame/flame.dof) while its
+// switch is on, so the row joins only when the interior is published.
+const FLAME_MOUNTAIN_DUNGEON_INFO_ROWS = Object.freeze( [
+	{ regionId: 32786, dofName: "Dungeon\\Property\\flame\\flame.dof", relativeDofPath: "property/flame/flame.dof" }
 ] );
 
 // The Kalia Hideout (#4134): the later client's own dungeoninfo.txt
@@ -102,14 +125,34 @@ async function fileExists( candidatePath ) {
 	}
 }
 
+// A dungeon's sector id is 0x8000 | its index.
+const DUNGEON_REGION_BIT = 0x8000;
+
+/*
+================
+dungeonSectorId
+
+The dungeon a row names. A dungeoninfo row carries the dungeon index
+(the v1.150 table's `index "dof"`, the later clients' `service index
+"dof"`) while the tables below carry either the index (the Qin-Shi Tomb
+floors, the Kalia Hideout) or its sector id (the temple interiors).
+Both forms name one dungeon: the Flame Mountain interior's authored
+index 18 and the table's 32786 are sector 0x8012, and publishing both
+would write one bundle twice (#4890).
+================
+*/
+function dungeonSectorId( regionId ) {
+	return (regionId & DUNGEON_REGION_BIT) !== 0 ? regionId : regionId | DUNGEON_REGION_BIT;
+}
+
 /*
 ================
 readDungeonInfoRows
 
 Read native dungeoninfo rows, treating a missing optional source as an
 empty table, and append the Qin-Shi Tomb floor rows, the Mirror
-Dimension temple interior rows and the Kalia Hideout row whose DOF
-files exist in the same dungeon directory.
+Dimension temple interior rows, the Flame Mountain interior row and the
+Kalia Hideout row whose DOF files exist in the same dungeon directory.
 ================
 */
 export async function readDungeonInfoRows( filePath ) {
@@ -125,24 +168,29 @@ export async function readDungeonInfoRows( filePath ) {
 	}
 
 	const rows = [];
-	const seenRegionIds = new Set();
+	const seenSectors = new Set();
 	for ( const line of text.split( /\r?\n/ ) ) {
 		const trimmed = line.trim();
 		if ( !trimmed || trimmed.startsWith( "//" ) ) continue;
-		const match = /^(\d+)\s+"([^"]+)"/.exec( trimmed );
+		// The v1.150 table names one number before the DOF; the later
+		// clients prefix it with their service column and put the dungeon
+		// index second (`1 18 "Dungeon\Property\flame\flame.dof"`). Both
+		// rows are authored, and the index is what the row declares.
+		const match = /^(?:\d+\s+)?(\d+)\s+"([^"]+)"/.exec( trimmed );
 		if ( !match ) continue;
 		const regionId = Number.parseInt( match[1], 10 );
 		rows.push( {
 			regionId,
 			dofName: match[2]
 		} );
-		seenRegionIds.add( regionId );
+		seenSectors.add( dungeonSectorId( regionId ) );
 	}
 
 	const dungeonDir = path.dirname( filePath );
-	await appendRowsWithExistingDofs( rows, seenRegionIds, dungeonDir, QINSHI_TOMB_DUNGEON_INFO_ROWS );
-	await appendRowsWithExistingDofs( rows, seenRegionIds, dungeonDir, JUPITER_TEMPLE_DUNGEON_INFO_ROWS );
-	await appendRowsWithExistingDofs( rows, seenRegionIds, dungeonDir, ARABIA_HIDEOUT_DUNGEON_INFO_ROWS );
+	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, QINSHI_TOMB_DUNGEON_INFO_ROWS );
+	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, JUPITER_TEMPLE_DUNGEON_INFO_ROWS );
+	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, FLAME_MOUNTAIN_DUNGEON_INFO_ROWS );
+	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, ARABIA_HIDEOUT_DUNGEON_INFO_ROWS );
 	return rows;
 }
 
@@ -151,20 +199,22 @@ export async function readDungeonInfoRows( filePath ) {
 appendRowsWithExistingDofs
 
 Append one table's rows whose DOF files exist in the dungeon directory.
-A region the table itself already declares keeps its authored row, and
+A dungeon the table itself already declares keeps its authored row, and
 a table whose files are absent (a build without that import) appends
-nothing.
+nothing. Rows are matched by dungeon sector id, not by the raw number,
+so an authored index and a table's region id are one dungeon.
 ================
 */
-async function appendRowsWithExistingDofs( rows, seenRegionIds, dungeonDir, table ) {
+async function appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, table ) {
 	for ( const entry of table ) {
-		if ( seenRegionIds.has( entry.regionId ) ) continue;
+		const sectorId = dungeonSectorId( entry.regionId );
+		if ( seenSectors.has( sectorId ) ) continue;
 		if ( await fileExists( path.join( dungeonDir, entry.relativeDofPath ) ) ) {
 			rows.push( {
 				regionId: entry.regionId,
 				dofName: entry.dofName
 			} );
-			seenRegionIds.add( entry.regionId );
+			seenSectors.add( sectorId );
 		}
 	}
 }

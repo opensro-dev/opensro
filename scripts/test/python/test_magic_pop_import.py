@@ -495,7 +495,7 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertIn("STRUCTURE_SUMMON_FLOWER_01", effects)
 			self.assertIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
 			self.assertEqual(sorted(self.model_seeds),
-				[f"item/etc/summon_flower_{number:02d}.bsr" for number in range(1, 6)])
+				[f"res/item/etc/summon_flower_{number:02d}.bsr" for number in range(1, 6)])
 			self.assertNotIn("ITEM_EVENT_SUMMON_FLOWER_02", summary["items"])
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["characters"], summary["characters"])

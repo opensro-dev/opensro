@@ -25,7 +25,7 @@ One owner per device generation, beside the terrain index cull
 ===========================================================================
 */
 import { DeviceDraw } from "./device-draw";
-import { writePlanes } from "./index-cull";
+import { sphereInFrustum, writePlanes } from "./index-cull";
 import type { Retire } from "./retirement";
 import type { GpuTimingFrame } from "../internal/gpu-contract";
 
@@ -75,8 +75,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 createObjectCull
 ================
 */
-export function createObjectCull( device: GPUDevice, retire: Retire ) {
+export function createObjectCull( device: GPUDevice, retire: Retire, indirectDraws = true ) {
 	let failure: string | null = null, disposed = false, pipeline: GPUComputePipeline | undefined;
+	// The no-indirect path's view (cullOnCpu).
+	let cpuMain: Float64Array | null = null, cpuMirror: Float64Array | null = null;
 	const slots = new Map<DeviceDraw, number>(), draws: (DeviceDraw | null)[] = [], freeSlots: number[] = [];
 	let capacity = 0, top = 0;
 	let args: GPUBuffer | null = null, records: GPUBuffer | null = null, viewBuffer: GPUBuffer | null = null;
@@ -86,18 +88,21 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 	const lastWords = new Uint32Array( PLANES * 8 + 1 );
 	let due = false, viewSet = false, dispatches = 0, writes = 0;
 	const ready = Promise.resolve()
-		.then( () =>
-			device.createComputePipelineAsync( {
+		.then( () => {
+			// Adapters that hang on indirect draws (gpu-facts.ts) run the
+			// cull on the CPU: no pipeline to compile.
+			if ( !indirectDraws ) return undefined;
+			return device.createComputePipelineAsync( {
 				label: "object-cull",
 				layout: "auto",
 				compute: {
 					module: device.createShaderModule( { label: "object-cull", code: shader } ),
 					entryPoint: "main"
 				}
-			} )
-		)
+			} );
+		} )
 		.then( created => {
-			if ( !disposed ) pipeline = created;
+			if ( !disposed && created ) pipeline = created;
 		} )
 		.catch( error => {
 			if ( !disposed ) failure = String( error );
@@ -137,7 +142,9 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 		recordFloats = new Float32Array( recordWords.buffer );
 		capacity = next;
 		binding = null;
-		for ( const [draw, slot] of slots ) DeviceDraw.drawIndirect( draw, args, slot * ARG_BYTES );
+		for ( const [draw, slot] of slots ) {
+			if ( indirectDraws ) DeviceDraw.drawIndirect( draw, args, slot * ARG_BYTES );
+		}
 		due = true;
 	}
 
@@ -171,6 +178,34 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 		due = true;
 	}
 
+	/*
+	================
+	cullOnCpu
+
+	The CPU form of the pass (the native test the banner cites) for
+	adapters that hang on indirect draws: each slot's sphere against the
+	view's planes and the mirror's union, as the shader tests them. The
+	draw submits the verdict as its instance count, so no indirect
+	arguments exist on this path; spheres outside the view draw zero
+	instances, as the pass would have chosen.
+	================
+	*/
+	function cullOnCpu() {
+		for ( const [draw, slot] of slots ) {
+			const at = slot * RECORD_WORDS;
+			const sphere = [ recordFloats[at]!, recordFloats[at + 1]!, recordFloats[at + 2]!, recordFloats[at + 3]! ];
+			const visible = sphereInFrustum( cpuMain!, sphere ) ||
+				(cpuMirror !== null && sphereInFrustum( cpuMirror, sphere ));
+			// The slot record holds the draw's full instance count (the
+			// owner's select, kept by writeSlot); the handle's own count
+			// is the last verdict and would poison the next one.
+			const submitted = draw.instanceCount;
+			const instanceCount = visible ? recordWords[at + 4]! : 0;
+			DeviceDraw.select( draw, draw.indexCount, instanceCount );
+			if ( instanceCount !== submitted ) DeviceDraw.countsSelected( draw );
+		}
+	}
+
 	return {
 		ready,
 		/*
@@ -193,8 +228,13 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 			draws[slot] = draw;
 			recordFloats.set( sphere, slot * RECORD_WORDS );
 			argWords[slot * ARG_WORDS + 1] = 0;
-			DeviceDraw.drawIndirect( draw, args!, slot * ARG_BYTES );
+			if ( indirectDraws ) DeviceDraw.drawIndirect( draw, args!, slot * ARG_BYTES );
 			writeSlot( slot, draw, true );
+			// As in index-cull's adopt: until the first cull decides, the CPU
+			// path submits nothing. After writeSlot, which keeps the owner's
+			// count in the slot record (cullOnCpu reads the total from there).
+			// The encode runs first today, so this is parity insurance.
+			if ( !indirectDraws ) DeviceDraw.select( draw, draw.indexCount, 0 );
 		},
 		/*
 		================
@@ -207,6 +247,9 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 		refresh( draw: DeviceDraw ) {
 			const slot = slots.get( draw );
 			if ( slot !== undefined ) writeSlot( slot, draw, false );
+			// The owner's select changed the submitted counts directly;
+			// on the CPU path a recording baked them (countsSelected).
+			if ( !indirectDraws && slot !== undefined ) DeviceDraw.countsSelected( draw );
 		},
 		culled( draw: DeviceDraw ) {
 			return slots.has( draw );
@@ -232,6 +275,10 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 			}
 			if ( !viewSet ) due = true;
 			viewSet = true;
+			if ( !indirectDraws ) {
+				cpuMain = Float64Array.from( main );
+				cpuMirror = mirror ? Float64Array.from( mirror ) : null;
+			}
 		},
 		/*
 		================
@@ -242,6 +289,11 @@ export function createObjectCull( device: GPUDevice, retire: Retire ) {
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
 			if ( disposed || !due || !viewSet || !slots.size ) return;
+			if ( !indirectDraws ) {
+				cullOnCpu();
+				due = false;
+				return;
+			}
 			if ( failure ) throw Error( `Object cull pipeline failed: ${failure}` );
 			if ( !pipeline ) throw Error( "Object cull pipeline is not ready" );
 			viewBuffer ??= device.createBuffer( {

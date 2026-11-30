@@ -75,13 +75,6 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		*result = itemUseFailure(templeUseLevel)
 		return false
 	}
-	if temple.IsFlame(world) {
-		// Port-only: docs/features/GOD.md (Flame interior, formerly lines
-		// 62-64). Remove this refusal with the Flame interior slice.
-		*result = itemUseFailure(templeUseWorld)
-		result.DiagnosticRefusal = "port-only: Flame Mountain interior is not available"
-		return false
-	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
 	if hasCooltime && c.ItemGroupCooldowns[group] > nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)

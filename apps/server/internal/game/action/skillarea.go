@@ -399,6 +399,11 @@ func (rt *Runtime) settleAreaFatalities(division string, c *enterworld.Character
 		}
 		s := rt.settleMonsterInsideDoor(division, c, roster, impact, poses[index], now)
 		progression = append(progression, s.actorFrames...)
+		// The settlement's deferred quest-kill shares ride the
+		// aggregate to the lane's own drain (settleAreaQuestKillShares,
+		// once the strike's door closes, #4883); dropping them here
+		// would credit nobody for a sharing party's area kill.
+		settlements.questShares = append(settlements.questShares, s.questShares...)
 		if len(s.drops) > 0 {
 			if drops == nil {
 				drops = make(map[uint32][]grounditem.Item)

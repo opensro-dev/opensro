@@ -41,10 +41,6 @@ var starts = [...]struct {
 	{"INS_GOD_WRECK_OUT_", StartPosition{28644, 1257, -247, 1771}},
 }
 
-// flamePrefix names the Flame Mountain worlds, whose interior the client
-// does not ship yet (docs/features/GOD.md).
-const flamePrefix = "INS_GOD_FLAME_"
-
 /*
 ================
 Entry
@@ -65,18 +61,6 @@ func Entry(id int) (World, StartPosition, bool) {
 		return World{}, StartPosition{}, false
 	}
 	return World{}, StartPosition{}, false
-}
-
-/*
-================
-IsFlame
-
-Whether a temple world is one of Flame Mountain's. Port-only use: entry
-to these is refused until the Flame interior slice ships.
-================
-*/
-func IsFlame(world World) bool {
-	return strings.HasPrefix(world.CodeName, flamePrefix)
 }
 
 /*

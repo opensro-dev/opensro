@@ -168,7 +168,12 @@ export function createGeometryResources(
 	lightmapSampling?: ( anisotropic: boolean ) => GPUSampler,
 	// The device owner's queue-work counters (#4392): the upload arena
 	// counts its submits and writes into them.
-	work?: GpuWork
+	work?: GpuWork,
+	// Whether draws may submit GPU indirect arguments at all. Intel
+	// gen-12lp hangs on indirect draws (gpu-facts.ts), so there the
+	// culls (index-cull.ts, object-cull.ts) choose on the CPU and every
+	// draw submits its own counts.
+	indirectDraws = true
 ) {
 	let filtered = true, detail = 2, anisotropic = false, mixedCpuUploadBytes = 0;
 	// The HDR stage's scene intermediate flips the colour format every
@@ -177,11 +182,11 @@ export function createGeometryResources(
 	let floatScene = false, msaaScene = false, shadowEnabled = false;
 	const waterReflection = createWaterReflection( created, format, retire );
 	// GPU-culled terrain layer draws (index-cull.ts).
-	const indexCull = createIndexCull( created, retire );
+	const indexCull = createIndexCull( created, retire, indirectDraws );
 	// The resident rain and snow drops weather draws read (weather-particles.ts).
 	const weatherParticles = createWeatherParticles( created, retire );
 	// GPU-culled world object draws (object-cull.ts).
-	const objectCull = createObjectCull( created, retire );
+	const objectCull = createObjectCull( created, retire, indirectDraws );
 	// 8BA130 fixes water MIN/MAG to linear independently of the video filter.
 	const waterSampler = worldSampler;
 	const reflectedBindings = new WeakMap<GeometryDraw, { source: GPUBindGroup; draw: GeometryDraw; }>();

@@ -19,10 +19,16 @@ because the build dropped it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { readDofFloorLabels, readDofRoomLabels } from "../../build/world/assets/copyMissionMinimapTileImages.mjs";
+import {
+	buildMissionDungeonMinimapManifest,
+	readDofFloorLabels,
+	readDofRoomLabels
+} from "../../build/world/assets/copyMissionMinimapTileImages.mjs";
 import { readDungeonInfoRows } from "../../build/world/assets/dungeonInfo.mjs";
 import { dataExtractedRoot } from "../../build/world/paths.mjs";
 import { readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
@@ -98,4 +104,76 @@ test("every dungeon row ships, and a floor resolves exactly when retail art exis
 		}
 		assert.equal( dungeon.floors.length, resolved, `${row.dofName} shipped floor count` );
 	}
+});
+
+/*
+================
+countedStrings
+
+A JMX name vector: a u32 count, then each string as a u32 byte length and
+its CP949 bytes.
+================
+*/
+function countedStrings( values ) {
+	const count = Buffer.alloc( 4 );
+	count.writeUInt32LE( values.length );
+	return Buffer.concat( [
+		count,
+		...values.map( ( value ) => {
+			const raw = Buffer.from( value, "latin1" );
+			const length = Buffer.alloc( 4 );
+			length.writeUInt32LE( raw.byteLength );
+			return Buffer.concat( [ length, raw ] );
+		} )
+	] );
+}
+
+/*
+================
+dofWithLabels
+
+A JMXVDOF 0101 file holding one label section: the room names, then the
+floor names (readDofLabels reads header offset 0x1C, then the two
+vectors). Just enough for the minimap builder's label read.
+================
+*/
+function dofWithLabels( rooms, floors ) {
+	const labelOffset = 12 + 8 * 4;
+	const header = Buffer.alloc( labelOffset );
+	header.write( "JMXVDOF 0101", 0, "latin1" );
+	header.writeUInt32LE( labelOffset, 0x1c );
+	return Buffer.concat( [ header, countedStrings( rooms ), countedStrings( floors ) ] );
+}
+
+test("a mixed-case authored DOF name reads the lowercase staged tree", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-minimap-case-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const dataRoot = path.join( root, "Data_extracted" );
+	const dungeonDir = path.join( dataRoot, "dungeon" );
+	// The staged tree keeps the archive's folded spelling while the later
+	// clients' dungeoninfo.txt names the DOF with authored case.
+	await mkdir( path.join( dungeonDir, "property", "flame" ), { recursive: true } );
+	await writeFile( path.join( dungeonDir, "property", "flame", "flame.dof" ), dofWithLabels( [ "flame_room" ], [] ) );
+	await writeFile(
+		path.join( dungeonDir, "dungeoninfo.txt" ),
+		'1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
+	);
+	const mediaRoot = path.join( root, "Media_extracted" );
+	await mkdir( path.join( mediaRoot, "minimap" ), { recursive: true } );
+	await mkdir( path.join( mediaRoot, "minimap_d" ), { recursive: true } );
+	await writeFile( path.join( mediaRoot, "minimap", "1x1.ddj" ), "" );
+
+	const manifest = await buildMissionDungeonMinimapManifest(
+		[ { publicPath: "/assets/images/Media_extracted/minimap/1x1" } ],
+		{
+			dungeonInfoPath: path.join( dungeonDir, "dungeoninfo.txt" ),
+			dofRoot: dataRoot,
+			dungeonMinimapManifestPath: path.join( root, "manifest.json" ),
+			minimapSourceRoot: mediaRoot
+		}
+	);
+	assert.equal( manifest.dungeons.length, 1 );
+	assert.equal( manifest.dungeons[0].sectorId, 0x8012 );
+	assert.deepEqual( manifest.dungeons[0].rooms, [ "flame_room" ] );
+	assert.deepEqual( manifest.dungeons[0].floors, [] );
 });
