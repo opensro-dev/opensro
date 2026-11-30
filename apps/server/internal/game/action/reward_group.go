@@ -340,6 +340,10 @@ type monsterSettlement struct {
 	otherPublic         []wire.Frame
 	others              []RecipientFrames
 	drops               []grounditem.Item
+	// questShares: the quest-kill shares this settlement's door
+	// deferred (#4883). The lane that held the door runs them
+	// (settleQuestKillShares) before it publishes the kill.
+	questShares []questKillShareJob
 }
 
 /*
@@ -613,9 +617,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		}
 	}
 	if !roster.companionKill && actor != nil && arena == nil {
-		frames, drops := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
+		frames, drops, share := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, frames...)
 		out.drops = append(out.drops, drops...)
+		if share != nil {
+			out.questShares = append(out.questShares, *share)
+		}
 	}
 	// Port-only, not native (killstats.go): the kill counts once, in
 	// the fatal actor's band - or the winning representative's when a
