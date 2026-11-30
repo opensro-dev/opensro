@@ -72,7 +72,7 @@ switch, `world/temple` owns the band identity table, and `instance.TempleDefinit
 
 ## Forgotten World entry: Phase 1
 
-The entry chain is a qualifying open-world normal-monster kill → Dimension Pillar → its death summon
+The entry chain is a qualifying open-world normal-monster kill → Dimension Pillar → the ENVY_DROP children its summon skill calls down during the fight
 skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allocated world's start position.
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
@@ -93,11 +93,11 @@ A layer's absolute deadline closes it after two hours. An empty layer remains av
 from allocation or the last resident's departure; entry resets that empty clock. Closure removes the gate
 and returns residents to their InstanceReturn anchor. Login into a closed allocation restores the anchor
 or the appointed rebirth point, without allocating a world from a saved packed ID. Gate access is checked
-in one function. Owner decision (port choice): only the Hole user sees and can select or enter the gate;
-no party is needed. Hole use requires town via the same live-position `_RefRegion.IsBattleField` predicate
-as party summon/stalls. A Hole used outside town answers the native item-use refusal `0x3E` ("cannot be used"). The later client's own
-text for it, `UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN`, is result word `0x1C37` on its instance-world replies
-(v1.696 client router at `0xbe95cd`), which arrive with the party recall slice.
+in one function. The gate is an ordinary shared gate: the reference entry checks test only entrant-side
+conditions (outfits, level bands, pets, capacity, same-layer keeper), so anyone who passes them sees,
+selects and enters the gate under their own keeper; no party is needed. Hole use carries no town or
+party condition either: the reference handler's refusal set is already-in-instance, unknown world,
+level outside the band, a category-binding mismatch and no free layer.
 
 The retail backup's 22 Hole drop rows preserve their authored 0..1 tries and ratios 0.3/0.2/0.2/0.1 by
 grade, so the effective per-kill rate includes the zero-try outcome. `import_temple_entry_evidence.py`
@@ -106,20 +106,18 @@ reads only this hash-pinned retail backup; the older loot evidence generator rem
 The Nomad job variable is outside the worktree in the private ops tree and has not been applied here.
 The entry flag remains off by default, and `config/shard-settings.json` is unchanged.
 
-The plan's port choices are:
+The plan's choices are:
 
-| Point left open by the finding | Port choice |
+| Point | Rule |
 | --- | --- |
 | Pillar lifetime and caps | No cap; ordinary spawned monster until killed or its area unloads |
-| Pillar summon timing | Owner decision (port choice): passive while alive; default ssou tuples once on death, at its position |
-| Hole town or party requirement | Owner decision (port choice): town only; no party |
-| Gate access | Owner decision (port choice): owner-only publication, selection and entry; native entry checks still apply |
+| Pillar summon timing | Native: fights per its authored tactics; its summon skill fires in combat through the health-band summon dispatch (tuple capped at 50 in the summon consumer) |
+| Hole town or party requirement | Native: no town or party condition; the handler's refusal set has neither |
+| Gate access | Native: shared gate - anyone passing the entrant-side entry checks enters under their own keeper |
 | Gate lifetime | Until its destination layer closes |
 | Layer lifetime | Authored two-hour deadline and ten-minute empty-remain interval |
 | Death, return and close | Existing instance behavior and InstanceReturn evacuation |
 | Cooldown client notice | Refusal `0x1C32` only; no invented notification packet |
 
-Native provenance: `forgotten-world-entry-v1188.md`, claims 1-7, server SHA-256
-`bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290`.
-The Hole checks (`0x4a08e0`), world checks (`0x609c30`), code mapping (`0x5f9950`),
-entry keeper (`0x60a070`) and summon count (`0x597060`) were read from that executable.
+Native provenance: `forgotten-world-entry-v1188.md`, claims 1-7, re-read in the pinned server build;
+address-level evidence is held in the private findings store.

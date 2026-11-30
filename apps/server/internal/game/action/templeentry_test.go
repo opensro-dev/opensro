@@ -163,11 +163,6 @@ func TestTempleHoleUseRefusals(t *testing.T) {
 		{"high level", 63, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(51) }, templeUseLevel},
 		{"Flame", 69, func(_ *Runtime, _ *enterworld.Character, _ *enterworld.ItemRef) {}, templeUseWorld},
 		{"level before Flame", 69, func(_ *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) { c.Level = testInt64(1) }, templeUseLevel},
-		{"outside town", 63, func(rt *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) {
-			rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name),
-				func() simulation.WorldState { return simulation.SeedWorldState(c) },
-				func(w *simulation.WorldState) { w.Spawn, w.SpawnSet = partySummonFieldPose, true })
-		}, templeUseNotTown},
 		{"cooldown", 63, func(rt *Runtime, c *enterworld.Character, _ *enterworld.ItemRef) {
 			c.ItemGroupCooldowns = map[uint32]int64{0x71: rt.Now().UnixMilli() + 1}
 		}, wire.ErrCodeItemReuseDelay},
@@ -191,16 +186,34 @@ func TestTempleHoleUseRefusals(t *testing.T) {
 				c.ItemGroupCooldowns[0x71] != before.ItemGroupCooldowns[0x71] {
 				t.Fatal("refusal changed inventory, cooldown or gates")
 			}
-			if tc.name == "outside town" {
-				if _, open := rt.Monsters.PopulationLease(testDivision, instance.Pack(63, 1)); open {
-					t.Fatal("town refusal allocated a layer")
-				}
-			}
 			if tc.name == "Flame" && out.DiagnosticRefusal == "" {
 				t.Fatal("Flame refusal lacks its port-only diagnostic")
 			}
 		})
 	}
+}
+
+/*
+================
+TestTempleHoleUseOutsideTown
+
+The native Hole handler has no town or battlefield refusal: a Hole used
+in the open field opens its layer and gate like one used in town.
+================
+*/
+func TestTempleHoleUseOutsideTown(t *testing.T) {
+	rt, c, ref, _ := templeEntryFixture(t, 63)
+	rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(c) },
+		func(w *simulation.WorldState) { w.Spawn, w.SpawnSet = partySummonFieldPose, true })
+	out := templeUse(rt, c, ref)
+	for _, frame := range out.Frames {
+		if frame.Opcode == wire.OpItemUseResponse && bytes.Equal(frame.Payload, wire.EncodeItemUseSuccess(templeTestHoleSlot, 1, ref.TypeFlags())) {
+			templeRaisedGate(t, rt)
+			return
+		}
+	}
+	t.Fatalf("field use refused: %+v", out.Frames)
 }
 
 /*
@@ -239,7 +252,7 @@ func TestTempleHoleUseAndGateEntry(t *testing.T) {
 				t.Fatal("Hole use started the entry keeper")
 			}
 			gate := templeRaisedGate(t, rt)
-			if gate.owner != c.Name || gate.division != testDivision || int(gate.layer.ID.Definition()) != worldID {
+			if gate.division != testDivision || int(gate.layer.ID.Definition()) != worldID {
 				t.Fatalf("gate %+v", gate)
 			}
 			out = templeClick(rt, c, gate)

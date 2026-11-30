@@ -138,13 +138,14 @@ func TestTemplePillarSummonReferenceClosure(t *testing.T) {
 
 /*
 ================
-TestTemplePillarCannotAttackAlive
+TestTemplePillarFightsLikeAnyMonster
 
-Owner decision (port choice): both plan admission and execution refuse
-all authored skills, without damage or cast frames reaching the player.
+The pillar's authored tactics row is an ordinary combat profile, so
+plan admission and execution treat it like any other monster: nothing
+about the pillar codename refuses its authored skills.
 ================
 */
-func TestTemplePillarCannotAttackAlive(t *testing.T) {
+func TestTemplePillarFightsLikeAnyMonster(t *testing.T) {
 	t.Setenv(monster.EnvCap110Temple, "on")
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	rt, clock, c, actor := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) {
@@ -154,25 +155,26 @@ func TestTemplePillarCannotAttackAlive(t *testing.T) {
 	})
 	before := enterworld.CurrentHP(c)
 	for _, requested := range []uint32{0, 2} {
-		if _, ok := rt.MonsterAttackPlan(actor, requested, simulation.AttackPick{}); ok {
-			t.Fatal("pillar selected a combat action")
+		if _, ok := rt.MonsterAttackPlan(actor, requested, simulation.AttackPick{}); !ok {
+			t.Fatalf("pillar refused its authored skill %d", requested)
 		}
 	}
 	out := rt.MonsterBasicAttack(testDivision, actor, enterworld.ObjectIDForCharacter(c), 2, clock.NowMs())
-	if out.Accepted || len(out.Frames) != 0 || enterworld.CurrentHP(c) != before {
-		t.Fatal("pillar attacked or damaged the character")
+	if !out.Accepted || enterworld.CurrentHP(c) == before {
+		t.Fatal("pillar did not execute its authored attack")
 	}
 }
 
 /*
 ================
-TestTemplePillarDefeatPerformsSummonOnce
+TestTemplePillarDefeatSummonsNothing
 
 Drive the same defeat queue as fatal hits, including duplicate defeat
-notification. The authored summon is performed at death, before removal.
+notification. Death itself summons nothing: the pillar's summon skill
+belongs to its combat AI while it lives.
 ================
 */
-func TestTemplePillarDefeatPerformsSummonOnce(t *testing.T) {
+func TestTemplePillarDefeatSummonsNothing(t *testing.T) {
 	t.Setenv(monster.EnvCap110Temple, "on")
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	c := instanceWorldTestCharacter(21, "PillarKiller")
@@ -205,7 +207,7 @@ func TestTemplePillarDefeatPerformsSummonOnce(t *testing.T) {
 			children++
 		}
 	}
-	if children != 5 {
-		t.Fatalf("defeat produced %d children, want 4 + 1 once", children)
+	if children != 0 {
+		t.Fatalf("defeat produced %d children, want none", children)
 	}
 }

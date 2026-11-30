@@ -35,9 +35,6 @@ NpcDef
 ================
 */
 type NpcDef struct {
-	// Owner decision (port choice): a Dimension Hole gate is published
-	// only to its creator. Zero retains shared NPC publication.
-	OnlyCharacterID int64 `json:"-"`
 	// Static gate rows share world interest/liveness, but never the NPC wire schema.
 	Teleport *TeleportGateBounds
 

@@ -566,8 +566,6 @@ type Instance struct {
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64
-	// Owner decision (port choice): perform the pillar summon once on death.
-	TempleDeathSummoned bool `json:"-"`
 }
 
 /*

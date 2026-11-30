@@ -48,28 +48,3 @@ func (rt *Runtime) triggerTemplePillar(division string, killer *enterworld.Chara
 		Position: rt.liveSpawn(simulation.WorldKey(division, killer.Name), killer, nowMs), FixedPosition: true, NowMs: nowMs,
 	})
 }
-
-/*
-================
-summonTemplePillarOnDeath
-
-Owner decision (port choice): the defeat lane performs the pillar's
-first authored summon skill once. Alive pillars never enter combat AI.
-================
-*/
-func (rt *Runtime) summonTemplePillarOnDeath(division string, gid uint32) {
-	if !monster.ForgottenWorldEntryEnabled() || rt.Monsters == nil {
-		return
-	}
-	parent, found := rt.Monsters.Get(division, gid)
-	if !found || parent.CurrentHP != 0 || !parent.Ref.TemplePillar() || rt.deps.SkillData() == nil {
-		return
-	}
-	for _, id := range parent.Ref.DefaultSkillIDs {
-		row, exists := rt.deps.SkillData().SkillByID(id)
-		if exists && row.Summon.Present {
-			rt.Monsters.SpawnTemplePillarDeath(division, gid, row.Summon, rt.Now().UnixMilli())
-			return
-		}
-	}
-}

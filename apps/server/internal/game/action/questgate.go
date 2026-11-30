@@ -151,11 +151,9 @@ type questGate struct {
 	// label names a persistent-world gate's move in the store and the
 	// log (travelFixedGate).
 	label string
-	// Port choice: entry gate lives until this layer closes.
-	// Owner decision (port choice): only ownerID sees or enters it.
-	layer   instance.Lease
-	owner   string
-	ownerID int64
+	// Port choice: a temple entry gate lives until this layer closes.
+	// Zero for ordinary exit gates, which carry no layer.
+	layer instance.Lease
 }
 
 /*
@@ -204,10 +202,9 @@ func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *t
 ================
 spawnOffsetGate
 
-The ordinary exit-gate placement with all gate identity set before add.
-Owner decision (port choice): a Hole gate must never be visible in the
-book before its owner restriction is installed; the scope tick runs apart
-from the item-use lane. Shared exit gates retain their zero owner.
+The ordinary exit-gate placement with all gate identity set before add:
+a Hole gate must never be visible in the book half-built, because the
+scope tick runs apart from the item-use lane.
 ================
 */
 func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
@@ -354,17 +351,16 @@ func (rt *Runtime) questGateDef(gate questGate) simulation.NpcDef {
 		building = rt.portals.questGate
 	}
 	return simulation.NpcDef{
-		ObjectID:        gate.gid,
-		OnlyCharacterID: gate.ownerID,
-		RefObjID:        building.ref,
-		TidWord:         building.tid,
-		Codename:        building.code,
-		NameStrID:       building.nameStrID,
-		AuthoredSpawn:   true,
-		Spawn:           gate.spawn,
-		Teleport:        &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
-		TalkFlags:       simulation.NpcTalkFlagTeleportGate,
-		Services:        simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
+		ObjectID:      gate.gid,
+		RefObjID:      building.ref,
+		TidWord:       building.tid,
+		Codename:      building.code,
+		NameStrID:     building.nameStrID,
+		AuthoredSpawn: true,
+		Spawn:         gate.spawn,
+		Teleport:      &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
+		TalkFlags:     simulation.NpcTalkFlagTeleportGate,
+		Services:      simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
 	}
 }
 
@@ -385,7 +381,7 @@ func (rt *Runtime) questGateFor(division string, c *enterworld.Character, gid ui
 	if !ok {
 		return questGate{}, false, false
 	}
-	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)) && templeGateVisibleTo(gate, c), true
+	return gate, gate.standsIn(division, domain.CharacterWorldInstance(c)), true
 }
 
 /*

@@ -28,19 +28,13 @@ var templeHoleTypeIDs = [4]int64{3, 3, 12, 7}
 // The existing item/portal replies carry the low byte of their native
 // 0x18xx/0x1Cxx result word: the Hole handler's (claim 4.3) and the world
 // entry check's, as the reference server maps them to the wire (claim 5).
-// The town-only result below is a
-// separate owner decision (port choice), not a native refusal.
+// The reference Hole handler has no town or battlefield refusal: its whole
+// refusal set is the five words below and the entry checks.
 const (
 	templeUseInInstance uint8 = 0x4b // 0x184b
 	templeUseWorld      uint8 = 0x3e // 0x183e
 	templeUseLevel      uint8 = 0x51 // 0x1851
 	templeUseFull       uint8 = 0x52 // 0x1852
-	// Owner decision (port choice): a Hole opens only in town. The later
-	// client's own text for it (UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN) is
-	// result word 0x1C37 on its instance-world replies, which the item-use
-	// reply cannot carry; until those replies are ported (party recall
-	// slice), the refusal is the native category-01 "cannot be used" byte.
-	templeUseNotTown    uint8 = 0x3e
 	templeUnknownGate   uint8 = 0x02 // Existing unknown-gid portal response.
 	templeEnterFull     uint8 = 0x25 // 0x1C25
 	templeEnterOutfit   uint8 = 0x2b // 0x1C2B: job or PvP cape
@@ -54,8 +48,8 @@ const (
 ================
 useTempleHole
 
-Claim 4.3 (the reference server's Hole handler) supplies the native checks. Owner decision (port
-choice): require town after these checks, with no party requirement. Only
+Claim 4.3 (the reference server's Hole handler) supplies the native checks:
+no town, battlefield or party condition stands among them. Only
 successful allocation and gate creation consume the Hole and its cooldown.
 ================
 */
@@ -89,12 +83,6 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		result.DiagnosticRefusal = "port-only: Flame Mountain interior is not available"
 		return false
 	}
-	// Owner decision (port choice): use the existing live-position town
-	// predicate (_RefRegion.IsBattleField), shared with party summon/stalls.
-	if !rt.inTown(division, c) {
-		*result = itemUseFailure(templeUseNotTown)
-		return false
-	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
 	if hasCooltime && c.ItemGroupCooldowns[group] > nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
@@ -117,16 +105,15 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 	}
 	to := travelPoint{world: lease.ID, spawn: simulation.Spawn{RegionID: start.RegionID, X: start.X, Y: start.Y, Z: start.Z}}
 	// Claim 4.5: the layer request spawns INS_QUEST_TELEPORT, registered to
-	// the layer. Port choice: existing 20..100 gate placement; owner
-	// remains server state because the v1.150 select row has no name field.
+	// the layer. Port choice: existing 20..100 gate placement. The gate is
+	// an ordinary shared gate: the reference entry checks never compare
+	// the entrant with the gate's creator, so anyone passing them enters.
 	_, raised := rt.spawnOffsetGate(questGate{
 		world:    instance.ID(domain.CharacterWorldInstance(c)),
 		spawn:    rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs),
 		to:       &to,
 		division: division,
 		layer:    lease,
-		owner:    c.Name,
-		ownerID:  c.ID,
 	})
 	if !raised {
 		rt.Monsters.ReleasePopulation(division, lease)
@@ -150,28 +137,15 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 
 /*
 ================
-templeGateVisibleTo
-
-Owner decision (port choice): private gates behave as unknown gids to
-other characters, for both selection and entry. Shared gates have no owner.
-================
-*/
-func templeGateVisibleTo(gate questGate, c *enterworld.Character) bool {
-	return gate.ownerID == 0 || gate.ownerID == c.ID
-}
-
-/*
-================
 templeGateRefusal
 
-Claim 5.2 (the world entry check and its wire mapping): checks in native order after the
-owner decision (port choice): only the Hole user can see or enter its gate.
+Claim 5.2 (the world entry check and its wire mapping): the native checks
+in their native order. Every condition is entrant-side (outfit, level,
+pets, capacity, the entrant's own keeper); nothing compares the entrant
+with whoever raised the gate.
 ================
 */
 func (rt *Runtime) templeGateRefusal(division string, c *enterworld.Character, gate questGate, nowMs int64) uint8 {
-	if !templeGateVisibleTo(gate, c) {
-		return templeUnknownGate
-	}
 	if !monster.ForgottenWorldEntryEnabled() || rt.Monsters == nil {
 		return errCodeGateMoveFailed
 	}
@@ -265,11 +239,11 @@ lifetime, including when that layer is released by another programme.
 Only gates raised for this lease go: a packed layer id is reused, and a
 stale close must not take down the gate of the layer now in the slot.
 
-The gate stands in the persistent world, where its owner may still be
+The gate stands in the persistent world, where anyone nearby may be
 watching, and the NPC scope pass only despawns objects still in its
-roster. The owner (the only session it was published to) therefore gets
-an explicit object despawn carrying the scope change, as a picked-up
-arena power-up does.
+roster. Every watcher therefore gets an explicit object despawn, as a
+picked-up arena power-up does; sessions that never saw the gate ignore
+a despawn for an unknown gid.
 ================
 */
 func (rt *Runtime) removeTempleEntryGates(division string, lease instance.Lease) {
@@ -282,13 +256,12 @@ func (rt *Runtime) removeTempleEntryGates(division string, lease instance.Lease)
 		}
 	}
 	rt.questGates.mu.Unlock()
-	var batches []simulation.DivisionFrames
-	for _, gate := range removed {
-		if gate.ownerID == 0 {
-			continue
-		}
-		batches = append(batches, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: gate.ownerID,
-			Frames: simFrames([]wire.Frame{groundDespawn(gate.gid)})})
+	if len(removed) == 0 {
+		return
 	}
-	rt.queueMonsterLegFrames(batches)
+	frames := make([]wire.Frame, 0, len(removed))
+	for _, gate := range removed {
+		frames = append(frames, groundDespawn(gate.gid))
+	}
+	rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: division, Frames: simFrames(frames)}})
 }

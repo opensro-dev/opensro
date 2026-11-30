@@ -99,8 +99,7 @@ func NpcScopeFramesInto(buffer *NpcScopeBuffer, roster []NpcDef, session Session
 	viewer := session.World.LiveSpawnAt(nowMs)
 	frames := buffer.frames[:0]
 	for _, npc := range roster {
-		visible := session.NpcsEnabled && NpcVisibleAt(npc, viewer) &&
-			(npc.OnlyCharacterID == 0 || npc.OnlyCharacterID == session.CharacterID)
+		visible := session.NpcsEnabled && NpcVisibleAt(npc, viewer)
 		if visible && !buffer.shown[npc.ObjectID] {
 			payload := BuildNpcCreateRow(npc, session.NpcAnchor)
 			// CICNPC single-create has the appear byte after the list body;

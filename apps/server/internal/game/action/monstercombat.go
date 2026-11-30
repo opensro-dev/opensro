@@ -52,8 +52,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 	var zero simulation.MonsterAttackPlan
 	// Structures do not act as monsters do; a guard tower's fire is the
 	// fortress war's (fortress structures never chase or retaliate).
-	// Owner decision (port choice): no pillar basic attacks or skill casts.
-	if instance.Ref.Structure || instance.Ref.TemplePillar() || !instance.Ref.RewardActionPinned || rt.deps.SkillData() == nil {
+	if instance.Ref.Structure || !instance.Ref.RewardActionPinned || rt.deps.SkillData() == nil {
 		return zero, false
 	}
 	if requestedSkillID == 0 {
@@ -189,9 +188,7 @@ lock spans admission, HP/status commit and publication ordering.
 ================
 */
 func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instance, targetGid, skillID uint32, nowMs int64, release *pendingMonsterCast) (result simulation.MonsterAttackResult) {
-	// Owner decision (port choice): passive pillars cannot execute even a
-	// stale or explicitly requested combat action.
-	if instance.Ref.TemplePillar() || targetGid == 0 || skillID == 0 || rt.Monsters == nil ||
+	if targetGid == 0 || skillID == 0 || rt.Monsters == nil ||
 		!monsterOwnsDefaultSkill(instance, skillID) {
 		return result
 	}

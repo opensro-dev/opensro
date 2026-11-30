@@ -6,8 +6,8 @@ reward.go - monster kill rewards, quest kill credit and the defeat queue
 Owns the kill EXP/SP formulas (the native float spills and clamps), the
 quest kill credit and its party sharing by DivideType, and the queued
 monster defeat that drains after the death presentation. The kill also
-feeds the Forgotten World pillar trigger and the pillar's death summon
-(temple_pillar.go), both inert unless SRO_FORGOTTEN_WORLD_ENTRY is on.
+feeds the Forgotten World pillar trigger (temple_pillar.go), inert
+unless SRO_FORGOTTEN_WORLD_ENTRY is on.
 
 ===========================================================================
 */
@@ -833,7 +833,6 @@ func (rt *Runtime) queueMonsterDefeat(divisionID string, gid uint32, dueAtMs int
 	if divisionID == "" || gid == 0 {
 		return
 	}
-	rt.summonTemplePillarOnDeath(divisionID, gid)
 	// Natively a structure keeps standing in its destroyed state.
 	if rt.Monsters != nil {
 		if row, ok := rt.Monsters.Get(divisionID, gid); ok && row.Ref.Structure {

@@ -58,8 +58,6 @@ type residentMonster struct {
 	summonerGID         uint32
 	summonSightRange    float64
 	summonerFollowRange float64
-	// Owner decision (port choice): retain the one-shot pillar death latch.
-	templeDeathSummoned bool
 }
 
 // residentMonster.sparse bits: one per sparse transient map.
@@ -214,7 +212,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
 		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
-		row.SummonSightRange, row.SummonerFollowRange, row.TempleDeathSummoned}
+		row.SummonSightRange, row.SummonerFollowRange}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
 		nestRegion: row.Nest.RegionID, trainingDummy: row.Ref.TrainingDummy}
 	if exists {
@@ -284,7 +282,6 @@ itself (#3027).
 ================
 */
 func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
-	dst.TempleDeathSummoned = r.templeDeathSummoned
 	dst.ConditionalUsed = r.conditionalUsed
 	dst.Gid = gid
 	dst.Ref = r.ref.Value()

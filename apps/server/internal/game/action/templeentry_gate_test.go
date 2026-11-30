@@ -150,10 +150,14 @@ func TestTempleEntryDifferentAllocationAndRestart(t *testing.T) {
 
 /*
 ================
-TestTempleEntryGateIsOwnerOnly
+TestTempleEntryGateIsShared
+
+The gate is an ordinary shared gate: the reference entry checks never
+compare the entrant with the gate's creator, so an eligible party-free
+visitor sees it, selects it and enters under its own keeper.
 ================
 */
-func TestTempleEntryGateIsOwnerOnly(t *testing.T) {
+func TestTempleEntryGateIsShared(t *testing.T) {
 	rt, owner, ref, _ := templeEntryFixture(t, 63)
 	templeUse(rt, owner, ref)
 	gate := templeRaisedGate(t, rt)
@@ -162,38 +166,38 @@ func TestTempleEntryGateIsOwnerOnly(t *testing.T) {
 	deps := rt.deps.(templeEntryDeps).Dependencies.(*enterworld.Deps)
 	deps.Characters = enterworld.StaticCharacterSource{testDivision: {owner, visitor}}
 	admitInstanceWorldCharacter(t, rt, visitor, 2, gate.spawn)
-	// Owner decision (port choice): an eligible party-free visitor cannot
-	// learn the gate through publication or select/enter a forged gid.
 	roster := rt.QuestGateNpcs(testDivision, domain.DefaultWorldInstance)
 	for _, c := range []*enterworld.Character{owner, visitor} {
 		frames := simulation.NpcScopeFrames(roster, simulation.SessionSnapshot{
 			CharacterID: c.ID, NpcsEnabled: true, PublishedObjects: []uint32{},
 			World: simulation.WorldState{Spawn: gate.spawn, SpawnSet: true},
 		}, rt.Now().UnixMilli())
-		want := 0
-		if c == owner {
-			want = 1
-		}
-		if len(frames) != want || want != 0 && (frames[0].ScopeGID != gate.gid || !frames[0].ScopeVisible) {
+		if len(frames) != 1 || frames[0].ScopeGID != gate.gid || !frames[0].ScopeVisible {
 			t.Fatalf("%s publication %+v", c.Name, frames)
 		}
 	}
 	rt.Selected.Clear(testDivision, visitor.Name)
 	out := rt.HandleObjectSelect(testDivision, visitor, wire.NewWriter(4).U32(gate.gid).Payload())
 	unknown := rt.HandleObjectSelect(testDivision, visitor, wire.NewWriter(4).U32(gate.gid+1).Payload())
-	if len(out.Frames) != 1 || len(unknown.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, unknown.Frames[0].Payload) {
-		t.Fatal("non-owner select did not refuse like an unknown gid")
+	if len(out.Frames) != 1 || len(unknown.Frames) != 1 || bytes.Equal(out.Frames[0].Payload, unknown.Frames[0].Payload) {
+		t.Fatal("visitor select did not admit the shared gate")
 	}
-	if _, selected := rt.Selected.Get(testDivision, visitor.Name); selected {
-		t.Fatal("private gate became the visitor's selection")
+	if _, selected := rt.Selected.Get(testDivision, visitor.Name); !selected {
+		t.Fatal("shared gate did not become the visitor's selection")
 	}
-	assertTempleGateRefusal(t, rt, visitor, gate, templeUnknownGate)
-	if got := rt.templeGateRefusal(testDivision, visitor, gate, rt.Now().UnixMilli()); got != templeUnknownGate {
-		t.Fatal("direct gate admission accepted a non-owner")
+	if got := rt.templeGateRefusal(testDivision, visitor, gate, rt.Now().UnixMilli()); got != 0 {
+		t.Fatalf("eligible visitor refused %02x", got)
+	}
+	templeClick(rt, visitor, gate)
+	if domain.CharacterWorldInstance(visitor) != uint32(gate.layer.ID) {
+		t.Fatal("eligible visitor could not enter the shared gate")
+	}
+	if visitor.InstanceGroupCooldowns[temple.Group].Layer != uint32(gate.layer.ID) || len(owner.InstanceGroupCooldowns) != 0 {
+		t.Fatal("visitor entry did not start the visitor's own keeper")
 	}
 	templeClick(rt, owner, gate)
 	if domain.CharacterWorldInstance(owner) != uint32(gate.layer.ID) {
-		t.Fatal("owner without a party could not enter")
+		t.Fatal("gate creator without a party could not enter")
 	}
 }
 
@@ -215,26 +219,26 @@ func TestTempleEntryLifetimeAndGateRemoval(t *testing.T) {
 	if _, open := rt.Monsters.PopulationLease(testDivision, gate.layer.ID); open {
 		t.Fatal("deadline retained layer")
 	}
-	if !templeOwnerDespawnQueued(rt, c.ID, gate.gid) {
-		t.Fatal("removed gate was not despawned for its owner")
+	if !templeGateDespawnQueued(rt, gate.gid) {
+		t.Fatal("removed gate was not despawned for its watchers")
 	}
 }
 
 /*
 ================
-templeOwnerDespawnQueued
+templeGateDespawnQueued
 
-Whether the owner's private batch carries the removed gate's object
+Whether the division-wide batch carries the removed gate's object
 despawn: the gate stands in the persistent world, where the scope pass
 alone never retires an object that left its roster.
 ================
 */
-func templeOwnerDespawnQueued(rt *Runtime, ownerID int64, gid uint32) bool {
+func templeGateDespawnQueued(rt *Runtime, gid uint32) bool {
 	rt.monsterLegRecipientsMu.Lock()
 	defer rt.monsterLegRecipientsMu.Unlock()
 	want := wire.ObjectDespawn{Gid: gid}.Encode()
 	for _, batch := range rt.monsterLegRecipients {
-		if batch.OnlyCharacterID != ownerID {
+		if batch.OnlyCharacterID != 0 {
 			continue
 		}
 		for _, frame := range batch.Frames {

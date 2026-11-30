@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-temple_entry_test.go - the entry flag pairing and passive pillar summon admission
+temple_entry_test.go - the entry flag pairing and pillar summon dispatch
 
 ===========================================================================
 */
@@ -32,25 +32,28 @@ func TestTempleEntryFlag(t *testing.T) {
 
 /*
 ================
-TestTemplePillarNeverCastsWhileAlive
+TestTemplePillarSummonUsesHealthBandDispatch
+
+The pillars ride the same summon dispatch as the traced unique
+summoners: no cast before the damage gate, a band-matched cast after
+it, and never a cast from a corpse. Pillar references only attach
+while the entry switch is on, so no flag read belongs in the dispatch.
 ================
 */
-func TestTemplePillarNeverCastsWhileAlive(t *testing.T) {
-	t.Setenv(EnvCap110Temple, "on")
-	t.Setenv(EnvForgottenWorldEntry, "on")
+func TestTemplePillarSummonUsesHealthBandDispatch(t *testing.T) {
 	actor := Instance{Ref: MonsterRef{Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100}, CurrentHP: 100}
-	skills := []SummonSkill{{Present: true}}
+	skills := []SummonSkill{{Present: true, HPPercent: 100}}
 	if _, ok := SelectSummon(actor, skills, 0); ok {
-		t.Fatal("passive pillar selected a combat summon")
+		t.Fatal("undamaged pillar selected a combat summon")
+	}
+	actor.CurrentHP = 90
+	actor.DamageSinceSummon = 50
+	index, ok := SelectSummon(actor, skills, 0)
+	if !ok || index != 0 {
+		t.Fatal("damaged pillar did not select its band summon")
 	}
 	actor.CurrentHP = 0
 	if SummonDue(actor) {
 		t.Fatal("dead pillar cast")
-	}
-	actor.CurrentHP = 100
-	t.Setenv(EnvCap110Temple, "on")
-	t.Setenv(EnvForgottenWorldEntry, "off")
-	if SummonDue(actor) {
-		t.Fatal("flag off activated pillar AI")
 	}
 }

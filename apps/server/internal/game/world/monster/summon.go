@@ -70,7 +70,14 @@ func UniqueSummonPolicy(codename string) SummonPolicy {
 		"MOB_EU_KERBEROS", "MOB_EU_KERBEROS_L2", "MOB_EU_KERBEROS_L3", "MOB_AM_IVY", "MOB_AM_IVY_L2", "MOB_AM_IVY_L3",
 		"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN",
 		"MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN",
-		"MOB_TQ_BLACKSNAKE", "MOB_TQ_BLACKSNAKE_L2", "MOB_TQ_BLACKSNAKE_L3", "MOB_TQ_WHITESNAKE":
+		"MOB_TQ_BLACKSNAKE", "MOB_TQ_BLACKSNAKE_L2", "MOB_TQ_BLACKSNAKE_L3", "MOB_TQ_WHITESNAKE",
+		// The seven Dimension Pillars own the same dispatch: the
+		// reference server's summon-skill AI selects from the owner's
+		// registered summon skills by health band and damage taken,
+		// with no per-species gate (entry finding, pillar summon read).
+		"MOB_GOD_PILLAR_TOGUI_35_50", "MOB_GOD_PILLAR_TOGUI_51_60", "MOB_GOD_PILLAR_TOGUI_61_70",
+		"MOB_GOD_PILLAR_FLAME_71_80", "MOB_GOD_PILLAR_FLAME_81_90",
+		"MOB_GOD_PILLAR_WRECK_91_100", "MOB_GOD_PILLAR_WRECK_100_110":
 		return SummonByHealthBand
 	case "MOB_KK_ISYUTARU", "MOB_KK_ISYUTARU_L2", "MOB_KK_ISYUTARU_L3",
 		"MOB_TK_BONELORD", "MOB_TK_BONELORD_L2", "MOB_TK_BONELORD_L3",
@@ -110,11 +117,6 @@ SummonDue
 ================
 */
 func SummonDue(instance Instance) bool {
-	// Owner decision (port choice): pillars are passive alive; the
-	// death owner performs their authored ssou once, outside combat AI.
-	if instance.Ref.TemplePillar() {
-		return false
-	}
 	maximum := instance.EffectiveMaxHP()
 	return instance.CurrentHP != 0 && maximum != 0 && instance.SummonActionUntilMs == 0 &&
 		UniqueSummonPolicy(instance.Ref.BaseCodename()) != NoSummonPolicy &&
