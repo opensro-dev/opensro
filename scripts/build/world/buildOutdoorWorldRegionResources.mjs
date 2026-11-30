@@ -801,7 +801,14 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			extractedRoot: sourceExtractedRoot,
 			builderHash,
 			updateCatalog: options.updateCatalog,
-			verifyRecords: { recordsRoot, builderHash }
+			verifyRecords: { recordsRoot, builderHash },
+			// This action's verified input generation flows to the
+			// publication gate: the shared-store check and the stale
+			// check consume the usage and context established above
+			// (under this same publication lock) instead of reading
+			// every sector's .o2 a second and third time.
+			preparedSectorUsage: sharedObjects.sectorUsage,
+			preparedSharedContext: sharedContext
 		} );
 		catalog = routing.catalog;
 		published = true;

@@ -402,6 +402,57 @@ export function commitSectorUsage( recordsRoot, sectorId, usage ) {
 
 /*
 ================
+readAllSectorUsage / readObjectUsageAggregate /
+commitSectorUsageDelta
+
+The object-usage aggregate, maintained transactionally by delta:
+one row in meta holding the builder it belongs to, every sector's
+.o2 content hash, and the world's placement count per object. A
+collection pass adjusts it only by the sectors whose content hash
+moved (their old pairs come from the sector-usage rows read before
+the pass), adds new sectors and subtracts departed ones - it never
+re-sums the world. The changed sector rows and the adjusted
+aggregate commit in ONE transaction, so a killed pass leaves rows
+and aggregate describing the same generation; the next pass sees
+the old hashes in both and redoes the delta. readObjectUsageAggregate
+is the producer manifest later phases consume instead of rescanning
+sectors.
+================
+*/
+export function readAllSectorUsage( recordsRoot ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	const rows = new Map();
+	for ( const row of db.prepare( "SELECT * FROM sectorusage" ).all() ) {
+		rows.set( String( row.id ), { signature: row.signature, ids: JSON.parse( row.ids ) } );
+	}
+	return rows;
+}
+
+export function readObjectUsageAggregate( recordsRoot ) {
+	return readMeta( recordsRoot, "objectUsageAggregate" );
+}
+
+export function commitSectorUsageDelta( recordsRoot, changedRows, aggregate ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	db.exec( "BEGIN" );
+	try {
+		const insert = db.prepare(
+			"INSERT OR REPLACE INTO sectorusage ( id, signature, ids ) VALUES ( ?, ?, ? )"
+		);
+		for ( const [sectorId, usage] of changedRows ) {
+			insert.run( String( sectorId ), usage.signature, JSON.stringify( usage.ids ) );
+		}
+		db.prepare( "INSERT OR REPLACE INTO meta ( key, value ) VALUES ( ?, ? )" )
+			.run( "objectUsageAggregate", JSON.stringify( aggregate ) );
+		db.exec( "COMMIT" );
+	} catch ( error ) {
+		db.exec( "ROLLBACK" );
+		throw error;
+	}
+}
+
+/*
+================
 commitRegionRecord
 
 The one commit point of a region: its current record and its history
@@ -1329,16 +1380,26 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	// outputs and references. A matching set record alone never
 	// vouches - this block is exactly that check.
 	const setRecord = await readOutdoorSetRecord( options.recordsRoot );
+	// Immutable input-generation ownership: a caller that already
+	// established this action's verified identities under the
+	// publication lock (the builder handing its shared context and
+	// sector usage to the publication gate) passes them in, and
+	// they flow through instead of being re-derived - no .o2 is
+	// re-read and no usage re-parsed here. A standalone caller
+	// (the production loader) brings neither and establishes its
+	// own, exactly as before.
 	const preparedSectors = setRecord ?
 		sectors :
 		sectors.filter( ( sector ) => recordFor( sector.id ) );
-	const sharedContext = await prepareRegionSharedContext(
-		options.recordsRoot,
-		sourceExtractedRoot,
-		outputPublicRoot,
-		preparedSectors,
-		builderHash
-	);
+	const sharedContext = options.preparedSharedContext ??
+		(await prepareRegionSharedContext(
+			options.recordsRoot,
+			sourceExtractedRoot,
+			outputPublicRoot,
+			preparedSectors,
+			builderHash,
+			options.preparedSectorUsage ?? null
+		));
 	const signatures = new Map();
 	const signatureFor = async ( sector ) => {
 		const id = String( sector.id );

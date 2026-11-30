@@ -25,11 +25,12 @@ import { sha256Hex } from "../shared/hash.mjs";
 import { claimKeptOutput, claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import {
-	commitSectorUsage,
+	commitSectorUsageDelta,
 	commitSharedRecord,
 	outdoorBuilderHash,
 	outdoorRecordsRoot,
-	readSectorUsage,
+	readAllSectorUsage,
+	readObjectUsageAggregate,
 	readSharedRecord,
 	withOutdoorPublicationLock
 } from "./outdoorRegionLedger.mjs";
@@ -410,7 +411,11 @@ export async function assertOutdoorSharedStoresCurrent( options ) {
 			jobs: options.jobs,
 			recordsRoot,
 			builderHash,
-			readOnly: true
+			readOnly: true,
+			// The builder's verified generation flows through when
+			// the caller holds it (same action, same lock): those
+			// sectors are not re-read or re-parsed for this gate.
+			preparedSectorUsage: options.preparedSectorUsage ?? null
 		} );
 		const definitions = usage.objectIds.map( ( objectId ) => {
 			const entry = objectInfo.entriesById[String( objectId )];
@@ -664,68 +669,124 @@ export function outdoorObjectIndexMatchesDefinitions( index, definitions ) {
 ================
 collectOutdoorObjectUsage
 
-Per-sector usage comes from the sector-usage cache: a sector's .o2 is
-read and hashed every build (cheap), but parsed only when its content
-hash or the builder moved. The aggregate is then summed from the
-cached per-sector rows: O(sectors) arithmetic over rows already in
-memory. It is not a delta-maintained aggregate; the saving is that
-unchanged sectors are never re-parsed.
+Per-sector usage comes from the sector-usage rows: a sector's .o2
+is parsed only when its content hash or the builder (its parser)
+moved. The world aggregate is maintained by transactional delta
+(commitSectorUsageDelta): the stored aggregate is adjusted by the
+changed sectors alone - old pairs from the rows read before the
+pass, new pairs from the parse - plus added and departed sectors,
+and commits with the changed rows in one transaction. Sectors a
+producer in this same action already established
+(options.preparedSectorUsage, the builder handing its verified
+generation to the publication gate) or whose content hash the
+caller already holds (options.knownO2Hashes) are not read again:
+their rows or handed pairs stand for exactly those bytes. Only a
+sector with neither witness is read, and then one buffer serves
+both the hash and the parse.
 ================
 */
 async function collectOutdoorObjectUsage( sectors, options ) {
-	const objectIds = new Set();
-	const placementCountsByObjectId = new Map();
-	// Each sector's usage as this pass established it, keyed by id:
-	// the content hash of the one .o2 read and the counts parsed (or
-	// verified) from exactly those bytes. The region builder hands
-	// this to prepareRegionSharedContext so no .o2 is read twice in
-	// one build.
-	const sectorUsage = new Map();
 	// The cache always applies: the records root resolves to the
 	// default store when the caller names none (the old truthiness
 	// gate silently disabled the cache for exactly the default root).
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
+	const builderHash = options.builderHash ?? "";
+	const rowsBefore = readAllSectorUsage( recordsRoot );
+	const storedAggregate = readObjectUsageAggregate( recordsRoot );
+	const sectorUsage = new Map();
+	const established = new Map();
 
 	await mapWithConcurrency( sectors, options.jobs, async ( sector ) => {
+		const id = String( sector.id );
+		const prepared = options.preparedSectorUsage?.get( id );
+		if ( prepared && Array.isArray( prepared.ids ) ) {
+			established.set( id, { contentHash: prepared.contentHash, ids: prepared.ids } );
+			return;
+		}
+		const signatureFor = ( contentHash ) => `${builderHash}:${contentHash}`;
+		const knownHash = options.knownO2Hashes?.get( id );
+		const row = rowsBefore.get( id );
+		if ( knownHash && row && row.signature === signatureFor( knownHash ) ) {
+			established.set( id, { contentHash: knownHash, ids: row.ids } );
+			return;
+		}
 		const o2Path = path.join(
 			options.extractedRoot,
 			"Map_extracted",
 			String( sector.sectorY ),
 			`${sector.sectorX}.o2`
 		);
-		// One buffer, both jobs: the content hash that keys the cache
-		// row and - on a miss - the parse read the same bytes. The row
-		// stands while the .o2 bytes and the builder (its parser) stand.
 		const bytes = await readFile( o2Path );
 		const contentHash = sha256Hex( bytes );
-		const signature = `${options.builderHash ?? ""}:${contentHash}`;
-		const cached = readSectorUsage( recordsRoot, String( sector.id ) );
-		let pairs;
-		if ( cached && cached.signature === signature ) {
-			pairs = cached.ids;
-		} else {
-			const placements = parseJmxMapObjectPlacementO2( bytes, o2Path );
-			const counts = new Map();
-			for ( const placement of placements.placements ) {
-				counts.set( placement.objectId, (counts.get( placement.objectId ) ?? 0) + 1 );
-			}
-			pairs = [ ...counts ].sort( ( left, right ) => left[0] - right[0] );
-			if ( !options.readOnly ) {
-				commitSectorUsage( recordsRoot, String( sector.id ), { signature, ids: pairs } );
-			}
+		if ( row && row.signature === signatureFor( contentHash ) ) {
+			established.set( id, { contentHash, ids: row.ids } );
+			return;
 		}
-		sectorUsage.set( String( sector.id ), { contentHash, ids: pairs } );
-		for ( const [objectId, count] of pairs ) {
-			objectIds.add( objectId );
-			placementCountsByObjectId.set(
-				objectId,
-				(placementCountsByObjectId.get( objectId ) ?? 0) + count
-			);
+		const placements = parseJmxMapObjectPlacementO2( bytes, o2Path );
+		const counts = new Map();
+		for ( const placement of placements.placements ) {
+			counts.set( placement.objectId, (counts.get( placement.objectId ) ?? 0) + 1 );
 		}
+		established.set( id, {
+			contentHash,
+			ids: [ ...counts ].sort( ( left, right ) => left[0] - right[0] )
+		} );
 	} );
 
+	// The aggregate, by delta from the stored one when it speaks for
+	// this builder: subtract the old pairs of every sector whose
+	// content moved (and of sectors the world no longer has), add
+	// the new pairs. Without a stored aggregate for this builder the
+	// counts are summed from the pairs at hand, once, and committed
+	// as the aggregate later passes adjust.
+	const placementCountsByObjectId = new Map();
+	const applyPairs = ( pairs, sign ) => {
+		for ( const [objectId, count] of pairs ) {
+			const next = (placementCountsByObjectId.get( objectId ) ?? 0) + sign * count;
+			if ( next > 0 ) placementCountsByObjectId.set( objectId, next );
+			else placementCountsByObjectId.delete( objectId );
+		}
+	};
+	const aggregateCurrent = storedAggregate && storedAggregate.builderHash === builderHash &&
+		storedAggregate.counts && storedAggregate.sectorHashes;
+	if ( aggregateCurrent ) {
+		for ( const [objectId, count] of storedAggregate.counts ) {
+			placementCountsByObjectId.set( objectId, count );
+		}
+		for ( const [id, usage] of established ) {
+			if ( storedAggregate.sectorHashes[id] === usage.contentHash ) continue;
+			if ( rowsBefore.has( id ) ) applyPairs( rowsBefore.get( id ).ids, -1 );
+			applyPairs( usage.ids, 1 );
+		}
+		for ( const id of Object.keys( storedAggregate.sectorHashes ) ) {
+			if ( !established.has( id ) && rowsBefore.has( id ) ) {
+				applyPairs( rowsBefore.get( id ).ids, -1 );
+			}
+		}
+	} else {
+		for ( const usage of established.values() ) applyPairs( usage.ids, 1 );
+	}
+	for ( const [id, usage] of established ) sectorUsage.set( id, usage );
+
+	if ( !options.readOnly ) {
+		const changedRows = [];
+		for ( const [id, usage] of established ) {
+			const signature = `${builderHash}:${usage.contentHash}`;
+			if ( rowsBefore.get( id )?.signature !== signature ) {
+				changedRows.push( [ id, { signature, ids: usage.ids } ] );
+			}
+		}
+		commitSectorUsageDelta( recordsRoot, changedRows, {
+			builderHash,
+			counts: [ ...placementCountsByObjectId ].sort( ( left, right ) => left[0] - right[0] ),
+			sectorHashes: Object.fromEntries(
+				[ ...established ].map( ( [id, usage] ) => [ id, usage.contentHash ] )
+			)
+		} );
+	}
+
 	return {
-		objectIds: [ ...objectIds ].sort( ( left, right ) => left - right ),
+		objectIds: [ ...placementCountsByObjectId.keys() ].sort( ( left, right ) => left - right ),
 		placementCountsByObjectId,
 		sectorUsage
 	};

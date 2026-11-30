@@ -21,7 +21,11 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { publicPathToFile } from "../../build/shared/assetPaths.mjs";
-import { closeOutdoorActionStore, commitSectorUsage } from "../../build/world/outdoorRegionLedger.mjs";
+import {
+	closeOutdoorActionStore,
+	commitSectorUsage,
+	readObjectUsageAggregate
+} from "../../build/world/outdoorRegionLedger.mjs";
 import {
 	buildOutdoorSharedObjectResources,
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
@@ -203,6 +207,75 @@ test("two consecutive shared-store builds with custom roots: build, reuse, geome
 
 		assert.ok( firstMs < SMOKE_BUDGET_MS, `first build ${firstMs.toFixed( 0 )}ms over the smoke budget` );
 		assert.ok( secondMs < SMOKE_BUDGET_MS, `warm build ${secondMs.toFixed( 0 )}ms over the smoke budget` );
+	} finally {
+		await cleanup( fixture );
+	}
+});
+
+/*
+================
+encodeO2
+
+A minimal real JMXVMAPO1001 buffer placing object 7 the given number
+of times in block (0, 0), first LOD group; every other group empty.
+================
+*/
+function encodeO2( placements ) {
+	const parts = [ Buffer.from( "JMXVMAPO1001", "ascii" ) ];
+	for ( let block = 0; block < 36; block += 1 ) {
+		for ( let group = 0; group < 4; group += 1 ) {
+			const count = block === 0 && group === 0 ? placements : 0;
+			const countBytes = Buffer.alloc( 2 );
+			countBytes.writeUInt16LE( count, 0 );
+			parts.push( countBytes );
+			for ( let index = 0; index < count; index += 1 ) {
+				const placement = Buffer.alloc( 30 );
+				placement.writeUInt32LE( 7, 0 );
+				placement.writeUInt16LE( 0x0102, 28 );
+				parts.push( placement );
+			}
+		}
+	}
+	return Buffer.concat( parts );
+}
+
+test("the usage aggregate moves by transactional delta: one sector changes, one departs", async () => {
+	const fixture = await makeFixture();
+	try {
+		// A second sector with a real .o2, its usage row primed as a
+		// previous build would have cached it (one placement).
+		const sector2 = {
+			id: "0x0103",
+			regionId: 0x0103,
+			sectorX: 3,
+			sectorY: 1,
+			mapBasePath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3" ),
+			navmeshPath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3.nvm" )
+		};
+		const o2v1 = encodeO2( 1 );
+		await writeFile( `${sector2.mapBasePath}.o2`, o2v1 );
+		commitSectorUsage( fixture.recordsRoot, sector2.id, {
+			signature: `${BUILDER}:${sha256( o2v1 )}`,
+			ids: [ [ 7, 1 ] ]
+		} );
+		const both = { ...fixture.options, sectors: [ fixture.sector, sector2 ] };
+		await buildOutdoorSharedObjectResources( both );
+		let aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual( aggregate.counts, [ [ 7, 3 ] ], "2 placements + 1 placement" );
+		assert.deepEqual( Object.keys( aggregate.sectorHashes ).sort(), [ "0x0102", "0x0103" ] );
+
+		// Only sector2's content moves (1 -> 3 placements): the
+		// aggregate adjusts by that sector's delta alone.
+		await writeFile( `${sector2.mapBasePath}.o2`, encodeO2( 3 ) );
+		await buildOutdoorSharedObjectResources( both );
+		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual( aggregate.counts, [ [ 7, 5 ] ], "delta +2 from the changed sector only" );
+
+		// Sector2 leaves the world: its placements leave the aggregate.
+		await buildOutdoorSharedObjectResources( fixture.options );
+		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
+		assert.deepEqual( aggregate.counts, [ [ 7, 2 ] ] );
+		assert.deepEqual( Object.keys( aggregate.sectorHashes ), [ "0x0102" ] );
 	} finally {
 		await cleanup( fixture );
 	}
