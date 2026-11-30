@@ -18,6 +18,7 @@ type populationAdmission struct {
 	division, name string
 	region         uint16
 	regionBound    bool
+	runtimeOnly    bool
 }
 
 func (rt *Runtime) admitPopulationSession(division, name string, session uint64) error {
@@ -49,7 +50,7 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 	if status := rt.Monsters.AdmitPopulationPC(division, lease, gid, c.GMPrivilege); status != instance.Success {
 		return fmt.Errorf("world %08x refused membership (native status %d)", uint32(id), status)
 	}
-	rt.characterAdmissions.Store(key, populationAdmission{session: session, gid: gid, lease: lease, division: division, name: name})
+	rt.characterAdmissions.Store(key, populationAdmission{session: session, gid: gid, lease: lease, division: division, name: name, runtimeOnly: c.RuntimeOnly})
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
 	return nil
 }
