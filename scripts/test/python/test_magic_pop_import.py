@@ -32,6 +32,7 @@ from test_nasrun_import import archive_bytes, utf16  # noqa: E402
 # Native ids the output tree holds (v1.150 rows) and the later ids of the
 # fixture's v1.696 rows; the import must never keep a later id.
 NATIVE_BOX = 10129
+NATIVE_STONE = 10130
 NATIVE_GEAR = 4140
 LATER_EVENT_SWORD = 25833
 LATER_EVENT_BOW = 25834
@@ -182,7 +183,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# tables, and an output tree holding the native rows, the machine NPC
 	# and the text tables. pool_rows and later_items override the defaults.
 	# ================
-	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME):
+	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=()):
 		later, native, output = base / "later", base / "native", base / "output"
 		text_root = output / pop.TEXT_ROOT
 		text_root.mkdir(parents=True)
@@ -191,7 +192,7 @@ class MagicPopImportTest(unittest.TestCase):
 		if later_items is None:
 			later_items = [
 				gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1),
-				gear_row("ITEM_EVENT_CH_BOW_10_A_RARE", LATER_EVENT_BOW, 28, sockets="0"),
+				gear_row("ITEM_EVENT_CH_BOW_09_A_RARE", LATER_EVENT_BOW, 25, sockets="0"),
 				gear_row("ITEM_EVENT_CH_SWORD_11_A_RARE", LATER_DEGREE11, 31),
 				plain_row("ITEM_EVENT_SKILLPOINT_SCROLL", LATER_SP_SCROLL, ("3", "3", "3", "12")),
 				flower_row(),
@@ -203,7 +204,7 @@ class MagicPopImportTest(unittest.TestCase):
 		if pool_rows is None:
 			pool_rows = [
 				pool_row(1, LATER_EVENT_SWORD, 3000, 1),
-				pool_row(1, LATER_EVENT_BOW, 8, 2, min_level=91),
+				pool_row(1, LATER_EVENT_BOW, 30, 2, min_level=81),
 				pool_row(1, LATER_DEGREE11, 5, 3, min_level=101),
 				pool_row(1, LATER_PET2, 300, 4),
 				pool_row(1, 88888, 30, 5),
@@ -213,11 +214,11 @@ class MagicPopImportTest(unittest.TestCase):
 				pool_row(3, LATER_EVENT_SWORD, 3000, 9),
 				pool_row(1, LATER_EVENT_SWORD, 3000, 10, enabled="0"),
 			]
-		names = [text_row("SN_ITEM_CH_BOW_10_A_RARE", "Bow ten"),
+		names = [text_row("SN_ITEM_CH_BOW_09_A_RARE", "Bow nine"),
 			text_row("SN_ITEM_EVENT_SKILLPOINT_SCROLL", "Skill point scroll"),
 			text_row("SN_ITEM_ETC_SUMMON_FLOWER_01", "Summon flower")] + [
 			text_row(f"SN_SKILL_SUMMON_FLOWER_{number:02d}", f"Flower skill {number}") for number in range(1, 6)
-		]
+		] + list(extra_names)
 		anims, stages = effect_rows()
 		self.media = archive_bytes({
 			"itemdata.txt": utf16([["itemdata_25000.txt"]]),
@@ -261,7 +262,8 @@ class MagicPopImportTest(unittest.TestCase):
 			]),
 		})
 		native_items = [plain_row("ITEM_CH_TBLADE_07_A_RARE", NATIVE_GEAR, ("3", "1", "6", "4")),
-			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1"))]
+			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1")),
+			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", NATIVE_STONE, ("3", "3", "11", "7"))]
 		(text_root / "itemdata.txt").write_bytes(utf16([["itemdata_5000.txt"]]))
 		(text_root / "itemdata_5000.txt").write_bytes(utf16(native_items))
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
@@ -361,9 +363,9 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertEqual(by_entry["8"][pop.POOL_REWARD], str(NATIVE_BOX))
 			# Imported items take their fresh ids.
 			self.assertEqual(by_entry["1"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_SWORD_01_A_RARE"]))
-			self.assertEqual(by_entry["2"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_10_A_RARE"]))
+			self.assertEqual(by_entry["2"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_09_A_RARE"]))
 			# Every other column is the later row's.
-			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "91")
+			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "81")
 			self.assertEqual(by_entry["1"][8], "[BIIV]<M:str,1,3><M:int,1,3><O:3>")
 			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 3})
 			# The lose set keeps every native prize (owner, 2026-11-28).
@@ -372,6 +374,45 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: PET2 fellow pet scroll": 1, "dropped: degree 11": 1,
 			})
+
+	# ================
+	# test_tier_odds_and_degree_ten_gear
+	#
+	# The owner's balance (2026-11-30): a degree's Star chance is the
+	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
+	# leaves the pool, and so does the Luck stone (a shop good), while
+	# the degree-10 argument never touches expendables as such.
+	# ================
+	def test_tier_odds_degree_ten_and_shop_stones(self):
+		later_items = [
+			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
+			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
+			gear_row("ITEM_EVENT_CH_SPEAR_01_C_RARE", 41003, 3),
+			gear_row("ITEM_EVENT_CH_BOW_10_A_RARE", 41004, 28),
+			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", 41005, ("3", "3", "11", "7")),
+			flower_row(),
+		]
+		pool_rows = [
+			pool_row(1, 41001, 3000, 1), pool_row(1, 41002, 3000, 2),
+			pool_row(1, 41003, 3000, 3), pool_row(1, 41004, 8, 4, min_level=91),
+			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
+		]
+		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
+			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root), pool_rows, later_items,
+				extra_names=extra_names)
+			summary = self.run_import(later, native, output, {})
+			rows = self.pool(text_root)
+			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
+			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
+			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
+			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
+			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
+			self.assertEqual(summary["pool"]["dropped"], {
+				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
+			})
+			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
 
 	# ================
 	# test_imports_missing_gear_and_lose_expendables
@@ -384,7 +425,7 @@ class MagicPopImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {})
-			gear = ["ITEM_EVENT_CH_BOW_10_A_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"]
+			gear = ["ITEM_EVENT_CH_BOW_09_A_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"]
 			carried = ["ITEM_ETC_SUMMON_FLOWER_01", "ITEM_EVENT_SKILLPOINT_SCROLL"]
 			self.assertEqual(sorted(summary["items"]), sorted(gear + carried))
 			self.assertEqual(sorted(self.closure_rows), sorted(summary["items"]))
@@ -403,13 +444,13 @@ class MagicPopImportTest(unittest.TestCase):
 			manifest = (text_root / "itemdata.txt").read_bytes().decode("utf-16")
 			self.assertIn(pop.ITEM_SHARD, manifest)
 			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
-			self.assertIn("Bow ten", names)
-			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_10_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
+			self.assertIn("Bow nine", names)
+			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_09_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
 				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"] + [
 				f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)])
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["items"], summary["items"])
-			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow ten"), 1)
+			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow nine"), 1)
 			self.assertEqual((text_root / "itemdata.txt").read_bytes().decode("utf-16").count(pop.ITEM_SHARD), 1)
 
 	# ================
@@ -589,11 +630,13 @@ class MagicPopImportTest(unittest.TestCase):
 			"ITEM_ETC_E090429_ROC_M": "pending: Roc flag",
 			"ITEM_ETC_E090429_GACHA_ROC_W": "pending: Roc flag",
 			"ITEM_ETC_E060529_GACHA_GOLDDRAGONFLAG_F": "pending: gold dragon flag",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01": "dropped: shop stone",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10": "dropped: shop stone",
 		}
 		for code, reason in cases.items():
 			self.assertTrue((pop.withheld_reason(code) or "").startswith(reason), code)
 		for code in ("ITEM_EVENT_CH_SWORD_01_A_RARE", "ITEM_ETC_E060517_MON_GENERATION_BOX",
-				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01",
+				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_01",
 				# The lose set ships as native (owner, 2026-11-28).
 				"ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100",
 				"ITEM_ETC_SUMMON_FLOWER_05", "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA"):
