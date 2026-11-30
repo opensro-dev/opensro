@@ -30,6 +30,7 @@ from unittest import mock
 from pathlib import Path
 
 import variant_blobs
+from prepare_client_resources import write_atomically
 import variant_codec
 import variant_settle
 import variant_steps
@@ -877,6 +878,151 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual(counters, {"stock": 2})
 		with self.assertRaises(variant_codec.Unrecordable):
 			variant_steps.Runner(self.variant, ()).register("bad", stock, (object(),))
+
+
+# ================
+# SettleReports
+#
+# What each build's finish handed the ledger: the runner's settle is
+# wrapped to record its changed paths (None for a whole-tree settle), and
+# the real settle runs, so the ledger the next build reads is the one a
+# real build leaves.
+# ================
+class SettleReports(unittest.TestCase):
+
+	def setUp(self):
+		self.temp = tempfile.TemporaryDirectory()
+		self.variant = Path(self.temp.name) / "variant"
+		self.tree = self.variant / "extracted"
+		self.reports = []
+		real = variant_settle.settle
+
+		def recorded(variant_root, jobs=8, changed=None):
+			self.reports.append(None if changed is None else sorted(changed))
+			return real(variant_root, jobs, changed=changed)
+
+		self.real = real
+		variant_settle.settle = recorded
+
+	def tearDown(self):
+		variant_settle.settle = self.real
+		self.temp.cleanup()
+
+	def writer(self, name, filename):
+		def body(data):
+			target = self.tree / filename
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_bytes(data)
+			return {"n": len(data)}
+		return (name, body)
+
+	def build(self, steps):
+		run_build(self.variant, steps)
+		self.assertIsNone(variant_settle.ledger_difference(self.variant), "the ledger matches the tree byte for byte")
+		return self.reports[-1]
+
+	def test_the_ledger_hears_every_path_each_build_moved(self):
+		one, two = self.writer("one", "a/one.txt"), self.writer("two", "b/two.txt")
+		self.assertIsNone(self.build([(*one, (b"1",)), (*two, (b"2",))]), "a fresh build settles the whole tree")
+		self.assertEqual(self.build([(*one, (b"1",)), (*two, (b"2",))]), [], "an unchanged build moved nothing")
+		# Step two's input moves: it is rolled back and runs again.
+		self.assertEqual(self.build([(*one, (b"1",)), (*two, (b"22",))]), ["extracted/b/two.txt"])
+		# Step one's input moves: one reruns, two is rolled back and replays.
+		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]),
+			["extracted/a/one.txt", "extracted/b/two.txt"])
+		# A file changed behind the runner is laid back from its blob (repair).
+		(self.tree / "a" / "one.txt").write_bytes(b"evil")
+		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]), ["extracted/a/one.txt"])
+		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"11")
+
+	def test_an_interrupted_step_commits_nothing_and_its_leftovers_are_reported(self):
+		one = self.writer("one", "a/one.txt")
+		self.build([(*one, (b"1",))])
+		broken = {"on": True}
+
+		def flaky():
+			(self.tree / "c" / "half.txt").parent.mkdir(parents=True, exist_ok=True)
+			(self.tree / "c" / "half.txt").write_bytes(b"half")
+			if broken["on"]:
+				raise RuntimeError("killed")
+			(self.tree / "c" / "whole.txt").write_bytes(b"whole")
+			return {"ok": True}
+
+		reports = len(self.reports)
+		with self.assertRaises(RuntimeError):
+			run_build(self.variant, [(*one, (b"1",)), ("flaky", flaky, ())])
+		self.assertEqual(len(self.reports), reports, "a failed build settles nothing")
+		broken["on"] = False
+		self.assertEqual(self.build([(*one, (b"1",)), ("flaky", flaky, ())]),
+			["extracted/c/half.txt", "extracted/c/whole.txt"])
+
+	def test_a_corrupt_blob_never_lays_a_file_back(self):
+		counters = {}
+
+		def one(data):
+			counters["one"] = counters.get("one", 0) + 1
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			(self.tree / "a" / "one.txt").write_bytes(data)
+			return {"n": 1}
+
+		self.build([("one", one, (b"good",))])
+		blob = variant_blobs.blob_path(self.variant, hashlib.sha256(b"good").hexdigest())
+		blob.write_bytes(b"rot!")
+		(self.tree / "a" / "one.txt").write_bytes(b"evil")
+		self.build([("one", one, (b"good",))])
+		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"good", "the step ran again")
+		self.assertEqual(counters["one"], 2)
+
+	def test_a_shared_blob_is_hashed_not_taken_from_the_identity_cache(self):
+		self.tree.mkdir(parents=True, exist_ok=True)
+		sha = variant_blobs.store_blob_bytes(self.variant, b"good")
+		blob = variant_blobs.blob_path(self.variant, sha)
+		os.link(blob, self.tree / "other-name.bin")
+		self.assertTrue(variant_blobs.blob_intact(self.variant, sha))
+		before = blob.stat()
+		# A write through the other name, its size and time put back: the
+		# identity cache still holds "good".
+		with open(self.tree / "other-name.bin", "r+b") as handle:
+			handle.write(b"evil")
+		os.utime(blob, ns=(before.st_atime_ns, before.st_mtime_ns))
+		self.assertFalse(variant_blobs.blob_intact(self.variant, sha))
+		self.assertFalse(blob.exists(), "the corrupt blob left the store")
+
+	def test_a_shared_file_is_never_written_in_place(self):
+		outside = Path(self.temp.name) / "native.txt"
+		outside.write_bytes(b"native")
+
+		def link():
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			os.link(outside, self.tree / "a" / "linked.txt")
+			return {"n": 1}
+
+		def rewrite():
+			with open(self.tree / "a" / "linked.txt", "r+b") as handle:
+				handle.write(b"N")
+			return {"n": 2}
+
+		with self.assertRaisesRegex(PermissionError, "refused an in-place write"):
+			run_build(self.variant, [("link", link, ()), ("rewrite", rewrite, ())])
+		self.assertEqual(outside.read_bytes(), b"native", "the shared bytes were never written")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"native")
+
+	def test_a_shared_file_replaced_atomically_keeps_the_other_name(self):
+		outside = Path(self.temp.name) / "native.txt"
+		outside.write_bytes(b"native")
+
+		def link():
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			os.link(outside, self.tree / "a" / "linked.txt")
+			return {"n": 1}
+
+		def replace():
+			write_atomically(self.tree / "a" / "linked.txt", b"rewritten")
+			return {"n": 2}
+
+		self.build([("link", link, ()), ("replace", replace, ())])
+		self.assertEqual(outside.read_bytes(), b"native")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"rewritten")
 
 
 if __name__ == "__main__":

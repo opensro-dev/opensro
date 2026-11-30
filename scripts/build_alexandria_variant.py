@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The steps are functions of their own modules, called by the runner: no
 # step runs code of this file, so its imports key none of them (#4251).
+import action_deadline  # noqa: E402
 import alexandria_map_tables  # noqa: E402
 import alexandria_npcs  # noqa: E402
 import area_music  # noqa: E402
@@ -456,9 +457,16 @@ def stamped_build(args, vsro_root, imported, variant):
 	# Files the rebuild left byte-identical get their old mtime back, so the
 	# asset build's (size, mtime) caches still hit (variant_settle.py).
 	phases.enter("settle")
-	settled = variant_settle.settle(variant, build_jobs())
-	log(f"settle: {settled['files']} files, {settled['restored']} unchanged kept their time, "
-		f"{settled['changed']} changed, {settled['unread']} matched unread")
+	# The runner's finish settled every path its steps, replays, repairs
+	# and rollbacks moved. A second pass runs only when the directory check
+	# finds a folder that moved since (a write outside the runner).
+	moved = variant_settle.quick_difference(variant)
+	if moved is None:
+		log("settle: the runner's ledger covers the tree")
+	else:
+		settled = variant_settle.settle(variant, build_jobs(), changed=())
+		log(f"settle ({moved}): {settled['files']} files in {settled['folders']} folders settled, "
+			f"{settled['restored']} unchanged kept their time, {settled['changed']} changed, {settled['unread']} matched unread")
 	# Stamped with what the build read before it started; a source that
 	# moved under it leaves no stamp, so the next run rebuilds.
 	phases.enter("stamp")
@@ -481,7 +489,13 @@ def main():
 		"--explain", action="store_true",
 		help="print which steps a build would rerun and which key part moved; builds nothing (seconds)"
 	)
+	parser.add_argument(
+		"--action-deadline", type=float, default=None, metavar="SECONDS",
+		help="stop the build when one step runs longer (performance smokes: 5); default none, or "
+		"SRO_ACTION_DEADLINE_S; a cold rehearsal passes its own longer value (action_deadline.py)"
+	)
 	args = parser.parse_args()
+	action_deadline.configure(args.action_deadline)
 	if not stage1.flag_enabled():
 		raise SystemExit(f"{stage1.FLAG_ENV} is not on. Alexandria is port-only, not native.")
 	if not args.vsro_root:

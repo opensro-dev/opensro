@@ -381,71 +381,22 @@ def object_placeholder(row):
 #============================================================================
 
 
-# An archive's directory is walked and decrypted once per process (#3590):
-# the import steps reopen the same pinned archives for every file they read,
-# and each walk of Media.pk2 cost about a second. The key is the archive's
-# length with digests of its head (the header and root directory block) and
-# its tail (where an appended patch lands). The archives are read-only
-# inputs the pin gate checked, so within one process the key names one
-# directory.
-INDEX_HEAD_BYTES = 1 << 20
-INDEX_TAIL_BYTES = 1 << 16
-_archive_indexes = {}
-
-
-def archive_key(data):
-	"""The process-local identity of one archive's bytes (archive_index)."""
-	size = len(data)
-	head = hashlib.sha256(data[:INDEX_HEAD_BYTES]).hexdigest()
-	tail = hashlib.sha256(data[max(0, size - INDEX_TAIL_BYTES):]).hexdigest()
-	return size, head, tail
-
-
+# ================
+# archive_index
+#
+# {lower-case path with forward slashes: entry} of one PK2. The walk is
+# kept by content identity in sro_pk2 (once per process, and across
+# releases in the shared cache), so the import steps that reopen the
+# same archives for every file they read walk each once (#3590, #4337).
+# ================
 def archive_index(data):
-	"""{lower-case path with forward slashes: entry} of one PK2, walked once per process."""
-	key = archive_key(data)
-	index = _archive_indexes.get(key)
-	if index is None:
-		index = {entry.path.replace("\\", "/").lower(): entry for entry in sro_pk2.read_directory(data)}
-		_archive_indexes[key] = index
-	# Entries hold only offsets, valid for any mapping of the same bytes; the
-	# copy keeps one caller's edits out of another's index.
-	return dict(index)
+	return {entry.path.replace("\\", "/").lower(): entry for entry in sro_pk2.read_directory(data)}
 
 
 # The stage 1 import's entries in the shared content cache
 # (sro_paths.shared_cache_path), kept across releases: a release's staging
 # starts its stage 1 empty whenever the import's key moves.
 CACHE_NAME = "vsro-import"
-INDEX_CACHE_FORMAT = "sro-vsro-archive-index-v1"
-
-
-# ================
-# pinned_index
-#
-# archive_index of a pinned archive, kept on disk under its pinned sha256:
-# walking a PK2 directory decrypts every block in Python (about 2 s for
-# each of Map, Media and Data), and pinned bytes always hold the same
-# directory. Call it only after the archive passed its pin. A cache file
-# that does not parse, names other bytes, or points past the end of the
-# archive is ignored and rewritten, so the cache can only skip the walk,
-# never change an entry. JSON, not pickle: a cache file is data.
-# ================
-def pinned_index(data, sha256, cache=None):
-	path = (cache or shared_cache_path(CACHE_NAME)) / f"index-{sha256}.json"
-	try:
-		document = json.loads(path.read_text(encoding="utf-8"))
-		if document.get("format") == INDEX_CACHE_FORMAT and document.get("sha256") == sha256:
-			index = {key: sro_pk2.Entry(name, offset, size) for key, name, offset, size in document["entries"]}
-			if all(0 <= e.offset and e.offset + e.size <= len(data) for e in index.values()):
-				return index
-	except (OSError, ValueError, TypeError, KeyError, AttributeError):
-		pass
-	index = archive_index(data)
-	entries = [[key, e.path, e.offset, e.size] for key, e in sorted(index.items())]
-	write_atomically(path, json.dumps({"format": INDEX_CACHE_FORMAT, "sha256": sha256, "entries": entries},
-		separators=(",", ":")).encode("utf-8"))
-	return index
 
 
 def open_archive(root, name):
@@ -681,9 +632,9 @@ def import_alexandria(vsro_root, extracted, native_mapinfo=None):
 	media_path, media_handle, media_data = open_archive(vsro_root, "Media")
 	data_path, data_handle, data_data = open_archive(vsro_root, "Data")
 	try:
-		map_index = pinned_index(map_data, pins["Map"], cache)
-		media_index = pinned_index(media_data, pins["Media"], cache)
-		data_index = pinned_index(data_data, pins["Data"], cache)
+		map_index = archive_index(map_data)
+		media_index = archive_index(media_data)
+		data_index = archive_index(data_data)
 
 		import later_tables
 		media_tables = later_tables.Archive.media(media_data, media_index, media_path.name)

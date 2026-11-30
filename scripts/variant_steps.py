@@ -69,6 +69,8 @@ import variant_tree_reads
 import variant_blobs
 import variant_codec
 import variant_snapshot
+import action_deadline
+import child_outputs
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from sro_paths import REPO_ROOT, tree_state_root
 
@@ -196,7 +198,8 @@ def record_run(run, variant_root: Path | None = None):
 	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
 	_recording["reads"] = reads
 	_recording["tree"] = tree
-	_recording["writes"] = variant_snapshot.WriteLog()
+	_recording["writes"] = variant_snapshot.WriteLog(
+		None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT)
 	builtins.__import__ = recording_import
 	if tree is not None:
 		tree.start()
@@ -210,6 +213,8 @@ def record_run(run, variant_root: Path | None = None):
 		_recording["tree"] = None
 		_last_run["writes"] = _recording["writes"]
 		_recording["writes"] = None
+		# The managed writers' manifests, now their blocks have ended.
+		_last_run["writes"].close()
 		monitoring.set_events(CODE_TOOL, 0)
 		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
 		monitoring.free_tool_id(CODE_TOOL)
@@ -365,6 +370,9 @@ class Runner:
 		self.view: variant_snapshot.SnapshotView | None = None
 		# Recorded files the tree check laid back from the store (repair).
 		self.repaired = 0
+		# Every path this build wrote or removed (relative to the variant
+		# root): the folders finish's settle redoes (variant_settle.py).
+		self.touched: set[str] = set()
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
 
@@ -656,6 +664,11 @@ class Runner:
 	# journal-less build starts from the cleared tree instead.
 	# ================
 	def begin(self, force: bool = False):
+		# Code keys, the tree check, repair and rollback: one action.
+		with action_deadline.Watch("begin", self.variant / ".state"):
+			return self.begin_action(force)
+
+	def begin_action(self, force: bool = False):
 		# What an earlier build kept and never took back is stale now.
 		variant_reuse.clear(self.variant)
 		self.fresh = force or self.journal is None
@@ -684,7 +697,7 @@ class Runner:
 		self.first = first
 		verified = time.perf_counter()
 		if first < len(self.journal):
-			self.rollback(first)
+			self.first = first = self.rollback(first)
 		# Said, not silent: r204n's try 8 spent about 59 s before its first
 		# step with nothing naming the part (#4337).
 		print(
@@ -739,9 +752,12 @@ class Runner:
 			sha = expected.get(relative)
 			if sha is None:
 				absolute.unlink(missing_ok=True)
+				self.touched.add(relative)
 				continue
 			known = ledger.get(relative)
-			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
+			# The ledger vouches for a file only for the bytes the journal
+			# expects: a matching time over another digest is no match.
+			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns and known[2] == sha:
 				continue
 			if variant_blobs.identity_digest(self.variant, absolute, stat) != sha:
 				dirty = self.repair(relative, sha, owners[relative], dirty)
@@ -760,8 +776,9 @@ class Runner:
 	# the earlier of the old one and the file's owner.
 	# ================
 	def repair(self, relative: str, sha: str, owner: int, dirty: int | None) -> int | None:
-		if variant_blobs.blob_path(self.variant, sha).is_file():
+		if variant_blobs.blob_intact(self.variant, sha):
 			variant_blobs.lay_blob(self.variant, sha, self.variant / relative)
+			self.touched.add(relative)
 			self.repaired += 1
 			return dirty
 		return owner if dirty is None or owner < dirty else dirty
@@ -773,21 +790,32 @@ class Runner:
 	# back to the bytes the steps before it left (or goes away), so
 	# the walk forward starts from exactly the recorded prefix.
 	# ================
-	def rollback(self, first: int):
+	def rollback(self, first: int) -> int:
 		# The tree as it stood before step first, and every path a later
 		# step touched: each goes straight to that state (a file two undone
-		# steps changed is not laid back once and then stashed).
-		before_first: dict[str, str] = {}
-		for entry in (self.journal or [])[:first]:
-			for relative, sha in entry["effect"]:
-				if sha is None:
-					before_first.pop(relative, None)
-				else:
-					before_first[relative] = sha
-		touched: dict[str, None] = {}
-		for entry in (self.journal or [])[first:]:
-			for relative, _ in entry["effect"]:
-				touched[relative] = None
+		# steps changed is not laid back once and then stashed). A file
+		# whose blob no longer holds its bytes cannot be laid back: the
+		# step that wrote it is undone too, and the walk starts there.
+		while True:
+			before_first: dict[str, str] = {}
+			owner: dict[str, int] = {}
+			for index, entry in enumerate((self.journal or [])[:first]):
+				for relative, sha in entry["effect"]:
+					if sha is None:
+						before_first.pop(relative, None)
+					else:
+						before_first[relative] = sha
+						owner[relative] = index
+			touched: dict[str, None] = {}
+			for entry in (self.journal or [])[first:]:
+				for relative, _ in entry["effect"]:
+					touched[relative] = None
+			lost = [owner[relative] for relative in touched
+				if relative in before_first and not variant_blobs.blob_intact(self.variant, before_first[relative])]
+			if not lost:
+				break
+			first = min(lost)
+		self.touched.update(touched)
 		removed = set()
 		for relative in touched:
 			sha = before_first.get(relative)
@@ -810,6 +838,7 @@ class Runner:
 						Path(folder).rmdir()
 					except OSError:
 						pass
+		return first
 
 	# ================
 	# result
@@ -821,14 +850,18 @@ class Runner:
 	# key moved runs, recording a fresh effect.
 	# ================
 	def result(self, index: int):
+		# The whole action is under the deadline (action_deadline.py): key
+		# evaluation, the snapshot, the importer, the effect record, the
+		# blob store and the checkpoint, not the importer alone.
 		started = time.perf_counter()
-		build_progress.begin_step(self.steps[index]["name"])
-		try:
-			value, how = self.settle_step(index)
-		finally:
-			build_progress.end_step()
-		if how == "ran":
-			self.checkpoint()
+		with action_deadline.Watch(self.steps[index]["name"], self.variant / ".state"):
+			build_progress.begin_step(self.steps[index]["name"])
+			try:
+				value, how = self.settle_step(index)
+			finally:
+				build_progress.end_step()
+			if how == "ran":
+				self.checkpoint()
 		# One line a step, so a slow build names the step that cost it (#4251).
 		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
 		return value
@@ -854,6 +887,7 @@ class Runner:
 		# cannot, so the step runs (a cleared or damaged store).
 		if now is not None and entry.get("key") == parts_key(step["name"], now) and variant_blobs.blobs_present(self.variant, entry["effect"]):
 			for relative, sha in entry["effect"]:
+				self.touched.add(relative)
 				target = self.variant / relative
 				if sha is None:
 					target.unlink(missing_ok=True)
@@ -880,7 +914,8 @@ class Runner:
 		ran = time.perf_counter()
 		log = _last_run["writes"]
 		if log is not None and log.opaque is None and any(
-				os.path.normcase(path).startswith(variant_tree_reads.PACKAGE_CODE) for path in code):
+				os.path.normcase(path).startswith(root) and not child_outputs.read_only_package(path, root)
+				for path in code for root in variant_tree_reads.PACKAGE_CODE):
 			log.opaque = "ran installed package code"
 		self.view.advance(log)
 		effect = effect_between(self.variant, before, self.view.copy())
@@ -902,6 +937,7 @@ class Runner:
 			# int-keyed summary nobody saw (#4251).
 			print(f"step {step['name']}: not journaled ({refusal}); it runs on every build", flush=True)
 			encoded, key, parts = None, None, None
+		self.touched.update(relative for relative, _ in effect)
 		self.advance(effect)
 		self.records.append({
 			"name": step["name"], "key": key, "parts": parts, "reads": classified, "effect": effect,
@@ -962,13 +998,19 @@ class Runner:
 	# Journal the build that succeeded, in the state beside the tree.
 	# ================
 	def finish(self):
+		# The journal, the settle and the content ledger's commit: one action.
+		with action_deadline.Watch("finish", self.variant / ".state"):
+			return self.finish_action()
+
+	def finish_action(self):
 		variant_blobs.save_digests(self.variant)
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION
 		)
 		# The ledger the next build's verification trusts is settled here,
-		# over the tree the journal now describes (the build's own settle
-		# in main() afterwards finds nothing left to do).
-		variant_settle.settle(self.variant)
+		# over the tree the journal now describes: a fresh build records the
+		# whole tree, any other only the folders it wrote (the build's own
+		# settle in main() afterwards finds nothing left to do).
+		variant_settle.settle(self.variant, changed=None if self.fresh else self.touched)
 		variant_reuse.clear(self.variant)

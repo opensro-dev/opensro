@@ -22,7 +22,12 @@ import test from "node:test";
 
 import { noteRead, trackReads } from "../../build/graph/reads.mjs";
 import { createLaneMemo, decodeResult, encodeResult } from "../../build/shared/laneMemo.mjs";
-import { abandonPublication, beginPublication, claimPublicPaths } from "../../build/shared/publicationLedger.mjs";
+import {
+	abandonPublication,
+	beginPublication,
+	claimPublicPaths,
+	recordClaims
+} from "../../build/shared/publicationLedger.mjs";
 
 const OUTPUT = "/assets/lane-memo-test/out.json";
 
@@ -211,22 +216,84 @@ test("a data root the record never held reruns the lane; only a recorded root's 
 		);
 		assert.equal( counter.runs, 2 );
 		assert.match( runLine( logs ), /data textdata changed/ );
-		await memo( { data: { extracted: "a", "textdata/A": "t1" }, startup: "s" } ).lane(
+		// The finished run above is on record (with textdata): a folder key
+		// under a root it still lacks.
+		await memo( { data: { extracted: "a", textdata: "t", "media/A": "m1" }, startup: "s" } ).lane(
 			"lane",
 			inputs,
 			produceOpaque( counter )
 		);
 		assert.equal( counter.runs, 3 );
-		assert.match( runLine( logs ), /data textdata\/A changed/ );
+		assert.match( runLine( logs ), /data media\/A changed/ );
 	} );
 });
 
-test("a record is only written by commit", async () => {
+test("a finished lane is on record before the build commits; a failed one never is", async () => {
 	await withLane( async ( { memo, module } ) => {
 		const counter = { runs: 0 }, inputs = { modules: [ module ] };
+		await assert.rejects(
+			memo().lane( "lane", inputs, async () => {
+				counter.runs++;
+				throw new Error( "failed" );
+			} )
+		);
 		await memo().lane( "lane", inputs, produce( counter ) );
+		assert.equal( counter.runs, 2, "a lane that threw left no record" );
 		await memo().lane( "lane", inputs, produce( counter ) );
-		assert.equal( counter.runs, 2, "an uncommitted run (a failed build) is never replayed" );
+		assert.equal( counter.runs, 2, "a finished lane replays though its build never committed" );
+	} );
+});
+
+test("a build that dies in lane c reuses lanes a and b, their results and their claims", async () => {
+	await withLane( async ( { memo, logs, root } ) => {
+		const modules = {};
+		for ( const name of [ "a", "b", "c" ] ) {
+			modules[name] = path.join( root, `${name}.mjs` );
+			await writeFile( modules[name], `export const ${name} = 1;\n` );
+		}
+		const counters = { a: { runs: 0 }, b: { runs: 0 }, c: { runs: 0 } };
+		const first = memo();
+		for ( const name of [ "a", "b", "c" ] ) {
+			await first.lane( name, { modules: [ modules[name] ] }, produce( counters[name] ) );
+		}
+		await first.commit();
+
+		// Every lane's code moves; a and b run and finish, c runs and the
+		// build dies inside it.
+		for ( const name of [ "a", "b", "c" ] ) await writeFile( modules[name], `export const ${name} = 2;\n` );
+		const dying = memo();
+		await dying.lane( "a", { modules: [ modules.a ] }, produce( counters.a ) );
+		await dying.lane( "b", { modules: [ modules.b ] }, produce( counters.b ) );
+		await assert.rejects( dying.lane( "c", { modules: [ modules.c ] }, async () => {
+			counters.c.runs++;
+			throw new Error( "killed" );
+		} ) );
+		// The process dies here: no commit. c's code moves back, so its old
+		// record would match; its marker says its last run never finished.
+		await writeFile( modules.c, "export const c = 1;\n" );
+
+		const restart = memo();
+		const claims = new Set();
+		const results = await recordClaims( claims, async () => [
+			await restart.lane( "a", { modules: [ modules.a ] }, produce( counters.a ) ),
+			await restart.lane( "b", { modules: [ modules.b ] }, produce( counters.b ) )
+		] );
+		await restart.lane( "c", { modules: [ modules.c ] }, produce( counters.c ) );
+		assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ] );
+		assert.equal( runLine( logs ), "[resource-build] lane c: runs (its last run did not finish)" );
+		for ( const result of results ) {
+			assert.equal( result.count, 3 );
+			assert.deepEqual( [ ...result.files ], [ OUTPUT ] );
+			assert.equal( result.byName.get( "a" ), 1 );
+		}
+		assert.deepEqual( [ ...claims ], [ OUTPUT ], "the replays claim the outputs the finished lanes made" );
+		await restart.commit();
+
+		const after = memo();
+		for ( const name of [ "a", "b", "c" ] ) {
+			await after.lane( name, { modules: [ modules[name] ] }, produce( counters[name] ) );
+		}
+		assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ], "no marker is left" );
 	} );
 });
 

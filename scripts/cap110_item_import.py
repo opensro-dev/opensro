@@ -23,12 +23,13 @@ import subprocess
 
 import alexandria_npcs as text_tables
 import cap110_items as items
+import child_outputs
 import import_vsro_alexandria as tables
 import published_ids
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
-from sro_paths import EXTRACTED_ROOT, REPO_ROOT, trees_overlap
+from sro_paths import EXTRACTED_ROOT, REPO_ROOT, shared_cache_path, trees_overlap
 
 FLAG = "SRO_CAP110_ITEMS"
 REPORT_NAME = ".opensro-cap110-items.json"
@@ -75,43 +76,142 @@ def normalized_path(value):
 	return name
 
 
+# The resource audit (analysis/cap110_asset_dependencies.mjs) and where
+# its outcomes are kept: by content, in the shared content cache
+# (sro_paths.shared_cache_path), so items, avatars, pets and the later
+# layers read one parse of the same resource across steps and builds.
+AUDIT_SCRIPT = REPO_ROOT / "scripts" / "analysis" / "cap110_asset_dependencies.mjs"
+AUDIT_CACHE = "resource-audit"
+_audit_code = None
+
+
 # ================
-# resource_dependencies
+# audit_code
+#
+# What the audit can run (codeStamp.mjs codeHash over its module closure),
+# once per process: a kept outcome is this parser code's.
 # ================
-def resource_dependencies(requests):
-	result = subprocess.run(
-		["node", str(REPO_ROOT / "scripts" / "analysis" / "cap110_asset_dependencies.mjs")],
-		input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
-	)
+def audit_code():
+	global _audit_code
+	if _audit_code is None:
+		import variant_stamp
+		_audit_code = variant_stamp.code_stamp("codeHash", AUDIT_SCRIPT)
+	return _audit_code
+
+
+# ================
+# audit_key
+#
+# One request's outcome key: the parser code and the whole request (the
+# resource's bytes, its path, which names its type, and every option the
+# importer's posture adds), canonically serialised.
+# ================
+def audit_key(request):
+	document = json.dumps({"code": audit_code(), "request": request}, sort_keys=True, separators=(",", ":"))
+	return sro_pk2.digest(document.encode("utf-8"))
+
+
+def audit_cache_path(key):
+	return shared_cache_path(AUDIT_CACHE) / key[:2] / f"{key}.json"
+
+
+# ================
+# kept_outcome
+#
+# A kept outcome, or None: a missing or unreadable record, or one of
+# another shape, is a miss.
+# ================
+def kept_outcome(key):
+	try:
+		outcome = json.loads(audit_cache_path(key).read_bytes())
+	except (OSError, ValueError):
+		return None
+	if isinstance(outcome, dict) and (isinstance(outcome.get("dependencies"), list) or isinstance(outcome.get("error"), str)):
+		return outcome
+	return None
+
+
+def keep_outcome(key, outcome):
+	try:
+		write_atomically(audit_cache_path(key), json.dumps(outcome, separators=(",", ":")).encode("utf-8"))
+	except OSError:
+		# An outcome that cannot be kept is parsed again next time, no more.
+		pass
+
+
+# ================
+# run_audit
+#
+# One audit process over requests: an outcome per request, in order.
+# ================
+def run_audit(requests):
+	# The audit answers on stdout and writes no file.
+	with child_outputs.read_only():
+		result = subprocess.run(
+			["node", str(AUDIT_SCRIPT)],
+			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
+		)
 	if result.returncode != 0:
 		# The exit status names a child killed from outside (empty stderr,
 		# as under memory pressure on 2026-11-15); stderr alone said nothing.
 		raise ValueError(f"resource dependency audit failed (exit {result.returncode}):\n{result.stderr}")
-	dependencies = json.loads(result.stdout)
-	if len(dependencies) != len(requests):
+	outcomes = json.loads(result.stdout)
+	if len(outcomes) != len(requests):
 		raise ValueError("resource parser response count mismatch")
-	return dependencies
+	return outcomes
+
+
+# ================
+# audit_outcomes
+#
+# One entry per request, in request order: its dependency list, or the
+# ValueError of its own parse. Kept outcomes are read back; the rest go
+# to one audit process (none when every one is kept). A resource the
+# audit refused fails alone (cap110_asset_dependencies.mjs outcome): the
+# batch splitting this replaces cost the v1.696 Arabia closure about
+# 170 s. A failed audit process raises and keeps nothing.
+# ================
+def audit_outcomes(requests):
+	if not requests:
+		return []
+	keys = [audit_key(request) for request in requests]
+	outcomes = [kept_outcome(key) for key in keys]
+	missing = [index for index, outcome in enumerate(outcomes) if outcome is None]
+	if missing:
+		for index, outcome in zip(missing, run_audit([requests[index] for index in missing])):
+			outcomes[index] = outcome
+			keep_outcome(keys[index], outcome)
+	refused = sum("error" in outcome for outcome in outcomes)
+	print(f"resource audit: {len(requests)} resources, {len(requests) - len(missing)} kept, "
+		f"{len(missing)} parsed in {1 if missing else 0} run(s), {refused} refused", flush=True)
+	return [
+		outcome["dependencies"] if "dependencies" in outcome else ValueError(
+			f"resource dependency audit refused {request.get('path', 'a weapon')}: {outcome['error']}"
+		)
+		for request, outcome in zip(requests, outcomes)
+	]
+
+
+# ================
+# resource_dependencies
+#
+# audit_outcomes for a batch that must parse whole: the first refusal raises.
+# ================
+def resource_dependencies(requests):
+	results = audit_outcomes(requests)
+	for result in results:
+		if isinstance(result, ValueError):
+			raise result
+	return results
 
 
 # ================
 # tolerant_dependencies
 #
-# resource_dependencies for a batch that may hold files the audit cannot
-# parse. One such file fails its whole batch, so a failing batch is split
-# in halves until each failure is a single request: k bad files in n cost
-# about 2k*log2(n) parser runs, where one run per request cost n (the
-# v1.696 Arabia closure spent about 170 s of its 5 minutes that way, two
-# bad files in a batch of hundreds). Returns one entry per request, in
-# request order: its dependency list, or the ValueError its own run raised.
+# audit_outcomes for a batch that may hold files the audit cannot parse.
 # ================
 def tolerant_dependencies(requests):
-	try:
-		return resource_dependencies(requests)
-	except ValueError as error:
-		if len(requests) <= 1:
-			return [error] * len(requests)
-	middle = len(requests) // 2
-	return tolerant_dependencies(requests[:middle]) + tolerant_dependencies(requests[middle:])
+	return audit_outcomes(requests)
 
 
 # ================
