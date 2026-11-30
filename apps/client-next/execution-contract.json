@@ -2912,6 +2912,21 @@
 			"functions": ["step", "data", "error"]
 		},
 		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/collection-book/collection-book.ts",
+			"functions": ["createCollectionBook", "receive", "view", "clear"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/collection-book-hud.ts",
+			"functions": ["createCollectionBookHud", "state", "reconcile", "on", "selectTheme", "openStory", "closeStory", "askUse", "takeAsk", "dropAsk", "reset"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"functions": ["collectionBookView", "collectionBookPictures", "collectionBookWindowSize", "collectionBookStorySize"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-list.ts",
 			"functions": ["createQuestList", "observe", "trackedCount", "handleControl", "drawList", "drawTracker", "scrollBy", "locateQuest", "lastLocated", "trackerEntries"]
@@ -2976,6 +2991,13 @@
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"expression": "copy",
+			"function": "collectionBookView",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Collection Book view: the view asks for its window strings by key and never reads the text tables itself."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/battle-arena-view.ts",
 			"expression": "copy",

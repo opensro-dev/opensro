@@ -379,6 +379,11 @@ type Character struct {
 	World        *CharacterWorld        `json:"world,omitempty"`
 	// Top-level so a previous schema keeps the optional keeper on a rewrite.
 	InstanceGroupCooldowns map[string]InstanceGroupCooldown `json:"instanceGroupCooldowns,omitempty"`
+	// CollectionBook is the Forgotten World Collection Book (#4898), a v1.188
+	// port behind SRO_CAP110_TEMPLE: theme ID -> registered-slot bitmask, bit
+	// slot-1 (findings/forgotten-world-collection-book-v1188.md, section 3).
+	// Top-level for the same reason as the instance keeper; schema 63.
+	CollectionBook map[uint32]uint32 `json:"collectionBook,omitempty"`
 
 	// ActiveCOS is the server-authoritative summoned companion/transport.
 	// The item use that creates it consumes the ITEM_COS_* row and persists

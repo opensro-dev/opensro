@@ -412,6 +412,12 @@ func (rt *Runtime) handleItemUse(
 			}
 			return rt.useTempleHole(divisionID, character, ref, rowIndex, request, nowMs, &result)
 		}
+		if family == itemUseCollectionBook {
+			if len(tail) != 0 {
+				return false
+			}
+			return rt.useCollectionBook(character, ref, rowIndex, request, &result)
+		}
 		if family == itemUseComposite {
 			if len(tail) != 0 {
 				return false

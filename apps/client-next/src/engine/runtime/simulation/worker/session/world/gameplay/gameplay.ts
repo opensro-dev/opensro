@@ -131,6 +131,10 @@ import {
 import { AMMO_RELOAD_CONTROL, CREST_UPLOAD_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import { weaponSwitchFailureText } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchFailureText, raceSwitchKindOf, type RaceSwitchKind } from "@/engine/foundation/gameplay/race-switch";
+import {
+	COLLECTION_BOOK_ALREADY_REGISTERED_CODE,
+	isCollectionBookTalisman
+} from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
 import {
 	emptyPartyMatching,
@@ -451,6 +455,8 @@ import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { createServerEvent } from "./server-event/server-event";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createAttendance } from "./attendance/attendance";
+// The v1.188 Collection Book's snapshot lane (#4898).
+import { createCollectionBook } from "./collection-book/collection-book";
 import { createJobHonor } from "./job-honor/job-honor";
 import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
 import { createStyria } from "./styria/styria";
@@ -879,6 +885,7 @@ export function createGameplay(
 		jobHonorTiers = createJobHonorTiers(),
 		styria = createStyria(),
 		battleArena = createBattleArena(),
+		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
@@ -1627,6 +1634,13 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let weaponSwitchUseInFlight = false;
 	// Port-only: a race switch scroll's use is in flight, by kind (race-switch.ts).
 	let raceSwitchUseInFlight: RaceSwitchKind | null = null;
+	// The v1.188 Collection Book (#4898): the slot of a confirmed talisman
+	// use, until its 0xB5BD answer arrives. The answer's success prints the
+	// book's RECORD_FINISH line and the already-registered refusal (the low
+	// byte of the native 0x1818, finding section 2) prints RECORD_ERR; the
+	// v1.150 notice table is silent at both, so the text lives here keyed on
+	// the flight, as the rename scroll's does.
+	let collectionBookUseInFlight: number | null = null;
 	// Port-only, not native: the bag row of a Magic POP summon flower
 	// waiting for its ground click (summon-flower placement mode). This is
 	// the one owner of the arm; it is published in the gameplay state so
@@ -2313,6 +2327,11 @@ clears it when another character enters.
 		jobHonorTiers.clear();
 		styria.clear();
 		battleArena.clear();
+		// The book is the character's: another character never inherits it,
+		// and a use still in flight belongs to the character who left - its
+		// answer must never print the book's line against the next one.
+		collectionBook.clear();
+		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
@@ -4828,6 +4847,12 @@ state here before a command can claim a native wire conversation.
 				if ( sent && command.weaponKind !== undefined ) weaponSwitchUseInFlight = true;
 				// Port-only: the race switch scrolls' refusal bytes likewise.
 				if ( sent && usedItem ) raceSwitchUseInFlight = raceSwitchKindOf( usedItem.codename );
+				// The v1.188 Collection Book (#4898): the confirm box already
+				// asked; this use registers the talisman, so its answer prints
+				// the book's own line.
+				if ( sent && command.collectionBook && usedItem && isCollectionBookTalisman( usedItem.typeFlags ) ) {
+					collectionBookUseInFlight = usedSlot;
+				}
 				return sent;
 			}
 			if ( command.kind === "crest-register" ) {
@@ -5295,6 +5320,15 @@ Packet handling must not depend on which HUD panel is currently open.
 					for ( const notice of arenaNotices ) {
 						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
+					dirty = true;
+					return true;
+				}
+				// The v1.188 Collection Book (#4898, port-only 0x3FD4): the
+				// character's registered slots, sent at enter-world and after
+				// every registration; nothing arrives when SRO_CAP110_TEMPLE
+				// is off. Its presence is how the client knows the shard runs
+				// the book.
+				if ( collectionBook.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -6935,11 +6969,24 @@ Packet handling must not depend on which HUD panel is currently open.
 					undefined;
 				const reverseSet = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
 					reverseFlight === REVERSE_RETURN_ENROLL;
+				// The v1.188 Collection Book (#4898): a confirmed talisman
+				// use's answer. The success prints RECORD_FINISH; the
+				// already-registered refusal (0x1818's low byte) prints
+				// RECORD_ERR and keeps the item. Any ask retires the flight.
+				const bookFlight = collectionBookUseInFlight;
+				const bookLine = frame.opcode !== ITEM_USE_RESPONSE_OPCODE || bookFlight === null ?
+					undefined :
+					frame.payload[0] === 1 && frame.payload[1] === bookFlight ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_FINISH" :
+					frame.payload[0] === 2 && frame.payload[1] === COLLECTION_BOOK_ALREADY_REGISTERED_CODE ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_ERR" :
+					undefined;
 				if ( frame.opcode === ITEM_USE_RESPONSE_OPCODE ) {
 					renameUseInFlight = false;
 					weaponSwitchUseInFlight = false;
 					raceSwitchUseInFlight = null;
 					reverseFlight = 0;
+					collectionBookUseInFlight = null;
 				}
 				// Port-only (#4136): a 0xB495 answer retires the noted
 				// gate band; the level refusal below reads the note.
@@ -6948,6 +6995,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				const refusal = (portLine ?
 					{ key: "", value: 0, text: portLine, nativeType: 5 as const } :
 					undefined) ??
+					(bookLine ? { key: bookLine, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseKey ? { key: reverseKey, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseSet ?
 						{
@@ -7466,6 +7514,11 @@ The published plane when something changed since the last take, else null.
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
+				// The v1.188 Collection Book (#4898): the snapshot says in one
+				// frame both that the shard runs the book and what it holds,
+				// so its presence is the shard's word (finding section 3,
+				// port choice 3).
+				...(collectionBook.view() ? { collectionBook: collectionBook.view()! } : {}),
 				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
 				...(wideTradeGold ? { wideTradeGold } : {}),
 				...(publishedStorageGoldDepositLimit !== undefined ?

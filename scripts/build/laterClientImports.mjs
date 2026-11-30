@@ -583,12 +583,111 @@ export async function importLaterMacroGuideStep() {
 	return { icons: paths.length };
 }
 
+// The Collection Book's data and art (#4898 slice 2): the 32 talismans'
+// big icons and the underbar's book icon from the pinned v1.696 Media.pk2
+// (SRO_V1696_ROOT), plus the client's theme/item catalogue. The window is
+// shown only on a shard running SRO_CAP110_TEMPLE, so the step runs only
+// with that switch on; its Python importer owns the same flag.
+const LATER_COLLECTION_BOOK_CATALOG = "/assets/data/collection-book.json";
+
+/*
+================
+laterCollectionBookImportPlan
+
+What the Collection Book step does with one environment: publish the
+catalogue and art from SRO_V1696_ROOT with SRO_CAP110_TEMPLE on, or skip
+with one line while the switch is off. The switch on with no pinned client
+refuses, as the talisman layer itself does: an operator who turned the
+book on gets the book or a failure, never a quiet shard without it.
+================
+*/
+export function laterCollectionBookImportPlan( env = process.env, archiveThere = false ) {
+	const flag = (env.SRO_CAP110_TEMPLE ?? "").trim().toLowerCase();
+	if ( ![ "1", "on", "true" ].includes( flag ) ) {
+		return { run: false, line: "Collection Book: skipped (SRO_CAP110_TEMPLE is off)" };
+	}
+	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	if ( !root ) {
+		throw Error(
+			"Collection Book: SRO_CAP110_TEMPLE is on, but SRO_V1696_ROOT is not set. " +
+				"Pass the pinned v1.696 client folder or set SRO_V1696_ROOT."
+		);
+	}
+	if ( !archiveThere ) {
+		throw Error(
+			`Collection Book: SRO_CAP110_TEMPLE is on, but ${root} holds no Media.pk2. ` +
+				"Set SRO_V1696_ROOT to the pinned v1.696 client folder."
+		);
+	}
+	return { run: true, root, args: [ "scripts/temple_talisman_import.py", "--publish", "--v1696-root", root ] };
+}
+
+/*
+================
+laterCollectionBookPublicPaths
+
+The public paths the importer's own catalogue names: the data file, the
+32 big icons and the underbar icon, each .ddj published as .png.
+================
+*/
+export function laterCollectionBookPublicPaths( catalog ) {
+	if ( !catalog || !Array.isArray( catalog.items ) ) {
+		throw Error( "The Collection Book import wrote no usable catalogue" );
+	}
+	const imageRoot = typeof catalog.imageRoot === "string" ? catalog.imageRoot : "/assets/images/Media_extracted/";
+	const paths = [ LATER_COLLECTION_BOOK_CATALOG ];
+	for ( const item of catalog.items ) {
+		if ( typeof item?.bigIcon === "string" && item.bigIcon ) {
+			paths.push( imageRoot + item.bigIcon.replace( /\.ddj$/, ".png" ) );
+		}
+	}
+	if ( typeof catalog.underbarIcon === "string" && catalog.underbarIcon ) {
+		paths.push( imageRoot + catalog.underbarIcon.replace( /\.ddj$/, ".png" ) );
+	}
+	return paths;
+}
+
+/*
+================
+importLaterCollectionBookStep
+
+Runs the shared talisman importer's publication entry point, checks every
+path its catalogue names is there, and claims them; the switch off is one
+skip line, and the switch on without the pinned client refuses before the
+importer runs.
+================
+*/
+export async function importLaterCollectionBookStep() {
+	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
+	const archiveThere = root !== "" &&
+		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+	const plan = laterCollectionBookImportPlan( process.env, archiveThere );
+	if ( !plan.run ) {
+		console.log( plan.line );
+		return { skipped: true };
+	}
+	const result = await runPython( plan.args, {
+		task: "[collection-book] later-client Collection Book import",
+		cwd: rebuildRoot,
+		context: [
+			"The Collection Book's themes, stories, icons and underbar entry are native to the v1.696 " +
+			"client (#4898); the build imports them from the pinned archive (SRO_V1696_ROOT)."
+		]
+	} );
+	const output = result.stdout.trim();
+	if ( output ) console.log( output );
+	const catalog = JSON.parse( await readFile( path.join( publicRoot, LATER_COLLECTION_BOOK_CATALOG ), "utf8" ) );
+	const paths = laterCollectionBookPublicPaths( catalog );
+	await assertPublishedFiles( publicRoot, paths, "Collection Book" );
+	claimPublicPaths( paths );
+	return { themes: catalog.themes?.length ?? 0, items: catalog.items.length, files: paths.length };
+}
+
 // The centre banner's plate art (#3260): interface/ifcommon/com_center_*
 // from the pinned v1.696 Media.pk2 (SRO_V1696_ROOT). v1.150 has neither
 // the banner nor the art; the success announcements wear this violet
 // plate centred on screen when the import is published.
 const LATER_CENTRE_BANNER_ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
-
 /*
 ================
 laterCentreBannerImportPlan

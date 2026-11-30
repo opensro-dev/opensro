@@ -263,7 +263,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Endgame dungeon for the optional cap-110 expansion."},
 			{Flag: monster.EnvCap110Temple, On: monster.TempleEnabled(),
 				Native: "There is no Forgotten World.",
-				Now:    "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server. They have no entrance unless the Forgotten World entry rule is also on.",
+				Now:    "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server, and the talismans register into the Collection Book. They have no entrance unless the Forgotten World entry rule is also on.",
 				Why:    "Instanced group hunting for the optional cap-110 expansion."},
 			{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
 				Native: "There is no way into Forgotten World.",

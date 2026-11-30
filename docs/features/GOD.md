@@ -13,7 +13,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
+| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, and the talismans' Collection Book. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
 | `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
 
@@ -251,11 +251,65 @@ because the rewards join reads the installed items: with the talismans not yet i
 four drop groups would keep no member and their 44 rules would wait. The layer rides
 `SRO_CAP110_TEMPLE`, keeps the identities in `.opensro-temple-talismans.json` so a rebuild never
 moves an item, and writes `itemdata_190005.txt`, the shard it owns alone. A switch off reaps exactly
-what the marker records.
+what the marker records, including the book's data file, texts and art.
 
-Registering a talisman in the Collection Book (its themes, its stories and the theme reward) is the
-next slice (#4898, slice 2). Until then using a talisman is refused by the server's existing
-unsupported-family path, so the items exist to be dropped and kept, not used.
+## Collection Book (#4898)
+
+The Collection Book is the v1.188 book the talismans register into: four themes of eight
+(`THEME_GOD_TOGUI_RED_BLOOD`, `THEME_GOD_FLAME_BURNING_ABYSS`, `THEME_GOD_WRECK_GREEN_DEEP_SEE`,
+`THEME_GOD_WRECK_BLAME_SEE`), each complete at eight. The themes, the 32 slots and every name,
+description and story string are the client's own `collectionbook_theme.txt`,
+`collectionbook_item.txt` and `textdata_object.txt` rows; the evidence is
+`research/findings/forgotten-world-collection-book-v1188.md`.
+
+**Registering.** Using a talisman is an ordinary item use: the request names the bag slot and the
+type word, and the server finds the theme and the slot from the item's codename - a client never
+sends a theme or slot. The item is consumed one at a time; a codename the book does not name is
+refused with error 2, and a talisman already registered is refused with error `0x1818` and kept.
+There is no casting time and no removal, so a registration is permanent.
+
+**Confirm, then register (port choice 2).** Using a talisman opens the client's confirmation box
+("Do you want to register talisman into your collection?"). Yes sends the ordinary item use; a
+success shows the record-finished message and `0x1818` shows the record-error message. The native
+confirm text exists; the exact native client branch was not traced, so this ordering is the port's
+choice.
+
+**Storage (schema 63).** Each character carries a top-level `collectionBook` map of theme ID to a
+slot bitmask (bit `slot-1`), persisted with the character record. Schema 63 is additive: an older
+record has no book, and the offline upgrade rewrites no record. The book survives a relog.
+
+**The snapshot frame (port choice 3).** The book is native to v1.188: it rides the player serialization
+at login. The port's bootstrap is its own, so the shard sends the book as the port's own server-to-client
+frame (wire `0x3FD4`) once at enter-world and again after every registration: a theme count, then each
+non-empty theme's ID and mask, sorted by theme. It is sent only while the switch is on. No protocol
+version moved for it: a client that predates the opcode drops the unknown frame, and no older behaviour
+changes.
+
+**The window.** The underbar system menu gains a "Collection book" entry with the book icon, shown
+only on a shard running the book. The window lists the four themes, the selected theme's eight big
+icons (a registered slot's big icon, an unregistered one on the archive's own "?" card), the theme
+description and "n/8"; a registered slot opens its story page. The three window layouts and their
+code-set art are imported from the pinned VSRO client by `scripts/import_vsro_res_layouts.py`;
+`scripts/temple_talisman_import.py` publishes the book's own data file and the 32 big icons and
+underbar icon from the pinned v1.696 client.
+
+**The switch.** Everything - the rows, the texts, the captions, the icons, the catalogue, the item
+family, the frame and the menu entry - rides `SRO_CAP110_TEMPLE` (port choice 5). Off is today's
+game exactly: the talismans do not exist and nothing is admitted, sent or shown.
+
+**Port choices.**
+
+1. **Book only.** No reward quests in this slice; the predicates the quests will read stand as Go
+   functions in `internal/game/collectionbook`.
+2. **Confirm, then register.** The confirmation box, then the ordinary item use (see above).
+3. **State on the wire.** The book rides the port's own snapshot frame, sent at enter-world and
+   after each registration, because the port's bootstrap is its own.
+4. **Opening the window.** A system-menu entry with the book icon, only where the book is on.
+5. **One switch.** `SRO_CAP110_TEMPLE` covers the whole feature.
+
+Not in this PR: the four theme-reward quests (`QNO_FW_RB1_001`, `QNO_FW_BA1_001`, `QNO_FW_GS1_001`,
+`QNO_FW_RS1_001`, which read "theme accomplished" and "item registered"), a casting bar, and any
+removal of registrations. The quests come with the Forgotten World quests.
 
 ## Attendants (#4891)
 

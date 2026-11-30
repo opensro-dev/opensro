@@ -226,9 +226,12 @@ def remove_import(spec, output, prior, marker, shard, manifest):
 #
 # The item pass: stage the spec's rows in its shard under marker-kept
 # identities, their name texts and their resources, or (switch off)
-# reap a previous import. Port-only, not native.
+# reap a previous import. extra_texts are text symbols the feature needs
+# beyond the rows' own names (the Collection Book's themes and stories);
+# extra_assets are (archive, path) seeds its window needs. Port-only, not
+# native.
 # ================
-def add_items(spec, native, output, v1696_root=None):
+def add_items(spec, native, output, v1696_root=None, extra_texts=(), extra_assets=()):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError(f"{spec.label} output must be separate from native extraction")
@@ -275,10 +278,12 @@ def add_items(spec, native, output, v1696_root=None):
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
 		name_path = safe_target(text_root, NAME_TABLE)
 		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
-		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged)
+		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged, extra_texts)
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
 		assets = shared.copy_asset_closure(staged, native, output, archives, worn=False)
+		if extra_assets:
+			assets = assets + shared.copy_resource_closure(extra_assets, native, output, archives)
 		ui_path = safe_target(text_root, UI_TABLE)
 		if spec.ui_symbols:
 			ui_base = ui_path.read_bytes() if ui_path.exists() else (native / TEXT_ROOT / UI_TABLE).read_bytes()

@@ -339,6 +339,14 @@ import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-hon
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
+import { createCollectionBookHud } from "./hud/collection-book-hud";
+import {
+	collectionBookPictures,
+	collectionBookStorySize,
+	collectionBookView,
+	collectionBookWindowSize,
+	type CollectionBookOp
+} from "./hud/collection-book-view";
 import {
 	type BattleArenaOp,
 	battleArenaConfirmLine,
@@ -467,6 +475,8 @@ import {
 	NAME_CHANGE_MAX_LENGTH
 } from "@/engine/foundation/gameplay/name-change";
 import { crestDeleteKeys, crestDeleteKind, type CrestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
+import { isCollectionBookTalisman } from "@/engine/foundation/gameplay/collection-book";
+import { collectionBookImagePath } from "@/engine/foundation/ui/collection-book";
 import {
 	CREST_IMAGE_MAX_BYTES,
 	crestRegisterKeys,
@@ -1112,7 +1122,8 @@ import {
 	MARKET_MENU_ID,
 	UNIQUE_STATUS_MENU_ID,
 	JOB_HONOR_MENU_ID,
-	ATTENDANCE_CALENDAR_MENU_ID
+	ATTENDANCE_CALENDAR_MENU_ID,
+	COLLECTION_BOOK_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1609,6 +1620,9 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (#3910, the shard's SRO_BATTLE_ARENA): the
 	// arena windows' state.
 	const battleArena = createBattleArenaHud();
+	// The v1.188 Collection Book (#4898, the shard's SRO_CAP110_TEMPLE):
+	// the window's state, its selected theme and the story slot.
+	const collectionBook = createCollectionBookHud();
 	let styriaConversationWasOpen = false;
 	// The System menu's extra rows: one menu id per Experimental row
 	// that adds an entry, in the order the entries stack (#3532's
@@ -1623,7 +1637,13 @@ export function createUi( ports: UiPorts ) {
 		[UNIQUE_STATUS_MENU_ID]: { label: "Unique Status", action: "open-window:Unique Status" },
 		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
 		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
-		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" }
+		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" },
+		// The v1.188 Collection Book (#4898): offered only on a shard that
+		// runs the book, so it is no Experimental row (see systemMenuExtras).
+		// Every port row here carries a literal English label - the native
+		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
+		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
+		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" }
 	};
 
 	/*
@@ -1638,6 +1658,10 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
+		// The shard's own switch, not an Experimental row: the book's
+		// snapshot arrived, its catalogue is published and both windows'
+		// layouts decoded (#4898), so the row never opens an empty frame.
+		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
 		return extras;
 	}
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -3227,6 +3251,11 @@ export function createUi( ports: UiPorts ) {
 			if ( source && target ) command = companionItemTargetCommand( source, target ) ?? command;
 		}
 		if ( command.kind === "item-use" ) {
+			// The Collection Book's confirm (#4898) is modal: until it
+			// answers, no other item use replaces the stored ask or goes
+			// out. The box's block covers clicks only, so a hotbar key or
+			// quickslot is stopped here.
+			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
 			// 572858 dispatches hotbar items through the same cursor arming as
 			// an inventory activation. A confirmed use already has its target.
@@ -3275,6 +3304,18 @@ export function createUi( ports: UiPorts ) {
 			const crestKind = item ? crestDeleteKind( item.refObjId ) : undefined;
 			if ( item && crestKind && command.crestDelete === undefined ) {
 				crestDeleteAsk = { slot: command.slot, refObjId: item.refObjId, kind: crestKind };
+				dirty = true;
+				return;
+			}
+			// The v1.188 Collection Book (#4898, port choice 2): a talisman's
+			// use asks first (UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM); the
+			// box's Yes sends the ordinary use, which registers it. The
+			// server finds the theme and slot from the codename.
+			if (
+				item && isCollectionBookTalisman( item.typeFlags ) && hud.data()?.collectionBook &&
+				command.collectionBook === undefined
+			) {
+				collectionBook.askUse( command.slot, item.refObjId );
 				dirty = true;
 				return;
 			}
@@ -5407,6 +5448,23 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "crest-delete-no" ) {
 			crestDeleteAsk = null;
+		} else if ( id === "collection-book-yes" ) {
+			// The book's confirm (#4898, port choice 2): the bag row is still
+			// the asked one, so the ordinary use goes out; the server finds
+			// the theme and slot from the talisman's codename.
+			const ask = collectionBook.takeAsk();
+			const item = ask && view?.gameplay?.inventory.find( row => row.slot === ask.slot );
+			if ( ask && item && item.refObjId === ask.refObjId && item.quantity > 0 ) {
+				sendGameplay( { kind: "item-use", slot: ask.slot, collectionBook: true } );
+			}
+		} else if ( id === "collection-book-no" ) {
+			collectionBook.dropAsk();
+		} else if ( id.startsWith( "collection-book-theme:" ) ) {
+			collectionBook.selectTheme( Number( id.slice( "collection-book-theme:".length ) ) );
+		} else if ( id.startsWith( "collection-book-slot:" ) ) {
+			collectionBook.openStory( Number( id.slice( "collection-book-slot:".length ) ) );
+		} else if ( id === "collection-book-story-close" ) {
+			collectionBook.closeStory();
 		} else if ( id === "crest-register-yes" ) {
 			// 6971B0's OK arm (#2282): with a crest already standing it
 			// prints the OVERLAP line and composes nothing; with none it
@@ -7290,6 +7348,13 @@ export function createUi( ports: UiPorts ) {
 				// blur) never reaches drag-end, so its travel would otherwise carry
 				// into the next press and swallow that row's click.
 				if ( panel === "Experimental" ) experimental.endDrag();
+				dirty = true;
+				return;
+			}
+			// The Collection Book's confirm (#4898) is modal: Escape cancels
+			// the ask alone, never the window under it.
+			if ( collectionBook.state().ask && event.kind === "key" && event.code === "Escape" ) {
+				collectionBook.dropAsk();
 				dirty = true;
 				return;
 			}
@@ -11026,6 +11091,18 @@ export function createUi( ports: UiPorts ) {
 				crestRegisterAsk = null;
 				dirty = true;
 			}
+			// The Collection Book's use box dies with its bag row or the world.
+			const bookAsk = collectionBook.state().ask;
+			if (
+				bookAsk &&
+				(next.session?.phase !== "world" || next.travel ||
+					!next.gameplay?.inventory.some(
+						row => row.slot === bookAsk.slot && row.refObjId === bookAsk.refObjId
+					))
+			) {
+				collectionBook.dropAsk();
+				dirty = true;
+			}
 			quickslotTime = next.simulationTimeMs ?? now;
 			if (
 				cosHud.reconcileItemTarget(
@@ -11433,7 +11510,7 @@ export function createUi( ports: UiPorts ) {
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
 			if ( next.session?.phase === "world" ) {
-				if ( resLayoutResources.step( true ) ) dirty = true;
+				if ( resLayoutResources.step( true, collectionBook.on() ) ) dirty = true;
 				if ( !questList && resLayoutResources.data() ) {
 					const layouts = resLayoutResources.data()!;
 					questList = createQuestList( layouts.questList, layouts.questMiniList );
@@ -11966,6 +12043,15 @@ export function createUi( ports: UiPorts ) {
 				experimental.state().saved.jobHonor,
 				Date.now()
 			);
+			// The v1.188 Collection Book (#4898): the shard's snapshot and the
+			// published catalogue. With either missing the window is not
+			// offered and what it held is dropped.
+			if (
+				collectionBook.reconcile(
+					phase === "world" ? next.gameplay?.collectionBook : null,
+					hud.data()?.collectionBook ?? null
+				)
+			) dirty = true;
 			// Port-only (#3255): the attendance window reads the worker's
 			// feed while the row is on; off, the feed is dropped.
 			attendance.reconcile(
@@ -12090,6 +12176,7 @@ export function createUi( ports: UiPorts ) {
 					attendance.reset();
 					styria.reset();
 					battleArena.reset();
+					collectionBook.reset();
 					styriaConversationWasOpen = false;
 					sroMacroHud.reset();
 					windowPlacement.reset();
@@ -15694,6 +15781,21 @@ export function createUi( ports: UiPorts ) {
 								entry.label :
 								hudCopy( node.text )
 						);
+						// The Collection Book's row (#4898): the later client's
+						// own underbar marker (ub_new_icon_collection) before
+						// the collected label.
+						if ( node.id === COLLECTION_BOOK_MENU_ID && hudData.collectionBook ) {
+							const icon = collectionBookImagePath(
+								hudData.collectionBook,
+								hudData.collectionBook.underbarIcon
+							);
+							image( [
+								sx + node.rect[0] + 4,
+								sy + node.rect[1] + (node.rect[3] - 20) / 2,
+								20,
+								20
+							], icon );
+						}
 					}
 					endWindow( admission );
 				}
@@ -15874,15 +15976,34 @@ export function createUi( ports: UiPorts ) {
 				}
 				/*
 				================
-				paintBattleArenaOps
+				paintArenaOps
+				paintCollectionOps
 
-				Port-only, not native (#3910): hud/battle-arena-view.ts's ops
-				onto the frame (pictures, msgbox2 and black-square rings,
-				text, buttons).
+				Each later window's own picture admission, then the shared
+				op loop.
 				================
 				*/
-				function paintBattleArenaOps( ops: readonly BattleArenaOp[] ) {
+				function paintArenaOps( ops: readonly BattleArenaOp[] ) {
 					paths.push( ...battleArenaPictures( ops ) );
+					paintWindowOps( ops );
+				}
+				function paintCollectionOps( ops: readonly CollectionBookOp[] ) {
+					paths.push( ...collectionBookPictures( ops ) );
+					paintWindowOps( ops );
+				}
+				/*
+				================
+				paintWindowOps
+
+				The later client's window ops onto the frame: the Battle
+				Arena's (#3910, hud/battle-arena-view.ts) and the Collection
+				Book's (#4898, hud/collection-book-view.ts) share the shapes,
+				which the arena's op union names (pictures, msgbox2 and
+				black-square rings, text, buttons). The caller admits its
+				window's own pictures first.
+				================
+				*/
+				function paintWindowOps( ops: readonly BattleArenaOp[] ) {
 					for ( const op of ops ) {
 						if ( op.kind === "tile" ) {
 							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
@@ -15930,7 +16051,7 @@ export function createUi( ports: UiPorts ) {
 					const [ww, wh] = battleArenaWindowSize( state.page );
 					const [ax, ay] = battleArenaWindowOrigin( state.page, w, h );
 					const [px, py] = windowOrigin( "Battle Arena:" + (state.page ?? "rule"), [ ax, ay, ww, wh ] );
-					paintBattleArenaOps( battleArenaView( {
+					paintArenaOps( battleArenaView( {
 						origin: [ px, py ],
 						state,
 						copy: hudCopy,
@@ -15958,7 +16079,45 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3910): the score window, and the rank window
 				// unless the rule is Flag, while an arena match stands.
 				if ( hudData && phase === "world" ) {
-					paintBattleArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+					paintArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+				}
+				if ( panel === "Collection Book" && hudData ) {
+					const admission = beginWindow();
+					// The v1.188 Collection Book (#4898): the later client's own
+					// nifcollectionwnd window (hud/collection-book-view.ts) in
+					// the HUD's window chrome, with the story window beside it
+					// while a registered slot is open. A build whose import never
+					// ran has no layout; the chrome still opens and closes.
+					const layouts = resLayoutResources.collection();
+					const [ww, wh] = collectionBookWindowSize( layouts?.window ?? null );
+					const [px, py] = windowOrigin( "Collection Book", [ (w - ww) / 2, (h - wh) / 2, ww, wh ] );
+					windowBox( hudCopy( "UIIT_PAG_COLLECTION_WINDOW" ), px, py, ww, wh );
+					closeButton( px + ww - 26, py + 10, panelCloseId( "Collection Book" ) );
+					if ( layouts ) {
+						const state = collectionBook.state();
+						let storyOrigin: readonly [number, number] | null = null;
+						if ( state.story !== null ) {
+							const [sw, sh] = collectionBookStorySize( layouts.story );
+							const [sx, sy] = windowOrigin( "Collection Book: story", [
+								Math.max( 0, (w - sw) / 2 ),
+								Math.max( 0, (h - sh) / 2 ),
+								sw,
+								sh
+							] );
+							storyOrigin = [ sx, sy ];
+							windowBox( hudCopy( "UIIT_PAG_COLLECTION_SCENARIO_BOOK" ), sx, sy, sw, sh );
+						}
+						paintCollectionOps( collectionBookView( {
+							origin: [ px, py ],
+							state,
+							copy: hudCopy,
+							measure: value => text.run( value, 0 ).width,
+							window: layouts.window,
+							story: layouts.story,
+							storyOrigin
+						} ) );
+					}
+					endWindow( admission );
 				}
 				// Port-only (#3648 slice 5): the score strip over the
 				// world while a Styria match runs.
@@ -27723,6 +27882,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					lines: [ hudCopy( crestDeleteKeys( crestDeleteAsk.kind ).confirm ) ],
 					yes: "crest-delete-yes",
 					no: "crest-delete-no"
+				} );
+			}
+			if ( worldVisible && collectionBook.state().ask ) {
+				// The v1.188 Collection Book (#4898, port choice 2): the native
+				// confirm box's title and its one-line question before the
+				// talisman's ordinary use registers it.
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				simpleMessageBox( {
+					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					lines: [ hudCopy( "UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM" ) ],
+					yes: "collection-book-yes",
+					no: "collection-book-no"
 				} );
 			}
 			if ( worldVisible && crestRegisterAsk ) {

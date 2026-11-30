@@ -225,7 +225,11 @@ func isVersionMismatch(err error) bool {
 // contents; the offline upgrade rewrites no record.
 // Version 62 adds optional top-level instanceGroupCooldowns (v1.188 Forgotten
 // World entry): the offline upgrade preserves every existing record.
-const CurrentVersion = 62
+// Version 63 adds optional top-level collectionBook (the v1.188 Collection
+// Book, #4898: theme ID -> registered-slot bitmask, a v1.188 port behind
+// SRO_CAP110_TEMPLE; research/findings/forgotten-world-collection-book-v1188.md);
+// the offline upgrade preserves every existing record.
+const CurrentVersion = 63
 
 /*
 ================
@@ -315,7 +319,8 @@ var storeSteps = map[int]storeStep{
 	59: {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 17},
 	60: {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 17},
 	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 17},
-	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 5, 17},
+	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 17},
+	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 5, 17},
 }
 
 /*

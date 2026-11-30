@@ -76,6 +76,7 @@ const (
 	itemUseExpansion
 	itemUseTempleHole
 	itemUseSummonFlower
+	itemUseCollectionBook
 )
 
 /*
@@ -108,6 +109,14 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// Hole handler (forgotten-world-entry-v1188.md claim 4.1).
 	if ref.TypeIDs == templeHoleTypeIDs && monster.ForgottenWorldEntryEnabled() {
 		return itemUseTempleHole
+	}
+	// The Collection Book's talismans (3/3/12/5) are ordinary item uses
+	// (forgotten-world-collection-book-v1188.md, section 1): the server
+	// reads the theme and slot from the item's codename, never from the
+	// request. The v1.188 book ships behind SRO_CAP110_TEMPLE; v1.150 has
+	// no book.
+	if ref.TypeIDs == collectionBookTypeIDs && monster.TempleEnabled() {
+		return itemUseCollectionBook
 	}
 	if ref.TypeIDs == [4]int64{3, 3, 12, 1} {
 		return itemUseMercenary
