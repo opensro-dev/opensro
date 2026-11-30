@@ -395,6 +395,92 @@ class GodImportTest(unittest.TestCase):
 
 
 # ================
+# RegionNameMergeTest
+#
+# The GOD regions' names already ship. The pinned v1.696 client keeps
+# textzonename.txt as an index of TextZoneName_<n>.txt shards whose rows
+# carry a text id after the service cell, and every GOD region has one:
+# Togui Village, Flame Mountain, Inside and Outside of the Shipwreck. The
+# merge joins them by region id. The later client codes all 497 regions
+# xxx, so the regioncode merge replaces no code (#4893).
+# ================
+class RegionNameMergeTest(unittest.TestCase):
+	# ================
+	# later_row
+	#
+	# One v1.696 zone-name row: service, text id, key, Korean, then the
+	# translations, with English in its own cell.
+	# ================
+	def later_row(self, serial, key, english):
+		return ["1", serial, key, "Korean", "0", "0", "0", "0", "0", english, "0", "0", "0",
+			english, english, english, english]
+
+	# ================
+	# test_the_god_regions_take_their_names_from_the_zone_shards
+	# ================
+	def test_the_god_regions_take_their_names_from_the_zone_shards(self):
+		native = {
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "32786", "xxx", "0"]]),
+			"textzonename.txt": utf16([["1", "NATIVE_ZONE"] + ["x"] * 9]),
+		}
+		later_tables = {
+			**later_fixtures.sharded("textzonename.txt", {"TextZoneName_3000.txt": [
+				self.later_row("2150", "31201", "Togui Village"),
+				self.later_row("2606", "32786", "Flame Mountain"),
+			]}),
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "32786", "xxx", "0"]]),
+		}
+		merged, summary = god.merge_god_region_tables(native, later_tables, {31201, 32786})
+		# The names take the native layout's English cell, the column
+		# native_text_row writes (row 8), under each region's own id - not
+		# the text id the later row carries after its service cell.
+		zones = {row[1]: row for row in later.tables.table_rows(merged["textzonename.txt"]) if len(row) > 8}
+		self.assertEqual(zones["31201"][8], "Togui Village")
+		self.assertEqual(zones["32786"][8], "Flame Mountain")
+		self.assertNotIn("2150", zones)
+		self.assertNotIn("2606", zones)
+		self.assertEqual(summary["zoneNames"], 2)
+		# The later client's xxx placeholders replace no code and add no row.
+		self.assertEqual(summary["regionCodes"], 0)
+		self.assertEqual(merged["regioncode.txt"], native["regioncode.txt"])
+
+	# ================
+	# test_the_production_region_set_names_both_areas
+	#
+	# add_world merges exactly the regions SPEC.regions_of returns, so the
+	# union over every GOD world is what the name merge sees. A Togui
+	# world and a Shipwreck world carry distinct regions here; the name of
+	# each must land, and a region no world names must not.
+	# ================
+	def test_the_production_region_set_names_both_areas(self):
+		export = {"worlds": {str(world): {"Regions": [24929]} for world in god.ALL_WORLDS}}
+		export["worlds"]["63"]["Regions"] = [31201]
+		export["worlds"]["77"]["Regions"] = [26861]
+		regions = god.SPEC.regions_of(export, False)
+		union = sorted({region for world in god.ALL_WORLDS
+			for region in export["worlds"][str(world)]["Regions"]})
+		self.assertEqual(regions, union)
+		self.assertEqual(regions, [24929, 26861, 31201])
+
+		native = {
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "26861", "xxx", "0"]]),
+			"textzonename.txt": utf16([["1", "NATIVE_ZONE"] + ["x"] * 9]),
+		}
+		later_tables = {
+			**later_fixtures.sharded("textzonename.txt", {"TextZoneName_3000.txt": [
+				self.later_row("2150", "31201", "Togui Village"),
+				self.later_row("2606", "26861", "Inside of the Shipwreck"),
+			]}),
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "26861", "xxx", "0"]]),
+		}
+		merged, summary = god.merge_god_region_tables(native, later_tables, regions)
+		zones = {row[1]: row for row in later.tables.table_rows(merged["textzonename.txt"]) if len(row) > 8}
+		self.assertEqual(zones["31201"][8], "Togui Village")
+		self.assertEqual(zones["26861"][8], "Inside of the Shipwreck")
+		self.assertNotIn("2150", zones)
+		self.assertNotIn("2606", zones)
+		self.assertNotIn("24929", zones)
+		self.assertEqual(summary["zoneNames"], 2)
 # FlameInteriorDataPassTest
 #
 # The Flame Mountain interior is the later clients' dungeon 18, region
