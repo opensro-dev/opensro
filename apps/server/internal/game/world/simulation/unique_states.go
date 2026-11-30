@@ -5,7 +5,9 @@ unique_states.go - every unique monster's spawn and death times
 
 Port-only, not native: the community site's unique tracker shows whether
 each unique is alive and when it spawned. The original keeps the same
-times on its nests but never publishes them. When a dead unique
+times on its nests but never publishes them. It lists the uniques the
+shard announces (grade 3, monster.NestAnnounces): a grade-8 boss is
+neither announced nor tracked (#4921). When a dead unique
 returns stays secret (owner, 2026-10-11), so no respawn delay or death
 time leaves this file.
 
@@ -138,7 +140,7 @@ func (line *uniqueTimeline) livingCopies() []UniqueCopy {
 ================
 UniqueStates
 
-Every unique the division's nests can spawn, ordered by reference id, with
+Every announced unique the division's nests can spawn, ordered by reference id, with
 its live state. One reference may own several nests (a hive of alternative
 locations), and a trigger stage can raise it beside its nest: it is alive
 while any copy lives.
@@ -150,7 +152,7 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 	byRef := map[uint32]*UniqueState{}
 	for _, nest := range s.template.Nests {
 		ref, ok := s.template.Refs[nest.RefObjID]
-		if !ok || !monster.NestIsUnique(nest, ref) {
+		if !ok || !monster.NestAnnounces(nest, ref) {
 			continue
 		}
 		entry := byRef[ref.RefObjID]

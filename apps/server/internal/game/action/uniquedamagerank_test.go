@@ -120,15 +120,11 @@ func TestUniqueDamageRankFramesFollowTheFlagAndGrade(t *testing.T) {
 		t.Fatal("the flag off sent a ranking")
 	}
 	rt.UniqueDamageRank = true
-	for _, grade := range []uint8{0, 1} {
+	for _, grade := range []uint8{0, 1, 8} {
 		other, otherRoster, _ := uniqueKillImpact(grade, 3)
 		if frames, others := rt.uniqueDamageRankFrames(actor, otherRoster, other); frames != nil || others != nil {
 			t.Fatalf("grade %d sent a ranking", grade)
 		}
-	}
-	late, lateRoster, _ := uniqueKillImpact(8, 3)
-	if frames, others := rt.uniqueDamageRankFrames(actor, lateRoster, late); frames == nil && others == nil {
-		t.Fatal("a grade-8 unique kill sent no ranking")
 	}
 	nonFatal := impact
 	nonFatal.Fatal = false

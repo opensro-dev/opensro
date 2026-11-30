@@ -99,7 +99,7 @@ func (s *MonsterState) Close() error {
 put
 
 The cold form of row, or false when it would lose anything: a unique
-(rarity 3) never sleeps, and neither does a monster with state beyond its
+(grade 3 or 8) never sleeps, and neither does a monster with state beyond its
 reference, nest, spawn, heading and HP.
 ================
 */

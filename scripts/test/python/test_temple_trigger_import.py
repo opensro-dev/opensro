@@ -11,9 +11,92 @@ import unittest
 from pathlib import Path
 
 import script_paths  # noqa: F401
+import alexandria_npcs as characters
+import cap110_monsters as cap110
 import import_vsro_alexandria as tables
 import later_fixtures
+import later_tables
+import later_world_import as later
 import temple_trigger_import as triggers
+
+
+# ================
+# attendant_archive
+#
+# One synthetic VSRO characterdata table: the two attendant rows in the
+# 104-column later layout and the NPC class the server admits.
+# ================
+def attendant_archive(rows):
+	data = {"characterdata.txt": later_fixtures.utf16(rows)}
+	return later_tables.Archive(lambda name: data[name], lambda name: name in data, "fixture")
+
+
+# ================
+# vsro_character_row
+# ================
+def vsro_character_row(ref_id, code):
+	row = ["0"] * 104
+	row[triggers.characters.SERVICE_COLUMN] = "1"
+	row[triggers.characters.ID_COLUMN] = str(ref_id)
+	row[triggers.characters.CODENAME_COLUMN] = code
+	row[triggers.characters.NAME_KEY_COLUMN] = "SN_" + code
+	row[triggers.characters.CHAR_BIT_COLUMN] = "1"
+	row[triggers.characters.TID_COLUMNS[0]] = "1"
+	row[triggers.characters.TID_COLUMNS[1]] = "2"
+	row[triggers.characters.TID_COLUMNS[2]] = "2"
+	row[triggers.characters.SCALE_COLUMN] = "100"
+	row[triggers.characters.MODEL_COLUMN] = "npc\\attendant.bsr"
+	return row
+
+
+# ================
+# vsro_text_row
+# ================
+def vsro_text_row(symbol):
+	return ["1", symbol, "korean", "", "chinese", "german", "japanese", "English", "x", "y", "z"]
+
+
+# ================
+# staging_fixture
+#
+# A textdata tree the trigger importer stages into, and the synthetic
+# client it reads: a native character and skill shard, the gate and
+# attendant rows, and their name rows.
+# ================
+def staging_fixture(base):
+	native, output = base / "native", base / "out"
+	text = output / triggers.TEXT_ROOT
+	text.mkdir(parents=True)
+	later_fixtures.write_sharded(text, "characterdata.txt", {"characterdata_native.txt": []})
+	later_fixtures.write_sharded(text, "skilldata.txt", {"skilldata_native.txt": []})
+	(text / "textdataname.txt").write_bytes(later_fixtures.utf16([
+		["1", "SN_NATIVE", "native", "", "", "", "", "", "Native", ""],
+	]))
+	(text / "textuisystem.txt").write_bytes(later_fixtures.utf16([
+		["1", "UIIT_NATIVE", "native", "", "", "", "", "", "Native", ""],
+	]))
+	(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
+		["#section", "characterinfo"], ["#section", "skillaniset"],
+	]))
+	data = {
+		"characterdata.txt": later_fixtures.utf16([
+			vsro_character_row(36099, "STRUCTURE_GOD_TEST"),
+			vsro_character_row(36033, "NPC_FWORLD_RECALL_PARTY"),
+			vsro_character_row(36032, "NPC_INS_EXIT_TELEPORT"),
+		]),
+		"textdata_object.txt": later_fixtures.utf16([
+			vsro_text_row("SN_STRUCTURE_GOD_TEST"),
+			vsro_text_row("SN_NPC_FWORLD_RECALL_PARTY"),
+			vsro_text_row("SN_NPC_INS_EXIT_TELEPORT"),
+		]),
+		"skilldata.txt": later_fixtures.index("skilldata_1.txt"),
+		"skilldata_1.txt": later_fixtures.utf16([]),
+		"skilleffect.txt": later_fixtures.utf16([
+			["#section", "characterinfo"], ["#section", "skillaniset"],
+		]),
+	}
+	read = later_tables.Archive(lambda name: data[name], lambda name: name in data, "fixture")
+	return native, output, text, read
 
 
 # ================
@@ -43,6 +126,111 @@ class TempleTriggerImportTest(unittest.TestCase):
 			["SWITCH_EVENTZONE", "MESSAGE_NOTIFY_WINDOW", "MESSAGE_SYSTEM_WINDOW"])
 		self.assertEqual(gate["actions"][0]["zone"], "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1")
 		self.assertEqual(gate["actions"][1]["text"], "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR")
+
+	# ================
+	# test_attendant_source_closure
+	# ================
+	def test_attendant_source_closure(self):
+		source = json.loads(triggers.ATTENDANT_SOURCE.read_text(encoding="utf-8"))
+		self.assertEqual(source["format"], triggers.ATTENDANT_FORMAT)
+		self.assertEqual(sorted(int(world) for world in source["worlds"]), list(range(63, 85)))
+		self.assertEqual(sum(len(rows) for rows in source["worlds"].values()), 132)
+		counts = {}
+		for rows in source["worlds"].values():
+			for row in rows:
+				counts[row["codeName"]] = counts.get(row["codeName"], 0) + 1
+		self.assertEqual(counts, {"NPC_FWORLD_RECALL_PARTY": 92, "NPC_INS_EXIT_TELEPORT": 40})
+		self.assertEqual(source["worlds"]["63"][0]["nest"], 30044)
+		self.assertEqual(source["worlds"]["63"][0]["region"], 32484)
+
+	# ================
+	# test_attendant_refs_select_the_two_kinds
+	# ================
+	def test_attendant_refs_select_the_two_kinds(self):
+		read = attendant_archive([
+			vsro_character_row(36033, "NPC_FWORLD_RECALL_PARTY"),
+			vsro_character_row(36032, "NPC_INS_EXIT_TELEPORT"),
+		])
+		refs = triggers.attendant_refs(later_tables.characters(read))
+		self.assertEqual(sorted(refs), sorted(triggers.ATTENDANT_KINDS))
+		self.assertEqual(int(refs["NPC_FWORLD_RECALL_PARTY"][triggers.characters.ID_COLUMN]), 36033)
+		missing = attendant_archive([vsro_character_row(36033, "NPC_FWORLD_RECALL_PARTY")])
+		with self.assertRaisesRegex(ValueError, "missing v1.188 attendant NPC row"):
+			triggers.attendant_refs(later_tables.characters(missing))
+		monster = vsro_character_row(36032, "NPC_INS_EXIT_TELEPORT")
+		monster[triggers.characters.TID_COLUMNS[2]] = "1"
+		with self.assertRaisesRegex(ValueError, "missing v1.188 attendant NPC row"):
+			triggers.attendant_refs(later_tables.characters(attendant_archive([monster])))
+
+	# ================
+	# test_attendant_staging_and_off_removes_it
+	#
+	# Stage the two attendant rows beside a gate through the real
+	# stage_kinds: the gate keeps the id a gate-only clean allocation
+	# gives it, the attendants allocate after it, and the off path
+	# removes the shard, names, model and placement file through the
+	# marker with both switches off.
+	# ================
+	def test_attendant_staging_and_off_removes_it(self):
+		with tempfile.TemporaryDirectory() as temp:
+			base = Path(temp)
+			native, output, text, read = staging_fixture(base)
+			gate = "STRUCTURE_GOD_TEST"
+			refs = triggers.attendant_refs(later_tables.characters(read))
+			refs[gate] = characters.convert_character(vsro_character_row(36099, gate))
+			staged = later.stage_kinds("attendants", read, refs, text, {},
+				triggers.CHARACTER_SHARD, triggers.SKILL_SHARD, lambda code: code == gate,
+				allocation_order=[gate])
+			gate_id = int(refs[gate][1])
+			self.assertEqual(gate_id, cap110.allocate_characters(set(), [gate], {}, {})[gate])
+			for code in triggers.ATTENDANT_KINDS:
+				self.assertGreater(int(refs[code][1]), gate_id)
+			self.assertTrue((text / triggers.CHARACTER_SHARD).exists())
+			self.assertIn(triggers.CHARACTER_SHARD.lower(),
+				[row[0].lower() for row in tables.table_rows((text / "characterdata.txt").read_bytes()) if row])
+			names = [row[1] for row in tables.table_rows((text / "textdataname.txt").read_bytes()) if len(row) > 1]
+			self.assertIn("SN_NPC_FWORLD_RECALL_PARTY", names)
+			self.assertIn("SN_NPC_INS_EXIT_TELEPORT", names)
+
+			(text / triggers.ATTENDANT_FILE).write_bytes(triggers.ATTENDANT_SOURCE.read_bytes())
+			asset = output / "Data_extracted" / "res" / "attendant.bsr"
+			asset.parent.mkdir(parents=True, exist_ok=True)
+			asset.write_bytes(b"later")
+			marker = {**staged, "assets": [{"source": "later", "archive": "Data", "path": "res/attendant.bsr"}]}
+			(output / triggers.MARKER).write_text(json.dumps(marker), encoding="utf-8")
+
+			env = {"SRO_FORGOTTEN_WORLD_ENTRY": "off", "SRO_CAP110_TEMPLE": "off"}
+			self.assertEqual(triggers.add_temple_triggers(None, native, output, env), {"enabled": False})
+			self.assertFalse((text / triggers.CHARACTER_SHARD).exists())
+			self.assertNotIn(triggers.CHARACTER_SHARD.lower(),
+				[row[0].lower() for row in tables.table_rows((text / "characterdata.txt").read_bytes()) if row])
+			names = [row[1] for row in tables.table_rows((text / "textdataname.txt").read_bytes()) if len(row) > 1]
+			self.assertNotIn("SN_NPC_FWORLD_RECALL_PARTY", names)
+			self.assertNotIn("SN_NPC_INS_EXIT_TELEPORT", names)
+			self.assertFalse((text / triggers.ATTENDANT_FILE).exists())
+			self.assertFalse(asset.exists())
+			self.assertFalse((output / triggers.MARKER).exists())
+
+	# ================
+	# test_attendants_allocate_after_the_gates
+	#
+	# The ordering helper the staging uses: a clean allocation with and
+	# without the attendants gives the gate kinds the same ids, and the
+	# attendants take ids after them.
+	# ================
+	def test_attendants_allocate_after_the_gates(self):
+		gates = ["STRUCTURE_GOD_ALPHA", "STRUCTURE_GOD_OMEGA"]
+		attendants = list(triggers.ATTENDANT_KINDS)
+		without = later.allocation_codes(sorted(gates), sorted(gates))
+		with_attendants = later.allocation_codes(sorted(gates + attendants), sorted(gates))
+		self.assertEqual(with_attendants[:len(gates)], without)
+		self.assertEqual(sorted(with_attendants[len(gates):]), sorted(attendants))
+		clean = cap110.allocate_characters(set(), without, {}, {})
+		staged = cap110.allocate_characters(set(), with_attendants, {}, {})
+		self.assertEqual({code: staged[code] for code in gates}, clean)
+		last_gate = max(clean.values())
+		for code in attendants:
+			self.assertGreater(staged[code], last_gate)
 
 	# ================
 	# test_load_monster_rarity
@@ -96,6 +284,7 @@ class TempleTriggerImportTest(unittest.TestCase):
 			(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
 				["#section", "characterinfo"], ["#section", "skillaniset"]]))
 			(text / triggers.TRIGGER_FILE).write_text("{}\n", encoding="utf-8")
+			(text / triggers.ATTENDANT_FILE).write_text("{}\n", encoding="utf-8")
 			ifo = output / triggers.ZONE_IFO
 			ifo.parent.mkdir(parents=True, exist_ok=True)
 			ifo.write_text("JMXVOBJI1000\n0\n", encoding="latin1")
@@ -114,6 +303,7 @@ class TempleTriggerImportTest(unittest.TestCase):
 			rows = [row for row in tables.table_rows((text / "eventzonedata.txt").read_bytes()) if len(row) > 1]
 			self.assertEqual([row[1] for row in rows], ["1"])
 			self.assertFalse((text / triggers.TRIGGER_FILE).exists())
+			self.assertFalse((text / triggers.ATTENDANT_FILE).exists())
 			self.assertFalse((text / triggers.CHARACTER_SHARD).exists())
 			self.assertFalse((text / triggers.SKILL_SHARD).exists())
 			self.assertFalse(ifo.exists())
