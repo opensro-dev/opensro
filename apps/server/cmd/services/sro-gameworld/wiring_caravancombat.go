@@ -11,10 +11,20 @@ import (
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"slices"
 )
+
+const caravanThreatScanIntervalMs int64 = 300
+
+type caravanThreatMemo struct {
+	monsters *simulation.MonsterState
+	lease    instance.Lease
+	gid      uint32
+	dueAtMs  int64
+}
 
 /*
 ================
@@ -52,7 +62,7 @@ func (game *gameplayPlane) caravanCast(c *enterworld.Character, target uint32, n
 	if imbue := game.caravanImbueSkill[c.Name]; imbue != 0 && !game.items.ServerActorImbued(game.divisionID, c.Name, nowMs) {
 		imbueRow, _ := game.deps.Skills.SkillByID(imbue)
 		skillRow, _ := game.deps.Skills.SkillByID(skill)
-		if _, _, mp, _ := game.items.GameplayVitals(game.divisionID, c); int64(mp) >= int64(imbueRow.Consumption.MP)+int64(skillRow.Consumption.MP) {
+		if _, mp := game.items.ServerActorFastVitals(game.divisionID, c, enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)); mp >= int64(imbueRow.Consumption.MP)+int64(skillRow.Consumption.MP) {
 			imbued = game.items.HandleTargetInteract(game.divisionID, c, (wire.SkillAction{ActionId: imbue}).Encode())
 		}
 	}
@@ -110,6 +120,23 @@ func (game *gameplayPlane) caravanNPCThreat(unit *caravanai.AgentUnit, nowMs int
 		return 0, caravanai.Waypoint{}
 	}
 	from := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}
+	memo, hasMemo := game.caravanThreatCache[unit.Name]
+	if hasMemo && memo.monsters == game.items.Monsters && memo.lease == lease && nowMs < memo.dueAtMs {
+		if memo.gid == 0 {
+			return 0, caravanai.Waypoint{}
+		}
+		if !game.isCaravanThreatIgnored(unit.Name, memo.gid, nowMs) {
+			if npc, exists := game.items.Monsters.GetInPopulation(game.divisionID, lease, memo.gid); exists && npc.CurrentHP > 0 {
+				if mover, mExists := game.items.Monsters.Mover(game.divisionID, memo.gid); mExists {
+					pose := mover.LivePoseAt(nowMs, nil)
+					target := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
+					if caravanai.WaypointDistance(from, target) < 300 {
+						return memo.gid, target
+					}
+				}
+			}
+		}
+	}
 	var leaderGID, leaderCOSGID uint32
 	leaderFrom := from
 	hasLeader := false
@@ -139,41 +166,45 @@ func (game *gameplayPlane) caravanNPCThreat(unit *caravanai.AgentUnit, nowMs int
 	var priorityGID uint32
 	var priorityAt caravanai.Waypoint
 	priorityDist := float64(300)
+	roleJob := caravanJob(unit.Role)
 
-	scan := func(center caravanai.Waypoint) {
-		for _, npc := range game.items.Monsters.PopulationInterestInstances(game.divisionID, lease, worldgeom.RegionXZ{RegionID: center.RegionID, X: float64(center.X), Z: float64(center.Z)}, nowMs) {
-			if npc.CurrentHP == 0 || !(npc.ThiefMonster() || npc.HunterMonster()) || npc.JobAttackerRefused(caravanJob(unit.Role)) {
-				continue
+	visit := func(npc monster.Instance, pose monster.Pose, targetGID uint32) {
+		if npc.JobAttackerRefused(roleJob) || game.isCaravanThreatIgnored(unit.Name, npc.Gid, nowMs) {
+			return
+		}
+		target := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
+		if hasLeader && (targetGID == leaderGID || (leaderCOSGID != 0 && targetGID == leaderCOSGID)) {
+			if d := caravanai.WaypointDistance(leaderFrom, target); d < priorityDist {
+				priorityDist, priorityGID, priorityAt = d, npc.Gid, target
 			}
-			if game.isCaravanThreatIgnored(unit.Name, npc.Gid, nowMs) {
-				continue
-			}
-			mover, exists := game.items.Monsters.Mover(game.divisionID, npc.Gid)
-			if !exists {
-				continue
-			}
-			pose := mover.LivePoseAt(nowMs, nil)
-			target := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
-			targetGID := mover.TargetGID()
-			if hasLeader && (targetGID == leaderGID || (leaderCOSGID != 0 && targetGID == leaderCOSGID)) {
-				if d := caravanai.WaypointDistance(leaderFrom, target); d < priorityDist {
-					priorityDist, priorityGID, priorityAt = d, npc.Gid, target
-				}
-			}
-			if d := caravanai.WaypointDistance(from, target); d < bestDist {
-				bestDist, bestGID, bestAt = d, npc.Gid, target
-			}
+		}
+		if d := caravanai.WaypointDistance(from, target); d < bestDist {
+			bestDist, bestGID, bestAt = d, npc.Gid, target
 		}
 	}
 
-	scan(from)
-	if hasLeader && caravanai.WaypointDistance(from, leaderFrom) > 20 {
-		scan(leaderFrom)
+	game.items.Monsters.VisitJobMonstersInRing(game.divisionID, lease, from.RegionID, nowMs, visit)
+	if hasLeader && leaderFrom.RegionID != from.RegionID && caravanai.WaypointDistance(from, leaderFrom) > 20 {
+		game.items.Monsters.VisitJobMonstersInRing(game.divisionID, lease, leaderFrom.RegionID, nowMs, visit)
 	}
+	chosenGID, chosenAt := bestGID, bestAt
 	if priorityGID != 0 {
-		return priorityGID, priorityAt
+		chosenGID, chosenAt = priorityGID, priorityAt
 	}
-	return bestGID, bestAt
+	if game.caravanThreatCache == nil {
+		game.caravanThreatCache = make(map[string]caravanThreatMemo)
+	}
+	stagger := int64(0)
+	if !hasMemo {
+		stagger = int64(len(unit.Name)%3) * 100
+	}
+	game.caravanThreatCache[unit.Name] = caravanThreatMemo{
+		monsters: game.items.Monsters,
+		lease:    lease,
+		gid:      chosenGID,
+		dueAtMs:  nowMs + caravanThreatScanIntervalMs + stagger,
+	}
+	return chosenGID, chosenAt
 }
 
 func (game *gameplayPlane) ignoreCaravanThreat(name string, gid uint32, untilMs int64) {
@@ -228,8 +259,18 @@ Detached AI target/census inputs. They have no socket or visibility recipient.
 ================
 */
 func (game *gameplayPlane) caravanCombatants() []simulation.SessionSnapshot {
+	if len(game.caravanActors) == 0 {
+		return nil
+	}
+	filterActive := game.caravanAgents != nil
+	if filterActive {
+		game.caravanRoadActive = game.caravanAgents.ActiveRoadActors(game.divisionID, game.items.Now().UnixMilli(), game.caravanRoadActive)
+	}
 	var out []simulation.SessionSnapshot
 	for _, c := range game.caravanActors {
+		if filterActive && !game.caravanRoadActive[c.Name] {
+			continue
+		}
 		lease, ok := game.items.EntryPopulationLease(game.divisionID, c.Name)
 		if !ok {
 			continue
@@ -253,18 +294,30 @@ has its gear repaired, so it leaves on every run whole.
 ================
 */
 func (game *gameplayPlane) keepCaravanFit(c *enterworld.Character, unit *caravanai.AgentUnit, nowMs int64) {
+	inTown := unit.State == caravanai.StateIdleInTown || unit.State == caravanai.StateRecruiting
+	if !inTown && game.caravanRepaired != nil {
+		delete(game.caravanRepaired, c.Name)
+	}
 	if unit.RespawnPending || unit.HP <= 0 || nowMs < game.caravanUpkeepAtMs[c.Name] {
 		return
 	}
 	if game.caravanUpkeepAtMs == nil {
 		game.caravanUpkeepAtMs = make(map[string]int64)
 	}
-	game.caravanUpkeepAtMs[c.Name] = nowMs + 500
+	lead := int64(0)
+	if game.caravanUpkeepAtMs[c.Name] == 0 && c.ID >= caravanActorIDBase {
+		lead = ((c.ID - caravanActorIDBase) % 5) * 100
+	}
+	game.caravanUpkeepAtMs[c.Name] = nowMs + 500 - lead
 	if game.items.ServerActorNeedsCure(game.divisionID, c.Name) {
 		game.caravanUseItem(game.divisionID, c.Name, caravanai.UniversalPillItem)
 	}
-	if unit.State == caravanai.StateIdleInTown || unit.State == caravanai.StateRecruiting {
+	if inTown && !game.caravanRepaired[c.Name] {
 		game.publishCaravanAction(c, game.items.ServerActorRepair(game.divisionID, c.Name))
+		if game.caravanRepaired == nil {
+			game.caravanRepaired = make(map[string]bool)
+		}
+		game.caravanRepaired[c.Name] = true
 	}
 }
 

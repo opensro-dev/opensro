@@ -15,7 +15,6 @@ package caravanai
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"sync"
 	"time"
@@ -425,76 +424,6 @@ func (r *Runtime) Contracts() *ContractBook {
 
 /*
 ==================
-EnsureDivisionRoster
-
-EnsureDivisionRoster hydrates persisted memories and spawns the default
-Jangan <-> Donwhang <-> Hotan roster of AI Traders, Hunters, and Thieves for
-division if not already present.
-==================
-*/
-func (r *Runtime) EnsureDivisionRoster(division string) []*AgentUnit {
-	division = strings.TrimSpace(division)
-	if division == "" {
-		division = "default"
-	}
-	r.mu.Lock()
-	if existing, ok := r.agents[division]; ok {
-		out := cloneUnits(existing)
-		r.mu.Unlock()
-		return out
-	}
-	r.mu.Unlock()
-
-	_ = r.memories.LoadDivision(division)
-	heat := r.memories.HeatSnapshot(division)
-	hires := r.loadHires(division)
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if existing, ok := r.agents[division]; ok {
-		return cloneUnits(existing)
-	}
-	roster := defaultDivisionRoster(division, heat)
-	for _, unit := range roster {
-		if terminal, ok := r.cfg.Terminals[unit.OriginTown]; ok && (isTownRegion(unit.RegionID) || unit.OriginTown == TownThiefDen) {
-			if unit.OriginTown == TownThiefDen {
-				angle := escortFormationAngle(unit.Name)
-				spot := offsetPoint(terminal, 25*math.Cos(angle), 25*math.Sin(angle))
-				unit.RegionID, unit.X, unit.Y, unit.Z = spot.RegionID, spot.X, spot.Y, spot.Z
-			} else {
-				unit.RegionID, unit.X, unit.Y, unit.Z = terminal.RegionID, terminal.X, terminal.Y, terminal.Z
-			}
-		}
-		unit.PotionCharges = defaultPotionCharges(unit.Role)
-		unit.transportHPPercent = FullHPPercent
-		if unit.Role == RoleHunter && !unit.AvailableForHire && unit.EscortingTrader != "" {
-			unit.DedicatedEscortFor = unit.EscortingTrader
-		}
-		unit.Route = r.route(unit)
-		if unit.Role == RoleThief && unit.State == StateTraveling && len(r.cfg.Highway) > 0 && len(unit.Route) > 1 {
-			point := unit.Route[1]
-			unit.RegionID, unit.X, unit.Y, unit.Z = point.RegionID, point.X, point.Y, point.Z
-			unit.WaypointIndex = 1
-		}
-	}
-	for _, unit := range roster {
-		if unit.Role == RoleHunter && unit.EscortingTrader != "" {
-			for _, leader := range roster {
-				if leader.Name == unit.EscortingTrader {
-					unit.RegionID, unit.X, unit.Y, unit.Z = leader.RegionID, leader.X+10, leader.Y, leader.Z
-					unit.OriginTown, unit.DestTown = leader.OriginTown, leader.DestTown
-					break
-				}
-			}
-		}
-	}
-	r.agents[division] = roster
-	r.restoreHiresLocked(division, hires, time.Now().UnixMilli())
-	return cloneUnits(roster)
-}
-
-/*
-==================
 StepAgent
 
 StepAgent evaluates one AI caravan agent against nearby players at nowMs,
@@ -526,18 +455,44 @@ func (r *Runtime) StepAgentWithWorldThreat(
 	worldThreatActive bool,
 	nowMs int64,
 ) (Decision, *AgentUnit, bool) {
-	r.EnsureDivisionRoster(division)
+	decision, snapshot, ok := r.StepAgentTick(ctx, division, agentName, nearby, worldThreatActive, false, false, nowMs)
+	if !ok {
+		return decision, nil, false
+	}
+	return decision, &snapshot, true
+}
+
+/*
+==================
+StepAgentTick
+
+Evaluates one AI caravan agent on the 100ms tick, returning the AgentUnit
+snapshot by value so steady-state ticks never escape per-agent structs to
+the heap.
+==================
+*/
+func (r *Runtime) StepAgentTick(
+	ctx context.Context,
+	division, agentName string,
+	nearby []ObservedPlayer,
+	worldThreatActive bool,
+	casting, castingKnown bool,
+	nowMs int64,
+) (Decision, AgentUnit, bool) {
+	r.ensureDivisionRosterLoaded(division)
 	r.parleys.ResolveExpired(nowMs, r.memories)
 
 	defer r.flushOutbox(strings.TrimSpace(division))
 	// World hooks run outside r.mu (the combat path calls back into it).
-	casting := r.hooks.Casting != nil && r.hooks.Casting(division, agentName)
+	if !castingKnown {
+		casting = r.hooks.Casting != nil && r.hooks.Casting(division, agentName)
+	}
 	r.mu.Lock()
 	r.scheduleRunsLocked(strings.TrimSpace(division), nowMs)
 	unit := r.findAgentLocked(division, agentName)
 	if unit == nil {
 		r.mu.Unlock()
-		return Decision{}, nil, false
+		return Decision{}, AgentUnit{}, false
 	}
 	if unit.DeadUntilMs > 0 {
 		waitingForRess := nowMs < unit.DeadUntilMs
@@ -547,15 +502,21 @@ func (r *Runtime) StepAgentWithWorldThreat(
 		if waitingForRess {
 			snapshot := *unit
 			r.mu.Unlock()
-			return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, &snapshot, true
+			return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
 		}
 		r.completeRespawnLocked(unit, nowMs)
 		snapshot := *unit
 		r.mu.Unlock()
-		return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, &snapshot, true
+		return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
 	}
 
-	enriched := make([]ObservedPlayer, 0, len(nearby))
+	var enrichedBuf [24]ObservedPlayer
+	var enriched []ObservedPlayer
+	if len(nearby) <= len(enrichedBuf) {
+		enriched = enrichedBuf[:0]
+	} else {
+		enriched = make([]ObservedPlayer, 0, len(nearby))
+	}
 	for _, p := range nearby {
 		if p.HPPercent <= 0 {
 			continue
@@ -594,7 +555,7 @@ func (r *Runtime) StepAgentWithWorldThreat(
 		CargoStars:         unit.CargoStars,
 		CargoStacks:        unit.CargoStacks,
 		UnderAttack:        unit.UnderAttack,
-		ParleyReady:        r.parleys.CanOfferParley(division, unit.Name, nowMs),
+		ParleyReady:        unit.Role == RoleTrader && r.parleys.CanOfferParley(division, unit.Name, nowMs),
 		NearbyAllies:       countFriendlyHunters(enriched),
 		Distress:           r.activeDistressForLocked(division, unit, nowMs),
 		Players:            enriched,
@@ -607,7 +568,7 @@ func (r *Runtime) StepAgentWithWorldThreat(
 	unit = r.findAgentLocked(division, agentName)
 	if unit == nil {
 		r.mu.Unlock()
-		return decision, nil, false
+		return decision, AgentUnit{}, false
 	}
 	if remote, ok := r.remoteDecisionLocked(unit, sit, nowMs); ok {
 		decision = remote
@@ -713,7 +674,7 @@ func (r *Runtime) StepAgentWithWorldThreat(
 			r.hooks.OnAgentChat(division, snapshot.Name, snapshot.RegionID, decision.Dialogue)
 		}
 	}
-	return decision, &snapshot, true
+	return decision, snapshot, true
 }
 
 // agentKey names one agent in one division.
@@ -973,23 +934,4 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 	unit.Route = r.route(unit)
 	unit.WaypointIndex = 0
 	return completed
-}
-
-func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
-	roster := r.agents[strings.TrimSpace(division)]
-	for _, u := range roster {
-		if strings.EqualFold(u.Name, strings.TrimSpace(agentName)) {
-			return u
-		}
-	}
-	return nil
-}
-
-func cloneUnits(src []*AgentUnit) []*AgentUnit {
-	out := make([]*AgentUnit, len(src))
-	for i, u := range src {
-		cp := *u
-		out[i] = &cp
-	}
-	return out
 }

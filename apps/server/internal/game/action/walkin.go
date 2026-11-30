@@ -242,7 +242,10 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 	}
 	var keys []string
 	admitted := map[string]bool{}
-	rt.characterAdmissions.Range(func(key, _ any) bool {
+	rt.characterAdmissions.Range(func(key, value any) bool {
+		if value.(populationAdmission).runtimeOnly {
+			return true
+		}
 		keys = append(keys, key.(string))
 		admitted[key.(string)] = true
 		return true
@@ -253,6 +256,9 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 		}
 		return true
 	})
+	if len(keys) == 0 {
+		return
+	}
 	sort.Strings(keys)
 	for _, key := range keys {
 		value, exists := rt.characterAdmissions.Load(key)

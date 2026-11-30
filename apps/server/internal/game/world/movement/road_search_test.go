@@ -62,3 +62,37 @@ func TestRoadSearchRefusesMissingGeometry(t *testing.T) {
 		t.Fatal("unknown geometry admitted a road")
 	}
 }
+
+/*
+================
+TestRoadSearchBoundsCumulativeProbesAcrossGridRefinements
+================
+*/
+func TestRoadSearchBoundsCumulativeProbesAcrossGridRefinements(t *testing.T) {
+	from := monster.Pose{RegionID: 25000, X: 500, Z: 500}
+	goal := monster.Pose{RegionID: 25000, X: 3000, Z: 500}
+	probes := 0
+	probe := func(a, b monster.Pose, standing bool) (float64, bool, bool) {
+		probes++
+		if standing {
+			return 0, true, true
+		}
+		// Box the searcher inside a 512-unit courtyard so coarse->fine grid
+		// halvings all exhaust s.open without reaching goal.
+		if math.Abs(b.X-from.X) > 256 || math.Abs(b.Z-from.Z) > 256 {
+			return 0, false, true
+		}
+		return 0, true, true
+	}
+	search := newRoadSearch(from, goal, probe)
+	var result *monster.NavigationRoute
+	for i := 0; i < 10_000 && result == nil; i++ {
+		result = search.Advance(16)
+	}
+	if result == nil || (result.Status() != monster.NavigationRouteBlocked && result.Status() != monster.NavigationSearchExhausted) {
+		t.Fatalf("boxed search returned %v, want blocked or exhausted", result)
+	}
+	if probes > roadSearchTotalProbeLimit+16 {
+		t.Fatalf("search reset probe counter across refinements: %d probes > limit %d", probes, roadSearchTotalProbeLimit)
+	}
+}

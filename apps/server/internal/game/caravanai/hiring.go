@@ -45,7 +45,7 @@ The agents playerJob may hire now, Hunters and Traders before Thieves.
 ================
 */
 func (r *Runtime) HireOffers(division string, playerJob uint8) []HireOffer {
-	r.EnsureDivisionRoster(division)
+	r.ensureDivisionRosterLoaded(division)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []HireOffer
@@ -94,7 +94,7 @@ func (r *Runtime) HireAgent(division, player string, playerJob uint8, agentName 
 
 func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agentName string, stars uint8, nowMs int64) string {
 	division = strings.TrimSpace(division)
-	r.EnsureDivisionRoster(division)
+	r.ensureDivisionRosterLoaded(division)
 	if r.hooks.Player == nil {
 		return "Caravan hiring is unavailable."
 	}
