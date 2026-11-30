@@ -21,6 +21,11 @@ import (
 // The retail server clamps the requested count to 1..250.
 const gmMonsterMaxCount = 250
 
+// gmNestPlacementTries bounds a nest-radius spawn's draws per monster: a
+// draw the placement refuses (a wall, a clipped edge) is drawn again, as a
+// nest's next hatch would, but never forever.
+const gmNestPlacementTries = 4
+
 /*
 ================
 GMMonsterSpawn
@@ -40,7 +45,13 @@ type GMMonsterSpawn struct {
 	Arena bool
 	// Port-only: non-immediate spawns retain their native proximity acquisition.
 	ArenaPassive bool
-	NowMs        int64
+	// NestRadius, when set, makes the spawn behave as a nest of that radius
+	// (port-only, not native: the Battle Arena's Score spots, #3910). Each
+	// instance draws its own point inside it with the native nest
+	// placement and keeps it as its containment radius, as a
+	// _RefGameWorldNPC row's radius would; zero is the GM's single point.
+	NestRadius float64
+	NowMs      int64
 }
 
 /*
@@ -126,17 +137,27 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 		rarity = request.Type
 	}
 	created := make([]uint32, 0, count)
-	for len(created) < count {
+	for attempt := 0; len(created) < count && attempt < count*gmNestPlacementTries; attempt++ {
 		if s.counter >= domain.MaxMonsterGIDCounter {
 			break
+		}
+		at := spawn
+		if request.NestRadius > 0 {
+			placed, how := s.placeNativeSpawn(monster.NestRow{SpawnPoint: spawn, Radius: request.NestRadius,
+				GenerateRadius: request.NestRadius}, ref, rarity)
+			if how != spawnPlaced {
+				continue
+			}
+			at = placed
 		}
 		angle := float64(float32(float64(float32(float64(s.randomWord())/nativeRandomMaximum)) * nativeCircleRadians))
 		s.counter++
 		actor := monster.Instance{
-			Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true, GMSpawned: true, Arena: request.Arena,
+			Gid: monster.GidBase + s.counter, Ref: ref, Spawn: at, NestDetached: true, GMSpawned: true, Arena: request.Arena,
 			SpawnHeading: HeadingWordFromRadians(angle),
 			Nest: monster.NestRow{
 				SpawnPoint: spawn, PolicyPinned: true, HasRarityOverride: true, RarityOverride: rarity,
+				Radius: request.NestRadius, GenerateRadius: request.NestRadius,
 			},
 		}
 		actor.CurrentHP = actor.EffectiveMaxHP()
@@ -169,7 +190,7 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 		state.instances.set(actor.Gid, actor)
 		state.movers.set(actor.Gid, mover)
 		state.behavior.set(actor.Gid, 0)
-		state.listRegionGid(spawn.RegionID, actor.Gid)
+		state.listRegionGid(at.RegionID, actor.Gid)
 		created = append(created, actor.Gid)
 		// The retail spawn arms every spawned monster's timers, a GM's included.
 		armLifetimeLocked(state, actor, request.NowMs)

@@ -61,6 +61,21 @@ import (
 // UIIT_STT_TC_PROPOSAL_PENDING notice.
 const OpTCInviteRequest uint16 = 0x76B1
 
+// OpTCInviteResponse is the S->C answer to the invite, {u8 2, u8 code}
+// for a refusal: the v1.150 client's CPSMission_OnTrainingCampResponse0xB6B1
+// (client 76FCF0) reads the result byte and, for 2, one code byte it shows as
+// a category 0x1D notice. The reference server sends {2, u16 code}, so
+// the client's byte is the code's low byte.
+const OpTCInviteResponse uint16 = 0xB6B1
+
+// Invite answer bytes. InviteTargetBusy is the low byte of the
+// reference server's 0x6806: the target is held busy (a Battle Arena
+// flag take or placement of theirs).
+const (
+	InviteResultRefused uint8 = 2
+	InviteTargetBusy    uint8 = 0x06
+)
+
 // OpTCStatus is the S->C 0x3AC5 training-camp status machine (the
 // client fold CNetProcess_OnNotification0x3AC5, the
 // CPSMission_RegisterSecondaryPacketHandlers row 29; the one-wire

@@ -87,6 +87,11 @@ func (rt *Runtime) registerPlayerAttack(division string, caster, target *enterwo
 		}
 		return nil
 	}
+	// A begun Battle Arena match's enemies register nothing: the
+	// registration stops at the arena relation (battlearena_attack.go).
+	if hostile, arena := rt.battleArenaRelation(division, caster, target); arena && hostile {
+		return nil
+	}
 	if rt.hostilePlayerEquipment(caster, target) || rt.guildsAtWar(division, caster, target) || target.PVPState() == 2 {
 		return nil
 	}

@@ -503,16 +503,7 @@ One event notice to every division with admitted players.
 ================
 */
 func (rt *Runtime) flagWarBroadcast(eventType uint8) []simulation.DivisionFrames {
-	divisions := map[string]bool{}
-	rt.characterAdmissions.Range(func(_, value any) bool {
-		divisions[value.(populationAdmission).division] = true
-		return true
-	})
-	names := make([]string, 0, len(divisions))
-	for division := range divisions {
-		names = append(names, division)
-	}
-	sort.Strings(names)
+	names := rt.admittedDivisionIDs()
 	out := make([]simulation.DivisionFrames, 0, len(names))
 	for _, division := range names {
 		out = append(out, simulation.DivisionFrames{

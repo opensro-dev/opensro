@@ -172,6 +172,9 @@ export function createInventory(
 	const companionRentals = createCompanionRentals();
 	let mallDelivery: { prepared: ReturnType<typeof decodeShopItems>; slots: number[]; } | null = null;
 	let avatars = new Map<number, InventoryItem>();
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store's
+	// shop fields (arenaOffers, removed) are read only while the arena is on.
+	let arenaStore = false;
 	// Port-only (SRO_NASRUN): the Spirits woken since takeSpiritWakes last
 	// ran, the wake's 0x31E8 clock frame in arrival order.
 	let spiritWakes: InventoryItem[] = [];
@@ -634,8 +637,19 @@ decodeShopItems
 applyShopItems
 ================
 	*/
-	function applyShopItems( items: unknown ) {
+	function applyShopItems( items: unknown, removed?: unknown ) {
 		const { next, nextRefs, nextNames } = decodeShopItems( items );
+		// Port-only (#3910): the bag slots a coin-paid buy emptied (the coin
+		// stacks it spent), never one the frame also rewrites.
+		if ( removed !== undefined ) {
+			if ( !Array.isArray( removed ) || removed.length > 256 ) throw Error( "Invalid shop removals" );
+			const rewritten = new Set( (items as { slot: number; }[]).map( row => row.slot ) );
+			for ( const slot of removed ) {
+				const n = commerceInteger( slot, (inventorySlotCount ?? 256) - 1 );
+				if ( rewritten.has( n ) || !next.has( n ) ) throw Error( "Invalid shop removal" );
+				next.delete( n );
+			}
+		}
 		slots = next;
 		refs.clear();
 		for ( const [id, flags] of nextRefs ) refs.set( id, flags );
@@ -751,6 +765,17 @@ transfer
 		else next.delete( source );
 	}
 	return {
+		/*
+================
+setArenaStore
+
+Port-only (#3910): the shard's SRO_BATTLE_ARENA switch, for the arena
+coin store's shop fields.
+================
+		*/
+		setArenaStore( value: boolean ) {
+			arenaStore = value;
+		},
 		/*
 ================
 wornSpirit
@@ -2603,7 +2628,7 @@ receive
 				return true;
 			}
 			if ( op === 11 ) {
-				const parsed = shopCatalog( p ),
+				const parsed = shopCatalog( p, arenaStore ),
 					next = {
 						...parsed,
 						offers: parsed.offers.map( row => ({ ...row, items: row.previews?.map( preview ) }) ),
@@ -2686,7 +2711,9 @@ receive
 					!pending || pending.movementType !== 8 || pending.snapshot || r.npc !== pending.npc ||
 					r.tab !== pending.tab || r.slot !== pending.source || r.quantity !== pending.quantity
 				) throw Error( "Unexpected shop inventory" );
-				applyShopItems( r.items );
+				// Port-only (#3910): the emptied coin stacks, while the arena
+				// is on; off, the field is not this client's.
+				applyShopItems( r.items, arenaStore ? r.removed : undefined );
 				pending = { ...pending, snapshot: true };
 				return true;
 			}

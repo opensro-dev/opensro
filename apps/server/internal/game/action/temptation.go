@@ -76,6 +76,12 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 		return result
 	}
 	result.TargetAlive = true
+	// A Battle Arena world's team test calls two monsters no enemies
+	// (battlearena_attack.go).
+	if rt.battleArenaMonsterWorld(division, instance.Gid) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	if skill.Summon.Present || skill.MonsterSelfEffect.Pinned {
 		result.Refusal = simulation.MonsterAttackCommandRejected
 		return result

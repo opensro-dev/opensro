@@ -383,18 +383,39 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 }
 
 /*
+================
+questKillShareJob
+
+One kill the fatal hit's door decided to share: everything the
+DivideType fan-out (shareQuestKill) needs, captured inside the door and
+run once it closes (#4883). The settlement carries it out; the lane
+that owns the door settles it (settleQuestKillShares) before it
+publishes the kill.
+================
+*/
+type questKillShareJob struct {
+	killer *enterworld.Character
+	target monster.Instance
+	pose   monster.Pose
+	now    int64
+}
+
+/*
 ==================
 creditQuestKillInsideDoor
 
 The original raises the quest kill event for the player whose blow killed
 the monster, not for the reward representative: that player's kill
 missions count it and its gather missions roll their quest drops, owned by
-it. In a party with both EXP and item auto-share, the same event would be
+it. In a party with both EXP and item auto-share, the same event is
 shared by the quest's DivideType instead (shareQuestKill), but that
-fan-out opens character doors of its own, so it must never run here: the
-caller holds the fatal hit's door (#4883 self-deadlocked the store when
-it did). Until the fan-out moves outside the door, the kill is credited
-to the killer alone, as before the share.
+fan-out reads members through the store's read door and credits each
+one through his own update door, so it must never run here: the caller
+holds the fatal hit's door (#4883 self-deadlocked the store when it
+did). The decision itself opens no door, so it is taken here: a kill
+that will be shared returns its job uncredited, and the caller's lane
+runs the fan-out once the door closes. Every other kill takes the solo
+lane inside the door, as before the share.
 ==================
 */
 func (rt *Runtime) creditQuestKillInsideDoor(
@@ -403,9 +424,9 @@ func (rt *Runtime) creditQuestKillInsideDoor(
 	target monster.Instance,
 	pose monster.Pose,
 	now int64,
-) (frames []wire.Frame, added []grounditem.Item) {
+) (frames []wire.Frame, added []grounditem.Item, share *questKillShareJob) {
 	if killer == nil || killer.DeletePending {
-		return nil, nil
+		return nil, nil, nil
 	}
 	rt.noteRocKill(target.Ref.Codename, target.Gid, pose)
 	live, alive := monster.Instance{}, false
@@ -413,18 +434,58 @@ func (rt *Runtime) creditQuestKillInsideDoor(
 		live, alive = rt.Monsters.Get(divisionID, target.Gid)
 	}
 	if !alive || live.CurrentHP != 0 {
-		return frames, added
+		return nil, nil, nil
 	}
 	rt.triggerTemplePillar(divisionID, killer, live, now)
 	if rt.NoteQuestKillSite != nil {
 		rt.NoteQuestKillSite(killer, live.Ref.Codename, simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z})
 	}
-	// #4883 hot fix: no shareQuestKill from inside this door. The fan-out
-	// reads party members through characterSnapshot (a store read door)
-	// and credits each one through his own update door; both re-enter
-	// the store lock the caller already holds for writing.
+	if rt.questKillSharePending(divisionID, killer) {
+		return nil, nil, &questKillShareJob{killer: killer, target: target, pose: pose, now: now}
+	}
+	frames, added = rt.creditQuestKillSolo(divisionID, killer, target, pose, now)
+	return frames, added, nil
+}
+
+/*
+================
+questKillSharePending
+
+Whether a kill will be shared, decided without opening a door: the
+share seams are wired and the killer's party shares both experience
+and items (the same test shareQuestKill opens with). The registry the
+party read crosses is runtime state, read under doors elsewhere in
+this settlement already; the member reads and doors the fan-out itself
+needs stay outside.
+================
+*/
+func (rt *Runtime) questKillSharePending(divisionID string, killer *enterworld.Character) bool {
+	if rt.QuestKillTakers == nil || rt.UpdateQuestKillFor == nil {
+		return false
+	}
+	party := rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(killer))
+	return party != nil && party.Options&questKillShareOptions == questKillShareOptions
+}
+
+/*
+================
+creditQuestKillSolo
+
+The killer alone takes the kill: his kill missions count it and his
+gather missions roll their quest drops, owned by him. Runs inside the
+fatal hit's door, and again outside it as the deferred share's
+fallback, so both lanes credit byte-identically.
+================
+*/
+func (rt *Runtime) creditQuestKillSolo(
+	divisionID string,
+	killer *enterworld.Character,
+	target monster.Instance,
+	pose monster.Pose,
+	now int64,
+) (frames []wire.Frame, added []grounditem.Item) {
 	if rt.UpdateQuestKill != nil {
-		questFrames, _ := rt.UpdateQuestKill(killer, live.Ref.Codename, live.Rarity())
+		questFrames, _ := rt.UpdateQuestKill(killer, target.Ref.Codename, target.Rarity())
 		frames = append(frames, questFrames...)
 	}
 	for _, plannedDrop := range rt.planQuestKillDrops(killer, target, pose, now) {
@@ -523,6 +584,11 @@ The rotations live on the runtime, keyed by the party's order: a
 party the composition rebuilds (relog) restarts its rotations, and
 the table is bounded (pruneQuestKillTurns) where the native frees
 its lists with the party itself.
+
+Runs only with no character door held (#4883): it reads the party's
+members through the store's read door and credits each through his
+own update door, so the fatal hit's door defers it (questKillShareJob)
+and its lane runs it once that door closes.
 ================
 */
 func (rt *Runtime) shareQuestKill(divisionID string, killer *enterworld.Character, target monster.Instance, pose monster.Pose, now int64) ([]wire.Frame, []grounditem.Item, bool) {
@@ -608,7 +674,7 @@ func (rt *Runtime) shareQuestKill(divisionID string, killer *enterworld.Characte
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 	var added []grounditem.Item
 	for _, member := range members {
-		memberFrames, memberDrops := rt.applySharedKillCredit(divisionID, killer, member, target, pose, now, progress[member], drops[member])
+		memberFrames, memberDrops := rt.applySharedKillCredit(divisionID, member, target, pose, now, progress[member], drops[member])
 		added = append(added, memberDrops...)
 		if enterworld.ObjectIDForCharacter(member) == killerGID {
 			frames = append(frames, memberFrames...)
@@ -617,6 +683,45 @@ func (rt *Runtime) shareQuestKill(divisionID string, killer *enterworld.Characte
 		}
 	}
 	return frames, added, true
+}
+
+/*
+================
+runQuestKillShare
+
+One deferred share, run with no character door held: the DivideType
+fan-out over the kill the door captured. The party is re-read here,
+outside the door; a party that stopped sharing in between declines,
+and the killer takes the kill alone through the same solo lane the
+door credits, so the kill is credited exactly once either way.
+================
+*/
+func (rt *Runtime) runQuestKillShare(divisionID string, job questKillShareJob) (frames []wire.Frame, added []grounditem.Item) {
+	frames, added, shared := rt.shareQuestKill(divisionID, job.killer, job.target, job.pose, job.now)
+	if shared {
+		return frames, added
+	}
+	return rt.creditQuestKillSolo(divisionID, job.killer, job.target, job.pose, job.now)
+}
+
+/*
+================
+settleQuestKillShares
+
+The shares a settlement's door deferred, run by the lane that held the
+door once it has closed and before the kill is published: each job's
+frames join the killer's frames and its drops the kill's drops, in the
+order the kills settled. A settlement that deferred nothing returns
+untouched.
+================
+*/
+func (rt *Runtime) settleQuestKillShares(divisionID string, settlement *monsterSettlement) {
+	for _, job := range settlement.questShares {
+		frames, added := rt.runQuestKillShare(divisionID, job)
+		settlement.actorFrames = append(settlement.actorFrames, frames...)
+		settlement.drops = append(settlement.drops, added...)
+	}
+	settlement.questShares = nil
 }
 
 /*
@@ -684,13 +789,14 @@ func (rt *Runtime) pruneQuestKillTurns(now int64) {
 ================
 applySharedKillCredit
 
-One credited member of a shared kill: his counted quests advance (in
-his own character door when he is not the killer, whose door the
-caller holds) and his gather drops are planned and spawned, owned by
-him. Returns his frames and the spawned drops.
+One credited member of a shared kill: his counted quests advance in
+his own character door - the fan-out runs outside every door since
+#4883, so the killer takes his door here like any member - and his
+gather drops are planned and spawned, owned by him. Returns his
+frames and the spawned drops.
 ================
 */
-func (rt *Runtime) applySharedKillCredit(divisionID string, killer, member *enterworld.Character, target monster.Instance, pose monster.Pose, now int64, progress, dropQuests map[uint32]bool) ([]wire.Frame, []grounditem.Item) {
+func (rt *Runtime) applySharedKillCredit(divisionID string, member *enterworld.Character, target monster.Instance, pose monster.Pose, now int64, progress, dropQuests map[uint32]bool) ([]wire.Frame, []grounditem.Item) {
 	creditFrames := func() []wire.Frame {
 		// The event reached this member (a counted quest or a gather
 		// roll), so his kill exchanges run even when no mission of his
@@ -703,14 +809,10 @@ func (rt *Runtime) applySharedKillCredit(divisionID string, killer, member *ente
 		return rt.UpdateQuestKillFor(member, target.Ref.Codename, target.Rarity(), only)
 	}
 	var frames []wire.Frame
-	if enterworld.ObjectIDForCharacter(member) == enterworld.ObjectIDForCharacter(killer) {
+	rt.deps.Update(member, "quest-kill-share", func() bool {
 		frames = creditFrames()
-	} else {
-		rt.deps.Update(member, "quest-kill-share", func() bool {
-			frames = creditFrames()
-			return len(frames) > 0
-		})
-	}
+		return len(frames) > 0
+	})
 	var added []grounditem.Item
 	if len(dropQuests) > 0 {
 		for _, plannedDrop := range rt.planQuestKillDropsFor(member, target, pose, now, dropQuests) {

@@ -124,6 +124,9 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	rt.registerObjectSelect(hub)
 	// 0x7753 toggles Capture the Flag registration (flagwar.go).
 	hub.Handle(wire.OpFlagWarRegisterRequest, rt.hubHandler(hub, rt.HandleFlagWarRegister))
+	// 0x74D3 applies for or cancels a Battle Arena application
+	// (battlearena.go; port-only, silent while SRO_BATTLE_ARENA is off).
+	hub.Handle(wire.OpBattleArenaRequest, rt.hubHandler(hub, rt.HandleBattleArenaRequest))
 	// 0x74B3 releases only the exact selection recorded by 0x745A and
 	// answers retail's 0xB4B3 mode-1 close sweep.
 	rt.registerTargetRelease(hub)

@@ -306,6 +306,41 @@ test( "native service windows admit assets and preserve typed transactions", { t
 				c.command.destination === 0
 			)
 		);
+		// A store offer dragged onto a bag slot opens the purchase box a click
+		// opens (59B1D0); dropped anywhere else it does nothing.
+		const dragOffer = onBag =>
+			page.evaluate( bag => {
+				const f = serviceFixture;
+				f.event( { kind: "activate", id: "open-window:Shop" } );
+				f.draw();
+				const target = f.semantics.controls.find( c => c.id === "slot:20" ).rect;
+				const sent = f.commands.length;
+				f.event( { kind: "drag", id: "shop-offer:0", dx: 1, dy: 1 } );
+				f.draw();
+				f.event( {
+					kind: "drag-end",
+					id: "shop-offer:0",
+					x: bag ? target[0] + 16 : 2,
+					y: bag ? target[1] + 16 : 2
+				} );
+				f.draw();
+				return {
+					dialog: f.semantics.controls.some( c => c.id === "shop-trade" ),
+					sent: f.commands.slice( sent ).filter( c => c.command?.kind === "shop-buy" ).length
+				};
+			}, onBag );
+		assert.deepEqual( await dragOffer( false ), { dialog: false, sent: 0 }, "a drop off the bag buys nothing" );
+		assert.deepEqual( await dragOffer( true ), { dialog: true, sent: 0 }, "a drop on the bag asks the quantity" );
+		await page.evaluate( () => {
+			serviceFixture.event( { kind: "activate", id: "shop-trade" } );
+			serviceFixture.draw();
+		} );
+		assert.ok(
+			(await page.evaluate( () => serviceFixture.commands )).some( c =>
+				c.command?.kind === "shop-buy" && c.command.tab === 0 && c.command.slot === 0
+			),
+			"the dragged offer is the one bought"
+		);
 		await page.evaluate( () => {
 			serviceFixture.event( { kind: "activate", id: "open-window:Shop" } );
 			serviceFixture.draw();

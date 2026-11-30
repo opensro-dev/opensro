@@ -819,6 +819,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"panel:Battle Arena": {
+					"reads": 2,
+					"writes": 0
+				},
 				"panel:Blocking": {
 					"reads": 4,
 					"writes": 0
@@ -1809,6 +1813,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"paintBattleArenaOps": {
+					"reads": 1,
+					"writes": 0
+				},
 				"panel:Academy Matching": {
 					"reads": 2,
 					"writes": 1
@@ -1828,6 +1836,10 @@
 				"panel:Auto Potion": {
 					"reads": 10,
 					"writes": 0
+				},
+				"panel:Battle Arena": {
+					"reads": 0,
+					"writes": 1
 				},
 				"panel:Blocking": {
 					"reads": 8,
@@ -1937,6 +1949,10 @@
 					"reads": 2,
 					"writes": 0
 				},
+				"shop": {
+					"reads": 1,
+					"writes": 0
+				},
 				"skill": {
 					"reads": 3,
 					"writes": 0
@@ -1965,19 +1981,15 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon303": {
+				"step#anon305": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon342": {
+				"step#anon344": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon347": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon359": {
+				"step#anon349": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1985,19 +1997,23 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"step#anon401": {
+				"step#anon361": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon404": {
+				"step#anon403": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon405": {
+				"step#anon406": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon446": {
+				"step#anon407": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon448": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2587,6 +2603,10 @@
 					"reads": 0,
 					"writes": 1
 				},
+				"panel:Battle Arena": {
+					"reads": 0,
+					"writes": 1
+				},
 				"panel:Blocking": {
 					"reads": 0,
 					"writes": 1
@@ -2705,7 +2725,7 @@
 				},
 				"shop": {
 					"reads": 0,
-					"writes": 4
+					"writes": 5
 				},
 				"skill": {
 					"reads": 0,
@@ -4113,6 +4133,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"paintBattleArenaOps": {
+					"reads": 1,
+					"writes": 0
+				},
 				"panel:Academy Matching": {
 					"reads": 1,
 					"writes": 0
@@ -4165,7 +4189,7 @@
 					"reads": 19,
 					"writes": 2
 				},
-				"step#anon431": {
+				"step#anon433": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4839,7 +4863,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon244": {
+				"step#anon246": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4870,7 +4894,7 @@
 					"writes": 0
 				},
 				"arena": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				},
 				"avatar": {
@@ -4981,6 +5005,10 @@
 					"reads": 2,
 					"writes": 0
 				},
+				"panel:Battle Arena": {
+					"reads": 3,
+					"writes": 0
+				},
 				"panel:Blocking": {
 					"reads": 4,
 					"writes": 0
@@ -5085,6 +5113,10 @@
 					"reads": 7,
 					"writes": 2
 				},
+				"shop": {
+					"reads": 1,
+					"writes": 0
+				},
 				"skill": {
 					"reads": 2,
 					"writes": 0
@@ -5102,7 +5134,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 40,
+					"reads": 42,
 					"writes": 0
 				},
 				"submit": {
@@ -5123,7 +5155,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon303": {
+				"step#anon305": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5498,6 +5530,10 @@
 					"writes": 0
 				},
 				"letterPage": {
+					"reads": 2,
+					"writes": 0
+				},
+				"paintBattleArenaOps": {
 					"reads": 2,
 					"writes": 0
 				},
@@ -5974,6 +6010,10 @@
 					"writes": 0
 				},
 				"letterPage": {
+					"reads": 1,
+					"writes": 0
+				},
+				"paintBattleArenaOps": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -7609,6 +7649,10 @@
 					"reads": 14,
 					"writes": 0
 				},
+				"battle": {
+					"reads": 1,
+					"writes": 0
+				},
 				"beginShopDialog": {
 					"reads": 1,
 					"writes": 0
@@ -7842,7 +7886,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 21,
+					"reads": 28,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -7986,7 +8030,7 @@
 					"writes": 0
 				},
 				"shop": {
-					"reads": 25,
+					"reads": 26,
 					"writes": 0
 				},
 				"skill": {
@@ -8394,6 +8438,54 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "attack"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-apply"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-close"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-confirm-no"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-confirm-yes"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-dismiss"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-member-add"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-member-remove"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "battle-arena-roster-next"
 		},
 		{
 			"fn": "activate",
@@ -9720,6 +9812,24 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "npc-academy-open"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "npc-battle-arena-cancel"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "npc-battle-arena-join"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "npc-battle-arena-mode"
 		},
 		{
 			"fn": "activate",
@@ -11106,6 +11216,36 @@
 			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "avatar:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "battle-arena-"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "battle-arena-member:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "battle-arena-roster-down:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "battle-arena-roster-up:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "battle-arena-rule:"
 		},
 		{
 			"fn": "activate",
@@ -13222,6 +13362,18 @@
 		{
 			"fn": "event",
 			"kind": "prefix",
+			"ordinal": 3,
+			"pattern": "shop-offer:"
+		},
+		{
+			"fn": "event",
+			"kind": "prefix",
+			"ordinal": 4,
+			"pattern": "shop-offer:"
+		},
+		{
+			"fn": "event",
+			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "skill:"
 		},
@@ -13391,7 +13543,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 309,
-		"routes": 875,
+		"routes": 893,
 		"sharedFields": 252
 	}
 }

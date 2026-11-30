@@ -66,9 +66,25 @@ func runSpawnableNPCs(args []string) error {
 		seenRefObjIDs[look.RefObjID] = struct{}{}
 		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename})
 	}
+	// Port-only, not native: the arena kinds the switches in force stand
+	// (the Styria treasure box, the Battle Arena's poles and dropped
+	// flag) spawn in their worlds, never in the roster, yet each needs
+	// its model baked. A switch whose kind the tables lack refuses here
+	// as the GameWorld boot does (simulation.LoadArenaKinds).
+	arenaKinds, err := simulation.LoadArenaKinds(dir)
+	if err != nil {
+		return fmt.Errorf("arena kinds: %w", err)
+	}
+	for _, def := range arenaKinds.Defs() {
+		if _, duplicate := seenRefObjIDs[def.RefObjID]; duplicate {
+			continue
+		}
+		seenRefObjIDs[def.RefObjID] = struct{}{}
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename})
+	}
 	output := npcRosterOutput{
 		Format:      "sro-spawnable-npc-roster",
-		Source:      "simulation.LoadNpcWorldRoster: unique RefObj types from enabled npcpos.txt positions joined with the native NPC TID gate and characterdata, then the seasonal look references (simulation.LoadNpcLookRef)",
+		Source:      "simulation.LoadNpcWorldRoster: unique RefObj types from enabled npcpos.txt positions joined with the native NPC TID gate and characterdata, then the seasonal look references (simulation.LoadNpcLookRef), then the arena kinds the switches in force stand (simulation.LoadArenaKinds)",
 		TextdataDir: dir,
 		Count:       len(refs),
 		Refs:        refs,

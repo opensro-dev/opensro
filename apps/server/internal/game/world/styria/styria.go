@@ -47,22 +47,20 @@ const (
 // sectors x 241-242, y 124-125 of the shared world grid.
 var ArenaRegions = [4]uint16{31985, 31986, 32241, 32242}
 
-// The arena officers (the client's characterdata rows 26790 and
-// 26791, TID 1/2/2, models NPC\sd\sd_arena_manager.bsr and
-// NPC\sd\sd_arena_changer.bsr). The shipped v1.150 tables carry
-// neither, so the roster synthesizes them from these rows while the
-// switch is on (simulation's arena officer append). The manager takes
-// applications (service 0x21); the exchanger is its reward neighbour
-// (service 0x22) and arrives with the reward slice of #3648.
+// The arena manager (the later client's characterdata row 26790, TID
+// 1/2/2, model NPC\sd\sd_arena_manager.bsr). The shipped v1.150
+// tables carry no row for it: the variant build stages one, or keeps
+// the VSRO import's own, and the roster resolves it by codename
+// (simulation.ArenaKinds) - no identity is assumed here. It takes
+// applications (service 0x21); ManagerSpeech is its npcchat base line,
+// the conversation's answer. The exchanger is battlearena's.
+// ManagerRefObjID is only the later client's row ID the Muhan hub's
+// teleport row names as its source; the portal catalogue re-binds it to
+// the row the roster spawns (#4866).
 const (
-	ManagerCodename   = "NPC_BATTLE_ARENA_MANAGER"
-	ManagerRefObjID   = 26790
-	ManagerNameSymbol = "SN_NPC_SD_ARENA_MANAGER"
-	ManagerSpeech     = "SN_NPC_SD_ARENA_MANAGER_BS"
-	ManagerModel      = `NPC\sd\sd_arena_manager.bsr`
-
-	ExchangerCodename = "NPC_BATTLE_ARENA_EXCHANGER"
-	ExchangerRefObjID = 26791
+	ManagerCodename = "NPC_BATTLE_ARENA_MANAGER"
+	ManagerSpeech   = "SN_NPC_SD_ARENA_MANAGER_BS"
+	ManagerRefObjID = 26790
 )
 
 // The dialog services the manager's talk offers (the dialog lane's
@@ -76,7 +74,8 @@ const (
 
 // The treasure box (the later client's characterdata 40460,
 // NPC_BATTLE_ARENA_BOX, NPC class TID 1/2/2, model
-// mob\arenajob\job_arena_box.bsr). The client's own npcpos places
+// mob\arenajob\job_arena_box.bsr; staged by the variant build and
+// resolved by codename like the manager). The client's own npcpos places
 // none - the server spawns them - so the spots are the port's:
 // four stands on the axis between the two entry gates, the west
 // pair in the Thief gate's region, the east pair in the Hunter
@@ -84,12 +83,7 @@ const (
 // (PORT CHOICE, #3648 slice 3: no source carries the native
 // spots, and the count is the smallest field that makes the
 // centre contested from both gates).
-const (
-	BoxCodename   = "NPC_BATTLE_ARENA_BOX"
-	BoxRefObjID   = 40460
-	BoxNameSymbol = "SN_NPC_BATTLE_ARENA_BOX"
-	BoxModel      = `mob\arenajob\job_arena_box.bsr`
-)
+const BoxCodename = "NPC_BATTLE_ARENA_BOX"
 
 // BoxSpots are the four treasure boxes' stands (region, x, z).
 var BoxSpots = []OfficerPlacement{

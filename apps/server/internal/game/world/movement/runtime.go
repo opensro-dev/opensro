@@ -30,7 +30,6 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/union"
 	worldgeom "opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
@@ -236,14 +235,28 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	})
 	hub.OnSessionClose(func(s *transport.Session, _ error) { rt.answerHeldOnClose(s, s.Send) })
 	hub.Handle(simulation.OpClientMovementRequest, func(s *transport.Session, _ uint16, payload []byte) {
-		if _, live := s.SceneRevision(); !live {
-			// Scene still loading: hold the command for scene-ready so
-			// its 0xB738 acknowledgement answers inside the live scene.
-			rt.queueLoadingMove(s, false, payload)
-			return
-		}
-		rt.handleNativeMove(s, payload)
+		rt.ReceiveMove(s, payload)
 	})
+}
+
+/*
+==================
+ReceiveMove
+
+One 0x7738 body taken as the session's own movement request: the
+client's, or one the server posts for the session, as the reference
+server posts a movement request into a character's own command queue
+(the Battle Arena flag's approach). It runs the client's path whole.
+==================
+*/
+func (rt *Runtime) ReceiveMove(s *transport.Session, payload []byte) {
+	if _, live := s.SceneRevision(); !live {
+		// Scene still loading: hold the command for scene-ready so
+		// its 0xB738 acknowledgement answers inside the live scene.
+		rt.queueLoadingMove(s, false, payload)
+		return
+	}
+	rt.handleNativeMove(s, payload)
 }
 
 /*
@@ -268,8 +281,24 @@ func (rt *Runtime) handleNativeMove(s *transport.Session, payload []byte) {
 		rt.AdvanceResidentRegion(divisionID, character.Name, rt.Now().UnixMilli())
 	}
 	unlock := rt.lockCharacter(divisionID, character.Name)
-	defer unlock()
-	outcome := rt.handleMoveLocked(divisionID, character, payload, 0)
+	var outcome MoveOutcome
+	retireEffects := false
+	defer func() {
+		unlock()
+		if retireEffects {
+			rt.RetireMoveEffects(divisionID, character.Name, outcome.ServerTimeMs)
+		}
+	}()
+	outcome = rt.handleMoveLocked(divisionID, character, payload, 0)
+	// The accepted move's event retires the mover's move-cancelled
+	// effects (and a running job-dress bar), as the 0x0009 path does
+	// (predictedMove): the reference move handler runs it for every
+	// accepted movement request, whichever path delivered it, so a
+	// server-posted move (the Battle Arena flag approach) and a command
+	// held through loading retire them too.
+	if outcome.Refusal == nil && outcome.Result != nil && rt.RetireMoveEffects != nil {
+		retireEffects = true
+	}
 	if outcome.Refusal != nil {
 		// Retail keeps movement refusals silent on the wire. Keep the
 		// authority verdict observable here, at the one live transport
@@ -733,201 +762,6 @@ func (rt *Runtime) commitMove(character *enterworld.Character, admission moveAdm
 		return committedWorld, &simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: reason}
 	}
 	return committedWorld, nil
-}
-
-/*
-==================
-ConstrainMovement
-
-ConstrainMovement is the single server-authoritative geometry seam used by
-player clicks and system-generated movement such as pickup approaches.
-It clips the requested chord to the first blocking contact, then validates
-the reachable approach before committing it.
-==================
-*/
-func (rt *Runtime) ConstrainMovement(characterName string, from, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
-	committed, _, refusal := rt.ConstrainMovementFrom(characterName, from, simulation.NavOwner{}, to)
-	return committed, refusal
-}
-
-// maxLineOfSightLegs is the line-of-sight leg cap: the native test re-runs the
-// move test from each reached point at most six times.
-const maxLineOfSightLegs = 6
-
-// lineOfSightSettleDistance is the within-5-units completion the movement
-// query breaks a continuation run on (see continuedReport): a leg that started
-// this close to the target settles the run, clear of its contact bits.
-const lineOfSightSettleDistance = 5
-
-/*
-================
-clipConstrained
-
-clipConstrained reports whether the client clip changed the goal a move
-asked for: an applied blocking contact, or a reached rest point other
-than the requested endpoint. A Y-only change is the floor lift every
-arrival gets, not a constraint.
-================
-*/
-func clipConstrained(requested, clipped simulation.Spawn, blocked bool) bool {
-	return blocked || clipped.RegionID != requested.RegionID || clipped.X != requested.X || clipped.Z != requested.Z
-}
-
-/*
-==================
-LineOfSight
-
-The server's line-of-sight test: the region-manager query the skill
-prerequisite check asks for every action target
-in phase 0x40. It runs the
-ground move test leg by leg toward the target, at most
-six legs; a leg whose result carries the linked bit (0x2) without the
-failure bit 0x10000000 is re-run from the point it reached, and the
-line is clear exactly when the final leg's result carries neither
-failure bit (0x10000001). The clip validator is that move test, walked
-from the caster's retained owner. Nobody moves, so no clip statistics
-are counted.
-
-Only an applied clip is authority: with the clip off or observing, walls
-do not stop walks either, so they do not stop skills.
-==================
-*/
-func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
-	if !worldgeom.SamePlane(from.RegionID, to.RegionID) {
-		return false
-	}
-	clip := rt.ClientClip
-	if clip == nil || clip.Validator == nil || clip.Mode != ClipApply {
-		return true
-	}
-	from, to = simulation.NormalizeSpawnFrame(from), simulation.NormalizeSpawnFrame(to)
-	segments, ok := clip.Validator.(segmentClipValidator)
-	if !ok {
-		// Validators without a leg seam keep the single-query answer.
-		var report ClipReport
-		if owned, ok := clip.Validator.(ownerClipValidator); ok {
-			report = owned.ClipMovementPathFrom(from, fromOwner, to)
-		} else {
-			report = clip.Validator.ClipMovementPath(from, to)
-		}
-		return report.Outcome != ClipBlocked
-	}
-	var report ClipReport
-	legFrom, legOwner := from, fromOwner
-	for leg := 0; leg < maxLineOfSightLegs; leg++ {
-		report = segments.ClipMovementSegmentFrom(legFrom, legOwner, to)
-		if report.NativeResult&monster.NavResultBlocked != 0 {
-			return false
-		}
-		if !report.continuation {
-			return report.NativeResult&monster.NavResultClipped == 0
-		}
-		// A continued leg is not a failure: when the leg started within
-		// the native completion distance of the target, the movement query settles
-		// the run and clears the contact bits (continuedReport), so an
-		// open outline exit's Clipped bit must not refuse the line.
-		if lineOfSightSettles(legFrom, to) {
-			return true
-		}
-		legFrom, legOwner = report.Rest, report.RestOwner
-	}
-	// The leg cap ran out on a leg that still continues: the line-of-sight
-	// test judges the final leg's result, and a continuing leg carries no failure.
-	return true
-}
-
-/*
-================
-spawnDistanceSquared
-
-The squared 3D distance between two spawns already in one frame.
-================
-*/
-func spawnDistanceSquared(a, b simulation.Spawn) float64 {
-	dx, dy, dz := a.X-b.X, a.Y-b.Y, a.Z-b.Z
-	return dx*dx + dy*dy + dz*dz
-}
-
-/*
-================
-lineOfSightSettles
-
-lineOfSightSettles reports whether a continued leg started within the
-native completion distance of the target: the movement query (the
-same break ClipMovementPathFrom models) compares the squared 3D
-distance from the leg's start - not the point it reached - to the
-target against 25 and ends the continuation run there. Sector
-expansion puts both ends in the world frame first.
-================
-*/
-func lineOfSightSettles(legFrom, to simulation.Spawn) bool {
-	dx := to.X + float64(simulation.SectorX(to.RegionID)-simulation.SectorX(legFrom.RegionID))*1920 - legFrom.X
-	dz := to.Z + float64(simulation.SectorY(to.RegionID)-simulation.SectorY(legFrom.RegionID))*1920 - legFrom.Z
-	dy := to.Y - legFrom.Y
-	return dx*dx+dy*dy+dz*dz < lineOfSightSettleDistance*lineOfSightSettleDistance
-}
-
-/*
-==================
-ConstrainMovementFrom
-
-ConstrainMovementFrom is ConstrainMovement for a mover that retains its
-surface owner (navowner.go, native source pNavCell). The walk starts from
-fromOwner, and the committed goal stands on the surface it reached: its Y
-is that surface's height, and the returned walk carries the owner spans the
-caller commits with WorldState.CommitWalk. A caller without a retained owner
-passes the zero owner and gets the native teleport rule at the start.
-==================
-*/
-func (rt *Runtime) ConstrainMovementFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavWalk, *simulation.MoveError) {
-	if !worldgeom.SamePlane(from.RegionID, to.RegionID) {
-		return from, simulation.NavWalk{}, &simulation.MoveError{
-			NativeErrorCode: simulation.NativeErrorInvalidRequest,
-			Reason:          "ground movement cannot cross the outdoor/dungeon authority boundary",
-		}
-	}
-	// Client CRTNavMeshTerrain_Move (404970..40499C) keeps the reached
-	// contact point on a blocked step. Validate that clipped approach,
-	// not the unreachable requested endpoint, just as direction legs do.
-	requested := to
-	clipBlocked := false
-	if rt.ClientClip != nil {
-		to, clipBlocked = rt.ClientClip.ProcessStepFrom(characterName, from, fromOwner, to)
-	}
-	if rt.PathGuard != nil {
-		// A goal the clip already constrained is native-legal by
-		// construction: the stock client composes target clicks past an
-		// object edge and rests at the same contact. The endpoint
-		// verdict exists for goals no stock client can compose, so it
-		// must not discard the rest (Case B2); coverage refusals still
-		// refuse, constrained or not.
-		report, refusal := rt.PathGuard.InspectMoveFromReport(characterName, from, fromOwner, to)
-		if refusal != nil && !(clipConstrained(requested, to, clipBlocked) && endpointBlockedOnly(report)) {
-			return from, simulation.NavWalk{}, refusal
-		}
-	}
-	to, walk := rt.walkOwners(from, fromOwner, to)
-	return to, walk, nil
-}
-
-/*
-==================
-walkOwners
-
-The surface ownership of an already constrained chord: the owner spans
-walked from fromOwner, and the goal lifted onto the surface the walk
-reached. Without a nav authority ownership stays unresolved.
-==================
-*/
-func (rt *Runtime) walkOwners(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavWalk) {
-	if rt.Nav == nil {
-		return to, simulation.NavWalk{}
-	}
-	walk := rt.Nav.WalkOwners(from, fromOwner, to)
-	if owner, y, ok := rt.Nav.ResolveNavOwner(to, walk.Rest); ok {
-		to.Y, walk.Rest = y, owner
-	}
-	return to, walk
 }
 
 /*

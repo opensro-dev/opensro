@@ -117,6 +117,10 @@ type Runtime struct {
 	// CanPartyWithRuntimeActor reports whether a player is allowed to invite or
 	// auto-party with a runtime-only (AI caravan) character.
 	CanPartyWithRuntimeActor func(divisionID, playerName, actorName string) bool
+	// TargetBusy reports a character held busy (a Battle Arena flag
+	// action of theirs); a busy invite target is refused
+	// (targetBusyRefusal). Nil in detached tests.
+	TargetBusy func(divisionID string, target *enterworld.Character) bool
 }
 
 // NewRuntime builds the lane over a fresh in-memory registry. Construct
@@ -516,9 +520,19 @@ func (r *Runtime) handleInvite(s *transport.Session, opcode uint16, payload []by
 		_ = s.Send(OpCreatePartyAck, []byte{2, code})
 		return
 	}
+	if code := r.targetBusyRefusal(divisionID, target); code != 0 {
+		log.Debugf("party: 0x70D5 (invite) refused for %s: %s is busy", actor.Name, target.Name)
+		_ = s.Send(OpCreatePartyAck, []byte{2, code})
+		return
+	}
 	if _, partied := r.registry.PartyOf(divisionID, target.Name); partied {
 		log.Debugf("party: 0x70D5 (invite) refused for %s: target already in a party", actor.Name)
 		_ = s.Send(OpCreatePartyAck, []byte{2, 0x18})
+		return
+	}
+	if code := eventTeamRefusal(actor, target); code != 0 {
+		log.Debugf("party: 0x70D5 (invite) refused for %s: %s is on another arena team", actor.Name, target.Name)
+		_ = s.Send(OpCreatePartyAck, []byte{2, code})
 		return
 	}
 	if target.RuntimeOnly {
@@ -537,32 +551,6 @@ func (r *Runtime) handleInvite(s *transport.Session, opcode uint16, payload []by
 	})
 	_ = targetSession.Send(OpInvitationProposal, EncodeInvitationPrompt3393(InvitationTypeParty, enterworld.ObjectIDForCharacter(actor), request.OptionBits))
 	log.Debugf("party: %s proposed a party to %s (options 0x%02X) - prompt sent", actor.Name, target.Name, request.OptionBits)
-}
-
-/*
-==================
-proposerRefusal
-
-The reference server's party formation check, which its party form request
-runs before it reads the target: a proposer that is not alive
-(life state other than 1) or below
-level 5 cannot form a party. 0 admits.
-
-Its other gates do not reach the port. INFERENCE: the operation mask
-0x1000 (the operation mask test, 0x2C19) is a quest operation
-bit, and no v1.150 quest sets it (quest definitions admit only 0x60000).
-The body state bytes +4/+6/+7 (0x2C09) have no proven meaning yet; the
-port leaves them open rather than guess a refusal.
-==================
-*/
-func proposerRefusal(actor *enterworld.Character) uint8 {
-	if !enterworld.CharacterAlive(actor) {
-		return proposerUnable
-	}
-	if actor.Level == nil || *actor.Level < minCreatorLevel {
-		return proposerTooLow
-	}
-	return 0
 }
 
 /*
@@ -618,6 +606,11 @@ func (r *Runtime) handleJoinInvite(s *transport.Session, opcode uint16, payload 
 		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
 		return
 	}
+	if code := r.targetBusyRefusal(divisionID, target); code != 0 {
+		log.Debugf("party: 0x751A (join-invite) refused for %s: %s is busy", actor.Name, target.Name)
+		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
+		return
+	}
 	if targetParty, partied := r.registry.PartyOf(divisionID, target.Name); partied {
 		log.Debugf("party: 0x751A (join-invite) refused for %s: target already in a party", actor.Name)
 		// The reference server compares party IDs: same ->
@@ -627,6 +620,11 @@ func (r *Runtime) handleJoinInvite(s *transport.Session, opcode uint16, payload 
 		if targetParty.ObjectOrder == snapshot.ObjectOrder {
 			code = 0x12
 		}
+		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
+		return
+	}
+	if code := eventTeamRefusal(actor, target); code != 0 {
+		log.Debugf("party: 0x751A (join-invite) refused for %s: %s is on another arena team", actor.Name, target.Name)
 		_ = s.Send(OpPartyJoinInviteAck, []byte{2, code})
 		return
 	}

@@ -30,6 +30,12 @@ drainNetwork
 ================
 */
 func (application *gameWorldApplication) drainNetwork() error {
+	// Before the sessions close: no arena window, application or match
+	// outlives the stop, and the fighters' next entry sends them home
+	// (action/battlearena_shutdown.go).
+	if application.stopBattleArena != nil {
+		application.stopBattleArena()
+	}
 	if application.preserveArenaRewards != nil {
 		application.preserveArenaRewards()
 	}

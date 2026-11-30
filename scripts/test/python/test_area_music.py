@@ -227,6 +227,17 @@ class LaterTrackTests(unittest.TestCase):
 		self.assertEqual(absent, ["VSRO_ONLY.ogg"])
 
 	# ================
+	# test_a_converted_track_is_published_under_its_folded_name
+	#
+	# The asset step resolves an area's track to its lower-case name; a file
+	# kept as "Battlearena_1.mp3" was never found on a case-sensitive host.
+	# ================
+	def test_a_converted_track_is_published_under_its_folded_name(self):
+		self.assertEqual(music.track_mp3_name("Battlearena_1.ogg"), "battlearena_1.mp3")
+		self.assertEqual(music.track_mp3_name("Egypt_Town_Alexandria1.ogg"), "egypt_town_alexandria1.mp3")
+		self.assertEqual(music.track_mp3_name("jangan_town.ogg"), "jangan_town.mp3")
+
+	# ================
 	# test_a_later_track_no_archive_holds_stops_the_build
 	# ================
 	def test_a_later_track_no_archive_holds_stops_the_build(self):

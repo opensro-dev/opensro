@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"opensro.online/server/internal/game/world/arabia"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/jupiter"
 	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/pharaohtomb"
@@ -212,6 +213,32 @@ func StyriaDefinitions() []Definition {
 		LayerLimit:  1,
 		PlayerLimit: 0,
 	}}
+}
+
+/*
+================
+BattleArenaDefinitions
+
+The Battle Arena worlds whose rules this port runs (#3910): the later
+client's gameworlddata rows (native type 1, 200 layers, 30/50/100
+residents by size), one layer per match. They register while
+SRO_BATTLE_ARENA is on; the Flag worlds join with their rule's slice.
+================
+*/
+func BattleArenaDefinitions() []Definition {
+	worlds := battlearena.RunningWorlds()
+	definitions := make([]Definition, len(worlds))
+	for index, world := range worlds {
+		nativeType, layers, players := battlearena.WorldShape(world)
+		definitions[index] = Definition{
+			ID:          DefinitionID(world.ID),
+			CodeName:    world.CodeName,
+			NativeType:  nativeType,
+			LayerLimit:  layers,
+			PlayerLimit: players,
+		}
+	}
+	return definitions
 }
 
 /*

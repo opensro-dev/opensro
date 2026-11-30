@@ -361,6 +361,11 @@ func (rt *Runtime) HandleLocalRebirth(
 
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
+	// Port-only: an arena world consumes the request and queues the
+	// fighter's revival (battlearena_revival.go).
+	if result, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
+		return result
+	}
 	return rt.handleRebirthInDoor(divisionID, character, choice, false)
 }
 
@@ -393,6 +398,10 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 		return nil, false
 	}
 	unlock := rt.lockDivision(divisionID)
+	if arena, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
+		unlock()
+		return func() OpResult { return arena }, true
+	}
 	plan, result, ready := rt.planRebirth(divisionID, character, choice, false)
 	unlock()
 	if !ready {
@@ -405,7 +414,7 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 		if rt.siegeRebirthRefused(divisionID, plan.before) {
 			return OpResult{}
 		}
-		if rt.flagWarResidentMatch(divisionID, plan.before) != nil {
+		if rt.residentCampMatch(divisionID, plan.before) != nil {
 			return rt.HandleLocalRebirth(divisionID, character, payload)
 		}
 		unlock := rt.lockDivision(divisionID)
@@ -457,7 +466,7 @@ type rebirthPlan struct {
 	before           *enterworld.Character
 	corpse           simulation.WorldState
 	worldKey         string
-	camp             *flagWarMatch
+	camp             campMatch
 	arrival          travelPoint
 	choice           byte
 	candidate        *enterworld.Character
@@ -515,14 +524,14 @@ func (rt *Runtime) planRebirth(
 	// is a beginner's (highest level reached 10 or below - the native
 	// handler reads the record's level watermark, not the current level).
 	// The shard may set the town rule for team deaths too (teamdeath.go).
-	var camp *flagWarMatch
+	var camp campMatch
 	var arrival travelPoint
 	matchRebirth := false
 	if !forceTown {
-		if match := rt.flagWarResidentMatch(divisionID, before); match != nil {
+		if match := rt.residentCampMatch(divisionID, before); match != nil {
 			matchRebirth = true
 			choice = wire.RebirthAtSpecifiedPoint
-			if !rt.instanceWorldRetiring(divisionID, match.lease) {
+			if !rt.instanceWorldRetiring(divisionID, match.campLease()) {
 				if point, ok := match.campRebirthPoint(before.ID, rt.Now().UnixMilli()); ok {
 					arrival, camp = point, match
 				}
@@ -655,8 +664,8 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		}
 		if camp != nil {
 			point, ok := camp.campRebirthPoint(before.ID, rt.Now().UnixMilli())
-			if !ok || point != arrival || rt.flagWarResidentMatch(divisionID, before) != camp ||
-				rt.instanceWorldRetiring(divisionID, camp.lease) {
+			if !ok || point != arrival || rt.residentCampMatch(divisionID, before) != camp ||
+				rt.instanceWorldRetiring(divisionID, camp.campLease()) {
 				return false
 			}
 		}
@@ -718,9 +727,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	}
 	frames = append(frames, life)
 	if camp != nil {
-		camp.mu.Lock()
-		frames = append(frames, rt.flagWarSceneFrames(camp, camp.participants[character.ID], rt.Now().UnixMilli())...)
-		camp.mu.Unlock()
+		frames = append(frames, camp.campSceneFrames(rt, character.ID, rt.Now().UnixMilli())...)
 	}
 	return OpResult{
 		Frames:    frames,

@@ -347,6 +347,7 @@ func (rt *Runtime) playerStruckFrames(division string, victim *enterworld.Charac
 		rt.recordFortressDeath(division, victim, struck.killer, now)
 		rt.recordFlagWarDeath(division, victim, struck.killer, now)
 		rt.styriaRecordDeath(division, victim, struck.killer, now)
+		public = append(public, rt.battleArenaRecordDeathBy(division, victim, struck.killer, struck.attacker)...)
 		rt.recordInstanceDeath(division, victim)
 		rt.publishGuildWarCombat(division, struck.warCombat, now)
 		if rt.PushCharacterFrames != nil && rt.PushDivisionPeerFrames != nil {

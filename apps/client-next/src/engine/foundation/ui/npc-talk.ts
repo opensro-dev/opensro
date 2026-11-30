@@ -183,6 +183,13 @@ export interface NpcTalkInput {
 	// flagWarMode is the grant byte the reference server writes for the registration
 	// NPC: 1 offers sign-up, 2 offers cancel (5D3630, action 0x38).
 	readonly flagWarMode?: number;
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena manager's
+	// row (the VSRO client's 6F87B0: the open mode's join row, or the
+	// cancel row while registered), after the service menu.
+	readonly battleArenaRow?: { readonly id: string; readonly label: string; } | null;
+	// Port-only (#3910): the manager's second page (VSRO 7037DC) replaces
+	// the menu with its register row; the end row still closes it.
+	readonly battleArenaPageRows?: readonly { readonly id: string; readonly label: string; }[] | null;
 }
 
 /*
@@ -228,7 +235,7 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 	const options: { id: string; label: string; disabled?: boolean; color?: UiQuad["color"]; }[] = dialogue ?
 		dialogue.options.map( r => ({ id: "npc-choice:" + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
 		[
-			...(input.guildSoldierRows ?? input.fortressStaffRows ?? portalRows ??
+			...(input.battleArenaPageRows ?? input.guildSoldierRows ?? input.fortressStaffRows ?? portalRows ??
 				[
 					...(input.caravanHireRow ? [ { id: "npc-caravan-hire", label: input.caravanHireRow } ] : []),
 					...((input.canTalk ?? true) ?
@@ -344,7 +351,8 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						[ { id: "npc-flagwar", label: copy( "UIIT_MSG_FLAGWAR_GAME_JOIN_REQ" ) } ] :
 						input.flagWarMode === 2 ?
 						[ { id: "npc-flagwar", label: copy( "UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL" ) } ] :
-						[])
+						[]),
+					...(input.battleArenaRow ? [ input.battleArenaRow ] : [])
 				]),
 			{ id: "npc-talkend", label: copy( "UIIT_STT_NPC_CHATTING_WND_TALKEND" ) }
 		];

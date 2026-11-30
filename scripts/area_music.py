@@ -448,6 +448,24 @@ def add_later_music(later_root, merged, regions):
 
 
 # ================
+# track_mp3_name
+# ================
+def track_mp3_name(track):
+	"""
+	The published MP3 name of one area track: its stem folded to lower case.
+	effectenvsnd.txt spells tracks in mixed case ("Battlearena_1.ogg",
+	"Egypt_Town_Alexandria1.ogg"), the asset step resolves an area's music
+	to the folded name (scripts/build/shared/audioResources.mjs
+	resolveMusicPublicPath), and the native client opened them through a
+	case-blind archive. A file kept in the authored case is only found on a
+	case-blind file system: on Linux the client fetched a missing file and
+	reported "Music could not be decoded" (#3910). Folding here also lets
+	the exists check below see a native track of the same name.
+	"""
+	return Path(track).stem.lower() + ".mp3"
+
+
+# ================
 # convert_tracks
 # ================
 def convert_tracks(vsro_root, tracks, out):
@@ -466,7 +484,7 @@ def convert_tracks(vsro_root, tracks, out):
 				if entry is None:
 					absent.append(track)
 					continue
-				target = out / "Music_mp3" / (Path(track).stem + ".mp3")
+				target = out / "Music_mp3" / track_mp3_name(track)
 				if target.exists():
 					continue
 				source = Path(scratch) / Path(track).name

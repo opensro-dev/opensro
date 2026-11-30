@@ -80,8 +80,14 @@ export const SHOP_CURRENCY_HONOR = 32;
 // token goods. v1.150 has no such payment; the server prices only its own
 // token offers in it and sends the buyer's balance with the shop.
 export const SHOP_CURRENCY_NASRUN_TOKEN = 64;
-// The most price rows a package can carry: one per currency above.
-const SHOP_PRICE_ROWS_MAX = 3;
+// Port-only, not native to v1.150 (#3910, the shard's SRO_BATTLE_ARENA): the
+// arena coin store's coin row (the v1.696 store's payment device 1024,
+// ITEM_ETC_ARENA_COIN; the server's PaymentArenaCoin bit). Only the store's
+// own offers carry it, beside their gold row.
+export const SHOP_CURRENCY_ARENA_COIN = 128;
+// The most price rows a package can carry: one per native currency above,
+// and the arena coin row.
+const SHOP_PRICE_ROWS_MAX = 4;
 
 /*
 ================
@@ -214,8 +220,9 @@ function commerceGold( value: unknown ): boolean {
 shopCurrency
 ================
 */
-function shopCurrency( value: unknown ) {
-	return value === SHOP_CURRENCY_GOLD || value === SHOP_CURRENCY_GUILD_POINT || value === SHOP_CURRENCY_HONOR;
+function shopCurrency( value: unknown, arenaStore: boolean ) {
+	return value === SHOP_CURRENCY_GOLD || value === SHOP_CURRENCY_GUILD_POINT || value === SHOP_CURRENCY_HONOR ||
+		arenaStore && value === SHOP_CURRENCY_ARENA_COIN;
 }
 
 /*
@@ -226,14 +233,14 @@ A package's price rows: two or more known currencies, each once, in payment
 order, the first matching the offer's own price and currency.
 ================
 */
-function shopPrices( value: unknown, currency: number, price: string ) {
+function shopPrices( value: unknown, currency: number, price: string, arenaStore = false ) {
 	if ( !Array.isArray( value ) || value.length < 2 || value.length > SHOP_PRICE_ROWS_MAX ) {
 		throw Error( "Invalid shop price list" );
 	}
 	let previous = 0;
 	for ( const row of value ) {
 		if (
-			!row || typeof row !== "object" || !shopCurrency( row.currency ) || row.currency <= previous ||
+			!row || typeof row !== "object" || !shopCurrency( row.currency, arenaStore ) || row.currency <= previous ||
 			!commerceGold( row.amount )
 		) throw Error( "Invalid shop price row" );
 		previous = row.currency;
@@ -246,9 +253,31 @@ function shopPrices( value: unknown, currency: number, price: string ) {
 shopCatalog
 ================
 */
-export function shopCatalog( p: Uint8Array ): ShopState {
+export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 	const r = commerceJson( p );
 	commerceInteger( r.npc, 0xffffffff, 1 );
+	// Port-only (#3910, the shard's SRO_BATTLE_ARENA): the arena coin store's
+	// goods travel apart from the stock, as the token goods do, because a
+	// client built before them refuses their coin row. With the arena off they
+	// are dropped unread and the shop is the native stock; on, each must
+	// carry a coin row and joins the stock, whose checks then cover it.
+	if ( r.arenaOffers !== undefined ) {
+		if ( arenaStore ) {
+			if ( !Array.isArray( r.arenaOffers ) || !Array.isArray( r.offers ) ) throw Error( "Invalid arena offers" );
+			for ( const row of r.arenaOffers ) {
+				if ( !row || typeof row !== "object" || !Array.isArray( row.prices ) ) {
+					throw Error( "Invalid arena offer" );
+				}
+				let coinPriced = false;
+				for ( const price of row.prices as { currency?: unknown; }[] ) {
+					if ( price?.currency === SHOP_CURRENCY_ARENA_COIN ) coinPriced = true;
+				}
+				if ( !coinPriced ) throw Error( "Invalid arena offer" );
+			}
+			r.offers = [ ...r.offers, ...r.arenaOffers ];
+		}
+		delete r.arenaOffers;
+	}
 	// Port-only (SRO_NASRUN): the token goods travel apart from the native
 	// stock, so a client built before them reads the stock alone; this one
 	// checks them, joins them to the stock, and the stock's checks below
@@ -283,7 +312,9 @@ export function shopCatalog( p: Uint8Array ): ShopState {
 			row.currency !== undefined && row.currency !== SHOP_CURRENCY_GOLD && row.currency !== SHOP_CURRENCY_HONOR &&
 			row.currency !== SHOP_CURRENCY_NASRUN_TOKEN
 		) throw Error( "Invalid shop currency" );
-		if ( row.prices !== undefined ) shopPrices( row.prices, row.currency ?? SHOP_CURRENCY_GOLD, row.price );
+		if ( row.prices !== undefined ) {
+			shopPrices( row.prices, row.currency ?? SHOP_CURRENCY_GOLD, row.price, arenaStore );
+		}
 		if ( row.contents !== undefined ) {
 			if ( !Array.isArray( row.contents ) || row.contents.length > 96 ) throw Error( "Invalid package contents" );
 			for ( const item of row.contents ) {

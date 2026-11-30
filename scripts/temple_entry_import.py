@@ -28,15 +28,19 @@ import mall_avatar_import as avatars
 import nasrun_import as nasrun
 import published_ids
 import sro_pk2
-import styria_items_import as item_assets
+import later_items_import as item_assets
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
 MARKER = ".opensro-temple-entry.json"
-CHARACTER_SHARD = "characterdata_360000.txt"
-SKILL_SHARD = "skilldata_360000.txt"
-ITEM_SHARD = "itemdata_360000.txt"
+# The 380000 band, after the Battle Arena's 360000 and the temple
+# triggers' 370000: one importer owns one shard file
+# (test_later_shard_bands.py). The arena took 360000 on main while
+# this entry layer was in flight, so the entry layer moves.
+CHARACTER_SHARD = "characterdata_380000.txt"
+SKILL_SHARD = "skilldata_380000.txt"
+ITEM_SHARD = "itemdata_380000.txt"
 REWARDS_FILE = "temple-entry-rewards.txt"
 TEXT_ROOT = later_world_import.TEXT_ROOT
 SOURCE = Path(__file__).with_name("data") / "temple-entry-source.json"

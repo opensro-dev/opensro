@@ -159,6 +159,17 @@ func (rt *Runtime) returnCastAdmission(division string, c *enterworld.Character,
 		*result = itemUseFailure(0x75)
 		return false
 	}
+	// Port-only (#3910): the reference server refuses a return from a
+	// Battle Arena world (the return scroll and the reverse return both
+	// answer 0x187A there), so the arena is left only by its own
+	// evacuation. The v1.150
+	// client has no category-1 row for 0x7A, so the later client's arena
+	// item line rides beside the code.
+	if battleArenaWorld(c) {
+		*result = itemUseFailure(errCodeArenaReturn)
+		result.Frames = append(result.Frames, exchangeBanner(partySummonArenaLine))
+		return false
+	}
 	if rt.hasOpenSkillCast(division, c.Name) {
 		return false
 	}

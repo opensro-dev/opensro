@@ -11,6 +11,7 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/calendar"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,7 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/skillobject"
 	"opensro.online/server/internal/game/world/townarea"
+	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -121,6 +123,23 @@ type Runtime struct {
 	// match books), built by ConfigureStyria while SRO_STYRIA_CLASH
 	// is on; nil is the feature off (styria.go).
 	styria *styriaEvent
+	// BattleArenaSlots are the Battle Arena's daily windows (port-only,
+	// #3910): SRO_BATTLE_ARENA_SCHEDULE, wired from env; empty reads
+	// battlearena.DefaultSlots (battleArenaSlots).
+	BattleArenaSlots []battlearena.Slot
+	// battleArena is the Battle Arena registration lane, built by
+	// ConfigureBattleArena while SRO_BATTLE_ARENA is on; nil is the
+	// feature off (battlearena.go).
+	battleArena *battleArenaEvent
+	// battleArenaMatcher takes a closed window's applications by bucket
+	// (the match slice installs it; nil clears them, battleArenaClosed).
+	battleArenaMatcher func(battlearena.Slot, map[int][]battlearena.Entry) []simulation.DivisionFrames
+	// battleArenaFlip pins the matcher's coin in tests; nil flips a
+	// fair coin (battleArenaCoin).
+	battleArenaFlip func() bool
+	// battleArenaTicketRoll pins the arena ticket roll's 0-100 draw in
+	// tests; nil draws at random (battlearena_ticket.go).
+	battleArenaTicketRoll func() int
 	// TeamDeathTownRule sends a team death to the town rule (port-only,
 	// SRO_TEAM_DEATH_REVIVE off; the zero value is native, teamdeath.go).
 	TeamDeathTownRule bool
@@ -527,6 +546,11 @@ type Runtime struct {
 	castCopy func(divisionID string, character *enterworld.Character) *enterworld.Character
 	// MoveCOS delegates mounted movement to the sole movement/collision owner.
 	MoveCOS func(string, *enterworld.Character, uint32, []byte) []wire.Frame
+	// PostMove hands the movement owner a 0x7738 body as the session's
+	// own request, after the request that posted it is answered: the
+	// server walking a character the way their client would (the Battle
+	// Arena flag's approach, battlearena_flag.go). Nil posts nothing.
+	PostMove func(*transport.Session, []byte)
 	// MoveCOSPublished orders native mounted movement acknowledgement with
 	// its terminal collision event under the movement owner's operation lock.
 	MoveCOSPublished func(string, *enterworld.Character, wire.CosCommand, func([]wire.Frame))
@@ -890,7 +914,13 @@ type Runtime struct {
 	// WalkInZoneAt names the walk-in event zone a live point stands in, or
 	// "" (movement.WaterValidator.WalkInZoneAt; walkin.go). Nil disables
 	// walk-in gates.
-	WalkInZoneAt    func(simulation.Spawn) string
+	WalkInZoneAt func(simulation.Spawn) string
+	// MovementQuery is the region manager's movement query
+	// (movement.WaterValidator.SpawnMoveTest): the native result
+	// bits of a walk from -> to and where it came to rest. The Battle
+	// Arena's ground-flag take asks it (battlearena_flag.go). Nil walks
+	// every line clear.
+	MovementQuery   func(from, to simulation.Spawn) simulation.MonsterSpawnMove
 	UpdateQuestKill func(
 		character *enterworld.Character,
 		monsterCodename string,
@@ -1022,6 +1052,11 @@ type Runtime struct {
 		exp, skillExp, monsterBaseExp int64,
 		nowMs int64,
 	) (bonusExp, bonusSkillExp int64, frames []wire.Frame)
+
+	// GrantFixedSkillExperience is the stat authority's door-free grant of a
+	// fixed skill-EXP reward paid as the server names it (the Battle Arena
+	// result): the growth rates never scale it. Nil pays no such reward.
+	GrantFixedSkillExperience func(character *enterworld.Character, skillExp int64) ([]wire.Frame, bool)
 
 	// RefundExperience is the stat authority's door-free refund of EXP lost
 	// at death (a resurrection's share). Unlike UpdateExperience it is not a
