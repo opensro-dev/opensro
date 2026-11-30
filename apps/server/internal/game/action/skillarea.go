@@ -432,7 +432,33 @@ The striker's skill row owns the hostility of its monster victims; player
 victims recorded their aggression in the door.
 ==================
 */
+/*
+================
+settleAreaQuestKillShares
+
+The shares an area strike's settlements deferred inside the door,
+run now that it has closed: each fan-out's frames join the strike's
+progression and its drops its victim's drop set (#4883).
+================
+*/
+func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit) {
+	for _, job := range commit.settlements.questShares {
+		frames, drops := rt.runQuestKillShare(division, job)
+		commit.progression = append(commit.progression, frames...)
+		if len(drops) > 0 {
+			if commit.drops == nil {
+				commit.drops = map[uint32][]grounditem.Item{}
+			}
+			commit.drops[job.target.Gid] = append(commit.drops[job.target.Gid], drops...)
+		}
+	}
+	commit.settlements.questShares = nil
+}
+
 func (rt *Runtime) publishArea(division string, caster *enterworld.Character, skill enterworld.SkillRow, impactCount int, plan areaStrikePlan, commit areaCommit, now int64, doors characterDoors) areaPublication {
+	// publishArea composes after the strike's door: the settlements'
+	// deferred quest-kill shares run first (#4883).
+	rt.settleAreaQuestKillShares(division, &commit)
 	var out areaPublication
 	source := enterworld.ObjectIDForCharacter(caster)
 	var deaths []wire.Frame
