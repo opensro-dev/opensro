@@ -139,6 +139,9 @@ self on the local plane and the remote view must never carry it.
 ================
 */
 func (t *Ticker) runPeerVisibility(state *divisionTickState, nowMs int64, sessions []SessionSnapshot, live map[string]bool) {
+	if len(state.peerChangedViewers) > 0 {
+		clear(state.peerChangedViewers)
+	}
 	full, crossers := state.peerVisibilityChanges(sessions, nowMs, live, t.peerPartyStamps(sessions))
 	if !full && len(crossers) == 0 {
 		return
@@ -340,6 +343,7 @@ func (t *Ticker) showPeerTo(state *divisionTickState, viewer, peer *SessionSnaps
 	state.rememberPeerPath(viewer.SessionID, gid, peer.World)
 	state.shownFor(viewer.SessionID)[gid] = true
 	state.addPeerWatcher(gid, viewer.SessionID)
+	state.markPeerChangedViewer(viewer.SessionID)
 }
 
 /*
@@ -359,6 +363,19 @@ func (t *Ticker) hidePeerFrom(state *divisionTickState, viewerID string, gid uin
 	delete(state.shownPeers[viewerID], gid)
 	delete(state.peerPaths[viewerID], gid)
 	state.removePeerWatcher(gid, viewerID)
+	state.markPeerChangedViewer(viewerID)
+}
+
+/*
+================
+divisionTickState.markPeerChangedViewer
+================
+*/
+func (state *divisionTickState) markPeerChangedViewer(viewerID string) {
+	if state.peerChangedViewers == nil {
+		state.peerChangedViewers = make(map[string]struct{})
+	}
+	state.peerChangedViewers[viewerID] = struct{}{}
 }
 
 /*

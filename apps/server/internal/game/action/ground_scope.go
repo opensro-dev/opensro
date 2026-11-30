@@ -407,46 +407,102 @@ as the registry reads - so the bucket visit order never reaches the
 wire.
 ================
 */
+/*
+================
+groundScopeScratch
+================
+*/
+type groundScopeScratch struct {
+	pubGround []uint32
+	inRange   []*grounditem.Item
+	spawn     []grounditem.Item
+	despawn   []uint32
+}
+
+var groundScopeScratchPool = sync.Pool{
+	New: func() any { return &groundScopeScratch{} },
+}
+
 func groundScope(buckets map[worldgeom.InterestBlock][]placedDrop, viewer worldgeom.InterestBlock, published []uint32,
-	shown map[uint32]struct{},
+	_ map[uint32]struct{},
 ) ([]grounditem.Item, []uint32) {
-	clear(shown)
-	for _, gid := range published {
-		if gid > domain.GroundItemGIDBase && gid <= domain.GroundItemGIDLimit {
-			shown[gid] = struct{}{}
+	var scratch groundScopeScratch
+	groundScopeInto(&scratch, buckets, viewer, published)
+	return scratch.spawn, scratch.despawn
+}
+
+/*
+================
+groundScopeInto
+
+Computes spawn and despawn via a sorted two-pointer merge over the viewer's
+published ground GIDs and the nine-block drop candidates, avoiding per-viewer
+map hashing and post-map reflection sorts.
+================
+*/
+func groundScopeInto(scratch *groundScopeScratch, buckets map[worldgeom.InterestBlock][]placedDrop,
+	viewer worldgeom.InterestBlock, published []uint32,
+) ([]grounditem.Item, []uint32) {
+	pub := extractPublishedGroundGIDs(scratch.pubGround, published)
+	scratch.pubGround = pub
+
+	inRange := scratch.inRange[:0]
+	collect := func(drops []placedDrop) {
+		for i := range drops {
+			inRange = append(inRange, drops[i].item)
 		}
 	}
-	var spawn []grounditem.Item
-	scan := func(drops []placedDrop) {
-		for _, drop := range drops {
-			if _, exists := shown[drop.item.Gid]; exists {
-				delete(shown, drop.item.Gid)
-				continue
+	if len(buckets) > 0 {
+		if viewer.Whole {
+			// A block-less dungeon viewer neighbours every block of its region.
+			for block, drops := range buckets {
+				if block.Dungeon == viewer.Dungeon {
+					collect(drops)
+				}
 			}
-			spawn = append(spawn, *drop.item)
+		} else {
+			for dx := -1; dx <= 1; dx++ {
+				for dz := -1; dz <= 1; dz++ {
+					collect(buckets[worldgeom.InterestBlock{Dungeon: viewer.Dungeon, X: viewer.X + dx, Z: viewer.Z + dz}])
+				}
+			}
+			collect(buckets[worldgeom.InterestBlock{Dungeon: viewer.Dungeon, Whole: true}])
 		}
 	}
-	if viewer.Whole {
-		// A block-less dungeon viewer neighbours every block of its region.
-		for block, drops := range buckets {
-			if block.Dungeon == viewer.Dungeon {
-				scan(drops)
+	slices.SortFunc(inRange, func(a, b *grounditem.Item) int {
+		return cmp.Compare(a.Gid, b.Gid)
+	})
+	scratch.inRange = inRange
+
+	spawn := scratch.spawn[:0]
+	despawn := scratch.despawn[:0]
+	p, r := 0, 0
+	for p < len(pub) && r < len(inRange) {
+		pg := pub[p]
+		rg := inRange[r].Gid
+		switch {
+		case rg < pg:
+			spawn = append(spawn, *inRange[r])
+			r++
+		case pg < rg:
+			despawn = append(despawn, pg)
+			p++
+		default:
+			p++
+			r++
+			for r < len(inRange) && inRange[r].Gid == rg {
+				r++
 			}
 		}
-	} else {
-		for dx := -1; dx <= 1; dx++ {
-			for dz := -1; dz <= 1; dz++ {
-				scan(buckets[worldgeom.InterestBlock{Dungeon: viewer.Dungeon, X: viewer.X + dx, Z: viewer.Z + dz}])
-			}
-		}
-		scan(buckets[worldgeom.InterestBlock{Dungeon: viewer.Dungeon, Whole: true}])
 	}
-	sort.Slice(spawn, func(i, j int) bool { return spawn[i].Gid < spawn[j].Gid })
-	despawn := make([]uint32, 0, len(shown))
-	for gid := range shown {
-		despawn = append(despawn, gid)
+	for ; r < len(inRange); r++ {
+		spawn = append(spawn, *inRange[r])
 	}
-	sort.Slice(despawn, func(i, j int) bool { return despawn[i] < despawn[j] })
+	for ; p < len(pub); p++ {
+		despawn = append(despawn, pub[p])
+	}
+	scratch.spawn = spawn
+	scratch.despawn = despawn
 	return spawn, despawn
 }
 
@@ -600,7 +656,9 @@ func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simula
 ) {
 	unlock := rt.LockPublication(division, "groundScope")
 	defer unlock()
-	shown := make(map[uint32]struct{})
+	drops := rt.groundDivisionSnapshot(division)
+	scratch := groundScopeScratchPool.Get().(*groundScopeScratch)
+	defer groundScopeScratchPool.Put(scratch)
 	for i := range sessions {
 		session := &sessions[i]
 		if session.DivisionID != division || session.PublishedObjects == nil {
@@ -610,15 +668,17 @@ func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simula
 		if !ok {
 			continue
 		}
-		drops := rt.groundDivisionSnapshot(division)
-		buckets := rt.groundDropBuckets(division, population)
 		block := viewerBlock(session.World.LiveSpawnAt(nowMs))
-		if rt.groundScopeSettled(*session, division, population, drops, block) {
+		if rt.groundScopeSettled(*session, division, population, drops, block, &scratch.pubGround) {
 			continue
 		}
-		spawn, despawn := groundScope(buckets, block, session.PublishedObjects, shown)
+		var buckets map[worldgeom.InterestBlock][]placedDrop
+		if drops != nil {
+			buckets = drops.buckets[population]
+		}
+		spawn, despawn := groundScopeInto(scratch, buckets, block, session.PublishedObjects)
 		if len(spawn) == 0 && len(despawn) == 0 {
-			rt.groundScopeSettle(*session, division, population, drops, block)
+			rt.groundScopeSettlePrepared(*session, division, population, drops, block, scratch.pubGround)
 			continue
 		}
 		// Changes are outstanding until the scene admits them into
@@ -640,22 +700,61 @@ groundScopeMark
 One viewer's settled ground scope (#3101): the division's cached
 drops entry it was computed from - the entry is rebuilt on every
 registry revision, so its identity pins the drop set - the viewer's
-division, identity, population and block, and the published set the
-pass settled on. groundScope is a pure function of the entry's
-buckets for the population, the block and the published set, so
-while they all stand its spawn/despawn diff is empty and the
-nine-block walk is skipped. The entry is read before the buckets:
-a drop write racing the two reads leaves the mark naming the older
-entry, and the next pass recomputes.
+division, identity, population and block, and the ground-item GIDs in
+its published set when the pass settled. SessionView.PublishedObjects
+is immutable per scene publication (simulation/tick.go), so matching
+slice header identity proves unchanged ground scope in O(1); when a
+non-ground object (monster/player/NPC) changes PublishedObjects, the
+filtered groundGIDs comparison keeps the viewer settled without
+rerunning the nine-block drop scan.
 ================
 */
 type groundScopeMark struct {
-	division    string
-	characterID int64
-	population  grounditem.Population
-	drops       *groundDivisionDrops
-	block       worldgeom.InterestBlock
-	published   []uint32
+	division     string
+	characterID  int64
+	population   grounditem.Population
+	drops        *groundDivisionDrops
+	block        worldgeom.InterestBlock
+	publishedPtr *uint32
+	publishedLen int
+	groundGIDs   []uint32
+}
+
+/*
+================
+publishedSliceIdentity
+================
+*/
+func publishedSliceIdentity(published []uint32) (*uint32, int) {
+	if len(published) == 0 {
+		return nil, 0
+	}
+	return &published[0], len(published)
+}
+
+/*
+================
+extractPublishedGroundGIDs
+================
+*/
+func extractPublishedGroundGIDs(dst []uint32, published []uint32) []uint32 {
+	out := dst[:0]
+	sorted := true
+	var prev uint32
+	for _, gid := range published {
+		if gid > domain.GroundItemGIDBase && gid <= domain.GroundItemGIDLimit {
+			if len(out) > 0 && gid <= prev {
+				sorted = false
+			}
+			prev = gid
+			out = append(out, gid)
+		}
+	}
+	if !sorted {
+		slices.Sort(out)
+		out = slices.Compact(out)
+	}
+	return out
 }
 
 /*
@@ -666,27 +765,41 @@ Whether the viewer's last settled pass ran on exactly these inputs.
 ================
 */
 func (rt *Runtime) groundScopeSettled(session simulation.SessionView, division string, population grounditem.Population,
-	drops *groundDivisionDrops, block worldgeom.InterestBlock,
+	drops *groundDivisionDrops, block worldgeom.InterestBlock, scratch *[]uint32,
 ) bool {
+	ptr, n := publishedSliceIdentity(session.PublishedObjects)
 	rt.groundScopeMu.Lock()
 	defer rt.groundScopeMu.Unlock()
 	mark, ok := rt.groundScopeMarks[session.SessionID]
-	return ok && mark.division == division && mark.characterID == session.CharacterID &&
-		mark.population == population && mark.drops == drops && mark.block == block &&
-		slices.Equal(mark.published, session.PublishedObjects)
+	if !ok || mark.division != division || mark.characterID != session.CharacterID ||
+		mark.population != population || mark.drops != drops || mark.block != block {
+		return false
+	}
+	if mark.publishedPtr == ptr && mark.publishedLen == n {
+		return true
+	}
+	*scratch = extractPublishedGroundGIDs(*scratch, session.PublishedObjects)
+	if !slices.Equal(mark.groundGIDs, *scratch) {
+		return false
+	}
+	mark.publishedPtr = ptr
+	mark.publishedLen = n
+	rt.groundScopeMarks[session.SessionID] = mark
+	return true
 }
 
 /*
 ================
-groundScopeSettle
+groundScopeSettlePrepared
 
-Record a pass whose diff was empty, keeping a copy of the published
-set it settled on.
+Record a pass whose diff was empty, keeping the already-extracted sorted
+ground-item GIDs of the published set it settled on.
 ================
 */
-func (rt *Runtime) groundScopeSettle(session simulation.SessionView, division string, population grounditem.Population,
-	drops *groundDivisionDrops, block worldgeom.InterestBlock,
+func (rt *Runtime) groundScopeSettlePrepared(session simulation.SessionView, division string, population grounditem.Population,
+	drops *groundDivisionDrops, block worldgeom.InterestBlock, groundGIDs []uint32,
 ) {
+	ptr, n := publishedSliceIdentity(session.PublishedObjects)
 	rt.groundScopeMu.Lock()
 	defer rt.groundScopeMu.Unlock()
 	if rt.groundScopeMarks == nil {
@@ -695,7 +808,8 @@ func (rt *Runtime) groundScopeSettle(session simulation.SessionView, division st
 	mark := rt.groundScopeMarks[session.SessionID]
 	mark.division, mark.characterID, mark.population = division, session.CharacterID, population
 	mark.drops, mark.block = drops, block
-	mark.published = append(mark.published[:0], session.PublishedObjects...)
+	mark.publishedPtr, mark.publishedLen = ptr, n
+	mark.groundGIDs = append(mark.groundGIDs[:0], groundGIDs...)
 	rt.groundScopeMarks[session.SessionID] = mark
 }
 

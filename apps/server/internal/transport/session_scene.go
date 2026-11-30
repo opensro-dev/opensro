@@ -84,6 +84,7 @@ A scene reset forgets every published object. Caller holds s.mu.
 func (s *Session) clearObservedLocked() {
 	clear(s.observedObjects)
 	s.publishedStale = true
+	s.hub.clearObserved(s.ID)
 }
 
 // A transport survives scene replacement. Its visibility producers must not.
@@ -211,25 +212,6 @@ func (s *Session) SendUnobservedBatch(revision uint64, gid uint32, frames []Fram
 		return nil
 	}
 	return s.sendSceneObjectBatch(frames, sceneBatchOptions{revision: &revision, unobservedGID: gid})
-}
-
-// BroadcastObserved queues one public transaction only for admitted viewers
-// of its source. SendObservedBatch rechecks membership under the queue lock.
-/*
-================
-BroadcastObserved
-================
-*/
-func (h *Hub) BroadcastObserved(division string, exceptSession uint64, gid uint32, frames []Frame) {
-	for _, viewer := range h.SessionsInDivision(division) {
-		if viewer.ID == exceptSession {
-			continue
-		}
-		revision, active := viewer.SceneRevision()
-		if active {
-			_ = viewer.SendObservedBatch(revision, gid, frames)
-		}
-	}
 }
 
 /*
@@ -579,11 +561,17 @@ func (s *Session) sendSceneObjectBatch(frames []Frame, options sceneBatchOptions
 				if s.observedObjects == nil {
 					s.observedObjects = make(map[uint32]struct{})
 				}
-				s.observedObjects[change.GID] = struct{}{}
-				s.publishedStale = true
+				if _, existed := s.observedObjects[change.GID]; !existed {
+					s.observedObjects[change.GID] = struct{}{}
+					s.publishedStale = true
+					s.hub.addObserved(s, change.GID)
+				}
 			} else {
-				delete(s.observedObjects, change.GID)
-				s.publishedStale = true
+				if _, existed := s.observedObjects[change.GID]; existed {
+					delete(s.observedObjects, change.GID)
+					s.publishedStale = true
+					s.hub.removeObserved(s.ID, change.GID)
+				}
 				// Reliable removal takes priority over queued loss-tolerant motion.
 				// Retire that motion here so it cannot follow the despawn on WS.
 				kept := s.lossyKeys[:0]
