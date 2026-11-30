@@ -881,7 +881,7 @@
 				},
 				"step": {
 					"reads": 54,
-					"writes": 51
+					"writes": 52
 				},
 				"step#anon37": {
 					"reads": 4,
@@ -1455,7 +1455,7 @@
 				},
 				"step": {
 					"reads": 1,
-					"writes": 8
+					"writes": 9
 				},
 				"step#anon47": {
 					"reads": 1,
@@ -1974,8 +1974,8 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 98,
-					"writes": 64
+					"reads": 102,
+					"writes": 65
 				},
 				"step#anon145": {
 					"reads": 1,
@@ -2001,19 +2001,19 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"step#anon404": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon407": {
-					"reads": 1,
-					"writes": 0
-				},
 				"step#anon408": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon449": {
+				"step#anon411": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon412": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon453": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2753,7 +2753,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 95
+					"writes": 96
 				},
 				"structure": {
 					"reads": 0,
@@ -4189,7 +4189,7 @@
 					"reads": 19,
 					"writes": 2
 				},
-				"step#anon434": {
+				"step#anon438": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5662,7 +5662,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 114,
+					"reads": 116,
 					"writes": 2
 				},
 				"step#anon145": {
@@ -7902,7 +7902,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 28,
+					"reads": 29,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -9935,6 +9935,24 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
+			"pattern": "npc-instance-exit"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 2,
+			"pattern": "npc-instance-exit"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "npc-party-recall"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
 			"pattern": "npc-recall-designate"
 		},
 		{
@@ -10158,6 +10176,24 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "party-match:purpose"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-accept"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-close"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-refuse"
 		},
 		{
 			"fn": "activate",
@@ -11939,6 +11975,12 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "party-recall-pick:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "party-setting:"
 		},
 		{
@@ -13589,7 +13631,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 309,
-		"routes": 898,
+		"routes": 905,
 		"sharedFields": 252
 	}
 }
