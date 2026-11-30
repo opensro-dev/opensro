@@ -438,6 +438,9 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 			}
 		}
 	}
+	// The pass's door has closed: a sharing kill's deferred fan-out
+	// runs now, before the settlement is published (#4883).
+	rt.settleQuestKillShares(division, &settlement)
 	var public []wire.Frame
 	var private []privateFrames
 	send := func(id int64, frames ...wire.Frame) {

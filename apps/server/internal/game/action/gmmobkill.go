@@ -146,6 +146,9 @@ func (rt *Runtime) killGMKillTarget(division string, c *enterworld.Character, re
 		if !rt.deps.UpdateManyDeferred(roster.characters, "gm-mobkill", commit) {
 			return nil, false
 		}
+		// The kill's door has closed: a sharing kill's deferred
+		// fan-out runs now, before the settlement is published (#4883).
+		rt.settleQuestKillShares(division, &settlement)
 	} else {
 		impacts = rt.Monsters.ApplyDamageSequence(division, gid, target.CurrentHP, []simulation.MonsterDamagePlan{plan})
 		if len(impacts) == 0 || !impacts[0].Fatal {

@@ -505,6 +505,10 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 			return OpResult{}, skillCastRefused
 		}
 	}
+	// The strike door has closed: a sharing kill's deferred fan-out
+	// runs now, before the kill's frames are composed (#4883).
+	rt.settleQuestKillShares(divisionID, &settlement)
+	killProgressionFrames, killDrops = settlement.actorFrames, settlement.drops
 	finalImpact := committed[len(committed)-1]
 	if skill.PositionEffect.Charge {
 		rt.bindResidentRegion(simulation.WorldKey(divisionID, character.Name), nowMs)
