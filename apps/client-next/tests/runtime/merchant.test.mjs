@@ -18,6 +18,8 @@ import fc from "fast-check";
 const {
 	merchantSelection,
 	merchantQuote,
+	merchantPriceRows,
+	merchantPriceLabel,
 	merchantPage,
 	merchantCommand,
 	merchantSaleQuantity,
@@ -307,4 +309,37 @@ test("the store refuses a worn item, and a bag item during a transport trade", (
 		);
 		assert.equal( line( { fromInventory: false, slot: 3, transportTrade } ), null, "COS bag row" );
 	}
+});
+
+test("a gold-and-honor package prices one confirm row per currency; a single price keeps one row", () => {
+	const dual = {
+		tab: 0,
+		slot: 0,
+		refObjId: 1,
+		name: "Seal",
+		price: "27000000",
+		currency: 1,
+		prices: [ { currency: 1, amount: "27000000" }, { currency: 32, amount: "1000" } ],
+		maxStack: 5
+	};
+	assert.deepEqual( merchantPriceRows( dual, 2, 54000000n, true ), [
+		{ currency: 1, amount: 54000000n },
+		{ currency: 32, amount: 2000n }
+	] );
+	assert.deepEqual( merchantPriceRows( { ...dual, prices: undefined }, 1, 27000000n, true ), [ {
+		currency: 1,
+		amount: 27000000n
+	} ] );
+	assert.deepEqual( merchantPriceRows( { ...dual, currency: 32, prices: undefined }, 3, 3000n, true ), [
+		{ currency: 32, amount: 3000n }
+	] );
+	assert.deepEqual( merchantPriceRows( dual, 1, null, true ), [] );
+	// Activity Honor off: the native confirm, one row of the quoted total in gold.
+	assert.deepEqual( merchantPriceRows( dual, 2, 54000000n, false ), [ { currency: 1, amount: 54000000n } ] );
+	assert.deepEqual( merchantPriceRows( { ...dual, currency: 32, prices: undefined }, 3, 3000n, false ), [
+		{ currency: 1, amount: 3000n }
+	] );
+	assert.deepEqual( merchantPriceRows( dual, 1, null, false ), [] );
+	assert.equal( merchantPriceLabel( 1, "Gold" ), "Gold" );
+	assert.equal( merchantPriceLabel( 32, "Gold" ), "HP" );
 });

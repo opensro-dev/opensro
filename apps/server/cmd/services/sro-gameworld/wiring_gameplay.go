@@ -29,6 +29,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/honorfeed"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
@@ -81,6 +82,17 @@ type gameplayPlane struct {
 	items      *action.Runtime
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
+	// honor is the honor source this boot runs (wiring_honor.go): the
+	// native camp source, or Activity Honor's when honorEngine is
+	// set (SRO_ACTIVITY_HONOR, port-only).
+	honor       honor.Source
+	honorEngine *honor.Engine
+	// honorNextTickMs, honorNextErrorLogMs and honorReconciledGeneration pace
+	// the activity schedule's frame and its one reconcile per evaluation
+	// (activityHonorTick; only used while honorEngine is set).
+	honorNextTickMs           int64
+	honorNextErrorLogMs       int64
+	honorReconciledGeneration uint64
 	// honorFeed is the Job Honor ranking feed (nil when SRO_JOB_HONOR
 	// is off; wiring_jobhonor.go).
 	honorFeed *honorfeed.Service
@@ -660,5 +672,9 @@ func newGameplayPlane(
 	}
 	// The Unique Status feed (port-only, #3531; nil while off).
 	wireUniqueStatus(game, authorityStore)
+	// The Activity Honor engine (port-only, SRO_ACTIVITY_HONOR; nil while off).
+	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
+		return nil, err
+	}
 	return game, nil
 }

@@ -106,6 +106,11 @@ type Runtime struct {
 	// and the result reports whether the choice was stored. Nil
 	// leaves "/plusfail" ordinary text.
 	PlusFailNotice func(character *enterworld.Character, on bool) bool
+	// HonorBalance reads the speaker's Activity Honor balances for the
+	// /honor command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR):
+	// the permanent currency and this week's score. Nil leaves "/honor"
+	// ordinary text.
+	HonorBalance func(character *enterworld.Character) (permanent, weekly int64)
 	// EventBotWhisper is the EventBot host's intake (social/eventbot,
 	// port-only, not native, #3533): the host is asked about every
 	// whisper and claims the ones addressed to it (handled), answering

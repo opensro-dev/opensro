@@ -54,8 +54,8 @@ const (
 	// retail SP _TRAINING_CAMP_MEMBER_GRADUATE @ 0x53E9104: IF @JoinLvl <= 30).
 	campHonorAwardMaxJoinLevel = 30
 	// campHonorRankingLimit caps the division Honor Ranking table at 50 entries
-	// (retail SP _TRAINING_CAMP_UPDATEHONORRANK @ 0x53FAE8C: SELECT TOP 50).
-	campHonorRankingLimit = 50
+	// (domain.HonorRankingLimit, shared with port-only Activity Honor).
+	campHonorRankingLimit = domain.HonorRankingLimit
 )
 
 /*

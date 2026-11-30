@@ -510,7 +510,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// optional port: a missing method would silently fall back to the
 	// saved row, so the build pins it).
 	var _ gmcommand.LivePositions = game.items
-	gmcommand.Register(hub, game.deps, game.presence, gmLaneOwner{Runtime: game.items, desk: game.gmModeration})
+	gmcommand.Register(hub, game.deps, game.presence, gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}})
 	game.matches.Register(hub)
 	game.parties.Register(hub)
 	guild.Register(hub, game.deps, game.presence, game.items, game.unions)
@@ -531,9 +531,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 			game.items.PushDivisionPeerFrames(divisionID, character.Name, result.Broadcast)
 		}
 	}
-	game.mentorInvites.SyncMasterHonorBuffs = game.items.SyncTrainingCampHonorBuffs
-	game.items.HonorPoints = game.mentorInvites.HonorPoints
-	game.items.SpendHonorPoints = game.mentorInvites.SpendHonorPoints
+	// The shop's honor, the ranking window and the honor buffs read the
+	// one honor source this boot runs (wiring_honor.go).
+	game.installHonorSource()
 	game.mentorInvites.Register(hub)
 	return nil
 }

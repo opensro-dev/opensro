@@ -1080,6 +1080,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
+	// lists one price row per currency (merchantPriceRows); absent is native.
+	readonly activityHonor?: boolean;
 	// The Experimental "Homing projectiles" row (port-only, default off):
 	// target-bone projectiles re-read the victim's socket in flight instead of
 	// flying to the launch-captured endpoint (effects.ts).

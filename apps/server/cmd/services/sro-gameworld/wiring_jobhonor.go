@@ -182,9 +182,10 @@ Converges every entered session's Academy honor buffs onto the tier it
 holds (#3530): the first sight of a session, a dress change and the
 05:00 tier change reconcile at once, and the sweep re-checks the rest.
 The reconciler (SyncTrainingCampHonorBuffs) folds the job tier into
-the camp's native rank, strongest wins, so this pass passes the
-camp's own rank (CampHonorRank) and can only ever raise a master's
-want to its tier, never strip the camp's grant. Sessions the tick
+the honor source's rank, strongest wins, so this pass passes that rank
+(the camp's own natively, the activity grant with SRO_ACTIVITY_HONOR on;
+wiring_honor.go) and can only ever raise the want to its tier, never
+strip the source's grant. Sessions the tick
 stops seeing are forgotten.
 ================
 */
@@ -209,7 +210,7 @@ func (game *gameplayPlane) honorBuffTick(ticker *simulation.Ticker, nowMs int64)
 		}
 		game.honorBuffSeen[view.SessionID] = key
 		game.items.SyncTrainingCampHonorBuffs(game.divisionID, view.CharacterID,
-			game.items.CampHonorRank(game.divisionID, view.CharacterID))
+			game.honor.BuffRank(game.divisionID, view.CharacterID))
 	}
 	for sessionID := range game.honorBuffSeen {
 		if !seen[sessionID] {

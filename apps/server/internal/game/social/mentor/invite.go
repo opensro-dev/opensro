@@ -29,6 +29,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/transport"
 )
@@ -116,6 +117,17 @@ type InviteRuntime struct {
 	// SyncMasterHonorBuffs reconciles a camp master's active Honor Rank
 	// skill buffs (20160..20163) against their camp's EvaluationRank.
 	SyncMasterHonorBuffs func(divisionID string, charID int64, evaluationRank uint8)
+
+	// HonorRankRows answers the Honor Ranking window (0x72D0) in place of
+	// the camp store's ranking: port-only Activity Honor's weekly
+	// ranking (SRO_ACTIVITY_HONOR, game/honor). Nil, the native default, ranks
+	// the camps.
+	HonorRankRows func(divisionID string) []domain.TrainingCampHonorRanking
+
+	// HonorRankPointsColumn sends the port-only 0x3FD5 before each 0xB2D0,
+	// telling the browser client the count column holds honor points
+	// (SRO_ACTIVITY_HONOR). False, the native default, sends 0xB2D0 alone.
+	HonorRankPointsColumn bool
 
 	// Now is the clock the 30 s answer window runs on.
 	Now func() time.Time

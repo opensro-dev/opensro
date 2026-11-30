@@ -161,6 +161,7 @@ var tableOnlySchemaSteps = map[int]string{
 	47: "layout 14 adds caravan_agent_memories and caravan_route_heat (caravan_agents.go)",
 	59: "layout 16 adds beta_silk_progress (betasilk.go)",
 	60: "layout 17 adds caravan_escort_days (caravan_escort_days.go)",
+	64: "layout 18 adds Activity Honor tables (activity_honor.go)",
 }
 
 /*

@@ -28,6 +28,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/loot"
@@ -119,6 +120,13 @@ var unlistedSettings = map[string]string{
 	// way).
 	"SRO_WEBTRANSPORT_PUBLIC":      "operator transport serving switch, not a gameplay rule",
 	"SRO_WEBTRANSPORT_COMPRESSION": "operator transport encoding switch, not a gameplay rule",
+	// The Activity Honor's numbers: the SRO_ACTIVITY_HONOR rule states the
+	// system; its schedule, threshold and award amounts are the
+	// operator's tuning of it.
+	"SRO_ACTIVITY_HONOR_MIN_POINTS":       "Activity Honor ranking threshold, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_EVALUATION_HOURS": "Activity Honor evaluation interval, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_WEEK_DAYS":        "Activity Honor week length, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_REWARDS":          "Activity Honor award amounts, tuning of the SRO_ACTIVITY_HONOR rule",
 	// Build-time inputs (#1745): the variant build's import tools read
 	// them when the server data is built; the GameWorld reads neither,
 	// so there is no running rule for the page to state.
@@ -803,6 +811,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Jobs have only their native ranking; nothing scores honor.",
 				Now:    "A trader's sale scores honor points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
 				Why:    "Owner-approved spec (#3530), so job play has a standing of its own that alts and bots cannot buy."},
+			{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
+				Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
+				Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
+				Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 			{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 				Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
 				Now:    "Each character keeps a monthly attendance calendar. A day runs from 04:00 to 04:00 server time, and a new month starts empty.",

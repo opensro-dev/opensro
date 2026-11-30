@@ -72,6 +72,12 @@ const GM_WEATHER = 0xfc;
 // moderation text reply.
 const GM_NAMEPLATE = 0xfd;
 const GM_NAMEPLATE_SWITCH = { ON: 1, OFF: 0 } as const;
+// The port's /HONOR eval | <name> [points] (GM tooling for the port-only
+// Activity Honor, SRO_ACTIVITY_HONOR): subcommand 0xFE and the u16-sized
+// rejoined tail, printable ASCII within the server decoder's bound. The
+// server parses the words; the reply is the moderation text reply.
+const GM_HONOR = 0xfe;
+const MAX_HONOR_TEXT_BYTES = 160;
 const GM_WEATHER_KINDS = { CLEAR: 1, RAIN: 2, SNOW: 3 } as const;
 const GM_WEATHER_MAX_AMOUNT = 255;
 const GM_WEATHER_MAX_MINUTES = 120;
@@ -429,11 +435,11 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 	}
 	if (
 		(code >= GM_CHAT_MUTE && code <= GM_ALLOW_LOGOUT) || code === GM_NOTICE || code === GM_WEATHER ||
-		code === GM_NAMEPLATE
+		code === GM_NAMEPLATE || code === GM_HONOR
 	) {
-		// The port's moderation, notice, weather and nameplate answers carry the
-		// server's text on both results (gmcommand/moderation.go, notice.go,
-		// admin.go, nameplate.go), so the GM always reads why.
+		// The port's moderation, notice, weather, nameplate and honor answers
+		// carry the server's text on both results (gmcommand/moderation.go,
+		// notice.go, admin.go, nameplate.go, honor.go), so the GM always reads why.
 		const text = (result === 1 ? "-> " : "Failed. -> ") + string();
 		return code === GM_WEATHER && result === 1 ?
 			{ console: true, text, weatherSet: true } :
@@ -732,6 +738,18 @@ export function gmRequest(
 		const on = (GM_NAMEPLATE_SWITCH as Readonly<Record<string, number>>)[arg.toUpperCase()];
 		if ( on === undefined || tokens.length !== 2 ) return null;
 		return { opcode: OP_GM_COMMAND, payload: Uint8Array.of( GM_NAMEPLATE, on ) };
+	}
+	// Any case: the command is port-only. The words are rejoined with one
+	// space; a tail outside the decoder's bounds never leaves.
+	if ( name?.toUpperCase() === "/HONOR" ) {
+		const tail = tokens.slice( 1 ).join( " " );
+		if ( !tail || !/^[ -~]+$/.test( tail ) ) return null;
+		const text = sizedText( tail );
+		if ( text.length - 2 > MAX_HONOR_TEXT_BYTES ) return null;
+		const payload = new Uint8Array( 1 + text.length );
+		payload[0] = GM_HONOR;
+		payload.set( text, 1 );
+		return { opcode: OP_GM_COMMAND, payload };
 	}
 	if ( name?.toUpperCase() === "/NOTICE" ) {
 		const text = sizedText( tokens.slice( 1 ).join( " " ) );

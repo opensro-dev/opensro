@@ -11,7 +11,11 @@ price quote, including honor-priced packages.
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { ShopState, ShopOffer, BuybackOffer } from "@/engine/foundation/gameplay/commerce";
-import { SHOP_CURRENCY_HONOR, SHOP_CURRENCY_NASRUN_TOKEN } from "@/engine/foundation/gameplay/commerce";
+import {
+	SHOP_CURRENCY_GOLD,
+	SHOP_CURRENCY_HONOR,
+	SHOP_CURRENCY_NASRUN_TOKEN
+} from "@/engine/foundation/gameplay/commerce";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import type { AuthoredLayout } from "./authored-layout";
 
@@ -255,6 +259,74 @@ export function merchantQuote(
 		(selection.kind === "sell" || affordable);
 	return { item, quantity, maximum, total, valid, quantityMode: merchantQuantityMode( selection.kind, item ) };
 }
+
+// MERCHANT_PRICE_ROW_STEP is the height of one currency row in the package
+// purchase confirm (CIFItemMallConfirmBuy's slot, as the item mall stacks it).
+export const MERCHANT_PRICE_ROW_STEP = 22;
+
+/*
+================
+MerchantPriceRow
+
+One currency the purchase confirm prices: its amount for the quoted
+quantity and the currency (SHOP_CURRENCY_*).
+================
+*/
+export interface MerchantPriceRow {
+	readonly currency: number;
+	readonly amount: bigint;
+}
+
+/*
+================
+merchantPriceRows
+
+The purchase confirm's currency rows, one per price the package carries,
+in the server's payment order (gold first, honor after): a package sold
+for gold and honor reads "Price 27000000 Gold" over "1000 HP". The
+first row keeps the quoted total (which carries the merchant's tax); the
+others are their authored amount times the quantity. A single-price
+offer has one row in its own currency.
+
+Port-only, not native: the rows above list only under Activity Honor
+(everyCurrency, SRO_ACTIVITY_HONOR published at world entry). Off keeps
+the native confirm: one row, the quoted total, in gold's word.
+================
+*/
+export function merchantPriceRows(
+	item: ShopOffer | BuybackOffer | InventoryItem | undefined,
+	quantity: number,
+	total: bigint | null,
+	everyCurrency: boolean
+): readonly MerchantPriceRow[] {
+	if ( !item || total === null ) return [];
+	if ( !everyCurrency ) return [ { currency: SHOP_CURRENCY_GOLD, amount: total } ];
+	const currency = "currency" in item && item.currency !== undefined ? item.currency : SHOP_CURRENCY_GOLD;
+	const prices = "prices" in item ? item.prices : undefined;
+	if ( !prices || prices.length < 2 ) return [ { currency, amount: total } ];
+	return prices.map( ( price, index ) => ({
+		currency: price.currency,
+		amount: index === 0 ? total : BigInt( price.amount ) * BigInt( quantity )
+	}) );
+}
+
+/*
+================
+merchantPriceLabel
+
+The unit a confirm row names: the native gold word, "HP" (honor points)
+for an honor price - the unit cell is sized for "Gold", so a longer word
+ends in an ellipsis (port-only label; the native tooltip spells honor
+out in a full line, not a unit) - and gold's word for any other currency
+as before.
+================
+*/
+export function merchantPriceLabel( currency: number, goldWord: string ): string {
+	return currency === SHOP_CURRENCY_HONOR ? MERCHANT_HONOR_UNIT : goldWord;
+}
+
+// MERCHANT_HONOR_UNIT is the honor row's unit in the purchase confirm.
+const MERCHANT_HONOR_UNIT = "HP";
 
 /*
 ================

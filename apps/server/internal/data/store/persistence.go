@@ -356,6 +356,16 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	if err := pruneTradeHistoryTx(tx, s.now()); err != nil {
 		return err
 	}
+	// The Activity Honor ledger rows and the balances they record ride
+	// the same transaction (activity_honor.go).
+	honorRows := s.snapshotPendingHonor()
+	if err := flushHonorLedgerTx(tx, honorRows); err != nil {
+		return err
+	}
+	honorBalances := s.snapshotDirtyHonor()
+	if err := flushHonorBalancesTx(tx, honorBalances); err != nil {
+		return err
+	}
 	built := s.mu.now().Sub(begun) - phases[commitPhaseEncode]
 	if s.writer != nil {
 		// Asynchronous (commit_writer.go): the batch is the disk's next
@@ -384,6 +394,8 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	s.ledger.items = nil
 	s.items.pending = nil
 	s.forgetPendingTrades(len(trades))
+	s.forgetPendingHonor(len(honorRows))
+	s.forgetDirtyHonor(honorBalances)
 
 	if ground != nil {
 		s.retainGroundChangesLocked(ground)
