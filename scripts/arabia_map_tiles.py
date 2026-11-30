@@ -132,6 +132,9 @@ NATIVE_TEXT_COLUMNS, NATIVE_TEXT_ENGLISH = 11, 8
 ROW_END = "\r\n"
 # An image row's art comes with its hover and pressed faces.
 IMAGE_FACES = ("", "_focus", "_press")
+# The later table's individual NPC pin. It stands on town pages, never on
+# the overview (owner, 2026-11-30).
+NPC_ICON_SUFFIX = "/xy_npc.ddj"
 
 
 # ================
@@ -151,13 +154,15 @@ def later_rows(raw):
 #
 # The v1.696 overview rows standing on an Arabia region, as v1.150 rows:
 # the area names (Qarq, the Desert of Dreams, the Arabian Coast, the two
-# outposts), Baghdad's name and city badge, and the NPC and gate icons.
+# outposts), Baghdad's name and city badge, and the gate and outpost icons.
 # The owner found the M map showed Arabia's art with no names on it
-# (2026-11-15). Rows standing on a page this import adds (Baghdad's town
-# page 18: its NPC, market and gate pins) come too. A click destination
-# the variant has no page for becomes 0: the badge shows and its click
-# opens nothing, as the Alexandria merge drops icons to unpublished pages
-# rather than point them nowhere (inference: no published page, no click).
+# (2026-11-15). Individual NPC pins stand only on a town page, never on
+# the overview (owner, 2026-11-30). Rows standing on a page this import
+# adds (Baghdad's town page 18: its NPC, market and gate pins) come too.
+# A click destination the variant has no page for becomes 0: the badge
+# shows and its click opens nothing, as the Alexandria merge drops icons
+# to unpublished pages rather than point them nowhere (inference: no
+# published page, no click).
 # ================
 def map_label_rows(rows, regions, native_ids, pages, added_pages=frozenset()):
 	out = []
@@ -168,6 +173,8 @@ def map_label_rows(rows, regions, native_ids, pages, added_pages=frozenset()):
 			continue
 		label = row[KIND] == LABEL_KIND and row[KEY].startswith("SN_")
 		image = row[KIND] == IMAGE_KIND and row[KEY].lower().endswith(".ddj")
+		if image and overview_npc_pin(row):
+			continue
 		if not (label or image):
 			continue
 		native = row[1:1 + LOCALINFO_COLUMNS]
@@ -175,6 +182,29 @@ def map_label_rows(rows, regions, native_ids, pages, added_pages=frozenset()):
 			native[NATIVE_DESTINATION] = OVERVIEW_PAGE
 		out.append(native)
 	return out
+
+
+# ================
+# overview_npc_pin
+#
+# An individual NPC pin standing on the overview. Baghdad's page-18 pins
+# are not: their page is the town page the badge opens.
+# ================
+def overview_npc_pin(row):
+	return (len(row) > PAGE and row[PAGE] == OVERVIEW_PAGE
+		and row[KEY].replace("\\", "/").lower().endswith(NPC_ICON_SUFFIX))
+
+
+# ================
+# overview_npc_pin_ids
+#
+# The Arabia overview NPC pin ids a previous import may have written:
+# the same rows map_label_rows now leaves out, by id.
+# ================
+def overview_npc_pin_ids(rows, regions):
+	return {row[1] for row in rows
+		if len(row) >= LATER_LOCALINFO_COLUMNS and row[0] == "1" and overview_npc_pin(row)
+		and overview_row_in(row, regions)}
 
 
 # ================
@@ -228,8 +258,10 @@ def label_texts(media, media_index, keys):
 # Arabia's overview and page rows to worldmap_localinfo.txt and their
 # names to textdataname.txt, and returns (pin ids, text keys, image
 # paths, page ids) for the marker and the tile copy. Rows a prior run added are
-# already there and are not added twice. An extraction without the map
-# tables (or a source without its localinfo) has no overview to label.
+# already there and are not added twice. A prior run's overview NPC pins
+# leave here too: the variant root is reused between builds, so stopping
+# their selection would not take them off the map. An extraction without
+# the map tables (or a source without its localinfo) has no overview to label.
 #
 # The tables are appended to, never re-encoded: table_rows splits a row
 # whose text holds a line break, so writing its rows back rewrote 48
@@ -237,7 +269,7 @@ def label_texts(media, media_index, keys):
 # (2026-11-15). append_rows keeps the native bytes first, as the
 # Alexandria merge does.
 # ================
-def import_map_labels(media, media_index, text_root, regions):
+def import_map_labels(media, media_index, text_root, regions, prior_pins=frozenset()):
 	local_path, names_path = text_root / LOCALINFO, text_root / TEXT_NAMES
 	tables = (local_path, names_path, text_root / MAPINFO)
 	source = later_tables.Archive.media(media, media_index)
@@ -247,6 +279,10 @@ def import_map_labels(media, media_index, text_root, regions):
 	map_path = text_root / MAPINFO
 	pages = {row[0] for row in table_rows(map_path.read_bytes()) if row}
 	later = later_rows(source.file(LOCALINFO))
+	stale = overview_npc_pin_ids(later, regions) & {str(pin) for pin in prior_pins}
+	if stale:
+		remove_map_labels(text_root, {"mapPins": stale})
+		native = table_rows(local_path.read_bytes())
 	later_pages = later_rows(source.file(LATER_MAPINFO)) if source.has(LATER_MAPINFO) else []
 	page_rows = map_page_rows(later_pages, later, regions, pages)
 	if page_rows:
