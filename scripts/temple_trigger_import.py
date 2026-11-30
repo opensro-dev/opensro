@@ -32,7 +32,7 @@ import later_world_import
 import mall_avatar_import as avatars
 import nasrun_import as nasrun
 import sro_pk2
-import styria_items_import as item_assets
+import later_items_import as item_assets
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
 
