@@ -541,6 +541,13 @@ type Instance struct {
 	// the attack check refuses (action monsterTargetRefusal). Zero for
 	// every monster but an event box (Pandora's Box) the event sets.
 	BodyStatus uint8
+	// InertScenery marks a spawn that is scenery, not an actor: a Magic POP
+	// summon flower never acquires, is never a candidate victim and never
+	// takes damage (port-only, not native). The victim scans and the damage
+	// doors read this field alone; the protected body modes (2 through 4)
+	// stay the direct-attack refusal they always were
+	// (action.monsterBodyProtected), so no existing monster changes.
+	InertScenery bool
 	// CurrentHP is mutable instance state. Ref.MaxHP is only the static
 	// RefObjChar base; EffectiveMaxHP applies the client-pinned rarity and
 	// party-monster multipliers used by the target-status plane.

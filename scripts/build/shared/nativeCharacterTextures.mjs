@@ -52,6 +52,8 @@ const DXT3 = 0x33545844;
 const DXT5 = 0x35545844;
 const NTX_MAGIC = 0x3158544e;
 const MAX_DIMENSION = 8192;
+// Texels along one edge of a DXT block; D3DX pads a smaller surface.
+const BLOCK_EDGE = 4;
 const NATIVE_MIME = "application/x-sro-texture";
 // Entries are named by the generator's hash and the source bytes, so trees
 // may share them (world/paths.mjs characterTextureRoot).
@@ -99,6 +101,9 @@ export function compressedSource( bytes ) {
 	// The existing world PNG path owns non-power-of-two building textures.
 	// D3DX would resize these; they cannot claim byte-preserving block upload.
 	if ( (width & (width - 1)) || (height & (height - 1)) ) return null;
+	// D3DX pads a surface smaller than one block (three 2x2 DXT5 item
+	// textures in the avatar archive) to 4x4, so its chain cannot be byte-preserved either.
+	if ( width < BLOCK_EDGE || height < BLOCK_EDGE ) return null;
 	return { width, height, format, levels, fullLevels, blockBytes: format === DXT1 ? 8 : 16 };
 }
 

@@ -53,7 +53,13 @@ export type SetEntry = {
 };
 
 // particleModifiers: the resource's ambient sets, on its own animated bones.
-export type AuxiliaryEntry = SetEntry & { bone: string; clips: readonly string[]; particleModifiers?: unknown; };
+export type AuxiliaryEntry = SetEntry & {
+	bone: string;
+	clips: readonly string[];
+	particleModifiers?: unknown;
+	animationBindings?: unknown;
+	modifierSets?: unknown;
+};
 
 export interface EquipmentRecord {
 	code?: string;

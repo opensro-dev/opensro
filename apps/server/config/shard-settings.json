@@ -1,5 +1,5 @@
 {
-	"SRO_AI_CARAVANS": "on",
+	"SRO_AI_CARAVANS": "off",
 	"SRO_ALCHEMY_BREAK_NOTICE": "on",
 	"SRO_ALEXANDRIA": "on",
 	"SRO_ALEXANDRIA_PORT_STOCK": "on",
@@ -75,6 +75,7 @@
 	"SRO_MAGIC_CUBE": "off",
 	"SRO_MAGIC_POP_V1696": "on",
 	"SRO_NASRUN": "on",
+	"SRO_NASRUN_UNIQUE_DROPS": "on",
 	"SRO_PHARAOH_TEMPLE": "on",
 	"SRO_PREMIUM_UPGRADE": "on",
 	"SRO_RAISED_GOLD_CAPS": "on",

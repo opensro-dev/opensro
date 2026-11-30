@@ -9,7 +9,7 @@ petdesign.json is the design. Each of the four pets
 A pet earns a skill point at level 1 and one more every PointsPerPetLevels
 levels; a skill level costs one point and needs its pet level. All learned
 actives of a row share one cooldown (timer, attacks, hits taken, kills or
-spells); sequential trees always use the highest learned passive in each row. Gear is
+spells); sequential trees always use the highest usable passive in each row. Gear is
 three slots of real items with blue options (gear.go). Zero state is native.
 
 All state is fixed arrays, so a CharacterCOS snapshot copy never aliases
@@ -98,20 +98,72 @@ func Level(p *domain.CharacterCOS, s SkillDef) uint8 {
 ================
 EffectiveLevel
 
-A learned skill's level raised by worn "+skills" blues (D2 style, it may
-pass MaxLevel); 0 stays unlearned.
+The usable rank after worn gear and earlier books are considered.
 ================
 */
 func EffectiveLevel(p *domain.CharacterCOS, s SkillDef, m Modifiers) uint8 {
-	l := Level(p, s)
-	if l == 0 {
+	return effectiveLevelAtRank(p, s, Level(p, s), m)
+}
+
+/*
+================
+NextEffectiveLevel
+
+Preview one spent point with the same rank cap and gear as combat.
+================
+*/
+func NextEffectiveLevel(p *domain.CharacterCOS, s SkillDef, m Modifiers) uint8 {
+	return effectiveLevelAtRank(p, s, min(Level(p, s)+1, s.MaxLevel), m)
+}
+
+/*
+================
+effectiveLevelAtRank
+================
+*/
+func effectiveLevelAtRank(p *domain.CharacterCOS, s SkillDef, rank uint8, m Modifiers) uint8 {
+	if rank == 0 || !bookPrerequisiteMet(p, s, m) {
 		return 0
 	}
-	bonus := m.SkillBonus
-	if p.Training.TreeVersion >= 2 {
-		bonus += m.RowSkillBonus[s.Row]
+	return bookRank(p, s, rank, m)
+}
+
+/*
+================
+bookRank
+================
+*/
+func bookRank(p *domain.CharacterCOS, s SkillDef, rank uint8, m Modifiers) uint8 {
+	if p.Training.TreeVersion < 2 {
+		return uint8(min(int(s.MaxLevel), int(rank)+m.SkillBonus))
 	}
-	return uint8(min(255, int(l)+bonus))
+	return uint8(min(int(s.MaxLevel), int(rank)+m.SkillBonus+m.RowSkillBonus[s.Row]))
+}
+
+/*
+================
+bookPrerequisiteMet
+
+Check every preceding book. A gear-supported tier can become inactive on
+unequip while ranks already paid for stay saved.
+================
+*/
+func bookPrerequisiteMet(p *domain.CharacterCOS, s SkillDef, m Modifiers) bool {
+	if p.Training.TreeVersion < 2 {
+		return true
+	}
+	for s.Option > 1 {
+		previous, exists := PetSkill(p, s.ID-1)
+		if !exists || previous.Row != s.Row {
+			return false
+		}
+		rank := Level(p, previous)
+		if rank == 0 || bookRank(p, previous, rank, m) < previous.MaxLevel {
+			return false
+		}
+		s = previous
+	}
+	return true
 }
 
 /*
@@ -160,16 +212,14 @@ func LearnRefusal(p *domain.CharacterCOS, id uint8) string {
 		return "This pet cannot learn that skill."
 	}
 	current := Level(p, s)
-	if p.Training.TreeVersion >= 2 && s.Option > 1 {
-		previous, exists := PetSkill(p, id-1)
-		if !exists || Level(p, previous) < previous.MaxLevel {
-			return "Max the previous tier before learning " + s.Name + "."
-		}
+	m := gearModifiersFor(p)
+	if !bookPrerequisiteMet(p, s, m) {
+		return "Max the previous tier before learning " + s.Name + "."
 	}
 	switch {
 	case !s.Live():
 		return s.Name + " is not available yet."
-	case current >= s.MaxLevel:
+	case current > 0 && bookRank(p, s, current, m) >= s.MaxLevel:
 		return s.Name + " is at its maximum level."
 	case p.Level < NextLevelRequirement(s, current):
 		return "The pet's level is too low for the next level of " + s.Name + "."
@@ -183,7 +233,7 @@ func LearnRefusal(p *domain.CharacterCOS, id uint8) string {
 ================
 Learn
 
-Raises one skill a level; sequential passives activate their newest learned book.
+Raises one skill a level; sequential passives activate their highest usable book.
 Caller owns the transaction and combat admission.
 ================
 */
@@ -209,7 +259,7 @@ once its row is ready. Asking again for the queued action cancels it.
 */
 func Queue(p *domain.CharacterCOS, id uint8, nowMs int64) string {
 	s, ok := PetSkill(p, id)
-	if !ok || !s.Active || Level(p, s) == 0 || !s.Live() {
+	if !ok || !s.Active || !s.Live() || EffectiveLevel(p, s, gearModifiersFor(p)) == 0 {
 		return "Only a learned action can be used."
 	}
 	if p.Training.Queued == id {
@@ -232,7 +282,7 @@ Makes a learned passive its row's active passive.
 */
 func Slot(p *domain.CharacterCOS, id uint8) string {
 	if p.Training.TreeVersion >= 2 {
-		return "Passive tiers activate automatically; the highest learned tier is always active."
+		return "Passive tiers activate automatically; the highest available tier is active."
 	}
 	s, ok := PetSkill(p, id)
 	if !ok || s.Active || Level(p, s) == 0 {
@@ -263,11 +313,20 @@ The active passive of a passive row; false when the row has none.
 ================
 */
 func SlottedPassive(p *domain.CharacterCOS, row int) (SkillDef, bool) {
+	return slottedPassive(p, row, gearModifiersFor(p))
+}
+
+/*
+================
+slottedPassive
+================
+*/
+func slottedPassive(p *domain.CharacterCOS, row int, m Modifiers) (SkillDef, bool) {
 	option := p.Training.Slotted[row-ActiveRowCount]
 	var selected SkillDef
 	for _, s := range SkillsForPet(p) {
 		if s.Row == row && (p.Training.TreeVersion >= 2 || s.Option == int(option)) &&
-			Level(p, s) > 0 && s.Live() && s.Option > selected.Option {
+			Level(p, s) > 0 && s.Live() && s.Option > selected.Option && bookPrerequisiteMet(p, s, m) {
 			selected = s
 		}
 	}
@@ -284,7 +343,7 @@ level; false when it is not slotted.
 */
 func Passive(p *domain.CharacterCOS, name string, m Modifiers) (SkillDef, uint8, bool) {
 	for row := ActiveRowCount; row < RowCount; row++ {
-		if s, ok := SlottedPassive(p, row); ok && s.EffectName() == name {
+		if s, ok := slottedPassive(p, row, m); ok && s.EffectName() == name {
 			return s, EffectiveLevel(p, s, m), true
 		}
 	}

@@ -38,6 +38,22 @@ const ENCHANT_SPARK_PLUS = 8;
 const SEALED_STATES = new Set( [ 2, 6 ] );
 // ModDataParticle set kind of the always-on ambient set (model-particles.ts).
 export const AMBIENT_MODIFIER_KIND = 2;
+// The animation-keyed set: stateId is the animation state that fires it.
+export const ANIMATION_MODIFIER_KIND = 1;
+
+/*
+================
+isAnimatedHandle
+
+A worn resource with its own skeleton, socket AND animation is drawn as
+its own animated handle (buildEquipmentVisuals animatedEquipmentEntry,
+itemAttachments buildAuxiliarySet). Only such a handle has animation
+states of its own, so only it can fire kind-1 particle sets.
+================
+*/
+export function isAnimatedHandle( bsr ) {
+	return !!(bsr.skeletonPath && bsr.skeletonAttachBone && bsr.animationPaths.length);
+}
 // The mall avatar import's per-source markers (mall_avatar_import.py SOURCES).
 const MALL_AVATAR_MARKERS = [
 	".opensro-mall-avatars.json",

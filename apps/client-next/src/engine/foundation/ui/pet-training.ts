@@ -188,7 +188,8 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 	switch ( d.family ) {
 		case "Hunting Howl":
 			return [
-				`Attack speed +${v}%`,
+				`Basic attack rate +${v}%`,
+				...(d.option >= 2 ? [ `Player skill cast rate +${formatValue( value / 25 )}%` ] : []),
 				"Duration 8 s",
 				d.option === 1 ? "Wolf only" : d.option === 2 ? "Wolf and owner" : "Wolf, owner and party within 20 m",
 				"No target required; unavailable in town"
@@ -205,20 +206,25 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 			];
 		case "Bloodscent":
 			return [
-				`Damage +${v}% per attack stack`,
+				`Damage +${v}% per stack against the current enemy`,
 				`Maximum stacks ${d.option === 1 ? 5 : d.option === 2 ? 8 : 10}`,
-				"Duration 6 s; attacks refresh",
+				"Switching enemies or going 6 s without a hit clears stacks",
 				...(d.option >= 2 ? [ "Separate wolf and owner stacks" ] : [ "Wolf only" ]),
 				...(d.option === 3 ? [ "Critical chance +0.5% per stack" ] : [])
 			];
 		case "Blood Hunt":
 			return [
-				"Four hits mark one enemy",
-				`Savage Rend bonus damage +${v}%`,
-				"Mark duration 8 s; hits refresh",
-				d.option === 1 ? "Wolf hits only" : "Wolf and owner share charges",
-				"Switching prey resets charges",
-				...(d.option === 3 ? [ "Burst: 50% of bonus damage", "Up to 5 other bleeding enemies within 6 m" ] : [])
+				`Automatically pounces on the wolf's target within ${v} m`,
+				"Pounce cooldown 8 s",
+				...(d.option >= 2 ? [ "Your monster kills immediately refresh Pounce" ] : []),
+				...(d.option >= 2 ? [ "Opening bite slows movement 30% for 3 s" ] : []),
+				...(d.option === 3 ?
+					[
+						"Interrupts casts on non-boss monsters",
+						"Pounce and Savage Rend kills grant shield equal to each target's remaining HP, including cleave and bleed kills",
+						"Stacks with the remaining shield and refreshes its 10 s duration"
+					] :
+					[])
 			];
 		case "Ice Lance":
 			return [
@@ -492,7 +498,11 @@ export function petSkillTooltip(
 	}
 	if ( skill.nextPetLevel > 0 ) {
 		const current = petSkillEffectLines( design, skill.value, Math.max( 1, skill.effectiveLevel ) );
-		const next = petSkillEffectLines( design, skill.nextValue, skill.level ? skill.effectiveLevel + 1 : 1 );
+		const next = petSkillEffectLines(
+			design,
+			skill.nextValue,
+			skill.level ? Math.min( design.maxLevel, skill.effectiveLevel + 1 ) : 1
+		);
 		const changes = skill.level ? next.filter( value => !current.includes( value ) ) : [];
 		if ( changes.length ) {
 			add( "Next", gold, true );
@@ -509,6 +519,7 @@ export function petSkillTooltip(
 			);
 		}
 	}
+	if ( skill.level > 0 && skill.effectiveLevel === 0 ) add( "Inactive until the previous book is mastered", red );
 	if ( !skill.live ) add( "Unavailable", red );
 	return rows;
 }
@@ -532,7 +543,7 @@ function petSkillEffectLines( d: PetSkillDesign, value: number, rank: number ): 
 				d.option > 1 ? "Wolf and owner" : "Wolf only",
 				...(d.option === 3 ? [ "Every 7 attacks: execution sweep", "Sweep range 10 m around attacker" ] : []),
 				`Execute enemies below ${v}% HP`,
-				...(advanced ? [ "Bleeding targets: threshold +5%" ] : []),
+				...(advanced && d.option !== 3 ? [ "Bleeding targets: threshold +5%" ] : []),
 				"Requires a damaging hit; uniques immune"
 			];
 

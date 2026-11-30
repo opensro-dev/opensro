@@ -97,8 +97,11 @@ func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease ins
 			instance, exists := state.instances.lookup(gid)
 			// A fortress structure takes only a weapon's basic attack aimed
 			// at it (the retail server's can-attack check), so it is never an
-			// area, chain or secondary victim.
-			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure {
+			// area, chain or secondary victim. Inert scenery (the Magic POP
+			// summon flowers) is no victim to any scan; a protected body mode
+			// stays the direct-attack refusal and is still a candidate here,
+			// as it always was.
+			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery {
 				continue
 			}
 			if !nearest && distance > reach+instance.BodyRadius() {
@@ -167,7 +170,8 @@ func (s *MonsterState) ApplyDamageBatch(divisionID string, plans []MonsterDamage
 			return nil, false
 		}
 		asPlanned := instance.CurrentHP != 0 && instance.CurrentHP == plan.ExpectedHP
-		if !asPlanned || !validImpactDisplacement(plan.Knockdown, plan.Knockback) || !validAbnormalSources(plan) {
+		if !asPlanned || instance.InertScenery ||
+			!validImpactDisplacement(plan.Knockdown, plan.Knockback) || !validAbnormalSources(plan) {
 			return nil, false
 		}
 		seen[plan.GID] = true
@@ -202,7 +206,8 @@ func (s *MonsterState) ApplyDamageSequences(divisionID string, sequences [][]Mon
 		}
 		gid := plans[0].GID
 		instance, ok := state.instances.lookup(gid)
-		if !ok || seen[gid] || instance.CurrentHP == 0 || instance.CurrentHP != plans[0].ExpectedHP {
+		if !ok || seen[gid] || instance.InertScenery || instance.CurrentHP == 0 ||
+			instance.CurrentHP != plans[0].ExpectedHP {
 			return nil, false
 		}
 		for _, plan := range plans {
@@ -281,8 +286,8 @@ func (s *MonsterState) ApplyDamage(
 	defer s.mu.Unlock()
 
 	state := s.populationForObject(divisionID, gid)
-	_, ok := state.instances.lookup(gid)
-	if !ok {
+	instance, ok := state.instances.lookup(gid)
+	if !ok || instance.InertScenery {
 		return MonsterDamageResult{}, false
 	}
 	return s.applyDamageLocked(divisionID, state, MonsterDamagePlan{GID: gid, Damage: damage}), true

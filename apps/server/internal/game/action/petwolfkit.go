@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-petwolfkit.go - port-only wolf attack stacks, prey marks and manual howl.
+petwolfkit.go - port-only wolf attack stacks and manual howl.
 
 Transient combat memory never rewrites learned ranks or native reference rows.
 The division owns attacks; the howl store protects cross-session stat readers.
@@ -27,13 +27,8 @@ wolfKitState / wolfHowl / wolfHowlStore
 ================
 */
 type wolfKitState struct {
-	bloodBook   uint8
-	blood       [2]uint8
-	bloodUntil  [2]int64
-	huntBook    uint8
-	huntHits    uint8
-	huntTarget  uint32
-	huntUntil   int64
+	blood       [2]wolfBloodStack
+	hunt        wolfHuntState
 	howlUntil   int64
 	howlPercent float64
 	// howlHoldUntil keeps the wolf still while its pet-howl clip plays.
@@ -55,71 +50,7 @@ type wolfHowl struct {
 type wolfHowlStore struct {
 	sync.Mutex
 	rows   map[petOwnerKey]wolfHowl
-	blood  map[petOwnerKey]wolfBloodProjection
 	arcane map[petOwnerKey]penguinMagicGrant
-}
-
-/*
-================
-wolfBloodCap
-================
-*/
-func wolfBloodCap(tier int) uint8 {
-	return [3]uint8{5, 8, 10}[max(1, min(tier, 3))-1]
-}
-
-/*
-================
-wolfKitAttack
-
-One call per committed attack action, regardless of impacts/secondary targets.
-================
-*/
-func (rt *Runtime) wolfKitAttack(step petCombatStep, actor int, targets []uint32) {
-	state := &step.state.wolf
-	mods := companion.ModifiersFor(step.pet)
-	if s, _, ok := companion.Passive(step.pet, "Bloodscent", mods); ok && (actor == 0 || s.Option >= 2) {
-		if state.bloodBook != s.ID {
-			state.bloodBook, state.blood = s.ID, [2]uint8{}
-		}
-		if state.bloodUntil[actor] <= step.nowMs {
-			state.blood[actor] = 0
-		}
-		before := state.blood[actor]
-		state.blood[actor] = min(wolfBloodCap(s.Option), state.blood[actor]+1)
-		state.bloodUntil[actor] = step.nowMs + 6000
-		if before < state.blood[actor] && state.blood[actor] == wolfBloodCap(s.Option) {
-			gid := step.pet.GID
-			if actor == 1 {
-				gid = enterworld.ObjectIDForCharacter(step.snapshot)
-			}
-			rt.wolfEmote(step.key.division, gid, wolfEmoteBloodFull)
-		}
-	}
-	rt.wolfHuntAttack(step, actor, targets)
-	rt.refreshWolfBlood(step, true)
-}
-
-/*
-================
-wolfDamageBonus
-
-Bloodscent adds once, with separate owner/wolf stacks. Every read
-checks the learned book and deadline, so changing slots cannot retain a bonus.
-================
-*/
-func wolfDamageBonus(step petCombatStep, actor int) (float64, float64) {
-	run := &step.state.wolf
-	mods := companion.ModifiersFor(step.pet)
-	damage, crit := 0.0, 0.0
-	if s, level, ok := companion.Passive(step.pet, "Bloodscent", mods); ok && run.bloodBook == s.ID && run.bloodUntil[actor] > step.nowMs && (actor == 0 || s.Option >= 2) {
-		stacks := float64(min(run.blood[actor], wolfBloodCap(s.Option)))
-		damage = stacks * s.ValueAt(level)
-		if s.Option == 3 {
-			crit = min(5, stacks*0.5)
-		}
-	}
-	return min(damage, 100), crit
 }
 
 /*
@@ -208,7 +139,7 @@ func (rt *Runtime) wolfHowlWrites(division string, c *enterworld.Character) []pa
 	if howl.percent <= 0 {
 		return nil
 	}
-	return []paramkeeper.Write{{Parameter: actionSpeedParameter, Channel: paramkeeper.FactorProduct, Source: 0x7ffffd00, Value: float32(100 / (1 + howl.percent/100))}}
+	return []paramkeeper.Write{{Parameter: actionSpeedParameter, Channel: paramkeeper.FactorProduct, Source: 0x7ffffd00, Value: float32(100 / howl.attackRate())}}
 }
 
 /*
@@ -275,19 +206,18 @@ func (rt *Runtime) advanceWolfKitSession(key petOwnerKey, state *petSession, now
 	if !eligible {
 		*run = wolfKitState{}
 	} else {
-		if s, _, ok := companion.Passive(step.pet, "Blood Hunt", companion.ModifiersFor(step.pet)); !ok || run.huntBook != s.ID || run.huntUntil <= now {
-			run.huntHits, run.huntTarget = 0, 0
-		} else if mob, ok := rt.Monsters.Get(key.division, run.huntTarget); !ok || mob.CurrentHP == 0 {
-			run.huntHits, run.huntTarget = 0, 0
-		}
-		for actor := range run.blood {
-			if s, _, ok := companion.Passive(step.pet, "Bloodscent", companion.ModifiersFor(step.pet)); !ok || run.bloodBook != s.ID || run.bloodUntil[actor] <= now {
-				run.blood[actor] = 0
+		mods := companion.ModifiersFor(step.pet)
+		_, _, hunting := companion.Passive(step.pet, "Blood Hunt", mods)
+		run.hunt.ready = hunting && now >= run.hunt.reuseAt
+		s, _, slotted := companion.Passive(step.pet, "Bloodscent", mods)
+		for i, stack := range run.blood {
+			if !slotted || stack.book != s.ID || stack.until <= now {
+				run.blood[i] = wolfBloodStack{}
+			} else if mob, ok := rt.Monsters.Get(key.division, stack.target); !ok || mob.CurrentHP == 0 {
+				run.blood[i] = wolfBloodStack{}
 			}
 		}
 	}
-	step.key, step.state = key, state
-	rt.refreshWolfBlood(step, eligible)
 	rt.wolfHowls.Lock()
 	howl, found := rt.wolfHowls.rows[key]
 	if found && (!eligible || howl.until <= now) {
@@ -315,14 +245,35 @@ func (rt *Runtime) advanceWolfKitSession(key petOwnerKey, state *petSession, now
 ================
 wolfHowlActionMs
 
-Port-only animation speed must also shorten the server's attack bracket.
-Preserve preparation, projectile flight, native reuse tails and buff durations.
+Use the attack bonus for basic attacks and the cast bonus for skill
+windup and recovery. Projectile flight and authored reuse tails are separate.
 ================
 */
-func (rt *Runtime) wolfHowlActionMs(division string, c *enterworld.Character, ms uint32) int64 {
-	writes := rt.wolfHowlWrites(division, c)
-	if len(writes) == 0 {
-		return int64(ms)
+func (rt *Runtime) wolfHowlActionMs(division string, c *enterworld.Character, ms uint32, basic bool) int64 {
+	howl := rt.wolfHowlFor(division, c)
+	rate := howl.castRate()
+	if basic {
+		rate = howl.attackRate()
 	}
-	return int64(float64(ms) * float64(writes[0].Value) / 100)
+	return int64(float64(ms) / rate)
+}
+
+/*
+================
+wolfHowl.attackRate
+================
+*/
+func (h wolfHowl) attackRate() float64 {
+	return 1 + h.percent/100
+}
+
+/*
+================
+wolfHowl.castRate
+
+Scale the skill bonus with the book: +500% attack rate gives +20% cast rate.
+================
+*/
+func (h wolfHowl) castRate() float64 {
+	return 1 + h.percent/2500
 }

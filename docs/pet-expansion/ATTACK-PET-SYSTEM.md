@@ -55,18 +55,20 @@ and defensive skills modify survival without replacing that base HP.
 
 Books unlock at pet levels **10 / 40 / 90**. The first two books reach rank
 10 at levels 40 and 90. The third book has a single rank, learned at level
-90 for one skill point and requiring the previous book at rank 10. That rank
-carries the values its former rank 10 had (including Challenging Roar III's
-39 m radius); +skills gear still scales past it. A third
-book saved above rank 1 reads as rank 1 and its extra points return as free
-points. This changes requirements, not the point budget: one starter point
+90 for one skill point and requiring the previous book at effective rank 10.
+Gear adds ranks to learned books up to each book's cap (10 / 10 / 1). If removing
+gear drops an earlier book below rank 10, later books become inactive until
+the requirement is met again. Their spent points stay invested. Book III keeps
+the values of its former rank 10 (including Challenging Roar III's 39 m radius).
+A third book saved above rank 1 reads as rank 1 and its extra points return
+as free points. This changes requirements, not the point budget: one starter point
 plus one point per two pet levels. Players must choose where to spend them.
 
 
 ### Cumulative books and crow support
 
 For every pet, a higher book upgrades the same skill family: it retains the
-earlier books' behavior and adds its own effect. Only the highest learned
+earlier books' behavior and adds its own effect. Only the highest usable
 passive book runs; earlier passive icons are not separately selectable.
 
 The crow revision remains behind `SRO_ATTACK_PET_EXPANSION`. Learned ranks and
@@ -181,7 +183,7 @@ Drag learned active skills to normal numbered quickslots. The currently
 summoned pet must know the skill; offensive commands need a valid target.
 All books in a row share recharge, while the two active rows are independent.
 Timed recharge uses countdowns/sweeps. Event recharge needs attacks, hits,
-kills or spells rather than waiting. The highest learned passive book in each
+kills or spells rather than waiting. The highest available passive book in each
 row is always active automatically; older books are replaced and cannot be
 manually selected. Their effects do not stack.
 

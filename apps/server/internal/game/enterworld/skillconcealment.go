@@ -117,6 +117,12 @@ type SkillRecipientArea struct {
 	Radius     uint32
 	MaxTargets uint32
 	Select     uint32
+	// PulseMs is the field's puls word: a healing field heals each
+	// recipient once per period, and a status field restamps its status
+	// on the same clock. Zero for an area that is not a field. Port-only,
+	// not native for the Magic POP flowers (the v1.150 fields carry no
+	// period of their own).
+	PulseMs uint32
 }
 
 // The select bits the server's around-source selection reads.
@@ -124,7 +130,13 @@ const (
 	SelectCaster    uint32 = 0x01
 	SelectCharacter uint32 = 0x02
 	SelectParty     uint32 = 0x04
-	SelectHostile   uint32 = 0x08
+	// SelectMonster is the later client's monster selector bit (0x10), the
+	// same bit the offensive area selectors use for non-character objects.
+	// The Magic POP slow flower's field names it (efr select 16): its
+	// recipients are living monsters, never players. Port-only, not native:
+	// no v1.150 buff field selects monsters.
+	SelectMonster uint32 = 0x10
+	SelectHostile uint32 = 0x08
 )
 
 /*

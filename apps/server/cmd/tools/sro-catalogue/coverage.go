@@ -20,6 +20,8 @@ package main
 // catalogueReaders names, for every shard setting the catalogue build
 // reads, the catalogue function whose output the setting changes.
 var catalogueReaders = map[string]string{
+	"SRO_NASRUN":                             "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN_UNIQUE_DROPS into the honor token shops",
+	"SRO_NASRUN_UNIQUE_DROPS":                "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN into the honor token shops",
 	"SRO_ATTACK_PET_EXPANSION":               "BuildItems and BuildPetGearRule read it (companion.AttackPetExpansionEnabled): items.json's petGear rows and droptables.json's petGear rule",
 	"SRO_BETA_MASTERY":                       "run passes it (progression.BetaMasteryFromEnv) to BuildLevels: levels.json's beta mastery allowance",
 	"SRO_LEVEL_CAP":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",
@@ -145,7 +147,6 @@ var catalogueExempt = map[string]string{
 	"SRO_KILL_STATS":                           "staff telemetry; no catalogue file carries it",
 	"SRO_CONSIGNMENT":                          "the player market's escrow; no catalogue file carries listings",
 	"SRO_REFERRALS":                            "account referrals for the website; no catalogue file carries them",
-	"SRO_NASRUN":                               "an avatar socket rule at runtime; items.json publishes the Spirit rows only when the build imported them",
 	"SRO_MAGIC_CUBE":                           "a bag deposit/withdraw rule at runtime; items.json publishes the cube rows only when the build imported them",
 	"SRO_TOMB_TREASURE_BOXES":                  "four tomb NPCs, their open event and a key drop at runtime; the catalogue publishes no NPC talk or event drop, and items.json publishes the keys either way",
 	"SRO_CONNECTION_JOURNAL":                   "staff census and the status page's people counts; no catalogue file carries it",

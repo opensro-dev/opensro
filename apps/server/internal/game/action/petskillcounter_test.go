@@ -20,6 +20,13 @@ TestPetSkillCounterFrame
 ================
 */
 func TestPetSkillCounterFrame(t *testing.T) {
+	for _, ready := range []bool{false, true} {
+		frame := (petCounterCounts{gid: 33554433, huntReady: ready}).frame()
+		source := binary.LittleEndian.Uint32(frame.Payload[13:])
+		if (frame.Payload[12] != 0) != ready || (source != 0) != ready {
+			t.Fatalf("inconsistent hunt readiness: %x", frame.Payload)
+		}
+	}
 	rt, clock, c, _ := newPetCombatRuntime(t, 100000, attackPetBand)
 	makeTrainedPet(rt, c, "COS_P_BEAR_090", 90)
 	rt.AttackPetExpansion = true

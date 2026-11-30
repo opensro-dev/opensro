@@ -5,6 +5,7 @@ item-mall-layout.ts - native Item Mall page composition
 
 Authored resources own geometry, textures and fonts. This module selects the
 sections created by each native owner and describes the programmatic menu.
+Premium tab captions use the server's labels, including carried v1.696 tabs.
 
 ===========================================================================
 */
@@ -198,15 +199,13 @@ names its sub-categories, and v1.150 carries no string for them, so the
 captions are the port's literals. category and position are the tab's
 shop codename and its index within it; a tab the later mall does not
 rename answers undefined and the renderer falls back to the server's
-label.
+label. Premium always uses the server's labels: its optional v1.696
+Awakening Item and Others tabs keep their own names and order.
 ================
 */
 export function mallTabCaptionLater( category: string, position: number ): string | undefined {
 	if ( category === "MALL_HOT" ) {
 		return [ "Halloween Exclusive", "Halloween Models", "Recommended" ][position];
-	}
-	if ( category === "MALL_PREMIUM" ) {
-		return [ undefined, "Gears", "Others" ][position];
 	}
 	if ( category === "MALL_ARCHEMY" ) {
 		return [ undefined, undefined, "Others" ][position];

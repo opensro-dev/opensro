@@ -15,12 +15,14 @@ import later_fixtures  # noqa: E402
 import json
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
 import cap110_items as items  # noqa: E402
+import cap110_monsters  # noqa: E402
 import alexandria_npcs as characters  # noqa: E402
 import hashlib
 import os
@@ -238,6 +240,17 @@ class PackTests(unittest.TestCase):
 
 
 # ================
+# pet_skill
+#
+# A later skilldata row: service, id, codename, MSKILL original at 6.
+# ================
+def pet_skill(identity, code, original=0):
+	row = ["0"] * 118
+	row[0], row[1], row[3], row[6] = "1", str(identity), code, str(original)
+	return row
+
+
+# ================
 # fake_pet_closure
 #
 # Stands in for the resource closure: the model each request names is
@@ -253,13 +266,35 @@ def fake_pet_closure(pending, native, staging, archives, posture=None):
 		raise ValueError("missing Data resource: res/cos/cat.ddj")
 	records = []
 	for archive, path in sorted(pending):
-		if archive != "Data" or not path.endswith(".bsr"):
+		if (archive, path.rsplit(".", 1)[-1]) not in (("Data", "bsr"), ("Media", "ddj")):
 			continue
 		target = staging / packer.shared.FOLDERS[archive] / path
 		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(b"model")
+		target.write_bytes(b"model" if archive == "Data" else b"portrait")
 		records.append({"archive": archive, "path": path, "source": "later", "sha256": "x"})
 	return records
+
+
+class ExportArchiveTests(unittest.TestCase):
+	# ================
+	# test_particles_folder_feeds_only_the_particles_archive
+	#
+	# A particle texture under the export's particles/ folder resolves at
+	# its Particles.pk2 path, and Data/Media never see it.
+	# ================
+	def test_particles_folder_feeds_only_the_particles_archive(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			(root / "particles" / "textures").mkdir(parents=True)
+			(root / "particles" / "textures" / "oura_25.ddj").write_bytes(b"glow")
+			(root / "res").mkdir()
+			(root / "res" / "spark.efp").write_bytes(b"efp")
+			archives = packer.export_archives(root)
+			blob, particles = archives["Particles"]
+			self.assertEqual(sorted(particles), ["res/spark.efp", "textures/oura_25.ddj"])
+			self.assertEqual(packer.sro_pk2.payload(blob, particles["textures/oura_25.ddj"]), b"glow")
+			self.assertNotIn("textures/oura_25.ddj", archives["Data"][1])
+			self.assertNotIn("particles/textures/oura_25.ddj", archives["Data"][1])
 
 
 class PetPackTests(unittest.TestCase):
@@ -268,30 +303,51 @@ class PetPackTests(unittest.TestCase):
 	#
 	# The avatar export plus four pet kinds: a fresh dog, a cat whose
 	# closure fails, a bird with no model in either tree, and the native
-	# wolf. The native tree carries the wolf.
+	# wolf. The native tree carries the wolf. goldpig adds the Gold Pig
+	# and the Black Pig model only this archive ships (an archive kind).
 	# ================
-	def stage(self, root):
+	def stage(self, root, goldpig=False):
 		export, native = PackTests.stage(self, root)
 		text_root = export / "server_dep" / "silkroad" / "textdata"
 		(export / "res" / "cos").mkdir(parents=True)
 		(export / "res" / "cos" / "newpet.bsr").write_bytes(b"dog")
 		(export / "res" / "cos" / "cat.bsr").write_bytes(b"cat")
+		(export / "icon" / "cos").mkdir(parents=True)
+		(export / "icon" / "cos" / "cos_p_dog.ddj").write_bytes(b"portrait")
+		dog = char_row("COS_P_DOG", 9001)
+		dog[characters.ICON_COLUMN] = "cos\\cos_p_dog.ddj"
+		# The archive keeps the later 104-column layout: the default skill
+		# sits at the later column, and it chains to 400 (MSKILL original).
+		dog[characters.LATER_DEFAULT_SKILL_AT] = "500"
+		skills = [pet_skill(500, "MSKILL_PET_DOG_BITE", 400), pet_skill(400, "MSKILL_PET_BASE"), pet_skill(300, "MSKILL_UNUSED")]
+		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_5000.txt"]]))
+		(text_root / "skilldata_5000.txt").write_bytes(utf16(skills))
 		chars = [
-			char_row("COS_P_DOG", 9001),
+			dog,
 			char_row("COS_P_CAT", 9003, model="cos\\cat.bsr"),
 			char_row("COS_P_BIRD", 9005, model="cos\\bird.bsr"),
 			char_row("COS_P_WOLF_001", 6106),
 		]
 		scrolls = [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG"), scroll("ITEM_PET_CAT", 9004, "COS_P_CAT"),
 			scroll("ITEM_PET_BIRD", 9006, "COS_P_BIRD"), scroll("ITEM_PET_WOLF", 3000, "COS_P_WOLF")]
+		names = {}
+		if goldpig:
+			for model in ("p_goldpig", "p_blackpig"):
+				(export / "res" / "cos" / (model + ".bsr")).write_bytes(model.encode())
+			chars.append(char_row("COS_P_GOLDPIG", 9007, model="cos\\p_goldpig.bsr"))
+			scrolls.append(scroll("ITEM_COS_P_GOLDPIG_SCROLL", 9008, "COS_P_GOLDPIG"))
+			names = {"SN_COS_P_GOLDPIG": "Gold Pig", "SN_ITEM_COS_P_GOLDPIG_SCROLL": "Gold Pig Summon Scroll"}
 		later_fixtures.write_sharded(text_root, "characterdata.txt", {"CharacterData_5000.txt": chars})
 		(text_root / "itemdata.txt").write_bytes(utf16([["ItemData_5000.txt"], ["ItemData_9000.txt"]]))
 		(text_root / "ItemData_9000.txt").write_bytes(utf16(scrolls))
 		texts = importer.tables.table_rows((text_root / "textdata_object.txt").read_bytes())
 		texts += [export_text("SN_" + code, code.title()) for code in ("COS_P_DOG", "ITEM_PET_DOG", "COS_P_CAT", "ITEM_PET_CAT")]
+		texts += [export_text(key, english) for key, english in names.items()]
 		(text_root / "textdata_object.txt").write_bytes(utf16(texts))
 		wolf_chars, wolf_items = native_wolf()
 		base = native / importer.TEXT_ROOT
+		# A native tree always lists its skills; the dog's skills merge onto it.
+		(base / "skilldata.txt").write_bytes(utf16([]))
 		later_fixtures.write_sharded(base, "characterdata.txt", {"characterdata_5000.txt": wolf_chars})
 		rows = importer.tables.table_rows((base / "itemdata_5000.txt").read_bytes())
 		(base / "itemdata_5000.txt").write_bytes(utf16(rows + wolf_items))
@@ -300,8 +356,8 @@ class PetPackTests(unittest.TestCase):
 	# ================
 	# pack
 	# ================
-	def pack(self, folder):
-		export, native = self.stage(Path(folder))
+	def pack(self, folder, goldpig=False):
+		export, native = self.stage(Path(folder), goldpig)
 		output = Path(folder) / "opensro_avatars.zip"
 		with patch.object(packer.shared, "copy_asset_closure", fake_copy), \
 				patch.object(packer.shared, "copy_resource_closure", fake_pet_closure):
@@ -332,8 +388,42 @@ class PetPackTests(unittest.TestCase):
 			self.assertEqual([row[items.CODENAME] for row in scrolls], ["ITEM_PET_DOG"])
 			self.assertEqual([row[0] for row in manifest], [packer.SHARD_NAME, packer.PET_ITEM_SHARD])
 			self.assertIn("data/res/cos/newpet.bsr", names)
+			# The portrait (the character row's icon) rides with the model.
+			self.assertIn("media/icon/cos/cos_p_dog.ddj", names)
 			self.assertNotIn("data/res/cos/cat.bsr", names)
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in texts})
+			# The dog's default skill and its chain ride; an unrelated skill does not.
+			with zipfile.ZipFile(output) as archive:
+				packed = importer.tables.table_rows(archive.read(text + packer.PET_SKILL_SHARD))
+			self.assertEqual(sorted(int(row[1]) for row in packed), [400, 500])
+
+	# ================
+	# test_an_archive_only_model_packs_as_its_inferred_kind
+	#
+	# The Black Pig model has no row anywhere; pet_inference's archive
+	# kind builds it from the Gold Pig's rows, names it, and packs it.
+	# Nullsfav (monsown.bsr) has no model in this export, so it is left
+	# out as any model-less pet is.
+	# ================
+	def test_an_archive_only_model_packs_as_its_inferred_kind(self):
+		with tempfile.TemporaryDirectory() as folder:
+			_native, output, report = self.pack(folder, goldpig=True)
+			self.assertIn("COS_P_BLACKPIG", report["pets"])
+			excluded = {entry["family"]: entry["missing"] for entry in report["petsExcluded"]}
+			self.assertEqual(excluded["COS_P_NULLSFAV"], ["model"])
+			text = "media/" + importer.tables.TEXTDATA
+			with zipfile.ZipFile(output) as archive:
+				names = archive.namelist()
+				chars = importer.tables.table_rows(archive.read(text + packer.PET_CHAR_SHARD))
+				scrolls = importer.tables.table_rows(archive.read(text + packer.PET_ITEM_SHARD))
+				texts = importer.tables.table_rows(archive.read(text + "textdata_object.txt"))
+			black = [row for row in chars if row[characters.CODENAME_COLUMN] == "COS_P_BLACKPIG"]
+			self.assertEqual(black[0][characters.MODEL_COLUMN], "cos\\p_blackpig.bsr")
+			self.assertIn("ITEM_COS_P_BLACKPIG_SCROLL", [row[items.CODENAME] for row in scrolls])
+			self.assertIn("data/res/cos/p_blackpig.bsr", names)
+			english = {row[1]: row[characters.TEXT_ENGLISH_COLUMN] for row in texts}
+			self.assertEqual(english["SN_COS_P_BLACKPIG"], "Black Pig")
+			self.assertEqual(english["SN_ITEM_COS_P_BLACKPIG_SCROLL"], "Black Pig Summon Scroll")
 
 	# ================
 	# test_the_importer_takes_the_packed_pet
@@ -347,13 +437,18 @@ class PetPackTests(unittest.TestCase):
 			pin = Path(folder) / "pins.json"
 			pin.write_text(json.dumps({"format": importer.AVATARS_PIN_FORMAT,
 				"sha256": hashlib.sha256(output.read_bytes()).hexdigest()}), encoding="utf-8")
+			# The build imports into the tree that already holds the native
+			# tables (the variant root), so the staged tree starts from them.
 			staged = Path(folder) / "staged"
-			staged.mkdir()
+			shutil.copytree(native / importer.TEXT_ROOT, staged / importer.TEXT_ROOT)
 			with patch.object(pet_import, "AVATARS_PIN_FILE", pin), \
 					patch.dict(os.environ, {pet_import.AVATARS_ENV: str(output)}, clear=True):
 				imported = pet_import.add_archive_pets(native, staged)
 			self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
 			self.assertTrue((staged / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())
+			# The dog's default skill merged with its chain.
+			merged = cap110_monsters.tree_skills(staged / importer.TEXT_ROOT, "")
+			self.assertTrue({"MSKILL_PET_DOG_BITE", "MSKILL_PET_BASE"} <= {row[3] for row in merged})
 
 
 if __name__ == "__main__":

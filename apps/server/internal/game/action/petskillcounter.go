@@ -34,13 +34,13 @@ petCounterCounts
 The counts one counter frame carries. The eleven scalars are all the
 publication ever reads off the live records: the pet's GID and
 resolve stacks, the trained forty-attack cycle and bear/owner hit
-counters, the wolf kit's four counters plus its hunt target, and a
+counters, the wolf and owner counters, and a
 penguin's two stacks and hourglass.
 ================
 */
 type petCounterCounts struct {
 	gid          uint32
-	target       uint32
+	huntReady    bool
 	attacks      uint8
 	bear         uint8
 	owner        uint8
@@ -49,7 +49,6 @@ type petCounterCounts struct {
 	ownerExecute uint8
 	blood        uint8
 	ownerBlood   uint8
-	hunt         uint8
 	tail         [petCounterTailBytes]uint8
 	penguin      bool
 }
@@ -86,10 +85,9 @@ func petSkillCounterCounts(state *petSession, gid uint32) (petCounterCounts, boo
 		counts.owner = uint8(state.trained.counterHits[1])
 		counts.wolf = state.wolfHits[0]
 		counts.ownerExecute = state.wolfHits[1]
-		counts.blood = state.wolf.blood[0]
-		counts.ownerBlood = state.wolf.blood[1]
-		counts.hunt = state.wolf.huntHits
-		counts.target = state.wolf.huntTarget
+		counts.blood = state.wolf.blood[wolfBloodPet].count
+		counts.ownerBlood = state.wolf.blood[wolfBloodOwner].count
+		counts.huntReady = state.wolf.hunt.ready
 	}
 	if counts.penguin {
 		counts.tail = [petCounterTailBytes]uint8{state.penguin.stacks[0], state.penguin.stacks[1], state.penguin.hourglass}
@@ -118,8 +116,12 @@ func (counts petCounterCounts) view() [22]byte {
 	view[9] = counts.ownerExecute
 	view[10] = counts.blood
 	view[11] = counts.ownerBlood
-	view[12] = counts.hunt
-	binary.LittleEndian.PutUint32(view[13:], counts.target)
+	if counts.huntReady {
+		view[12] = 1
+		// Pounce is readied on the wolf itself. Older clients require a
+		// nonzero object ID here whenever the readiness flag is set.
+		binary.LittleEndian.PutUint32(view[13:], counts.gid)
+	}
 	if counts.penguin {
 		copy(view[petCounterBodyBytes:], counts.tail[:])
 	}

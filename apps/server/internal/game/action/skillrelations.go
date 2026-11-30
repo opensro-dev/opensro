@@ -239,12 +239,16 @@ func (rt *Runtime) monsterTargetRefusal(attacker *enterworld.Character, target m
 ================
 monsterBodyProtected
 
-Whether a monster's body mode refuses every attack (modes 2 through 4,
-as for a player target).
+Whether a direct attack on a monster answers the native 0x3020 refusal: a
+protected body mode (2 through 4, as for a player target) or inert scenery
+(a Magic POP summon flower). This is the attack refusal alone: the victim
+scans and the damage doors exclude inert scenery, never a body mode, so a
+Pandora box stays a candidate and still takes its scripted damage.
 ================
 */
 func monsterBodyProtected(target monster.Instance) bool {
-	return target.BodyStatus >= mercenaryBodyProtectedFirst && target.BodyStatus <= mercenaryBodyProtectedLast
+	return target.InertScenery ||
+		target.BodyStatus >= mercenaryBodyProtectedFirst && target.BodyStatus <= mercenaryBodyProtectedLast
 }
 
 /*

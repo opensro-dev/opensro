@@ -68,6 +68,10 @@ words). GID tells a recipient from a later character of the same name.
 type FieldRecipient struct {
 	Name string
 	GID  uint32
+	// Monster marks a field recipient that is a live monster (the Magic
+	// POP slow flower's selector 16), not a player. Port-only, not native:
+	// every v1.150 buff field selects characters.
+	Monster bool
 }
 
 /*
@@ -90,6 +94,10 @@ type Object struct {
 	// OwnerEffect is the planter's buff-board instance that mirrors a combat
 	// trap's life (lnks board word); zero for quest traps.
 	OwnerEffect uint32
+	// AnchorGID is a monster whose life the object follows: a field planted
+	// by a summon flower retires with its flower, as the flower retires with
+	// it (port-only, not native: no v1.150 field is anchored to a monster).
+	AnchorGID uint32
 	// Tracked is a buff field's recipient set, in admission order. Only
 	// Track replaces it; snapshots carry a copy.
 	Tracked []FieldRecipient

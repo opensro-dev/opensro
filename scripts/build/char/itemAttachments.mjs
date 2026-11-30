@@ -29,7 +29,8 @@ import { characterMaterialVariants } from "./materialVariants.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
-import { AMBIENT_MODIFIER_KIND } from "./equipmentParticles.mjs";
+import { AMBIENT_MODIFIER_KIND, ANIMATION_MODIFIER_KIND } from "./equipmentParticles.mjs";
+import { authoredAnimationBindings } from "./authoredAnimationBindings.mjs";
 import { publicAssetsRoot } from "../world/paths.mjs";
 
 const publicAssets = publicAssetsRoot;
@@ -326,7 +327,10 @@ buildAuxiliarySet
 One resource drawn as its own animated handle: its private skeleton and
 BANs stay its own, attached under its .bsr skeleton socket. Rebinding these
 bones into the body would lose their motion. The entry carries the
-resource's ambient particle set, which rides the animated bones.
+resource's ambient particle set, which rides the animated bones, and its
+animation-keyed (kind 1) sets with the state bindings that select them:
+the handle is its own resource, so its sets fire on its own states (the
+fairy wings key state 0 and 7), as a booth's do.
 ================
 */
 export async function buildAuxiliarySet( bsrPath, glb, part ) {
@@ -337,10 +341,15 @@ export async function buildAuxiliarySet( bsrPath, glb, part ) {
 	// standSharesWalk: a one-motion part (one BAN for every state) still
 	// needs its stand clip, which the runtime starts it on.
 	const avatar = await assembleAvatar( bsrPath, { slotForMesh: () => `part:${part}`, standSharesWalk: true } );
+	// Bindings first: a state whose BAN no role exported adds its native role.
+	const animationBindings = await authoredAnimationBindings( bsr, avatar.clips, loadOptionalDataAsset );
 	const clips = avatar.clips.map( c => c.role );
 	if ( !clips.includes( "stand" ) ) throw Error( `Missing auxiliary initial track ${bsrPath}` );
 	writeIntoPublicTreeSync( path.join( publicAssets, glb.slice( "/assets/".length ) ), avatarToGlb( avatar ) );
-	const ambient = bsr.particleModifiers.filter( m => m.kind === AMBIENT_MODIFIER_KIND );
+	const particles = bsr.particleModifiers.filter( m =>
+		m.kind === AMBIENT_MODIFIER_KIND || m.kind === ANIMATION_MODIFIER_KIND
+	);
+	const animated = particles.some( m => m.kind === ANIMATION_MODIFIER_KIND );
 	return {
 		glb,
 		parts: [ part ],
@@ -349,7 +358,8 @@ export async function buildAuxiliarySet( bsrPath, glb, part ) {
 		bone: bsr.skeletonAttachBone,
 		clips,
 		environmentModifiers: bsr.environmentModifiers,
-		...(ambient.length ? { particleModifiers: ambient } : {})
+		...(particles.length ? { particleModifiers: particles } : {}),
+		...(animated ? { animationBindings, modifierSets: bsr.modifierSets } : {})
 	};
 }
 

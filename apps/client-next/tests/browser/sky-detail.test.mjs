@@ -56,6 +56,7 @@ test(
 					perPixelLighting: false,
 					msaa: false,
 					skyDetail: false,
+					hideWeather: false,
 					smoothCamera: false,
 					enchantSparks: false,
 					vHidesCompanions: false

@@ -3,9 +3,9 @@
 
 drops.go - the Devil's Spirit lucky drops on a unique kill
 
-Port-only, not native (#3456 step 3d), on with SRO_NASRUN like the
-tokens they ride beside (tokens.go). The owner picked the odds
-(2026-11-16, #3456; raised 2026-11-27 in #general): on a unique kill,
+Port-only, not native (#3456 step 3d), on with both SRO_NASRUN and
+SRO_NASRUN_UNIQUE_DROPS like the tokens they ride beside (tokens.go). The
+owner picked the odds (2026-11-16, #3456; raised 2026-11-27 in #general): on a unique kill,
 each eligible contributor rolls for a Devil's Spirit (10 % on an easy
 unique, 20 % on a hard one) and for Sabakun's jewel (90 %) under
 normal loot rights - that is, the
