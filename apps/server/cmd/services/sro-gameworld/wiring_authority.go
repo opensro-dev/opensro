@@ -160,6 +160,9 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 	if err := loot.InitRoc(textdataDir, monster.RocEnabled()); err != nil {
 		return authorityTextdata{}, err
 	}
+	if err := loot.InitTempleEntry(textdataDir, monster.ForgottenWorldEntryEnabled()); err != nil {
+		return authorityTextdata{}, err
+	}
 	// Later-native (#3502): the title table every name line resolves
 	// through; no switch, and a missing generated file leaves ids
 	// unresolved (game/title).

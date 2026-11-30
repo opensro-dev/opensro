@@ -69,6 +69,32 @@ func (s *MonsterState) BeginSummon(divisionID string, expected monster.Instance,
 	return s.createSummonLocked(state, parent, skill, nowMs, actionRanges)
 }
 
+/*
+================
+summonRingPoint
+
+The native summon landing point around its summoner: the banded spawn
+radius draw (70/101 outer third, 20/101 middle, 11/101 inner), then a
+uniform distance inside that third and a uniform angle, applied to x and
+z. The caller still owns the ground resolve and the child's creation, so
+a refused point skips that child, as the native factory may return null.
+================
+*/
+func summonRingPoint(refObjID uint32, pose monster.Pose, radius float64, draw func() uint32) monster.SpawnPoint {
+	third := float64(float32(radius / 3))
+	roll := draw() % 101
+	base := 0.0
+	if roll < 70 {
+		base = 2 * third
+	} else if roll < 90 {
+		base = third
+	}
+	distance := float64(float32(base + float64(draw())/32767*third))
+	angle := float64(float32(float64(draw()) / 32767 * 6.2831854820251465))
+	return normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: refObjID, RegionID: pose.RegionID,
+		X: pose.X + math.Cos(angle)*distance, Y: pose.Y, Z: pose.Z + math.Sin(angle)*distance})
+}
+
 func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent monster.Instance, skill monster.SummonSkill, nowMs int64, actionRanges map[uint32]float64) ([]monster.Instance, bool) {
 	mover, ok := state.movers.lookup(parent.Gid)
 	if !ok {
@@ -94,17 +120,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 			// The banded spawn-radius draw: 70/101 outer third, 20/101
 			// middle, 11/101 inner;
 			// then a uniform radius within that third and a uniform angle.
-			third := float64(float32(radius / 3))
-			roll := monster.SummonRandomWord(s.random()) % 101
-			base := 0.0
-			if roll < 70 {
-				base = 2 * third
-			} else if roll < 90 {
-				base = third
-			}
-			distance := float64(float32(base + float64(monster.SummonRandomWord(s.random()))/32767*third))
-			angle := float64(float32(float64(monster.SummonRandomWord(s.random())) / 32767 * 6.2831854820251465))
-			spawn := normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X + math.Cos(angle)*distance, Y: pose.Y, Z: pose.Z + math.Sin(angle)*distance})
+			spawn := summonRingPoint(ref.RefObjID, pose, radius, s.randomWord)
 			spawn, valid := s.resolveSpawnGround(spawn, pose.Y)
 			if !valid {
 				continue

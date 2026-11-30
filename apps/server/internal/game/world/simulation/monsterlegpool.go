@@ -560,7 +560,8 @@ func planLegActor(owned *MonsterMoverOps, plan *legPlan, work legBatchWork) {
 		}
 	}()
 	actor := plan.actor
-	if actor.instance.Ref.TrainingDummy {
+	// Owner decision (port choice): same passive rule as the serial leg.
+	if actor.instance.Ref.TrainingDummy || actor.instance.Ref.TemplePillar() {
 		return
 	}
 	plan.frames, plan.targeted = owned.advanceInstanceStep(

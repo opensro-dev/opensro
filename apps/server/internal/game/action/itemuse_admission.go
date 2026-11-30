@@ -14,6 +14,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 /*
@@ -73,6 +74,7 @@ const (
 	itemUseMonsterSummonScroll
 	itemUseExpScroll
 	itemUseExpansion
+	itemUseTempleHole
 	itemUseSummonFlower
 )
 
@@ -101,6 +103,11 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// the handler re-checks each scroll's own flag (commerce/equipswitch.go).
 	if _, ok := commerce.EquipSwitchScrollByCodename(ref.Codename); ok {
 		return itemUseEquipSwitch
+	}
+	// The reference server's expendable-use switch sends 3/3/12/7 to the
+	// Hole handler (forgotten-world-entry-v1188.md claim 4.1).
+	if ref.TypeIDs == templeHoleTypeIDs && monster.ForgottenWorldEntryEnabled() {
+		return itemUseTempleHole
 	}
 	if ref.TypeIDs == [4]int64{3, 3, 12, 1} {
 		return itemUseMercenary

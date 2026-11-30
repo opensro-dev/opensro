@@ -74,6 +74,11 @@ const (
 	// errCodeGateMoveFailed is the low byte the reference case 3 answers
 	// when the resolved point cannot be entered (its move failure).
 	errCodeGateMoveFailed uint8 = 0x03
+	// errCodeGateNoRight is the low byte of the gate access rule's refusal
+	// (0x1C2F): the native gate click runs its rule before anything else
+	// and answers a character other than the gate's owner with it
+	// (Forgotten World gate access finding, claim 3).
+	errCodeGateNoRight uint8 = 0x2f
 )
 
 /*
@@ -151,6 +156,13 @@ type questGate struct {
 	// label names a persistent-world gate's move in the store and the
 	// log (travelFixedGate).
 	label string
+	// Port choice: entry gate lives until this layer closes.
+	// Native: only ownerID sees or enters it (gate access finding); the port
+	// sends the gate to its owner where v1.188 broadcasts and the client
+	// skips it.
+	layer   instance.Lease
+	owner   string
+	ownerID int64
 }
 
 /*
@@ -192,6 +204,23 @@ quest gates' last recall point.
 ================
 */
 func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *travelPoint) (uint32, bool) {
+	return rt.spawnOffsetGate(questGate{world: world, spawn: fell, to: to})
+}
+
+/*
+================
+spawnOffsetGate
+
+The ordinary exit-gate placement with all gate identity set before add.
+Native: the Hole's gate admits only its user and no other player's client
+shows it, so a Hole gate must never be visible in the book before its
+owner is installed; the port publishes it to that one session where v1.188
+broadcasts and the client skips it (gate access finding). The scope tick
+runs apart from the item-use lane. Shared exit gates retain their zero
+owner.
+================
+*/
+func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
 	if rt.portals == nil || rt.portals.questGate == nil {
 		return 0, false
 	}
@@ -205,11 +234,11 @@ func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *t
 	if len(book.byGID) >= questGateGIDSpan {
 		return 0, false
 	}
-	spawn := fell
-	spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
-	spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
-	spawn.Angle = uint16(roll() * 65536)
-	return book.add(questGate{world: world, spawn: spawn, rows: []uint8{questGateRecallPoint}, to: to})
+	gate.spawn.X += roll()*questGateOffsetSpan + questGateOffsetMin
+	gate.spawn.Z += roll()*questGateOffsetSpan + questGateOffsetMin
+	gate.spawn.Angle = uint16(roll() * 65536)
+	gate.rows = []uint8{questGateRecallPoint}
+	return book.add(gate)
 }
 
 /*
@@ -335,16 +364,17 @@ func (rt *Runtime) questGateDef(gate questGate) simulation.NpcDef {
 		building = rt.portals.questGate
 	}
 	return simulation.NpcDef{
-		ObjectID:      gate.gid,
-		RefObjID:      building.ref,
-		TidWord:       building.tid,
-		Codename:      building.code,
-		NameStrID:     building.nameStrID,
-		AuthoredSpawn: true,
-		Spawn:         gate.spawn,
-		Teleport:      &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
-		TalkFlags:     simulation.NpcTalkFlagTeleportGate,
-		Services:      simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
+		ObjectID:        gate.gid,
+		OnlyCharacterID: gate.ownerID,
+		RefObjID:        building.ref,
+		TidWord:         building.tid,
+		Codename:        building.code,
+		NameStrID:       building.nameStrID,
+		AuthoredSpawn:   true,
+		Spawn:           gate.spawn,
+		Teleport:        &simulation.TeleportGateBounds{Radius: building.radius, Height: building.height},
+		TalkFlags:       simulation.NpcTalkFlagTeleportGate,
+		Services:        simulation.NpcServices(0).With(simulation.NpcServiceTeleportGate),
 	}
 }
 
@@ -352,12 +382,28 @@ func (rt *Runtime) questGateDef(gate questGate) simulation.NpcDef {
 ================
 questGateFor
 
-The gate a gid names, when it stands in the character's own world. The
-second result reports a gate gid at all (a gate in another world is
-still the gate band's, never another owner's object).
+The gate a gid names, when it stands in the character's own world and may
+be shown to it (templeGateVisibleTo). The second result reports a gate gid
+at all (a gate in another world is still the gate band's, never another
+owner's object).
 ================
 */
 func (rt *Runtime) questGateFor(division string, c *enterworld.Character, gid uint32) (questGate, bool, bool) {
+	gate, here, isGate := rt.questGateForUse(division, c, gid)
+	return gate, here && templeGateVisibleTo(gate, c), isGate
+}
+
+/*
+================
+questGateForUse
+
+The gate a gid names when it stands in the character's own world, whether
+or not it is shown to it: a use of someone else's owner-only gate answers
+its access refusal rather than an unknown gid, as native does
+(Forgotten World gate access finding, claim 3).
+================
+*/
+func (rt *Runtime) questGateForUse(division string, c *enterworld.Character, gid uint32) (questGate, bool, bool) {
 	book := &rt.questGates
 	book.mu.Lock()
 	gate, ok := book.byGID[gid]
@@ -414,6 +460,11 @@ teleport service), then case 3 (the quest operation bit 0x1C17, a
 summoned transport 0x1C10, the gate's own requirement - the quest gates
 carry none - the choice in range, else 2), then the move to the resolved
 point, leaving the instance like the layer's own return does.
+
+A gate that names an owner runs its access rule before the port's own
+selection guard: a character other than the owner is refused with the
+native 0x1C2F, even though its client never received the gate to select
+(Forgotten World gate access finding, claim 3).
 ================
 */
 func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid uint32, choice uint8) OpResult {
@@ -422,11 +473,14 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	if selected, ok := rt.Selected.Get(division, c.Name); !ok || selected != gid {
+	gate, here, _ := rt.questGateForUse(division, c, gid)
+	if !here {
 		return portalFailure(2)
 	}
-	gate, here, _ := rt.questGateFor(division, c, gid)
-	if !here {
+	if !templeGateVisibleTo(gate, c) {
+		return portalFailure(errCodeGateNoRight)
+	}
+	if selected, ok := rt.Selected.Get(division, c.Name); !ok || selected != gid {
 		return portalFailure(2)
 	}
 	def := rt.questGateDef(gate)
@@ -438,6 +492,12 @@ func (rt *Runtime) handleQuestGate(division string, c *enterworld.Character, gid
 	}
 	if rt.QuestTravelBlocks != nil && rt.QuestTravelBlocks(c)&operationMaskQuestTravel != 0 {
 		return portalFailure(errCodeGuideQuestBlock)
+	}
+	if gate.layer.ID != 0 {
+		if int(choice) >= len(gate.rows) {
+			return portalFailure(2)
+		}
+		return rt.enterTempleGate(division, c, gate)
 	}
 	if rt.hasSummonedTransportCOS(c) {
 		return portalFailure(errCodeGuideTransport)

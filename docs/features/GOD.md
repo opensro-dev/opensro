@@ -1,20 +1,21 @@
-# Optional GOD temple worlds: Togui Village, Flame Mountain, Shipwreck
+# Optional Forgotten World (GOD temple worlds): Togui Village, Flame Mountain, Shipwreck
 
 Port-only, not native. The default stays v1.150, and the switch below is off by default. The three worlds are
-the port's temple bands (the 22 instanced worlds 63-84, #1800 step 3): this import builds their kinds, nests
+Forgotten World, called the port's temple bands in code (the 22 instanced worlds 63-84, `INS_GOD_*`, #1800 step 3): this import builds their kinds, nests
 and regions from the two later sources the #3271 inventory names - the ISRO-R retail shard backup's authored
 nests and the v1.696 client's character rows and map archives. Native rows, IDs and names never change.
 
 ## Switches
 
-No new switch: the worlds already ride `SRO_CAP110_TEMPLE`, and this import is what the build side of that
-switch now runs. The pairing rule is unchanged - the importer and the server loader both refuse
-`SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
+The worlds ride `SRO_CAP110_TEMPLE`. Their separate entry loop is built behind
+`SRO_FORGOTTEN_WORLD_ENTRY`, off by default and requiring the temple switch. The importer and server loader
+refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_CAP110_TEMPLE` | Build and server | The GOD temple worlds: their kinds, `cap110-temple.txt`, and their regions' terrain. Needs `SRO_CAP110_MONSTERS` |
+| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World; off by default, requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
@@ -49,19 +50,95 @@ These are inferences and port choices, not native evidence:
   71-89, Shipwreck 91-109) and grades 0, 1, 3, 6, 8, inside the temple loader's wider 35-109 window
   (`monster/temple.go`). Nothing raises the player level cap.
 - **NPC rows stay out.** The export also places the worlds' 132 NPC attendants (instance and field NPCs, all
-  level 0). They are roster content for the NPC slice, not monsters, and never reach the population or the shard.
-- **No authored loot.** The import writes no reward table; the kinds drop on the native posture.
+  level 0). They are roster content for the NPC slice (#4891), not monsters, and never reach the population
+  or the shard.
+- **No authored loot.** The import writes no reward table; the kinds drop on the native posture. v1.188's
+  region drops are #4892.
 - **Identity band.** The import's character and skill shards own the 190000 band (120000 is the cap-110
   family's, 130000-150000 the pet import's, 160000 the Sky Temple's, 170000 Jupiter's, 180000 the second
   hunting grounds'). Identities are marker-persistent across rebuilds.
 - **Region names.** The later client codes all 497 regions `xxx` and its zone-name table carries no rows for
   them; the only authored names are the Korean regioncode names. The merge adds no code or zone rows rather
-  than inventing any.
+  than inventing any. v1.188's `_RefRegion` names the four areas (#4893).
 - **Entry and driving rules are the admission slice's** (#1800 step 3 slice 4: entry, the per-band level
   refusal, party layering, and what the second spawn kind does at spawn time - until then it rides the row as
   a preserved fact, as `monster/temple.go` records). Flame Mountain's interior geometry is the later client's
-  DOF tree, published into the client's dungeon catalogue by its own slice (the Jupiter interiors' #3295
-  posture). Until those land, the bands stand registered with their populations and terrain, and no way in.
+  DOF tree, published into the client's dungeon catalogue by its own slice (#4890, the Jupiter interiors'
+  #3295 posture). Until those land, the bands stand registered with their populations and terrain, and no way in.
 
 The server side is unchanged by this import: `monster.AppendTemple` reads `cap110-temple.txt` behind the same
 switch, `world/temple` owns the band identity table, and `instance.TempleDefinitions` registers the worlds.
+
+
+## Forgotten World entry: Phase 1
+
+The entry chain is a qualifying open-world normal-monster kill → Dimension Pillar → its death summon
+skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allocated world's start position.
+The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
+no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
+`GROUP_INS_GOD` entry cooldown (300 minutes). Flame Holes refuse with `0x183e` until the interior ships.
+Later slices: the in-world trigger engine and BIG_GATE structures (#4889), the Flame Mountain interior
+(#4890), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall, quests and
+elite damage are #4490's (U9-04, U17-03, U3-10).
+
+The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
+starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
+entry keeper only when it enters. Same-allocation re-entry keeps the keeper's original expiry; another
+allocation refuses with `0x1C32`, including after logout and restart. The native server records a layer;
+the port adds a random 64-bit allocation nonce because packed layer IDs are reused (port choice, finding
+claim 6). The layer owner holds that nonce, and the character persists `{layer, allocation, expiry}` at
+the top level of schema 62 so a prior binary preserves it on a rewrite. No client notice packet is added.
+
+A layer's absolute deadline closes it after two hours. An empty layer remains available for ten minutes
+from allocation or the last resident's departure; entry resets that empty clock. Closure removes the gate
+and returns residents to their InstanceReturn anchor. Login into a closed allocation restores the anchor
+or the appointed rebirth point, without allocating a world from a saved packed ID. Gate access is checked
+in one function.
+
+Two rules the first entry build had as port choices are native:
+
+- **A Hole works anywhere outside an instance world.** Neither the server nor either client tests a town,
+  a safe zone, a region type or a region flag; `0x184b` is the only location refusal, and it is a Type-1
+  (instance) world. The clients' town wording is the message for that refusal.
+- **The Hole's gate is owner-only.** It admits only the character who used the Hole, never a party member,
+  and another player's client never shows it. A use by anyone else answers the access rule's refusal
+  `0x1C2F`. The port realises "not shown" by sending the gate to its owner alone, where v1.188 broadcasts
+  it into the layer and the client skips it: the same result for every player.
+
+A pillar that a qualifying kill spawns lands on the native 300-unit banded ring around the killer: 70 of
+101 rolls land in 200..300 units, 20 in 100..200 and 11 in 0..100, with a uniform angle and a facing
+drawn apart (the trigger action's LOAD_MONSTER placement). The spawn resolves both the killer's point and
+the landing point, then line-checks the walk between them: a blocked walk leaves the rarity-0 pillar
+unspawned instead of moving it onto the killer, where a monster of another rarity lands there. The pillar
+summons its authored `ENVY_DROP` monsters only when it dies: its one skill is a death skill cast once in
+the dead state, its tactics carry no aggression, and nothing fires while it lives. Each `ENVY_DROP` lands
+on its own point of the ordinary skill-summon ring around the pillar, independent of the corpse.
+
+The retail backup's 22 Hole drop rows preserve their authored 0..1 tries and ratios 0.3/0.2/0.2/0.1 by
+grade, so the effective per-kill rate includes the zero-try outcome. `import_temple_entry_evidence.py`
+reads only this hash-pinned retail backup; the older loot evidence generator remains unchanged.
+
+The Nomad job variable is outside the worktree in the private ops tree and has not been applied here.
+The entry flag remains off by default, and `config/shard-settings.json` is unchanged.
+
+The entry slice's rules are:
+
+| Point | Rule |
+| --- | --- |
+| Pillar lifetime and caps | Port choice: no cap; ordinary spawned monster until killed or its area unloads |
+| Pillar landing | Native: the 300-unit banded ring around the killer; a blocked walk drops the rarity-0 pillar |
+| Pillar summon timing | Native: the only skill is a death skill, cast once in the dead state; nothing while alive |
+| Hole location rule | Native: anywhere in the normal world outside an instance world; no party check on use |
+| Gate access | Native: only the character who used the Hole, no party; other clients never show it |
+| Gate lifetime | Until its destination layer closes |
+| Layer lifetime | Authored two-hour deadline and ten-minute empty-remain interval |
+| Death, return and close | Existing instance behavior and InstanceReturn evacuation |
+| Cooldown client notice | Refusal `0x1C32` only; no invented notification packet |
+
+Native provenance: the research findings `forgotten-world-entry-v1188` (claims 1-7),
+`forgotten-world-hole-location-v1188` (a Hole works anywhere outside an instance world),
+`forgotten-world-gate-access-v1188` (the gate is owner-only and other clients hide it),
+`forgotten-world-pillar-death-summon-v1188` (the pillar summons only on death) and
+`trigger-load-monster-v1188` (the trigger action's landing ring, rarity and parameters), each
+verified against the v1.188 server and clients. The findings cite the disassembly and the shard rows;
+this doc keeps their behaviour, wire words and counts rather than addresses.

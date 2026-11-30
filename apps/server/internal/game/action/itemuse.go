@@ -406,6 +406,12 @@ func (rt *Runtime) handleItemUse(
 			result.Frames = append(result.Frames, rt.updateQuestInventory(character)...)
 			return true
 		}
+		if family == itemUseTempleHole {
+			if len(tail) != 0 {
+				return false
+			}
+			return rt.useTempleHole(divisionID, character, ref, rowIndex, request, nowMs, &result)
+		}
 		if family == itemUseComposite {
 			if len(tail) != 0 {
 				return false

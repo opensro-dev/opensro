@@ -54,7 +54,9 @@ wander mover need.
 ==================
 */
 type MonsterRef struct {
-	RefObjID uint32
+	// Immutable optional v1.188 pillar tactics; no placement is implied.
+	TemplePillarControls *TacticsControls
+	RefObjID             uint32
 	// TrainingDummy is a port-only GM target, never a native monster or reward source.
 	TrainingDummy bool
 	// OneDamageHits: every hit on the monster lands for exactly 1
@@ -338,8 +340,16 @@ func LoadMonsterRefs(textdataDir string) map[uint32]MonsterRef {
 		refs := parseMonsterRefTables(textdataDir, tables)
 		return &refs
 	})
-	// MonsterRef is a flat value, so a copied map is the caller's own.
-	return maps.Clone(*parsed)
+	// Parsed references are immutable values; the caller owns its copied map.
+	refs := maps.Clone(*parsed)
+	if !ForgottenWorldEntryEnabled() {
+		for id, ref := range refs {
+			if strings.HasPrefix(ref.Codename, "MOB_GOD_PILLAR_") {
+				delete(refs, id)
+			}
+		}
+	}
+	return refs
 }
 
 // monsterRefParses shares one parse of the same characterdata tables per
@@ -723,6 +733,20 @@ func textdataSection(cols []string) (string, bool) {
 }
 
 /*
+================
+TemplePillar
+
+One of the seven base Dimension Pillars (forgotten-world-entry-v1188.md
+claim 2). Their tactics rows are attached at load only while
+SRO_FORGOTTEN_WORLD_ENTRY is on, so this is a field read for the AI hot
+paths, never an environment or codename lookup.
+================
+*/
+func (ref MonsterRef) TemplePillar() bool {
+	return ref.TemplePillarControls != nil
+}
+
+/*
 ==================
 BaseCodename
 
@@ -909,11 +933,12 @@ func decodeUTF16LE(buffer []byte) string {
 	return string(utf16.Decode(units))
 }
 
-// elementResist returns the roll-ordered element resists. Columns are
-// frozen, frostbite, burn, shock, poison, zombie; burn and shock swap.
 /*
 ================
 elementResist
+
+elementResist returns the roll-ordered element resists. Columns are
+frozen, frostbite, burn, shock, poison, zombie; burn and shock swap.
 ================
 */
 func elementResist(cols []string) [6]uint8 {

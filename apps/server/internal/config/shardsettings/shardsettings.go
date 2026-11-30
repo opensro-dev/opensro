@@ -185,11 +185,17 @@ var Settings = []Setting{
 	// (#1800). Needs SRO_CAP110_MONSTERS (its drops ride the shared
 	// cap-110 loot catalogue).
 	{Env: "SRO_CAP110_QINSHI", NomadVar: "cap110_qinshi", Default: "off", Catalogue: true},
-	// Port-only, not native: the temple band population and its 22
-	// instanced worlds (#1800 step 3). Needs SRO_CAP110_MONSTERS (the
+	// Port-only, not native: Forgotten World (the GOD temple worlds:
+	// Togui Village, Flame Mountain, the Shipwreck), its population and its
+	// 22 instanced worlds (#1800 step 3). It loads the worlds; entering
+	// them is SRO_FORGOTTEN_WORLD_ENTRY. Needs SRO_CAP110_MONSTERS (the
 	// importer writes cap110-temple.txt only on that pairing, and the
 	// consumer refuses the same pairing at load). "off" is native.
 	{Env: "SRO_CAP110_TEMPLE", NomadVar: "cap110_temple", Default: "off", Catalogue: true},
+	// Port-only, not native: the v1.188 way into Forgotten World (pillars,
+	// Dimension Holes, the owner's gate, the re-entry keeper). Requires
+	// SRO_CAP110_TEMPLE; the loader refuses it alone. "off" is native.
+	{Env: "SRO_FORGOTTEN_WORLD_ENTRY", NomadVar: "forgotten_world_entry", Default: "off", Catalogue: true},
 	// Port-only, not native: the Sky Temple fields A-D population from the
 	// v1.696 client (monster/skytemple.go). The fields ride the Alexandria
 	// variant build; the switch admits their kinds here. "off" is native.

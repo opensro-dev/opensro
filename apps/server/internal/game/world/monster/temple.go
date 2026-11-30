@@ -29,6 +29,7 @@ along as a preserved fact rather than being dropped or refused.
 package monster
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,6 +80,9 @@ the boot composition's job (enterworld), beside this call.
 ================
 */
 func AppendTemple(template Template, textdataDir string, enabled bool) (Template, error) {
+	if ForgottenWorldEntryEnabled() && !enabled {
+		return Template{}, fmt.Errorf("%s requires %s", EnvForgottenWorldEntry, EnvCap110Temple)
+	}
 	if !enabled {
 		return template, nil
 	}
@@ -89,7 +93,36 @@ func AppendTemple(template Template, textdataDir string, enabled bool) (Template
 	if err != nil {
 		return Template{}, fmt.Errorf("temple population: %w", err)
 	}
-	return appendTempleData(template, data)
+	template, err = appendTempleData(template, data)
+	if err != nil || !ForgottenWorldEntryEnabled() {
+		return template, err
+	}
+	data, err = os.ReadFile(filepath.Join(textdataDir, "temple-entry-tactics.txt"))
+	if err != nil {
+		return Template{}, fmt.Errorf("temple entry tactics: %w", err)
+	}
+	var controls map[string]TacticsControls
+	if err := json.Unmarshal(data, &controls); err != nil {
+		return Template{}, fmt.Errorf("temple entry tactics: %w", err)
+	}
+	for _, code := range temple.PillarCodenames() {
+		row, exists := controls[code]
+		if !exists || row.ID == 0 {
+			return Template{}, fmt.Errorf("temple entry missing tactics %s", code)
+		}
+		found := false
+		for id, ref := range template.Refs {
+			if ref.Codename == code {
+				ref.TemplePillarControls = &row
+				template.Refs[id] = ref
+				found = true
+			}
+		}
+		if !found {
+			return Template{}, fmt.Errorf("temple entry missing pillar %s", code)
+		}
+	}
+	return template, nil
 }
 
 /*
@@ -145,3 +178,20 @@ func templeWorldCode(row cap110Nest) (string, error) {
 	}
 	return code, nil
 }
+
+/*
+================
+ForgottenWorldEntryEnabled
+
+Port-only to v1.150. The v1.188 entry loop requires the temple worlds.
+================
+*/
+func ForgottenWorldEntryEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvForgottenWorldEntry))) {
+	case "1", "on", "true":
+		return true
+	}
+	return false
+}
+
+const EnvForgottenWorldEntry = "SRO_FORGOTTEN_WORLD_ENTRY"

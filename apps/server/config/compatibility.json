@@ -6,9 +6,9 @@
 	"server": {
 		"protocolMin": 26,
 		"protocolMax": 27,
-		"storeReadMin": 61,
-		"storeReadMax": 63,
-		"storeWrite": 61,
+		"storeReadMin": 62,
+		"storeReadMax": 64,
+		"storeWrite": 62,
 		"storeUpgradeFrom": 13
 	}
 }
