@@ -190,6 +190,10 @@ export interface NpcTalkInput {
 	// Port-only (#3910): the manager's second page (VSRO 7037DC) replaces
 	// the menu with its register row; the end row still closes it.
 	readonly battleArenaPageRows?: readonly { readonly id: string; readonly label: string; }[] | null;
+	// The Forgotten World attendants' rows (finding claim 4): the recall
+	// pillar's UIIT_PAG_PARTY_SUMMON and the exit NPC's
+	// UIIT_STT_DUNGEON_EXIT. Empty for every other NPC.
+	readonly attendantRows?: readonly { readonly id: string; readonly label: string; }[] | null;
 }
 
 /*
@@ -352,7 +356,8 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						input.flagWarMode === 2 ?
 						[ { id: "npc-flagwar", label: copy( "UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL" ) } ] :
 						[]),
-					...(input.battleArenaRow ? [ input.battleArenaRow ] : [])
+					...(input.battleArenaRow ? [ input.battleArenaRow ] : []),
+					...(input.attendantRows ?? [])
 				]),
 			{ id: "npc-talkend", label: copy( "UIIT_STT_NPC_CHATTING_WND_TALKEND" ) }
 		];

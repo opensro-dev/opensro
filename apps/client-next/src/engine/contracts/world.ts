@@ -96,6 +96,9 @@ export interface EntityState {
 	readonly gid: number;
 	readonly refObjId: number;
 	readonly kind: string;
+	// The catalogue row's codename (a later-client talk row or a port rule
+	// may decide by it; absent when the bootstrap never named the ref).
+	readonly codename?: string;
 	readonly regionId: number;
 	// Port-only, not native: the dungeon room the navmesh puts this entity in (navigation.block),
 	// read by the Experimental dungeon room culling. Absent outdoors or before ownership resolves.

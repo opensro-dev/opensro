@@ -1309,6 +1309,9 @@ type Runtime struct {
 	// partySummons holds the unanswered party summon invitations, one
 	// per summoned party member (party_summon.go).
 	partySummons partySummonBook
+	// templeRecalls holds the unanswered Forgotten World recall prompts,
+	// one per invited party member (temple_attendant.go).
+	templeRecalls templeRecallBook
 	// InstanceEventSink receives instanced-world lifecycle events for
 	// the quest handler registry (instance_events.go); the composition
 	// root points it at the quest runtime's dispatch.
