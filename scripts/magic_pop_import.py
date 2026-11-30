@@ -470,7 +470,10 @@ def stage_flowers(native, output, read, text_root, prior, archives):
 		# The death base is an animation/effect base alone: v1.696
 		# skilldata has no row for it, so it is not a staged skill.
 		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,))
-	models = {("Data", shared.normalized_path(row[characters.MODEL_COLUMN]))
+	# The later Data archive holds its models under res/ (the equipment
+	# walk resolves them the same way); the characterinfo model cell
+	# names them without it, so the seed carries the prefix.
+	models = {("Data", "res/" + shared.normalized_path(row[characters.MODEL_COLUMN]))
 		for row in refs.values() if row[characters.MODEL_COLUMN].lower() not in ("", "xxx")}
 	assets = shared.copy_resource_closure(models, native, output,
 		{"Data": archives["Data"], "Particles": archives["Particles"]}, posture=shared.WALK_EVERYTHING)
