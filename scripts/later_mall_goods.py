@@ -13,6 +13,15 @@ full game"), so this is no switch: the step lists every such good whose
 items are in the built tree, and a good whose items are not is reported,
 never half listed.
 
+One exception: a good of degree 10 or above lists only while
+SRO_ABOVE_DEGREE9_GOODS_OFF is off (its native, unset value). The
+shipped shard sets it on (owner 2026-11-30: no degree 10+ item is sold
+anywhere while the level cap is 90), and the Astral and Immortal
+stones of degrees 10 and 11 above are the goods it holds back today;
+flipping the switch off restores them at the next build. The drop rule
+keeps degree 10+ out of monster loot the same way; a good already in
+a bag is untouched either way.
+
 A good lists when:
 	- the v1.696 goods row is in service, in a MALL_ tab the tree has;
 	- the tree has no package of that code;
@@ -78,8 +87,10 @@ import mall_tables as mall
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
 import alexandria_npcs as text_tables
+import cap110_items as items
 import gears_stone_import as gears
 import later_tables
+from variant_files import build_switch
 
 MARKER = ".opensro-later-mall.json"
 FORMAT = "opensro-later-mall-v1"
@@ -97,6 +108,13 @@ PACKAGE_ID, PACKAGE_CODE = 2, 3
 SCRAP_PACKAGE, SCRAP_ITEM = 2, 3
 ITEM_ID, ITEM_CODE, CHARACTER_CODE = 1, 2, 2
 MALL_TAB = "MALL_"
+# No degree at or above this is sold while the goods switch is on
+# (owner 2026-11-30): the level cap is 90, so degree 10+ goods stay out
+# of the mall as the drop rule keeps them out of monster loot. The
+# server's shop switch of the same name (commerce's
+# EnvAboveDegree9GoodsOff) is read there at load.
+NO_SALE_DEGREE = 10
+GOODS_OFF_FLAG = "SRO_ABOVE_DEGREE9_GOODS_OFF"
 # Later tabs the tree lacks that are placed in an existing tab rather
 # than carried over (the banner above): the miscellaneous alchemy tab
 # lands in the last tab of its own alchemy group. A PRE_MALL_ tab is
@@ -163,9 +181,16 @@ def sharded_ids(read, index_name, code_column, id_column):
 # codes.
 # ================
 class TreeView:
-	def __init__(self, item_ids, creature_codes, mall_rows, shop_tabs, carry_tabs=frozenset()):
+	def __init__(self, item_ids, creature_codes, mall_rows, shop_tabs, carry_tabs=frozenset(), item_degrees=None,
+		goods_off=False):
 		self.item_ids, self.creature_codes = item_ids, creature_codes
 		self.mall_rows, self.shop_tabs = mall_rows, shop_tabs
+		# Each tree item's degree by the server's rule (item_degree), for
+		# the goods that degree keeps out; an item with no degree is absent.
+		self.item_degrees = item_degrees or {}
+		# The degree 10 goods switch (GOODS_OFF_FLAG): on, degree 10+
+		# goods stay out; off (the native posture), they list.
+		self.goods_off = goods_off
 		# Tabs the tree lacks that the step may carry over from the
 		# later client (add_goods names the Devil's Spirit's): a good
 		# in one lists, and the step writes the tab it landed in.
@@ -246,6 +271,12 @@ def unlisted_reason(tab, package, later_index, tree):
 	absent = [code for code in held if code not in tree.item_ids]
 	if absent:
 		return "item not in the tree: " + ", ".join(absent)
+	# The owner's 2026-11-30 switch: while it is on, no degree 10+ item
+	# is sold anywhere, the Item Mall included.
+	if tree.goods_off:
+		above = [code for code in held if tree.item_degrees.get(code, 0) >= NO_SALE_DEGREE]
+		if above:
+			return "degree 10+ good withheld by the goods switch: " + ", ".join(above)
 	for code in held:
 		summon = SUMMON_SCROLL.fullmatch(code)
 		if summon and summon.group(1) not in tree.creature_codes:
@@ -472,15 +503,40 @@ def tab_label_row(symbol, text):
 
 
 # ================
+# item_degree
+#
+# One itemdata row's degree by the server's one rule (enterworld's
+# ItemDegree with the drop cap's CarriesDegree): equipment by its class,
+# the alchemy goods families (3/3/10 and 3/3/11) by theirs, anything
+# else 0 - pet collars and the like reuse the class cell and carry no
+# degree. cap110_items owns the equipment half.
+# ================
+def item_degree(row):
+	if len(row) <= items.CLASS or row[items.SERVICE] != "1":
+		return 0
+	degree = items.equipment_degree(row)
+	if degree:
+		return degree
+	if row[items.TYPE_FIRST:items.TYPE_THIRD + 1] in (["3", "3", "10"], ["3", "3", "11"]):
+		return int(row[items.CLASS]) if row[items.CLASS].isdigit() else 0
+	return 0
+
+
+# ================
 # read_tree
 #
 # The TreeView of the built tree.
 # ================
-def read_tree(read):
+def read_tree(read, goods_off=False):
 	mall_rows = {name: tables.table_rows(read.file(name, missing=b"")) for name, _ in mall.MALL_TABLES}
 	tabs = {row[SHOP_TAB_CODE] for row in tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b"")) if len(row) > SHOP_TAB_CODE}
+	degrees = {}
+	for row in sharded_rows(read, "itemdata.txt"):
+		degree = item_degree(row)
+		if degree:
+			degrees[row[items.CODENAME]] = degree
 	return TreeView(sharded_ids(read, "itemdata.txt", ITEM_CODE, ITEM_ID), sharded_codes(read, "characterdata.txt", CHARACTER_CODE),
-		mall_rows, tabs)
+		mall_rows, tabs, item_degrees=degrees, goods_off=goods_off)
 
 
 # ================
@@ -539,7 +595,7 @@ def add_goods(later_root, native, output):
 		later_tabs = source.rows(SHOP_TAB_TABLE, optional=True)
 		label_texts = later_label_texts(source,
 			{row[TAB_LABEL] for row in later_tabs if len(row) > TAB_LABEL and row[SHOP_TAB_CODE] in NASRUN_TABS})
-	tree = read_tree(read)
+	tree = read_tree(read, build_switch(GOODS_OFF_FLAG))
 	# The Spirit's tabs may be carried when the later client has them
 	# and the tree does not; a tab is written only if a good lands in
 	# it (goods_rows reports those in the summary's tabs).

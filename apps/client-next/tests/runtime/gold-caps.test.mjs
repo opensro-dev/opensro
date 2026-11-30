@@ -549,6 +549,61 @@ test("the withdraw draft clamps to one move's u32, so confirming always sends", 
 	}
 });
 
+test("the ground drop draft clamps to the item move's native ceiling, so what is typed is what drops", () => {
+	for (
+		const [carried, typed, draft, amount] of /** @type {[string, string, string, number][]} */ ([
+			[ "500000000", "500000000", "100000000", 100000000 ],
+			[ "50000000", "50000000", "50000000", 50000000 ],
+			[ "30000000", "99999999", "30000000", 30000000 ]
+		])
+	) {
+		const sent = [],
+			f = uiFixture(
+				/** @type {() => void} */ (/** @param {any} command */ command => {
+					sent.push( command );
+				})
+			);
+		try {
+			const game = {
+				...f.state.gameplay,
+				inventoryPending: false,
+				progression: { gold: carried, masteries: [] }
+			};
+			const state = { ...f.state, gameplay: game };
+			let now = 0, scene;
+			const click = ( /** @type {string} */ id ) => {
+				f.ui.event( { kind: "activate", id } );
+				scene = f.ui.step( state, ++now ) ?? scene;
+			};
+			f.ui.step( state, now );
+			f.ui.event( { kind: "key", code: "KeyI" } );
+			scene = f.ui.step( state, ++now ) ?? scene;
+			click( "inventory-gold" );
+			f.ui.event( {
+				kind: "edit",
+				id: "gold-amount",
+				value: typed,
+				start: typed.length,
+				end: typed.length,
+				composing: false
+			} );
+			scene = f.ui.step( state, ++now ) ?? scene;
+			assert.equal(
+				defined( scene ).controls.find( c => c.id === "gold-amount" )?.value,
+				draft,
+				"the drop draft clamps to the native ceiling over the carried gold"
+			);
+			click( "drop-gold" );
+			assert.deepEqual( sent.pop(), {
+				kind: "gameplay",
+				command: { kind: "gold-drop", amount }
+			} );
+		} finally {
+			f.dispose();
+		}
+	}
+});
+
 test("the world entry's deposit cap above the u32 range reaches the dialog", () => {
 	// The worker reads the published value through this rule; a u32-only
 	// check dropped 10,000,000,000 and kept the native 100,000,000.

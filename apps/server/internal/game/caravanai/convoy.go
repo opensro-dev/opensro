@@ -217,7 +217,7 @@ Traders at a city shop), available ones first.
 */
 func (r *Runtime) HireRoster(division, player string, playerJob uint8, place TownID, nowMs int64) []HireRow {
 	division = strings.TrimSpace(division)
-	r.EnsureDivisionRoster(division)
+	r.ensureDivisionRosterLoaded(division)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	full := len(r.hiresOfLocked(division, player)) >= MaxHiresPerPlayer
@@ -483,6 +483,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		unit.lastLeaderAt = leader
 	}
 	target := offsetPoint(leader, unit.roamDX, unit.roamDZ)
+	target.Roam = true
 	distToSlot := WaypointDistance(position(unit), target)
 	// Each follower has its own slack, reaction and pace (followerTemper),
 	// so a party does not set off together in one direction the moment its
@@ -503,6 +504,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 				radius := 120 + rand.Float64()*140
 				unit.roamDX, unit.roamDZ = radius*math.Cos(angle), radius*math.Sin(angle)
 				target = offsetPoint(leader, unit.roamDX, unit.roamDZ)
+				target.Roam = true
 				distToSlot = WaypointDistance(position(unit), target)
 			}
 		}
@@ -522,10 +524,14 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 				step = pace
 			}
 		}
+		before := position(unit)
 		r.moveLocked(unit, target, step)
-		if unit.noteProgress(nowMs) >= followStuckMs {
+		stalled := unit.noteProgress(nowMs)
+		if stalled >= followStuckMs {
 			angle := escortFormationAngle(unit.Name)
 			unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
+			unit.escortMoving, unit.roamAtMs = false, 0
+		} else if WaypointDistance(before, position(unit)) < 0.25 {
 			unit.escortMoving, unit.roamAtMs = false, 0
 		}
 	}
@@ -665,6 +671,7 @@ func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
 		unit.progressAtMs = 0
 	}
 	target := offsetPoint(home, unit.roamDX, unit.roamDZ)
+	target.Roam = true
 	if WaypointDistance(position(unit), target) <= 6 {
 		unit.progressAtMs = 0
 		return
@@ -675,8 +682,9 @@ func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
 	if unit.walkFactor > 0 {
 		step *= unit.walkFactor
 	}
+	before := position(unit)
 	r.moveLocked(unit, target, step)
-	if unit.noteProgress(nowMs) >= 6000 {
+	if WaypointDistance(before, position(unit)) < 0.25 || unit.noteProgress(nowMs) >= 6000 {
 		// A building is in the way: choose another spot.
 		unit.roamAtMs = 0
 	}
@@ -786,212 +794,4 @@ func (r *Runtime) disbandRunLocked(trader *AgentUnit, nowMs int64) {
 	}
 	trader.RunKind = RunNone
 	trader.DedicatedEscortFor, trader.EscortingTrader = "", ""
-}
-
-/*
-================
-eligibleTraderLocked
-
-The rested, unhired, not-robbed town Trader that has waited longest.
-================
-*/
-func eligibleTrader(u *AgentUnit, nowMs int64) bool {
-	return u.Role == RoleTrader && hireable(u) && nowMs >= u.TownDepartAtMs && nowMs >= u.CooldownUntilMs
-}
-
-func (r *Runtime) eligibleTraderLocked(division string, nowMs int64, kind RunKind) *AgentUnit {
-	var best *AgentUnit
-	for _, u := range r.agents[division] {
-		if !eligibleTrader(u, nowMs) || (kind == RunSolo && u.escortPreference > 0) ||
-			(kind == RunEscorted && u.escortPreference < 0) {
-			continue
-		}
-		if best == nil || (kind == RunEscorted && u.escortPreference > 0 && best.escortPreference == 0) ||
-			((kind == RunSolo || (u.escortPreference > 0) == (best.escortPreference > 0)) && u.TownDepartAtMs < best.TownDepartAtMs) {
-			best = u
-		}
-	}
-	return best
-}
-
-func (r *Runtime) assignedEscortCountLocked(trader *AgentUnit) int {
-	n := 0
-	for _, u := range r.agents[trader.Division] {
-		if u.Role == RoleHunter && u.DedicatedEscortFor == trader.Name {
-			n++
-		}
-	}
-	return n
-}
-
-/*
-================
-pickEscortsLocked
-
-Idle Hunters for a Trader's run, the ones in its town first.
-================
-*/
-func (r *Runtime) pickEscortsLocked(trader *AgentUnit, n int) []*AgentUnit {
-	var pool []*AgentUnit
-	for _, u := range r.agents[trader.Division] {
-		if u.Role == RoleHunter && hireable(u) {
-			pool = append(pool, u)
-		}
-	}
-	at := position(trader)
-	sort.SliceStable(pool, func(i, j int) bool {
-		return WaypointDistance(position(pool[i]), at) < WaypointDistance(position(pool[j]), at)
-	})
-	return pool[:min(n, len(pool))]
-}
-
-/*
-================
-assignEscortLocked
-================
-*/
-func (r *Runtime) assignEscortLocked(guard, leader *AgentUnit, kind RunKind) {
-	guard.HP, guard.MP = guard.MaxHP, guard.MaxMP
-	guard.PotionCharges = defaultPotionCharges(guard.Role)
-	guard.transportHPPercent = FullHPPercent
-	guard.UnderAttack, guard.AvailableForHire = false, false
-	guard.EscortingTrader, guard.DedicatedEscortFor, guard.ReinforcingTrader = leader.Name, leader.Name, ""
-	guard.RunKind, guard.State, guard.TownDepartAtMs = kind, StateTraveling, 0
-	guard.OriginTown, guard.DestTown = leader.OriginTown, leader.DestTown
-	guard.Route, guard.WaypointIndex = nil, 0
-	guard.catchingUp, guard.combatRejoining, guard.roamAtMs = false, false, 0
-	guard.lastFerry = Waypoint{}
-	if WaypointDistance(position(guard), position(leader)) > 300 {
-		tp := offsetPoint(position(leader), 12, 12)
-		guard.pendingTeleport = &tp
-	}
-}
-
-/*
-================
-scheduleRunsLocked
-
-Keeps StandingSoloRuns solo Traders and StandingEscortedRuns Traders with
-EscortsPerRun Hunters on the road, and runs the grand caravan clock.
-Caller holds r.mu.
-================
-*/
-func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
-	if r.manualRuns || (nowMs != 0 && r.scheduledAtMs[division] == nowMs) {
-		return
-	}
-	r.scheduledAtMs[division] = nowMs
-	r.grandCaravanLocked(division, nowMs)
-	solo, escorted := 0, 0
-	for _, u := range r.agents[division] {
-		if u.Role != RoleTrader || u.HiredBy != "" || !isActiveTradeRunState(u.State) {
-			continue
-		}
-		switch u.RunKind {
-		case RunSolo:
-			solo++
-		case RunEscorted:
-			escorted++
-		}
-	}
-	for ; solo < StandingSoloRuns; solo++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunSolo)
-		if trader == nil {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunSolo, nil, nowMs)
-	}
-	// Killed highway Thieves are replaced by rested town Thieves.
-	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.
-	patrols := 0
-	var spare []*AgentUnit
-	for _, u := range r.agents[division] {
-		if u.Role != RoleThief || u.HiredBy != "" {
-			continue
-		}
-		if place, inPlace := r.placeAtLocked(position(u)); inPlace && place == TownThiefDen && !u.IsDead(nowMs) && !u.RespawnPending {
-			if u.RunKind == RunVengeance && u.EscortingTrader != "" {
-				leader := r.findAgentLocked(division, u.EscortingTrader)
-				if leader == nil || leader.RunKind != RunVengeance || leader.IsDead(nowMs) {
-					r.releaseLocked(u, nowMs, false)
-				}
-			} else if u.State != StateIdleInTown && u.RunKind == RunNone {
-				if len(u.Route) > 2 && u.OriginTown != TownThiefDen {
-					u.WaypointIndex = 2
-					u.place(u.Route[2], nowMs)
-					u.pendingTeleport = nil
-				} else {
-					r.releaseLocked(u, nowMs, false)
-				}
-			}
-		}
-		if hireable(u) {
-			if nowMs >= u.TownDepartAtMs {
-				spare = append(spare, u)
-			}
-		} else if u.State != StateIdleInTown && !u.IsDead(nowMs) {
-			patrols++
-		}
-	}
-	for ; patrols < rosterHighwayThieves && len(spare) > 0; patrols++ {
-		// A replacement leaves the Den for an ambush spot on a city road.
-		thief := spare[0]
-		spare = spare[1:]
-		from := rosterTowns[rand.IntN(2)]
-		thief.OriginTown, thief.DestTown = from, nextTown(from)
-		thief.State, thief.AvailableForHire = StateTraveling, false
-		thief.Route, thief.WaypointIndex = r.route(thief), 0
-		if len(thief.Route) > 2 {
-			thief.WaypointIndex = 2
-			thief.place(thief.Route[2], nowMs)
-			thief.pendingTeleport = nil
-		}
-	}
-	for ; escorted < StandingEscortedRuns; escorted++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunEscorted)
-		if trader == nil {
-			break
-		}
-		wanted := trader.escortPreference
-		if wanted == 0 {
-			wanted = EscortsPerRun
-		}
-		guards := r.pickEscortsLocked(trader, wanted)
-		if len(guards) == 0 {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
-	}
-}
-
-/*
-================
-scenicRoute
-
-Solo Traders leave the beaten track: each long open leg bends through a
-point 60-150m off the road, so they are harder to find.
-================
-*/
-func scenicRoute(points []Waypoint) []Waypoint {
-	if len(points) < 2 {
-		return points
-	}
-	out := []Waypoint{points[0]}
-	for i := 1; i < len(points); i++ {
-		a, b := points[i-1], points[i]
-		if b.FerryTargetID == 0 && a.Town == "" && b.Town == "" {
-			dx, dz := worldgeom.Delta(worldgeom.RegionXZ{RegionID: a.RegionID, X: float64(a.X), Z: float64(a.Z)}, worldgeom.RegionXZ{RegionID: b.RegionID, X: float64(b.X), Z: float64(b.Z)})
-			if leg := math.Hypot(dx, dz); leg >= scenicDetourMinLeg {
-				side := 600 + rand.Float64()*900
-				if rand.IntN(2) == 0 {
-					side = -side
-				}
-				bend := offsetPoint(a, dx/2-dz/leg*side, dz/2+dx/leg*side)
-				bend.Y, bend.Name, bend.Scenic = (a.Y+b.Y)/2, "back road", true
-				out = append(out, bend)
-			}
-		}
-		out = append(out, b)
-	}
-	return out
 }

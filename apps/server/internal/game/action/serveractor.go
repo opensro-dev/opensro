@@ -75,6 +75,23 @@ Thieves manage their own loot transports and are never trimmed here.
 ================
 */
 func (rt *Runtime) SyncServerActorCargo(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods bool) *enterworld.Character {
+	return rt.syncServerActor(division, c, at, respawn, stacks, targetStars, westernGoods, true)
+}
+
+/*
+================
+SyncServerActorTick
+
+Synchronizes a RuntimeOnly caravan actor's position, vitals, and transport
+cargo on the 100ms tick without cloning a full Character snapshot when no
+peer viewers are online to observe it.
+================
+*/
+func (rt *Runtime) SyncServerActorTick(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods bool) {
+	rt.syncServerActor(division, c, at, respawn, stacks, targetStars, westernGoods, false)
+}
+
+func (rt *Runtime) syncServerActor(division string, c *enterworld.Character, at simulation.Spawn, respawn bool, stacks int, targetStars uint8, westernGoods, wantSnapshot bool) *enterworld.Character {
 	if c == nil || !c.RuntimeOnly {
 		return nil
 	}
@@ -95,68 +112,94 @@ func (rt *Runtime) SyncServerActorCargo(division string, c *enterworld.Character
 	}
 	hadTransport := rt.caravanHadTransport[key]
 	rt.caravanStacksMu.Unlock()
-	needTraderTransport := c.Job.Type == domain.JobTrader && c.RuntimeTransportGID != 0 &&
-		(respawn || (c.ActiveCOS == nil && !hadTransport && enterworld.CharacterAlive(c) && stacks > 0))
-	if needTraderTransport {
-		var err error
-		restored, err = rt.NewServerActorTransport(c.RuntimeTransportGID)
-		if err != nil {
-			return rt.characterSnapshot(division, c)
-		}
-	}
-	rt.deps.MutateDeferred(c, "caravan actor tick", func() {
-		// The transient operating float pays ferry fares; it is never
-		// player-owned or lootable, and it is topped up long before it runs dry.
-		if c.Gold == nil || *c.Gold < 100_000 {
-			gold := int64(1_000_000)
-			c.Gold = &gold
-		}
-		if respawn {
-			c.BattleUntilMs = 0
-			if !enterworld.CharacterAlive(c) {
-				hp, mp := enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)
-				c.CurrentHP, c.CurrentMP = &hp, &mp
-			}
-		}
-		if restored != nil {
-			c.ActiveCOS = restored
-		}
-		// A dead Trader's goods are not refilled: what its death scattered
-		// stays scattered, and the AI reads the empty transport
-		// (ServerActorHasTransportGoods) before a resurrection.
-		if c.Job.Type == domain.JobTrader && c.ActiveCOS != nil && c.ActiveCOS.Container != nil && (respawn || enterworld.CharacterAlive(c)) {
-			pet := c.ActiveCOS
-			desired := stacks
+
+	var needTraderTransport, needGold, needCargo bool
+	desired := stacks
+	rt.deps.Read(division, func() {
+		alive := enterworld.CharacterAlive(c)
+		needTraderTransport = c.Job.Type == domain.JobTrader && c.RuntimeTransportGID != 0 &&
+			(respawn || (c.ActiveCOS == nil && !hadTransport && alive && stacks > 0))
+		needGold = c.Gold == nil || *c.Gold < 100_000
+		if c.Job.Type == domain.JobTrader && c.ActiveCOS != nil && c.ActiveCOS.Container != nil && (respawn || alive) {
 			if targetStars > 0 && stacks > 0 {
 				desired = rt.serverActorDesiredStacks(c, stacks, targetStars, westernGoods)
 			}
 			if desired < 0 {
 				desired = 0
 			}
-			capSlots := int(pet.Container.Capacity)
-			if capSlots > 0 && desired > capSlots {
+			if capSlots := int(c.ActiveCOS.Container.Capacity); capSlots > 0 && desired > capSlots {
 				desired = capSlots
 			}
-			if len(pet.Container.Rows) > desired {
-				pet.Container.Rows = pet.Container.Rows[:desired]
+			needCargo = len(c.ActiveCOS.Container.Rows) != desired
+		}
+	})
+	if needTraderTransport {
+		var err error
+		restored, err = rt.NewServerActorTransport(c.RuntimeTransportGID)
+		if err != nil {
+			if wantSnapshot {
+				return rt.characterSnapshot(division, c)
 			}
-			if len(pet.Container.Rows) < desired {
-				code := "ITEM_ETC_TRADE_CH_01"
-				if westernGoods {
-					code = "ITEM_ETC_TRADE_WC_01"
+			return c
+		}
+	}
+	cargoLoaded := false
+	if needGold || respawn || restored != nil || needCargo {
+		rt.deps.MutateDeferred(c, "caravan actor tick", func() {
+			// The transient operating float pays ferry fares; it is never
+			// player-owned or lootable, and it is topped up long before it runs dry.
+			if c.Gold == nil || *c.Gold < 100_000 {
+				gold := int64(1_000_000)
+				c.Gold = &gold
+			}
+			if respawn {
+				c.BattleUntilMs = 0
+				if !enterworld.CharacterAlive(c) {
+					hp, mp := enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)
+					c.CurrentHP, c.CurrentMP = &hp, &mp
 				}
-				if ref, found := rt.deps.ItemReferences().ItemRefByCodename(code); found {
-					maxStack := int64(rt.maxStackFor(ref.TypeFlags(), code))
-					for len(pet.Container.Rows) < desired {
-						pet.Container.Rows = append(pet.Container.Rows, enterworld.InventoryRow{Slot: int64(len(pet.Container.Rows)), RefObjID: ref.RefObjID, Codename: code, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias})
+			}
+			if restored != nil {
+				c.ActiveCOS = restored
+			}
+			// A dead Trader's goods are not refilled: what its death scattered
+			// stays scattered, and the AI reads the empty transport
+			// (ServerActorHasTransportGoods) before a resurrection.
+			if c.Job.Type == domain.JobTrader && c.ActiveCOS != nil && c.ActiveCOS.Container != nil && (respawn || enterworld.CharacterAlive(c)) {
+				pet := c.ActiveCOS
+				want := stacks
+				if targetStars > 0 && stacks > 0 {
+					want = rt.serverActorDesiredStacks(c, stacks, targetStars, westernGoods)
+				}
+				if want < 0 {
+					want = 0
+				}
+				capSlots := int(pet.Container.Capacity)
+				if capSlots > 0 && want > capSlots {
+					want = capSlots
+				}
+				if len(pet.Container.Rows) > want {
+					pet.Container.Rows = pet.Container.Rows[:want]
+				}
+				if len(pet.Container.Rows) < want {
+					code := "ITEM_ETC_TRADE_CH_01"
+					if westernGoods {
+						code = "ITEM_ETC_TRADE_WC_01"
+					}
+					if ref, found := rt.deps.ItemReferences().ItemRefByCodename(code); found {
+						maxStack := int64(rt.maxStackFor(ref.TypeFlags(), code))
+						for len(pet.Container.Rows) < want {
+							pet.Container.Rows = append(pet.Container.Rows, enterworld.InventoryRow{Slot: int64(len(pet.Container.Rows)), RefObjID: ref.RefObjID, Codename: code, TypeFlags: ref.TypeFlags(), StackCount: maxStack, TradeOwner: c.Job.Alias})
+						}
+						cargoLoaded = true
 					}
 				}
 			}
-		}
-	})
+		})
+	}
 	if restored != nil {
 		rt.petMu.Lock()
-		parent := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(c.Name)}]
+		parent := rt.petSessions[petOwnerKey{division: division, name: key}]
 		rt.petMu.Unlock()
 		if parent != nil {
 			rt.bindCompanionSession(division, parent, restored)
@@ -165,23 +208,34 @@ func (rt *Runtime) SyncServerActorCargo(division string, c *enterworld.Character
 	rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(state *simulation.WorldState) {
 		state.Spawn, state.SpawnSet, state.MoveSegment = at, true, nil
 	})
-	rt.petMu.Lock()
-	for key, pet := range rt.petSessions {
-		if key.division == division && pet.character == c {
-			if c.ActiveCOS != nil {
-				pet.mover.Park(c.ActiveCOS.GID, at)
-			}
+	var activeCOSGID uint32
+	rt.deps.Read(division, func() {
+		if c.ActiveCOS != nil {
+			activeCOSGID = c.ActiveCOS.GID
+		}
+	})
+	if activeCOSGID != 0 {
+		rt.petMu.Lock()
+		if pet := rt.petSessions[petOwnerKey{division: division, name: key}]; pet != nil && pet.character == c {
+			pet.mover.Park(activeCOSGID, at)
+		}
+		if pet := rt.petSessions[petOwnerKey{division: division, name: key, gid: activeCOSGID}]; pet != nil && pet.character == c {
+			pet.mover.Park(activeCOSGID, at)
+		}
+		rt.petMu.Unlock()
+		if !hadTransport {
+			rt.caravanStacksMu.Lock()
+			rt.caravanHadTransport[key] = true
+			rt.caravanStacksMu.Unlock()
 		}
 	}
-	rt.petMu.Unlock()
-	rt.registerCaravan(division, c)
-	snapshot := rt.characterSnapshot(division, c)
-	if snapshot != nil && snapshot.ActiveCOS != nil {
-		rt.caravanStacksMu.Lock()
-		rt.caravanHadTransport[key] = true
-		rt.caravanStacksMu.Unlock()
+	if restored != nil || cargoLoaded || !hadTransport {
+		rt.registerCaravan(division, c)
 	}
-	return snapshot
+	if !wantSnapshot {
+		return c
+	}
+	return rt.characterSnapshot(division, c)
 }
 
 type caravanStacksMemo struct {
@@ -491,15 +545,25 @@ AI uses the ordinary mount admission and state transition.
 */
 func (rt *Runtime) ServerActorRide(division, name string, mounted bool) OpResult {
 	c := rt.findCharacter(division, name)
-	snapshot := rt.characterSnapshot(division, c)
-	if snapshot == nil || !snapshot.RuntimeOnly || snapshot.ActiveCOS == nil || snapshot.ActiveCOS.Mounted == mounted {
+	if c == nil || !c.RuntimeOnly {
+		return OpResult{}
+	}
+	var cosGID uint32
+	var needChange bool
+	rt.deps.Read(division, func() {
+		if c.ActiveCOS != nil && c.ActiveCOS.Mounted != mounted {
+			cosGID = c.ActiveCOS.GID
+			needChange = true
+		}
+	})
+	if !needChange {
 		return OpResult{}
 	}
 	payload := make([]byte, 5)
 	if mounted {
 		payload[0] = 1
 	}
-	binary.LittleEndian.PutUint32(payload[1:], snapshot.ActiveCOS.GID)
+	binary.LittleEndian.PutUint32(payload[1:], cosGID)
 	return rt.HandleCosRide(division, c, payload)
 }
 

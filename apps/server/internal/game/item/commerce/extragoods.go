@@ -39,7 +39,7 @@ import (
 // EnvShopExtraGoods names the setting: "on", "off" or "tab:item:price,...".
 const EnvShopExtraGoods = "SRO_SHOP_EXTRA_GOODS"
 
-// shopExtraGoodsDefault is what "on" means (owner, 2026-10-11): elixirs at
+// extraGoodsDefault is what "on" means (owner, 2026-10-11): elixirs at
 // 1M in the Jangan smith's third tab after its arrows. Owner, 2026-10-13:
 // the smith's Luck, Steady, Astral, Athanasia and Repair stones are degree 9
 // only (degrees 1-3 removed, agreed with the reporter); 2026-10-18: Astral is
@@ -48,55 +48,70 @@ const EnvShopExtraGoods = "SRO_SHOP_EXTRA_GOODS"
 // degree 9 stones at Jangan's grocer for 2M; the vigor potions at every
 // herbalist. The two Jangan segments are built from the alchemy shop's
 // goods tables (alchemyshop.go), which the three-tab regroup reads too.
-var shopExtraGoodsDefault = "" +
-	janganSmithDefault() +
-	janganGrocerDefault() +
-	"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
-	"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
-	"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
-	"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
-	"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
-	"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
-	"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
-	"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
-	"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
-	"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
-	"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
-	"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
-	"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
-	"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
-	"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
-	"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
-	"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
-	"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
-	"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
-	"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
-	"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
-	"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
-	"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
-	"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
-	"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
-	// Owner, 2026-10-13 (F7, Lucky Powder option 1): degree 9 Lucky Powder
-	// at every grocer's alchemy tab (NPC_*_ACCESSORY, SN_TAB_ALCHEMY) for
-	// A_09's native price, 54,469 (refpricepolicyofitem, its Hotan package).
-	// Hotan's two grocer tabs already sell it natively. The large powder
-	// (B_09) waits for F8 (owner, 2026-10-14). Degrees 10 and 11 join it
-	// (owner, 2026-11-25) at their itemdata prices, 63,656 and 70,875: no
-	// native gold shop sells a degree 10 or 11 powder, so degree 10-11
-	// gear had no reinforcement elixir to buy. Jangan's three ride its
-	// alchemy shop's powder list (alchemyshop.go janganPowderGoods).
-	"STORE_CH_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09:54469," +
-	"STORE_CH_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10:63656," +
-	"STORE_CH_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11:70875," +
-	"STORE_WC_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09:54469," +
-	"STORE_WC_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10:63656," +
-	"STORE_WC_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11:70875," +
-	"STORE_EU_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09:54469," +
-	"STORE_EU_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10:63656," +
-	"STORE_EU_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11:70875," +
-	"STORE_CA_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09:54469," +
-	"STORE_CA_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10:63656," +
-	"STORE_CA_ACCESSORY_TAB3:ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11:70875"
+// While the degree 10 goods are off (off true, SRO_ABOVE_DEGREE9_GOODS_OFF),
+// the degree 10 Steady stone and the degree 10-11 powders stay out.
+func extraGoodsDefault(off bool) string {
+	return "" +
+		janganSmithDefault(off) +
+		janganGrocerDefault() +
+		"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
+		"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
+		"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
+		"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
+		"STORE_CH_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
+		"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
+		"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
+		"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
+		"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
+		"STORE_WC_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
+		"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
+		"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
+		"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
+		"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
+		"STORE_KT_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
+		"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
+		"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
+		"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
+		"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
+		"STORE_EU_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
+		"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_01:100," +
+		"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_02:180," +
+		"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_03:320," +
+		"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_04:600," +
+		"STORE_CA_POTION_TAB1:ITEM_ETC_ALL_POTION_05:900," +
+		// The Lucky Powders at every grocer (grocerPowderEntries below).
+		grocerPowderEntries(off)
+}
+
+/*
+================
+grocerPowderEntries
+
+Owner, 2026-10-13 (F7, Lucky Powder option 1): degree 9 Lucky Powder at
+every grocer's alchemy tab (NPC_*_ACCESSORY, SN_TAB_ALCHEMY) for A_09's
+native price, 54,469 (refpricepolicyofitem, its Hotan package). Hotan's
+two grocer tabs already sell it natively. The large powder (B_09) waits
+for F8 (owner, 2026-10-14). Degrees 10 and 11 join it (owner, 2026-11-25)
+at their itemdata prices, 63,656 and 70,875, and stay out while the
+degree 10 goods are off (off true). Jangan's powders ride its alchemy
+shop's list (alchemyshop.go janganPowderGoods) instead.
+================
+*/
+func grocerPowderEntries(off bool) string {
+	powders := []janganGood{{"ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09", 54469}}
+	if !off {
+		powders = append(powders,
+			janganGood{"ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10", 63656},
+			janganGood{"ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11", 70875})
+	}
+	var b strings.Builder
+	for _, town := range []string{"CH", "WC", "EU", "CA"} {
+		for _, powder := range powders {
+			fmt.Fprintf(&b, "STORE_%s_ACCESSORY_TAB3:%s:%d,", town, powder.codename, powder.price)
+		}
+	}
+	return strings.TrimSuffix(b.String(), ",")
+}
 
 // maxShopSlot is the last slot a tab can address: the offer slot is a byte.
 const maxShopSlot = math.MaxUint8
@@ -124,7 +139,8 @@ type ExtraGood struct {
 ================
 ParseExtraGoods
 
-"" and "off" are the native stock (nil); "on" is shopExtraGoodsDefault;
+"" and "off" are the native stock (nil); "on" is the extra-goods
+default (extraGoodsDefault, under the degree 10 goods switch);
 otherwise comma-separated tab:item:price entries, price 1..MaxUint32.
 ================
 */
@@ -134,7 +150,11 @@ func ParseExtraGoods(text string) ([]ExtraGood, error) {
 	case "", "off", "0", "false":
 		return nil, nil
 	case "on", "1", "true":
-		text = shopExtraGoodsDefault
+		off, err := AboveDegree9GoodsOffFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		text = extraGoodsDefault(off)
 	}
 	var goods []ExtraGood
 	for _, field := range strings.Split(text, ",") {
@@ -166,12 +186,16 @@ func ExtraGoodsFromEnv() ([]ExtraGood, error) {
 	if err != nil {
 		return nil, err
 	}
+	goodsOff, err := AboveDegree9GoodsOffFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	active, err := janganAlchemyActive(raw)
 	if err != nil {
 		return nil, err
 	}
 	if active {
-		goods = regroupJanganAlchemy(goods)
+		goods = regroupJanganAlchemy(goods, goodsOff)
 	}
 	// The Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS) are not this setting's:
 	// the shop builders append NasrunGoodsFromEnv beside it, so the rules
@@ -200,7 +224,11 @@ func LoadWithExtraGoods(dir string, refs enterworld.ItemRefSource, extra []Extra
 	// them: neither feature moves the other's ids.
 	authoredMax := c.maxTabID()
 	if hasJanganAlchemyGoods(extra) {
-		if err := c.registerJanganAlchemyTabs(); err != nil {
+		goodsOff, err := AboveDegree9GoodsOffFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		if err := c.registerJanganAlchemyTabs(goodsOff); err != nil {
 			return nil, err
 		}
 	}
