@@ -34,7 +34,9 @@ The export's NPC rows (the worlds' instance and field attendants) stay
 out of every population: roster content for the NPC slice, not
 monsters. The bosses' and treasure boxes' authored drops join the items
 the variant installs, as god-rewards.txt (#4892, god_rewards.py); the 32
-talisman members are a kind v1.150 never had and wait (#4898). The
+talisman members are a kind v1.150 never had, and the talisman layer
+(temple_talisman_import.py, #4898) stages them before this layer's
+rewards join. The
 switch off removes exactly the rows and files the marker records,
 monster and region-merge alike, and the rewards file. Entry and the
 bands' driving rules are the admission slice's (#1800 step 3 slice 4),

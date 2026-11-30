@@ -179,6 +179,18 @@ class JoinTest(unittest.TestCase):
 		return json.loads(rewards.SOURCE.read_text(encoding="utf-8"))
 
 	# ================
+	# assert_authored_members
+	#
+	# Every named group joins exactly the members the evidence authors,
+	# in its order and at their authored weights.
+	# ================
+	def assert_authored_members(self, rules, source, groups):
+		for group in groups:
+			authored = [{"Codename": member["codename"], "Probability": member["probability"]}
+				for member in source["groups"][group]]
+			self.assertEqual(rules["Groups"][str(rewards.GROUP_BASE + int(group))], authored)
+
+	# ================
 	# test_the_evidence_is_the_pinned_backup
 	# ================
 	def test_the_evidence_is_the_pinned_backup(self):
@@ -208,6 +220,43 @@ class JoinTest(unittest.TestCase):
 		self.assertEqual(sorted(rules["Groups"]), ["3000010", "3000011"])
 		self.assertEqual(len(waiting), 44)
 		self.assertTrue(all("group " in what for what in waiting))
+
+	# ================
+	# test_the_installed_talismans_join_their_44_rules
+	#
+	# The temple stages the 32 talismans (#4898), so with the degree-11
+	# pieces absent their four groups still keep their members: the 44
+	# talisman rules join and only the eight rare-set rules wait.
+	# ================
+	def test_the_installed_talismans_join_their_44_rules(self):
+		source = self.evidence()
+		installed = {member["codename"]: item_row(at, member["codename"], types=("3", "3", "12", "5"))
+			for at, group in enumerate(("6", "7", "8", "9")) for member in source["groups"][group]}
+		rules, waiting = rewards.project_rewards(source, installed)
+		self.assertEqual(len(rules["Random"]), 44)
+		self.assertEqual(sorted(rules["Groups"]), ["3000006", "3000007", "3000008", "3000009"])
+		self.assert_authored_members(rules, source, ("6", "7", "8", "9"))
+		joined = [member["Codename"] for group in sorted(rules["Groups"]) for member in rules["Groups"][group]]
+		self.assertEqual(len(joined), 32)
+		self.assertTrue(all(code.startswith("ITEM_TALISMAN_") for code in joined))
+		self.assertEqual(len(waiting), 8)
+		self.assertTrue(all(what.split("/group ")[1] in ("10", "11") for what in waiting))
+
+	# ================
+	# test_the_talismans_and_degree_eleven_join_every_rule
+	#
+	# Both item layers staged: every one of the 52 rules joins and none
+	# waits.
+	# ================
+	def test_the_talismans_and_degree_eleven_join_every_rule(self):
+		source = self.evidence()
+		installed = {member["codename"]: item_row(at, member["codename"])
+			for at, group in enumerate(("6", "7", "8", "9", "10", "11")) for member in source["groups"][group]}
+		rules, waiting = rewards.project_rewards(source, installed)
+		self.assertEqual(len(rules["Random"]), 52)
+		self.assertEqual(sorted(rules["Groups"]), ["3000006", "3000007", "3000008", "3000009", "3000010", "3000011"])
+		self.assert_authored_members(rules, source, ("6", "7", "8", "9", "10", "11"))
+		self.assertEqual(waiting, [])
 
 	# ================
 	# test_nothing_kept_writes_no_file

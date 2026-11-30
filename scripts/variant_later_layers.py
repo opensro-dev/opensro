@@ -39,6 +39,7 @@ import styria_import
 import styria_items_import
 import switch_scroll_import
 import temple_entry_import
+import temple_talisman_import
 import temple_trigger_import
 import tomb_box_import
 import winter_event_import
@@ -53,6 +54,10 @@ LATER_LAYERS = (
 	# and catalogue merges it follows.
 	("arabia", arabia_import.add_arabia),
 	("jupiter", jupiter_import.add_jupiter),
+	# The Forgotten World's talismans (#4898) ride SRO_CAP110_TEMPLE and
+	# stage before the GOD layer, whose rewards join reads the installed
+	# items: without them their four drop groups keep no member.
+	("templeTalismans", temple_talisman_import.add_temple_talismans),
 	# The GOD temple worlds ride SRO_CAP110_TEMPLE (with its cap-110
 	# pairing), on the later-world engine Jupiter shares.
 	("god", god_import.add_god),
