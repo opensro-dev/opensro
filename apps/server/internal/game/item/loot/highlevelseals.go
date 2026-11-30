@@ -11,15 +11,19 @@ groups that hold degree-10 seals (73-76, 95) are assigned only to monsters
 v1.150 lacks, with every assignment's service byte off. So B4 and the
 cap-110 field roll no seal at all.
 
-SRO_HIGH_LEVEL_SEALS fills each empty rare row from 95 to 110 with one
-class: the Seal of Star of the degree the level's ordinary row already
-drops (SealGroupAt, the unique seal reward's rule), at the probability of
+SRO_HIGH_LEVEL_SEALS fills each empty rare row from 95 to 110 with the
+Seal of Star of the degree the level's ordinary row already drops
+(SealGroupAt, the unique seal reward's rule), at the probability of
 the highest native rare row (level 94's 0.2689% in the shipped catalog).
+Owner 2026-11-30: the level's Seal of Moon joins it, taking the trace
+slice the shipped table itself gives a second seal tier beside a Star -
+the level-90 native row carries a degree-9 Sun at 29 of its 2717 - so the
+total mass is unchanged and Sun alone stays a unique and alchemy reward.
 Inference: a native row would have carried on the level-94 pattern, a Star
-of the level's own degree at the same mass; Moon and Sun stay unique and
-alchemy rewards. With the cap-110 catalog installed that is degree 10
-through 101 and degree 11 from 102 (its mirrored ordinary rows); without
-it, degree 10. "off" leaves every row native.
+of the level's own degree at the same mass. With the cap-110 catalog
+installed that is degree 10 through 101 and degree 11 from 102 (its
+mirrored ordinary rows); without it, degree 10. "off" leaves every row
+native.
 
 ===========================================================================
 */
@@ -39,6 +43,13 @@ const (
 	highLevelSealLastLevel = 110
 	// sealTierStar is SealGroupAt's Star tier.
 	sealTierStar = 0
+	// sealTierMoon is SealGroupAt's Moon tier.
+	sealTierMoon = 1
+	// highLevelSealMoonMass is a filled row's Moon slice: the level-90
+	// native row's second-tier slice (a degree-9 Sun at threshold 29
+	// beside its degree-10 Star at 2717). Pinned by
+	// TestHighLevelSealsMoonSliceMatchesNativeTrace.
+	highLevelSealMoonMass = 29
 )
 
 /*
@@ -74,8 +85,9 @@ func InitHighLevelSeals(enabled bool) {
 withHighLevelSeals
 
 A copy of c whose empty rare rows above the highest native rare row, up to
-highLevelSealLastLevel, roll the level's Star at that row's mass. The
-native rows, and every row of the ordinary table, are shared unchanged.
+highLevelSealLastLevel, roll the level's Star at that row's mass less the
+Moon's trace slice, and its Moon at the rest. The native rows, and every
+row of the ordinary table, are shared unchanged.
 ================
 */
 func withHighLevelSeals(c equipmentCatalog) equipmentCatalog {
@@ -96,11 +108,18 @@ func withHighLevelSeals(c equipmentCatalog) equipmentCatalog {
 		if len(next[level]) > 0 {
 			continue
 		}
-		group, ok := c.sealGroupAt(uint8(level+1), sealTierStar)
+		star, ok := c.sealGroupAt(uint8(level+1), sealTierStar)
 		if !ok {
 			continue
 		}
-		next[level] = []classThreshold{{group: group, threshold: mass}}
+		row := []classThreshold{{group: star, threshold: mass}}
+		if moon, ok := c.sealGroupAt(uint8(level+1), sealTierMoon); ok && mass > highLevelSealMoonMass {
+			row = []classThreshold{
+				{group: star, threshold: mass - highLevelSealMoonMass},
+				{group: moon, threshold: mass},
+			}
+		}
+		next[level] = row
 	}
 	c.classes[1] = next
 	return c
