@@ -8,7 +8,7 @@ temple_pillar_test.go - seeded kill-hook integration and summon references
 package action
 
 import (
-	"math/rand/v2"
+	"math"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -61,7 +61,10 @@ func TestTemplePillarKillHook(t *testing.T) {
 					TemplePillarControls: &monster.TacticsControls{SightRange: 130, AggressType: 0}},
 			}
 			rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(refs, nil))
-			admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)
+			// A point well inside its sector, so a ring landing stays in
+			// the killer's region and its planar distance is the radius.
+			at := simulation.Spawn{RegionID: instanceWorldTestStart.RegionID, X: 1000, Y: 20, Z: 1000, Angle: 45}
+			admitInstanceWorldCharacter(t, rt, c, 1, at)
 			if tc.inside {
 				lease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, 0)
 				if rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry) != instance.Success {
@@ -79,14 +82,18 @@ func TestTemplePillarKillHook(t *testing.T) {
 			}
 			rt.Monsters.ApplyDamage(testDivision, gid, 100000)
 			target, _ := rt.Monsters.Get(testDivision, gid)
-			rng := rand.New(rand.NewPCG(11, 29))
+			// Draw one is the kill roll; the ring's angle, band and
+			// fraction follow.
 			draws := 0
 			rt.Monsters.SetRandomSource(func() float64 {
 				draws++
-				if tc.hit {
-					return rng.Float64() * temple.PillarProbability
+				if draws == 1 {
+					if tc.hit {
+						return temple.PillarProbability / 2
+					}
+					return 1
 				}
-				return temple.PillarProbability + rng.Float64()*(1-temple.PillarProbability)
+				return 0.5
 			})
 			if tc.off {
 				t.Setenv(monster.EnvCap110Temple, "on")
@@ -95,19 +102,37 @@ func TestTemplePillarKillHook(t *testing.T) {
 			rt.creditQuestKillInsideDoor(testDivision, c, target, monster.Pose{RegionID: position.RegionID, X: position.X, Y: position.Y, Z: position.Z}, clock.NowMs())
 			count := 0
 			for _, actor := range rt.Monsters.MaterializedInstances(testDivision) {
-				if actor.Ref.Codename == code {
-					count++
-					if actor.Spawn.RegionID != position.RegionID || actor.Spawn.X != position.X || actor.Spawn.Y != position.Y || actor.Spawn.Z != position.Z {
-						t.Fatalf("pillar did not land at killer: %+v", actor.Spawn)
-					}
+				if actor.Ref.Codename != code {
+					continue
+				}
+				count++
+				// Native: the pillar lands on the 300-unit factory ring
+				// (trigger-load-monster-v1188.md), never on the killer's
+				// exact point. The 0.5 draws put it in the outer third,
+				// half way in.
+				distance := math.Hypot(actor.Spawn.X-position.X, actor.Spawn.Z-position.Z)
+				if actor.Spawn.RegionID != position.RegionID || distance <= 200 || distance >= 300 {
+					t.Fatalf("pillar landed %+v, %.1f from the killer, want the outer ring", actor.Spawn, distance)
 				}
 			}
 			want := 0
 			if tc.rolls && tc.hit {
 				want = 1
 			}
-			if count != want || (draws > 0) != tc.rolls {
-				t.Fatalf("pillars %d, entropy draws %d; want %d, rolls %v", count, draws, want, tc.rolls)
+			if count != want {
+				t.Fatalf("pillars %d, want %d", count, want)
+			}
+			switch {
+			case !tc.rolls:
+				if draws != 0 {
+					t.Fatalf("an excluded kill drew %d, want none", draws)
+				}
+			case !tc.hit:
+				if draws != 1 {
+					t.Fatalf("a missed kill drew %d, want only its one chance roll", draws)
+				}
+			case draws < 5:
+				t.Fatalf("a landed kill drew %d, want the chance roll and four placement draws", draws)
 			}
 		})
 	}
@@ -140,8 +165,10 @@ func TestTemplePillarSummonReferenceClosure(t *testing.T) {
 ================
 TestTemplePillarCannotAttackAlive
 
-Owner decision (port choice): both plan admission and execution refuse
-all authored skills, without damage or cast frames reaching the player.
+Native: the pillar's tactics carry no aggression and its only skill is a
+death skill, so both plan admission and execution refuse all authored
+skills, without damage or cast frames reaching the player (pillar death
+summon finding).
 ================
 */
 func TestTemplePillarCannotAttackAlive(t *testing.T) {

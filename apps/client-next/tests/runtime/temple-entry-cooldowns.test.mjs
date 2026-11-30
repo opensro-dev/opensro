@@ -127,8 +127,8 @@ test("login replays remaining group 0x71 time on every Hole", () => {
 	assert.deepEqual( owner.state().itemCooldowns, [] );
 });
 
-test("a Hole used outside town reads the native cannot-be-used refusal", () => {
-	// The server answers the town-only owner decision with item-use byte
-	// 0x3E; the client keeps the native mapper and adds no Hole text.
+test("item-use byte 0x3E reads the native cannot-be-used refusal", () => {
+	// The native mapper answers 0x3E with the category-01 "cannot be used"
+	// key; the client adds no Hole-specific text.
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0x3e ) )?.key, "UIIT_MSG_STRGERR_CANNOT_BE_USED" );
 });

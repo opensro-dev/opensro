@@ -47,7 +47,8 @@ SOURCE = Path(__file__).with_name("data") / "temple-entry-source.json"
 SUMMON_TAG = 0x73736f75
 SUMMON_SLOTS = 9
 HOLE_TYPE = ["3", "3", "12", "7"]
-# Owner decision (port choice): imported wording for the town-only use rule.
+# The later client's own text for the Hole's instance-world refusal (result
+# word 0x1C37, which arrives with the party recall slice).
 UI_SYMBOLS = {"UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN"}
 BANDS = (("TOGUI", "35_50", 2), ("TOGUI", "51_60", 2), ("TOGUI", "61_70", 2),
 	("FLAME", "71_80", 4), ("FLAME", "81_90", 4), ("WRECK", "91_100", 4), ("WRECK", "100_110", 4))
@@ -162,7 +163,7 @@ def stage_holes(read, archives, native, output, prior):
 	ui_base = ui_path.read_bytes() if ui_path.exists() else (native / TEXT_ROOT / "textuisystem.txt").read_bytes()
 	ui, ui_added = items.merge_ui_texts(ui_base, read.rows("textuisystem.txt"), UI_SYMBOLS)
 	if not UI_SYMBOLS.issubset({row[1] for row in tables.table_rows(ui) if len(row) > 1}):
-		raise ValueError("missing Dimension Hole town refusal text")
+		raise ValueError("missing Dimension Hole instance-refusal text")
 	write_atomically(ui_path, ui)
 	cap110.list_shard(text_root, "itemdata.txt", ITEM_SHARD)
 	return {"items": allocated, "texts": added, "uiTexts": ui_added, "absentDescriptions": absent, "assets": assets}

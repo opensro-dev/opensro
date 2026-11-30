@@ -162,8 +162,9 @@ func TestTempleEntryGateIsOwnerOnly(t *testing.T) {
 	deps := rt.deps.(templeEntryDeps).Dependencies.(*enterworld.Deps)
 	deps.Characters = enterworld.StaticCharacterSource{testDivision: {owner, visitor}}
 	admitInstanceWorldCharacter(t, rt, visitor, 2, gate.spawn)
-	// Owner decision (port choice): an eligible party-free visitor cannot
-	// learn the gate through publication or select/enter a forged gid.
+	// Native: an eligible party-free visitor cannot learn the gate through
+	// publication and cannot select or enter it by forged gid (gate access
+	// finding: the gate admits only the character who used the Hole).
 	roster := rt.QuestGateNpcs(testDivision, domain.DefaultWorldInstance)
 	for _, c := range []*enterworld.Character{owner, visitor} {
 		frames := simulation.NpcScopeFrames(roster, simulation.SessionSnapshot{

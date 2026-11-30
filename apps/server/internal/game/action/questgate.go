@@ -152,7 +152,9 @@ type questGate struct {
 	// log (travelFixedGate).
 	label string
 	// Port choice: entry gate lives until this layer closes.
-	// Owner decision (port choice): only ownerID sees or enters it.
+	// Native: only ownerID sees or enters it (gate access finding); the port
+	// sends the gate to its owner where v1.188 broadcasts and the client
+	// skips it.
 	layer   instance.Lease
 	owner   string
 	ownerID int64
@@ -205,9 +207,12 @@ func (rt *Runtime) spawnExitGate(world instance.ID, fell simulation.Spawn, to *t
 spawnOffsetGate
 
 The ordinary exit-gate placement with all gate identity set before add.
-Owner decision (port choice): a Hole gate must never be visible in the
-book before its owner restriction is installed; the scope tick runs apart
-from the item-use lane. Shared exit gates retain their zero owner.
+Native: the Hole's gate admits only its user and no other player's client
+shows it, so a Hole gate must never be visible in the book before its
+owner is installed; the port publishes it to that one session where v1.188
+broadcasts and the client skips it (gate access finding). The scope tick
+runs apart from the item-use lane. Shared exit gates retain their zero
+owner.
 ================
 */
 func (rt *Runtime) spawnOffsetGate(gate questGate) (uint32, bool) {
