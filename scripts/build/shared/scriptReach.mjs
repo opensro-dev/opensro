@@ -36,7 +36,7 @@ runs, never less.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { derivedFrom } from "./sourceText.mjs";
 import path from "node:path";
 import ts from "typescript";
 
@@ -290,7 +290,9 @@ export async function reachScripts( files, entries ) {
 	const modules = new Map();
 	for ( const file of files ) {
 		if ( !file.endsWith( ".mjs" ) && !file.endsWith( ".js" ) ) continue;
-		modules.set( file, parseModule( file, await readFile( file, "utf8" ) ) );
+		// Parsed once while the file is unchanged (sourceText.mjs); a
+		// parsed module is only read from here on.
+		modules.set( file, await derivedFrom( "reach-parse", file, ( text ) => parseModule( file, text ) ) );
 	}
 	const kept = new Map( [ ...modules.keys() ].map( file => [ file, new Set() ] ) );
 	const whole = new Set();

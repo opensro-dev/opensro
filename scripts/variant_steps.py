@@ -71,6 +71,7 @@ import variant_codec
 import variant_snapshot
 import action_deadline
 import child_outputs
+import variant_code
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from sro_paths import REPO_ROOT, tree_state_root
 
@@ -333,6 +334,17 @@ def arguments_digest(values) -> str:
 
 
 # ================
+# StepReached
+#
+# Raised by result() when the driver asked to stop after this step
+# (--step): the step is committed and checkpointed, and the next build
+# resumes after it.
+# ================
+class StepReached(Exception):
+	pass
+
+
+# ================
 # Runner
 #
 # One build's walk over the registered steps. Register every step
@@ -375,6 +387,18 @@ class Runner:
 		self.touched: set[str] = set()
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
+		# The action budget (build_progress.Budget), the step to stop
+		# after (--step) and the step to profile (--profile-phase); the
+		# driver sets them, none by default. resumed counts the steps a
+		# stopped build's partial journal gave this one (load).
+		self.budget = build_progress.Budget(None)
+		self.stop_after: str | None = None
+		self.profile: str | None = None
+		self.resumed = 0
+		# Source files' keyed digests, kept between builds
+		# (variant_code.CONTENT_DIGESTS): a warm build re-parses only
+		# the code that changed.
+		variant_code.load_content_digests(variant_stamp.code_digests_path(self.variant))
 
 	# ================
 	# register
@@ -439,6 +463,7 @@ class Runner:
 		if body.get("partial") and matched == len(entries):
 			# A build that stopped part way (a failed step, a kill) left its
 			# settled steps journaled (checkpoint): this one resumes after them.
+			self.resumed = matched
 			print(f"variant steps: resuming after {names[matched - 1]}: "
 				  f"{matched} of {len(names)} steps settled by the last build", flush=True)
 		elif matched < len(names) or matched < len(entries):
@@ -852,18 +877,39 @@ class Runner:
 	def result(self, index: int):
 		# The whole action is under the deadline (action_deadline.py): key
 		# evaluation, the snapshot, the importer, the effect record, the
-		# blob store and the checkpoint, not the importer alone.
+		# blob store and the checkpoint, not the importer alone. The
+		# driver's budget (--budget) arms alongside it for the phases the
+		# deadline does not name.
+		name = self.steps[index]["name"]
 		started = time.perf_counter()
-		with action_deadline.Watch(self.steps[index]["name"], self.variant / ".state"):
-			build_progress.begin_step(self.steps[index]["name"])
-			try:
-				value, how = self.settle_step(index)
-			finally:
-				build_progress.end_step()
-			if how == "ran":
-				self.checkpoint()
+		self.budget.arm(f"step {name}")
+		profiler = None
+		if self.profile == name:
+			import cProfile
+			profiler = cProfile.Profile()
+			profiler.enable()
+		try:
+			with action_deadline.Watch(name, self.variant / ".state"):
+				build_progress.begin_step(name)
+				try:
+					value, how = self.settle_step(index)
+				finally:
+					build_progress.end_step()
+				if how == "ran":
+					self.checkpoint()
+		finally:
+			self.budget.disarm()
+			if profiler is not None:
+				profiler.disable()
+				import io
+				import pstats
+				stream = io.StringIO()
+				pstats.Stats(profiler, stream=stream).sort_stats("cumulative").print_stats(25)
+				print(f"profile of step {name}:\n{stream.getvalue()}", flush=True)
 		# One line a step, so a slow build names the step that cost it (#4251).
-		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
+		print(f"step {name}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
+		if name == self.stop_after:
+			raise StepReached(name)
 		return value
 
 	# ================
@@ -987,6 +1033,7 @@ class Runner:
 	# ================
 	def checkpoint(self):
 		variant_blobs.save_digests(self.variant)
+		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records, "partial": True}, JOURNAL_VERSION
@@ -1004,6 +1051,7 @@ class Runner:
 
 	def finish_action(self):
 		variant_blobs.save_digests(self.variant)
+		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION

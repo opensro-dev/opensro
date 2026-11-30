@@ -5,7 +5,7 @@ test_action_deadline.py - a step past its deadline stops the build; the next bui
 
 Real processes: a build (variant_steps.Runner in a child python) of two
 steps, "quick" and "slow", where slow writes part of its output and then
-outlives a one-second action deadline. The child must exit
+outlives an action deadline. The child must exit
 DEADLINE_STATUS with diagnostics naming slow and its stack; the next
 build, without a deadline, must replay quick (its committed checkpoint),
 run slow again, and never keep slow's partial file.
@@ -107,12 +107,15 @@ class ActionDeadline(unittest.TestCase):
 		self.assertEqual(self.build().returncode, 0)
 		self.assertEqual(self.runs(), ["quick", "slow"])
 		# slow's code moves (quick's does not), so the next build reruns slow
-		# alone; it hangs past a one-second deadline.
+		# alone; it hangs past the deadline. Five seconds is the owner's
+		# incremental-action budget (#4337): begin's code keying (one Node
+		# start for the closure) legitimately takes a fraction of it, so a
+		# one-second deadline fired on begin instead of the hanging step.
 		(self.modules / "deadline_steps.py").write_bytes(
 			STEPS.replace('count("slow")', 'count("slow"); moved = True').encode("utf-8"))
-		stopped = self.build(deadline=1, hang=True)
+		stopped = self.build(deadline=5, hang=True)
 		self.assertEqual(stopped.returncode, action_deadline.DEADLINE_STATUS, stopped.stderr)
-		self.assertIn("action slow: past its 1.0 s deadline", stopped.stderr)
+		self.assertIn("action slow: past its 5.0 s deadline", stopped.stderr)
 		reports = list((self.variant / ".state" / action_deadline.DIAGNOSTICS_FOLDER).glob("slow-*.txt"))
 		self.assertEqual(len(reports), 1)
 		text = reports[0].read_text(encoding="utf-8")

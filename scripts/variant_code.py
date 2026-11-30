@@ -22,6 +22,8 @@ import re
 import sysconfig
 from pathlib import Path
 
+import state_document
+
 FLAG_LITERAL = re.compile(r"SRO_[A-Z0-9_]+")
 # Where interpreter and package code lives: never a step's own code.
 INSTALLED_CODE = tuple(
@@ -53,10 +55,29 @@ def is_installed_code(path: str) -> bool:
 # moved every key, #4251); absolute outside it.
 # ================
 def code_location(path: Path, repository_root: Path) -> str:
+	resolved, root = resolved_path(str(path)), resolved_path(str(repository_root))
 	try:
-		return path.resolve().relative_to(repository_root.resolve()).as_posix()
+		return resolved.relative_to(root).as_posix()
 	except ValueError:
-		return str(path.resolve())
+		return str(resolved)
+
+
+# ================
+# resolved_path
+#
+# Path.resolve, once a build for each path: each step's key names the
+# same shared modules, and r205's explain resolved 5,560 paths for 3.3 s
+# (each a Windows final-path query). A build does not move its checkout.
+# ================
+_resolved: dict[str, Path] = {}
+
+
+def resolved_path(text: str) -> Path:
+	known = _resolved.get(text)
+	if known is None:
+		known = Path(text).resolve()
+		_resolved[text] = known
+	return known
 
 
 # ================
@@ -115,12 +136,12 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 				digest.update(b"gone\n")
 				continue
 			keep = None if functions is None else functions.get(location)
-			keyed = code_content(path, content, location in ran, keep)
-			digest.update(hashlib.sha256(keyed).hexdigest().encode("ascii") + b"\n")
+			digest.update(content_digest(path, content, location in ran, keep).encode("ascii") + b"\n")
 			# The flags the keyed code names, not the whole file's: a shared
 			# module naming a flag in a function this step never ran keyed
 			# every step that imported it on that flag, so the shard profile
 			# made all 49 steps stale on "code" (#4337).
+			keyed = code_content(path, content, location in ran, keep)
 			names = FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))
 		for name in names:
 			value = environ.get(name)
@@ -128,6 +149,54 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 	for name in sorted(flags):
 		digest.update(f"flag\0{name}\0{flags[name]}\n".encode("utf-8"))
 	return digest.hexdigest()
+
+
+# ================
+# content_digest
+#
+# sha256 of code_content, computed once a build for each file and way it
+# is keyed. Every step imports the same shared modules, and keyed them
+# again: r205's explain parsed about 1,500 files 46 times over (11 s of
+# its 23 s). The memo is keyed by the bytes' own hash, the suffix and the
+# way they are keyed, which is all code_content reads, so a file that
+# changed keys afresh and an entry never goes stale. CONTENT_DIGESTS
+# keeps it between builds: a warm build parses only what changed.
+# ================
+CONTENT_DIGESTS: dict[str, str] = {}
+
+
+def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> str:
+	kept = "*" if keep is None else "\0".join(sorted(keep))
+	memo = hashlib.sha256(
+		f"{path.suffix}\0{int(ran)}\0{kept}\0".encode("utf-8") + hashlib.sha256(content).digest()
+	).hexdigest()
+	known = CONTENT_DIGESTS.get(memo)
+	if known is None:
+		known = hashlib.sha256(code_content(path, content, ran, keep)).hexdigest()
+		CONTENT_DIGESTS[memo] = known
+	return known
+
+
+# ================
+# load_content_digests / save_content_digests
+#
+# CONTENT_DIGESTS from and to one JSON record (state_document). A record
+# that does not read starts the memo empty, which costs parses, never a
+# wrong key.
+# ================
+CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
+CONTENT_DIGESTS_VERSION = 1
+
+
+def load_content_digests(path: Path) -> None:
+	loaded = state_document.read_document(path, CONTENT_DIGESTS_FORMAT, "digests", CONTENT_DIGESTS_VERSION)
+	if loaded:
+		CONTENT_DIGESTS.update(loaded)
+
+
+def save_content_digests(path: Path) -> None:
+	path.parent.mkdir(parents=True, exist_ok=True)
+	state_document.write_document(path, CONTENT_DIGESTS_FORMAT, "digests", CONTENT_DIGESTS, CONTENT_DIGESTS_VERSION)
 
 
 # ================
