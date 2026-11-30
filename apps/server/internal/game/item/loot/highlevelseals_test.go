@@ -4,9 +4,9 @@
 highlevelseals_test.go - the optional level 95-110 seal roll (#4393)
 
 Off, the native rare table is untouched (empty above 94). On, each empty
-row from 95 to 110 rolls exactly one class, the level's own Star, at the
-highest native row's mass; native rows and the ordinary table are shared
-unchanged, and the installed catalog is never mutated in place.
+row from 95 to 110 rolls the level's own Star and Moon (owner 2026-11-30)
+at the highest native row's mass; native rows and the ordinary table are
+shared unchanged, and the installed catalog is never mutated in place.
 
 ===========================================================================
 */
@@ -58,10 +58,10 @@ func TestHighLevelSealsOffIsNative(t *testing.T) {
 
 /*
 ================
-TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStar
+TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStarAndMoon
 ================
 */
-func TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStar(t *testing.T) {
+func TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStarAndMoon(t *testing.T) {
 	native := equipment
 	nativeRare := append([][]classThreshold(nil), native.classes[1]...)
 	filled := withHighLevelSeals(native)
@@ -87,12 +87,22 @@ func TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStar(t *testing.T) {
 			continue
 		}
 		filledLevels++
-		want := []classThreshold{{group: star, threshold: mass}}
+		moon, ok := native.sealGroupAt(uint8(level), sealTierMoon)
+		if !ok {
+			t.Fatalf("level %d has a Star class but no Moon class", level)
+		}
+		want := []classThreshold{
+			{group: star, threshold: mass - highLevelSealMoonMass},
+			{group: moon, threshold: mass},
+		}
 		if got := filled.classes[1][level-1]; !reflect.DeepEqual(got, want) {
 			t.Fatalf("level %d rare row = %+v, want %+v", level, got, want)
 		}
-		if group, ok := filled.equipmentGroup(uint8(level), true, mass); !ok || group != star {
-			t.Fatalf("level %d: a roll at the mass lands on %d (%t), want %d", level, group, ok, star)
+		if group, ok := filled.equipmentGroup(uint8(level), true, mass-highLevelSealMoonMass); !ok || group != star {
+			t.Fatalf("level %d: a roll at the Star's cut lands on %d (%t), want %d", level, group, ok, star)
+		}
+		if group, ok := filled.equipmentGroup(uint8(level), true, mass); !ok || group != moon {
+			t.Fatalf("level %d: a roll at the mass lands on %d (%t), want %d", level, group, ok, moon)
 		}
 		if _, ok := filled.equipmentGroup(uint8(level), true, mass+1); ok {
 			t.Fatalf("level %d: a roll past the mass still lands", level)
@@ -129,6 +139,25 @@ func TestHighLevelSealsCarryOnTheNativeStarPattern(t *testing.T) {
 	row := equipment.classes[1][nativeLastRareLevel-1]
 	if row[len(row)-1].group != star {
 		t.Fatalf("level 94's native rare row ends on class %d, the level's Star is %d", row[len(row)-1].group, star)
+	}
+}
+
+/*
+================
+TestHighLevelSealsMoonSliceMatchesNativeTrace
+
+The filled rows' Moon slice is the one second-tier slice the shipped
+table carries beside a Star at its top: the level-90 row's first class
+(a degree-9 Sun) at threshold 29, ahead of its degree-10 Star.
+================
+*/
+func TestHighLevelSealsMoonSliceMatchesNativeTrace(t *testing.T) {
+	row := equipment.classes[1][89]
+	if len(row) != 2 {
+		t.Fatalf("level 90 rare row = %+v, want the Sun trace and the Star", row)
+	}
+	if row[0].threshold != highLevelSealMoonMass {
+		t.Fatalf("level 90's second-tier slice = %d, the filler's Moon slice is %d", row[0].threshold, highLevelSealMoonMass)
 	}
 }
 
