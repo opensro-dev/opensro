@@ -207,6 +207,36 @@ func TestDefaultExtraGoodsBetaBalance(t *testing.T) {
 
 /*
 ================
+TestDefaultExtraGoodsGoodsOffPowdersStopAtDegree9
+
+SRO_ABOVE_DEGREE9_GOODS_OFF on (the shipped posture, owner 2026-11-30):
+the default list's grocer powders stop at degree 9 in every town, and
+the smith's degree 10 Steady stone stays out with them.
+================
+*/
+func TestDefaultExtraGoodsGoodsOffPowdersStopAtDegree9(t *testing.T) {
+	t.Setenv(EnvAboveDegree9GoodsOff, "on")
+	goods, err := ParseExtraGoods("on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	powders := 0
+	for _, good := range goods {
+		switch good.Codename {
+		case "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10", "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10":
+			t.Fatalf("goods off still lists %s", good.Codename)
+		case "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_09":
+			powders++
+		}
+	}
+	if powders != 4 {
+		t.Fatalf("degree 9 powder listed %d times, want every town's grocer (4)", powders)
+	}
+}
+
+/*
+================
 TestDefaultExtraGoodsLuckyPowderAtEveryGrocer
 
 F7, owner 2026-10-13 (Lucky Powder option 1): every grocer's alchemy tab
