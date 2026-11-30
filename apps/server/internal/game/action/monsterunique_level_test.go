@@ -118,7 +118,10 @@ TestUniqueSealRewardsAreGuaranteed
 A kill whose draws admit the Moon leaves exactly one Star and one Moon, of
 the top degree, no matter how small the ordinary drop cap is: the seals are
 appended after the cap like the ticket. A draw that admits neither the
-Moon nor the Sun leaves the Star only.
+Moon nor the Sun leaves the Star only. The five case pins the rates
+themselves: five admits the one-in-five Moon (5 % 5 == 0) while the
+one-in-ten Sun still misses (5 % 10 != 0), so a Moon rate drifted to
+one-in-ten fails here; the ten case pins the Sun's own divisor.
 ================
 */
 func TestUniqueSealRewardsAreGuaranteed(t *testing.T) {
@@ -128,6 +131,8 @@ func TestUniqueSealRewardsAreGuaranteed(t *testing.T) {
 		want map[string]int
 	}{
 		{"star moon and sun", 0, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 1, "_09_C_RARE": 1}},
+		{"star and moon on a five", 5, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 1, "_09_C_RARE": 0}},
+		{"star moon and sun on a ten", 10, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 1, "_09_C_RARE": 1}},
 		{"star only", 7, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 0, "_09_C_RARE": 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
