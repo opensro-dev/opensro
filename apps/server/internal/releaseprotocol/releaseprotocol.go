@@ -102,6 +102,10 @@ const (
 	// Protocol 27 (ArenaContract 1) grows the arena manager's 0xB45A
 	// select grant by the Battle Arena state word (SRO_BATTLE_ARENA,
 	// #3910).
+	// The port-only 0x3FD4 Collection Book snapshot (#4898) rides
+	// Current unbumped, like the frames above: only a shard running
+	// SRO_CAP110_TEMPLE sends it, and a client that predates it drops
+	// the unknown frame and shows no book. No contract carries it.
 	Current = 27
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves

@@ -34,6 +34,7 @@ export function uiPanels() {
 		"COS inventory",
 		"Character",
 		"Chat",
+		"Collection Book",
 		"Event Calendar",
 		"Experimental",
 		"Fortress war application",
