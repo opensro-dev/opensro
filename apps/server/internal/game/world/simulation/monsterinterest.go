@@ -111,6 +111,39 @@ func (ops *MonsterMoverOps) scopeShown(sessionID string) map[uint32]bool {
 	return nil
 }
 
+/*
+================
+MonsterMoverOps.addScopeWatcher
+================
+*/
+func (ops *MonsterMoverOps) addScopeWatcher(gid uint32, sessionID string) {
+	if ops.scopeWatchers == nil {
+		ops.scopeWatchers = make(map[uint32]map[string]struct{})
+	}
+	watchers := ops.scopeWatchers[gid]
+	if watchers == nil {
+		watchers = make(map[string]struct{})
+		ops.scopeWatchers[gid] = watchers
+	}
+	watchers[sessionID] = struct{}{}
+}
+
+/*
+================
+MonsterMoverOps.removeScopeWatcher
+================
+*/
+func (ops *MonsterMoverOps) removeScopeWatcher(gid uint32, sessionID string) {
+	if ops.scopeWatchers == nil {
+		return
+	}
+	watchers := ops.scopeWatchers[gid]
+	delete(watchers, sessionID)
+	if len(watchers) == 0 {
+		delete(ops.scopeWatchers, gid)
+	}
+}
+
 // InterestInstances returns the instances whose live position lies inside the
 // native interest area of a viewer at viewer, ordered by gid.
 func (s *MonsterState) InterestInstances(divisionID string, viewer worldgeom.RegionXZ, nowMs int64) []monster.Instance {
@@ -270,6 +303,7 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			}
 			push.PushToSession(session.SessionID, frames)
 			shown[instance.Gid] = true
+			ops.addScopeWatcher(instance.Gid, session.SessionID)
 		}
 
 		// emitExits publishes scope-exit despawns: one 0x36AB for a
@@ -309,6 +343,7 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			}
 			for _, gid := range slot.left {
 				delete(shown, gid)
+				ops.removeScopeWatcher(gid, session.SessionID)
 			}
 			emitExits(slot.left)
 			slot.state.memo = scopeViewerMemo{
@@ -346,6 +381,7 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			if recorded {
 				for _, gid := range created {
 					shown[gid] = true
+					ops.addScopeWatcher(gid, session.SessionID)
 				}
 			}
 			// Reconcile the other half of that snapshot here: an in-flight
@@ -401,6 +437,7 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			if !inScopeGids[gid] {
 				exits = append(exits, gid)
 				delete(shown, gid)
+				ops.removeScopeWatcher(gid, session.SessionID)
 			}
 		}
 		emitExits(exits)
@@ -423,8 +460,13 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 	// so when the counts agree every record belongs to a served
 	// session and none can be departed; only a surplus sweeps.
 	if len(ops.scopeViewers) > len(sessions) {
-		for sessionID := range ops.scopeViewers {
+		for sessionID, viewerState := range ops.scopeViewers {
 			if !live[sessionID] {
+				if viewerState != nil {
+					for gid := range viewerState.shown {
+						ops.removeScopeWatcher(gid, sessionID)
+					}
+				}
 				delete(ops.scopeViewers, sessionID)
 			}
 		}

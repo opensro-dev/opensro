@@ -182,6 +182,7 @@ func (t *Ticker) prepareTick() (int64, []divisionTickWork) {
 			state.monsters.divisionID = divisionID
 			state.monsters.watch = &t.watch
 		}
+		state.routeIndexValid = false
 		work = append(work, divisionTickWork{
 			divisionID: divisionID,
 			sessions:   sessions[i:j],
@@ -205,6 +206,7 @@ func (t *Ticker) prepareTick() (int64, []divisionTickWork) {
 			}
 			state.monsters.divisionID = divisionID
 			state.monsters.watch = &t.watch
+			state.routeIndexValid = false
 			work = append(work, divisionTickWork{divisionID: divisionID, state: state, resumed: resumedIDs})
 		}
 	}

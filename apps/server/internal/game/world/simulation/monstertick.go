@@ -77,6 +77,9 @@ type MonsterMoverOps struct {
 	// per-actor publish path iterates one division's viewers instead of
 	// rescanning every session. Nil outside a leg.
 	legSessions map[string][]SessionSnapshot
+	// legSessionIndex maps sessionID -> index inside its division's
+	// legSessions slice while RunMonsterLeg runs, for O(watchers) push.
+	legSessionIndex map[string]int
 	// legViewers, legLive, legSessionBacking and legDivisionSet back
 	// the leg's viewer bookkeeping: one leg's worth of entries each,
 	// kept between legs and cleared at each leg's start (#3027).
@@ -84,10 +87,11 @@ type MonsterMoverOps struct {
 	// before any leg runs, so each clone owns its maps. The
 	// legSessions index above points into legSessionBacking's
 	// buckets while a leg runs.
-	legViewers        map[string]worldgeom.RegionXZ
-	legLive           map[string]bool
-	legSessionBacking map[string][]SessionSnapshot
-	legDivisionSet    map[string]bool
+	legViewers             map[string]worldgeom.RegionXZ
+	legLive                map[string]bool
+	legSessionBacking      map[string][]SessionSnapshot
+	legSessionIndexBacking map[string]int
+	legDivisionSet         map[string]bool
 	// stepBaseGen is the commit generation the running step's actor
 	// was read at, armed by advanceAndPublish for the step's duration
 	// (#2137 slice 1): the generation-guarded commit helpers
@@ -211,6 +215,9 @@ type MonsterMoverOps struct {
 	// state with a single lookup (#2994). Only the owning division
 	// shard touches it.
 	scopeViewers map[string]*scopeViewerState
+	// scopeWatchers is scopeViewers inverted (monster GID -> viewer session
+	// IDs), maintained alongside shown changes in monsterinterest.go.
+	scopeWatchers map[uint32]map[string]struct{}
 	// scopeSlots is the leg's retained dense per-viewer slot row,
 	// regrown to the session count and rewritten every leg (#2994).
 	scopeSlots []scopeViewerSlot

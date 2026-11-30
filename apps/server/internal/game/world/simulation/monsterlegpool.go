@@ -641,11 +641,7 @@ func (ops *MonsterMoverOps) commitLegPlan(work legBatchWork, plan *legPlan, stat
 		plan.targeted = append(plan.targeted, targeted...)
 	}
 	frames := armed.resolveStuck(work.division, gid, work.players, work.nowMs, plan.frames)
-	for _, session := range ops.divisionSessions(work.division, work.sessions) {
-		if len(frames) > 0 && ops.scopeShown(session.SessionID)[gid] {
-			work.push.PushToSession(session.SessionID, frames)
-		}
-	}
+	ops.publishMonsterFrames(work.division, gid, frames, work.sessions, work.push, false)
 	deliverMonsterTargetFrames(work.division, plan.targeted, work.sessions, work.push)
 	ops.vanishInSafeZone(work.division, &actor, work.nowMs)
 }

@@ -13,7 +13,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -97,8 +96,17 @@ type Hub struct {
 	// and final teardown (closeSession). Eviction deliberately does NOT
 	// remove the lame duck here — delivery to it is already refused at
 	// the Session level, matching the pre-index behaviour.
-	divisions  map[string]map[uint64]*Session
-	sessionDiv map[uint64]string
+	divisions    map[string]map[uint64]*Session
+	sessionDiv   map[uint64]string
+	charSessions map[charSessionKey]map[uint64]*Session
+	sessionChar  map[uint64]charSessionKey
+
+	// Observed-object watcher index (hub_observed.go): leaf RWMutex guarding
+	// division -> object GID -> watching sessions for O(watchers) BroadcastObserved.
+	observedMu         sync.RWMutex
+	observedByDiv      map[string]map[uint32]map[uint64]*Session
+	observedBySession  map[uint64]map[uint32]struct{}
+	observedSessionDiv map[uint64]string
 
 	// Character command restrictions by character (the bind-key spelling,
 	// division:lower(name)), recorded from the session restriction choke
@@ -139,23 +147,28 @@ newHub
 */
 func newHub(cfg Config) *Hub {
 	return &Hub{
-		cfg:             cfg,
-		now:             time.Now,
-		newTicker:       newRealTicker,
-		sessions:        make(map[uint64]*Session),
-		byToken:         make(map[[ResumeTokenLen]byte]*Session),
-		ended:           make(map[[ResumeTokenLen]byte]endedToken),
-		bindings:        make(map[string]*Session),
-		bindingKeys:     make(map[uint64]string),
-		controls:        make(map[string]uint64),
-		accountSessions: make(map[string]map[uint64]*Session),
-		sessionAccount:  make(map[uint64]string),
-		accountWorld:    make(map[string]*AccountWorldClaim),
-		divisions:       make(map[string]map[uint64]*Session),
-		sessionDiv:      make(map[uint64]string),
-		restrictions:    make(map[string]*characterRestrictions),
-		handlers:        newHandlerRegistry(),
-		handshakeSlots:  make(chan struct{}, cfg.MaxPendingHandshakes),
+		cfg:                cfg,
+		now:                time.Now,
+		newTicker:          newRealTicker,
+		sessions:           make(map[uint64]*Session),
+		byToken:            make(map[[ResumeTokenLen]byte]*Session),
+		ended:              make(map[[ResumeTokenLen]byte]endedToken),
+		bindings:           make(map[string]*Session),
+		bindingKeys:        make(map[uint64]string),
+		controls:           make(map[string]uint64),
+		accountSessions:    make(map[string]map[uint64]*Session),
+		sessionAccount:     make(map[uint64]string),
+		accountWorld:       make(map[string]*AccountWorldClaim),
+		divisions:          make(map[string]map[uint64]*Session),
+		sessionDiv:         make(map[uint64]string),
+		charSessions:       make(map[charSessionKey]map[uint64]*Session),
+		sessionChar:        make(map[uint64]charSessionKey),
+		observedByDiv:      make(map[string]map[uint32]map[uint64]*Session),
+		observedBySession:  make(map[uint64]map[uint32]struct{}),
+		observedSessionDiv: make(map[uint64]string),
+		restrictions:       make(map[string]*characterRestrictions),
+		handlers:           newHandlerRegistry(),
+		handshakeSlots:     make(chan struct{}, cfg.MaxPendingHandshakes),
 	}
 }
 
@@ -739,112 +752,6 @@ func (h *Hub) createSession() (*Session, error) {
 	h.mu.Unlock()
 	h.metrics.sessOpened.Add(1)
 	return sess, nil
-}
-
-// SessionsInDivision snapshots the live sessions whose effective division
-// (Session.Set under "mission.divisionId", falling back to "divisionId")
-// equals division. Division pushes iterate this instead of every session.
-/*
-================
-SessionsInDivision
-================
-*/
-func (h *Hub) SessionsInDivision(division string) []*Session {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	set := h.divisions[division]
-	out := make([]*Session, 0, len(set))
-	for _, s := range set {
-		out = append(out, s)
-	}
-	return out
-}
-
-// CharacterSessions returns the sessions in division bound to characterName
-// (ASCII case-insensitive, as character names compare). It reads only the hub
-// index and each session's binding, never game state, so a producer may call
-// it while holding any game lock.
-/*
-================
-CharacterSessions
-================
-*/
-func (h *Hub) CharacterSessions(division, characterName string) []*Session {
-	var out []*Session
-	for _, s := range h.SessionsInDivision(division) {
-		if _, bound, ok := s.CharacterBinding(); ok && strings.EqualFold(bound, characterName) {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// Population returns the number of live sessions indexed into one shard.
-// It does not allocate a session snapshot, so heartbeat reporting stays
-// constant-work apart from the map lookup.
-/*
-================
-Population
-================
-*/
-func (h *Hub) Population(division string) int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.divisions[division])
-}
-
-// reindexDivision recomputes one session's effective division and moves it
-// between division sets. Called by Session.Set whenever a division key
-// changes; a session no longer in the registry (racing its own close) is
-// left out so the index can never resurrect a closed session.
-/*
-================
-reindexDivision
-================
-*/
-func (h *Hub) reindexDivision(s *Session) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, live := h.sessions[s.ID]; !live {
-		return
-	}
-	div := s.effectiveDivision()
-	old, had := h.sessionDiv[s.ID]
-	if had && old == div {
-		return
-	}
-	if had {
-		h.dropFromDivisionLocked(old, s.ID)
-	}
-	if div == "" {
-		delete(h.sessionDiv, s.ID)
-		return
-	}
-	h.sessionDiv[s.ID] = div
-	set := h.divisions[div]
-	if set == nil {
-		set = make(map[uint64]*Session)
-		h.divisions[div] = set
-	}
-	set[s.ID] = s
-}
-
-// dropFromDivisionLocked removes one member from a division set. Caller
-// holds h.mu.
-/*
-================
-dropFromDivisionLocked
-================
-*/
-func (h *Hub) dropFromDivisionLocked(division string, id uint64) {
-	set := h.divisions[division]
-	if set == nil {
-		return
-	}
-	delete(set, id)
-	if len(set) == 0 {
-		delete(h.divisions, division)
-	}
 }
 
 /*

@@ -50,17 +50,55 @@ func (ops *MonsterMoverOps) advanceAndPublish(divisionID string, actor *behavior
 	// live profile 2026-11-10). By index, because a SessionSnapshot is a
 	// large value and the range copy was most of that cost.
 	if len(frames) > 0 {
-		viewers := ops.divisionSessions(divisionID, sessions)
-		for i := range viewers {
-			sessionID := viewers[i].SessionID
-			if ops.scopeShown(sessionID)[instance.Gid] {
-				push.PushToSession(sessionID, monsterFramesForViewer(frames, &viewers[i]))
-			}
-		}
+		ops.publishMonsterFrames(divisionID, instance.Gid, frames, sessions, push, true)
 	}
 	// Private consequences follow the public result in the same operation.
 	deliverMonsterTargetFrames(divisionID, targeted, sessions, push)
 	ops.vanishInSafeZone(divisionID, actor, nowMs)
+}
+
+/*
+================
+MonsterMoverOps.publishMonsterFrames
+================
+*/
+func (ops *MonsterMoverOps) publishMonsterFrames(divisionID string, gid uint32, frames []Frame, sessions []SessionSnapshot, push Pusher, filterRide bool) {
+	if len(frames) == 0 {
+		return
+	}
+	viewers := ops.divisionSessions(divisionID, sessions)
+	if ops.scopeWatchers != nil && ops.legSessionIndex != nil {
+		watchers := ops.scopeWatchers[gid]
+		if len(watchers) == 0 {
+			return
+		}
+		var idxStack [32]int
+		indices := idxStack[:0]
+		for sessionID := range watchers {
+			if idx, ok := ops.legSessionIndex[sessionID]; ok && idx < len(viewers) && viewers[idx].SessionID == sessionID {
+				indices = append(indices, idx)
+			}
+		}
+		slices.Sort(indices)
+		for _, idx := range indices {
+			out := frames
+			if filterRide {
+				out = monsterFramesForViewer(frames, &viewers[idx])
+			}
+			push.PushToSession(viewers[idx].SessionID, out)
+		}
+		return
+	}
+	for i := range viewers {
+		sessionID := viewers[i].SessionID
+		if ops.scopeShown(sessionID)[gid] {
+			out := frames
+			if filterRide {
+				out = monsterFramesForViewer(frames, &viewers[i])
+			}
+			push.PushToSession(sessionID, out)
+		}
+	}
 }
 
 /*
