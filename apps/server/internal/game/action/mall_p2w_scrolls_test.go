@@ -20,8 +20,9 @@ import (
 TestP2WScrollsLeaveTheMall
 
 With the switch on, the damage scroll's single and its pack of eleven
-and the instant return scroll leave; the EXP booster and the reverse
-return scroll stay. With the switch off the mall keeps every good.
+leave; the instant return, the EXP booster and the reverse return
+scroll stay (the high-speed return came back, owner 2026-11-30). With
+the switch off the mall keeps every good.
 ================
 */
 func TestP2WScrollsLeaveTheMall(t *testing.T) {
@@ -38,7 +39,7 @@ func TestP2WScrollsLeaveTheMall(t *testing.T) {
 		off  bool
 		want []string
 	}{
-		{true, []string{"REVERSE_RETURN", "EXP_BOOSTER"}},
+		{true, []string{"INSTANT_RETURN", "REVERSE_RETURN", "EXP_BOOSTER"}},
 		{false, []string{"DAMAGE_INC_10P", "DAMAGE_INC_10P_11", "INSTANT_RETURN", "REVERSE_RETURN", "EXP_BOOSTER"}},
 	} {
 		rt, _ := newTestRuntime(testCharacter(), gmItemSource{items})
