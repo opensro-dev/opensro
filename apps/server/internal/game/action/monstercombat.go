@@ -295,6 +295,13 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 		}
 		return rt.releaseMonsterSelfEffect(divisionID, instance, skill, nowMs, nil)
 	}
+	// A Battle Arena world's check judges a monster's attack too: out of
+	// play the command is refused (the AI keeps its target and asks again),
+	// and a cast's release does not land (battlearena_attack.go).
+	if rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.NativeBodyStatus, nowMs) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	actionLifecycleMs, actionLifecyclePinned := skill.ActionLifecycleMs()
 	if !ok || !skill.CombatPinned || !skill.Attack.Present ||
 		!skill.TargetRequired || !actionLifecyclePinned || actionLifecycleMs == 0 ||

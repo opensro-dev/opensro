@@ -54,14 +54,19 @@ wander mover need.
 ==================
 */
 type MonsterRef struct {
-	// Immutable optional v1.188 pillar tactics; no placement is implied.
-	TemplePillarControls *TacticsControls
-	RefObjID             uint32
+	RefObjID uint32
 	// TrainingDummy is a port-only GM target, never a native monster or reward source.
 	TrainingDummy bool
 	// OneDamageHits: every hit on the monster lands for exactly 1
 	// (oneDamageHitCodenames).
 	OneDamageHits bool
+	// DimensionPillar marks one of the seven base Dimension Pillars
+	// (forgotten-world-entry-v1188.md claim 2). The pillars' tactics rows
+	// ride the template's PillarControls side map, not this struct: every
+	// Instance copies its Ref, so a per-pillar pointer here would tax
+	// every monster's per-tick snapshot. Set at load only while
+	// SRO_FORGOTTEN_WORLD_ENTRY is on (AppendTemple).
+	DimensionPillar bool
 	// TidWord is the packed RefObj TypeID word the client's GIDObject_SelectRuntimeClassAndSpawn
 	// cascade classifies on. ARBITER-CLOSED (RZ seq42 gate + seq234
 	// column ruling): the binary selects CLASS_CICMONSTER iff
@@ -758,7 +763,7 @@ paths, never an environment or codename lookup.
 ================
 */
 func (ref MonsterRef) TemplePillar() bool {
-	return ref.TemplePillarControls != nil
+	return ref.DimensionPillar
 }
 
 /*

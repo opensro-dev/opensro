@@ -31,6 +31,11 @@ type NpcSpawnConfig struct {
 	// the field roster (port-only Muhan arena NPCs, simulation/
 	// muhan_npcs.go). The action runtime publishes and resolves them.
 	WorldNpcs []simulation.WorldNpc
+	// ArenaKinds are the arena NPC kinds the switches in force stand,
+	// resolved by codename at boot (port-only, simulation/
+	// npcarenakinds.go): the runtime spawns a match's objects at their
+	// identities, and their rows ride the client's mirror below.
+	ArenaKinds simulation.ArenaKinds
 	// Look, when set, dresses one NPC as another reference for a window
 	// (port-only, not native; simulation/npc_looks.go). The bootstrap
 	// resolves it into Looks once the roster is loaded.
@@ -135,11 +140,15 @@ func (c NpcSpawnConfig) NpcRefObjSnapshot() []RefObjRow {
 	}
 	// A world NPC can stream to any session that enters its world, and the
 	// client seeds its mirror once per session, so its row rides here too.
-	if len(c.WorldNpcs) > 0 {
-		roster = append(make([]simulation.NpcDef, 0, len(roster)+len(c.WorldNpcs)), roster...)
+	// So do the arena kinds a match spawns (the Flag worlds' poles and
+	// dropped flag): no roster places them, yet any session may meet one.
+	arenaKinds := c.ArenaKinds.Defs()
+	if len(c.WorldNpcs) > 0 || len(arenaKinds) > 0 {
+		roster = append(make([]simulation.NpcDef, 0, len(roster)+len(c.WorldNpcs)+len(arenaKinds)), roster...)
 		for _, worldNpc := range c.WorldNpcs {
 			roster = append(roster, worldNpc.Npc)
 		}
+		roster = append(roster, arenaKinds...)
 	}
 	rows := make([]RefObjRow, 0, len(roster))
 	seen := make(map[uint32]bool)

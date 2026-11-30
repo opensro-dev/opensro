@@ -361,7 +361,7 @@ source as characterdata 26790, the later client's arena manager. A
 tree that already carries the manager (Alexandria brings row 24642
 under the same codename) spawns that row instead (#4866), so the hub
 is bound to whichever row the roster spawns under the manager's
-codename. The 26790 key stays: a tree without the row spawns 26790.
+codename. The 26790 key stays for a tree whose row keeps that ID.
 The loaded catalogue is shared across runtimes (portalCatalogParses)
 and nothing writes to it, so the binding goes on a copy of the source
 map and the copy is returned.

@@ -51,7 +51,7 @@ object catalog, navmesh and minimap tiles, the region code rows, and every Data 
 | Regions | 31985, 31986, 32241, 32242: outdoor sectors x 241-242, y 124-125; 16 map files, 4 navmesh, 4 minimap tiles, 4 region codes |
 | Data files | Every v1.696 Data file the native tree lacks (13,275 with no other later layer on; none new when an earlier v1.696 layer such as Arabia already added them) |
 | Monsters | None: the client places nothing in the arena |
-| World | None in the build: world 107 (`INS_ARENA_JOB_WAR`) is the engine's, registered by the server behind the same switch; the arena manager's roster row is likewise synthesized server-side from the client's characterdata 26790 at its six authored npcpos stands, so the reserved shard band stays unwritten |
+| World | None in the build: world 107 (`INS_ARENA_JOB_WAR`) is the engine's, registered by the server behind the same switch; the arena manager stands at its six authored npcpos stands on the tables' own row, resolved by codename (the VSRO import's `NPC_BATTLE_ARENA_MANAGER`, or a staged one) |
 
 ## Decisions recorded
 
@@ -59,10 +59,11 @@ These are inferences and port choices, not native evidence:
 
 - **Regions.** The arena is exactly the regions `regioncode` lists under `RN_ARENA_JOB_WAR`. The import refuses
   a client that lists any other set, or a dungeon region under the code.
-- **No population.** The client's `npcpos` places nothing in the four regions. Its two arena kinds
-  (`MOB_EV_ARENA_JOB_THIEF`, `MOB_EV_ARENA_JOB_HUNTER`) belong to the match rules and arrive with #3648. The
-  import's shard names (`characterdata_230000.txt` / `skilldata_230000.txt`) are reserved so the band stays this
-  import's, and no rows are written to them.
+- **No monster population.** The client's `npcpos` places nothing in the four regions. Its two arena kinds
+  (`MOB_EV_ARENA_JOB_THIEF`, `MOB_EV_ARENA_JOB_HUNTER`) belong to the match rules (#3648). The layer stages only its
+  NPC kinds into `characterdata_230000.txt` (`scripts/later_npc_kinds.py`): the treasure box (v1.696 characterdata
+  40460), and the arena manager where the tree holds no row of that codename. The client draws an object only from
+  a characterdata row it holds; the server resolves both by codename and refuses to boot when one is missing.
 - **No zone name.** The client authors no `textzonename` row for the four regions (by id or by code); its
   "Styria Clash" label lives in `refregion` and the arena UI text (`UIIT_STT_ARENA_JOB_WAR`), which the arena
   screens of #3648 carry. No player can reach the ground before then: no gate links to it.

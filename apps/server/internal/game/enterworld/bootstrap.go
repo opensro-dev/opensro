@@ -390,6 +390,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		MoonlitThiefSuit:        deps.MoonlitThiefSuit,
 		InventorySort:           deps.InventorySort,
 		Alexandria:              deps.Alexandria,
+		BattleArena:             deps.BattleArena,
 		RaisedGoldCaps:          deps.RaisedGoldCaps,
 		StorageGoldDepositLimit: deps.StorageGoldDepositLimit,
 		WideTradeGold:           deps.WideTradeGold,

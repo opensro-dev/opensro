@@ -45,6 +45,11 @@ const (
 	// selectObjectNotFound is the reference server's code when the object lookup finds no
 	// object; v1.150's 7651F1 reads it as one byte and shows text only for 7.
 	selectObjectNotFound uint8 = 3
+	// selectFlagActionBusy is the reference server's select error for a
+	// player held busy by a Battle Arena flag take or placement (0x6006,
+	// its low byte here); v1.150's 7651F1 reads one byte and shows no
+	// text for it.
+	selectFlagActionBusy uint8 = 6
 	// npcFunctionNotOffered is the port's answer when the NPC does not offer
 	// the requested function, or no gameplay module owns it. Code 5 is
 	// inferred (these port-only branches have no native twin); category 13

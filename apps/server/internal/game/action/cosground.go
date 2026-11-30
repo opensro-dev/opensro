@@ -97,6 +97,17 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 	if item, ok := rt.characterGround(division, c, q.GroundGID); ok && item.OwnerJID != 0 && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID) {
 		sharedOwner = item.OwnerJID
 	}
+	// The reference server's COS pickup refuses 0x189C at the grant while
+	// the pet's owner is held busy by a Battle Arena flag action: the item
+	// stays and the client's pet retries after its backoff. It asks once
+	// the item and its share recipient are found; the port asks once the
+	// item is found, ahead of the share (INFERENCE: the share's own
+	// refusals are the rarer case for a busy owner's pet).
+	if q.MovementType == wire.MoveTypeCosPickup && rt.battleArenaFlagBusy(division, c) {
+		if _, found := rt.characterGround(division, c, q.GroundGID); found {
+			return failureResult(cosPickupRetryBackoff)
+		}
+	}
 	if shared, handled := rt.sharePetPickup(division, c, q, petPickupAt{at: at, sharedOwner: sharedOwner, now: now, command: attempt.command, doors: attempt.doors}); handled {
 		return shared
 	}

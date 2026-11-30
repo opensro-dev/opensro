@@ -158,7 +158,12 @@ def main() -> int:
                 )
 
     data = manifest.getvalue().encode("utf-8")
-    if not MANIFEST_PATH.exists() or MANIFEST_PATH.read_bytes() != data:
+    previous = MANIFEST_PATH.read_bytes() if MANIFEST_PATH.exists() else b""
+    if not filters:
+        retired = retire_outputs(previous, {output_name(asset) for asset in assets})
+        if retired:
+            print(f"Retired {retired} converted images whose source left the tree.")
+    if previous != data:
         MANIFEST_PATH.write_bytes(data)
 
     if failed:
@@ -173,6 +178,26 @@ def main() -> int:
     print(f"Converted {ok} image assets ({skipped} already fresh) in {elapsed:.1f}s.")
     print(f"Manifest: {MANIFEST_PATH}")
     return 0
+
+
+# ================
+# retire_outputs
+#
+# Delete the PNGs the previous manifest (previous, its CSV bytes) listed
+# that this run no longer produces (current, output names): a source that
+# left the tree, as a later layer's when its flag is switched off, keeps no
+# converted image for a publisher to find. Only manifest-listed outputs
+# go; files other writers keep in the image tree are never touched.
+# Returns how many were listed and gone from current.
+# ================
+def retire_outputs(previous: bytes, current: set[str]) -> int:
+    retired = 0
+    for row in csv.DictReader(io.StringIO(previous.decode("utf-8"))):
+        name = row.get("output") or ""
+        if name and name not in current:
+            (OUTPUT_ROOT / name).unlink(missing_ok=True)
+            retired += 1
+    return retired
 
 
 # ================

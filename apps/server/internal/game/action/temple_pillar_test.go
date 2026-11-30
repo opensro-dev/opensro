@@ -57,10 +57,13 @@ func TestTemplePillarKillHook(t *testing.T) {
 			rt.deps = templeEntryDeps{Dependencies: rt.deps}
 			refs := map[uint32]monster.MonsterRef{
 				1: {RefObjID: 1, Codename: "MOB_ENTRY_TEST_KILL", MaxHP: 100, Level: uint8(tc.monsterLevel), MonsterType: tc.rarity},
-				2: {RefObjID: 2, Codename: code, MaxHP: 100,
-					TemplePillarControls: &monster.TacticsControls{SightRange: 130, AggressType: 0}},
+				2: {RefObjID: 2, Codename: code, MaxHP: 100, DimensionPillar: true},
 			}
-			rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(refs, nil))
+			pillarTemplate := monster.TemplateFromParts(refs, nil)
+			pillarTemplate.PillarControls = map[uint32]monster.TacticsControls{
+				2: {SightRange: 130, AggressType: 0},
+			}
+			rt.Monsters = simulation.NewMonsterState(pillarTemplate)
 			admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)
 			if tc.inside {
 				lease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, 0)
@@ -149,7 +152,7 @@ func TestTemplePillarCannotAttackAlive(t *testing.T) {
 	t.Setenv(monster.EnvForgottenWorldEntry, "on")
 	rt, clock, c, actor := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) {
 		ref.Codename = "MOB_GOD_PILLAR_TOGUI_35_50"
-		ref.TemplePillarControls = &monster.TacticsControls{}
+		ref.DimensionPillar = true
 		ref.DefaultSkillIDs[0] = 2
 	})
 	before := enterworld.CurrentHP(c)
@@ -178,7 +181,7 @@ func TestTemplePillarDefeatPerformsSummonOnce(t *testing.T) {
 	c := instanceWorldTestCharacter(21, "PillarKiller")
 	rt, clock := newInstanceWorldRuntime(t, c)
 	refs := map[uint32]monster.MonsterRef{
-		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DefaultSkillIDs: [10]uint32{100}, TemplePillarControls: &monster.TacticsControls{}},
+		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DefaultSkillIDs: [10]uint32{100}, DimensionPillar: true},
 		2: {RefObjID: 2, Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", MaxHP: 50},
 	}
 	skill := monster.SummonSkill{Present: true}

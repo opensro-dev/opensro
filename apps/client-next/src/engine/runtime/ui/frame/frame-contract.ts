@@ -55,6 +55,8 @@ export interface HudData {
 	// The later client's renewal mall window, the desktop Item Mall;
 	// null when the later import never published it.
 	readonly renewalMall: RenewalMallData | null;
+	// The Battle Arena's M pages (#3910), null unless the later client was imported.
+	readonly arenaMap: import("@/engine/foundation/ui/world-map-arena").ArenaMap | null;
 	// config\command.txt: the debug console's command names by id (68D9C0).
 	readonly commandTable: ReadonlyMap<string, number>;
 	// config\cameradata.txt rows: the /cw* waypoint store's keyframes (#1716).

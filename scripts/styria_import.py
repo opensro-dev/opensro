@@ -14,14 +14,15 @@ region code RN_ARENA_JOB_WAR (31985, 31986, 32241, 32242: sectors x
 This is #3272's first slice: the map alone. It merges the four regions'
 terrain, navmesh, region codes and Data files into the variant through the
 later-world engine (later_world_import.merge_world), exactly as the
-second hunting grounds do. The arena carries no population of its own:
-the client's npcpos places nothing there and its two event kinds
-(MOB_EV_ARENA_JOB_THIEF / _HUNTER) belong to the match rules. So the
-monster pass writes only its marker. The rules - registration, the
+second hunting grounds do. The arena carries no monster population of
+its own: the client's npcpos places nothing there and its two event
+kinds (MOB_EV_ARENA_JOB_THIEF / _HUNTER) belong to the match rules. The
+monster pass stages only the Clash's NPC kinds (NPC_KINDS: the arena
+manager and the treasure box) as character rows, so the client can draw
+what the server stands (later_npc_kinds). The rules - registration, the
 match instance, treasure, scoring and rewards - are the Battle Arena
-engine epic (#3648), built on the v1.188 server's rules behind the
-same switch; until it lands nothing registers world 107 or links a
-gate to it.
+engine (#3648), built on the v1.188 server's rules behind the same
+switch.
 
 A switch off removes exactly what the marker records, and reads no
 archive.
@@ -30,18 +31,24 @@ archive.
 """
 from pathlib import Path
 
+import later_npc_kinds
 import later_world_import
 
 FLAG = "SRO_STYRIA_CLASH"
 ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-styria.json"
-# The engine's reap removes these by name; this import never writes them
-# (the arena has no kinds of its own), so the names only keep its shard
-# bands distinct from every other later world's.
+# The layer's own NPC kinds stage into these shards (later_npc_kinds);
+# the engine's reap removes them by name.
 CHARACTER_SHARD = "characterdata_230000.txt"
 SKILL_SHARD = "skilldata_230000.txt"
 REGION_CODE = "RN_ARENA_JOB_WAR"
 PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
+# The NPC kinds the Clash stands, by the v1.696 client's codenames: the
+# arena manager in town (26790; the VSRO import's row serves where the
+# tree already holds the codename) and the treasure box in world 107
+# (40460). The client draws an object only from a characterdata row it
+# holds, so each is staged as a row; the server resolves them by codename.
+NPC_KINDS = ("NPC_BATTLE_ARENA_MANAGER", "NPC_BATTLE_ARENA_BOX")
 # The four arena regions the pinned client authors; a client that names
 # more or fewer under the code is not the pinned one and refuses.
 ARENA_REGIONS = (31985, 31986, 32241, 32242)
@@ -92,4 +99,5 @@ def add_styria(native, out, v1696_root=None):
 	reaped and no archive is read.
 	"""
 	return later_world_import.add_map_world(SPEC, native, out, v1696_root,
-		lambda rows_of: arena_regions(rows_of("regioncode.txt")))
+		lambda rows_of: arena_regions(rows_of("regioncode.txt")),
+		build_kinds=lambda prior, root: later_npc_kinds.stage_npc_kinds(SPEC, out, root, NPC_KINDS, prior))

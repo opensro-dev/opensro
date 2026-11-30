@@ -594,7 +594,7 @@ func TestSummonFlowerIsNoTarget(t *testing.T) {
 	if !monsterBodyProtected(flower) {
 		t.Fatal("the flower is not protected")
 	}
-	if code := rt.monsterTargetRefusal(c, flower); code != 0x3020 {
+	if code := rt.monsterTargetRefusal(testDivision, c, flower, clock.NowMs()); code != 0x3020 {
 		t.Fatalf("the attack refusal = %#x, want 0x3020", code)
 	}
 	if target, handled, ok := rt.resolveMonsterOrPlayerTarget(testDivision, c, flower.Gid, clock.NowMs()); !ok || !handled ||

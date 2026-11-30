@@ -208,11 +208,15 @@ Port-only, not native: regions whose spawns RelocateStrandedSpawn never strands.
 The Blue Berserk trial arenas (quest/hwan_arena.go) are walled rooms whose floor
 is a sealed object-nav deck with no open exit by design; the rescue would drop
 every arrival off it, or refuse the entry when the isolated region has no mainland
-to drop onto. Called once at boot, before the first entry.
+to drop onto. The Battle Arena worlds' fortresses are the same shape (#3910).
+Each call adds its regions to those already exempt: every arena owner registers
+its own. Called at boot, before the first entry.
 ================
 */
 func (v *WaterValidator) ExemptStrandedRescue(regions []uint16) {
-	v.rescueExempt = map[uint16]bool{}
+	if v.rescueExempt == nil {
+		v.rescueExempt = map[uint16]bool{}
+	}
 	for _, region := range regions {
 		v.rescueExempt[region] = true
 	}

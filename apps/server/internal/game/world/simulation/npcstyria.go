@@ -1,25 +1,35 @@
 /*
 ===========================================================================
 
-npcstyria.go - the Styria Clash arena officers and treasure boxes
+npcstyria.go - the arena manager's stands and the Styria treasure boxes
 
 Port-only, not native (#3648). The shipped v1.150 tables carry no
-NPC_BATTLE_ARENA_MANAGER row and place nothing for it: the later
-client authors the officer (characterdata 26790) and six town stands
-(its npcpos rows). While SRO_STYRIA_CLASH is on, the roster places
-the manager at those stands: the tree's own row when it has one (the
-Alexandria layer imports the VSRO city's officer as 24642, #4866),
-else one synthesized from the later client's, the way the
-Magic Pop machines join by placement (npcmagicpop.go); off, the
-roster is exactly the shipped one. The exchanger (26791) stands
-beside the manager in the later client but takes no applications;
-it arrives with the reward slice, so only the manager joins here.
+NPC_BATTLE_ARENA_MANAGER row and place nothing for it: the later client
+authors the officer and six town stands (its npcpos rows). While
+SRO_STYRIA_CLASH or SRO_BATTLE_ARENA is on, the roster stands the
+manager's characterdata row at those stands; with both off, the roster
+is exactly the shipped one. The row is resolved by codename
+(npcarenakinds.go): the variant build stages it, or keeps the VSRO
+import's own row, and a stand an authored npcpos row of the same
+codename already occupies is not stood twice.
+
+The manager is one officer for both programmes, as the later client
+authors one (its talk names the Battle Arena and the job war alike).
+With both switches on it still stands once per stand: its select
+result carries the Battle Arena state word (action/battlearena.go),
+which the later client's own arena window reads, and its talk keeps
+the Styria Clash rows (action/styria.go). The two lanes never share a
+menu row, so neither hides the other (PORT CHOICE, #3910). The
+exchanger is npcbattlearena.go's.
 
 ===========================================================================
 */
 package simulation
 
 import (
+	"math"
+
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/styria"
 )
@@ -29,28 +39,11 @@ import (
 // teleport gates at 250000 + RefObjID.
 const arenaManagerGIDBase uint32 = 240100
 
-/*
-================
-arenaManagerRef
-
-The manager's reference row, transcribed from the later client's
-characterdata 26790: TID 1/2/2 (the packed word the NPC class gate
-admits), its name and speech symbols (npcchat's base line), its
-model, and a town officer's still stance (walk/run 0, scale 100,
-level and HP unrated in the source row).
-================
-*/
-func arenaManagerRef() npcWorldRef {
-	return npcWorldRef{
-		refObjID: styria.ManagerRefObjID,
-		tidWord:  0x146,
-		codename: styria.ManagerCodename,
-		nameID:   styria.ManagerNameSymbol,
-		model:    styria.ManagerModel,
-		scale:    100,
-		base:     styria.ManagerSpeech,
-	}
-}
+// arenaStandSharedRadius is how close an authored placement of the same
+// codename stands to an officer stand for the authored NPC to serve it
+// (PORT CHOICE: the VSRO import places the manager at one of the later
+// client's six stands to within its authored precision).
+const arenaStandSharedRadius = 5.0
 
 // styriaBoxGIDBase starts the treasure-box band inside the static
 // NPC range, above the Muhan arena NPCs (241000..241999).
@@ -58,40 +51,25 @@ const styriaBoxGIDBase uint32 = 242000
 
 /*
 ================
-arenaBoxRef
-
-The treasure box's reference row, transcribed from the later
-client's characterdata 40460 the way the manager's is: TID 1/2/2,
-its name symbol, its model, a still stance at scale 100.
-================
-*/
-func arenaBoxRef() npcWorldRef {
-	return npcWorldRef{
-		refObjID: styria.BoxRefObjID,
-		tidWord:  0x146,
-		codename: styria.BoxCodename,
-		nameID:   styria.BoxNameSymbol,
-		model:    styria.BoxModel,
-		scale:    100,
-	}
-}
-
-/*
-================
 StyriaArenaBoxes
 
 The treasure boxes standing in the arena world (107) while the
 Styria switch is on, as world NPCs: a viewer sees them only inside
-a layer of that world. Their stands are the port's (styria.BoxSpots).
-Off, there are none. Which box is full and what an opening pays is
-the match owner's (action/styria_match.go); these only stand.
+a layer of that world. Their stands are the port's (styria.BoxSpots);
+their row is the box kind kinds resolved by codename. Off, or with no
+box resolved, there are none (the boot refuses that case first,
+LoadArenaKinds). Which box is full and what an opening pays is the
+match owner's (action/styria_match.go); these only stand.
 ================
 */
-func StyriaArenaBoxes() []WorldNpc {
+func StyriaArenaBoxes(kinds ArenaKinds) []WorldNpc {
 	if !styria.Enabled() {
 		return nil
 	}
-	ref := arenaBoxRef()
+	ref, ok := kinds.ref(styria.BoxCodename)
+	if !ok {
+		return nil
+	}
 	boxes := make([]WorldNpc, 0, len(styria.BoxSpots))
 	for index, spot := range styria.BoxSpots {
 		spawn := Spawn{RegionID: spot.RegionID, X: spot.X, Y: spot.Y, Z: spot.Z}
@@ -118,39 +96,58 @@ func StyriaBoxIndex(gid uint32) int {
 
 /*
 ================
+standOccupied
+
+Whether an authored roster row of the codename already stands at the
+spawn: the same region, within arenaStandSharedRadius on the ground.
+================
+*/
+func standOccupied(roster []NpcDef, codename string, spawn Spawn) bool {
+	for _, npc := range roster {
+		if npc.Codename != codename || npc.Spawn.RegionID != spawn.RegionID {
+			continue
+		}
+		if math.Hypot(npc.Spawn.X-spawn.X, npc.Spawn.Z-spawn.Z) <= arenaStandSharedRadius {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 appendArenaManager
 
 Appends the arena manager at each of its authored stands while the
-Styria switch is on. The stands ride the shared town grid, so the
-poses land as the later client authored them.
-
-One codename is one reference (#4866): when the tree already carries
-a NPC_BATTLE_ARENA_MANAGER row, the stands take that row, so the
-roster never holds the officer under two RefObjIDs. The client draws
-whichever row the tree published, and the manager's service and talk
-rows key on the codename (npcservice.go), not the RefObjID.
+Styria or the Battle Arena switch is on - once per stand with both
+(see the file header), and not at a stand an authored row of the
+manager already occupies. The stands ride the shared town grid, so
+the poses land as the later client authored them. With no manager row
+resolved nothing is appended (the boot refuses that case first).
 ================
 */
-func appendArenaManager(roster []NpcDef, refs map[uint32]npcWorldRef, lookups worldNpcLookups) []NpcDef {
-	if !styria.Enabled() {
+func appendArenaManager(roster []NpcDef, byCodename map[string]npcWorldRef, lookups worldNpcLookups) []NpcDef {
+	if !styria.Enabled() && !battlearena.Enabled() {
 		return roster
 	}
-	ref := arenaManagerRef()
-	for _, row := range refs {
-		if row.codename == styria.ManagerCodename {
-			ref = row
-			break
-		}
+	ref, ok := byCodename[styria.ManagerCodename]
+	if !ok {
+		return roster
 	}
+	// A tree row without its npcchat line (#4866) still speaks the manager's.
 	if ref.base == "" {
 		ref.base = styria.ManagerSpeech
 	}
+	authored := roster
 	for index, placement := range styria.ManagerPlacements {
 		spawn := Spawn{
 			RegionID: placement.RegionID,
 			X:        placement.X,
 			Y:        placement.Y,
 			Z:        placement.Z,
+		}
+		if standOccupied(authored, ref.codename, spawn) {
+			continue
 		}
 		roster = append(roster, newWorldNpc(ref, arenaManagerGIDBase+uint32(index), spawn, lookups))
 	}

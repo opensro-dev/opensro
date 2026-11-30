@@ -131,9 +131,14 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 	// Port-only switch, native content (#4810): the Ch'in Tomb boxes join
 	// at their later nest positions while SRO_TOMB_TREASURE_BOXES is on.
 	roster = appendTombBoxes(roster, refs, lookups)
-	// Port-only (#3648): the Styria Clash arena manager joins at its
-	// authored stands while its switch is on (npcstyria.go).
-	return appendArenaManager(roster, refs, lookups)
+	// Port-only (#3648, #3910): the arena manager joins at its authored
+	// stands while either arena switch is on (npcstyria.go), and the
+	// Battle Arena exchanger with its coin store tabs while
+	// SRO_BATTLE_ARENA is on (npcbattlearena.go). Both are resolved by
+	// codename from these tables (npcarenakinds.go).
+	byCodename := arenaRefsByCodename(refs)
+	roster = appendArenaManager(roster, byCodename, lookups)
+	return appendArenaExchanger(roster, byCodename, lookups, maxStoreTabID, maxStoreGroupID)
 }
 
 // loadNpcStoreGroupIndex projects the exact native lookup chain used by

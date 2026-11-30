@@ -154,6 +154,86 @@ export async function importLaterDungeonMapsStep( stamped = stampedVsroRoot() ) 
 	return { maps: Array.isArray( catalog.maps ) ? catalog.maps.length : 0 };
 }
 
+// The later client's Battle Arena pages (#3910): one catalogue and the
+// pictures it names, beside the v1.150 world map pictures.
+const LATER_ARENA_MAP_CATALOG = "/assets/data/later-arena-map.json";
+const LATER_ARENA_MAP_PICTURE_ROOT = "/assets/images/Media_extracted/interface/worldmap/map/";
+
+/*
+================
+laterArenaMapImportPlan
+
+What the arena map step does with one environment: the dungeon pages'
+contract (SRO_VSRO_ROOT folder, else the one skip line), because one
+archive carries both.
+================
+*/
+export function laterArenaMapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
+	return vsroImportPlan(
+		{
+			label: "Later arena maps",
+			without: "the M window shows the overview in a Battle Arena",
+			script: "scripts/import_vsro_arena_maps.py"
+		},
+		env,
+		archiveThere,
+		stamped
+	);
+}
+
+/*
+================
+laterArenaMapPublicPaths
+
+The public paths one arena import publishes, read back from its own
+catalogue: the catalogue, every page's picture and every sign's.
+================
+*/
+export function laterArenaMapPublicPaths( catalog ) {
+	const pictures = new Set();
+	const add = cell => {
+		const name = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).split( "/" ).pop().toLowerCase() : "";
+		if ( /^map_[a-z0-9_]+\.ddj$/.test( name ) ) {
+			pictures.add( LATER_ARENA_MAP_PICTURE_ROOT + name.replace( /\.ddj$/, ".png" ) );
+		}
+	};
+	for ( const row of catalog?.rows ?? [] ) add( row?.[3] );
+	for ( const row of catalog?.signs ?? [] ) add( row?.[2] );
+	return [ LATER_ARENA_MAP_CATALOG, ...pictures ];
+}
+
+/*
+================
+importLaterArenaMapsStep
+
+The M window's Battle Arena pages are the later client's (#3910), so the
+build imports them from the pinned archive when one is configured, as
+the dungeon pages are, and claims them for the publication ledger.
+================
+*/
+export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
+	const plan = await vsroStepPlan( laterArenaMapImportPlan, stamped );
+	if ( !plan.run ) {
+		console.log( plan.line );
+		return { skipped: true };
+	}
+	const result = await runPython( plan.args, {
+		task: "[arena-maps] later-client arena map import",
+		cwd: rebuildRoot,
+		context: [
+			"The Battle Arena's M window pages are the later client's (#3910); the build imports them " +
+			"from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
+		]
+	} );
+	const output = result.stdout.trim();
+	if ( output ) console.log( output );
+	const catalog = JSON.parse(
+		await readFile( path.join( publicRoot, "assets", "data", "later-arena-map.json" ), "utf8" )
+	);
+	claimPublicPaths( laterArenaMapPublicPaths( catalog ) );
+	return { pages: Array.isArray( catalog.rows ) ? catalog.rows.length : 0 };
+}
+
 // The later client's M window chrome (issue #3210, the v1.188 layout):
 // the big globe, the follow pin's two mode faces, the floor selector,
 // the window's foot, corner and map edges, the guide tabs and the reverse

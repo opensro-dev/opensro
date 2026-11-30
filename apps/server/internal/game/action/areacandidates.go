@@ -86,7 +86,7 @@ func (rt *Runtime) areaCandidates(q areaQuery) []areaCandidate {
 			// its owner's job state the same way, through the query's caster.
 			// A protected body mode (the untouchable Pandora box) refuses
 			// every caster, a casterless area too.
-			if monsterBodyProtected(m) || q.caster != nil && rt.monsterTargetRefusal(q.caster, m) != 0 {
+			if monsterBodyProtected(m) || q.caster != nil && rt.monsterTargetRefusal(q.division, q.caster, m, q.now) != 0 {
 				continue
 			}
 			// Port-only (SRO_STR_INT_UNIQUES): a copy this caster's build may
@@ -127,7 +127,8 @@ facts of its own record alone, whatever the party, guild, war, cape and
 position answers would be: a building/land row never takes a player, a
 dead-body row never takes a living one, a monster-only enemy row never
 takes a player, a resurrection row refuses past its level cap, and an
-aggression weight of exactly one refuses before every relation is read.
+aggression weight of exactly one refuses before every relation is read
+(outside a Battle Arena world, whose check reads no weight).
 Each is unconditional in the validation's order - the target permission
 is asked on every path that admits, and the weight sits ahead of every
 admitting relation test - so a player refused here is refused by the
@@ -154,7 +155,9 @@ func areaPlayerPreRefusal(target *enterworld.Character, skill enterworld.SkillRo
 		target.Level != nil && *target.Level > int64(skill.Abnormal.ResuMaxLevel) {
 		return true
 	}
-	return areaTargetAggressionRefusal(target)
+	// A Battle Arena world's check reads no aggression weight
+	// (battlearena_attack.go).
+	return !battleArenaWorld(target) && areaTargetAggressionRefusal(target)
 }
 
 /*

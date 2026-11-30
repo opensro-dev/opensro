@@ -178,6 +178,11 @@ type Template struct {
 	// TempleTriggers is the staged Forgotten World in-world trigger data
 	// (world/temple/trigger.go). Nil with SRO_FORGOTTEN_WORLD_ENTRY off.
 	TempleTriggers *temple.Definitions
+	// PillarControls is the Dimension Pillars' tactics by RefObjID,
+	// attached at load only while SRO_FORGOTTEN_WORLD_ENTRY is on. A side
+	// map, never a MonsterRef field: every Instance copies its Ref, so
+	// the rare pillar rows must not widen the hot struct.
+	PillarControls map[uint32]TacticsControls
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -359,6 +364,7 @@ func (t Template) WithAdditionalNests(nests []NestRow) Template {
 	result.EvidenceMatches = t.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), t.SummonRefs...)
 	result.TempleTriggers = t.TempleTriggers
+	result.PillarControls = t.PillarControls
 	return result
 }
 
@@ -574,8 +580,6 @@ type Instance struct {
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64
-	// Owner decision (port choice): perform the pillar summon once on death.
-	TempleDeathSummoned bool `json:"-"`
 }
 
 /*

@@ -295,6 +295,10 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	views := sessionViews(ticker.Source)
 	var adminSessions []string
 	var mapPlayers []wire.BetaMapPlayer
+	// Which roster rows and GM viewers stand in a Battle Arena: the
+	// arena keeps the retail map (simulation.PlayerMapRosters).
+	var mapInArena []bool
+	adminInArena := map[string]bool{}
 
 	for _, view := range views {
 		if view.DivisionID != game.divisionID {
@@ -308,9 +312,12 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 
 		// The agents on the world map are an operator's test view: only GM
 		// sessions get them, whatever SRO_BETA_PLAYER_MAP shows players.
+		inArena := simulation.BattleArenaInstance(view.WorldInstance)
 		if c.GMPrivilege {
 			adminSessions = append(adminSessions, view.SessionID)
+			adminInArena[view.SessionID] = inArena
 		}
+		mapInArena = append(mapInArena, inArena)
 		mapPlayers = append(mapPlayers, wire.BetaMapPlayer{
 			Gid:      simulation.PlayerObjectID(view.CharacterID),
 			RegionID: pose.RegionID,
@@ -477,6 +484,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		}
 		if !deadNow {
 			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{Gid: uint32(caravanActorIDBase+int64(i)) + domain.PlayerGIDBase, RegionID: updated.RegionID, X: updated.X, Z: updated.Z, Name: formatCaravanMapLabel(updated)})
+			mapInArena = append(mapInArena, false)
 		}
 	}
 
@@ -487,10 +495,13 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 
 	if nowMs >= game.caravanMapAtMs && len(adminSessions) > 0 && len(mapPlayers) > 0 {
 		game.caravanMapAtMs = nowMs + 2000
-		payload := wire.EncodeBetaPlayerMap(mapPlayers)
-		frame := []simulation.Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}}
+		open, arena := simulation.PlayerMapRosters(mapPlayers, mapInArena)
 		for _, sessionID := range adminSessions {
-			ticker.Push.PushToSession(sessionID, frame)
+			payload := open
+			if adminInArena[sessionID] {
+				payload = arena
+			}
+			ticker.Push.PushToSession(sessionID, []simulation.Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
 		}
 	}
 	return nil

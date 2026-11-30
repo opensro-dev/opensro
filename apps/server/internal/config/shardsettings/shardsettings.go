@@ -247,6 +247,12 @@ var Settings = []Setting{
 	// server read the same switch. Not a catalogue setting: the map
 	// adds no monsters. "off" is native.
 	{Env: "SRO_STYRIA_CLASH", NomadVar: "styria_clash", Default: "off"},
+	// Port-only, not native: the Battle Arena (#3910): the Score, Flag
+	// and Occupy regions' terrain and navmesh from the v1.696 client at
+	// build time, and the server's registration, matches, rewards and
+	// coin store behind the same switch. Not a catalogue setting: the
+	// arena worlds register only while it is on. "off" is native.
+	{Env: "SRO_BATTLE_ARENA", NomadVar: "battle_arena", Default: "off"},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the

@@ -67,7 +67,18 @@ test("event zone state reads only the OBJECT kind", () => {
 test("gameplay queues both trigger notice windows", () => {
 	const g = createGameplay( () => {} );
 	g.bootstrap( {} );
-	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0, countryByte9c: 0 } );
+	g.seed( {
+		gid: 1,
+		refObjId: 1,
+		kind: "local-player",
+		regionId: 25000,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Owner",
+		countryByte9c: 0
+	} );
 	g.take();
 	const key = "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR";
 	assert.equal( g.receive( { opcode: 0x300c, payload: notice( 2, key ) }, 0 ), false );
@@ -85,8 +96,11 @@ test("the notify window is banner-only and the system window is a log line", () 
 	const hud = createHudMessages( () => 0 );
 	const copy = () => "The blocked door has been opened.";
 	const key = "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR";
-	assert.deepEqual( hud.step( 0, [], 1, undefined, [ godTriggerNotice( 0x300c, notice( 1, key ) ) ], copy ), [] );
-	const rows = hud.step( 0, [], 1, undefined, [ godTriggerNotice( 0x300c, notice( 2, key ) ) ], copy );
+	assert.deepEqual(
+		hud.step( 0, [], 1, undefined, [ defined( godTriggerNotice( 0x300c, notice( 1, key ) ) ) ], copy ),
+		[]
+	);
+	const rows = hud.step( 0, [], 1, undefined, [ defined( godTriggerNotice( 0x300c, notice( 2, key ) ) ) ], copy );
 	assert.equal( rows.length, 1 );
 	assert.equal( rows[0].value, "The blocked door has been opened." );
 });

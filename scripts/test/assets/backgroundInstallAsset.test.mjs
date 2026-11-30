@@ -112,3 +112,27 @@ test("publishes the listed files by tier, sorted, without precompressed sidecars
 		await rm( root, { recursive: true, force: true } );
 	}
 });
+
+test("inside a build, lists only what a current owner claims: a stale icon is left for the audit", async () => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "background-install-" ) );
+	try {
+		// The Battle Arena coin's icon stays on disk after the arena is switched off.
+		const kept = "assets/images/Media_extracted/icon/item/etc/kept.png";
+		const stale = "assets/images/Media_extracted/icon/item/etc/honor_medals.png";
+		for ( const file of [ kept, stale ] ) {
+			await mkdir( path.dirname( path.join( root, file ) ), { recursive: true } );
+			await writeFile( path.join( root, file ), "x" );
+		}
+
+		const claimed = new Set( [ "/" + kept.toLowerCase() ] );
+		const counts = await buildBackgroundInstallAsset( { publicRoot: root, claimed } );
+		const document = JSON.parse(
+			await readFile( path.join( root, ...BACKGROUND_INSTALL_PUBLIC_PATH.slice( 1 ).split( "/" ) ), "utf8" )
+		);
+
+		assert.equal( counts.interface, 1 );
+		assert.deepEqual( document.tiers[0].paths, [ "/" + kept ] );
+	} finally {
+		await rm( root, { recursive: true, force: true } );
+	}
+});

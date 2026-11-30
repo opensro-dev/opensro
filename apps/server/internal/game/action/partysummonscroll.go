@@ -218,7 +218,7 @@ func (rt *Runtime) summonEventRefusal(use persistentSummonUse, gate summonEventG
 		result.Frames = append(result.Frames, exchangeBanner(gate.levelLine))
 		return at, false
 	}
-	if rt.sookRun(use.division, c) != nil {
+	if rt.sookRun(use.division, c) != nil || rt.battleArenaMatchOf(use.division, c) != nil {
 		result.Frames = append(result.Frames, exchangeBanner(partySummonArenaLine))
 		return at, false
 	}

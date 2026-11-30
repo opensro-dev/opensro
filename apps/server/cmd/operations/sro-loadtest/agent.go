@@ -16,7 +16,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -151,6 +153,7 @@ func (c *agentClient) login(accountID, password string) error {
 		OK           bool   `json:"ok"`
 		Code         string `json:"code"`
 		SessionToken string `json:"sessionToken"`
+		RetryAfter   int    `json:"retryAfter"`
 	}
 	status, err := c.postJSON("/title/login", map[string]any{
 		"id":         accountID,
@@ -165,13 +168,75 @@ func (c *agentClient) login(accountID, password string) error {
 		return fmt.Errorf("agent speaks another release protocol (this tool declares %d); build the tool and the stack from one tree", releaseprotocol.Current)
 	}
 	if !reply.OK {
-		return fmt.Errorf("agent login refused: %s", reply.Code)
+		return &loginRefusal{code: reply.Code, retryAfter: time.Duration(reply.RetryAfter) * time.Second}
 	}
 	if reply.SessionToken == "" {
 		return fmt.Errorf("agent login answered ok without a session token")
 	}
 	c.token = reply.SessionToken
 	return nil
+}
+
+// The refusals the agent asks a client to wait out and log in again
+// after, with a Retry-After: the shard still loading its worlds (the
+// browser's server-starting.ts), and too many logins at once - the
+// per-address budget, and the full authentication queue, which the
+// agent logs as AUTHENTICATION_BUSY but answers as this code.
+const (
+	loginCodeStarting = "PROCESS_STARTING"
+	loginCodeBusy     = "RATE_LIMITED"
+)
+
+/*
+================
+loginRefusal
+
+A login the agent refused: its code, and the wait it named (0 when the
+reply named none).
+================
+*/
+type loginRefusal struct {
+	code       string
+	retryAfter time.Duration
+}
+
+/*
+================
+loginRefusal.Error
+================
+*/
+func (r *loginRefusal) Error() string {
+	return "agent login refused: " + r.code
+}
+
+/*
+================
+loginPatiently
+
+A login that waits out a starting shard or a full authentication queue
+and logs in again, up to retries more times: the arena bots log in
+together, as players at an event do, and a browser in their place
+waits. fallback is the wait when the refusal names none (the busy
+answer carries it only as a header). A credential refusal returns at
+once.
+================
+*/
+func loginPatiently(ctx context.Context, agent *agentClient, accountID, password string, retries int, fallback time.Duration) error {
+	for try := 0; ; try++ {
+		err := agent.login(accountID, password)
+		var refusal *loginRefusal
+		if err == nil || try >= retries || !errors.As(err, &refusal) ||
+			(refusal.code != loginCodeStarting && refusal.code != loginCodeBusy) {
+			return err
+		}
+		wait := refusal.retryAfter
+		if wait <= 0 {
+			wait = fallback
+		}
+		if err := pause(ctx, wait); err != nil {
+			return err
+		}
+	}
 }
 
 /*

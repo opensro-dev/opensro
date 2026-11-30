@@ -248,6 +248,45 @@ func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enter
 
 /*
 ================
+clearStrandedInstanceReturn
+
+A fresh entry's repair of a return anchor a crash stranded. The anchor
+means "inside a programme", but its writes are separate commits: the
+transfer commits it before the relocation, and a return (an instance
+close, the Battle Arena's reconciliation) commits the move first and
+clears the anchor afterwards, on the tick's batch. A process killed
+between the two leaves a record standing in the open world with an
+anchor, and every programme then refuses the character as already
+inside one (TransferCharacterToInstance answers AlreadyMember, the
+arenas never field them), with nothing ever clearing it. No transfer
+can be in flight for a character not yet admitted, and no programme
+keeps a character in the open world, so the anchor there is a leftover
+and goes. A resumed socket keeps its live state untouched. Runs after
+the programmes' own recoveries (world_admission.go), which bring a
+record still inside a layer home through its anchor first. The caller
+holds the division door.
+================
+*/
+func (rt *Runtime) clearStrandedInstanceReturn(division string, c *enterworld.Character) {
+	if c == nil || c.World == nil || c.World.InstanceReturn == nil {
+		return
+	}
+	if domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+		return
+	}
+	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
+		return
+	}
+	rt.deps.Update(c, "instance-return-anchor-stranded", func() bool {
+		if c.World != nil {
+			c.World.InstanceReturn = nil
+		}
+		return true
+	})
+}
+
+/*
+================
 ReturnCharacterFromInstance
 
 Brings one character back to the world and pose its transfer anchor

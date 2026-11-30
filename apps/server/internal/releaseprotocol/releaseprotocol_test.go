@@ -223,7 +223,7 @@ func TestEveryReleasedProtocolNamesDistinctContracts(t *testing.T) {
 	current, ok := ContractsOf(Current)
 	if !ok || current != (Contracts{Bootstrap: BootstrapContract, Roster: RosterContract, References: ReferencesContract, Companions: CompanionsContract,
 		Effects: EffectsContract, Friends: FriendsContract, Notices: NoticesContract, Movement: MovementContract, Wanted: WantedContract, Chat: ChatContract,
-		World: WorldContract, Market: MarketContract}) {
+		World: WorldContract, Market: MarketContract, Arena: ArenaContract}) {
 		t.Fatalf("protocol %d names %+v, want the current contract constants", Current, current)
 	}
 	seen := map[Contracts]int{}
@@ -473,5 +473,46 @@ func TestAClientWithoutTheMarketControlIsRefused(t *testing.T) {
 	}
 	if MarketContract < admitsTheMarket || Current < 18 {
 		t.Fatalf("MarketContract = %d, Current = %d; this build pushes the market control since protocol 18", MarketContract, Current)
+	}
+}
+
+/*
+================
+TestALaterOldestRefusesTheOlderTabs
+
+RequireFrom serves only from its oldest (a shard with SRO_BATTLE_ARENA
+on serves only 26, #3910): an older served protocol gets the 426 that
+reloads it, and Current passes. An oldest outside the served range is
+clamped, so it never refuses Current or admits a retired protocol.
+================
+*/
+func TestALaterOldestRefusesTheOlderTabs(t *testing.T) {
+	through := func(oldest int, declared int) int {
+		handler := RequireFrom(oldest, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		request := httptest.NewRequest(http.MethodPost, "/auth/enterworld-token", nil)
+		request.Header.Set(Header, strconv.Itoa(declared))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder.Code
+	}
+	if Oldest == Current {
+		t.Skip("only one protocol is served")
+	}
+	if code := through(Current, Current-1); code != http.StatusUpgradeRequired {
+		t.Fatalf("protocol %d under oldest %d answered %d, want 426", Current-1, Current, code)
+	}
+	if code := through(Current, Current); code != http.StatusNoContent {
+		t.Fatalf("current protocol under oldest %d answered %d", Current, code)
+	}
+	if code := through(Oldest, Oldest); code != http.StatusNoContent {
+		t.Fatalf("oldest protocol under oldest %d answered %d", Oldest, code)
+	}
+	if code := through(Current+5, Current); code != http.StatusNoContent {
+		t.Fatalf("an oldest past Current refused Current with %d", code)
+	}
+	if code := through(Oldest-5, Oldest-1); code != http.StatusUpgradeRequired {
+		t.Fatalf("an oldest below Oldest admitted retired protocol %d (%d)", Oldest-1, code)
 	}
 }

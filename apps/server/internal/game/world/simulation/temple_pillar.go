@@ -31,10 +31,13 @@ func (s *MonsterState) SpawnTemplePillar(request QuestMonsterSpawn) bool {
 		return false
 	}
 	ref, exists := s.ReferenceByCodename(request.Codename)
-	if !exists || ref.TemplePillarControls == nil {
+	if !exists {
 		return false
 	}
-	controls := *ref.TemplePillarControls
+	controls, isPillar := s.template.PillarControls[ref.RefObjID]
+	if !isPillar {
+		return false
+	}
 	request.TacticsFrom = &monster.NestRow{Controls: controls, HasControls: true,
 		SightRange: float64(controls.SightRange), Aggressive: controls.AggressType == 0,
 		TargetPolicy: controls.ChangeTarget, NativeTacticsFlags: controls.Flags}
@@ -71,7 +74,7 @@ func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill
 		return 0
 	}
 	mover, moving := state.movers.lookup(gid)
-	if !moving || parent.CurrentHP != 0 || parent.TempleDeathSummoned || !parent.Ref.TemplePillar() {
+	if !moving || parent.CurrentHP != 0 || state.instances.templeDeathSummoned(gid) || !parent.Ref.TemplePillar() {
 		s.mu.Unlock()
 		return 0
 	}
@@ -85,8 +88,7 @@ func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill
 			return 0
 		}
 	}
-	parent.TempleDeathSummoned = true
-	state.instances.set(gid, parent)
+	state.instances.markTempleDeathSummoned(gid)
 	pose := mover.LivePoseAt(nowMs, nil)
 	var requests []QuestMonsterSpawn
 	for _, entry := range skill.Entries {

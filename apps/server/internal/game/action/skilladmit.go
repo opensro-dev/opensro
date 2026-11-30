@@ -188,6 +188,10 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	if rt.sookDecisionHolds(division, c) {
 		return 0x3005
 	}
+	// A Battle Arena flag carrier is not gated here: the reference
+	// server's admission never reads the carrier buff nor sends the
+	// skill error 0x3048 the later client names
+	// UIIT_MGS_ARENA_FLAG_OWNER_CANT_USE_SKILL (#3910).
 	// INFERENCE (#3433): a player keeping a stall, visiting one or trading
 	// casts nothing, so a teleport (Ghost Walk, a dash) cannot carry it out
 	// of the stall or the exchange. 0x3009 is the client's silent refusal.

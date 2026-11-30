@@ -1,11 +1,12 @@
 """
 ===========================================================================
 
-import_vsro_res_layouts.py - the later client's quest windows' layouts
+import_vsro_res_layouts.py - the later client's res_ui window layouts
 
 The quest list and the mini quest tracker of the later clients are drawn
 from res_ui/questlist.2dt and res_ui/questminilist.2dt (#4245); the
-v1.150 archives have neither. This step reads both from the pinned VSRO
+Battle Arena's windows (#3910, port-only, shown only on a shard running SRO_BATTLE_ARENA)
+from the five res_ui/arena_*.2dt files. The v1.150 archives have none. This step reads both from the pinned VSRO
 Media.pk2 (res_ui_layout.py owns the format), publishes each as JSON
 under assets/data/res-ui/, and publishes every piece of art they name:
 the control textures with whichever _focus/_press/_disable faces the
@@ -31,7 +32,18 @@ from import_vsro_alexandria import verify_vsro_archive
 from import_vsro_tomb_minimap import ddj_payload, entry_name
 from sro_paths import PUBLIC_ROOT
 
-LAYOUTS = ("questlist", "questminilist")
+LAYOUTS = (
+	"questlist",
+	"questminilist",
+	# The Battle Arena windows (VSRO sro_client.exe: the manager's 4DE420 /
+	# 4DE470 / 4DE4F0 open rank, score and result; 703A4C the guild
+	# formation, 703AC0 the rule select).
+	"arena_game_score",
+	"arena_game_rank",
+	"arena_game_result",
+	"arena_rule_select",
+	"arena_guilduser_select",
+)
 
 # Art the quest windows swap in at run time, which no record names: the
 # content-view button's faces for a quest far below or above the
@@ -40,7 +52,23 @@ SWAPPED_ART = (
 	"interface/quest/qst_contentviewblue_button.ddj",
 	"interface/quest/qst_contentviewred_button.ddj",
 	"interface/quest/qst_list_open_button.ddj",
+) + tuple(
+	# The arena windows' code-set art (VSRO sro_client.exe): the score
+	# window's small digits, separator and team marks (585040), the
+	# result window's team badges, large digits, separator and verdict
+	# pictures (5834C0, 583770).
+	f"interface/guild/{name}.ddj" for name in (
+		*(f"gil_small_count_{digit}" for digit in range(10)),
+		"gil_small_count", "gil_red_dregon", "gil_blue_tiger",
+		*(f"gil_count_{digit}" for digit in range(10)),
+		"gil_count", "gil_arena_dragon_team", "gil_arena_tiger_team",
+		"gil_win", "gil_lose", "gil_draw",
+	)
 )
+
+# Three-piece bars the arena windows swap in at run time: the rule
+# select's chosen row (5844C0 com_bar01select_).
+SWAPPED_FRAMES = ("interface/ifcommon/com_bar01select_",)
 
 BUTTON_FACES = ("_focus", "_press", "_disable")
 LAYOUT_ROOT = "assets/data/res-ui"
@@ -61,7 +89,7 @@ def art_entries(names, textures, frames):
 	wanted = set()
 	for texture in textures:
 		if texture not in names:
-			raise SystemExit(f"The pinned archive has no {texture}, which a quest layout names.")
+			raise SystemExit(f"The pinned archive has no {texture}, which a res_ui layout or its window code names.")
 		wanted.add(texture)
 		stem = texture[:-len(".ddj")]
 		wanted.update(stem + face + ".ddj" for face in BUTTON_FACES if stem + face + ".ddj" in names)
@@ -101,7 +129,7 @@ def main():
 		entry_name(entry).lower().replace("\\", "/"): entry
 		for entry in (directory.values() if isinstance(directory, dict) else directory)
 	}
-	layouts, textures, frames = [], set(SWAPPED_ART), set()
+	layouts, textures, frames = [], set(SWAPPED_ART), set(SWAPPED_FRAMES)
 	for name in LAYOUTS:
 		entry = f"res_ui/{name}.2dt"
 		if entry not in entries:

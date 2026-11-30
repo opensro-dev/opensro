@@ -113,8 +113,12 @@ func AppendTemple(template Template, textdataDir string, enabled bool) (Template
 		found := false
 		for id, ref := range template.Refs {
 			if ref.Codename == code {
-				ref.TemplePillarControls = &row
+				ref.DimensionPillar = true
 				template.Refs[id] = ref
+				if template.PillarControls == nil {
+					template.PillarControls = make(map[uint32]TacticsControls)
+				}
+				template.PillarControls[id] = row
 				found = true
 			}
 		}

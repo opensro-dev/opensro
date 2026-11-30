@@ -8,7 +8,7 @@ list, the mini quest tracker) in binary res_ui/*.2dt files instead of
 the v1.150 resinfo text. This module owns reading one: a u32 record
 count, then fixed 976-byte control records. Each record names its class,
 art, default text, control type, its id with the ids of its ancestors,
-a colour and a screen rect (#4245). The ids repeat under every parent
+a colour and a screen rect (#4245), and its caption's text key (#3910). The ids repeat under every parent
 (each quest slot holds its own control 7), so a control is keyed by its
 id path below the root: "115/56" is control 56 of slot 115, "115" the
 slot, and the root window keeps its own id ("173").
@@ -34,6 +34,10 @@ HEADER_BYTES = 4
 CLASS_OFFSET, CLASS_BYTES = 0, 64
 FRAME_OFFSET, FRAME_BYTES = 64, 256
 TEXTURE_OFFSET, TEXTURE_BYTES = 320, 256
+# The caption's text key (UIIT_*/UIIS_*), which the client looks up in
+# textuisystem: arena_rule_select.2dt names UIIT_STT_ARENA_JOIN_WINDOW on
+# its root and UIIT_CTL_ARENA_JOIN_WINDOW_COMPLETION on button 8.
+TEXT_KEY_OFFSET, TEXT_KEY_BYTES = 576, 128
 NAME_OFFSET, NAME_BYTES = 704, 64
 TEXT_OFFSET, TEXT_BYTES = 768, 64
 TYPE_OFFSET = 832
@@ -122,6 +126,7 @@ def read_layout(name, data):
 			"frame": archive_path(c_string(data, at + FRAME_OFFSET, FRAME_BYTES)),
 			"texture": archive_path(c_string(data, at + TEXTURE_OFFSET, TEXTURE_BYTES)),
 			"text": c_string(data, at + TEXT_OFFSET, TEXT_BYTES, TEXT_CODEC),
+			"textKey": c_string(data, at + TEXT_KEY_OFFSET, TEXT_KEY_BYTES),
 			"color": struct.unpack_from("<I", data, at + COLOR_OFFSET)[0],
 			"flags": struct.unpack_from("<I", data, at + FLAGS_OFFSET)[0],
 			"rootWord": struct.unpack_from("<I", data, at + ROOT_WORD_OFFSET)[0],

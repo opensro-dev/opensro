@@ -155,6 +155,12 @@ func (rt *Runtime) grantPickup(
 			recipient: character, snapshot: characterSnapshot, item: groundItem})
 	}
 	recipient := rt.partyPickupRecipient(divisionID, character, groundItem, rt.Now().UnixMilli())
+	// The reference server's player pickup refuses with code 2 when the
+	// recipient its party share chose (the picker, or another member) is
+	// held busy by a Battle Arena flag action: the item stays.
+	if rt.battleArenaFlagBusy(divisionID, recipient) {
+		return pickupRefusal(wire.ErrCodeInvalidRequest)
+	}
 	return rt.grantPickupTo(pickupGrant{division: divisionID, worldKey: worldKey, picker: character,
 		recipient: recipient, snapshot: characterSnapshot, item: groundItem}, doors)
 }
