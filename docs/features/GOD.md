@@ -15,7 +15,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 | --- | --- | --- |
 | `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, and its in-world triggers, gates and notices; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
@@ -49,9 +49,10 @@ These are inferences and port choices, not native evidence:
 - **Admission windows.** Each world admits its own family at its authored band (Togui 36-68, Flame Mountain
   71-89, Shipwreck 91-109) and grades 0, 1, 3, 6, 8, inside the temple loader's wider 35-109 window
   (`monster/temple.go`). Nothing raises the player level cap.
-- **NPC rows stay out.** The export also places the worlds' 132 NPC attendants (instance and field NPCs, all
-  level 0). They are roster content for the NPC slice (#4891), not monsters, and never reach the population
-  or the shard.
+- **NPC rows are the attendants (#4891).** The export also places the worlds' 132 NPC attendants (instance and
+  field NPCs, all level 0). They are the two attendant kinds of "Attendants (#4891)", staged by the trigger
+  import while the entry switch is on; they never reach the population or the monster shard. Their services
+  are #4896.
 - **Drops are per monster (#4892).** The import now joins the bosses' and treasure boxes' authored
   random groups to the items a variant installs; see "Drops (#4892)" below. No drop is keyed by
   region.
@@ -78,9 +79,9 @@ The entry chain is a qualifying open-world normal-monster kill → Dimension Pil
 skill's ENVY_DROP monsters → Dimension Hole → Gap of Dimensions → the allocated world's start position.
 The new importer stages the v1.188 pillars and Holes separately from the later temple populations, with
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
-`GROUP_INS_GOD` entry cooldown (300 minutes). Later slices: the attendants (#4891); the bosses' drops
-are "Drops (#4892)" below. Party recall, quests and elite damage are #4490's (U9-04, U17-03, U3-10). The
-in-world triggers and BIG_GATE structures are Phase 2 below (#4889).
+`GROUP_INS_GOD` entry cooldown (300 minutes). The attendants are below (#4891), and their talk
+options, party recall included, are #4896; the bosses' drops are "Drops (#4892)" below. The in-world
+triggers and BIG_GATE structures are Phase 2 below (#4889).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
@@ -235,3 +236,23 @@ four groups keep no member and the other 44 rules wait. The 22 `ENVY_DROP` Hole 
 entry chain's (#4879) and are not carried twice. The `MOB_GOD_*` kinds still roll the ordinary
 category passes like any monster; the overlay adds only their authored assigned rules, so nothing
 doubles up.
+
+## Attendants (#4891)
+
+The v1.188 shard places 132 non-monster `Tab_RefNest` rows in worlds 63-84: 92
+`NPC_FWORLD_RECALL_PARTY` and 40 `NPC_INS_EXIT_TELEPORT`, all level 0
+(`forgotten-world-attendants.md` claim 1). The census joins `Tab_RefNest` → `Tab_RefHive.GameWorldID` →
+`Tab_RefTactics.dwObjID` → `_RefObjCommon` and keeps every codename that does not start with `MOB_`;
+a third non-monster kind is refused by name.
+
+| Part | Result |
+| --- | --- |
+| Data | `scripts/build/import_temple_attendant_evidence.py` writes the committed `scripts/data/temple-attendant-source.json`: each placement's world, nest, codename, region, position and `wInitialDir` |
+| Staging | `temple_trigger_import.py` stages the two character rows from the pinned VSRO client, their names and their model closure, beside the gate structures' shard, and copies the projection to `temple-attendants.json` |
+| Placement | Each record becomes a world NPC of its world definition, so it stands in every layer of that world (and no other world), at the nest's position and heading |
+| Select | A typed `0xB45A` result with zero flags: the client opens its talk window with no service rows |
+
+The two services are later-client talk options: party recall `0x27` and instance exit `0x29`. Both are past
+the 32 options the v1.150 select u32 carries (`npcServiceLastTalkBit`), so `NpcServices.TalkFlags` drops them
+and the code records why they are quiet. #4896 tracks reading their request opcodes and implementing the
+exit teleport, and party recall itself (`0x751A`). The switch off stages nothing and stands no attendant.
