@@ -52,8 +52,9 @@ These are inferences and port choices, not native evidence:
 - **NPC rows stay out.** The export also places the worlds' 132 NPC attendants (instance and field NPCs, all
   level 0). They are roster content for the NPC slice (#4891), not monsters, and never reach the population
   or the shard.
-- **No authored loot.** The import writes no reward table; the kinds drop on the native posture. v1.188's
-  region drops are #4892.
+- **Drops are per monster (#4892).** The import now joins the bosses' and treasure boxes' authored
+  random groups to the items a variant installs; see "Drops (#4892)" below. No drop is keyed by
+  region.
 - **Identity band.** The import's character and skill shards own the 190000 band (120000 is the cap-110
   family's, 130000-150000 the pet import's, 160000 the Sky Temple's, 170000 Jupiter's, 180000 the second
   hunting grounds'). Identities are marker-persistent across rebuilds.
@@ -78,8 +79,8 @@ The new importer stages the v1.188 pillars and Holes separately from the later t
 no pillar nests. The Hole's item cooldown (`0x71`, five hours) is independent of the character's
 `GROUP_INS_GOD` entry cooldown (300 minutes). Flame Holes refuse with `0x183e` until the interior ships.
 Later slices: the in-world trigger engine and BIG_GATE structures (#4889), the Flame Mountain interior
-(#4890), the attendants (#4891), region drops (#4892) and region names (#4893). Party recall, quests and
-elite damage are #4490's (U9-04, U17-03, U3-10).
+(#4890), the attendants (#4891) and region names (#4893); the bosses' drops are "Drops (#4892)"
+below. Party recall, quests and elite damage are #4490's (U9-04, U17-03, U3-10).
 
 The item clock starts when a Hole successfully opens its layer and gate. The ordinary item-use answer
 starts the gray clock on every Hole in the bag and quickslots; login replays remaining group `0x71` time. Each character starts its own
@@ -142,3 +143,33 @@ Native provenance: the research findings `forgotten-world-entry-v1188` (claims 1
 `trigger-load-monster-v1188` (the trigger action's landing ring, rarity and parameters), each
 verified against the v1.188 server and clients. The findings cite the disassembly and the shard rows;
 this doc keeps their behaviour, wire words and counts rather than addresses.
+
+## Drops (#4892)
+
+The Forgotten World's authored drops are per monster. There is no region-keyed drop table: the old
+plan's "145 region drops" for `GOD_WRECK_OUT` do not exist in the shard, and `forgotten-world-drops-v1188.md`
+claim 1 records the check. The pinned retail v1.188 shard assigns 52
+`_RefMonster_AssignedItemRndDrop` rows, all enabled, over six `_RefDropItemGroup` groups to the
+`MOB_GOD_*` bosses and treasure boxes (claim 2):
+
+| Kinds | Rows | Group |
+| --- | --- | --- |
+| `MOB_GOD_TOGUI_TREASUREBOX_*`, `MOB_GOD_TOGUI_TOGUIELDER_*` | 12 | `ITEM_TALISMAN_TOGUI_DROPGROUP` (8) |
+| `MOB_GOD_FLAME_TREASUREBOX_*`, `MOB_GOD_FLAME_COWKING_*` | 16 | `ITEM_TALISMAN_FLAME_DROPGROUP` (8) |
+| `MOB_GOD_GHOST_TREASUREBOX_*` | 8 | the Shipwreck's two talisman groups (8 each) |
+| `MOB_GOD_GHOST_UNDINE_*` | 16 | `WRECK_A`/`WRECK_B` talismans (8 each), `ITEM_SHIELD_11_SET_A_RARE_DROPGROUP` (2) and `ITEM_WEAPON_11_SET_B_RARE_DROPGROUP` (16) |
+
+`scripts/build/import_god_rewards.py` reads that hash-pinned shard into
+`scripts/data/god/rewards-source.json`, in the Roc's source format. `scripts/god_rewards.py` joins it
+at build time to the items the variant installs and writes `god-rewards.txt`, which
+`loot.InitGod` reads at startup behind `SRO_CAP110_TEMPLE` (the entry switch requires
+`SRO_CAP110_MONSTERS`). A group keeps its installed members at the authored weights; a rule whose
+group keeps none waits and is listed in the build summary, and with nothing kept no file is written.
+
+The degree-11 members come from `SRO_CAP110_ITEMS`: the Shipwreck boss's four shield and four
+weapon rules (8 of the 52) join wherever those 18 pieces are installed. The 32 `ITEM_TALISMAN_*`
+members are TypeID 3/3/12/5, a kind v1.150 never had; no slice stages them yet (#4898), so their
+four groups keep no member and the other 44 rules wait. The 22 `ENVY_DROP` Hole fixed rows are the
+entry chain's (#4879) and are not carried twice. The `MOB_GOD_*` kinds still roll the ordinary
+category passes like any monster; the overlay adds only their authored assigned rules, so nothing
+doubles up.
