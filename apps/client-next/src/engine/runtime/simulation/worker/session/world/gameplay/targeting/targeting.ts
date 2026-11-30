@@ -49,6 +49,11 @@ const TELEPORT_GRANT_BYTES = 9;
 // and a monster's or COS's [u8 vitals=1][u32 hp][u32 word].
 const NPC_GRANT_BYTES = 11;
 const VITALS_GRANT_BYTES = 14;
+// Port-only (#3910): the v1.188 server appends a u16 to a Battle Arena
+// manager's NPC grant (CGObjNPC_WriteSelectInfo 4A9877 writes
+// CBattleArena_WriteManagerState 669DD0's word after the event byte).
+// A shard without the arena never sends it.
+const ARENA_MANAGER_GRANT_BYTES = NPC_GRANT_BYTES + 2;
 // CPSMission_OnNpcSelectResponse0xB45A gates a CICMonster or CICCos
 // target's talk pane on its grant word: talk 0x2 set and 0x10 clear.
 const MONSTER_TALK_BIT = 0x2;
@@ -76,7 +81,7 @@ export function talkPaneOpens( kind: string | undefined, gate: boolean, p: Uint8
 	const vitalsArm = p.length === VITALS_GRANT_BYTES && p[5] === 1;
 	if ( kind === "monster" || kind === "cos" ) return vitalsArm && monsterRule( view.getUint32( 10, true ) );
 	if ( kind !== undefined && kind !== "structure" ) return false;
-	if ( p.length === NPC_GRANT_BYTES && p[5] === 0 ) return true;
+	if ( (p.length === NPC_GRANT_BYTES || p.length === ARENA_MANAGER_GRANT_BYTES) && p[5] === 0 ) return true;
 	return vitalsArm && monsterRule( view.getUint32( 10, true ) );
 }
 
@@ -127,6 +132,8 @@ export function createTargeting(
 	readEntity: ( gid: number ) => import("@/engine/contracts/world").EntityState | undefined = () => undefined
 ) {
 	let capabilities = 0, taxRate = 0, flagWarMode = 0;
+	// Port-only (#3910): the Battle Arena manager's word, or undefined.
+	let arenaManager: number | undefined;
 	// talkPane is the granted target's talk-pane decision (talkPaneOpens).
 	let talkPane = false;
 	let gateRows: GateRow[] = [];
@@ -143,6 +150,7 @@ transaction are each caller's own to settle.
 	function forgetGrant() {
 		capabilities = 0;
 		flagWarMode = 0;
+		arenaManager = undefined;
 		taxRate = 0;
 		gateRows = [];
 		talkPane = false;
@@ -320,9 +328,11 @@ receive
 				decodeGateRows( p, base ) :
 				null;
 			if ( gate && p.length !== base && !rows ) throw Error( "Invalid teleport grant" );
+			const npcGrant = !gate && p[5] === 0 &&
+				(p.length === NPC_GRANT_BYTES || p.length === ARENA_MANAGER_GRANT_BYTES);
 			if (
-				!((gate && (p.length === base || rows)) || (p.length === 11 && p[5] === 0) ||
-					(p.length === 14 && p[5] === 1))
+				!((gate && (p.length === base || rows)) || npcGrant ||
+					(p.length === VITALS_GRANT_BYTES && p[5] === 1))
 			) throw new Error( "Unsupported target grant" );
 			if ( pending?.kind !== "select" || gid !== pending.gid ) return true;
 			target = gid;
@@ -332,12 +342,16 @@ receive
 				0;
 			capabilities = gate ?
 				viewOf( p ).getUint32( 5, true ) :
-				p.length === 11 ?
+				npcGrant ?
 				viewOf( p ).getUint32( 6, true ) :
 				0;
 			// The NPC grant's trailing byte is the flag-war row mode
 			// (the reference server's event byte: 1 offers sign-up, 2 offers cancel, else no row).
-			flagWarMode = !gate && p.length === 11 && p[5] === 0 ? p[10]! : 0;
+			flagWarMode = npcGrant ? p[10]! : 0;
+			// Port-only (#3910): a Battle Arena manager's word follows it.
+			arenaManager = npcGrant && p.length === ARENA_MANAGER_GRANT_BYTES ?
+				viewOf( p ).getUint16( NPC_GRANT_BYTES, true ) :
+				undefined;
 			gateRows = rows ?? [];
 			// The click-time family can be stale (above); an unspawned
 			// target is judged by the grant's shape instead.
@@ -417,6 +431,7 @@ target window lags the grant too, yet an immediate press casts.
 			targetPending: pending?.gid ?? 0,
 			...(capabilities ? { targetCapabilities: capabilities } : {}),
 			...(flagWarMode ? { targetFlagWarMode: flagWarMode } : {}),
+			...(arenaManager !== undefined ? { targetArenaManager: arenaManager } : {}),
 			...(gateRows.length ? { targetGateRows: gateRows } : {})
 		})
 	};

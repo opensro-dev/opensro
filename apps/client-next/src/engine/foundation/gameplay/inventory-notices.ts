@@ -33,7 +33,9 @@ export function inventoryNotice(
 	opcode: number,
 	payload: Uint8Array,
 	country?: number,
-	itemMallOpen = false
+	itemMallOpen = false,
+	// Port-only (#3910): the arena coin store is open to this client.
+	arenaStore = false
 ): SystemNotice | null {
 	// 766A42..766A79: B053 sends every non-1 result to category 1. The
 	// refusal body is [2][u8 code]; the notice rides on payload[1]. The
@@ -65,6 +67,6 @@ export function inventoryNotice(
 	// branch and no code-2 case; category 1 code 2 is silent there.
 	// TRADE_FAILURE prints only from 75D330 (answer 0x37E5, the silk
 	// billing channel this port does not have), never on this opcode.
-	const result = resolveNativeNotice( 1, payload[1]!, { country, itemMallOpen } );
+	const result = resolveNativeNotice( 1, payload[1]!, { country, itemMallOpen, arenaStore } );
 	return result.kind === "notice" ? result.notice : null;
 }

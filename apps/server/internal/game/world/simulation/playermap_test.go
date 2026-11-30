@@ -1,7 +1,8 @@
 /*
 ===========================================================================
 
-playermap_test.go - the beta world map roster leaves an invisible GM out
+playermap_test.go - the beta world map roster leaves an invisible GM
+and the Battle Arena out
 
 A GM in /INVISIBLE (body status 4) is hidden from every other client's
 world, so the port-only roster must not draw them on the world map (M)
@@ -15,7 +16,9 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 )
 
 /*
@@ -85,5 +88,42 @@ func TestPlayerMapLeavesInvisibleGMOut(t *testing.T) {
 	// /INVINCIBLE (3) hides nothing.
 	if !run(3, 0)["player"][gm] {
 		t.Fatal("invincible GM dropped off the world map")
+	}
+}
+
+/*
+================
+TestPlayerMapKeepsTheArenaRetail
+
+Inside a Battle Arena world the map stays retail: a fighter's roster is
+empty (sent, so it replaces the town roster the client still holds), and
+no fighter is on the roster of a player outside.
+================
+*/
+func TestPlayerMapKeepsTheArenaRetail(t *testing.T) {
+	if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	const flagArena = 45
+	sessions := []SessionSnapshot{
+		{SessionID: "red", CharacterID: 1, WorldInstance: flagArena, Appearance: &PeerAppearance{Name: "Red"}},
+		{SessionID: "blue", CharacterID: 2, WorldInstance: flagArena, Appearance: &PeerAppearance{Name: "Blue"}},
+		{SessionID: "town", CharacterID: 3, WorldInstance: domain.DefaultWorldInstance, Appearance: &PeerAppearance{Name: "Ann"}},
+	}
+	push := &fakePusher{}
+	ticker := newTestTicker(nil, push)
+	ticker.PlayerMap = true
+	ticker.runPlayerMap(&divisionTickState{}, 0, sessions)
+	rosters := playerMapGids(t, push)
+
+	for _, fighter := range []string{"red", "blue"} {
+		roster, sent := rosters[fighter]
+		if !sent || len(roster) != 0 {
+			t.Fatalf("%s's roster in the arena = %v (sent %v), want an empty one sent", fighter, roster, sent)
+		}
+	}
+	town := rosters["town"]
+	if town[PlayerObjectID(1)] || town[PlayerObjectID(2)] || !town[PlayerObjectID(3)] {
+		t.Fatalf("the town roster = %v, want only the town player", town)
 	}
 }

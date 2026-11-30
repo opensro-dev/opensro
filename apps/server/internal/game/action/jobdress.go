@@ -112,10 +112,11 @@ const errCodeThiefCartInTown uint8 = 0x95
 ================
 transportJob
 
-INFERENCE: a trade transport (COS band 2) answers only a trader or thief
-in job mode. Neither binary's summoner shows the test this port could
-read; v1.150 keeps the refusal text (UIIT_MSG_STRGERR_YOU_CANT_ACTIVATE_CART)
-and retail trade animals were job-mode vehicles.
+A trade transport (COS band 2) answers only a trader or thief in job
+mode: the reference server's vehicle summon check refuses a transport
+0x1849 unless the summoner's job byte is 1 (trader) or 2 (thief)
+(vehicleSummonAdmission step 13); v1.150 keeps the refusal text
+(UIIT_MSG_STRGERR_YOU_CANT_ACTIVATE_CART).
 ================
 */
 func transportJob(c *enterworld.Character) bool {

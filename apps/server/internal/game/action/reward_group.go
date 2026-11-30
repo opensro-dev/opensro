@@ -66,6 +66,12 @@ type rewardRoster struct {
 	// companionKill: the fatal hit came from a pet or COS, which the
 	// original's quest kill event never credits (creditQuestKillInsideDoor).
 	companionKill bool
+	// arenaKiller, when arenaKillerSet, replaces the settlement's actor
+	// as the Battle Arena's killer (battleArenaMonsterKill): a status
+	// tick's death names the fatal tick's attacker, nil when that tick
+	// carries none (monsterabnormal.go). Rewards keep the actor.
+	arenaKiller    *enterworld.Character
+	arenaKillerSet bool
 }
 
 /*
@@ -391,6 +397,14 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if !impact.Fatal || impact.Instance.Ref.TrainingDummy {
 		return out
 	}
+	// Port-only (#3910): a kill inside a Battle Arena match's layer
+	// scores for the arena (battlearena_score.go).
+	arenaKiller := actor
+	if roster.arenaKillerSet {
+		arenaKiller = roster.arenaKiller
+	}
+	out.public = append(out.public, rt.battleArenaMonsterKill(division, arenaKiller, impact,
+		simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, now)...)
 	if actor != nil && countSeals && !roster.companionKill && !impact.Instance.Ref.Structure {
 		rt.refreshWolfHunt(division, actor)
 	}

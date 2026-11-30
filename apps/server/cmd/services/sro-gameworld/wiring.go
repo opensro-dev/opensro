@@ -99,17 +99,21 @@ type gameWorldApplication struct {
 	// shutdownEventBot despawns a live Hide & Seek hider at shutdown
 	// (port-only, #3536); nil while SRO_EVENT_BOT is off.
 	shutdownEventBot func()
-	settings         *settingsapi.SQLiteStore
-	skillCache       io.Closer
-	itemCache        io.Closer
-	populationCache  io.Closer
-	transport        *transport.Server
-	authority        *store.Store
-	controlAPI       *agentapi.API
-	publicAPI        *publicAPI
-	controlErrors    <-chan error
-	reporter         *shard.Reporter
-	ticker           *simulation.Ticker
+	// stopBattleArena ends every running Battle Arena match and sends
+	// its fighters home before the sessions drain (port-only, #3910;
+	// a no-op while SRO_BATTLE_ARENA is off).
+	stopBattleArena func()
+	settings        *settingsapi.SQLiteStore
+	skillCache      io.Closer
+	itemCache       io.Closer
+	populationCache io.Closer
+	transport       *transport.Server
+	authority       *store.Store
+	controlAPI      *agentapi.API
+	publicAPI       *publicAPI
+	controlErrors   <-chan error
+	reporter        *shard.Reporter
+	ticker          *simulation.Ticker
 	// returnArrivals is the action runtime's return lane
 	// (RunReturnArrivals): it completes the return-scroll arrivals
 	// the tick hands off, beside the ticker in Run.
@@ -378,6 +382,7 @@ func newGameWorldApplication(
 	}
 	installCertificateWatch(application, ts, ownedShard.ID)
 	application.preserveArenaRewards = gameplay.items.PrepareSookShutdown
+	application.stopBattleArena = gameplay.items.ShutdownBattleArena
 	if gameplay.eventBot != nil {
 		application.shutdownEventBot = gameplay.shutdownEventBot
 	}

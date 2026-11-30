@@ -79,4 +79,6 @@ func connectInvitationLanes(
 			instanceInvites.HasPendingInvite(divisionID, name)
 	}
 	parties.PartyChanged = items.NotePartyChanged
+	parties.TargetBusy = items.BattleArenaFlagBusy
+	mentorInvites.TargetBusy = items.BattleArenaFlagBusy
 }

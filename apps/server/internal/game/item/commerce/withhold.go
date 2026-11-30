@@ -9,6 +9,10 @@ it, so the shop window, the purchase, the trade sale and the website's NPC
 goods all agree. The removed offers' slots stay unused: every other offer
 keeps the tab and slot the client's own refshopgoods gives it.
 
+The Battle Arena store's tabs are left alone (owner 2026-11-26): that
+store lists the later client's stock exactly, its degree-9 Seal of Sun
+goods included, and what it lists is arenastore.go's one table.
+
 ===========================================================================
 */
 package commerce
@@ -20,12 +24,16 @@ import "opensro.online/server/internal/game/enterworld"
 Catalog.WithholdGoods
 
 Removes every offer whose item, or any item its package holds, excluded
-names; the count is the offers removed.
+names, outside the arena store's tabs; the count is the offers removed.
 ================
 */
 func (c *Catalog) WithholdGoods(excluded func(*enterworld.ItemRef) bool) int {
 	removed := 0
+	arena := c.arenaStoreTabIDs()
 	for tab, offers := range c.Tabs {
+		if arena[tab] {
+			continue
+		}
 		kept := offers[:0]
 		for _, offer := range offers {
 			if offerHolds(offer, excluded) {

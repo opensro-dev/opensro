@@ -253,6 +253,9 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		// Port-only (#3648): the Styria Clash schedule and matches;
 		// a nil step while SRO_STYRIA_CLASH is off.
 		frames("advanceStyriaClash", rt.advanceStyriaClash)
+		// Port-only (#3910): the Battle Arena windows' notices; a nil
+		// step while SRO_BATTLE_ARENA is off.
+		frames("advanceBattleArena", rt.advanceBattleArena)
 		// After every step that can change a monster's HP or status, so
 		// the vitals a holder receives carry this tick's changes
 		// (monstervitals.go).
@@ -735,6 +738,7 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.retirePetShields(divisionID, characterName)
 	rt.forgetRecoverySession(divisionID, characterName)
 	rt.forgetSookArena(divisionID, characterName)
+	rt.battleArenaLogoutLeave(divisionID, characterName)
 	rt.Worlds.Forget(simulation.WorldKey(divisionID, characterName))
 	rt.groundApproachStops.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.Pending.Clear(grounditem.PendingKey(divisionID, characterName))

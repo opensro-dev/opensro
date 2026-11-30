@@ -34,6 +34,7 @@ import (
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/social/shadowmute"
 	"opensro.online/server/internal/game/tunables"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/transport"
@@ -210,6 +211,17 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 			styriaSettings.StartMinuteOfDay/60, styriaSettings.StartMinuteOfDay%60, styriaSettings.MinPerSide,
 			action.EnvStyriaStartUTC, action.EnvStyriaMinPerSide)
 	}
+	// Battle Arena (port-only, not native, #3910): the daily windows,
+	// read whenever the lane is configured. An invalid value refuses
+	// startup instead of silently moving a daily event.
+	arenaSlots, err := battlearena.ScheduleFromEnv()
+	if err != nil {
+		return err
+	}
+	game.items.BattleArenaSlots = arenaSlots
+	if battlearena.Enabled() {
+		log.Infof("battle arena: %d daily windows (%s)", len(arenaSlots), battlearena.EnvSchedule)
+	}
 	// A team death revives in place natively; "off" is the port-only town rule.
 	teamDeathRevive, err := action.TeamDeathReviveFromEnv()
 	if err != nil {
@@ -350,6 +362,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// share (#2270); the runtime's ledger keeps it door-free in the grant.
 	game.items.TrainingCampKill = game.mentorInvites.CampKillGrant
 	game.items.RefundExperience = stats.ExperienceRefundUpdater()
+	game.items.GrantFixedSkillExperience = stats.FixedSkillExperienceUpdater()
 	game.items.RecallStatPoints = stats.StatRecallUpdater()
 	game.items.RecallSkills = stats.SkillRecallUpdater()
 	game.items.ApplyDeathPenalty = stats.DeathPenaltyUpdater()
@@ -433,6 +446,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 
 	enterworld.Register(hub, game.deps)
 	game.items.Register(hub)
+	// The busy dispatcher of a fighter running a Battle Arena flag action
+	// (action/battlearena_busy.go) sees every request before its handler.
+	hub.SetRequestGate(game.items.BattleArenaBusyGate)
 	game.movement.Register(hub)
 	game.movement.RegisterActions(hub)
 	stats.Register(hub)

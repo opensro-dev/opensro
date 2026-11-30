@@ -53,6 +53,10 @@ type runConfig struct {
 	serverID string
 	division string
 	timeout  time.Duration
+	// loginRetries is how often a login refused as starting or busy is
+	// tried again (loginPatiently): the arena runs wait them out, while
+	// the load steps leave it 0 and count those refusals.
+	loginRetries int
 }
 
 // stepSummary is the step's headline row in its report directory.
@@ -113,8 +117,15 @@ func main() {
 		dataBuild   = flag.String("data-build", "", "game-data build id the target runs (its manifest contentDigest), recorded in the report header")
 		churnRate   = flag.Float64("churn-rate", 0, "churn mode (#3321): fresh enter/drop attempts per second by the first account, instead of the staircase")
 		churnFor    = flag.Duration("churn-for", 5*time.Minute, "how long churn mode runs")
+		arenaArg    = flag.String("arena", "", "Battle Arena mode (#3910): the scenario JSON the bots play (arena.go)")
+		arenaSuits  = flag.String("arena-suits", "", "with -arena: write the job suits' equipment rows to this directory instead of playing")
 	)
 	flag.Parse()
+	if *arenaArg != "" {
+		os.Exit(arenaMain(runConfig{agentURL: *agentURL, gameURL: *gameURL, serverID: *serverID, division: *division, timeout: *timeout,
+			loginRetries: arenaLoginRetries},
+			*arenaArg, *arenaSuits, *outDir, *allowRemote))
+	}
 	if *accountsArg == "" || *outDir == "" {
 		fmt.Fprintln(os.Stderr, "usage: -accounts and -out are required")
 		os.Exit(2)

@@ -78,6 +78,7 @@ import { packPublicTree } from "./packPublicTree.mjs";
 import { buildJobs } from "./shared/buildParallelism.mjs";
 import { recordClaims } from "./shared/publicationLedger.mjs";
 import {
+	importLaterArenaMapsStep,
 	importLaterDungeonMapsStep,
 	importLaterOptionalTeleportStep,
 	importLaterRenewalMallStep,
@@ -90,6 +91,8 @@ import {
 } from "./laterClientImports.mjs";
 
 export {
+	laterArenaMapImportPlan,
+	laterArenaMapPublicPaths,
 	laterDungeonMapImportPlan,
 	laterDungeonMapPublicPaths,
 	laterMacroGuideImportPlan,
@@ -234,6 +237,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	buildHdTextureVariants: buildHdTextureVariantsStep,
 	buildHdTexturePacks: buildHdTexturePacksStep,
 	importLaterDungeonMaps: importLaterDungeonMapsStep,
+	importLaterArenaMaps: importLaterArenaMapsStep,
 	importLaterWorldMapButtons: importLaterWorldMapButtonsStep,
 	importLaterResLayouts: importLaterResLayoutsStep,
 	importLaterWorldMapGuide: importLaterWorldMapGuideStep,
@@ -627,6 +631,8 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// so they join this build's packs without entering either. The import
 	// verifies the pinned archive itself (import_vsro_dungeon_maps.py).
 	const laterDungeonMaps = await timed( "laterDungeonMaps", () => steps.importLaterDungeonMaps() );
+	// The Battle Arena's pages (#3910) ride the same archive and rule.
+	const laterArenaMaps = await timed( "laterArenaMaps", () => steps.importLaterArenaMaps() );
 	// The dungeon pages' own buttons ride the same archive and rule
 	// (issue #3210): the step claims them before the pack tail.
 	const laterWorldMapButtons = await timed( "laterWorldMapButtons", () => steps.importLaterWorldMapButtons() );
@@ -721,6 +727,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		hdTextureVariants,
 		hdTexturePacks,
 		laterDungeonMaps,
+		laterArenaMaps,
 		laterWorldMapButtons,
 		laterResLayouts,
 		laterWorldMapGuide,

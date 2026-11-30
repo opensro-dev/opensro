@@ -26,8 +26,11 @@ record
 One 976-byte control record: its id path runs from the control up to the root.
 ================
 """
-def record(path, type_, rect, class_name="", texture="", frame="", text="", color=0xFFFFFFFF, flags=0x10100):
+def record(
+	path, type_, rect, class_name="", texture="", frame="", text="", color=0xFFFFFFFF, flags=0x10100, text_key=""
+):
 	data = bytearray(layout.RECORD_BYTES)
+	data[layout.TEXT_KEY_OFFSET:layout.TEXT_KEY_OFFSET + len(text_key)] = text_key.encode("latin-1")
 	data[layout.CLASS_OFFSET:layout.CLASS_OFFSET + len(class_name)] = class_name.encode("latin-1")
 	data[layout.FRAME_OFFSET:layout.FRAME_OFFSET + len(frame)] = frame.encode("latin-1")
 	data[layout.TEXTURE_OFFSET:layout.TEXTURE_OFFSET + len(texture)] = texture.encode("latin-1")
@@ -49,7 +52,10 @@ def file_of(*records):
 TRACKER = file_of(
 	record([173], 18, [702, 267, 324, 93], "CNIFMiniQuestWnd"),
 	record([115, 173], 8, [702, 267, 324, 30], "CNIFMiniQuestSlot", "interface\\quest\\qst_list_background.ddj"),
-	record([56, 115, 173], 4, [750, 275, 12, 12], texture="interface\\Quest\\qst_list_close_button.ddj"),
+	record(
+		[56, 115, 173], 4, [750, 275, 12, 12], texture="interface\\Quest\\qst_list_close_button.ddj",
+		text_key="UIIS_CTL_CANCEL"
+	),
 	record([57, 115, 173], 5, [768, 274, 251, 16], text="진행중", color=0xFFFFF9BA, flags=0x10000),
 	record([121, 173], 8, [702, 327, 324, 30], "CNIFMiniQuestSlot", "interface\\quest\\qst_list_background.ddj"),
 	record([56, 121, 173], 4, [750, 335, 12, 12], texture="interface\\Quest\\qst_list_close_button.ddj"),
@@ -75,6 +81,9 @@ class ReadLayoutTest(unittest.TestCase):
 		self.assertEqual(controls["115"]["className"], "CNIFMiniQuestSlot")
 		# Archive paths fold to the published tree's slashes and case.
 		self.assertEqual(controls["115/56"]["texture"], "interface/quest/qst_list_close_button.ddj")
+		# The caption's text key sits after the texture slot, apart from it.
+		self.assertEqual(controls["115/56"]["textKey"], "UIIS_CTL_CANCEL")
+		self.assertEqual(controls["115/57"]["textKey"], "")
 
 	def test_refuses_a_broken_file(self):
 		root = record([173], 18, [0, 0, 1, 1])

@@ -39,6 +39,7 @@ import path from "node:path";
 
 import { imagePackGroup } from "../assetPackOwnership.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
+import { currentClaims, isClaimed, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { uiImagePreloadReason } from "../shared/uiImageEligibility.mjs";
 import { listFiles } from "../shared/fsUtils.mjs";
 import { publicRoot as defaultPublicRoot } from "../world/paths.mjs";
@@ -80,13 +81,18 @@ export function backgroundInstallTier( publicPath, inventory ) {
 buildBackgroundInstallAsset
 
 Lists the published files by tier, sorted for a stable output, and
-publishes the install list. Returns the per-tier file counts.
+publishes the install list. Returns the per-tier file counts. Inside a
+build only files a current owner produced are listed (currentClaims, as
+the UI preload sweep): a stale file a switched-off layer left on disk (the
+Battle Arena coin's icon) would otherwise become a manifest dependency,
+and the audit would refuse the build instead of archiving the file.
 ================
 */
-export async function buildBackgroundInstallAsset( { publicRoot = defaultPublicRoot } = {} ) {
-	const paths = (await listFiles( path.join( publicRoot, "assets" ), { missing: "empty" } )).map( file =>
-		"/" + path.relative( publicRoot, file ).split( path.sep ).join( "/" )
-	);
+export async function buildBackgroundInstallAsset( { publicRoot = defaultPublicRoot, claimed } = {} ) {
+	const owned = claimed ?? (isPublicationOpen() ? await currentClaims() : null);
+	const paths = (await listFiles( path.join( publicRoot, "assets" ), { missing: "empty" } ))
+		.map( file => "/" + path.relative( publicRoot, file ).split( path.sep ).join( "/" ) )
+		.filter( publicPath => !owned || isClaimed( publicPath, owned ) );
 	const document = backgroundInstallDocument( paths );
 	const target = path.join( publicRoot, ...BACKGROUND_INSTALL_PUBLIC_PATH.slice( 1 ).split( "/" ) );
 	await mkdir( path.dirname( target ), { recursive: true } );

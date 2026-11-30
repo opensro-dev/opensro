@@ -14,6 +14,7 @@ here instead of discovered during a staircase run.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -260,5 +261,59 @@ func TestAgentCreateCharacter(t *testing.T) {
 	}
 	if len(names) != 1 || names[0] != "Load0001" {
 		t.Fatalf("roster after creates = %v, want [Load0001]", names)
+	}
+}
+
+/*
+================
+TestLoginWaitsOutABusyAgent
+
+A login the agent refuses as busy (its authentication queue is full) or
+starting is tried again after the agent's wait, as the browser does; a
+credential refusal is not, and the tries are bounded.
+================
+*/
+func TestLoginWaitsOutABusyAgent(t *testing.T) {
+	calls := 0
+	busy := 2
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/title/login" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if calls <= busy {
+			w.WriteHeader(http.StatusTooManyRequests)
+			// The agent logs this refusal as AUTHENTICATION_BUSY and answers
+			// it RATE_LIMITED (internal/agent/server/handlers.go).
+			_, _ = fmt.Fprint(w, `{"ok":false,"code":"RATE_LIMITED"}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"ok":true,"sessionToken":"token"}`)
+	}))
+	defer server.Close()
+	client, err := newAgentClient(server.URL, "global-official", "global-official", 5*time.Second, botSourceIP(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loginPatiently(context.Background(), client, "arena01", "pw", 3, time.Millisecond); err != nil || calls != 3 {
+		t.Fatalf("login = %v after %d calls, want in after 3", err, calls)
+	}
+	calls = 0
+	if err := loginPatiently(context.Background(), client, "arena01", "pw", 1, time.Millisecond); err == nil || calls != 2 {
+		t.Fatalf("login = %v after %d calls, want refused after 2", err, calls)
+	}
+
+	fake := newFakeAgent()
+	fake.passwords["load0001"] = "pw-123456"
+	refusing := httptest.NewServer(fake.handler())
+	defer refusing.Close()
+	wrong, err := newAgentClient(refusing.URL, "global-official", "global-official", 5*time.Second, botSourceIP(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loginPatiently(context.Background(), wrong, "load0001", "wrong-password", 3, time.Millisecond); err == nil ||
+		!strings.Contains(err.Error(), "INVALID_CREDENTIALS") {
+		t.Fatalf("a wrong password = %v, want INVALID_CREDENTIALS at once", err)
 	}
 }

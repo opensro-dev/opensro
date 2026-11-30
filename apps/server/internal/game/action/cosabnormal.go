@@ -753,6 +753,12 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 	if !validRef || ref.TidWord>>11 == domain.PickupPetBand {
 		return result
 	}
+	// A Battle Arena world's check, the COS's own body mode the target's
+	// (battlearena_attack.go).
+	if rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.CompanionByGID(pet.GID).NativeBodyStatus, nowMs) {
+		result.Refusal = simulation.MonsterAttackCommandRejected
+		return result
+	}
 	mover, exists := rt.Monsters.Mover(divisionID, instance.Gid)
 	if !exists {
 		return result

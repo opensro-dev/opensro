@@ -54,6 +54,9 @@ export const NON_REGION_8000_FILES = new Set( [
 	"apps/client-next/src/engine/foundation/gameplay/attached-effects.ts",
 	// Auto-potion bit 15 enable flag in the 16-bit packed setting word.
 	"apps/client-next/src/engine/foundation/gameplay/auto-potion.ts",
+	// ARENA_MANAGER_REGISTERED = 0x8000 (the arena manager's select word,
+	// registered bit; #3910).
+	"apps/client-next/src/engine/foundation/gameplay/battle-arena.ts",
 	// Signed chunk-coordinate packing bias (cx + 0x8000) * 0x10000 + (cz + 0x8000).
 	"apps/client-next/src/engine/foundation/rendering/terrain-interaction.ts",
 	// IEEE-754 binary16 sign bit (half & 0x8000).

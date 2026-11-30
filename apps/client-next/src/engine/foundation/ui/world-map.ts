@@ -133,9 +133,12 @@ export function nativeLayout(): WorldMapLayout {
 	return { overview: nativeOverview(), extra: [] };
 }
 
-interface TownPage {
+export interface TownPage {
 	readonly id: number;
 	readonly name: string;
+	// The caption's string key when it is not UIIT_STT_ + name (an arena
+	// page's UIIT_STT_BATTLE_ARENA_MAP_*).
+	readonly caption?: string;
 	readonly image: string;
 	readonly size: readonly [number, number];
 	readonly texture: readonly [number, number];

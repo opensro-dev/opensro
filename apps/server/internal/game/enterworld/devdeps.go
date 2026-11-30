@@ -16,6 +16,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/sookarena"
+	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -171,6 +172,15 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			)
 		}
 	}
+	// Port-only (#3648, #3910): the arena kinds the switches in force
+	// stand, resolved by codename from the tables; a switch whose kind
+	// the tables lack refuses here, naming the build layer that stages
+	// it, rather than spawn an object no client can draw.
+	arenaKinds, kindsErr := simulation.LoadArenaKinds(textdataDir)
+	if kindsErr != nil {
+		return nil, fmt.Errorf("bootstrap: %w", kindsErr)
+	}
+	npcSpawns.ArenaKinds = arenaKinds
 	if len(npcSpawns.WorldNpcs) == 0 {
 		// Port-only (#3314): the Muhan arenas' managers and change NPCs
 		// stand in their arena worlds while SRO_MUHAN is on.
@@ -181,7 +191,7 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		}
 		// Port-only (#3648): the Styria Clash treasure boxes stand in
 		// the arena world while SRO_STYRIA_CLASH is on.
-		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, simulation.StyriaArenaBoxes()...)
+		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, simulation.StyriaArenaBoxes(arenaKinds)...)
 	}
 	if npcSpawns.Enabled {
 		if err := simulation.ValidateNpcRoster(npcSpawns.Roster); err != nil {
@@ -301,6 +311,14 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			// the catalogue only while its switch is on, before any
 			// division opens.
 			if err := instance.RegisterPortOnly(instance.StyriaDefinitions()); err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
+		}
+		if battlearena.Enabled() {
+			// Port-only (#3910): the Battle Arena worlds join the
+			// catalogue only while their switch is on, before any
+			// division opens.
+			if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {
 				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
 		}

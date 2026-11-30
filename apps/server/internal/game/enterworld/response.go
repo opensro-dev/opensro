@@ -349,6 +349,11 @@ type BootstrapResult struct {
 	// (SRO_ALEXANDRIA, port-only, not native; false is native): the M window
 	// then uses the published wider overview and town pages.
 	Alexandria bool
+	// BattleArena tells the client the shard runs the Battle Arena
+	// (SRO_BATTLE_ARENA, port-only, not native; false is native): the
+	// client then reads the arena's notices and shows its manager row,
+	// windows and coin store. The server switch alone decides it.
+	BattleArena bool
 	// RaisedGoldCaps tells the client's stall price editor and warehouse
 	// deposit dialog to raise their native caps (port-only, not native;
 	// false is native).
@@ -434,6 +439,7 @@ type bootstrapSuccessView struct {
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
+	BattleArena             bool                     `json:"battleArena,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -536,6 +542,7 @@ type bootstrapBlobSuccessView struct {
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
+	BattleArena             bool                     `json:"battleArena,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -595,6 +602,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
+	BattleArena             bool                     `json:"battleArena,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -682,6 +690,7 @@ func (r *BootstrapResult) blobView() any {
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
+		BattleArena:               r.BattleArena,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,
@@ -758,6 +767,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
+		BattleArena:               r.BattleArena,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,
@@ -848,6 +858,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
 		Alexandria:                r.Alexandria,
+		BattleArena:               r.BattleArena,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,

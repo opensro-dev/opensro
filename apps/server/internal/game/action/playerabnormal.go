@@ -165,7 +165,8 @@ The reference server's move command drops ground commands while frozen, asleep, 
 Petrified joins them: the stone curse holds its victim in place while
 its pulses land. The native curse gates the cast side at the manager's
 standing stone record (0x3009); the move side is the port's inference
-from the same hold, carried here as abnormal slot 12.
+from the same hold, carried here as abnormal slot 12. A Battle Arena
+flag take or placement holds its actor busy too (battleArenaFlagBusy).
 ================
 */
 func (rt *Runtime) PlayerMovementBlocked(division, name string) bool {
@@ -174,7 +175,12 @@ func (rt *Runtime) PlayerMovementBlocked(division, name string) bool {
 		return true
 	}
 	petGID, mounted := rt.mountedCosGID(division, name)
-	return mounted && rt.cosMovementBlockedFor(division, name, petGID)
+	if mounted && rt.cosMovementBlockedFor(division, name, petGID) {
+		return true
+	}
+	// A Battle Arena fighter busy with a flag take or placement: the
+	// reference server's busy dispatcher drops the move.
+	return rt.battleArenaFlagBusy(division, rt.findCharacter(division, name))
 }
 
 /*
@@ -252,11 +258,15 @@ type playerAbnormalOwner struct {
 	deathEffects []wire.Frame
 	deathTarget  []wire.Frame
 	deathKiller  *enterworld.Character
-	deathKill    playerKill
-	warCombat    domain.GuildWarCombat
-	endedEffects []statuseffect.Effect
-	endedPublic  []wire.Frame
-	endedActor   []wire.Frame
+	// deathAttacker is the object the fatal tick's death event names as
+	// the killer: the credited source (a companion's owner), 0 for a tick
+	// whose source is gone (battleArenaRecordDeathBy).
+	deathAttacker uint32
+	deathKill     playerKill
+	warCombat     domain.GuildWarCombat
+	endedEffects  []statuseffect.Effect
+	endedPublic   []wire.Frame
+	endedActor    []wire.Frame
 }
 
 /*
@@ -570,6 +580,12 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 		killer := o.sources[source].killer
 		if credited {
 			o.deathKiller = killer.player
+			switch {
+			case killer.player != nil:
+				o.deathAttacker = enterworld.ObjectIDForCharacter(killer.player)
+			case killer.monster != nil:
+				o.deathAttacker = source
+			}
 		}
 		o.warCombat = o.rt.prepareGuildWarCombat(o.division, o.c, killer)
 		o.deathKill = playerKill{kind: o.rt.deathKind(o.division, o.c, killer), victimLevel: rewardLevel(o.c)}
@@ -832,6 +848,11 @@ func (rt *Runtime) playerAbnormalPublication(division string, c *enterworld.Char
 	}
 	if o.fatal {
 		rt.recordFortressDeath(division, c, o.deathKiller, o.now)
+		// The reference server lands a status tick through the victim's
+		// own hit, which raises the death event a blow raises, naming the
+		// tick's source: the Battle Arena hears a tick's death as a
+		// blow's.
+		out.public = append(out.public, rt.battleArenaRecordDeathBy(division, c, o.deathKiller, o.deathAttacker)...)
 		rt.publishGuildWarCombat(division, o.warCombat, o.now)
 		if o.deathKiller != nil {
 			killer := rt.findCharacterByGid(division, enterworld.ObjectIDForCharacter(o.deathKiller))

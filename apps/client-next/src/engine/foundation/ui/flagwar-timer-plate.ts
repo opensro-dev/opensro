@@ -74,3 +74,25 @@ extracted PNG.
 export function flagWarTimerDigitTexture( digit: number ): string {
 	return "/assets/images/Media_extracted/interface/timer/timer_" + digit + ".png";
 }
+
+// The viewport layout's right inset for the minimap and the plate's top
+// (CGInterface_LayoutWindowsForViewport 6A0BC0: the minimap, control 10,
+// goes to screen width - 0x81; the plate, control 410, to screen width
+// - 0x81 - its own width, 0x44 down).
+export const VIEWPORT_MINIMAP_INSET = 0x81;
+export const TIMER_PLATE_TOP = 0x44;
+
+/*
+================
+timerPlateOrigin
+
+Where the viewport layout puts the timer plate (CIFTimerWnd, ginterface
+GDR_TIMER_WND): its right edge against the minimap's left edge, 68 down.
+6A0BC0 reads the plate's own size (CGWndBase_GetSize 9FCCF0) and moves
+it there on every layout, so the ginterface rect's (624, 7) is only the
+creation point; the flag war and the arena both show the plate here.
+================
+*/
+export function timerPlateOrigin( screenWidth: number, plateWidth: number ): readonly [number, number] {
+	return [ screenWidth - VIEWPORT_MINIMAP_INSET - plateWidth, TIMER_PLATE_TOP ];
+}

@@ -96,7 +96,7 @@ func TestPandoraBoxMonsterStandsDrainsCastsAndLeaves(t *testing.T) {
 	if d := math.Hypot(box.Spawn.X-event.anchor.X, box.Spawn.Z-event.anchor.Z); d > pandoraBoxRadius+1e-3 {
 		t.Fatalf("the box landed %f from its opener", d)
 	}
-	if code := rt.monsterTargetRefusal(testCharacter(), box); code != 0x3020 {
+	if code := rt.monsterTargetRefusal(testDivision, testCharacter(), box, 0); code != 0x3020 {
 		t.Fatalf("an attack on the box answered %#x, want 0x3020", code)
 	}
 

@@ -158,6 +158,9 @@ type Deps struct {
 	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
 	// (world/alexandria); false is native.
 	Alexandria bool
+	// BattleArena publishes the port-only SRO_BATTLE_ARENA switch
+	// (world/battlearena); false is native.
+	BattleArena bool
 	// RaisedGoldCaps publishes the port-only SRO_RAISED_GOLD_CAPS rule
 	// (action/goldcaps.go): the client's stall price editor and warehouse
 	// deposit dialog raise their native caps; false is native.

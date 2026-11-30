@@ -21,6 +21,12 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// flagActionBusyActionError is the busy refusal's error, v1.188's 0x4004
+// as the mounted refusal sends it (mountedCommandError): v1.150 reads
+// its low byte under notice category 0x19, which shows no text. The
+// count is zero: the take's start emptied the command queue.
+const flagActionBusyActionError = mountedCommandError
+
 /*
 ==================
 HandleTargetInteract
@@ -37,6 +43,14 @@ func (rt *Runtime) HandleTargetInteract(
 ) OpResult {
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
+	// A Battle Arena fighter busy with a flag take or placement
+	// (battleArenaFlagBusy): the reference server's busy dispatcher
+	// answers every action command, a cancel included, with result 3
+	// and error 0x4004 before it reads the command.
+	if rt.battleArenaFlagBusy(divisionID, character) {
+		notice := wire.NoticeActionState(0, flagActionBusyActionError)
+		return OpResult{Frames: []wire.Frame{{Opcode: wire.OpActionState, Payload: notice.Encode()}}}
+	}
 	if queued, accepted := rt.queueObjectAction(divisionID, character, payload); accepted {
 		// A skill command the queue answered (queued or refused) was
 		// handled all the same: it gives up a pending suit change.

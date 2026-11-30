@@ -124,6 +124,11 @@ and the damage it returns to the monster (a fatal hit included).
 func (rt *Runtime) monsterStrikePlayer(in monsterStrikeInput, character, snapshot *enterworld.Character, defender combat.Stats, pose simulation.Spawn) monsterStrikeOutcome {
 	divisionID, instance, skill, nowMs := in.division, in.instance, in.skill, in.now
 	out := monsterStrikeOutcome{alive: true}
+	// The arena check runs again at the hit, an area victim's included.
+	if rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.NativeBodyStatus, nowMs) {
+		out.refusal = simulation.MonsterAttackCommandRejected
+		return out
+	}
 	strike := playerStrike{division: divisionID, victim: character, killer: deathKiller{monster: &instance}, skill: skill, now: nowMs}
 	actor := criticalActor{division: divisionID, monster: instance.Gid}
 	if !rt.planPlayerStrike(&strike,
@@ -210,6 +215,12 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	populationMonster := false
 	if rt.Monsters != nil {
 		_, populationMonster = rt.Monsters.Get(divisionID, instance.Gid)
+	}
+	// The arena check runs again at a population monster's hit (a
+	// companion attacker was judged by its own lane).
+	if populationMonster && rt.battleArenaMonsterAttackRefused(divisionID, instance, owner, pet.NativeBodyStatus, nowMs) {
+		out.refusal = simulation.MonsterAttackCommandRejected
+		return out
 	}
 	if populationMonster && rt.spiritBraced(owner, pet) {
 		skill.Knockback.Present = false

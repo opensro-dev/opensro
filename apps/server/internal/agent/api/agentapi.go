@@ -219,6 +219,11 @@ type Config struct {
 	// LevelCap is the game's level cap (progression.LevelCap), the bound of a
 	// fixture loadout's level; 0 refuses every loadout.
 	LevelCap int64
+	// OldestProtocol is the oldest release protocol this shard's browser
+	// routes serve (releaseprotocol.RequireFrom); 0 is releaseprotocol.Oldest.
+	// A shard whose switches make an older tab's ordinary play fail sets it
+	// later (sro-gameworld: SRO_BATTLE_ARENA serves only 26, #3910).
+	OldestProtocol int
 	// CharacterInPlay reports whether the character is bound to a live
 	// game session (the Hub's exclusive-bind view). nil = no live-session
 	// view (tests). A retail client cannot compose a delete for a
@@ -289,6 +294,7 @@ type API struct {
 	benchmarkFixtureControl bool
 	skill                   SkillResolver
 	levelCap                int64
+	oldestProtocol          int
 	characterInPlay         func(divisionID, characterName string) bool
 	acquireCharacterControl func(divisionID, characterName string) (release func(), acquired bool)
 	enterWorldAuthSecret    []byte
@@ -370,6 +376,7 @@ func New(config Config) (*API, error) {
 		benchmarkFixtureControl: config.BenchmarkFixtureControl,
 		skill:                   config.Skill,
 		levelCap:                config.LevelCap,
+		oldestProtocol:          config.OldestProtocol,
 		characterInPlay:         config.CharacterInPlay,
 		acquireCharacterControl: config.AcquireCharacterControl,
 		enterWorldAuthSecret:    append([]byte(nil), config.EnterWorldAuthSecret...),
@@ -757,12 +764,14 @@ func (api *API) corsMiddleware(next http.Handler) http.Handler {
 ================
 browserSession
 
-A browser route: it answers only the release protocol this build speaks
-(releaseprotocol.Require), then requires an authenticated session.
+A browser route: it answers only the release protocols this shard
+serves (releaseprotocol.RequireFrom its OldestProtocol), then requires an
+authenticated session. The enter-world and transport tokens ride it, so a
+tab the shard no longer serves reloads before it reaches the game.
 ================
 */
 func (api *API) browserSession(next http.Handler) http.Handler {
-	return releaseprotocol.Require(api.requireSession(next))
+	return releaseprotocol.RequireFrom(api.oldestProtocol, api.requireSession(next))
 }
 
 /*
