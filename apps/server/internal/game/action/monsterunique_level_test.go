@@ -117,8 +117,8 @@ TestUniqueSealRewardsAreGuaranteed
 
 A kill whose draws admit the Moon leaves exactly one Star and one Moon, of
 the top degree, no matter how small the ordinary drop cap is: the seals are
-appended after the cap like the ticket. No Sun is ever guaranteed, and a
-draw that admits no Moon leaves the Star only.
+appended after the cap like the ticket. A draw that admits neither the
+Moon nor the Sun leaves the Star only.
 ================
 */
 func TestUniqueSealRewardsAreGuaranteed(t *testing.T) {
@@ -127,7 +127,7 @@ func TestUniqueSealRewardsAreGuaranteed(t *testing.T) {
 		roll uint32
 		want map[string]int
 	}{
-		{"star and moon", 0, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 1, "_09_C_RARE": 0}},
+		{"star moon and sun", 0, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 1, "_09_C_RARE": 1}},
 		{"star only", 7, map[string]int{"_09_A_RARE": 1, "_09_B_RARE": 0, "_09_C_RARE": 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,7 +163,7 @@ func TestUniqueSealRewardsAreGuaranteed(t *testing.T) {
 TestUniqueSealRewardsBelowTheBandKeepTheOwnDegree
 
 Below the band the guarantee keeps the unique's own degree: a level-20
-unique with both rules on leaves a degree-3 Star and Moon, never the top
+unique with both rules on leaves degree-3 Star, Moon and Sun, never the top
 degree's seals.
 ================
 */
@@ -178,13 +178,13 @@ func TestUniqueSealRewardsBelowTheBandKeepTheOwnDegree(t *testing.T) {
 	for _, drop := range rt.planMonsterKillLoot(c, target, monster.Pose{
 		RegionID: target.Spawn.RegionID, X: target.Spawn.X, Y: target.Spawn.Y, Z: target.Spawn.Z,
 	}, rt.Now().UnixMilli()) {
-		for _, suffix := range []string{"_03_A_RARE", "_03_B_RARE", "_09_A_RARE", "_09_B_RARE"} {
+		for _, suffix := range []string{"_03_A_RARE", "_03_B_RARE", "_03_C_RARE", "_09_A_RARE", "_09_B_RARE"} {
 			if strings.HasSuffix(drop.Codename, suffix) {
 				got[suffix]++
 			}
 		}
 	}
-	want := map[string]int{"_03_A_RARE": 1, "_03_B_RARE": 1, "_09_A_RARE": 0, "_09_B_RARE": 0}
+	want := map[string]int{"_03_A_RARE": 1, "_03_B_RARE": 1, "_03_C_RARE": 1, "_09_A_RARE": 0, "_09_B_RARE": 0}
 	for suffix, count := range want {
 		if got[suffix] != count {
 			t.Fatalf("%s drops %d, want %d (all seals %v)", suffix, got[suffix], count, got)

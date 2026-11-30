@@ -623,6 +623,11 @@ type Runtime struct {
 	// not native, beta balance; owner 2026-10-20). The zero value is off.
 	SunRate progression.SunRate
 
+	// SunCurveFix widens the degree-8 Sun class of the rare table to the
+	// degree-9 class's effective width (port-only, not native; owner
+	// 2026-12-01). The zero value is off.
+	SunCurveFix bool
+
 	// ElixirDrops keeps every elixir out of monster drops (port-only, not
 	// native, beta balance; owner 2026-10-13). The zero value is native.
 	ElixirDrops progression.ElixirDrops
