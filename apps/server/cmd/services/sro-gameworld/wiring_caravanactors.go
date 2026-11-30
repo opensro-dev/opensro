@@ -42,7 +42,15 @@ const caravanActorIDBase int64 = 90_000
 
 // caravanHunterRunSpeed is an AI Hunter's run speed (port-only).
 const caravanHunterRunSpeed float32 = 75
-const caravanRoadNodesPerTick = 64
+
+const (
+	caravanRoadNodesPerTick   = 64
+	caravanRoadAgentTickNodes = 24
+	caravanRoadTickBudget     = 64
+	caravanRoadRetryCooldown  = 10
+	caravanRoamChordMaxLen    = 320
+	caravanRoadChordMaxLen    = 256
+)
 
 /*
 ================
@@ -209,6 +217,15 @@ func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint,
 	if caravanai.WaypointDistance(from, to) < 0.01 {
 		return from, true
 	}
+	if next, arrived, ok := game.stepCaravanChord(name, from, to, distance); ok {
+		return next, arrived
+	}
+	if to.Roam {
+		if game.caravanRoads != nil {
+			delete(game.caravanRoads, name)
+		}
+		return game.planRoamChord(name, from, to, distance)
+	}
 	if game.caravanRoads == nil {
 		game.caravanRoads = make(map[string]*caravanRoad)
 	}
@@ -227,17 +244,30 @@ func (game *gameplayPlane) caravanMove(name string, from, to caravanai.Waypoint,
 	}
 	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
 	a := simulation.Spawn{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
+	if road == nil {
+		if next, arrived, ok := game.planOpenRoadChord(name, from, to, distance); ok {
+			return next, arrived
+		}
+	}
 	target := to
 	if road != nil {
 		if road.route == nil {
-			road.route = road.search.Advance(caravanRoadNodesPerTick)
+			nodes := caravanRoadNodesPerTick
+			if game.caravanRoadBudgeted {
+				if game.caravanRoadBudget <= 0 {
+					return from, false
+				}
+				nodes = min(caravanRoadAgentTickNodes, game.caravanRoadBudget)
+				game.caravanRoadBudget -= nodes
+			}
+			road.route = road.search.Advance(nodes)
 		}
 		if road.route == nil {
 			return from, false
 		}
 		if road.route.Status() != monster.NavigationRouteReady {
 			road.failed = true
-			road.cooldown = 10
+			road.cooldown = caravanRoadRetryCooldown
 			road.from = from
 			return from, false
 		}
@@ -306,6 +336,134 @@ type caravanRoad struct {
 
 /*
 ================
+caravanChord
+
+A pre-validated straight ground segment (up to 256-320 units) sampled across
+subsequent 100ms ticks without repeating full-mesh PlanPath raycasts on each
+20-75cm micro-step.
+================
+*/
+type caravanChord struct {
+	at         caravanai.Waypoint
+	target     caravanai.Waypoint
+	path       *monster.NavigationPath
+	walked     float64
+	length     float64
+	reachesEnd bool
+}
+
+/*
+================
+stepCaravanChord
+================
+*/
+func (game *gameplayPlane) stepCaravanChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool, bool) {
+	chord := game.caravanChords[name]
+	if chord == nil || chord.path == nil {
+		return caravanai.Waypoint{}, false, false
+	}
+	if caravanai.WaypointDistance(chord.at, from) > 0.05 || math.Abs(float64(chord.at.Y-from.Y)) > 0.1 ||
+		caravanai.WaypointDistance(chord.target, to) > 0.5 || chord.target.Roam != to.Roam {
+		delete(game.caravanChords, name)
+		return caravanai.Waypoint{}, false, false
+	}
+	chord.walked += float64(distance)
+	if chord.walked >= chord.length {
+		end := chord.path.Rest()
+		next := caravanai.Waypoint{RegionID: end.RegionID, X: float32(end.X), Y: float32(end.Y), Z: float32(end.Z)}
+		arrived := chord.reachesEnd
+		delete(game.caravanChords, name)
+		return next, arrived, true
+	}
+	pose := chord.path.PoseAt(chord.walked / chord.length)
+	next := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
+	chord.at = next
+	return next, false, true
+}
+
+/*
+================
+storeCaravanChord
+================
+*/
+func (game *gameplayPlane) storeCaravanChord(name string, to caravanai.Waypoint, path *monster.NavigationPath, distance float32, chordLen float64, reachesEnd bool) caravanai.Waypoint {
+	if game.caravanChords == nil {
+		game.caravanChords = make(map[string]*caravanChord)
+	}
+	pose := path.PoseAt(float64(distance) / chordLen)
+	next := caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z)}
+	game.caravanChords[name] = &caravanChord{
+		at:         next,
+		target:     to,
+		path:       path,
+		walked:     float64(distance),
+		length:     chordLen,
+		reachesEnd: reachesEnd,
+	}
+	return next
+}
+
+/*
+================
+planRoamChord
+================
+*/
+func (game *gameplayPlane) planRoamChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
+	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
+	fromPose := monster.Pose{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
+	span := max(distance, float32(caravanRoamChordMaxLen))
+	subRegion, subX, subZ, subArrived := caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, span)
+	path := plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
+	if path == nil && span > distance {
+		subRegion, subX, subZ, subArrived = caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, distance)
+		path = plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
+	}
+	if path == nil || path.Result()&monster.NavResultBlocked != 0 {
+		return from, false
+	}
+	rest := path.Rest()
+	restWp := caravanai.Waypoint{RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z)}
+	chordLen := caravanai.WaypointDistance(from, restWp)
+	clipped := path.Result()&monster.NavResultClipped != 0
+	if clipped && chordLen < 0.25 {
+		return from, false
+	}
+	reachesEnd := subArrived && !clipped
+	if float64(distance) >= chordLen || chordLen < 0.01 {
+		return restWp, reachesEnd
+	}
+	return game.storeCaravanChord(name, to, path, distance, chordLen, reachesEnd), false
+}
+
+/*
+================
+planOpenRoadChord
+================
+*/
+func (game *gameplayPlane) planOpenRoadChord(name string, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool, bool) {
+	rem := caravanai.WaypointDistance(from, to)
+	lookahead := min(float32(caravanRoadChordMaxLen), float32(rem))
+	if lookahead <= distance*2 {
+		return caravanai.Waypoint{}, false, false
+	}
+	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
+	fromPose := monster.Pose{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
+	subRegion, subX, subZ, subArrived := caravanai.StepWaypoint(from.RegionID, from.X, from.Z, to, lookahead)
+	path := plane.PlanPath(fromPose, simulation.NavOwner{}, monster.Pose{RegionID: subRegion, X: float64(subX), Y: fromPose.Y, Z: float64(subZ)})
+	if path == nil || path.Result()&(monster.NavResultBlocked|monster.NavResultClipped) != 0 {
+		return caravanai.Waypoint{}, false, false
+	}
+	rest := path.Rest()
+	restWp := caravanai.Waypoint{RegionID: rest.RegionID, X: float32(rest.X), Y: float32(rest.Y), Z: float32(rest.Z)}
+	chordLen := caravanai.WaypointDistance(from, restWp)
+	if float64(distance) >= chordLen || chordLen < 0.01 {
+		return restWp, subArrived, true
+	}
+	return game.storeCaravanChord(name, to, path, distance, chordLen, subArrived), false, true
+}
+
+/*
+================
 caravanPlayer
 ================
 */
@@ -334,6 +492,24 @@ publishCaravanActor
 */
 func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views []simulation.SessionView, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
 	at := simulation.Spawn{RegionID: unit.RegionID, X: float64(unit.X), Y: float64(unit.Y), Z: float64(unit.Z)}
+	hasDivisionView := false
+	for i := range views {
+		if views[i].DivisionID == game.divisionID {
+			hasDivisionView = true
+			break
+		}
+	}
+	if !hasDivisionView {
+		game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
+		if unit.RespawnPending {
+			game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
+		}
+		if game.caravanLook == nil {
+			game.caravanLook = make(map[string]bool)
+		}
+		game.caravanLook[c.Name] = unit.AvailableForHire && !unit.RespawnPending
+		return
+	}
 	c = game.items.SyncServerActorCargo(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
 	if unit.RespawnPending {
 		game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
@@ -504,6 +680,9 @@ publishCaravanAction
 ================
 */
 func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result action.OpResult) {
+	if len(result.Broadcast) == 0 && len(result.Around) == 0 && len(result.Recipients) == 0 {
+		return
+	}
 	gid := enterworld.ObjectIDForCharacter(c)
 	cast := slices.ContainsFunc(result.Broadcast, func(frame wire.Frame) bool {
 		return frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) > 2 && frame.Payload[0] == 1

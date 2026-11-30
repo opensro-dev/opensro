@@ -57,7 +57,7 @@ func (r *Runtime) recordAttack(
 	fatal *bool,
 	nowMs int64,
 ) (betrayedParley bool, defeated bool, memRow domain.CaravanAgentMemoryRow) {
-	r.EnsureDivisionRoster(division)
+	r.ensureDivisionRosterLoaded(division)
 	if _, row, betrayed := r.parleys.OnDamageDuringParley(division, agentName, attackerPlayerName, nowMs, r.memories); betrayed {
 		betrayedParley = true
 		memRow = row

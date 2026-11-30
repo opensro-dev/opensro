@@ -56,7 +56,7 @@ Starts the grand caravan muster now (the next one follows the interval).
 ================
 */
 func (r *Runtime) StartGrandCaravan(division string, nowMs int64) bool {
-	r.EnsureDivisionRoster(division)
+	r.ensureDivisionRosterLoaded(division)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	g := r.grand[division]

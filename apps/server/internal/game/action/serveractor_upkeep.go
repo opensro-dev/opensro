@@ -48,6 +48,80 @@ func (rt *Runtime) ServerActorImbued(division, name string, nowMs int64) bool {
 
 /*
 ================
+ServerActorObservation
+
+Bundled live character, transport, cargo, and cast state sampled under a
+single division read hold.
+================
+*/
+type ServerActorObservation struct {
+	HP, MP          int64
+	COSHP, COSMaxHP int64
+	TransportLost   bool
+	HasCargo        bool
+	Casting         bool
+}
+
+/*
+================
+ObserveServerActor
+
+Samples a RuntimeOnly actor's vitals, transport vitals, cargo presence, and
+open-cast lock without repeated character lookups or full stat rebuilds.
+================
+*/
+func (rt *Runtime) ObserveServerActor(division string, c *enterworld.Character, baseMaxHP, baseMaxMP int64) ServerActorObservation {
+	if c == nil || !c.RuntimeOnly {
+		return ServerActorObservation{}
+	}
+	var out ServerActorObservation
+	hasAbnormal := baseMaxHP <= 0 || rt.playerAbnormal(division, c.Name) != nil
+	rt.deps.Read(division, func() {
+		if !hasAbnormal {
+			out.HP = min(enterworld.CurrentHP(c), baseMaxHP)
+			out.MP = min(enterworld.CurrentMP(c), baseMaxMP)
+		}
+		if c.RuntimeTransportGID != 0 && c.ActiveCOS == nil {
+			out.TransportLost = true
+		} else if c.ActiveCOS != nil {
+			out.COSHP = int64(c.ActiveCOS.CurrentHP)
+			mHP, _ := rt.serverActorCOSMaxVitals(c.ActiveCOS)
+			out.COSMaxHP = int64(mHP)
+			out.HasCargo = c.ActiveCOS.Container != nil && len(c.ActiveCOS.Container.Rows) > 0
+		}
+	})
+	if hasAbnormal {
+		out.HP, _, out.MP, _ = rt.GameplayVitals(division, c)
+	}
+	out.Casting = rt.hasOpenSkillCast(division, c.Name) || rt.PlayerAttackLocked(division, c.Name)
+	return out
+}
+
+/*
+================
+ServerActorFastVitals
+
+Reads live HP and MP without rebuilding full equipment/buff stats when the
+actor has no active abnormal status affecting max vitals.
+================
+*/
+func (rt *Runtime) ServerActorFastVitals(division string, c *enterworld.Character, baseMaxHP, baseMaxMP int64) (hp, mp int64) {
+	if c == nil || !c.RuntimeOnly {
+		return 0, 0
+	}
+	if baseMaxHP > 0 && rt.playerAbnormal(division, c.Name) == nil {
+		rt.deps.Read(division, func() {
+			hp = min(enterworld.CurrentHP(c), baseMaxHP)
+			mp = min(enterworld.CurrentMP(c), baseMaxMP)
+		})
+		return hp, mp
+	}
+	hp, _, mp, _ = rt.GameplayVitals(division, c)
+	return hp, mp
+}
+
+/*
+================
 ServerActorRepair
 
 Restores the actor's worn equipment to full durability, as a town
@@ -60,6 +134,26 @@ func (rt *Runtime) ServerActorRepair(division, name string) OpResult {
 	c := rt.findCharacter(division, name)
 	refs := rt.deps.ItemReferences()
 	if c == nil || !c.RuntimeOnly || refs == nil {
+		return OpResult{}
+	}
+	needsRepair := false
+	rt.deps.Read(division, func() {
+		for i := range c.MissionInventory {
+			row := &c.MissionInventory[i]
+			if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {
+				continue
+			}
+			ref, ok := refs.ItemRefByCodename(row.Codename)
+			if !ok || ref == nil || !rt.itemRepairable(ref, *row) {
+				continue
+			}
+			if row.Durability < int64(rt.equipmentMaxDurability(row)) {
+				needsRepair = true
+				return
+			}
+		}
+	})
+	if !needsRepair {
 		return OpResult{}
 	}
 	unlock := rt.lockDivision(division)

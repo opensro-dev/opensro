@@ -16,7 +16,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -69,7 +68,14 @@ type caravanRuntimeState struct {
 	caravanLootRefused    map[string]map[uint32]int64
 	caravanGround         []grounditem.Item
 	caravanGroundAtMs     int64
+	caravanRosterSnap     []caravanai.AgentUnit
+	caravanChords         map[string]*caravanChord
 	caravanRoads          map[string]*caravanRoad
+	caravanRoadBudget     int
+	caravanRoadBudgeted   bool
+	caravanRoadActive     map[string]bool
+	caravanRepaired       map[string]bool
+	caravanThreatCache    map[string]caravanThreatMemo
 	caravanIgnoredThreats map[string]map[uint32]int64
 	caravanThiefReturning map[string]bool
 	// caravanLeadSent is the lead state last pushed to each hirer (by
@@ -294,11 +300,11 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 
 	views := sessionViews(ticker.Source)
 	var adminSessions []string
+	var adminInArena map[string]bool
 	var mapPlayers []wire.BetaMapPlayer
 	// Which roster rows and GM viewers stand in a Battle Arena: the
 	// arena keeps the retail map (simulation.PlayerMapRosters).
 	var mapInArena []bool
-	adminInArena := map[string]bool{}
 
 	for _, view := range views {
 		if view.DivisionID != game.divisionID {
@@ -308,23 +314,36 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		if c == nil {
 			continue
 		}
-		pose := view.World.LiveSpawnAt(nowMs)
-
 		// The agents on the world map are an operator's test view: only GM
 		// sessions get them, whatever SRO_BETA_PLAYER_MAP shows players.
-		inArena := simulation.BattleArenaInstance(view.WorldInstance)
 		if c.GMPrivilege {
 			adminSessions = append(adminSessions, view.SessionID)
-			adminInArena[view.SessionID] = inArena
+			if adminInArena == nil {
+				adminInArena = make(map[string]bool)
+			}
+			adminInArena[view.SessionID] = simulation.BattleArenaInstance(view.WorldInstance)
 		}
-		mapInArena = append(mapInArena, inArena)
-		mapPlayers = append(mapPlayers, wire.BetaMapPlayer{
-			Gid:      simulation.PlayerObjectID(view.CharacterID),
-			RegionID: pose.RegionID,
-			X:        float32(pose.X),
-			Z:        float32(pose.Z),
-			Name:     c.Name,
-		})
+	}
+	needMapPush := nowMs >= game.caravanMapAtMs && len(adminSessions) > 0
+	if needMapPush {
+		for _, view := range views {
+			if view.DivisionID != game.divisionID {
+				continue
+			}
+			c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
+			if c == nil {
+				continue
+			}
+			pose := view.World.LiveSpawnAt(nowMs)
+			mapInArena = append(mapInArena, simulation.BattleArenaInstance(view.WorldInstance))
+			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{
+				Gid:      simulation.PlayerObjectID(view.CharacterID),
+				RegionID: pose.RegionID,
+				X:        float32(pose.X),
+				Z:        float32(pose.Z),
+				Name:     c.Name,
+			})
+		}
 	}
 
 	// Party order decides which hired Trader leads; read here, outside the
@@ -335,22 +354,34 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		}
 	}
 	game.pushCaravanLeads(ticker, views)
-	roster := game.caravanAgents.EnsureDivisionRoster(game.divisionID)
+	game.caravanRosterSnap = game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, game.caravanRosterSnap)
+	roster := game.caravanRosterSnap
 	ctx := context.Background()
+	game.caravanRoadBudgeted = true
+	game.caravanRoadBudget = caravanRoadTickBudget
+	defer func() { game.caravanRoadBudgeted = false }()
 	// Take queued chat before publishing actors so hires and teleports appear before their lines.
 	game.caravanChatMu.Lock()
 	chatLines := game.caravanChatLines
 	game.caravanChatLines = nil
 	game.caravanChatMu.Unlock()
-	for i, unit := range roster {
-		nearby := make([]caravanai.ObservedPlayer, 0)
-		for _, other := range roster {
-			if other.RespawnPending || other.HP <= 0 {
-				continue
-			}
-			if allowed, known := worldgeom.RegionPlayerCombat(other.RegionID); !known || !allowed {
-				continue
-			}
+
+	var outdoorBuf [64]*caravanai.AgentUnit
+	outdoor := outdoorBuf[:0]
+	for i := range roster {
+		other := &roster[i]
+		if other.RespawnPending || other.HP <= 0 {
+			continue
+		}
+		if allowed, known := worldgeom.RegionPlayerCombat(other.RegionID); known && allowed {
+			outdoor = append(outdoor, other)
+		}
+	}
+	var nearbyBuf [24]caravanai.ObservedPlayer
+	for i := range roster {
+		unit := &roster[i]
+		nearby := nearbyBuf[:0]
+		for _, other := range outdoor {
 			if other.Name == unit.Name {
 				continue
 			}
@@ -374,33 +405,44 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 				}
 			}
 		}
-		mustRejoin := game.caravanAgents.EscortMustRejoin(game.divisionID, unit.Name)
+		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
 			if unit.DeadUntilMs > 0 {
 				game.items.ServerActorAcceptResurrection(game.divisionID, c.Name, nowMs)
 			}
+			obs := game.items.ObserveServerActor(game.divisionID, c, int64(unit.MaxHP), int64(unit.MaxMP))
+			casting, castingKnown = obs.Casting, true
+			mustRejoin = game.caravanAgents.ObserveActorPreStep(game.divisionID, c.Name, caravanai.ActorObservation{
+				HP:            obs.HP,
+				MP:            obs.MP,
+				COSHP:         obs.COSHP,
+				COSMaxHP:      obs.COSMaxHP,
+				TransportLost: obs.TransportLost,
+				HasCargo:      obs.HasCargo,
+			}, nowMs)
 			if unit.Role == caravanai.RoleThief {
 				if unit.IsDead(nowMs) {
 					delete(game.caravanThiefReturning, c.Name)
 				} else {
-					liveSpawn := game.items.LiveSpawnFor(game.divisionID, c)
-					landed := caravanai.Waypoint{RegionID: liveSpawn.RegionID, X: float32(liveSpawn.X), Y: float32(liveSpawn.Y), Z: float32(liveSpawn.Z)}
 					denRegion := caravanai.TownWaypoint(caravanai.TownThiefDen).RegionID
-					game.caravanAgents.NoteThiefCargo(game.divisionID, c.Name, game.items.ServerActorHasTransportGoods(game.divisionID, c.Name))
-					if game.caravanThiefReturning[c.Name] && liveSpawn.RegionID == denRegion {
-						delete(game.caravanThiefReturning, c.Name)
-						// An unhired Thief sells at once and moves on; a hired one
-						// holds the haul for its hirer (caravanai thiefcargo.go).
-						if game.caravanAgents.ThiefLandedInDen(game.divisionID, c.Name, landed, nowMs) {
-							game.sellThiefHaul(c, "")
-							game.caravanAgents.CompleteThiefDenReturn(game.divisionID, c.Name, landed, nowMs)
+					if game.caravanThiefReturning[c.Name] || unit.RegionID == denRegion {
+						liveSpawn := game.items.LiveSpawnFor(game.divisionID, c)
+						landed := caravanai.Waypoint{RegionID: liveSpawn.RegionID, X: float32(liveSpawn.X), Y: float32(liveSpawn.Y), Z: float32(liveSpawn.Z)}
+						if game.caravanThiefReturning[c.Name] && liveSpawn.RegionID == denRegion {
+							delete(game.caravanThiefReturning, c.Name)
+							// An unhired Thief sells at once and moves on; a hired one
+							// holds the haul for its hirer (caravanai thiefcargo.go).
+							if game.caravanAgents.ThiefLandedInDen(game.divisionID, c.Name, landed, nowMs) {
+								game.sellThiefHaul(c, "")
+								game.caravanAgents.CompleteThiefDenReturn(game.divisionID, c.Name, landed, nowMs)
+							}
 						}
-					}
-					if hirer, sell := game.caravanAgents.ThiefDenSale(game.divisionID, c.Name); sell {
-						game.sellThiefHaul(c, hirer)
-						if hirer == "" {
-							game.caravanAgents.CompleteThiefDenReturn(game.divisionID, c.Name, landed, nowMs)
+						if hirer, sell := game.caravanAgents.ThiefDenSale(game.divisionID, c.Name); sell {
+							game.sellThiefHaul(c, hirer)
+							if hirer == "" {
+								game.caravanAgents.CompleteThiefDenReturn(game.divisionID, c.Name, landed, nowMs)
+							}
 						}
 					}
 				}
@@ -410,14 +452,8 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			if !mustRejoin {
 				game.showCaravanLoot(c, unit, nearby, nowMs)
 			}
-			if unit.Role == caravanai.RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 &&
-				!game.items.ServerActorHasTransportGoods(game.divisionID, c.Name) {
-				game.caravanAgents.NoteCargoGone(game.divisionID, c.Name)
-			}
-			hp, _, mp, _ := game.items.GameplayVitals(game.divisionID, c)
-			cosHP, cosMaxHP, lost := game.items.ServerActorTransportVitals(game.divisionID, c.Name)
-			game.caravanAgents.ObserveVitals(game.divisionID, c.Name, hp, mp, lost, nowMs)
-			game.caravanAgents.ObserveTransportVitals(game.divisionID, c.Name, cosHP, cosMaxHP)
+		} else {
+			mustRejoin = game.caravanAgents.EscortMustRejoin(game.divisionID, unit.Name)
 		}
 		var npcGID uint32
 		var npcAt caravanai.Waypoint
@@ -427,12 +463,17 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		if !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
 			npcGID, npcAt = game.caravanNPCThreat(unit, nowMs)
 		}
-		decision, updated, ok := game.caravanAgents.StepAgentWithWorldThreat(ctx, game.divisionID, unit.Name, nearby, npcGID != 0, nowMs)
-		if !ok || updated == nil {
+		decision, updatedVal, ok := game.caravanAgents.StepAgentTick(ctx, game.divisionID, unit.Name, nearby, npcGID != 0, casting, castingKnown, nowMs)
+		updated := &updatedVal
+		if !ok {
 			updated = unit
 		}
 		deadNow := updated.IsDead(nowMs)
-		casting := !deadNow && game.items.ServerActorCasting(game.divisionID, updated.Name)
+		if deadNow {
+			casting = false
+		} else if !castingKnown {
+			casting = game.items.ServerActorCasting(game.divisionID, updated.Name)
+		}
 		if !deadNow && npcGID != 0 && !mustRejoin && !casting {
 			engaged, stalled := game.caravanAgents.ApproachWorldThreatAt(game.divisionID, updated.Name, npcAt, nowMs)
 			if engaged != nil {
@@ -482,7 +523,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 				}
 			}
 		}
-		if !deadNow {
+		if needMapPush && !deadNow {
 			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{Gid: uint32(caravanActorIDBase+int64(i)) + domain.PlayerGIDBase, RegionID: updated.RegionID, X: updated.X, Z: updated.Z, Name: formatCaravanMapLabel(updated)})
 			mapInArena = append(mapInArena, false)
 		}
@@ -493,7 +534,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			[]wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.AgentChatPayload(line.gid, line.text)}})
 	}
 
-	if nowMs >= game.caravanMapAtMs && len(adminSessions) > 0 && len(mapPlayers) > 0 {
+	if needMapPush && len(mapPlayers) > 0 {
 		game.caravanMapAtMs = nowMs + 2000
 		open, arena := simulation.PlayerMapRosters(mapPlayers, mapInArena)
 		for _, sessionID := range adminSessions {
@@ -591,7 +632,11 @@ func (game *gameplayPlane) keepCaravanSpeed(c *enterworld.Character, unit *carav
 	if game.caravanSpeedAtMs == nil {
 		game.caravanSpeedAtMs = make(map[string]int64)
 	}
-	game.caravanSpeedAtMs[c.Name] = nowMs + 2000
+	lead := int64(0)
+	if game.caravanSpeedAtMs[c.Name] == 0 && c.ID >= caravanActorIDBase {
+		lead = ((c.ID - caravanActorIDBase) % 10) * 100
+	}
+	game.caravanSpeedAtMs[c.Name] = nowMs + 2000 - lead
 	buffed := game.items.ServerActorMovementBuff(game.divisionID, c.Name)
 	if !buffed {
 		buffed = game.caravanUseItem(game.divisionID, c.Name, caravanai.SpeedPotionItem)
@@ -634,7 +679,11 @@ func (game *gameplayPlane) showCaravanLoot(c *enterworld.Character, unit *carava
 	if game.caravanLootAtMs == nil {
 		game.caravanLootAtMs = make(map[string]int64)
 	}
-	game.caravanLootAtMs[c.Name] = nowMs + 1000
+	lead := int64(0)
+	if game.caravanLootAtMs[c.Name] == 0 && c.ID >= caravanActorIDBase {
+		lead = ((c.ID - caravanActorIDBase) % 10) * 100
+	}
+	game.caravanLootAtMs[c.Name] = nowMs + 1000 - lead
 	trader := unit.Role == caravanai.RoleTrader
 	thief := unit.Role == caravanai.RoleThief
 	if !game.caravanAgents.LootSought(game.divisionID, c.Name, nowMs) || (trader && thiefInSight(nearby)) ||
@@ -742,149 +791,6 @@ func (game *gameplayPlane) caravanNotice(division, player, text string) {
 
 /*
 ================
-caravanHireLabel / caravanHireService
-
-The specialty shops (Hunters and Traders) and the Thief Den's buyer
-(Thieves) offer one hire row. It is the first row of the NPC's own menu
-(action.OpCaravanHireNpc, sent at select), not a conversation row; the
-client opens the hire window with 0x7FCF operation 0. caravanHireService
-still answers a conversation row from an older client.
-================
-*/
-const (
-	caravanHireServicePrefix = "caravan-hire:"
-	caravanThiefDenNPC       = "NPC_TD_THIEF_BUY"
-)
-
-func (game *gameplayPlane) caravanHireLabel(npcCodename string) string {
-	if game.caravanAgents == nil || !game.caravanAgents.Enabled() {
-		return ""
-	}
-	switch npcCodename {
-	case "NPC_CH_SPECIAL", "NPC_WC_SPECIAL", "NPC_KT_SPECIAL":
-		return "Hire Hunters and Traders"
-	case caravanThiefDenNPC:
-		return "Hire Thieves"
-	}
-	return ""
-}
-
-func (game *gameplayPlane) caravanHireService(character *enterworld.Character, codename string) ([]wire.Frame, bool) {
-	if _, ok := strings.CutPrefix(codename, caravanHireServicePrefix); !ok || game.caravanAgents == nil {
-		return nil, false
-	}
-	return []wire.Frame{game.caravanHireWindow(character, "")}, true
-}
-
-/*
-================
-caravanHireWindow / caravanHireRequest
-
-The hire window (port-only 0x3FCF): every agent hired where the player
-stands, available ones first, with the Trader goods choices. The request
-(0x7FCF) refreshes it or hires one agent and answers with the window again.
-================
-*/
-type caravanHireRowJSON struct {
-	Name      string `json:"name"`
-	Display   string `json:"display"`
-	Role      string `json:"role"`
-	Town      string `json:"town"`
-	Available bool   `json:"available"`
-	Status    string `json:"status"`
-	Extend    bool   `json:"extend,omitempty"`
-}
-
-type caravanHireStarsJSON struct {
-	Stars uint8  `json:"stars"`
-	Goods string `json:"goods"`
-	Total string `json:"total"`
-}
-
-type caravanHireJSON struct {
-	Version int                    `json:"version"`
-	Title   string                 `json:"title"`
-	Fee     string                 `json:"fee"`
-	Message string                 `json:"message"`
-	Rows    []caravanHireRowJSON   `json:"rows"`
-	Stars   []caravanHireStarsJSON `json:"stars"`
-}
-
-func (game *gameplayPlane) caravanHireWindow(character *enterworld.Character, message string) wire.Frame {
-	var job uint8
-	var name string
-	game.deps.Read(game.divisionID, func() { job, name = enterworld.DressedJob(character), character.Name })
-	out := caravanHireJSON{Version: 1, Title: "Caravan Hire", Fee: caravanai.GoldText(game.caravanAgents.HireFee()), Message: message, Rows: []caravanHireRowJSON{}, Stars: []caravanHireStarsJSON{}}
-	p, ok := game.caravanPlayer(game.divisionID, name)
-	place, inPlace := caravanai.TownID(""), false
-	if ok {
-		place, inPlace = game.caravanAgents.PlaceAt(p.At)
-	}
-	if !inPlace {
-		if out.Message == "" {
-			out.Message = "Caravan help is hired at a specialty shop or in the Thief Den."
-		}
-	} else {
-		roster := game.caravanAgents.HireRoster(game.divisionID, name, job, place, time.Now().UnixMilli())
-		if place == caravanai.TownThiefDen {
-			out.Title = "Thieves for Hire"
-		} else {
-			out.Title = "Hunters and Traders for Hire - " + formatCaravanTownName(place)
-			// Goods are priced like a player's own load: by a Trader of this
-			// town, whose transport and goods its hire would carry.
-			trader := ""
-			for _, row := range roster {
-				if row.Role == caravanai.RoleTrader && row.Town == place {
-					trader = row.Name
-					break
-				}
-			}
-			for s := uint8(1); s <= caravanai.MaxHireStars; s++ {
-				goods := game.caravanAgents.StarGoods(game.divisionID, trader, s)
-				out.Stars = append(out.Stars, caravanHireStarsJSON{Stars: s, Goods: caravanai.GoldText(goods), Total: caravanai.GoldText(game.caravanAgents.HireFee() + goods)})
-			}
-		}
-		for _, row := range roster {
-			out.Rows = append(out.Rows, caravanHireRowJSON{
-				Name: row.Name, Display: caravanai.DisplayName(row.Name), Role: row.Role.Title(),
-				Town: formatCaravanTownName(row.Town), Available: row.Available, Status: row.Status, Extend: row.Extend,
-			})
-		}
-	}
-	payload, _ := json.Marshal(out)
-	return wire.Frame{Opcode: action.OpCaravanHire, Payload: payload}
-}
-
-func (game *gameplayPlane) caravanHireRequest(division string, character *enterworld.Character, payload []byte) []wire.Frame {
-	if game.caravanAgents == nil || division != game.divisionID {
-		return nil
-	}
-	if payload[0] == 0 {
-		return []wire.Frame{game.caravanHireWindow(character, "")}
-	}
-	var job uint8
-	var name string
-	game.deps.Read(division, func() { job, name = enterworld.DressedJob(character), character.Name })
-	if payload[0] == action.CaravanHireOpExtend {
-		reply := game.caravanAgents.ExtendHire(division, name, string(payload[2:]), time.Now().UnixMilli())
-		return []wire.Frame{
-			{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(reply)},
-			game.caravanHireWindow(character, reply),
-		}
-	}
-	if payload[0] == action.CaravanHireOpLead {
-		reply := game.caravanAgents.SetLead(division, name, string(payload[2:]))
-		return []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(reply)}}
-	}
-	reply := game.caravanAgents.HireAgentStars(division, name, job, string(payload[2:]), payload[1], time.Now().UnixMilli())
-	return []wire.Frame{
-		{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(reply)},
-		game.caravanHireWindow(character, reply),
-	}
-}
-
-/*
-================
 playerHPPercent
 
 A player's live HP as a percentage of the effective maximum the gameplay
@@ -901,88 +807,4 @@ func (game *gameplayPlane) playerHPPercent(c *enterworld.Character) int {
 	}
 	current, maximum, _, _ := game.items.GameplayVitals(game.divisionID, c)
 	return caravanai.HPPercent(current, maximum)
-}
-
-/*
-================
-pushCaravanLeads
-
-Sends each online hirer who leads its hired Traders and who may
-(action.OpCaravanLead), when that changes or the hirer reconnects; an
-empty list once it has no hired Trader. The client marks the leader on
-the party board and offers the others a lead button.
-================
-*/
-func (game *gameplayPlane) pushCaravanLeads(ticker *simulation.Ticker, views []simulation.SessionView) {
-	if game.caravanLeadSent == nil {
-		game.caravanLeadSent = make(map[string]caravanLeadPush)
-	}
-	type leadRow struct {
-		Name    string `json:"name"`
-		Display string `json:"display"`
-	}
-	seen := map[string]bool{}
-	for _, view := range views {
-		if view.DivisionID != game.divisionID {
-			continue
-		}
-		c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
-		if c == nil {
-			continue
-		}
-		key := strings.ToLower(c.Name)
-		leader, candidates := game.caravanAgents.LeadState(game.divisionID, c.Name)
-		last, sent := game.caravanLeadSent[key]
-		if len(candidates) == 0 && !sent {
-			continue
-		}
-		seen[key] = true
-		rows := make([]leadRow, 0, len(candidates))
-		for _, name := range candidates {
-			rows = append(rows, leadRow{Name: name, Display: caravanai.DisplayName(name)})
-		}
-		body, _ := json.Marshal(struct {
-			Version    int       `json:"version"`
-			Leader     string    `json:"leader"`
-			Candidates []leadRow `json:"candidates"`
-		}{1, leader, rows})
-		if sent && last.session == view.SessionID && last.body == string(body) {
-			continue
-		}
-		ticker.Push.PushToSession(view.SessionID, []simulation.Frame{{Opcode: action.OpCaravanLead, Payload: body}})
-		if len(candidates) == 0 {
-			delete(game.caravanLeadSent, key)
-		} else {
-			game.caravanLeadSent[key] = caravanLeadPush{session: view.SessionID, body: string(body)}
-		}
-	}
-	for key := range game.caravanLeadSent {
-		if !seen[key] {
-			// Offline: send afresh on the next login.
-			delete(game.caravanLeadSent, key)
-		}
-	}
-}
-
-/*
-================
-sellThiefHaul
-
-A Thief sells the goods on its transport to the Den's buyer and lets the
-transport go. A hirer gets the sale (the Den buyer's price for each
-row, as a player Thief's sale is valued); without one the gold is the
-agent's own and leaves the world with the goods.
-================
-*/
-func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) {
-	gold, _ := game.items.ServerActorCargoSale(game.divisionID, c.Name, caravanThiefDenNPC)
-	game.items.PushDivisionPeerFrames(game.divisionID, c.Name, game.items.ServerActorDismissTransport(game.divisionID, c.Name))
-	if hirer == "" {
-		return
-	}
-	if gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold) {
-		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold)))
-		return
-	}
-	game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s handed the stolen goods to the Den's buyer.", caravanai.DisplayName(c.Name)))
 }

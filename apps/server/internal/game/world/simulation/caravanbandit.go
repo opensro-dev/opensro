@@ -130,3 +130,40 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 	armLifetimeLocked(state, actor, request.NowMs)
 	return true
 }
+
+/*
+================
+VisitJobMonstersInRing
+
+Calls visit on each living Thief or Hunter monster in the 3x3 region ring
+around center without reconciling world-wide mover blocks or allocating an
+instance slice.
+================
+*/
+func (s *MonsterState) VisitJobMonstersInRing(
+	division string,
+	lease instance.Lease,
+	center uint16,
+	nowMs int64,
+	visit func(npc monster.Instance, live monster.Pose, targetGID uint32),
+) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(division, lease)
+	if state == nil || state.movers == nil {
+		return
+	}
+	for _, region := range RegionScopeRing(center) {
+		for _, gid := range state.byRegion[region] {
+			npc, exists := state.instances.lookup(gid)
+			if !exists || npc.CurrentHP == 0 || !(npc.ThiefMonster() || npc.HunterMonster()) {
+				continue
+			}
+			mover, mExists := state.movers.lookup(gid)
+			if !mExists {
+				continue
+			}
+			visit(npc, mover.LivePoseAt(nowMs, nil), mover.TargetGID())
+		}
+	}
+}

@@ -13,7 +13,9 @@ package caravanai
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 )
 
 const (
@@ -143,4 +145,165 @@ func nextTown(town TownID) TownID {
 	default:
 		return TownDonwhang
 	}
+}
+
+/*
+==================
+EnsureDivisionRoster
+
+EnsureDivisionRoster hydrates persisted memories and spawns the default
+Jangan <-> Donwhang <-> Hotan roster of AI Traders, Hunters, and Thieves for
+division if not already present.
+==================
+*/
+func (r *Runtime) EnsureDivisionRoster(division string) []*AgentUnit {
+	division = r.ensureDivisionRosterLoaded(division)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cloneUnits(r.agents[division])
+}
+
+/*
+==================
+SnapshotDivisionRosterInto
+
+Copies the division's AgentUnit roster by value into dst so the 100ms tick
+never allocates per-agent heap snapshots.
+==================
+*/
+func (r *Runtime) SnapshotDivisionRosterInto(division string, dst []AgentUnit) []AgentUnit {
+	division = r.ensureDivisionRosterLoaded(division)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	src := r.agents[division]
+	if cap(dst) < len(src) {
+		dst = make([]AgentUnit, len(src))
+	} else {
+		dst = dst[:len(src)]
+	}
+	for i, u := range src {
+		dst[i] = *u
+	}
+	return dst
+}
+
+/*
+==================
+ensureDivisionRosterLoaded
+
+Initializes the division's roster once without cloning AgentUnit snapshots on
+steady-state internal calls.
+==================
+*/
+func (r *Runtime) ensureDivisionRosterLoaded(division string) string {
+	division = strings.TrimSpace(division)
+	if division == "" {
+		division = "default"
+	}
+	r.mu.Lock()
+	if _, ok := r.agents[division]; ok {
+		r.mu.Unlock()
+		return division
+	}
+	r.mu.Unlock()
+
+	_ = r.memories.LoadDivision(division)
+	heat := r.memories.HeatSnapshot(division)
+	hires := r.loadHires(division)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.agents[division]; ok {
+		return division
+	}
+	roster := defaultDivisionRoster(division, heat)
+	for _, unit := range roster {
+		if terminal, ok := r.cfg.Terminals[unit.OriginTown]; ok && (isTownRegion(unit.RegionID) || unit.OriginTown == TownThiefDen) {
+			if unit.OriginTown == TownThiefDen {
+				angle := escortFormationAngle(unit.Name)
+				spot := offsetPoint(terminal, 25*math.Cos(angle), 25*math.Sin(angle))
+				unit.RegionID, unit.X, unit.Y, unit.Z = spot.RegionID, spot.X, spot.Y, spot.Z
+			} else {
+				unit.RegionID, unit.X, unit.Y, unit.Z = terminal.RegionID, terminal.X, terminal.Y, terminal.Z
+			}
+		}
+		unit.PotionCharges = defaultPotionCharges(unit.Role)
+		unit.transportHPPercent = FullHPPercent
+		if unit.Role == RoleHunter && !unit.AvailableForHire && unit.EscortingTrader != "" {
+			unit.DedicatedEscortFor = unit.EscortingTrader
+		}
+		unit.Route = r.route(unit)
+		if unit.Role == RoleThief && unit.State == StateTraveling && len(r.cfg.Highway) > 0 && len(unit.Route) > 1 {
+			point := unit.Route[1]
+			unit.RegionID, unit.X, unit.Y, unit.Z = point.RegionID, point.X, point.Y, point.Z
+			unit.WaypointIndex = 1
+		}
+	}
+	for _, unit := range roster {
+		if unit.Role == RoleHunter && unit.EscortingTrader != "" {
+			for _, leader := range roster {
+				if leader.Name == unit.EscortingTrader {
+					unit.RegionID, unit.X, unit.Y, unit.Z = leader.RegionID, leader.X+10, leader.Y, leader.Z
+					unit.OriginTown, unit.DestTown = leader.OriginTown, leader.DestTown
+					break
+				}
+			}
+		}
+	}
+	r.agents[division] = roster
+	r.restoreHiresLocked(division, hires, time.Now().UnixMilli())
+	return division
+}
+
+/*
+==================
+ActiveRoadActors
+
+Populates dst with the names of living, non-idle road actors in division so
+town-resting AI agents do not wake field monster nests around empty cities.
+==================
+*/
+func (r *Runtime) ActiveRoadActors(division string, nowMs int64, dst map[string]bool) map[string]bool {
+	clear(dst)
+	if r == nil {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string]bool)
+	}
+	division = strings.TrimSpace(division)
+	if division == "" {
+		division = "default"
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, u := range r.agents[division] {
+		if u.RespawnPending || u.IsDead(nowMs) {
+			continue
+		}
+		if (u.State == StateIdleInTown || u.State == StateRecruiting) && !u.UnderAttack {
+			continue
+		}
+		dst[u.Name] = true
+	}
+	return dst
+}
+
+func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
+	roster := r.agents[strings.TrimSpace(division)]
+	for _, u := range roster {
+		if strings.EqualFold(u.Name, strings.TrimSpace(agentName)) {
+			return u
+		}
+	}
+	return nil
+}
+
+func cloneUnits(src []*AgentUnit) []*AgentUnit {
+	out := make([]*AgentUnit, len(src))
+	for i, u := range src {
+		cp := *u
+		out[i] = &cp
+	}
+	return out
 }
