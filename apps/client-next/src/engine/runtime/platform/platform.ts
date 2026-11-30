@@ -33,7 +33,7 @@ import {
 } from "@/engine/foundation/rendering/video-options";
 import { defaultInputOptions, inputOptions, virtualKey, type InputOptions } from "@/engine/foundation/ui/input-options";
 import { createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
-import { cameraDragButtons, shortcutButton } from "@/engine/foundation/ui/mouse-modes";
+import { cameraDragButtons, worldMousedownActions } from "@/engine/foundation/ui/mouse-modes";
 import { sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
 import { initialAudioOptions, audioOptions, type AudioOptions } from "@/engine/foundation/audio/options";
 import { cameraWheelDelta } from "@/engine/foundation/rendering/camera-wheel";
@@ -119,7 +119,8 @@ export function createPlatform(
 	onUi: ( event: UiEvent ) => void = () => {},
 	blocksUi: ( x: number, y: number ) => boolean = () => false,
 	onWorldClick: ( x: number, y: number, click?: WorldClickInput ) => void = () => {},
-	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {}
+	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
+	placementArmed: () => boolean = () => false
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -697,11 +698,15 @@ export function createPlatform(
 		) return;
 		const r = canvas.getBoundingClientRect(), x = event.clientX - r.left, y = event.clientY - r.top;
 		const blocked = blocksUi( ...uiPoint( event ) );
+		// Port-only, not native: an armed Magic POP summon-flower placement
+		// takes the secondary button as its cancel, and the mode's shortcut
+		// button (1 in mode 0, 2 in mode 1) must not also fire quickslot 0:
+		// a cancel sends nothing.
+		const actions = worldMousedownActions( bindings.mouseMode, event.button, blocked, placementArmed() );
+		if ( actions.cancel ) onUi( { kind: "activate", id: "summon-flower-cancel" } );
 		// 67CCA0: the mode's shortcut button uses quickslot 0 (CIFUnderBar
 		// 0x204 in mode 1, 0x207 in mode 0); the other button orbits.
-		if ( event.button === shortcutButton( bindings.mouseMode ) && !blocked ) {
-			onUi( { kind: "activate", id: "hotbar:0" } );
-		}
+		if ( actions.shortcut ) onUi( { kind: "activate", id: "hotbar:0" } );
 		// A wheel click is a game button: the browser must not start its
 		// auto-scroll on the canvas.
 		if ( event.button === 1 ) event.preventDefault();

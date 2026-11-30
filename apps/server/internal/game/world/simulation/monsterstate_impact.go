@@ -54,7 +54,7 @@ func (s *MonsterState) ApplyDamageSequence(division string, gid, expectedHP uint
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
+	if !ok || instance.InertScenery || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
 		return nil
 	}
 	for _, p := range plans {

@@ -33,20 +33,23 @@ actors in a busy population never need.
 ==================
 */
 type residentMonster struct {
-	conditionalUsed     uint8
-	sparse              uint8
-	ref                 unique.Handle[monster.MonsterRef]
-	nest                unique.Handle[monster.NestRow]
-	help                monster.HelpInbox
-	motion              monster.MotionHold
-	spawn               monster.SpawnPoint
-	nestDetached        bool
-	gmSpawned           bool
-	arena               bool
-	spawnHeading        uint16
-	tradeVariant        uint8
-	bodyStatus          uint8
-	structureState      uint16
+	conditionalUsed uint8
+	sparse          uint8
+	ref             unique.Handle[monster.MonsterRef]
+	nest            unique.Handle[monster.NestRow]
+	help            monster.HelpInbox
+	motion          monster.MotionHold
+	spawn           monster.SpawnPoint
+	nestDetached    bool
+	gmSpawned       bool
+	arena           bool
+	spawnHeading    uint16
+	tradeVariant    uint8
+	bodyStatus      uint8
+	structureState  uint16
+	// inertScenery marks the Magic POP summon flowers: scenery is no
+	// victim to any scan or damage door (monster.Instance.InertScenery).
+	inertScenery        bool
 	currentHP           uint32
 	damageSinceSummon   uint32
 	lastSummonCommandMs uint32
@@ -207,7 +210,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 		s.maxBodyRadius = radius
 	}
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
-		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
+		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
 		row.SummonSightRange, row.SummonerFollowRange}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
@@ -293,6 +296,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.TradeVariant = r.tradeVariant
 	dst.StructureState = r.structureState
 	dst.BodyStatus = r.bodyStatus
+	dst.InertScenery = r.inertScenery
 	dst.CurrentHP = r.currentHP
 	dst.DamageSinceSummon = r.damageSinceSummon
 	dst.LastSummonCommandMs = r.lastSummonCommandMs

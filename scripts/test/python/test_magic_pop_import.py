@@ -88,6 +88,63 @@ def flower_row():
 
 
 # ================
+# flower_kind_row
+#
+# One v1.696 structure row (104 columns): 1/2/1/8, its model and the
+# default skill id in the later layout's column 83.
+# ================
+def flower_kind_row(number, identity, skill):
+	row = ["0"] * 104
+	row[0], row[1], row[2] = "1", str(identity), f"STRUCTURE_SUMMON_FLOWER_{number:02d}"
+	row[4], row[5] = row[2], "SN_" + row[2]
+	row[9:13] = ["1", "2", "1", "8"]
+	row[14] = "3"
+	row[52] = f"Item\\etc\\summon_flower_{number:02d}.bsr"
+	row[59] = "100000"
+	row[83] = str(skill)
+	return row
+
+
+# ================
+# skill_row
+#
+# One v1.696 skilldata row in the 118-column shape: the id, the codename
+# and a tail whose tags stage_kinds only has to read the identity from.
+# ================
+def skill_row(identity, code):
+	row = ["0"] * 118
+	row[0], row[1], row[3] = "1", str(identity), code
+	return row
+
+
+# ================
+# effect_rows
+#
+# The later client's presentation shards: one animation set and one
+# effect stage per flower skill and structure effect.
+# ================
+def stage_row(identity, name, base):
+	row = ["0"] * 30
+	row[0], row[1], row[2], row[3] = "1", str(identity), name, base
+	row[4], row[6], row[16] = "ACT_L", "FALSE", "MOV_NONE,0,0,0"
+	return row
+
+
+def effect_rows():
+	anims, stages = [], []
+	for number in range(1, 6):
+		base = f"EFFECT_AM_STRUCTURE_SUMMON_FLOWER_{number:02d}"
+		anims.append(["1", str(2768 + number), base, base, "0", "FALSE"])
+		stages.append(stage_row(6145 + number * 2 - 1, base + "_1", base))
+		stages.append(stage_row(6146 + number * 2 - 1, base + "_2", base))
+	for identity in (37193, 37194, 37195, 37196, 37197):
+		anims.append(["1", str(2768 + identity - 37192), f"SKILL_{identity}", f"SKILL_SUMMON_FLOWER_{identity - 37192:02d}", "0", "FALSE"])
+	anims.append(["1", "2775", "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD", "0", "0"])
+	stages.append(stage_row(6157, "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD"))
+	return anims, stages
+
+
+# ================
 # pool_row
 #
 # One v1.696 gachaitemset row: twenty columns, the level cap at 16.
@@ -158,11 +215,39 @@ class MagicPopImportTest(unittest.TestCase):
 			]
 		names = [text_row("SN_ITEM_CH_BOW_10_A_RARE", "Bow ten"),
 			text_row("SN_ITEM_EVENT_SKILLPOINT_SCROLL", "Skill point scroll"),
-			text_row("SN_ITEM_ETC_SUMMON_FLOWER_01", "Summon flower")]
+			text_row("SN_ITEM_ETC_SUMMON_FLOWER_01", "Summon flower")] + [
+			text_row(f"SN_SKILL_SUMMON_FLOWER_{number:02d}", f"Flower skill {number}") for number in range(1, 6)
+		]
+		anims, stages = effect_rows()
 		self.media = archive_bytes({
 			"itemdata.txt": utf16([["itemdata_25000.txt"]]),
 			"itemdata_25000.txt": utf16(later_items),
+			"characterdata.txt": utf16([["characterdata_41300.txt"]]),
+			"characterdata_41300.txt": utf16([
+				flower_kind_row(number, 41224 + number, 37192 + number) for number in range(1, 6)
+			]),
+			"skilldata.txt": utf16([["skilldata_37200.txt"]]),
+			# v1.696 has five flower skill rows; the death base is an
+			# animation/effect base alone, with no skilldata row.
+			"skilldata_37200.txt": utf16([
+				skill_row(37192 + number, f"SKILL_SUMMON_FLOWER_{number:02d}") for number in range(1, 6)
+			]),
+			# v1.696 ships the old table as a stub; the rows live in the shards.
+			"skilleffect.txt": utf16([["0"]]),
+			"Skillaniset.txt": utf16(anims),
+			"Skilleffectset.txt": utf16(stages),
+			"characterinfo.txt": utf16([
+				["1", str(1386 + number), f"STRUCTURE_SUMMON_FLOWER_{number:02d}",
+					"STRUCTURE_SUMMON_FLOWER_01", "1.8", "none", "none", "none",
+					"SKILL_SUMMON_FLOWER_01_DEAD", "none", "0,14,-20", "none", "none", "0", "0"]
+				for number in range(1, 6)
+			]),
 			"textdata_equip&skill.txt": utf16(names),
+			"textdata_object.txt": utf16([
+				["1", str(10433 + number), f"SN_STRUCTURE_SUMMON_FLOWER_{number:02d}", "flower",
+					"0", "0", "0", "0", "0", "Flower", "0", "0", "0", "Flower", "Flower", "Flower", "Flower"]
+				for number in range(1, 6)
+			]),
 			"gachaitemset.txt": utf16(pool_rows),
 			"gachanpcmap.txt": utf16([["1", "9251", "1", "2", "3", "4"]]),
 			"refgachatreeforclientuidata.txt": utf16([
@@ -182,6 +267,13 @@ class MagicPopImportTest(unittest.TestCase):
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
 		(text_root / "characterdata.txt").write_bytes(utf16([["characterdata_9000.txt"]]))
 		(text_root / "characterdata_9000.txt").write_bytes(utf16([machine_row]))
+		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_9000.txt"]]))
+		(text_root / "skilldata_9000.txt").write_bytes(utf16([]))
+		# The native section order (characterInfo first, where the section
+		# writer inserts rows).
+		(text_root / "skilleffect.txt").write_bytes(utf16([
+			["#section", "characterInfo"], ["#section", "skillaniset2"], ["#section", "skilleffectset"],
+		]))
 		native_names = utf16([text_row("SN_ITEM_CH_SWORD_01_A_RARE", "Sword one")])
 		(text_root / pop.NAME_TABLE).write_bytes(native_names)
 		(native / pop.TEXT_ROOT / pop.NAME_TABLE).write_bytes(native_names)
@@ -201,9 +293,11 @@ class MagicPopImportTest(unittest.TestCase):
 
 		def open_archives(stack, root, source):
 			self.assertIs(source, avatars.V1696_SOURCE)
-			return {"Media": (data, index)}, {"Media": "fixture"}
+			return {"Media": (data, index), "Data": (data, index), "Particles": (data, index)}, \
+				{"Media": "fixture", "Data": "fixture", "Particles": "fixture"}
 
 		self.closure_worn = {}
+		self.model_seeds = []
 
 		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
 			self.closure_rows += [row[items.CODENAME] for row in rows]
@@ -214,9 +308,18 @@ class MagicPopImportTest(unittest.TestCase):
 			target.write_bytes(b"icon")
 			return [{"archive": "Media", "path": path, "source": "later", "sha256": "x"}]
 
+		def copy_resource_closure(seeds, native_root, output_root, archives, posture=None):
+			self.model_seeds += sorted(seed[1] for seed in seeds)
+			path = "etc/summon_flower_01.bsr"
+			target = output_root / shared.FOLDERS["Data"] / path
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_bytes(b"model")
+			return [{"archive": "Data", "path": path, "source": "later", "sha256": "x"}]
+
 		with mock.patch.object(avatars, "open_archives", open_archives), \
 				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
-				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
+				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
+				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return pop.add_magic_pop(native, output, later, env=env)
 
 	# ================
@@ -302,11 +405,88 @@ class MagicPopImportTest(unittest.TestCase):
 			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
 			self.assertIn("Bow ten", names)
 			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_10_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
-				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"])
+				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"] + [
+				f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)])
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["items"], summary["items"])
 			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow ten"), 1)
 			self.assertEqual((text_root / "itemdata.txt").read_bytes().decode("utf-16").count(pop.ITEM_SHARD), 1)
+
+	# ================
+	# test_flowers_stage_kinds_skills_and_effects
+	#
+	# All five structure kinds are staged in this layer's character shard
+	# with remapped ids, their default-skill links rewritten, their names and
+	# characterinfo rows added, and their ambient animation sets present.
+	# The event flower items stay out.
+	# ================
+	def test_flowers_stage_kinds_skills_and_effects(self):
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root))
+			summary = self.run_import(later, native, output, {})
+			kinds = {row[2]: row for row in
+				(line.split("\t") for line in (text_root / pop.CHARACTER_SHARD).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertEqual(sorted(kinds), sorted(f"STRUCTURE_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)))
+			skills = {row[3]: int(row[1]) for row in
+				(line.split("\t") for line in (text_root / pop.SKILL_SHARD).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertEqual(set(skills), {f"SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)})
+			self.assertNotIn(37193, skills.values())
+			for number in range(1, 6):
+				kind = kinds[f"STRUCTURE_SUMMON_FLOWER_{number:02d}"]
+				self.assertEqual(int(kind[89]), skills[f"SKILL_SUMMON_FLOWER_{number:02d}"])
+			manifest = (text_root / "characterdata.txt").read_bytes().decode("utf-16")
+			self.assertIn(pop.CHARACTER_SHARD, manifest)
+			names = {row[1]: row for row in
+				(line.split("\t") for line in (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertIn("Flower", names["SN_STRUCTURE_SUMMON_FLOWER_01"][8])
+			# The skills' own names are staged; v1.696 ships no skill
+			# description rows, so those are reported, never invented.
+			for number in range(1, 6):
+				text = names[f"SN_SKILL_SUMMON_FLOWER_{number:02d}"][8]
+				self.assertEqual(text, f"Flower skill {number}")
+			self.assertEqual(sorted(summary["absentTexts"]),
+				[f"SN_SKILL_SUMMON_FLOWER_{number:02d}_TT_DESC" for number in range(1, 6)])
+			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			self.assertIn("EFFECT_AM_STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertIn("STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
+			self.assertEqual(sorted(self.model_seeds),
+				[f"item/etc/summon_flower_{number:02d}.bsr" for number in range(1, 6)])
+			self.assertNotIn("ITEM_EVENT_SUMMON_FLOWER_02", summary["items"])
+			again = self.run_import(later, native, output, {})
+			self.assertEqual(again["characters"], summary["characters"])
+			self.assertEqual(again["skills"], summary["skills"])
+
+	# ================
+	# test_off_reaps_the_flower_closure
+	#
+	# The off path takes the flower kinds, skills, effects and skill names
+	# back out: the shards leave both manifests and the tree, and the
+	# skilleffect.txt and textdataname.txt rows this layer added are gone.
+	# ================
+	def test_off_reaps_the_flower_closure(self):
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root))
+			summary = self.run_import(later, native, output, {})
+			self.assertTrue(summary["enabled"])
+			self.assertTrue((text_root / pop.CHARACTER_SHARD).exists())
+			self.assertTrue((text_root / pop.SKILL_SHARD).exists())
+			reaped = pop.add_magic_pop(native, output, None, env={pop.FLAG: "off"})
+			self.assertFalse(reaped["enabled"])
+			for name in (pop.CHARACTER_SHARD, pop.SKILL_SHARD):
+				self.assertFalse((text_root / name).exists(), name)
+			for manifest, shard in (("characterdata.txt", pop.CHARACTER_SHARD), ("skilldata.txt", pop.SKILL_SHARD)):
+				self.assertNotIn(shard, (text_root / manifest).read_bytes().decode("utf-16"))
+			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
+			self.assertNotIn("SN_STRUCTURE_SUMMON_FLOWER_01", names)
+			self.assertNotIn("SN_SKILL_SUMMON_FLOWER_01", names)
+			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			self.assertNotIn("STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertNotIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
+			self.assertFalse((output / pop.MARKER).exists())
 
 	# ================
 	# test_tables_and_labels

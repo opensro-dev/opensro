@@ -2,6 +2,11 @@ package enterworld
 
 import "fmt"
 
+// tagProgramIgnoredOneWord is the later client's tmc (0x746D63). No v1.150
+// row authors it; the Magic POP summon flowers do, and nothing in the port
+// gives its one word a meaning. Port-only, not native.
+const tagProgramIgnoredOneWord = 0x746d63
+
 // SkillInstruction is one completely decoded native parameter block. Arguments
 // preserve the original 32-bit words, including signed values' bit patterns.
 type SkillInstruction struct {
@@ -78,6 +83,11 @@ func programParamSpec(tag uint32) (int, bool) {
 		return 1, true
 	case TagMonsterStacking:
 		return 4, true
+	case tagProgramIgnoredOneWord:
+		// tmc (0x746D63) is a later-client tag (the Magic POP summon
+		// flowers). Its meaning is unknown; the staged rows accept its one
+		// word and the compiler ignores it. Port-only, not native.
+		return 1, true
 	}
 	return spawnParamSpec(tag)
 }

@@ -73,6 +73,7 @@ const (
 	itemUseMonsterSummonScroll
 	itemUseExpScroll
 	itemUseExpansion
+	itemUseSummonFlower
 )
 
 /*
@@ -131,6 +132,12 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// Port-only, likewise: Pandora's Box opened from the bag (pandorabox.go).
 	if ref.Codename == PandoraBoxItem {
 		return itemUsePandoraBox
+	}
+	// The Magic POP summon flowers (3/3/3/20, summonflower.go): the family
+	// is the TypeID, never a RefObjID. The handler resolves the kind from
+	// the item's Desc1 codename and leaves flower 01 refused.
+	if ref.TypeIDs == [4]int64{3, 3, 3, 20} {
+		return itemUseSummonFlower
 	}
 	// The monster summon scrolls, admitted by codename: the later-native
 	// Rigid L2 scrolls (3/3/3/23, #3785) and the native anti-bot stone

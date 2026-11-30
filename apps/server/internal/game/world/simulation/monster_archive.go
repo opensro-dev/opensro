@@ -57,6 +57,7 @@ type archivedMonster struct {
 	variant   uint8
 	gmSpawned bool
 	arena     bool
+	inert     bool
 	hp, maxHP uint32
 }
 
@@ -111,6 +112,7 @@ func (a *monsterArchive) put(row monster.Instance) (archivedMonster, bool) {
 		variant:   row.TradeVariant,
 		gmSpawned: row.GMSpawned,
 		arena:     row.Arena,
+		inert:     row.InertScenery,
 		hp:        row.CurrentHP,
 		maxHP:     row.EffectiveMaxHP(),
 	}
@@ -137,6 +139,7 @@ func (a *monsterArchive) get(gid uint32, r archivedMonster) monster.Instance {
 		TradeVariant: r.variant,
 		GMSpawned:    r.gmSpawned,
 		Arena:        r.arena,
+		InertScenery: r.inert,
 		CurrentHP:    r.hp,
 	}
 }
