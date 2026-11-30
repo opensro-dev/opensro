@@ -276,6 +276,92 @@ func TestPetGearKeepsItsBlues(t *testing.T) {
 
 /*
 ================
+TestPetSkillGearCapsRanksAndRestoresBookEligibility
+================
+*/
+func TestPetSkillGearCapsRanksAndRestoresBookEligibility(t *testing.T) {
+	for _, group := range []string{"TreeWolf", "OneSkill"} {
+		t.Run(group, func(t *testing.T) {
+			rt, _, c, _ := wolfFieldFixture(t, 1)
+			pet := c.ActiveCOS
+			first, _ := companion.PetSkill(pet, 1)
+			second, _ := companion.PetSkill(pet, 2)
+			passive, _ := companion.PetSkill(pet, 10)
+			var blue uint64
+			for _, a := range companion.D.Affixes {
+				if a.Group == group && (group != "OneSkill" || a.SkillID == first.ID) {
+					blue = companion.EncodeAffix(a.Code, 3)
+					break
+				}
+			}
+			if blue == 0 {
+				t.Fatal("missing blue")
+			}
+			d := companion.D.Gear[0]
+			grantGear(t, rt, c, d.Items[0].ID, blue)
+			row, _ := bagItem(c, d.Items[0].Codename)
+			train(rt, c, petTrainingEquip, uint8(row.Slot))
+			mods := companion.ModifiersFor(pet)
+			if got := companion.EffectiveLevel(pet, first, mods); got != 0 {
+				t.Fatal("gear unlocked an unlearned book", got)
+			}
+			train(rt, c, petTrainingLearn, first.ID)
+			if got := companion.EffectiveLevel(pet, first, mods); got != 4 {
+				t.Fatal("gear did not add ranks to a newly learned book", got)
+			}
+			train(rt, c, petTrainingLearn, passive.ID)
+			want := uint8(1)
+			if group == "TreeWolf" {
+				want = 4
+			}
+			if got := companion.EffectiveLevel(pet, passive, mods); got != want {
+				t.Fatal("bonus applied to the wrong skill family", got, want)
+			}
+			for range 6 {
+				train(rt, c, petTrainingLearn, first.ID)
+			}
+			if got := companion.EffectiveLevel(pet, first, mods); got != 10 {
+				t.Fatal("gear did not reach the book cap at seven trained ranks", got)
+			}
+			cappedPoints := companion.TrainingPoints(pet)
+			result := train(rt, c, petTrainingLearn, first.ID)
+			points, _ := stateSkills(t, result)
+			if companion.Level(pet, first) != 7 || int(points) != cappedPoints {
+				t.Fatal("a gear-capped book consumed a skill point")
+			}
+			train(rt, c, petTrainingLearn, second.ID)
+			if companion.Level(pet, second) != 1 || companion.EffectiveLevel(pet, second, mods) != 4 {
+				t.Fatal("gear-supported rank 10 did not unlock the second book")
+			}
+			before := companion.TrainingPoints(pet)
+			train(rt, c, petTrainingUse, second.ID)
+			if pet.Training.Queued != second.ID {
+				t.Fatal("usable second book could not be queued")
+			}
+			train(rt, c, petTrainingUnequip, 0)
+			mods = companion.ModifiersFor(pet)
+			if companion.EffectiveLevel(pet, first, mods) != 7 || companion.EffectiveLevel(pet, second, mods) != 0 ||
+				companion.Level(pet, second) != 1 || companion.TrainingPoints(pet) != before || pet.Training.Queued != 0 {
+				t.Fatal("unequipping did not remove temporary ranks and suspend the second book")
+			}
+			if companion.LearnRefusal(pet, first.ID) != "" {
+				t.Fatal("unequipping did not restore the first book's upgrade")
+			}
+			train(rt, c, petTrainingUse, second.ID)
+			if pet.Training.Queued != 0 {
+				t.Fatal("suspended book was usable")
+			}
+			row, _ = bagItem(c, d.Items[0].Codename)
+			train(rt, c, petTrainingEquip, uint8(row.Slot))
+			if got := companion.EffectiveLevel(pet, second, companion.ModifiersFor(pet)); got != 4 {
+				t.Fatal("gear did not restore the previously learned book", got)
+			}
+		})
+	}
+}
+
+/*
+================
 TestPetGearSixBluesEquipAndRemove
 
 The sixth option must survive the bag, worn state and training wire.
@@ -385,24 +471,24 @@ func TestExecuteAndShatterAdjustDamage(t *testing.T) {
 	rt := &Runtime{CombatRoll: func() (uint32, error) { return 9999, nil }}
 	target := monster.Instance{CurrentHP: 500, Ref: monster.MonsterRef{MaxHP: 10000}}
 	blocked := []combat.Result{{Blocked: true}}
-	rt.petTrainedDamage(&petTrainedStrike{execute: 10}, target, blocked)
+	rt.petTrainedDamage(&petTrainedStrike{execute: 10}, target, blocked, 0)
 	if blocked[0].Damage != 0 {
 		t.Fatal("a blocked hit executed the monster")
 	}
 	formulas := []combat.Result{{Damage: 100}}
-	rt.petTrainedDamage(&petTrainedStrike{execute: 5}, target, formulas)
+	rt.petTrainedDamage(&petTrainedStrike{execute: 5}, target, formulas, 0)
 	if formulas[0].Damage != 500 {
 		t.Fatalf("Execute below 5%%: damage %d", formulas[0].Damage)
 	}
 	formulas = []combat.Result{{Damage: 100}}
-	rt.petTrainedDamage(&petTrainedStrike{execute: 3}, target, formulas)
+	rt.petTrainedDamage(&petTrainedStrike{execute: 3}, target, formulas, 0)
 	if formulas[0].Damage != 100 {
 		t.Fatal("Execute above its threshold")
 	}
 	target.Abnormal = &abnormal.Block{}
 	target.Abnormal.Slots[abnormal.Frostbite].Active = true
 	formulas = []combat.Result{{Damage: 100}}
-	rt.petTrainedDamage(&petTrainedStrike{shatter: 50}, target, formulas)
+	rt.petTrainedDamage(&petTrainedStrike{shatter: 50}, target, formulas, 0)
 	if formulas[0].Damage != 150 {
 		t.Fatalf("Shatter: damage %d", formulas[0].Damage)
 	}

@@ -150,15 +150,28 @@ export function decodeJmxText( bytes ) {
 	return Buffer.from( bytes.buffer, bytes.byteOffset, bytes.byteLength ).toString( "latin1" );
 }
 
-/** Read the u32-length-prefixed CP949 strings used throughout JMX resources. */
+/*
+================
+readCountedString
+
+The u32-length-prefixed CP949 strings used throughout JMX resources. The
+client reads the counted bytes into a string and then uses it as a C
+string (file opens, name lookups), so a value ends at its first NUL; later
+writers pad some paths with NULs inside the count (v2.355 Poseidon hats:
+"..._hat.bms" plus five NULs). The count still decides where the next
+field starts.
+================
+*/
 export function readCountedString( buffer, offset, sourcePath = "<jmx>" ) {
 	ensureAvailable( buffer, offset, 4, sourcePath );
 	const byteLength = buffer.readUInt32LE( offset );
 	const stringOffset = offset + 4;
 	ensureAvailable( buffer, stringOffset, byteLength, sourcePath );
 	const nextOffset = stringOffset + byteLength;
+	const bytes = buffer.subarray( stringOffset, nextOffset );
+	const nul = bytes.indexOf( 0 );
 	return {
-		value: decodeJmxText( buffer.subarray( stringOffset, nextOffset ) ),
+		value: decodeJmxText( nul < 0 ? bytes : bytes.subarray( 0, nul ) ),
 		byteLength,
 		byteOffset: offset,
 		nextOffset

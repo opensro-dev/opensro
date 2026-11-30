@@ -4,7 +4,7 @@
 mallcategories_empty_test.go - the layout writes no tab without goods
 
 Port-only, not native (#4846). The category layout's goods are gated
-(Imported, Nasrun), so a layout tab can end with nothing to sell. The
+(Imported), so a layout tab can end with nothing to sell. The
 v1.150 mall draws one tab button per tab row and never counts the goods
 (v1.150 client CIFItemMallShop_CreateTabs 0x6c76f0), so an empty tab would show as an
 empty page. dropEmptyLayoutTabs takes such tabs back, and a layout shop
@@ -65,21 +65,20 @@ func tabCodes(tables map[string][][]string) map[string]bool {
 ================
 TestLayoutDropsOnlyItsEmptyTabs
 
-Gears and Exclusive without goods go; filled layout tabs and the
-shipped Premium tab stay, and so does the Premium shop, which is
-shipped.
+Empty HOT and Alchemy tabs go; filled Others and the shipped Premium tab
+stay, and so does the Premium shop, which is shipped.
 ================
 */
 func TestLayoutDropsOnlyItsEmptyTabs(t *testing.T) {
-	tables := layoutTablesWithGoods("MALL_ARCHEMY_OTHERS", "MALL_HOT_MODELS")
+	tables := layoutTablesWithGoods("MALL_PREMIUM_OTHERS", "MALL_HOT_MODELS")
 	dropEmptyLayoutTabs(tables, map[string]bool{"MALL_HOT": true})
 	codes := tabCodes(tables)
-	for _, code := range []string{"MALL_PREMIUM_PREMIUM", "MALL_ARCHEMY_OTHERS", "MALL_HOT_MODELS"} {
+	for _, code := range []string{"MALL_PREMIUM_PREMIUM", "MALL_PREMIUM_OTHERS", "MALL_HOT_MODELS"} {
 		if !codes[code] {
 			t.Fatalf("tab %s with goods was dropped: %v", code, codes)
 		}
 	}
-	for _, code := range []string{"MALL_PREMIUM_GEARS", "MALL_HOT_EXCLUSIVE"} {
+	for _, code := range []string{"MALL_HOT_EXCLUSIVE", "MALL_ARCHEMY_OTHERS"} {
 		if codes[code] {
 			t.Fatalf("empty layout tab %s was written: %v", code, codes)
 		}

@@ -113,11 +113,11 @@ func TestMallCategoriesFromEnv(t *testing.T) {
 TestMallCategoriesOn
 
 The layout against the shipped data with no extra goods and SRO_NASRUN
-off: the HOT shop is shop 5, Premium keeps only its shipped tab (Gears
-has no good to sell, so it is not written, #4846), Alchemy gains
-Others, the Halloween packages stand in the HOT tabs with shipped data
-alone, the Destruction Rondo lists in Alchemy's Others tab at 5 silk,
-and every shipped address stands.
+off: the HOT shop is shop 5, Premium keeps only its shipped tab (its
+layout Others tab has no good without the retired summon scrolls and
+is not written), Alchemy gains Others, the Halloween packages stand in
+the HOT tabs with shipped data alone, the Destruction Rondo lists in
+Alchemy's Others tab at 5 silk, and every shipped address stands.
 ================
 */
 func TestMallCategoriesOn(t *testing.T) {
@@ -133,19 +133,14 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 81 shipped + 6 Halloween + the Rondo + the kangaroo and pegasus
-	// scrolls.
+	// 81 shipped + 6 Halloween + the Rondo + the kangaroo and
+	// pegasus scrolls.
 	if len(catalog.Offers) != 90 {
 		t.Fatalf("layout mall: %d offers, want 90", len(catalog.Offers))
 	}
-	// 16 shipped tabs + 2 HOT + 1 Alchemy: Gears would sell only the
-	// Devil's Spirit goods, which SRO_NASRUN off holds back, so it is
-	// not written.
+	// 16 shipped tabs + 2 HOT + 1 Alchemy.
 	if len(catalog.Tabs) != 19 {
 		t.Fatalf("layout mall: %d tabs, want 19", len(catalog.Tabs))
-	}
-	if gears := mallTabCoded(catalog, "MALL_PREMIUM_GEARS"); gears != nil {
-		t.Fatalf("an empty Gears tab is written: %+v", gears)
 	}
 	tabCount := map[uint8]int{}
 	for _, tab := range catalog.Tabs {
@@ -435,6 +430,11 @@ type importedItems struct {
 	extra map[string]*enterworld.ItemRef
 }
 
+/*
+================
+importedItems::ItemRefByCodename
+================
+*/
 func (s importedItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, bool) {
 	if ref, ok := s.extra[codename]; ok {
 		return ref, true
@@ -442,6 +442,11 @@ func (s importedItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, 
 	return s.ItemRefSource.ItemRefByCodename(codename)
 }
 
+/*
+================
+importedItems::ItemRefByID
+================
+*/
 func (s importedItems) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 	for _, ref := range s.extra {
 		if ref.RefObjID == id {

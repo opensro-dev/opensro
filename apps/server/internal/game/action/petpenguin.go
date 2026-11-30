@@ -381,7 +381,7 @@ func (rt *Runtime) advancePenguinSession(key petOwnerKey, state *petSession, now
 			continue
 		}
 		def, ok := companion.PetSkill(step.pet, storm.book)
-		if !ok || companion.Level(step.pet, def) == 0 {
+		if !ok || companion.EffectiveLevel(step.pet, def, companion.ModifiersFor(step.pet)) == 0 {
 			continue
 		}
 		lease, ok := rt.casterPopulation(key.division, step.snapshot)

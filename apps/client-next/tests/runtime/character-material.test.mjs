@@ -76,11 +76,13 @@ test("a material-pass environment record draws only its own subset but covers ev
 	const second = { ...scoped, baseWords: [ ...scoped.baseWords.slice( 0, 5 ), 2 ] };
 	assert.deepEqual( characterEnvironment( 0x340, [ scoped, second ], 5 ), { textureId: 1, mode: 2 } );
 	assert.deepEqual( characterEnvironment( 0x340, [ second, scoped ], 5 ), { textureId: 1, mode: 1 } );
-	// A material-pass record that names every material, or a mixed pair, has no native contract.
-	assert.throws(
-		() => characterMaterialState( 0x340, [ { ...scoped, baseWords: [ 1056964608, 2, 256, 0xffffffff, 0, 3 ] } ] ),
-		/runtime ownership/
-	);
+	// A material-pass record naming material -1 is never called with -1
+	// (AB08C0 passes the subset's index), so it stages nothing; AEE6D0 has
+	// set the coverage before the compare, so every subset still takes it.
+	const unnamed = { ...scoped, baseWords: [ 1056964608, 2, 256, 0xffffffff, 0, 3 ] };
+	assert.equal( characterEnvironment( 0x340, [ unnamed ], 5 ), undefined );
+	assert.equal( characterMaterialState( 0x340, [ unnamed ], 5 ).alphaCutoff, 1 / 255 );
+	// A mixed pair has no native contract.
 	const general = { ...scoped, baseWords: [ 1056964608, 1, 256, 0xffffffff, 0, 3 ] };
 	assert.throws( () => characterEnvironment( 0x340, [ general, scoped ], 5 ), /pass order/ );
 });

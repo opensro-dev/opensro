@@ -217,7 +217,9 @@ addMallExtraRows
 Writes each listing into the reference tables as the shipped data would
 carry it: a goods row at the tab's next free slot. A plain listing's
 package data (refpackageitem, its price policy, its scraps) must already be
-authored; an authored entry writes them first (authorMallPackage). The
+authored; an authored entry writes them first (authorMallPackage). An
+authored entry whose package the data already carries is sold as the data
+has it: no second package, and no row at all when the data lists it. The
 catalogue build checks the rest.
 ================
 */
@@ -257,10 +259,18 @@ func addMallExtraRows(tables map[string][][]string, goods []MallExtraGood, refs 
 		}
 	}
 	for _, good := range goods {
-		if good.Item != "" {
-			if authored[good.Package] {
-				return fmt.Errorf("%s: %s already has package data; list it as tab:package", EnvMallExtraGoods, good.Package)
+		if good.Item != "" && authored[good.Package] {
+			// The data already sells this package (since #4874 the avatar
+			// archive's pet import ships the Raccoon Dog scroll at the
+			// preset's tab and price). The data wins, as in
+			// addMallCategoryRows: no second package, and no second listing.
+			if !listed[good.Package] {
+				good.Item = ""
+			} else {
+				continue
 			}
+		}
+		if good.Item != "" {
 			if err := authorMallPackage(tables, good, refs, uint32(nextPackageID)); err != nil {
 				return err
 			}

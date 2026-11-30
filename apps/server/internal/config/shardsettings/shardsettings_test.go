@@ -17,8 +17,14 @@ import (
 	"opensro.online/server/internal/testsupport/opstree"
 )
 
-// gameWorldJob is the GameWorld job file in the private ops tree, which
-// the release build lays into the module (opstree); a public checkout skips.
+/*
+================
+gameWorldJob
+
+The GameWorld job file in the private ops tree, which the release build
+lays into the module (opstree); a public checkout skips.
+================
+*/
 func gameWorldJob(t *testing.T) string {
 	return filepath.Join(opstree.Require(t), "nomad", "jobs", "gameworld.nomad.hcl")
 }
@@ -144,4 +150,29 @@ func TestCatalogueDefaultsFillOnlyUnsetCatalogueSettings(t *testing.T) {
 	if strings.Contains(strings.Join(filled, ","), "SRO_ALCHEMY_RATES") {
 		t.Fatal("filled reports an operator value")
 	}
+}
+
+/*
+================
+TestNasrunUniqueDropsDefaultIsOff
+
+The port-only supply rule is opt-in, and the deployer passes the same
+native default through its Nomad variable when the operator is silent.
+================
+*/
+func TestNasrunUniqueDropsDefaultIsOff(t *testing.T) {
+	for _, setting := range Settings {
+		if setting.Env != "SRO_NASRUN_UNIQUE_DROPS" {
+			continue
+		}
+		if setting.NomadVar != "nasrun_unique_drops" || setting.Default != "off" {
+			t.Fatalf("unique drops setting = %+v, want nasrun_unique_drops default off", setting)
+		}
+		variables := JobVariables(func(string) string { return "" }, map[string]any{})
+		if variables[setting.NomadVar] != "off" {
+			t.Fatalf("unique drops job value = %v, want off", variables[setting.NomadVar])
+		}
+		return
+	}
+	t.Fatal("SRO_NASRUN_UNIQUE_DROPS is not registered")
 }

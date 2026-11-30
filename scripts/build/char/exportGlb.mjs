@@ -30,6 +30,7 @@ import { assembleAvatar } from "./buildAvatar.mjs";
 import { compileBanTimeline } from "./compileBanTimeline.mjs";
 import { isMainScript } from "../shared/fsUtils.mjs";
 import { mulMat4, quatToMat4 } from "./mat4.mjs";
+import { movableCloth } from "./movableCloth.mjs";
 
 // quatToMat4/mulMat4 live in mat4.mjs, shared with clipGrounding.mjs.
 // general 4x4 inverse (good enough; rigid transforms here)
@@ -370,9 +371,10 @@ export function avatarToGlb( avatar ) {
 		const mat = m.materialName || "default";
 		const rigid = m.rigid === true;
 		const environmentModifiers = part.environmentModifiers ?? [], bsrModifiers = part.bsrModifiers;
+		const cloth = movableCloth( m.cloth );
 		const key = `${part.slot ? `${part.slot}|` : ""}${mat}|${rigid ? "rigid" : "skinned"}|${
 			JSON.stringify( environmentModifiers )
-		}|${JSON.stringify( bsrModifiers )}|${m.cloth ? part.meshPath : ""}`;
+		}|${JSON.stringify( bsrModifiers )}|${cloth ? part.meshPath : ""}`;
 		if ( !groups.has( key ) ) {
 			groups.set( key, {
 				name: part.slot ?? mat,
@@ -380,7 +382,7 @@ export function avatarToGlb( avatar ) {
 				rigid,
 				environmentModifiers,
 				bsrModifiers,
-				cloth: m.cloth,
+				cloth,
 				positions: [],
 				normals: [],
 				uvs: [],

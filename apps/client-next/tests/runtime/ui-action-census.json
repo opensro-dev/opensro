@@ -7124,10 +7124,20 @@
 					]
 				},
 				"toggle-window:Map": {
-					"added": [],
+					"added": [
+						"close-window:Map",
+						"map-drag",
+						"map-foot",
+						"map-level-filter",
+						"map-pan",
+						"map-pin",
+						"map-side-tab",
+						"map-size",
+						"map-unique-spawns"
+					],
 					"commands": [],
 					"focus": null,
-					"hash": "62a09a7aaf65fe38",
+					"hash": "d710be6f61454295",
 					"panel": "Map",
 					"removed": [
 						"attendance-tab:calendar",

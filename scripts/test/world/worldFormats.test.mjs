@@ -247,7 +247,7 @@ function bmtBytes( materials ) {
 	for ( const material of materials ) {
 		const fixed = Buffer.alloc( 72 );
 		fixed.writeFloatLE( 0.5, 64 );
-		fixed.writeUInt32LE( material.normalMap ? 0x2345 : 0x0345, 68 );
+		fixed.writeUInt32LE( material.normalMap || material.flagOnly ? 0x2345 : 0x0345, 68 );
 		const tail = Buffer.from( [ 0, 0, 0x80, 0x3f, 0x20, 0x08, 0x00 ] );
 		parts.push( counted( material.name ), fixed, counted( material.texture ), tail );
 		if ( material.normalMap ) parts.push( counted( material.normalMap ), Buffer.alloc( 4 ) );
@@ -272,6 +272,24 @@ test("JMXVBMT 0102 reads a later client's normal-map field under flag 0x2000", (
 	assert.equal( set.materials[0].textureName, "devil.ddj" );
 	assert.deepEqual( set.materials[0].normalMap, { textureName: "prim/mtrl/item/devil_n.ddj", word: 0 } );
 	assert.equal( set.materials[1].textureName, "hand.ddj" );
+});
+
+test("JMXVBMT 0102 reads a flagged set written without the normal-map field", () => {
+	const set = parseJmxBmtMaterialSet( bmtBytes( [
+		{ name: "monster", texture: "monster.ddj", flagOnly: true },
+		{ name: "monster_hat", texture: "monster_hat.ddj", flagOnly: true }
+	] ) );
+	assert.deepEqual( set.materials.map( ( material ) => material.textureName ), [ "monster.ddj", "monster_hat.ddj" ] );
+	assert.equal( set.materials[0].normalMap, undefined );
+	assert.equal( set.materials[0].flags & 0x2000, 0x2000 );
+});
+
+test("JMXVBMT 0102 refuses a set neither reading consumes exactly", () => {
+	const bytes = Buffer.concat( [
+		bmtBytes( [ { name: "a", texture: "a.ddj", flagOnly: true } ] ),
+		Buffer.from( [ 1 ] )
+	] );
+	assert.throws( () => parseJmxBmtMaterialSet( bytes ), /consumed|read/ );
 });
 
 test("JMXVBMS 0110 preserves native object-nav tail bytes for harbor bridge mesh", async () => {

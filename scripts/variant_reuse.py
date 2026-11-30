@@ -93,3 +93,43 @@ def clear(variant_root: Path) -> None:
 	root = reuse_root(variant_root)
 	if root.exists():
 		shutil.rmtree(root)
+
+
+# ================
+# stash_folders
+#
+# The content folders rollback can move aside whole: every file under
+# one is a file the undone steps added (removed, which loses the paths
+# they cover). Rerunning base undoes ~72k files; one rename per folder
+# replaces 72k (the r205 rerun spent 41 s stashing file by file). A
+# folder that holds anything else - an asset build's output, a file no
+# step recorded - is not taken, so its files move one by one as before.
+# Small sets skip the walk, which costs more than their renames.
+# ================
+STASH_FOLDER_MIN_FILES = 1000
+
+
+def stash_folders(variant_root: Path, removed: set[str], content_root: str) -> list[str]:
+	if len(removed) < STASH_FOLDER_MIN_FILES:
+		return []
+	content = Path(variant_root) / content_root
+	if not content.is_dir():
+		return []
+	covered: dict[str, bool] = {}
+	for folder, dirs, names in os.walk(content, topdown=False):
+		relative = Path(folder).relative_to(variant_root).as_posix()
+		whole = all(covered.get(f"{relative}/{name}", False) for name in dirs)
+		whole = whole and all(f"{relative}/{name}" in removed for name in names)
+		covered[relative] = whole
+	root = Path(content_root).as_posix()
+	folders = []
+	for relative in sorted(covered):
+		if not covered[relative] or relative == root:
+			continue
+		parent = relative.rsplit("/", 1)[0]
+		if parent != root and covered.get(parent, False):
+			continue
+		folders.append(relative)
+	prefixes = tuple(f"{folder}/" for folder in folders)
+	removed.difference_update([relative for relative in removed if relative.startswith(prefixes)])
+	return folders

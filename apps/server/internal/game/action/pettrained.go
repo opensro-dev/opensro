@@ -90,22 +90,21 @@ type petTrainedStrike struct {
 	mods                                                        companion.Modifiers
 	uses                                                        []petRowUse
 	// ownerState is the owner's 0x3FB1 push after a row was spent.
-	ownerState  []wire.Frame
-	reserved    bool
-	execute     float64 // kill non-bosses below this share of max HP
-	execBleed   float64 // extra execute share against bleeding targets
-	executed    bool    // this strike's Execute raised the last hit to a kill
-	critBonus   float64
-	critWound   float64 // Scent of Blood: crit against bleeding or wounded
-	shatter     float64 // bonus damage share against chilled or immobilized
-	ownerHeal   float64 // owner heal (percent of max HP) at commit
-	petHeal     float64 // pet heal (percent of max HP) at commit
-	passive     int     // passive row whose timer the commit restarts (-1)
-	passiveMs   int64
-	damageBonus float64 // Bloodscent adds once after mitigation.
-	rend        bool
-	rendBleed   bool
-	fixed       uint32 // Retribution's release: fixed damage per target
+	ownerState []wire.Frame
+	reserved   bool
+	execute    float64 // kill non-bosses below this share of max HP
+	execBleed  float64 // extra execute share against bleeding targets
+	executed   bool    // this strike's Execute raised the last hit to a kill
+	critBonus  float64
+	critWound  float64 // Scent of Blood: crit against bleeding or wounded
+	shatter    float64 // bonus damage share against chilled or immobilized
+	ownerHeal  float64 // owner heal (percent of max HP) at commit
+	petHeal    float64 // pet heal (percent of max HP) at commit
+	passive    int     // passive row whose timer the commit restarts (-1)
+	passiveMs  int64
+	rend       bool
+	rendBleed  bool
+	fixed      uint32 // Retribution's release: fixed damage per target
 }
 
 /*
@@ -221,7 +220,7 @@ func (rt *Runtime) petTrainedDecide(step petCombatStep, skill enterworld.SkillRo
 		}
 		run.retribution, run.retribStored = 0, 0
 	}
-	if s, ok := companion.PetSkill(pet, pet.Training.Queued); ok && s.Active && s.Live() &&
+	if s, ok := companion.PetSkill(pet, pet.Training.Queued); step.huntTier == 0 && ok && s.Active && s.Live() &&
 		companion.RowReady(&pet.Training, s.Row, step.nowMs) {
 		if lvl := companion.EffectiveLevel(pet, s, ts.mods); lvl > 0 && rt.petApplyAction(step, &skill, s, lvl, ts) {
 			ts.uses = append(ts.uses, petRowUse{row: s.Row, skill: s, level: lvl})
@@ -229,11 +228,6 @@ func (rt *Runtime) petTrainedDecide(step petCombatStep, skill enterworld.SkillRo
 	}
 	rt.petApplyPassives(step, &skill, ts, level, hpPercent)
 	penguinPlan(step, &skill, ts)
-	if companion.PetKind(pet.Codename) == "Wolf" {
-		damage, crit := wolfDamageBonus(step, 0)
-		ts.damageBonus += damage
-		ts.critBonus += crit
-	}
 	m := ts.mods
 	// Native COS damage lives mainly in the attack block, not the actor's
 	// base attack. Scaling only combat.Stats left equipment almost inert.
@@ -520,7 +514,7 @@ Adjusts the resolved hits of one target: Retribution's fixed damage,
 Shatter, crushing blow and deadly strike, then Execute.
 ================
 */
-func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instance, formulas []combat.Result) {
+func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instance, formulas []combat.Result, bloodDamage float64) {
 	unique := target.IsUnique()
 	total := uint32(0)
 	lastHit := -1
@@ -530,7 +524,7 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 			continue
 		}
 		lastHit = i
-		bonus := ts.damageBonus
+		bonus := bloodDamage
 		if ts.lanceShatter && target.Abnormal != nil && target.Abnormal.Has(abnormal.Frostbite) {
 			bonus += 50
 		}
@@ -564,7 +558,7 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 		return
 	}
 	left := float64(target.CurrentHP - total)
-	if left*100 < float64(target.Ref.MaxHP)*threshold {
+	if left*100 < float64(target.EffectiveMaxHP())*threshold {
 		formulas[lastHit].Damage += target.CurrentHP - total
 		ts.executed = true
 	}

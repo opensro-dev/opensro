@@ -56,8 +56,12 @@ export function worldCursor(
 	entity: EntityState | undefined,
 	local: EntityState | undefined,
 	pressed = false,
-	alt = false
+	alt = false,
+	placing = false
 ): WorldCursor {
+	// Port-only, not native: a Magic POP summon flower waits for a ground
+	// click; the repair hammer's UI cursor (0x96) is the placement cursor.
+	if ( placing ) return 0x96;
 	if ( !entity || entity.appearanceState?.[0] === 2 ) return 0x95;
 	if ( entity.kind === "ground-item" ) return pressed ? 0x9a : 0x99;
 	if ( entity.kind === "teleport" ) return 0xa1;

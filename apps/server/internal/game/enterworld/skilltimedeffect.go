@@ -63,6 +63,8 @@ const (
 	tagTimedRecovery           = 0x69726763 // irgc
 	tagTimedShieldAttack       = 0x73706461 // spda
 	tagTimedIgnoreDefense      = 0x6d736964 // msid
+	tagTimedHeal               = 0x6865616c // heal
+	tagTimedPulse              = 0x70756c73 // puls
 	maxIgnoreDefensePercent    = 100
 	efrKindArea                = 1
 	efrKindField               = 3
@@ -471,9 +473,12 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 			switch {
 			case kind == efrKindArea:
 				result.Area = area
-			case kind == efrKindField && sel != 0 && sel&^(SelectCaster|SelectCharacter|SelectParty) == 0:
+			case kind == efrKindField && sel != 0 &&
+				(sel&^(SelectCaster|SelectCharacter|SelectParty) == 0 || sel == SelectMonster):
 				// A buff field: the hostile (8) and handler (0x20) bits
 				// belong to trap fields, which have their own owner.
+				// Port-only, not native: SelectMonster is the Magic POP
+				// summon flowers' slow field, and it stands alone.
 				result.Field = area
 			default:
 				return
@@ -504,6 +509,18 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		if result.Field.Present && col == 26 {
 			continue
 		}
+		// A field's column 15 is its own range word, not a target reach.
+		// Inferred: the Magic POP flowers author 1000 there while their
+		// reach is the efr radius; every v1.150 field leaves it zero.
+		if result.Field.Present && col == 15 {
+			continue
+		}
+		// A monster field authors the target-required flag (column 22) the
+		// v1.150 monster-targeted rows carry. Port-only, not native: no
+		// v1.150 buff field selects monsters.
+		if result.Field.Present && result.Field.Select == SelectMonster && col == 22 {
+			continue
+		}
 		if fields[col] != "0" {
 			return
 		}
@@ -514,6 +531,10 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		}
 	}
 	duration, defense, movement, musicParameters := false, false, false, false
+	// fieldHeal and pulseMs are the Magic POP summon flowers' field words
+	// (port-only, not native): a field that heals each recipient once per
+	// puls. No v1.150 field carries heal or puls.
+	fieldHeal, pulseMs := false, uint32(0)
 	attributeTags := make(map[uint32]bool)
 	boost := func(b *SkillStatBoost, op SkillInstruction) bool {
 		if b.Present || op.Count != 2 {
@@ -740,6 +761,24 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 				return
 			}
 			result.Recovery = SkillRecoveryRates{Present: true, HP: op.Arguments[0], MP: op.Arguments[1]}
+		case tagTimedHeal:
+			// heal {HP, HP%, MP, MP%} on a field: the field's own pulse
+			// heals each recipient in it. Port-only, not native: no v1.150
+			// field authors heal, and a non-field heal keeps its own
+			// Recovery producer.
+			if fieldHeal || op.Count != 4 || !row.Heal.Present ||
+				op.Arguments[0] != row.Heal.HP || op.Arguments[1] != row.Heal.HPPercent ||
+				op.Arguments[2] != row.Heal.MP || op.Arguments[3] != row.Heal.MPPercent {
+				return
+			}
+			fieldHeal = true
+		case tagTimedPulse:
+			// puls {ms} on a field: its pulse period. Port-only, not native
+			// for a buff field (the Magic POP life flower authors it).
+			if pulseMs != 0 || op.Count != 1 || op.Arguments[0] == 0 {
+				return
+			}
+			pulseMs = op.Arguments[0]
 		case tagTimedElementResistance:
 			if result.Bgra.Mask != 0 || op.Count != 2 || op.Arguments[0] == 0 || op.Arguments[0]&^0x3f != 0 {
 				return
@@ -801,6 +840,14 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 			default:
 				return
 			}
+		case uint32(skillMultiImpactTag), tagProgramIgnoredOneWord:
+			// Port-only, not native: the Magic POP flowers author mc (the
+			// multi-impact tag) and tmc, whose meanings this port does not
+			// know. On a field both are accepted and ignored; elsewhere the
+			// row keeps its own refusal.
+			if !result.Field.Present {
+				return
+			}
 		case tagCbuf: // cbuf + dura enters the owner timed-job path
 			result.Persistent = true
 		case skillTagSummon:
@@ -826,7 +873,12 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 	// The server installs one link slot per effect (+0x478, +0x3E0, +0x480,
 	// +0x47C, in that order); every shipped row authors one kind.
 	kinds := 0
-	if statusBlocks != 0 && !linkScream {
+	// A buff field that selects monsters carries its status blocks into
+	// the field (the Magic POP slow flower's sl). Port-only, not native:
+	// every v1.150 buff field's blocks are the recipients' own and ride a
+	// scream-mask link instead.
+	monsterField := result.Field.Present && result.Field.Select == SelectMonster
+	if statusBlocks != 0 && !linkScream && !monsterField {
 		return
 	}
 	for _, kind := range []bool{linkThreat, linkDamage, linkFence, linkQuota, linkScream} {
@@ -897,6 +949,16 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		musicParameters && !movement && !result.Preemptive.Present && !result.Link.Mana {
 		return
 	}
+	// A field's heal and pulse words are its own (port-only, not native).
+	if (fieldHeal || pulseMs != 0) && !result.Field.Present {
+		return
+	}
+	if result.Field.Present {
+		result.Field.PulseMs = pulseMs
+	}
+	if monsterField && !row.Abnormal.Present() {
+		return
+	}
 	result.Defense = defense
 	attributes := result.Attributes.MaxHP || result.Attributes.Attack || result.Attributes.DamagePenalty ||
 		result.Attributes.DamageRate || result.Attributes.MaxHPPenalty || result.Attributes.DefensePenalty
@@ -910,7 +972,7 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		result.Preemptive.Present || result.Disguise ||
 		result.DamageReturn.Present ||
 		result.DamageToMP || result.Reat.Mask != 0 || result.Real.Mask != 0 || result.Bgra.Mask != 0 || result.Recovery.Present ||
-		result.ShieldAttack.Present || result.IgnoreDefense != 0)
+		result.ShieldAttack.Present || result.IgnoreDefense != 0 || fieldHeal || monsterField)
 	result.Targeted = targeted
 	row.TimedEffect = result
 	if result.Pinned && movement {

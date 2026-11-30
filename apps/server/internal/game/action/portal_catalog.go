@@ -18,6 +18,7 @@ package action
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"opensro.online/server/internal/data/texttable"
 	"path/filepath"
@@ -30,6 +31,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 )
 
 // Both tables remain server-owned. The request carries neither a price nor a
@@ -348,4 +350,37 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 	}
 	c.walkIns = walkIns
 	return c, nil
+}
+
+/*
+================
+bindArenaManagerSource
+
+The Muhan hub's teleport row (227, GATE_ARENA_MANAGER) names its
+source as characterdata 26790, the later client's arena manager. A
+tree that already carries the manager (Alexandria brings row 24642
+under the same codename) spawns that row instead (#4866), so the hub
+is bound to whichever row the roster spawns under the manager's
+codename. The 26790 key stays: a tree without the row spawns 26790.
+The loaded catalogue is shared across runtimes (portalCatalogParses)
+and nothing writes to it, so the binding goes on a copy of the source
+map and the copy is returned.
+================
+*/
+func bindArenaManagerSource(catalog *portalCatalog, roster []simulation.NpcDef) *portalCatalog {
+	id, ok := catalog.sources[styria.ManagerRefObjID]
+	if !ok {
+		return catalog
+	}
+	bound := *catalog
+	bound.sources = maps.Clone(catalog.sources)
+	for _, npc := range roster {
+		if npc.Codename != styria.ManagerCodename || npc.RefObjID == styria.ManagerRefObjID {
+			continue
+		}
+		if _, taken := bound.sources[npc.RefObjID]; !taken {
+			bound.sources[npc.RefObjID] = id
+		}
+	}
+	return &bound
 }

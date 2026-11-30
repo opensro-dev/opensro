@@ -8,6 +8,7 @@ nasrun_test.go - the Spirit is classified by TID3, the avatars by TID4
 package nasrun
 
 import (
+	"os"
 	"testing"
 
 	"opensro.online/server/internal/game/item/wire"
@@ -52,6 +53,34 @@ func TestEnabledIsOffUnlessNamed(t *testing.T) {
 	for value, want := range map[string]bool{"": false, "off": false, "0": false, "maybe": false, "1": true, " ON ": true, "true": true} {
 		if Enabled(value) != want {
 			t.Errorf("Enabled(%q) = %v", value, !want)
+		}
+	}
+}
+
+/*
+================
+TestUniqueDropsEnabledRequiresBothSwitches
+
+The same predicate wires Runtime.NasrunTokens, the honor goods and the
+mall restriction. An unset or unknown value in either switch stays off.
+================
+*/
+func TestUniqueDropsEnabledRequiresBothSwitches(t *testing.T) {
+	values := []struct {
+		value string
+		on    bool
+	}{
+		{"", false}, {"off", false}, {"0", false}, {"unknown", false},
+		{"on", true}, {"1", true}, {" TRUE ", true},
+	}
+	for _, system := range values {
+		for _, uniqueDrops := range values {
+			t.Setenv(Env, system.value)
+			t.Setenv(UniqueDropsEnv, uniqueDrops.value)
+			want := system.on && uniqueDrops.on
+			if got := UniqueDropsEnabled(os.Getenv); got != want {
+				t.Fatalf("system=%q uniqueDrops=%q: enabled=%v, want %v", system.value, uniqueDrops.value, got, want)
+			}
 		}
 	}
 }

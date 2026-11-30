@@ -32,6 +32,7 @@ from test_nasrun_import import archive_bytes, utf16  # noqa: E402
 # Native ids the output tree holds (v1.150 rows) and the later ids of the
 # fixture's v1.696 rows; the import must never keep a later id.
 NATIVE_BOX = 10129
+NATIVE_STONE = 10130
 NATIVE_GEAR = 4140
 LATER_EVENT_SWORD = 25833
 LATER_EVENT_BOW = 25834
@@ -88,6 +89,63 @@ def flower_row():
 
 
 # ================
+# flower_kind_row
+#
+# One v1.696 structure row (104 columns): 1/2/1/8, its model and the
+# default skill id in the later layout's column 83.
+# ================
+def flower_kind_row(number, identity, skill):
+	row = ["0"] * 104
+	row[0], row[1], row[2] = "1", str(identity), f"STRUCTURE_SUMMON_FLOWER_{number:02d}"
+	row[4], row[5] = row[2], "SN_" + row[2]
+	row[9:13] = ["1", "2", "1", "8"]
+	row[14] = "3"
+	row[52] = f"Item\\etc\\summon_flower_{number:02d}.bsr"
+	row[59] = "100000"
+	row[83] = str(skill)
+	return row
+
+
+# ================
+# skill_row
+#
+# One v1.696 skilldata row in the 118-column shape: the id, the codename
+# and a tail whose tags stage_kinds only has to read the identity from.
+# ================
+def skill_row(identity, code):
+	row = ["0"] * 118
+	row[0], row[1], row[3] = "1", str(identity), code
+	return row
+
+
+# ================
+# effect_rows
+#
+# The later client's presentation shards: one animation set and one
+# effect stage per flower skill and structure effect.
+# ================
+def stage_row(identity, name, base):
+	row = ["0"] * 30
+	row[0], row[1], row[2], row[3] = "1", str(identity), name, base
+	row[4], row[6], row[16] = "ACT_L", "FALSE", "MOV_NONE,0,0,0"
+	return row
+
+
+def effect_rows():
+	anims, stages = [], []
+	for number in range(1, 6):
+		base = f"EFFECT_AM_STRUCTURE_SUMMON_FLOWER_{number:02d}"
+		anims.append(["1", str(2768 + number), base, base, "0", "FALSE"])
+		stages.append(stage_row(6145 + number * 2 - 1, base + "_1", base))
+		stages.append(stage_row(6146 + number * 2 - 1, base + "_2", base))
+	for identity in (37193, 37194, 37195, 37196, 37197):
+		anims.append(["1", str(2768 + identity - 37192), f"SKILL_{identity}", f"SKILL_SUMMON_FLOWER_{identity - 37192:02d}", "0", "FALSE"])
+	anims.append(["1", "2775", "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD", "0", "0"])
+	stages.append(stage_row(6157, "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD"))
+	return anims, stages
+
+
+# ================
 # pool_row
 #
 # One v1.696 gachaitemset row: twenty columns, the level cap at 16.
@@ -125,7 +183,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# tables, and an output tree holding the native rows, the machine NPC
 	# and the text tables. pool_rows and later_items override the defaults.
 	# ================
-	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME):
+	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=()):
 		later, native, output = base / "later", base / "native", base / "output"
 		text_root = output / pop.TEXT_ROOT
 		text_root.mkdir(parents=True)
@@ -134,7 +192,7 @@ class MagicPopImportTest(unittest.TestCase):
 		if later_items is None:
 			later_items = [
 				gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1),
-				gear_row("ITEM_EVENT_CH_BOW_10_A_RARE", LATER_EVENT_BOW, 28, sockets="0"),
+				gear_row("ITEM_EVENT_CH_BOW_09_A_RARE", LATER_EVENT_BOW, 25, sockets="0"),
 				gear_row("ITEM_EVENT_CH_SWORD_11_A_RARE", LATER_DEGREE11, 31),
 				plain_row("ITEM_EVENT_SKILLPOINT_SCROLL", LATER_SP_SCROLL, ("3", "3", "3", "12")),
 				flower_row(),
@@ -146,7 +204,7 @@ class MagicPopImportTest(unittest.TestCase):
 		if pool_rows is None:
 			pool_rows = [
 				pool_row(1, LATER_EVENT_SWORD, 3000, 1),
-				pool_row(1, LATER_EVENT_BOW, 8, 2, min_level=91),
+				pool_row(1, LATER_EVENT_BOW, 30, 2, min_level=81),
 				pool_row(1, LATER_DEGREE11, 5, 3, min_level=101),
 				pool_row(1, LATER_PET2, 300, 4),
 				pool_row(1, 88888, 30, 5),
@@ -156,13 +214,41 @@ class MagicPopImportTest(unittest.TestCase):
 				pool_row(3, LATER_EVENT_SWORD, 3000, 9),
 				pool_row(1, LATER_EVENT_SWORD, 3000, 10, enabled="0"),
 			]
-		names = [text_row("SN_ITEM_CH_BOW_10_A_RARE", "Bow ten"),
+		names = [text_row("SN_ITEM_CH_BOW_09_A_RARE", "Bow nine"),
 			text_row("SN_ITEM_EVENT_SKILLPOINT_SCROLL", "Skill point scroll"),
-			text_row("SN_ITEM_ETC_SUMMON_FLOWER_01", "Summon flower")]
+			text_row("SN_ITEM_ETC_SUMMON_FLOWER_01", "Summon flower")] + [
+			text_row(f"SN_SKILL_SUMMON_FLOWER_{number:02d}", f"Flower skill {number}") for number in range(1, 6)
+		] + list(extra_names)
+		anims, stages = effect_rows()
 		self.media = archive_bytes({
 			"itemdata.txt": utf16([["itemdata_25000.txt"]]),
 			"itemdata_25000.txt": utf16(later_items),
+			"characterdata.txt": utf16([["characterdata_41300.txt"]]),
+			"characterdata_41300.txt": utf16([
+				flower_kind_row(number, 41224 + number, 37192 + number) for number in range(1, 6)
+			]),
+			"skilldata.txt": utf16([["skilldata_37200.txt"]]),
+			# v1.696 has five flower skill rows; the death base is an
+			# animation/effect base alone, with no skilldata row.
+			"skilldata_37200.txt": utf16([
+				skill_row(37192 + number, f"SKILL_SUMMON_FLOWER_{number:02d}") for number in range(1, 6)
+			]),
+			# v1.696 ships the old table as a stub; the rows live in the shards.
+			"skilleffect.txt": utf16([["0"]]),
+			"Skillaniset.txt": utf16(anims),
+			"Skilleffectset.txt": utf16(stages),
+			"characterinfo.txt": utf16([
+				["1", str(1386 + number), f"STRUCTURE_SUMMON_FLOWER_{number:02d}",
+					"STRUCTURE_SUMMON_FLOWER_01", "1.8", "none", "none", "none",
+					"SKILL_SUMMON_FLOWER_01_DEAD", "none", "0,14,-20", "none", "none", "0", "0"]
+				for number in range(1, 6)
+			]),
 			"textdata_equip&skill.txt": utf16(names),
+			"textdata_object.txt": utf16([
+				["1", str(10433 + number), f"SN_STRUCTURE_SUMMON_FLOWER_{number:02d}", "flower",
+					"0", "0", "0", "0", "0", "Flower", "0", "0", "0", "Flower", "Flower", "Flower", "Flower"]
+				for number in range(1, 6)
+			]),
 			"gachaitemset.txt": utf16(pool_rows),
 			"gachanpcmap.txt": utf16([["1", "9251", "1", "2", "3", "4"]]),
 			"refgachatreeforclientuidata.txt": utf16([
@@ -176,12 +262,20 @@ class MagicPopImportTest(unittest.TestCase):
 			]),
 		})
 		native_items = [plain_row("ITEM_CH_TBLADE_07_A_RARE", NATIVE_GEAR, ("3", "1", "6", "4")),
-			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1"))]
+			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1")),
+			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", NATIVE_STONE, ("3", "3", "11", "7"))]
 		(text_root / "itemdata.txt").write_bytes(utf16([["itemdata_5000.txt"]]))
 		(text_root / "itemdata_5000.txt").write_bytes(utf16(native_items))
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
 		(text_root / "characterdata.txt").write_bytes(utf16([["characterdata_9000.txt"]]))
 		(text_root / "characterdata_9000.txt").write_bytes(utf16([machine_row]))
+		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_9000.txt"]]))
+		(text_root / "skilldata_9000.txt").write_bytes(utf16([]))
+		# The native section order (characterInfo first, where the section
+		# writer inserts rows).
+		(text_root / "skilleffect.txt").write_bytes(utf16([
+			["#section", "characterInfo"], ["#section", "skillaniset2"], ["#section", "skilleffectset"],
+		]))
 		native_names = utf16([text_row("SN_ITEM_CH_SWORD_01_A_RARE", "Sword one")])
 		(text_root / pop.NAME_TABLE).write_bytes(native_names)
 		(native / pop.TEXT_ROOT / pop.NAME_TABLE).write_bytes(native_names)
@@ -201,9 +295,11 @@ class MagicPopImportTest(unittest.TestCase):
 
 		def open_archives(stack, root, source):
 			self.assertIs(source, avatars.V1696_SOURCE)
-			return {"Media": (data, index)}, {"Media": "fixture"}
+			return {"Media": (data, index), "Data": (data, index), "Particles": (data, index)}, \
+				{"Media": "fixture", "Data": "fixture", "Particles": "fixture"}
 
 		self.closure_worn = {}
+		self.model_seeds = []
 
 		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
 			self.closure_rows += [row[items.CODENAME] for row in rows]
@@ -214,9 +310,18 @@ class MagicPopImportTest(unittest.TestCase):
 			target.write_bytes(b"icon")
 			return [{"archive": "Media", "path": path, "source": "later", "sha256": "x"}]
 
+		def copy_resource_closure(seeds, native_root, output_root, archives, posture=None):
+			self.model_seeds += sorted(seed[1] for seed in seeds)
+			path = "etc/summon_flower_01.bsr"
+			target = output_root / shared.FOLDERS["Data"] / path
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_bytes(b"model")
+			return [{"archive": "Data", "path": path, "source": "later", "sha256": "x"}]
+
 		with mock.patch.object(avatars, "open_archives", open_archives), \
 				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
-				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
+				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
+				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return pop.add_magic_pop(native, output, later, env=env)
 
 	# ================
@@ -258,9 +363,9 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertEqual(by_entry["8"][pop.POOL_REWARD], str(NATIVE_BOX))
 			# Imported items take their fresh ids.
 			self.assertEqual(by_entry["1"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_SWORD_01_A_RARE"]))
-			self.assertEqual(by_entry["2"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_10_A_RARE"]))
+			self.assertEqual(by_entry["2"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_09_A_RARE"]))
 			# Every other column is the later row's.
-			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "91")
+			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "81")
 			self.assertEqual(by_entry["1"][8], "[BIIV]<M:str,1,3><M:int,1,3><O:3>")
 			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 3})
 			# The lose set keeps every native prize (owner, 2026-11-28).
@@ -269,6 +374,45 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: PET2 fellow pet scroll": 1, "dropped: degree 11": 1,
 			})
+
+	# ================
+	# test_tier_odds_and_degree_ten_gear
+	#
+	# The owner's balance (2026-11-30): a degree's Star chance is the
+	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
+	# leaves the pool, and so does the Luck stone (a shop good), while
+	# the degree-10 argument never touches expendables as such.
+	# ================
+	def test_tier_odds_degree_ten_and_shop_stones(self):
+		later_items = [
+			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
+			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
+			gear_row("ITEM_EVENT_CH_SPEAR_01_C_RARE", 41003, 3),
+			gear_row("ITEM_EVENT_CH_BOW_10_A_RARE", 41004, 28),
+			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", 41005, ("3", "3", "11", "7")),
+			flower_row(),
+		]
+		pool_rows = [
+			pool_row(1, 41001, 3000, 1), pool_row(1, 41002, 3000, 2),
+			pool_row(1, 41003, 3000, 3), pool_row(1, 41004, 8, 4, min_level=91),
+			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
+		]
+		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
+			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root), pool_rows, later_items,
+				extra_names=extra_names)
+			summary = self.run_import(later, native, output, {})
+			rows = self.pool(text_root)
+			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
+			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
+			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
+			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
+			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
+			self.assertEqual(summary["pool"]["dropped"], {
+				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
+			})
+			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
 
 	# ================
 	# test_imports_missing_gear_and_lose_expendables
@@ -281,7 +425,7 @@ class MagicPopImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {})
-			gear = ["ITEM_EVENT_CH_BOW_10_A_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"]
+			gear = ["ITEM_EVENT_CH_BOW_09_A_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"]
 			carried = ["ITEM_ETC_SUMMON_FLOWER_01", "ITEM_EVENT_SKILLPOINT_SCROLL"]
 			self.assertEqual(sorted(summary["items"]), sorted(gear + carried))
 			self.assertEqual(sorted(self.closure_rows), sorted(summary["items"]))
@@ -300,13 +444,90 @@ class MagicPopImportTest(unittest.TestCase):
 			manifest = (text_root / "itemdata.txt").read_bytes().decode("utf-16")
 			self.assertIn(pop.ITEM_SHARD, manifest)
 			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
-			self.assertIn("Bow ten", names)
-			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_10_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
-				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"])
+			self.assertIn("Bow nine", names)
+			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_09_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
+				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"] + [
+				f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)])
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["items"], summary["items"])
-			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow ten"), 1)
+			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow nine"), 1)
 			self.assertEqual((text_root / "itemdata.txt").read_bytes().decode("utf-16").count(pop.ITEM_SHARD), 1)
+
+	# ================
+	# test_flowers_stage_kinds_skills_and_effects
+	#
+	# All five structure kinds are staged in this layer's character shard
+	# with remapped ids, their default-skill links rewritten, their names and
+	# characterinfo rows added, and their ambient animation sets present.
+	# The event flower items stay out.
+	# ================
+	def test_flowers_stage_kinds_skills_and_effects(self):
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root))
+			summary = self.run_import(later, native, output, {})
+			kinds = {row[2]: row for row in
+				(line.split("\t") for line in (text_root / pop.CHARACTER_SHARD).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertEqual(sorted(kinds), sorted(f"STRUCTURE_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)))
+			skills = {row[3]: int(row[1]) for row in
+				(line.split("\t") for line in (text_root / pop.SKILL_SHARD).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertEqual(set(skills), {f"SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)})
+			self.assertNotIn(37193, skills.values())
+			for number in range(1, 6):
+				kind = kinds[f"STRUCTURE_SUMMON_FLOWER_{number:02d}"]
+				self.assertEqual(int(kind[89]), skills[f"SKILL_SUMMON_FLOWER_{number:02d}"])
+			manifest = (text_root / "characterdata.txt").read_bytes().decode("utf-16")
+			self.assertIn(pop.CHARACTER_SHARD, manifest)
+			names = {row[1]: row for row in
+				(line.split("\t") for line in (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").splitlines()
+					if line.strip())}
+			self.assertIn("Flower", names["SN_STRUCTURE_SUMMON_FLOWER_01"][8])
+			# The skills' own names are staged; v1.696 ships no skill
+			# description rows, so those are reported, never invented.
+			for number in range(1, 6):
+				text = names[f"SN_SKILL_SUMMON_FLOWER_{number:02d}"][8]
+				self.assertEqual(text, f"Flower skill {number}")
+			self.assertEqual(sorted(summary["absentTexts"]),
+				[f"SN_SKILL_SUMMON_FLOWER_{number:02d}_TT_DESC" for number in range(1, 6)])
+			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			self.assertIn("EFFECT_AM_STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertIn("STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
+			self.assertEqual(sorted(self.model_seeds),
+				[f"item/etc/summon_flower_{number:02d}.bsr" for number in range(1, 6)])
+			self.assertNotIn("ITEM_EVENT_SUMMON_FLOWER_02", summary["items"])
+			again = self.run_import(later, native, output, {})
+			self.assertEqual(again["characters"], summary["characters"])
+			self.assertEqual(again["skills"], summary["skills"])
+
+	# ================
+	# test_off_reaps_the_flower_closure
+	#
+	# The off path takes the flower kinds, skills, effects and skill names
+	# back out: the shards leave both manifests and the tree, and the
+	# skilleffect.txt and textdataname.txt rows this layer added are gone.
+	# ================
+	def test_off_reaps_the_flower_closure(self):
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root))
+			summary = self.run_import(later, native, output, {})
+			self.assertTrue(summary["enabled"])
+			self.assertTrue((text_root / pop.CHARACTER_SHARD).exists())
+			self.assertTrue((text_root / pop.SKILL_SHARD).exists())
+			reaped = pop.add_magic_pop(native, output, None, env={pop.FLAG: "off"})
+			self.assertFalse(reaped["enabled"])
+			for name in (pop.CHARACTER_SHARD, pop.SKILL_SHARD):
+				self.assertFalse((text_root / name).exists(), name)
+			for manifest, shard in (("characterdata.txt", pop.CHARACTER_SHARD), ("skilldata.txt", pop.SKILL_SHARD)):
+				self.assertNotIn(shard, (text_root / manifest).read_bytes().decode("utf-16"))
+			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
+			self.assertNotIn("SN_STRUCTURE_SUMMON_FLOWER_01", names)
+			self.assertNotIn("SN_SKILL_SUMMON_FLOWER_01", names)
+			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			self.assertNotIn("STRUCTURE_SUMMON_FLOWER_01", effects)
+			self.assertNotIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
+			self.assertFalse((output / pop.MARKER).exists())
 
 	# ================
 	# test_tables_and_labels
@@ -409,11 +630,13 @@ class MagicPopImportTest(unittest.TestCase):
 			"ITEM_ETC_E090429_ROC_M": "pending: Roc flag",
 			"ITEM_ETC_E090429_GACHA_ROC_W": "pending: Roc flag",
 			"ITEM_ETC_E060529_GACHA_GOLDDRAGONFLAG_F": "pending: gold dragon flag",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01": "dropped: shop stone",
+			"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10": "dropped: shop stone",
 		}
 		for code, reason in cases.items():
 			self.assertTrue((pop.withheld_reason(code) or "").startswith(reason), code)
 		for code in ("ITEM_EVENT_CH_SWORD_01_A_RARE", "ITEM_ETC_E060517_MON_GENERATION_BOX",
-				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_01",
+				"ITEM_ETC_E060529_GOLDDRAGONFLAG_M", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_01",
 				# The lose set ships as native (owner, 2026-11-28).
 				"ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100",
 				"ITEM_ETC_SUMMON_FLOWER_05", "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA"):

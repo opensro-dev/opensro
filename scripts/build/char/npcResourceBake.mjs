@@ -92,8 +92,13 @@ function buildRetailAnimationCatalog( bsr, clips ) {
 }
 
 // The default-set motions bakeCharacterResource requires of a monster resource.
+// A death model needs only death (4): 8E64F0 asks for deathLoop (0x24) too,
+// but 8E7150 returns without playing when neither the current nor the default
+// set has the state, so a death BSR without one is native data (v1.696
+// yuno_die.bsr, #4864). Requiring 4 is an inference: it is the one motion
+// 8E64F0 plays on a body that is dying, so a death BSR without it is broken.
 export const BODY_REQUIRED_STATES = [ 0 ];
-export const DEATH_REQUIRED_STATES = [ 4, 36 ];
+export const DEATH_REQUIRED_STATES = [ 4 ];
 const nonDefaultSkillStatesByTomb = new Map();
 
 /*
@@ -307,8 +312,7 @@ Bake one character BSR resource. Primary RefObj models and secondary
 CICRide models use the same native resource loader, so they must share one
 compiler path as well; only the manifest identity differs. requiredStates
 are the default-set motions a monster resource cannot lack: stand (0) for a
-body, death and deathLoop (4, 36) for a characterInfo death model, which
-8E64F0 only ever plays those two motions on.
+body, death (4) for a characterInfo death model (DEATH_REQUIRED_STATES).
 ================
 */
 export async function bakeCharacterResource(
@@ -343,6 +347,15 @@ export async function bakeCharacterResource(
 				slotForMesh: ( _mp, i ) => primSlot( i )
 			} ) :
 			await assembleStaticBsrModel( bsrPath );
+	}
+	// A BSR that authors no animation table at all (the archive's four
+	// balloons: pet_bear_a reskins with 0 paths and 0 sets) has nothing for
+	// native CPrimAnimation to open, so the client draws it in its bind pose.
+	// Its required states do not apply; one that authors a table but lacks a
+	// required state still fails below.
+	const authoredStatic = !bsr.animationPaths?.length && !bsr.animationSets?.length;
+	if ( authoredStatic && isMob && requiredStates.length ) {
+		console.log( `[npc] ${bsrPath}: authors no animation table; published in its bind pose` );
 	}
 	const clips = [];
 	const movementRules = isMob ?
@@ -379,7 +392,7 @@ export async function bakeCharacterResource(
 	) {
 		const state = findDefaultAnimationState( bsr, stateId );
 		if ( !state?.animationPath ) {
-			if ( isMob && requiredStates.includes( stateId ) ) {
+			if ( isMob && !authoredStatic && requiredStates.includes( stateId ) ) {
 				throw new Error( `${bsrPath} has no authored default animation state ${stateId} (${role})` );
 			}
 			continue;

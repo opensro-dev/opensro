@@ -16,7 +16,7 @@ import { groundClipFeet, groundedBanBasename } from "./clipGrounding.mjs";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defaultMotionClipPaths, findDefaultAnimationSet, pickAnimationSetStateClip } from "./animationUtils.mjs";
-import { parseBan, parseBsk, parseCharacterBsr, parseSkinnedBms } from "./formats.mjs";
+import { findBone, parseBan, parseBsk, parseCharacterBsr, parseSkinnedBms } from "./formats.mjs";
 import { parseJmxResourceBsr } from "../world/objects/formats.mjs";
 import { loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
 import { isMainScript } from "../shared/fsUtils.mjs";
@@ -306,7 +306,7 @@ export async function assembleAvatar( bsrAssetPath, options = {} ) {
 		let resolvedBoneCount = 0;
 		const bakeByLocal = new Map(); // local bone index -> {q,t} vertex pre-transform
 		const localToGlobal = mesh.boneNames.map( ( bn, localIndex ) => {
-			const gi = skeleton.byName.get( bn );
+			const gi = findBone( skeleton, bn );
 			// A direct name match can still be a COLLISION (item-private "Bone01" vs an
 			// unrelated donor "Bone01"): natively item hierarchies resolve inside the item's
 			// own CRTBranch, never against the wearer. Let the caller veto via bind compare.

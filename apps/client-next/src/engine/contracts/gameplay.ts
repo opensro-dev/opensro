@@ -534,6 +534,9 @@ export type GameplayCommand =
 		// target weapon's new fourth TypeID; targetSlot names the weapon.
 		readonly weaponKind?: number;
 	}
+	// Port-only, not native: cancel a Magic POP summon flower's placement
+	// mode (right-click, Escape, or the slot changing or emptying).
+	| { readonly kind: "summon-flower-cancel"; }
 	| {
 		readonly kind: "crest-register";
 		readonly slot: number;
@@ -1063,6 +1066,15 @@ export interface GameplayState extends MoverPublication {
 	readonly equipmentSets?: readonly import("@/engine/foundation/gameplay/equipment-sets").EquipmentSet[];
 	readonly abnormalRecords?: readonly import("@/engine/foundation/gameplay/abnormal-snapshot").AbnormalRecord[];
 	readonly selectionDecal?: SelectionDecal | null;
+	// Port-only, not native: the bag row of a Magic POP summon flower
+	// waiting for its ground click (summon-flower placement mode). The
+	// worker owns the arm; the main thread draws the placement cursor and
+	// routes the ground click through it. Cleared by the placement, the
+	// explicit cancel, or the row leaving or changing.
+	readonly summonFlowerPlacement?: {
+		readonly slot: number;
+		readonly refObjId: number;
+	} | null;
 	readonly notices?: readonly import("@/engine/foundation/gameplay/system-notices").SystemNotice[];
 	readonly partyMatching?: import("@/engine/foundation/gameplay/party-matching").PartyMatching;
 	readonly academy?: import("@/engine/foundation/gameplay/academy").AcademyState;

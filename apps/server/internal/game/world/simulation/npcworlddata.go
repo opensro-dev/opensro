@@ -133,7 +133,7 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 	roster = appendTombBoxes(roster, refs, lookups)
 	// Port-only (#3648): the Styria Clash arena manager joins at its
 	// authored stands while its switch is on (npcstyria.go).
-	return appendArenaManager(roster, lookups)
+	return appendArenaManager(roster, refs, lookups)
 }
 
 // loadNpcStoreGroupIndex projects the exact native lookup chain used by

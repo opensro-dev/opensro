@@ -11,7 +11,7 @@ and stage-0 ops, CEFEffect_Render B153A0), within the character budgets.
 
 ===========================================================================
 */
-import { validTextureStage } from "@/engine/foundation/rendering/texture-stage";
+import { unboundTextureStage, validTextureStage } from "@/engine/foundation/rendering/texture-stage";
 import { validBlend } from "@/engine/foundation/rendering/blend-state";
 import { particleCommandFrames } from "@/engine/foundation/animation/particle-command-frames";
 import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph";
@@ -37,6 +37,10 @@ import {
 	effectProgramKey
 } from "@/engine/foundation/assets/effect-programs";
 import { multiply } from "@/engine/foundation/math/pose-math";
+
+// The frames a zero-frame element's StaticEmit runs over (walk zeroLife):
+// the 60 s effect budget, the longest life any element may have.
+const ZERO_LIFE_EMIT_FRAMES = 60 * EFFECT_FRAMES_PER_SECOND;
 type Operation = {
 	name: string;
 	flags?: number;
@@ -322,6 +326,14 @@ export function compileEffectProgram(
 		}
 		const isLeafAnchor = node.emitterProgram.length === 0 && node.lifeCommand.name === "NeverExtinct" &&
 			node.renderCommand.name === "RenderNone" && node.children.length === 0;
+		// A zero-frame element (later-client Arabia data; v1.150's has none).
+		// AEFE50 extincts only when frame == totalFrames, so natively it never
+		// dies, and B0C290 schedules none of its commands, so its graphs never
+		// run. Its StaticEmit therefore emits until it closes: children are born
+		// over the frame budget. Port-only, not native: the element itself draws
+		// nothing and adds no duration - an endless draw that never receives its
+		// authored colour is a native defect, fixed rather than copied.
+		const zeroLife = node.lifeCommand.name === "NormalTimeExtinct" && node.globalData.totalFrames === 0;
 		if (
 			node.updateProgram?.some( op => op.name !== "ProgramUpdate" ) || node.trailingProgram?.length ||
 			node.preProgram.length || node.postEmitterProgram.length ||
@@ -478,13 +490,13 @@ export function compileEffectProgram(
 		} );
 		const life = node.globalData.totalFrames / EFFECT_FRAMES_PER_SECOND;
 		if (
-			!isLeafAnchor &&
+			!isLeafAnchor && !zeroLife &&
 			(!Number.isInteger( node.globalData.totalFrames ) || !Number.isFinite( life ) || life <= 0 ||
 				life > 60)
 		) {
 			throw new Error( "Effect lifetime exceeds budget" );
 		}
-		if ( !isLeafAnchor ) {
+		if ( !isLeafAnchor && !zeroLife ) {
 			duration = Math.max( duration, life + (births.at( -1 ) ?? 0) / EFFECT_FRAMES_PER_SECOND );
 		}
 		const table = ( name: string, width: number, selected?: Operation ): number[][] => {
@@ -586,7 +598,7 @@ export function compileEffectProgram(
 			} );
 		}
 		if (
-			births.length &&
+			births.length && !zeroLife &&
 			[ "RenderMesh", "RenderPlate", "RenderLinkPipe", "RenderLinkDPipe", "RenderLinkObj" ].includes(
 				render
 			)
@@ -617,16 +629,36 @@ export function compileEffectProgram(
 				if ( !data || mesh.textures.length !== 1 ) {
 					throw new Error( "Missing effect mesh/texture" );
 				}
-				const texture = file.textures[effectProgramKey( mesh.textures[0]! ).replace( /\.ddj$/, ".png" )];
-				if ( !texture ) {
-					throw new Error( "Missing published effect image" );
+				const authoredStage = {
+					colorOp: resource.srcTextureOp,
+					colorArg1: resource.srcTextureArg1,
+					colorArg2: resource.srcTextureArg2,
+					alphaOp: resource.dstTextureOp,
+					alphaArg1: resource.dstTextureArg1,
+					alphaArg2: resource.dstTextureArg2
+				};
+				// An empty texture name loads nothing: the draw binds no texture
+				// (image -1) and stage 0 runs as D3D9 runs it unbound. Only an
+				// empty name means this; a named file missing from the publish
+				// is still refused.
+				const unbound = mesh.textures[0] === "";
+				const textureStage = unbound ? unboundTextureStage( authoredStage ) : authoredStage;
+				if ( !textureStage ) {
+					throw new Error( "Untextured effect mesh reads its texture" );
 				}
-				let image = imagePaths.indexOf( texture );
-				if ( image < 0 ) {
-					image = imagePaths.length;
-					imagePaths.push( texture );
-					if ( imagePaths.length > CHARACTER_IMAGES ) {
-						throw new Error( "Effect image budget exceeded" );
+				let image = -1;
+				if ( !unbound ) {
+					const texture = file.textures[effectProgramKey( mesh.textures[0]! ).replace( /\.ddj$/, ".png" )];
+					if ( !texture ) {
+						throw new Error( "Missing published effect image" );
+					}
+					image = imagePaths.indexOf( texture );
+					if ( image < 0 ) {
+						image = imagePaths.length;
+						imagePaths.push( texture );
+						if ( imagePaths.length > CHARACTER_IMAGES ) {
+							throw new Error( "Effect image budget exceeded" );
+						}
 					}
 				}
 				if ( !compile && ++primitiveCount > CHARACTER_PRIMITIVES ) {
@@ -724,21 +756,21 @@ export function compileEffectProgram(
 							unlit: true,
 							// B153F0..B153F9 disables D3DRS_FOGENABLE for every EFP draw.
 							fogDisabled: true,
-							textureStage: {
-								colorOp: resource.srcTextureOp,
-								colorArg1: resource.srcTextureArg1,
-								colorArg2: resource.srcTextureArg2,
-								alphaOp: resource.dstTextureOp,
-								alphaArg1: resource.dstTextureArg1,
-								alphaArg2: resource.dstTextureArg2
-							}
+							textureStage
 						}
 					}
 				} );
 			}
 		}
 		for ( const child of node.children ) {
-			walk( child, index, compile, births, node.globalData.totalFrames, emitterIndex );
+			walk(
+				child,
+				index,
+				compile,
+				births,
+				zeroLife ? ZERO_LIFE_EMIT_FRAMES : node.globalData.totalFrames,
+				emitterIndex
+			);
 		}
 	}
 	// Validate the entire graph and its cumulative expansion before the

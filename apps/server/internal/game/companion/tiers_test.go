@@ -134,6 +134,7 @@ func TestSequentialPassivesAlwaysUseHighestLearnedBook(t *testing.T) {
 						t.Fatal("sequential passive still manually selectable")
 					}
 				}
+				p.Training.Levels[learned.Index()] = learned.MaxLevel
 			}
 		}
 		Refund(p)

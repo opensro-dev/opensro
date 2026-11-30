@@ -6,7 +6,7 @@ variant_steps.py - each variant importer reruns only on its own change
 build_alexandria_variant.py folds about thirty importers into one tree,
 one after another. The whole-build stamp (variant_stamp.py) could only
 skip all of them or rerun all of them: one changed input cost the whole
-fold, 12-17 minutes, however late the changed input was read (#3993).
+variant_snapshot.fold, 12-17 minutes, however late the changed input was read (#3993).
 
 This module keeps a journal of the last successful build, one entry per
 step: the step's key, the summary it returned, and its recorded effect -
@@ -52,10 +52,10 @@ place would rewrite the other.
 from __future__ import annotations
 
 import builtins
+import concurrent.futures
 import hashlib
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -66,8 +66,10 @@ import variant_settle
 import variant_stamp
 import variant_reuse
 import variant_tree_reads
+import variant_blobs
+import variant_codec
+import variant_snapshot
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
-from prepare_client_resources import file_digest, write_atomically
 from sro_paths import REPO_ROOT, tree_state_root
 
 JOURNAL_FORMAT = "sro-variant-steps"
@@ -79,7 +81,6 @@ JOURNAL_NAME = "variant-steps.json"
 # The keying a step's recorded reads carry when its Node scripts are keyed
 # by what it reaches (scriptReach.mjs); a record without it keyed them whole.
 REACH_KEYING = "reach"
-BLOB_ROOT = "variant-blobs"
 # The chain every build starts from: the empty tree, in this format.
 EMPTY_STATE = hashlib.sha256(f"sro-variant-steps/{JOURNAL_VERSION}".encode("ascii")).hexdigest()
 # The sys.monitoring tool slot the code recorder takes while a step runs
@@ -94,63 +95,12 @@ def journal_path(variant_root: Path) -> Path:
 	return tree_state_root(variant_root) / JOURNAL_NAME
 
 
-# ================
-# blob_path
-# ================
-def blob_path(variant_root: Path, sha: str) -> Path:
-	return tree_state_root(variant_root) / BLOB_ROOT / sha[:2] / sha
-
-
-# ================
-# store_blob_bytes
-#
-# The blob for these bytes, written if the store lacks it.
-# ================
-def store_blob_bytes(variant_root: Path, content: bytes) -> str:
-	sha = hashlib.sha256(content).hexdigest()
-	target = blob_path(variant_root, sha)
-	if not target.exists():
-		write_atomically(target, content)
-	return sha
-
-
-# ================
-# store_blob_file
-#
-# The blob for a file's bytes. Always a copy, never a hard link: a
-# linked blob would share its inode with the tree file, and a rewrite
-# of either in place would rewrite the other.
-# ================
-def store_blob_file(variant_root: Path, source: Path) -> str:
-	sha = file_digest(source)
-	target = blob_path(variant_root, sha)
-	if not target.exists():
-		target.parent.mkdir(parents=True, exist_ok=True)
-		shutil.copy2(source, target)
-	return sha
-
-
-# ================
-# lay_blob
-#
-# Put a blob's bytes at target, as a copy (never a link, for the same
-# reason store_blob_file copies). A target that already holds exactly
-# these bytes is left alone.
-# ================
-def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
-	if target.is_file() and file_digest(target) == sha:
-		return
-	target.parent.mkdir(parents=True, exist_ok=True)
-	if target.exists():
-		target.unlink()
-	shutil.copy2(blob_path(variant_root, sha), target)
-
-
 #============================================================================
 # The read log: what a run opened, and what that costs next time
 #============================================================================
 
-_recording: dict = {"reads": None, "tree": None}
+_last_run: dict = {"writes": None}
+_recording: dict = {"reads": None, "tree": None, "writes": None}
 _hook_installed = False
 
 
@@ -165,6 +115,9 @@ def audit_hook(event, args):
 	tree = _recording["tree"]
 	if tree is not None:
 		tree.audit(event, args)
+	writes = _recording["writes"]
+	if writes is not None:
+		writes.audit(event, args)
 	if event != "open":
 		return
 	reads = _recording["reads"]
@@ -180,6 +133,16 @@ def audit_hook(event, args):
 		return
 	if isinstance(path, (str, os.PathLike)):
 		reads.add(os.fspath(path))
+
+
+# The runner's own modules. Their code runs inside every step (the audit
+# hook's write log and tree recorder) but is no step's code: counted as
+# what a step ran, moving WriteLog into variant_snapshot.py made all 49
+# steps stale.
+RUNNER_CODE = frozenset(
+	str(Path(module.__file__).resolve())
+	for module in (sys.modules[__name__], variant_blobs, variant_codec, variant_snapshot, variant_tree_reads)
+)
 
 
 # ================
@@ -233,6 +196,7 @@ def record_run(run, variant_root: Path | None = None):
 	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
 	_recording["reads"] = reads
 	_recording["tree"] = tree
+	_recording["writes"] = variant_snapshot.WriteLog()
 	builtins.__import__ = recording_import
 	if tree is not None:
 		tree.start()
@@ -244,13 +208,13 @@ def record_run(run, variant_root: Path | None = None):
 		builtins.__import__ = original_import
 		_recording["reads"] = None
 		_recording["tree"] = None
+		_last_run["writes"] = _recording["writes"]
+		_recording["writes"] = None
 		monitoring.set_events(CODE_TOOL, 0)
 		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
 		monitoring.free_tool_id(CODE_TOOL)
-	own = str(Path(__file__).resolve())
-
 	def own_code(paths):
-		return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - {own}
+		return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - RUNNER_CODE
 
 	code = own_code(ran)
 	modules = own_code(getattr(sys.modules.get(name), "__file__", None) for name in imported) - code
@@ -266,81 +230,13 @@ def record_run(run, variant_root: Path | None = None):
 
 
 #============================================================================
-# The journal codec: a step's summary, held exactly
-#============================================================================
-
-
-class Unrecordable(Exception):
-	"""A summary holds a type the journal cannot carry."""
-
-
-# The single-key dicts encode_result writes in place of a value.
-RESULT_MARKERS = ({"@bytes"}, {"@tuple"}, {"@pairs"})
-
-
-# ================
-# encode_result
-#
-# JSON, with bytes held as blobs and tuples kept tuples. A dict keyed by
-# anything but strings (the skill summary's counts by mastery), or one
-# whose keys would read as a marker, is held as its pairs, so it comes
-# back with the same keys. Anything else the journal cannot hold raises
-# Unrecordable, and the step runs on every build and says why.
-# ================
-def encode_result(value, variant_root: Path):
-	if value is None or isinstance(value, (bool, int, float, str)):
-		return value
-	if isinstance(value, bytes):
-		return {"@bytes": store_blob_bytes(variant_root, value)}
-	if isinstance(value, tuple):
-		return {"@tuple": [encode_result(item, variant_root) for item in value]}
-	if isinstance(value, list):
-		return [encode_result(item, variant_root) for item in value]
-	if isinstance(value, dict):
-		if all(isinstance(key, str) for key in value) and set(value) not in RESULT_MARKERS:
-			return {key: encode_result(item, variant_root) for key, item in value.items()}
-		for key in value:
-			if key is not None and not isinstance(key, (bool, int, float, str, tuple)):
-				raise Unrecordable(f"a summary key of type {type(key).__name__}")
-		return {"@pairs": [[encode_result(key, variant_root), encode_result(item, variant_root)]
-			for key, item in value.items()]}
-	raise Unrecordable(f"a summary value of type {type(value).__name__}")
-
-
-# ================
-# decode_result
-# ================
-def decode_result(value, variant_root: Path):
-	if isinstance(value, dict):
-		if set(value) == {"@bytes"}:
-			return blob_path(variant_root, value["@bytes"]).read_bytes()
-		if set(value) == {"@tuple"}:
-			return tuple(decode_result(item, variant_root) for item in value["@tuple"])
-		if set(value) == {"@pairs"}:
-			return {decode_result(key, variant_root): decode_result(item, variant_root)
-				for key, item in value["@pairs"]}
-		return {key: decode_result(item, variant_root) for key, item in value.items()}
-	if isinstance(value, list):
-		return [decode_result(item, variant_root) for item in value]
-	return value
-
-
-#============================================================================
 # Effects: what one step did to the tree
 #============================================================================
 
 
-# ================
-# snapshot
-#
-# {relative path: (size, mtime_ns, absolute)} of the variant's content.
-# ================
-def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
-	return {
-		relative: (stat.st_size, stat.st_mtime_ns, absolute)
-		for relative, absolute, stat in variant_settle.content_files(variant_root)
-	}
-
+# Threads storing one step's effect (effect_between): the stores wait on
+# the disk, so more threads than cores still help.
+EFFECT_STORE_THREADS = 16
 
 # ================
 # effect_between
@@ -350,13 +246,24 @@ def snapshot(variant_root: Path) -> dict[str, tuple[int, int, Path]]:
 # are blobbed as they are found.
 # ================
 def effect_between(variant_root: Path, before: dict, after: dict) -> list[list]:
-	rows = []
+	rows, stores = [], []
 	for relative in sorted(set(before) | set(after)):
 		old, new = before.get(relative), after.get(relative)
 		if new is None:
 			rows.append([relative, None])
 		elif old is None or old[:2] != new[:2]:
-			rows.append([relative, store_blob_file(variant_root, new[2])])
+			rows.append([relative, None])
+			stores.append((len(rows) - 1, new[2]))
+	if not stores:
+		return rows
+	# Each store waits on its file's open and read, not the CPU (a file a
+	# step just wrote costs ~2 ms to open on Windows: the r205 base rerun
+	# spent 104 s of 130 s in open), so the stores run side by side.
+	variant_blobs.load_digests(variant_root)
+	with concurrent.futures.ThreadPoolExecutor(max_workers=EFFECT_STORE_THREADS) as pool:
+		shas = pool.map(lambda store: variant_blobs.store_blob_file(variant_root, store[1]), stores)
+		for (index, _), sha in zip(stores, shas):
+			rows[index][1] = sha
 	return rows
 
 
@@ -411,7 +318,7 @@ def arguments_digest(values) -> str:
 			return {str(key): plain(item) for key, item in value.items()}
 		if value is None or isinstance(value, (bool, int, float, str)):
 			return value
-		raise Unrecordable(f"a step argument of type {type(value).__name__}")
+		raise variant_codec.Unrecordable(f"a step argument of type {type(value).__name__}")
 	return hashlib.sha256(json.dumps(plain(values), sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -453,6 +360,11 @@ class Runner:
 		# (advance): what a step read is looked up in it.
 		self.tree = variant_tree_reads.TreeView()
 		self.records: list[dict] = []
+		# The tree's variant_snapshot.snapshot, taken at the first step that runs and kept
+		# current from each step's writes (variant_snapshot.SnapshotView).
+		self.view: variant_snapshot.SnapshotView | None = None
+		# Recorded files the tree check laid back from the store (repair).
+		self.repaired = 0
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
 
@@ -516,7 +428,12 @@ class Runner:
 			matched += 1
 		if matched == 0:
 			return False
-		if matched < len(names) or matched < len(entries):
+		if body.get("partial") and matched == len(entries):
+			# A build that stopped part way (a failed step, a kill) left its
+			# settled steps journaled (checkpoint): this one resumes after them.
+			print(f"variant steps: resuming after {names[matched - 1]}: "
+				  f"{matched} of {len(names)} steps settled by the last build", flush=True)
+		elif matched < len(names) or matched < len(entries):
 			print(f"variant steps: the step list changed after {names[matched - 1]}: "
 				  f"{matched} of {len(names)} steps keep their record", flush=True)
 		self.journal = entries
@@ -804,6 +721,13 @@ class Runner:
 	# drop): it is removed and names no step. Files whose size and
 	# time still match the settle ledger are trusted unread, as
 	# settle trusts them; the rest are hashed.
+	#
+	# A recorded file that changed or went missing is laid back from
+	# its blob, which holds exactly the bytes the journal names: the
+	# tree is the journal's again and no step reruns for it. Only a
+	# file whose blob is gone names its step. The r205-tree resume
+	# rolled back to base for files the failed later-mall step had
+	# rewritten after the last checkpoint, and replayed 72k files (80 s).
 	# ================
 	def dirty_step(self) -> int | None:
 		expected, owners = self.final_state()
@@ -819,12 +743,28 @@ class Runner:
 			known = ledger.get(relative)
 			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns:
 				continue
-			if file_digest(absolute) != sha and (dirty is None or owners[relative] < dirty):
-				dirty = owners[relative]
+			if variant_blobs.identity_digest(self.variant, absolute, stat) != sha:
+				dirty = self.repair(relative, sha, owners[relative], dirty)
 		for relative, index in owners.items():
-			if relative not in seen and (dirty is None or index < dirty):
-				dirty = index
+			if relative not in seen:
+				dirty = self.repair(relative, expected[relative], index, dirty)
+		if self.repaired:
+			print(f"variant: tree check laid {self.repaired} changed or missing files back from the store", flush=True)
 		return dirty
+
+	# ================
+	# repair
+	#
+	# One recorded file put back to the journal's bytes from its blob.
+	# Returns the dirty step: unchanged when the blob laid it back, else
+	# the earlier of the old one and the file's owner.
+	# ================
+	def repair(self, relative: str, sha: str, owner: int, dirty: int | None) -> int | None:
+		if variant_blobs.blob_path(self.variant, sha).is_file():
+			variant_blobs.lay_blob(self.variant, sha, self.variant / relative)
+			self.repaired += 1
+			return dirty
+		return owner if dirty is None or owner < dirty else dirty
 
 	# ================
 	# rollback
@@ -834,25 +774,33 @@ class Runner:
 	# the walk forward starts from exactly the recorded prefix.
 	# ================
 	def rollback(self, first: int):
-		befores: list[dict[str, str | None]] = []
-		current: dict[str, str] = {}
-		for entry in self.journal or []:
-			befores.append({relative: current.get(relative) for relative, _ in entry["effect"]})
+		# The tree as it stood before step first, and every path a later
+		# step touched: each goes straight to that state (a file two undone
+		# steps changed is not laid back once and then stashed).
+		before_first: dict[str, str] = {}
+		for entry in (self.journal or [])[:first]:
 			for relative, sha in entry["effect"]:
 				if sha is None:
-					current.pop(relative, None)
+					before_first.pop(relative, None)
 				else:
-					current[relative] = sha
-		for index in range(len(self.journal or []) - 1, first - 1, -1):
-			for relative, _ in (self.journal or [])[index]["effect"]:
-				before = befores[index][relative]
-				target = self.variant / relative
-				if before is None:
-					# Kept, not deleted: a rerun step that lays the same file
-					# again takes it back (variant_reuse.py, #4337).
-					variant_reuse.stash(self.variant, relative)
-				else:
-					lay_blob(self.variant, before, target)
+					before_first[relative] = sha
+		touched: dict[str, None] = {}
+		for entry in (self.journal or [])[first:]:
+			for relative, _ in entry["effect"]:
+				touched[relative] = None
+		removed = set()
+		for relative in touched:
+			sha = before_first.get(relative)
+			if sha is None:
+				removed.add(relative)
+			else:
+				variant_blobs.lay_blob(self.variant, sha, self.variant / relative)
+		# Kept, not deleted: a rerun step that lays the same file again
+		# takes it back (variant_reuse.py, #4337).
+		for relative in variant_reuse.stash_folders(self.variant, removed, variant_settle.CONTENT_ROOT):
+			variant_reuse.stash_tree(self.variant, relative)
+		for relative in removed:
+			variant_reuse.stash(self.variant, relative)
 		# Directories the undone steps leave empty go with them.
 		content = self.variant / variant_settle.CONTENT_ROOT
 		if content.is_dir():
@@ -879,6 +827,8 @@ class Runner:
 			value, how = self.settle_step(index)
 		finally:
 			build_progress.end_step()
+		if how == "ran":
+			self.checkpoint()
 		# One line a step, so a slow build names the step that cost it (#4251).
 		print(f"step {self.steps[index]['name']}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
 		return value
@@ -895,21 +845,23 @@ class Runner:
 		if entry is not None and index < self.first:
 			self.records.append(self.reached_entry(step, entry))
 			self.advance(entry["effect"])
-			return decode_result(entry["result"], self.variant), "current"
+			return variant_codec.decode_result(entry["result"], self.variant), "current"
 		# Every earlier step is settled, so their results are in hand.
 		later = tuple(step["later"]()) if step["later"] else ()
 		later_key = arguments_digest(later) if later else ""
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
-		if now is not None and entry.get("key") == parts_key(step["name"], now):
+		# A replay lays the effect from the store; with a blob gone it
+		# cannot, so the step runs (a cleared or damaged store).
+		if now is not None and entry.get("key") == parts_key(step["name"], now) and variant_blobs.blobs_present(self.variant, entry["effect"]):
 			for relative, sha in entry["effect"]:
 				target = self.variant / relative
 				if sha is None:
 					target.unlink(missing_ok=True)
 				else:
-					lay_blob(self.variant, sha, target)
+					variant_blobs.lay_blob(self.variant, sha, target)
 			self.records.append(self.reached_entry(step, entry))
 			self.advance(entry["effect"])
-			return decode_result(entry["result"], self.variant), "replayed"
+			return variant_codec.decode_result(entry["result"], self.variant), "replayed"
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
@@ -917,17 +869,35 @@ class Runner:
 			moved = [name for name in now if was.get(name) != now[name]] if was else ["result not journaled"]
 			print(f"step {step['name']}: stale: {', '.join(moved)}", flush=True)
 		arguments = step["arguments"] + later
-		before = snapshot(self.variant)
+		started = time.perf_counter()
+		if self.view is None:
+			self.view = variant_snapshot.SnapshotView(self.variant)
+		before = self.view.copy()
+		viewed = time.perf_counter()
 		value, reads, code, imported, functions, tree_reads = record_run(
 			lambda: step["function"](*arguments), self.variant
 		)
-		effect = effect_between(self.variant, before, snapshot(self.variant))
+		ran = time.perf_counter()
+		log = _last_run["writes"]
+		if log is not None and log.opaque is None and any(
+				os.path.normcase(path).startswith(variant_tree_reads.PACKAGE_CODE) for path in code):
+			log.opaque = "ran installed package code"
+		self.view.advance(log)
+		effect = effect_between(self.variant, before, self.view.copy())
+		# Said per step, so a slow step names whether the importer or the
+		# record of what it changed cost it.
+		print(
+			f"step {step['name']}: importer {ran - viewed:.1f} s, effect {time.perf_counter() - ran:.1f} s "
+			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'})"
+			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > 0.05 else ""),
+			flush=True,
+		)
 		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}
 		try:
-			encoded = encode_result(value, self.variant)
+			encoded = variant_codec.encode_result(value, self.variant)
 			parts = self.key_parts(step, classified, self.state, later_key, self.tree)
 			key = parts_key(step["name"], parts)
-		except Unrecordable as refusal:
+		except variant_codec.Unrecordable as refusal:
 			# Said, not silent: the skills step reran on every build for an
 			# int-keyed summary nobody saw (#4251).
 			print(f"step {step['name']}: not journaled ({refusal}); it runs on every build", flush=True)
@@ -969,11 +939,30 @@ class Runner:
 		self.tree.apply(effect)
 
 	# ================
+	# checkpoint
+	#
+	# The steps settled so far, journaled as a partial build after each
+	# step that ran. r205's variant root failed in its last step after
+	# 40 min and, with the journal written only by finish, the next build
+	# ran every step again; a partial journal is a prefix load() matches
+	# whole, so the next build replays it and runs from the failed step.
+	# Steps that only replayed or were current change nothing the last
+	# checkpoint lacks except their records, which the next one carries.
+	# ================
+	def checkpoint(self):
+		variant_blobs.save_digests(self.variant)
+		state_document.write_document(
+			journal_path(self.variant), JOURNAL_FORMAT, "journal",
+			{"arguments": self.arguments, "steps": self.records, "partial": True}, JOURNAL_VERSION
+		)
+
+	# ================
 	# finish
 	#
 	# Journal the build that succeeded, in the state beside the tree.
 	# ================
 	def finish(self):
+		variant_blobs.save_digests(self.variant)
 		state_document.write_document(
 			journal_path(self.variant), JOURNAL_FORMAT, "journal",
 			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION

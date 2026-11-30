@@ -34,6 +34,7 @@ import {
 	WOLF_EFFECT_MAX_PARTS,
 	WOLF_EFFECT_SECONDS,
 	wolfEffectSound,
+	isWolfHuntLunge,
 	wolfEffectKind,
 	wolfEffectParts
 } from "@/engine/foundation/animation/wolf-effects";
@@ -580,6 +581,7 @@ export function createCharacterEffects(
 	const shields = new Map<
 		number,
 		{
+			hunt: boolean;
 			revision: number;
 			gid: number;
 			innerGid: number;
@@ -2643,7 +2645,9 @@ export function createCharacterEffects(
 				for ( const gid of counterPulses.keys() ) if ( !byGid.has( gid ) ) counterPulses.delete( gid );
 				// Port-only world-size shells follow each recipient pose, without inheriting model/root transforms.
 				for ( const entity of byGid.values() ) {
-					const shield = entity.shield;
+					const iron = entity.shield, hunt = entity.huntShield;
+					const useHunt = !!hunt?.amount && (!iron?.amount || hunt.untilMs >= iron.untilMs);
+					const shield = useHunt ? hunt : iron ?? hunt;
 					if ( !shield ) continue;
 					let visual = shields.get( entity.gid );
 					const newWard = !visual || visual.burst || now >= visual.until;
@@ -2662,6 +2666,7 @@ export function createCharacterEffects(
 					const nextUntil = now + (shield.untilMs - shield.atMs) / 1000;
 					if ( !visual ) {
 						visual = {
+							hunt: useHunt,
 							revision: shield.revision,
 							gid: allocate(),
 							innerGid: allocate(),
@@ -2672,8 +2677,9 @@ export function createCharacterEffects(
 							shook: false
 						};
 						shields.set( entity.gid, visual );
-					} else if ( visual.revision !== shield.revision ) {
+					} else if ( visual.revision !== shield.revision || visual.hunt !== useHunt ) {
 						visual.revision = shield.revision;
+						visual.hunt = useHunt;
 						if ( shield.burst ) {
 							if ( !visual.burst ) {
 								visual.at = now;
@@ -3972,14 +3978,14 @@ export function createCharacterEffects(
 				// look is its own: retail beast-howl, wolf-strike, blood and war-cry
 				// effect programs (WOLF_EFFECT_PARTS), never the bear's roar models.
 				// 1..3 Hunting Howl (wolf, with the pet-howl clip), 4..6 Savage Rend
-				// (wolf, sent at the bite's windup with pet-rend), 0xF0 executed
-				// (victim), 0xF1 Execute III sweep (wolf or owner), 0xF2 Blood Hunt
-				// consumed (prey), 0xF3 Blood Hunt III burst (bleeding enemy), 0xF4
-				// Bloodscent full (wolf or owner). The server owns every outcome.
+				// (wolf, sent at the bite's windup), 13..15 Blood Hunt lunges
+				// (wolf), 0xF0 executed (victim), 0xF1 Execute III sweep and
+				// 0xF4 Bloodscent full (wolf or owner).
 				for ( const entity of entities ) {
 					const action = entity.emote?.action ?? 0;
 					if (
-						!(entity.kind === "cos" && action >= 1 && action <= 6) && !(action >= 0xf0 && action <= 0xf4) &&
+						!(entity.kind === "cos" && (action >= 1 && action <= 6 || isWolfHuntLunge( action ))) &&
+						!(action >= 0xf0 && action <= 0xf4) &&
 						!(action >= 0xd0 && action <= 0xde) && !(entity.kind === "cos" && action >= 34 && action <= 36)
 					) {
 						continue;
@@ -4119,10 +4125,11 @@ export function createCharacterEffects(
 				for ( const [gid, visual] of shields ) {
 					if ( roarAppearances.has( gid ) ) continue;
 					const entity = byGid.get( gid );
-					if ( !entity?.shield ) continue;
+					if ( !entity ) continue;
 					const age = Math.max( 0, now - visual.at );
 					const burst = visual.burst && age < 0.75;
-					const activeShield = entity.shield.amount > 0 && now < visual.until;
+					const activeShield = (visual.hunt ? entity.huntShield : entity.shield)?.amount &&
+						now < visual.until;
 					if ( !burst && !activeShield ) continue;
 					const pose = presentation.get( gid )?.pose ?? {
 						regionId: entity.regionId,

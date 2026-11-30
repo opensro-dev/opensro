@@ -427,6 +427,17 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 	if !committed {
 		return nil
 	}
+	if hits := plan.Effects.Hits; impact.Fatal && len(hits) > 0 {
+		last := hits[len(hits)-1]
+		if last.SavageRend && last.Credited {
+			owner := ctx.rewardOwner(division, last.SourceGID, last.SourceName)
+			if owner != nil {
+				if step, ok := rt.wolfCompanion(division, owner, last.SourceGID, nowMs); ok {
+					rt.grantRendKillShield(step, last.Applied)
+				}
+			}
+		}
+	}
 	var public []wire.Frame
 	var private []privateFrames
 	send := func(id int64, frames ...wire.Frame) {

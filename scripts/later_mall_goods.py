@@ -52,9 +52,11 @@ copies (no currency of that kind exists here). The Devil's Spirit's two
 tabs the tree lacks are carried over from the later client when one of
 their goods lists (their tab rows and tab labels below), so the family
 sells in the ordinary mall at its later prices (#4240 part 4); the
-layout's Premium > Gears face keeps standing on the same packages
-(mallcategories.go nasrunGoods). Every good sells at its v1.696 price, which continues
-v1.150's ladder (degree 9 stones are 51 silk in both clients, a
+server keeps the Spirits in Awakening Item and the extension gear in
+Others on those same packages. mallnasrun.go addNasrunMallRows authors
+the jewel; the category layout adds summon scrolls to Others and
+nasrunGoods only badges existing Nasrun offers. Every imported good sells
+at its v1.696 price, which continues v1.150's ladder (degree 9 stones are 51 silk in both clients, a
 permanent outfit 130); only the payments v1.150's mall knows (silk,
 gift silk, the points row) are carried, since v1.696's 2048/4096 are its
 second currency and mallcatalog.go refuses any other.

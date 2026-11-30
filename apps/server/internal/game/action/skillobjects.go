@@ -456,9 +456,14 @@ func (rt *Runtime) advanceSkillObject(object skillobject.Object, nowMs int64) []
 		snapshot = rt.characterSnapshotCombatAdmitted(object.Division, c, skillObjectOwnerAdmit(object))
 	}
 	ownerPresent := snapshot != nil
+	// A field anchored to a monster retires with it (the Magic POP summon
+	// flowers, port-only, not native): the flower is the visible object, so
+	// its field may not outlive it.
+	if ownerPresent && object.AnchorGID != 0 && rt.Monsters != nil {
+		ownerPresent = rt.Monsters.QuestMonsterAlive(object.Division, object.AnchorGID)
+	}
 	if object.Program.Field {
-		rt.advanceSkillField(object, snapshot, ownerPresent, nowMs)
-		return nil
+		return rt.advanceSkillField(object, snapshot, ownerPresent, nowMs)
 	}
 	if object.Program.Pulse {
 		return rt.advanceTrapField(object, c, snapshot, ownerPresent, lease, nowMs)

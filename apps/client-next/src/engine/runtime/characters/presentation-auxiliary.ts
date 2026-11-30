@@ -28,10 +28,12 @@ import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delt
 import { createAnimationDispatch } from "@/engine/foundation/animation/animation-dispatch";
 import {
 	createModelAnimation,
+	modelAnimationBindings,
+	modelModifierSets,
 	type ModelAnimationBinding,
 	type ModifierSelector
 } from "@/engine/foundation/animation/model-animation";
-import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
+import { modelAnimationParticles, type AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 import type {
@@ -51,6 +53,55 @@ const RIDER_ON_SADDLE = 0;
 const RIDE_COPIES_RIDER = 2;
 const CHINESE_BOOTH = "res/item/china/item/cj_store.bsr";
 const EUROPEAN_BOOTH = "res/item/europe/item/euro_streetstall01.bsr";
+
+/*
+================
+AuxiliaryChild
+
+One auxiliary handle's actor id, locomotion and its own animation clocks.
+================
+*/
+interface AuxiliaryChild {
+	gid: number;
+	model: string;
+	motion: LocomotionBlend;
+	readonly delta: ReturnType<typeof createModifierDelta>;
+	readonly dispatch: ReturnType<typeof createAnimationDispatch>;
+	readonly selection: ReturnType<typeof createModelAnimation>;
+}
+
+/*
+================
+AuxiliaryAnimation
+================
+*/
+interface AuxiliaryAnimation {
+	readonly sets: readonly AnimationParticleSet[];
+	readonly paths: readonly string[];
+	readonly bindings: readonly ModelAnimationBinding[];
+	readonly selectors: readonly ModifierSelector[];
+}
+
+/*
+================
+auxiliaryAnimation
+
+An auxiliary resource's animation-keyed particle sets, the clips its
+states bind and the programs they need, as admitSecondaryModel reads
+them for booths.
+================
+*/
+function auxiliaryAnimation(
+	entry: { particleModifiers?: unknown; animationBindings?: unknown; modifierSets?: unknown; }
+): AuxiliaryAnimation {
+	const sets = modelAnimationParticles( entry.particleModifiers );
+	return {
+		sets,
+		paths: [ ...new Set( sets.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) ) ) ],
+		bindings: modelAnimationBindings( entry.animationBindings ),
+		selectors: modelModifierSets( entry.modifierSets )
+	};
+}
 
 /*
 ================
@@ -119,6 +170,7 @@ interface AuxiliaryFrame {
 	readonly castByActor: ReadonlyMap<number, { readonly cancelledAtMs?: number; }>;
 	readonly actionLayersByActor: ReadonlyMap<number, readonly unknown[]>;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
+	readonly animationHolders: { actor: CharacterActor; sets: readonly AnimationParticleSet[]; }[];
 }
 
 /*
@@ -129,7 +181,7 @@ AuxiliaryBindings
 interface AuxiliaryBindings {
 	readonly resourceFor: ( entity: EntityState ) => Resource | undefined;
 	readonly dress: DressCatalog;
-	readonly resources: { ready( path: string ): boolean; };
+	readonly resources: { ready( path: string ): boolean; duration( path: string, clip: string ): number; };
 	readonly ridesByRider: ReadonlyMap<string, LinkedRide>;
 	readonly riderModes: ReadonlyMap<string, number>;
 	readonly committedAuxiliary: Map<number, readonly Auxiliary[]>;
@@ -207,10 +259,12 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 	const linkedRides = new Map<number, number>();
 	const auxiliaryActors = new Map<
 		number,
-		Map<number, { gid: number; model: string; motion: LocomotionBlend; }>
+		Map<number, AuxiliaryChild>
 	>();
 	// Each published auxiliary entry's ambient set, read once per entry.
 	const auxiliaryParticles = new WeakMap<object, readonly ModelParticle[]>();
+	// Each published auxiliary entry's animation-keyed sets, read once per entry.
+	const auxiliaryAnimations = new WeakMap<object, AuxiliaryAnimation>();
 	return {
 		linkedRides,
 		auxiliaryActors,
@@ -459,7 +513,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				localMover,
 				castByActor,
 				actionLayersByActor,
-				particleHolders
+				particleHolders,
+				animationHolders
 			} = frame;
 			const { resourceFor, dress, resources, ridesByRider, riderModes, committedAuxiliary } = bindings;
 			const hairOwners = new Set<number>();
@@ -568,7 +623,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						child = {
 							gid: allocateActor(),
 							model: entry.glb,
-							motion: { ...changeLocomotion( undefined, "stand", true, seconds, "stand" ), enter: 0 }
+							motion: { ...changeLocomotion( undefined, "stand", true, seconds, "stand" ), enter: 0 },
+							delta: createModifierDelta(),
+							dispatch: createAnimationDispatch(),
+							selection: createModelAnimation()
 						};
 						children.set( id, child );
 					}
@@ -600,6 +658,30 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						auxiliaryParticles.set( entry, particles );
 					}
 					if ( particles.length ) particleHolders.push( { actor: next.get( child.gid )!, particles } );
+					let animation = auxiliaryAnimations.get( entry );
+					if ( !animation ) {
+						animation = auxiliaryAnimation( entry );
+						auxiliaryAnimations.set( entry, animation );
+					}
+					// The resource's kind-1 sets fire on its own animation states
+					// (the fairy wings' state 0 and 7 programs). Like a booth, its
+					// dispatch starts only once the programs are resident, so
+					// admission cannot consume a time-zero key.
+					if (
+						animation.sets.length && animation.paths.map( path => resources.ready( path ) ).every( Boolean )
+					) {
+						const dispatch = child.dispatch.step(
+							layers,
+							child.delta( seconds ),
+							name => Math.trunc( resources.duration( entry.glb, name ) * 1000 )
+						);
+						const actor = {
+							...next.get( child.gid )!,
+							modelAnimation: child.selection.step( dispatch, animation.bindings, animation.selectors )
+						};
+						next.set( child.gid, actor );
+						animationHolders.push( { actor, sets: animation.sets } );
+					}
 				}
 				for ( const id of children.keys() ) if ( !alive.has( id ) ) children.delete( id );
 			}

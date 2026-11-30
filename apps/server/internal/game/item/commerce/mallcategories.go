@@ -6,13 +6,14 @@ mallcategories.go - the later client's Item Mall categories (SRO_MALL_CATEGORIES
 Port-only, not native (owner ask 2026-11-12, issue #3257). The v2.355
 mall's left rail - Expendables, Avatar, Pet, Premium, Alchemy and the
 HOT shop - with sub-category tabs (HOT: Halloween Exclusive, Halloween
-Models, Recommended; Premium: Premium, Gears; Alchemy: Astral,
+Models, Recommended; Premium: Premium, Awakening Item, Others when the
+v1.696 Nasrun tabs are carried, otherwise Premium, Others; Alchemy: Astral,
 Immortal, Others), item search and the N/H/R goods badges. v1.150's mall
 has no HOT shop, one Premium tab and two Alchemy tabs, so the category
 structure is authored here as the shipped data would carry it, exactly
 like SRO_MALL_EXTRA_GOODS authors its rows (mallextra.go). "off" (the
-default) is the shipped mall exactly: LoadMall adds no rows and stamps
-no badge.
+default) adds no category rows or badges. The separately gated Nasrun
+shelves and authored jewel still apply.
 
 The layout below is the whole authored structure. The HOT shop is
 appended after the five shipped shops, so every shipped shop, tab and
@@ -31,32 +32,28 @@ this one place.
 
 The gears magic stones were dropped from the listing (owner decision
 2026-11-28, #3257): the v1.696 client has no shop, package or price
-row for them. The import keeps their item rows so stones
-already bought stay valid on the alchemy path. Premium's Gears tab
-stays for nasrunGoods below, and like every layout tab it is written
-only when a good lands in it (dropEmptyLayoutTabs). The sixteen
-weapon model switchers stand
-in HOT shop > Halloween Models at the later mall's 600 silk, badged
-hot; their use is action/modelswitcher.go. Their rows ride the optional
-later-client import, so a catalogue built without it lists none of
-them rather than refusing the boot (Imported below). The E050729 monster
-summon scrolls were retired from the listing (owner decision
-2026-11-28, #3257): they are retired 2005 event items with no shop,
-package or price row in v1.150, v1.188 or v1.696, not the screenshot's
-summon scrolls. action/summonscroll.go stays active so scrolls already
-bought remain usable.
+row for them. The import keeps their item rows so stones already
+bought stay valid on the alchemy path. Premium uses the carried v1.696
+tabs or adds only Others, with no Gears tab. Layout tabs stand only
+when goods land in them (dropEmptyLayoutTabs). The sixteen weapon model
+switchers stand in HOT shop > Halloween Models at the later mall's 600
+silk, badged hot; their use is action/modelswitcher.go. Their rows
+ride the optional later-client import, so a catalogue built without it
+lists none of them rather than refusing the boot (Imported below). The
+E050729 monster summon scrolls were retired from the listing (owner
+decision 2026-11-28, #3257): they are retired 2005 event items with no
+shop, package or price row in v1.150, v1.188 or v1.696, not the
+screenshot's summon scrolls. action/summonscroll.go stays active so
+scrolls already bought remain usable.
 
-The Devil's Spirit family was held back on the same evidence
-(#3331): its goods serve only the Spirit, and a listing would have
-sold items that cannot be used. The owner's call (2026-11-12) was
-to port that system first (#3348) and list the family with it. The
-system stands now (#3456), so with SRO_NASRUN on the six Spirits,
-the extension gear and Sabakun's jewel list in Premium > Gears
-(nasrunGoods) at the later mall's prices where it has them; off,
-or without their imported rows, the tab is exactly as shipped. The Joon and
-Firespirits summon scrolls of HOT shop > Halloween Exclusive have
-no row in any source this build reads and wait for one; no rows
-are invented.
+The carried Devil's Spirit mall rows follow SRO_NASRUN independently
+of this layout. With this layout on, addNasrunMallRows adds the
+authored jewel offer unless SRO_NASRUN_UNIQUE_DROPS is on; that rule
+also hides Awakening Item.
+This layout only stamps their existing offers as new. The Joon and
+Firespirits summon scrolls of HOT shop > Halloween Exclusive have no
+row in any source this build reads and wait for one; no rows are
+invented.
 
 ===========================================================================
 */
@@ -64,13 +61,11 @@ package commerce
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/nasrun"
 )
 
 // EnvMallCategories names the setting: "on" authors the later mall's
@@ -84,10 +79,15 @@ const (
 	mallBadgeRecommended = "recommended"
 )
 
-// mallCategoryTab is one authored tab of the layout: its shop, code and
-// the label the shipped string table already holds (a client without
-// the Experimental categories row reads these; the row reads the later
-// names from mallTabCaptionLater).
+/*
+================
+mallCategoryTab
+
+One authored tab of the layout: its shop, code and the label the
+shipped string table already holds. Premium always reads these labels;
+HOT and Alchemy may use the later names from mallTabCaptionLater.
+================
+*/
 type mallCategoryTab struct {
 	Shop  string
 	Code  string
@@ -95,9 +95,15 @@ type mallCategoryTab struct {
 	Label string
 }
 
-// mallCategoryGood is one authored listing: a package placed in a tab,
-// badged when the HOT shop or the new stock calls for it. Item and Silk
-// author a package the shipped data lacks (authorMallPackage).
+/*
+================
+mallCategoryGood
+
+One authored listing: a package placed in a tab, badged when the HOT
+shop or the new stock calls for it. Item and Silk author a package
+the shipped data lacks (authorMallPackage).
+================
+*/
 type mallCategoryGood struct {
 	Tab     string
 	Package string
@@ -108,12 +114,6 @@ type mallCategoryGood struct {
 	// import authors: without its row the listing is skipped, not
 	// refused, so a build without the archive boots the rest.
 	Imported bool
-	// Nasrun marks a Devil's Spirit good (#3456 step 5): it lists
-	// only while SRO_NASRUN stands. The rows ride the import like
-	// every other optional row, but a listing without the socket,
-	// awakening clock and alchemy behind it would sell an item that
-	// cannot be used (#3331), so the runtime switch gates it too.
-	Nasrun bool
 }
 
 // ModelSwitcherItems are the sixteen weapon model switchers the later
@@ -137,63 +137,34 @@ var mallCategoryTabs = []mallCategoryTab{
 	// The HOT shop, appended after the shipped shops (shop index 5).
 	{Shop: "MALL_HOT", Code: "MALL_HOT_EXCLUSIVE", Group: "MALL_HOT_GROUP1", Label: "UIIT_STT_SILKMALL_EVENT"},
 	{Shop: "MALL_HOT", Code: "MALL_HOT_MODELS", Group: "MALL_HOT_GROUP1", Label: "UIIT_STT_SILKMALL_AVATA"},
-	// Premium gains Gears after its shipped Premium tab.
-	{Shop: "MALL_PREMIUM", Code: "MALL_PREMIUM_GEARS", Group: "MALL_PREMIUM_GROUP1", Label: "SN_TAB_ETC"},
+	// Premium gains Others only when the carried Nasrun Others tab is absent.
+	{Shop: "MALL_PREMIUM", Code: "MALL_PREMIUM_OTHERS", Group: "MALL_PREMIUM_GROUP1", Label: "UIIT_STT_SILKMALL_ETC"},
 	// Alchemy gains Others after Astral and Athanasia (Immortal).
 	{Shop: "MALL_ARCHEMY", Code: "MALL_ARCHEMY_OTHERS", Group: "MALL_ARCHEMY_GROUP1", Label: "UIIT_STT_SILKMALL_ETC"},
 }
-
-// The Devil's Spirit prices. The v1.696 mall sells each Spirit at
-// 150 silk on its MALL_PREMIUM_NASRUN tab (packages 51522-51527,
-// one per Spirit) and the extension gear at 50 on
-// MALL_PREMIUM_NASRUN_ETC (package 51528): the later mall's own
-// refpricepolicyofitem silk rows (#4240 part 4). No later package
-// sells Sabakun's jewel - the later mall's remaining Nasrun package
-// sells an upgrade scroll for gold, an item this build does not
-// import - so the jewel keeps the authored 30 of the Gears tab's
-// tier, retunable in this place.
-const (
-	nasrunSpiritSilk = 150
-	nasrunGearSilk   = 50
-	nasrunJewelSilk  = 30
-)
 
 /*
 ================
 nasrunGoods
 
-The Devil's Spirit in Premium > Gears (#3456 step 5, #4240
-part 4): the six A grade Spirits at the later mall's 150 silk, the
-extension gear at its 50 and Sabakun's jewel at the authored 30
-(above), each its own package, badged new. All ride SRO_NASRUN
-twice over: their rows only exist when the import staged them
-(Imported), and the mall lists them only while the system stands
-(Nasrun) - until the Spirit's socket, awakening clock and alchemy
-were ported, a listing would have sold items that cannot be used
-(#3331). The same goods also sell on the honor shops' second tabs
-for tokens (nasrungoods.go); the mall listing is the silk door the
-later mall shows. The S grade _UNIQUE pair is not sold, as on the
-token door: the later mall lists it only as a Premium Mall copy,
-and that shop is never ported (owner decision on #4240), so the
-silk mall never carries it.
+Badge-only entries: the carried rows and addNasrunMallRows own every
+listing and price. Missing offers stay absent, including Spirits and
+the jewel withheld by the unique-only rule (port-only, not native).
 ================
 */
 func nasrunGoods() []mallCategoryGood {
 	goods := make([]mallCategoryGood, 0, len(nasrunSpirits)+2)
 	for _, spirit := range nasrunSpirits {
-		goods = append(goods, mallCategoryGood{Tab: "MALL_PREMIUM_GEARS", Package: "PACKAGE_" + spirit,
-			Item: spirit, Silk: nasrunSpiritSilk, Badge: mallBadgeNew, Imported: true, Nasrun: true})
+		goods = append(goods, mallCategoryGood{Package: "PACKAGE_" + spirit, Badge: mallBadgeNew, Imported: true, Item: spirit})
 	}
 	goods = append(goods,
-		mallCategoryGood{Tab: "MALL_PREMIUM_GEARS", Package: "PACKAGE_" + nasrunGear,
-			Item: nasrunGear, Silk: nasrunGearSilk, Badge: mallBadgeNew, Imported: true, Nasrun: true},
-		mallCategoryGood{Tab: "MALL_PREMIUM_GEARS", Package: "PACKAGE_" + nasrunJewel,
-			Item: nasrunJewel, Silk: nasrunJewelSilk, Badge: mallBadgeNew, Imported: true, Nasrun: true})
+		mallCategoryGood{Package: "PACKAGE_" + nasrunGear, Badge: mallBadgeNew, Imported: true, Item: nasrunGear},
+		mallCategoryGood{Package: "PACKAGE_" + nasrunJewel, Badge: mallBadgeNew, Imported: true, Item: nasrunJewel})
 	return goods
 }
 
-// mallCategoryGoods is the layout's whole stock: the authored rows
-// below plus the Devil's Spirit, model switcher and pet scroll listings.
+// mallCategoryGoods holds authored listings and badges: the rows below,
+// the badge-only Nasrun entries, and model switcher and pet scroll listings.
 var mallCategoryGoods = slices.Concat(mallLayoutGoods, nasrunGoods(), modelSwitcherGoods(), petScrollGoods())
 
 var mallLayoutGoods = []mallCategoryGood{
@@ -318,7 +289,10 @@ tabs), so no package is ever listed twice. Badge-only goods (the
 Recommended picks) must already be listed; they gain no row. Returns
 each authored package's badge for LoadMall to stamp on its one offer.
 A layout package whose data is missing refuses the boot naming the
-setting, like a bad extra-goods entry.
+setting, like a bad extra-goods entry. Premium's fallback Others tab
+and its goods resolve through resolveMallCategoryTab, so carried
+v1.696 tabs never gain a second Others tab. Optional badge-only goods
+are skipped when their imported item or existing listing is absent.
 
 A good the layout would author (Item set) whose package the data
 already carries is sold as the data has it: the layout writes no second
@@ -383,6 +357,9 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 	// Alchemy tab rows join their shipped shop's group.
 	newShop := map[string]bool{}
 	for _, tab := range mallCategoryTabs {
+		if resolveMallCategoryTab(tab.Code, tabs) != tab.Code {
+			continue
+		}
 		if !shops[tab.Shop] && !newShop[tab.Shop] {
 			tables["refmappingshopgroup"] = append(tables["refmappingshopgroup"],
 				[]string{"1", "11", mallGroupCode, tab.Shop})
@@ -411,6 +388,7 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 	badges := map[string]string{}
 	laidOut := map[string]bool{}
 	for _, good := range mallCategoryGoods {
+		good.Tab = resolveMallCategoryTab(good.Tab, tabs)
 		if good.Tab != "" {
 			if laidOut[good.Package] {
 				return nil, fmt.Errorf("%s: the layout lists %s twice", EnvMallCategories, good.Package)
@@ -420,7 +398,7 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 		if good.Imported && !itemRefPresent(refs, good.Item) {
 			continue
 		}
-		if good.Nasrun && !nasrun.Enabled(os.Getenv(nasrun.Env)) {
+		if good.Imported && good.Tab == "" && !listed[good.Package] {
 			continue
 		}
 		if good.Badge != "" {
@@ -456,12 +434,10 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 dropEmptyLayoutTabs
 
 Takes back every layout tab no good landed in, and every shop the layout
-added whose tabs all went with them (#4846). Its goods are gated
-(Imported, Nasrun), so a tab can end with nothing to sell: Premium >
-Gears holds only the Devil's Spirit goods, so SRO_NASRUN off left it an
-empty tab, and a build without the later-client import empties the HOT
-shop the same way. The client would draw it all the same: the v1.150
-mall makes one tab button per tab row and never counts the goods
+added whose tabs all went with them (#4846). Imported goods are gated,
+so a tab can end with nothing to sell: a build without the later-client
+import can empty a layout shelf. The v1.150 mall makes one tab button
+per tab row and never counts the goods
 (client CIFItemMallShop_CreateTabs 0x6c76f0, its count read by
 client ItemMallShopData_GetTabList 0x817630), so the shipped data,
 which has no empty tab, is the only thing that kept the native mall
@@ -516,6 +492,21 @@ func dropEmptyLayoutTabs(tables map[string][][]string, newShop map[string]bool) 
 		}
 		tables["refmappingshopwithtab"] = withTab
 	}
+}
+
+/*
+================
+resolveMallCategoryTab
+
+Premium shares the carried v1.696 Others tab when present. The same
+rule skips the fallback tab row and directs its summon scrolls there.
+================
+*/
+func resolveMallCategoryTab(code string, tabs map[string]bool) string {
+	if code == "MALL_PREMIUM_OTHERS" && tabs["MALL_PREMIUM_NASRUN_ETC"] {
+		return "MALL_PREMIUM_NASRUN_ETC"
+	}
+	return code
 }
 
 /*
