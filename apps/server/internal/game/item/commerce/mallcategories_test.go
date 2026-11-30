@@ -44,22 +44,6 @@ func mallOffersOn(catalog *MallCatalog, shop uint8, tab uint8) []MallPackage {
 
 /*
 ================
-mallOffersIn
-
-The offers listed in the tab with this code, wherever the tab stands:
-a layout tab's index moves when an empty one before it is not written.
-================
-*/
-func mallOffersIn(catalog *MallCatalog, code string) []MallPackage {
-	tab := mallTabCoded(catalog, code)
-	if tab == nil {
-		return nil
-	}
-	return mallOffersOn(catalog, tab.Shop, tab.Tab)
-}
-
-/*
-================
 mallTabCoded
 
 The catalogue's tab with this code, or nil when the mall has none.
