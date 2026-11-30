@@ -71,11 +71,14 @@ func (rt *Runtime) deathKind(division string, victim *enterworld.Character, kill
 	if killer.siege {
 		return pk.DeathSpecialWorld
 	}
-	// A flag war kill settles as an event-world death, like the siege
-	// lane: the arena's own rules, not the open-field PK ladder
-	// (flagwar_arena.go).
+	// A hostile flag war kill is a team kill (kind 2: no loss, no PvP
+	// EXP, no murder): the PvP kill relation asks the flag world manager
+	// after the siege test and returns 2 for hostile participants
+	// (4E6648-4E6660). Natively the test is skipped for 10 s after the
+	// event-start stamp (+0x50, written at 645EB0); INFERENCE: entrants
+	// are still loading into the arena then, so the port does not gate it.
 	if killer.player != nil && rt.flagWarHostile(division, victim, killer.player) {
-		return pk.DeathSpecialWorld
+		return pk.DeathTeam
 	}
 	// Port-only (#3648): a Styria Clash kill between entered
 	// opponents settles the same way (styria_score.go).
