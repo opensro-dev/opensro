@@ -105,10 +105,13 @@ test("a sealed item without a class says Sealed, with no tier (port-only)", () =
 		itemTooltip(
 			{
 				name: "Alchemy Lucky Potion",
+				slot: 13,
+				refObjId: 0,
+				durability: 0,
 				typeFlags: 0x6c | (13 << 7) | (1 << 11),
 				quantity: 1,
 				plus: 0,
-				variance: 0,
+				variance: "0",
 				magic: [],
 				tooltip: { fields }
 			},

@@ -271,7 +271,7 @@ test("the Devil's Spirit stone's option shows on a Spirit whatever its class (po
 			optionName: "MATTR_NASRUN_UMDU",
 			degree: 1,
 			paramName: "+",
-			rangeWords: [ 10, 10, 10 ]
+			rangeWords: /** @type {[number,number,number]} */ ([ 10, 10, 10 ])
 		} ]
 	};
 	assert.deepEqual( itemTooltipMagic( spirit, s => s ), [ {
