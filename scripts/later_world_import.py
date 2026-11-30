@@ -399,21 +399,15 @@ def fill_layer_english(texts, english):
 # allocation_codes
 #
 # The order characters allocate in: the codes in first, in that order,
-# then the rest as given. stage_kinds passes a caller's own priority
-# list so an import that stages two families keeps the ids the earlier
-# family had before the second family joined it, on a clean tree and on
-# a rebuild alike.
+# then the rest as given. A caller's priority list keeps the ids an
+# earlier family had before a second family joined its import, on a
+# clean tree and on a rebuild alike.
 # ================
 def allocation_codes(codes, first=()):
 	codes = list(codes)
 	present = set(codes)
-	ordered = []
-	seen = set()
-	for code in first:
-		if code in present and code not in seen:
-			ordered.append(code)
-			seen.add(code)
-	return ordered + [code for code in codes if code not in seen]
+	lead = list(dict.fromkeys(code for code in first if code in present))
+	return lead + [code for code in codes if code not in set(lead)]
 
 
 # ================
@@ -432,8 +426,7 @@ def allocation_codes(codes, first=()):
 # same way under identities above the later client's. unnamed names kinds
 # the later client authors with a name symbol it gives no text row (Muhan's
 # change forms, all SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged
-# without one, as
-# the client ships them; every other name without a row refuses, by
+# without one, as the client ships them; every other name without a row refuses, by
 # symbol. english maps a name symbol to the English the layer authors
 # for it (fill_layer_english). A kind the tree already holds (native,
 # or an earlier layer's) refuses by name: one codename stands in one
