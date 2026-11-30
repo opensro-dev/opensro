@@ -244,7 +244,7 @@ def add_temple_triggers(vsro_root, native, output, env=os.environ):
 			raise ValueError("the pinned VSRO client lacks gate notice texts")
 		write_atomically(ui_path, ui)
 		models = shared.copy_resource_closure(
-			{("Data", shared.normalized_path(row[characters.MODEL_COLUMN])) for row in refs.values()},
+			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
 			native, output, archives, posture=shared.WALK_EVERYTHING)
 	check_population(text_root, evidence)
 	path, handle, data = tables.open_archive(v1696_root, "Data")

@@ -367,6 +367,18 @@ def copy_resource_closure(pending, native, output, archives, posture=None):
 
 
 # ================
+# character_model_seeds
+#
+# The Data closure seeds of character rows' models. The model column names
+# its file relative to the archive's res/ folder (mob\god\elemental.bsr
+# is res/mob/god/elemental.bsr in Data.pk2), as every later monster and NPC
+# import reads it; a seed without the prefix misses in every archive.
+# ================
+def character_model_seeds(rows, model_column):
+	return {("Data", "res/" + normalized_path(row[model_column])) for row in rows}
+
+
+# ================
 # add_items
 #
 # A successful marker owns exactly one generated shard. Off removes that
