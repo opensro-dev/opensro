@@ -16,11 +16,13 @@ second-currency copy).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import json
 import unittest
 from pathlib import Path
 import tempfile
 
 import later_mall_goods as goods  # noqa: E402
+import shard_switch  # noqa: E402
 
 NONE = ["-1", "xxx"] * 4
 
@@ -114,6 +116,53 @@ class LaterMallGoodsTest(unittest.TestCase):
 		self.assertEqual(summary["packages"], [])
 		self.assertTrue(all(not table for table in rows.values()))
 		self.assertEqual(summary["unlisted"], {"degree 10+ good withheld by the goods switch": 2})
+
+	# ================
+	# test_item_degree_follows_the_server_rule
+	#
+	# Any 3/1 row is equipment to the server (COS gear included, its
+	# class 28 a degree 10 piece), the alchemy families carry their
+	# class as degree, and everything else carries none - the withheld
+	# set must be the drop rule's set, not the import gate's.
+	# ================
+	def test_item_degree_follows_the_server_rule(self):
+		def row(types, klass, code="ITEM_COS_PET_GEAR"):
+			r = ["0"] * 62
+			r[goods.items.SERVICE] = "1"
+			r[goods.items.CODENAME] = code
+			r[goods.items.TYPE_FIRST:goods.items.TYPE_THIRD + 1] = types
+			r[goods.items.CLASS] = str(klass)
+			return r
+
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 28)), 10)
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 27)), 9)
+		self.assertEqual(goods.item_degree(row(["3", "3", "11"], 11)), 11)
+		self.assertEqual(goods.item_degree(row(["3", "3", "13"], 11)), 0)
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 0)), 0)
+
+	# ================
+	# test_the_goods_switch_reads_the_deployed_posture
+	#
+	# Unset in the build env, the switch takes the shard profile's
+	# word (the registry default when the profile is silent); an
+	# explicit env word wins either way. A build whose shell never
+	# exported the profile must not list the degree 10+ goods: under
+	# this repo's own profile the unset read withholds.
+	# ================
+	def test_the_goods_switch_reads_the_deployed_posture(self):
+		registry = '{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true}'
+		with tempfile.TemporaryDirectory() as root:
+			base = Path(root)
+			(base / "config").mkdir(parents=True)
+			(base / shard_switch.SHARD_REGISTRY).parent.mkdir(parents=True)
+			(base / shard_switch.SHARD_REGISTRY).write_text(registry, encoding="utf-8")
+			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}), encoding="utf-8")
+			self.assertTrue(goods.goods_off({}, base))
+			self.assertFalse(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "off"}, base))
+			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({}), encoding="utf-8")
+			self.assertFalse(goods.goods_off({}, base))
+			self.assertTrue(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}, base))
+		self.assertTrue(goods.goods_off({}))
 
 	# ================
 	# test_a_gold_shop_package_joins_the_mall_on_its_own_package

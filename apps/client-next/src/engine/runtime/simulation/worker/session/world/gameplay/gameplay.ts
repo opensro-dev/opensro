@@ -3886,8 +3886,9 @@ state here before a command can claim a native wire conversation.
 				}
 				const processCommand = command as import("@/engine/contracts/item-process").ItemProcessCommand;
 				if ( processCommand.kind === "alchemy-start" ) {
-					// 6220A0: a compound or advanced staging holding only
-					// its target prints the no-dissolvable line and sends
+					// 6220A0: a Material processing staging holding only
+					// its slot-0 rondo or tablet, whichever page it is
+					// (6220BB..6220EE), prints the no-dissolvable line and sends
 					// nothing; 621D00 refuses a dissolve whose products
 					// would not fit the bag. Both judge the staged window
 					// before anything is sent, so they stand here, beside
@@ -3895,7 +3896,7 @@ state here before a command can claim a native wire conversation.
 					const state = inventory.state(), alchemyState = state.alchemy;
 					if ( alchemyState.visible && !alchemyState.pending && !alchemyState.locked ) {
 						if (
-							(processCommand.mode === "compound" || processCommand.mode === "advanced") &&
+							[ "compound", "advanced", "dissolve" ].includes( processCommand.mode ) &&
 							processCommand.slots.length === 1
 						) {
 							notices = [ ...notices.slice( -99 ), {
