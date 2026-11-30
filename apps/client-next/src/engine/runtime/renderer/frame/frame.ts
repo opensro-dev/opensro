@@ -150,8 +150,10 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 	recordPersistent
 
 	Appends one static run's bundles, re-recorded only when the runs or a
-	watched draw's binding, pipeline or arguments buffer changed: the counts
-	are the GPU's (object-cull.ts), so no per-draw comparison is needed.
+	watched draw's binding, pipeline or arguments buffer changed: the owning
+	cull chooses the counts (the GPU arguments buffer, or a CPU verdict
+	announced through DeviceDraw.countsSelected), so no per-draw comparison
+	is needed.
 	================
 	*/
 	function recordPersistent( bundles: GPURenderBundle[], block: readonly GeometryDraw[], world: PersistentWorld ) {

@@ -75,6 +75,24 @@ export function adapterRoutesBitmapsViaPixels( facts: GpuFacts ): boolean {
 
 /*
 ================
+adapterHangsOnIndirectDraws
+
+Whether this adapter's driver hangs the GPU on WebGPU indirect draws.
+Intel's D3D12 driver for the gen-12lp family (Iris Xe, UHD 730/770)
+hangs on indirect draws (Intel support article 000102979): the GPU
+stops (DXGI_ERROR_DEVICE_HUNG), the device is removed, and replacement
+devices refuse command queues for a while, so every recovery attempt
+dies before it builds anything. Dawn carries no toggle for it and
+current drivers hang too. On this adapter the renderer submits no
+indirect draws at all; its culls choose on the CPU instead.
+================
+*/
+export function adapterHangsOnIndirectDraws( facts: GpuFacts ): boolean {
+	return facts.vendor === "intel" && facts.architecture === "gen-12lp";
+}
+
+/*
+================
 isGpuToken
 
 Whether value has the shape of an adapter's vendor or architecture token

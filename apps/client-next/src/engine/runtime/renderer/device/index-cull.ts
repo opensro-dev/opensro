@@ -46,6 +46,7 @@ a still camera dispatches nothing and the arguments keep their counts.
 ===========================================================================
 */
 import { RANGE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
+import { visibleFrustumSphere } from "@/engine/foundation/rendering/world-math";
 import { createBufferSlabs, type BufferSlice } from "./buffer-slabs";
 import { DeviceDraw } from "./device-draw";
 import type { Retire } from "./retirement";
@@ -125,7 +126,11 @@ type Culled = {
 	draw: DeviceDraw;
 	slot: number;
 	capacity: number;
-	source: BufferSlice;
+	source: BufferSlice | null;
+	// The CPU copies the no-indirect path (createIndexCull) tests and
+	// packs from: the source indices and the range table as given.
+	sourceCpu: Uint32Array | null;
+	tableCpu: Uint32Array | null;
 	ranges: BufferSlice | null;
 	rangeCapacity: number;
 	rangeCount: number;
@@ -149,12 +154,29 @@ export function writePlanes( view: Float32Array, first: number, planes: Float64A
 
 /*
 ================
+sphereInFrustum
+
+The CPU form of the passes' frustum test (the native rule both cull
+banners cite), for adapters that hang on indirect draws: planes are a
+prepareViewFrustum array (a, b, c, d, length each) and the sphere is
+centre xyz and radius, grown by CULL_EPSILON as in the shaders.
+================
+*/
+export function sphereInFrustum( planes: Float64Array, sphere: readonly number[] ): boolean {
+	return visibleFrustumSphere( planes, sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! + CULL_EPSILON );
+}
+
+/*
+================
 createIndexCull
 ================
 */
-export function createIndexCull( device: GPUDevice, retire: Retire ) {
+export function createIndexCull( device: GPUDevice, retire: Retire, indirectDraws = true ) {
 	let failure: string | null = null, disposed = false;
 	let cullPipeline: GPUComputePipeline | undefined, resetPipeline: GPUComputePipeline | undefined;
+	// The no-indirect path's view and packing scratch (cullOnCpu).
+	let cpuMain: Float64Array | null = null, cpuMirror: Float64Array | null = null;
+	let packScratch = new Uint32Array( 0 );
 	const culled = new Map<DeviceDraw, Culled>(), freeSlots: number[] = [];
 	const storage = createBufferSlabs( device, "index-cull", GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, retire );
 	let slotCapacity = 0, slotTop = 0, args: GPUBuffer | null = null, argWords = new Uint32Array( 0 );
@@ -166,6 +188,9 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 	let due = false, viewSet = false, dispatches = 0;
 	const ready = Promise.resolve()
 		.then( () => {
+			// Adapters that hang on indirect draws (gpu-facts.ts) run the
+			// cull on the CPU: no pipelines to compile.
+			if ( !indirectDraws ) return undefined;
 			const module = device.createShaderModule( { label: "index-cull", code: shader } );
 			return Promise.all( [
 				device.createComputePipelineAsync( {
@@ -180,10 +205,10 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 				} )
 			] );
 		} )
-		.then( ( [cull, reset] ) => {
-			if ( disposed ) return;
-			cullPipeline = cull;
-			resetPipeline = reset;
+		.then( created => {
+			if ( disposed || !created ) return;
+			cullPipeline = created[0];
+			resetPipeline = created[1];
 		} )
 		.catch( error => {
 			if ( !disposed ) failure = String( error );
@@ -236,6 +261,48 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 		device.queue.writeBuffer( args!, at * 4, argWords.buffer, at * 4, ARG_BYTES );
 	}
 
+	/*
+	================
+	cullOnCpu
+
+	The CPU form of the pass (the native rule the banner cites) for
+	adapters that hang on indirect draws: test every range against the
+	view and the mirror's union, pack the survivors' indices into the
+	draw's index buffer from the retained source, and select the kept
+	count. The draw holds no indirect arguments on this path.
+	================
+	*/
+	function cullOnCpu() {
+		for ( const entry of culled.values() ) {
+			if ( !entry.tableCpu || !entry.sourceCpu ) continue;
+			if ( packScratch.length < entry.capacity ) packScratch = new Uint32Array( entry.capacity );
+			const floats = new Float32Array( entry.tableCpu.buffer );
+			let kept = 0;
+			for ( let range = 0; range < entry.rangeCount; range++ ) {
+				const at = range * RANGE_WORDS;
+				const sphere = [ floats[at]!, floats[at + 1]!, floats[at + 2]!, floats[at + 3]! ];
+				const visible = sphereInFrustum( cpuMain!, sphere ) ||
+					(cpuMirror !== null && sphereInFrustum( cpuMirror, sphere ));
+				if ( !visible ) continue;
+				const start = entry.tableCpu[at + 4]!, count = entry.tableCpu[at + 5]!;
+				packScratch.set( entry.sourceCpu.subarray( start, start + count ), kept );
+				kept += count;
+			}
+			if ( kept ) {
+				device.queue.writeBuffer(
+					entry.draw.indices,
+					entry.draw.firstIndex * 4,
+					packScratch.buffer,
+					0,
+					kept * 4
+				);
+			}
+			const submitted = entry.draw.indexCount;
+			DeviceDraw.select( entry.draw, kept, 1 );
+			if ( kept !== submitted ) DeviceDraw.countsSelected( entry.draw );
+		}
+	}
+
 	return {
 		ready,
 		/*
@@ -254,20 +321,31 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 				throw Error( "Invalid cull capacity" );
 			}
 			const slot = freeSlots.pop() ?? slotTop++;
-			if ( slot >= slotCapacity ) growSlots( slot + 1 );
+			if ( indirectDraws && slot >= slotCapacity ) growSlots( slot + 1 );
 			const entry: Culled = {
 				draw,
 				slot,
 				capacity,
-				source: storage.allocate( capacity * 4 ),
+				source: indirectDraws ? storage.allocate( capacity * 4 ) : null,
+				sourceCpu: indirectDraws ? null : new Uint32Array( capacity ),
+				tableCpu: null,
 				ranges: null,
 				rangeCapacity: 0,
 				rangeCount: 0,
 				binding: null
 			};
 			culled.set( draw, entry );
-			writeSlot( entry );
-			DeviceDraw.drawIndirect( draw, args, slot * ARG_BYTES );
+			if ( indirectDraws ) {
+				writeSlot( entry );
+				DeviceDraw.drawIndirect( draw, args, slot * ARG_BYTES );
+			} else {
+				// Nothing is packed yet: as on the GPU path, the draw
+				// submits nothing until the first cull has decided. The
+				// watch lets the cull's later verdicts re-record the
+				// bundles that baked them (DeviceDraw.countsSelected).
+				DeviceDraw.watch( draw );
+				DeviceDraw.select( draw, 0, 1 );
+			}
 			due = true;
 		},
 		/*
@@ -285,7 +363,12 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 				throw Error( "Invalid cull source write" );
 			}
 			if ( !indices.length ) return;
-			const binding = entry.source.binding;
+			if ( !indirectDraws ) {
+				entry.sourceCpu!.set( indices, at );
+				due = true;
+				return;
+			}
+			const binding = entry.source!.binding;
 			device.queue.writeBuffer(
 				binding.buffer,
 				binding.offset + at * 4,
@@ -319,6 +402,12 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 				table[i * RANGE_WORDS + RANGE_SLOT_WORD] = entry.slot;
 			}
 			if ( total > draw.count ) throw Error( "Cull ranges overflow the draw" );
+			if ( !indirectDraws ) {
+				entry.tableCpu = table.slice();
+				entry.rangeCount = count;
+				due = true;
+				return;
+			}
 			if ( count > entry.rangeCapacity ) {
 				let capacity = Math.max( MIN_RANGES, entry.rangeCapacity );
 				while ( capacity < count ) capacity *= 2;
@@ -362,6 +451,10 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 			}
 			if ( !viewSet ) due = true;
 			viewSet = true;
+			if ( !indirectDraws ) {
+				cpuMain = Float64Array.from( main );
+				cpuMirror = mirror ? Float64Array.from( mirror ) : null;
+			}
 		},
 		/*
 		================
@@ -374,6 +467,11 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
 			if ( disposed || !due || !viewSet || !culled.size ) return;
+			if ( !indirectDraws ) {
+				cullOnCpu();
+				due = false;
+				return;
+			}
 			if ( failure ) throw Error( `Index cull pipeline failed: ${failure}` );
 			if ( !cullPipeline || !resetPipeline ) throw Error( "Index cull pipeline is not ready" );
 			viewBuffer ??= device.createBuffer( {
@@ -408,7 +506,7 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 						{ binding: 0, resource: { buffer: viewBuffer } },
 						{ binding: 1, resource: { buffer: args! } },
 						{ binding: 2, resource: entry.ranges!.binding },
-						{ binding: 3, resource: entry.source.binding },
+						{ binding: 3, resource: entry.source!.binding },
 						{ binding: 4, resource: { buffer: entry.draw.indices } }
 					]
 				} );
@@ -430,7 +528,8 @@ export function createIndexCull( device: GPUDevice, retire: Retire ) {
 			const entry = culled.get( draw );
 			if ( !entry ) return;
 			culled.delete( draw );
-			retire( entry.source );
+			if ( !indirectDraws ) DeviceDraw.unwatch( draw );
+			if ( entry.source ) retire( entry.source );
 			if ( entry.ranges ) retire( entry.ranges );
 			freeSlots.push( entry.slot );
 		},
