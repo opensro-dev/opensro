@@ -1,3 +1,18 @@
+/*
+===========================================================================
+
+copyMissionMinimapTileImages.mjs - publish the mission minimap tiles and
+the dungeon minimap manifest
+
+Copies the converted minimap art of the retail Media tree into the public
+tree and writes /assets/data/mission-dungeon-minimap.json: every
+dungeoninfo admission row with its sector, its DOF room labels and the
+floor labels that resolve to shipped retail art. A DOF is probed under
+its on-disk spelling, because the table names it with authored case.
+
+===========================================================================
+*/
+
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
@@ -11,6 +26,7 @@ import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
 import { readDungeonInfoRows } from "./dungeonInfo.mjs";
 import { authoredBlockContainer, probeBlockTextureFile, writeAuthoredBlockContainer } from "./blockTextures.mjs";
 import { compareText } from "../../shared/textOrder.mjs";
+import { resolveOnDiskPath } from "../io.mjs";
 
 const MISSION_MINIMAP_SOURCE_DIRECTORIES = [ "minimap", "minimap_d" ];
 const MISSION_DUNGEON_MINIMAP_MANIFEST_FORMAT = "sro-mission-dungeon-minimap-manifest";
@@ -203,7 +219,18 @@ async function listConvertedMinimapImages( directoryName ) {
 	} );
 }
 
-async function buildMissionDungeonMinimapManifest( tiles, options = {} ) {
+/*
+================
+buildMissionDungeonMinimapManifest
+
+The manifest: every dungeoninfo admission row with the sector the client
+asks by (0x8000 | the row's dungeon), the DOF's room labels, and the
+floor labels that have retail art. Each row's DOF is resolved to the
+file system's spelling first (see resolveOnDiskPath), so a mixed-case
+authored name still finds the folded staged file.
+================
+*/
+export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) {
 	const manifestPath = options.dungeonMinimapManifestPath ??
 		path.join( publicRoot, MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH.replace( /^\//, "" ) );
 	const dungeonInfoPath = options.dungeonInfoPath ??
@@ -214,9 +241,14 @@ async function buildMissionDungeonMinimapManifest( tiles, options = {} ) {
 	const dungeons = [];
 
 	for ( const row of dungeonInfoRows ) {
-		const dofPath = resolveDofPath( dofRoot, row.dofName );
-		const floorLabels = dofPath ? await readDofFloorLabels( dofPath ) : [];
-		const roomLabels = dofPath ? await readDofRoomLabels( dofPath ) : [];
+		// The table names the DOF with its authored case (`Dungeon\Property\
+		// flame\flame.dof`) while the extracted tree keeps the folded form, so
+		// probe the on-disk spelling: a case-sensitive file system otherwise
+		// reads nothing and the dungeon ships without its floor and room
+		// labels (#4890). The DOF parser itself tolerates a missing file.
+		const dofPath = await resolveOnDiskPath( resolveDofPath( dofRoot, row.dofName ) );
+		const floorLabels = await readDofFloorLabels( dofPath );
+		const roomLabels = await readDofRoomLabels( dofPath );
 		const floors = floorLabels
 			.map( ( label, floorIndex ) => {
 				const normalizedLabel = label.trim().toLowerCase();

@@ -812,6 +812,28 @@ def availability(variant, path):
 
 
 # ================
+# on_disk_path
+#
+# The overlay path as the file system spells it: the marker enrols
+# folded, overlay-relative paths while the overlay keeps the authored
+# case (`Data_extracted/`), and a case-sensitive file system would
+# otherwise miss the file. Each component falls back to its directory's
+# entry that folds to it; a component with no entry keeps its folded
+# spelling, so the caller's unlink still means what it says.
+# ================
+def on_disk_path(root, relative):
+	current = Path(root)
+	for part in Path(relative).parts:
+		direct = current / part
+		if direct.exists() or not current.is_dir():
+			current = direct
+			continue
+		match = next((entry.name for entry in current.iterdir() if entry.name.casefold() == part.casefold()), None)
+		current = current / match if match else direct
+	return current
+
+
+# ================
 # reap_regions
 #
 # The region half of a switch off, from the marker's regionMerge
@@ -831,7 +853,7 @@ def reap_regions(spec, native, out, record):
 		# still checked: a reap never deletes outside the overlay.
 		if out not in target.parents:
 			raise ValueError(f"{spec.label} enrolled file {relative!r} is outside the overlay")
-		target.unlink(missing_ok=True)
+		on_disk_path(out, relative).unlink(missing_ok=True)
 	sectors = [tuple(sector) for sector in record.get("sectors", [])]
 	if sectors:
 		import variant_files as variant

@@ -439,6 +439,88 @@ class RegionNameMergeTest(unittest.TestCase):
 		self.assertNotIn("2606", zones)
 		self.assertNotIn("24929", zones)
 		self.assertEqual(summary["zoneNames"], 2)
+# FlameInteriorDataPassTest
+#
+# The Flame Mountain interior is the later clients' dungeon 18, region
+# 0x8012. The GOD import's Data pass is what puts flame.dof and the
+# files it references into the variant, and the dungeon catalogue
+# publishes the region from that tree (#4890). The fixture feeds the
+# v1.696 archive's own shapes - the DOF, a room BSR, its BMS, a
+# material, a lightmap and an animation - through the real merge, so a
+# file the pass filters out fails here rather than in the asset build.
+# ================
+class FlameInteriorDataPassTest(unittest.TestCase):
+	INTERIOR = {
+		"dungeon/property/flame/flame.dof": b"JMXVDOF 0101",
+		"res/dun/property/flame/com/flame_lroom_door.bsr": b"JMXVBSR 0109",
+		"prim/mesh/dun/property/flame/com/flame_lroom_door.bms": b"JMXVBMS 0110",
+		"prim/mtrl/dun/property/flame/event/flame_block_obj01.ddj": b"JMXVDJD 0102",
+		"prim/lightmap/dun/property/flame/com/flame_lroom_doorlightingmap.ddj": b"JMXVDJD 0102",
+		"prim/ani/dun/property/flame/lroom/flame_lroom_mid.ban": b"JMXVBAN 0101",
+	}
+	FLAME_REGION = 32786
+	NAV = "navmesh/ainavdata_32786.dat"
+
+	def test_the_data_pass_copies_the_interior_and_enrols_it(self):
+		from test_later_world_import import pk2  # the suite's archive builder
+		import skytemple_import
+		textdata = later.tables.TEXTDATA
+		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
+		with tempfile.TemporaryDirectory() as temp:
+			base = Path(temp)
+			v1696, native, out = base / "v1696", base / "native", (base / "out").resolve()
+			v1696.mkdir()
+			(v1696 / "Map.pk2").write_bytes(pk2({"tile2d.ifo": catalog, "object.ifo": catalog}))
+			(v1696 / "Data.pk2").write_bytes(pk2({**self.INTERIOR, self.NAV: b"JMXVNVM 0101"}))
+			(v1696 / "Media.pk2").write_bytes(pk2({
+				textdata + "regioncode.txt": utf16([]), textdata + "textzonename.txt": utf16([])}))
+			(v1696 / "Particles.pk2").write_bytes(pk2({"system/noop.efp": b"JMXVEFF"}))
+			for folder in ("Data_extracted", "Media_extracted", "Particles_extracted"):
+				(native / folder).mkdir(parents=True)
+			for name in ("tile2d.ifo", "object.ifo"):
+				target = out / "Map_extracted" / name
+				target.parent.mkdir(parents=True, exist_ok=True)
+				target.write_bytes(catalog)
+			mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
+			mapinfo.parent.mkdir(parents=True)
+			mapinfo.write_bytes(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
+			text_root = out / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			# The region and zone tables the merge reads, plus the two tables
+			# the switch-off reap of the monster pass edits.
+			for name in ("regioncode.txt", "textzonename.txt", "textdataname.txt", "skilleffect.txt"):
+				(text_root / name).write_bytes(utf16([]))
+
+			# The particle walk is not this test's subject: the Data pass and
+			# the enrolment are real, the effect closure is stood in for.
+			def walk(*_args, **_kwargs):
+				return {"files": [], "missingEffects": [], "missingFiles": [], "unparsedFiles": []}
+
+			def monsters():
+				(out / god.MARKER).write_text("{}", encoding="utf-8")
+				return {"enabled": True}
+
+			with mock.patch.object(skytemple_import, "copy_resource_closure", walk):
+				result = later.merge_world(god.SPEC, native, out, v1696, [self.FLAME_REGION], monsters)
+
+			for file_path, raw in self.INTERIOR.items():
+				self.assertEqual((out / "Data_extracted" / file_path).read_bytes(), raw, file_path)
+			self.assertTrue((out / "Data_extracted" / self.NAV).exists())
+			self.assertEqual(result["localRegions"], 1)
+			self.assertEqual(result["dataFilesAdded"], len(self.INTERIOR))
+			self.assertEqual(result["navmeshAdded"], 1)
+			# The marker enrols them, so the switch off reaps them.
+			enrolled = json.loads((out / god.MARKER).read_text(encoding="utf-8"))["regionMerge"]["files"]
+			for file_path in [*self.INTERIOR, self.NAV]:
+				self.assertIn("data_extracted/" + file_path, enrolled)
+
+			# The GOD import again with its switch off reaps every byte it
+			# staged, the interior's own files and nav data included (#4890).
+			with mock.patch.dict(os.environ, {"SRO_CAP110_TEMPLE": "", "SRO_CAP110_MONSTERS": ""}):
+				self.assertEqual(god.add_god(native, out, v1696), {"enabled": False})
+			for file_path in [*self.INTERIOR, self.NAV]:
+				self.assertFalse((out / "Data_extracted" / file_path).exists(), file_path)
+			self.assertFalse((out / god.MARKER).exists())
 
 
 if __name__ == "__main__":
