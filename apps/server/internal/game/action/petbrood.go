@@ -176,14 +176,14 @@ only a moving row opens the update door (#2139).
 func crowRechargeRow(live *enterworld.CharacterCOS, now int64) (domain.PetRowCooldown, bool) {
 	row := companion.AdvanceCharges(live.Training.Rows[1], now)
 	var learned companion.SkillDef
+	mods := companion.ModifiersFor(live)
 	for _, def := range companion.SkillsForPet(live) {
-		if def.EffectName() == companion.BroodSkill && companion.Level(live, def) > 0 && def.Option > learned.Option {
+		if def.EffectName() == companion.BroodSkill && companion.EffectiveLevel(live, def, mods) > 0 && def.Option > learned.Option {
 			learned = def
 		}
 	}
 	if learned.ID != 0 {
 		// Initialize once from the highest book; earlier books must not start a slower recharge.
-		mods := companion.ModifiersFor(live)
 		row = companion.BroodRow(row, learned, companion.EffectiveLevel(live, learned, mods), now, mods)
 	}
 	return row, row != live.Training.Rows[1]

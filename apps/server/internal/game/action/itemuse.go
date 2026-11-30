@@ -348,6 +348,9 @@ func (rt *Runtime) handleItemUse(
 			}
 			return rt.usePartySummonScroll(persistentSummonUse{division: divisionID, character: character, ref: ref, row: rowIndex, request: request, nowMs: nowMs}, &result)
 		}
+		if family == itemUseSummonFlower {
+			return rt.useSummonFlower(persistentSummonUse{division: divisionID, character: character, ref: ref, row: rowIndex, request: request, nowMs: nowMs}, tail, &result)
+		}
 		if family == itemUseMonsterSummonScroll {
 			if len(tail) != 0 {
 				return false

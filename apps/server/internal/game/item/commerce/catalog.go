@@ -48,7 +48,7 @@ type Offer struct {
 	Slot uint8
 	Ref  *enterworld.ItemRef
 	// Price is in Currency: PaymentGold, PaymentGuildPoint, PaymentHonor or
-	// (port-only, SRO_NASRUN) PaymentNasrunToken.
+	// (port-only, SRO_NASRUN_UNIQUE_DROPS) PaymentNasrunToken.
 	// When a package is priced in both gold and an auxiliary currency
 	// (GROUP_STORE_*_GUILD or GROUP_STORE_*_HONOR), Price is the gold row,
 	// Currency is PaymentGold, and GuildPointPrice / HonorPrice holds the
@@ -77,7 +77,7 @@ const (
 	// client 689CDE UIIT_MSG_TC_LACK_HONOR_POINT).
 	PaymentHonor uint8 = 32
 	// PaymentNasrunToken is the Devil's Spirit token balance (port-only,
-	// not native: SRO_NASRUN, #3456 step 3b; nasrungoods.go). v1.150
+	// not native: SRO_NASRUN_UNIQUE_DROPS, #3456 step 3b; nasrungoods.go). v1.150
 	// authors no price row with 64, so Load never admits one: only the
 	// token goods carry it.
 	PaymentNasrunToken uint8 = 64

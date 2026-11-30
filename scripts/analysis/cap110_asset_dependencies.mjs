@@ -12,7 +12,7 @@ resource framing and existence, not browser rendering or combat behavior.
 */
 import { readFileSync } from "node:fs";
 import { parseCharacterBsr } from "../build/char/formats.mjs";
-import { equipmentSources } from "../build/char/equipmentParticles.mjs";
+import { ANIMATION_MODIFIER_KIND, equipmentSources, isAnimatedHandle } from "../build/char/equipmentParticles.mjs";
 import { collectMeshPaths } from "../build/effects/buildEffectPrograms.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "../build/effects/parseJmxVisualEffect.mjs";
 import { parseCompound } from "../build/world/objects/compound.mjs";
@@ -77,7 +77,10 @@ function dependencies( resource ) {
 		}
 		if ( !resource.native ) {
 			for ( const modifier of character.particleModifiers ) {
-				if ( modifier.kind !== 2 && resource.particles !== "all" ) {
+				// An animated handle fires its kind-1 sets on its own states
+				// (presentation-auxiliary.ts); a merged dress part has none.
+				const handled = modifier.kind === ANIMATION_MODIFIER_KIND && isAnimatedHandle( character );
+				if ( modifier.kind !== 2 && !handled && resource.particles !== "all" ) {
 					throw Error( `${resource.path}: unsupported equipment particle selector` );
 				}
 				for ( const entry of modifier.entries ) particles.add( entry.effectPath );

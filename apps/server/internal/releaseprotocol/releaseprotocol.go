@@ -98,10 +98,11 @@ const (
 	// rewards and tags the seasonal decoration's placements with their
 	// world layer (see WorldContract 1). Protocol 16 grows a pet chat
 	// link to name its pet (see ChatContract 2).
-	// Protocol 26 (ArenaContract 1) grows the arena manager's 0xB45A
+	// Protocol 26 admits ten-second Blood Hunt shields on 0x3FB2.
+	// Protocol 27 (ArenaContract 1) grows the arena manager's 0xB45A
 	// select grant by the Battle Arena state word (SRO_BATTLE_ARENA,
 	// #3910).
-	Current = 26
+	Current = 27
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -125,12 +126,13 @@ const (
 	// the one shown. The reference fetch that carries the pool is
 	// ordinary play, so all three are refused with the 426 that
 	// reloads them.
-	// 26 keeps 25 served, except on a shard with SRO_BATTLE_ARENA on
+	// 27 keeps 26 served, except on a shard with SRO_BATTLE_ARENA on
 	// (an opt-in feature, off by default): there selecting the arena
 	// manager, a town NPC, is ordinary play and sends the longer grant a
-	// 25 tab cannot read, so that shard serves only 26 (RequireFrom,
+	// 26 tab cannot read, so that shard serves only 27 (RequireFrom,
 	// wired by sro-gameworld).
-	Oldest = 25
+	// Protocol 25 rejects the Blood Hunt flag and duration.
+	Oldest = 26
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later
@@ -140,7 +142,7 @@ const (
 	ArenaContract = 1
 	// ArenaProtocol is the first protocol carrying ArenaContract 1: the
 	// oldest a shard with SRO_BATTLE_ARENA on serves (RequireFrom).
-	ArenaProtocol = 26
+	ArenaProtocol = 27
 	// The market contract: 1 carries the port-only consignment market
 	// (SRO_CONSIGNMENT) on control opcode 20 both ways, and the server
 	// pushes it unasked: a sale's proceeds and notice to an online
@@ -220,7 +222,8 @@ const (
 	// one wire byte (#801), so an item-mall transport's 141 to 177 slots
 	// decode; 1 added populated summoners and concurrent COS lifetimes and
 	// refused a bag over 140.
-	CompanionsContract = 3
+	// Contract 4 adds Blood Hunt shield grants and retirement.
+	CompanionsContract = 4
 	// The EnterWorld DTO: 3 lets a re-entry omit the session constants
 	// (refObjSnapshot, magicOptionSnapshot) when its request states the
 	// digest the bootstrap named (#4421); 2 was the first browser DTO.
@@ -256,6 +259,7 @@ var history = map[int]Contracts{
 	21: {Bootstrap: 2, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	24: {Bootstrap: 3, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	25: {Bootstrap: 3, Roster: 2, References: 4, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
+	26: {Bootstrap: 3, Roster: 2, References: 4, Companions: 4, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	Current: {Bootstrap: BootstrapContract, Roster: RosterContract, References: ReferencesContract, Companions: CompanionsContract,
 		Effects: EffectsContract, Friends: FriendsContract, Notices: NoticesContract, Movement: MovementContract, Wanted: WantedContract,
 		Chat: ChatContract, World: WorldContract, Market: MarketContract, Arena: ArenaContract},

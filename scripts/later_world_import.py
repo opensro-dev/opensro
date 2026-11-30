@@ -416,12 +416,14 @@ def fill_layer_english(texts, english):
 # staging it (hunting2). read is the later client's later_tables.Archive:
 # the client's skills are read the way the client reads them
 # (skilldata_enc.client_skill_rows), its encrypted set when it ships
-# one, else the plain manifest. Returns the summary keys every
-# later-world marker records, so the reap finds exactly what this build
-# owned.
+# one, else the plain manifest. extra_effect_bases names animation sets
+# a staged kind plays as an ambient effect, which its skill columns never
+# reach (the summon flowers' EFFECT_AM_STRUCTURE_ rows). Returns the
+# summary keys every later-world marker records, so the reap finds
+# exactly what this build owned.
 # ================
 def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shard, info_owned, extra_skills=(),
-		unnamed=frozenset(), english=None):
+		unnamed=frozenset(), english=None, extra_effect_bases=()):
 	native_chars = cap110.tree_characters(text_root, character_shard)
 	standing = sorted(set(refs) & {r[2] for r in native_chars if len(r) > 2})
 	if standing:
@@ -468,7 +470,7 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	# Same rule for the characterinfo rows: a species no longer
 	# referenced loses its row, one still referenced keeps it.
 	presentation = effects.stage_later_effects(effects.LaterEffects(text_root, effects.later_skill_effect_text(read),
-		{r[3] for r in added}, info_owned, refs, prior))
+		{r[3] for r in added} | set(extra_effect_bases), info_owned, refs, prior))
 	return {
 		"characters": {c: int(r[1]) for c, r in refs.items()}, "skills": {r[3]: int(r[1]) for r in added},
 		**presentation,

@@ -166,7 +166,12 @@ victims under one token, and one finalize closes the action.
 ================
 */
 func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget, skill enterworld.SkillRow) (petStrikeResult, bool) {
-	secondary := rt.petAreaTargets(step, primary, skill)
+	var secondary []petCombatTarget
+	if step.huntTier == 0 {
+		secondary = rt.petAreaTargets(step, primary, skill)
+	} else {
+		skill.ActionArea = enterworld.SkillOffensiveArea{}
+	}
 	step.percent = fullAreaPercent
 	first, ok := rt.strikePetTarget(step, primary, skill)
 	if !ok {
@@ -232,7 +237,9 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 		}
 		rt.petGearProcs(step.key.division, step.state.character, step.pet.GID, primary.gid, primary.at, false, step.nowMs)
 	}
-	rt.wolfHuntRend(step, primary, first.strike)
+	if step.trained != nil && primary.monster != nil && petStrikeDamaged(first.strike) && companion.PetKind(step.pet.Codename) == "Wolf" {
+		rt.wolfBloodAttack(step, wolfBloodPet, primary.gid)
+	}
 	rt.wolfExecuteAttack(step.key.division, step.state.character, step.pet.GID, 0, wolfTargets, step.nowMs)
 	step.state.public = append(step.state.public, public...)
 	return petStrikeResult{frames: append(simFrames(append(public, actor...)), echoFrames...), actor: actor, fatal: first.fatal}, true

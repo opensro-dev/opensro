@@ -133,6 +133,36 @@ export function validTextureStage( stage: TextureStage ): boolean {
 
 /*
 ================
+unboundTextureStage
+
+Stage 0 as D3D9 runs it with no texture bound (an effect mesh whose resource
+names no texture: CEFStoredEffect_DeserializeTree reads only the payload
+resource at runtime, so an empty name there is what the draw gets). The
+fixed-function rule: a stage whose COLORARG1 is D3DTA_TEXTURE while the
+stage's texture is NULL is not processed, nor any stage after it, so the
+draw takes CURRENT, the diffuse colour, for colour and alpha (Texture
+Blending, Direct3D 9; wined3d passes such a stage through the same way).
+A stage whose COLORARG1 is not the texture runs as authored; one of its
+other arguments naming the texture has no defined value, and is refused.
+================
+*/
+export function unboundTextureStage( stage: TextureStage ): TextureStage | undefined {
+	if ( (stage.colorArg1 & D3DTA_SELECTMASK) === D3DTA_TEXTURE ) {
+		return {
+			colorOp: D3DTOP_SELECTARG1,
+			colorArg1: D3DTA_DIFFUSE,
+			colorArg2: D3DTA_DIFFUSE,
+			alphaOp: D3DTOP_SELECTARG1,
+			alphaArg1: D3DTA_DIFFUSE,
+			alphaArg2: D3DTA_DIFFUSE
+		};
+	}
+	const reads = [ stage.colorArg2, stage.alphaArg1, stage.alphaArg2 ];
+	return reads.some( arg => (arg & D3DTA_SELECTMASK) === D3DTA_TEXTURE ) ? undefined : stage;
+}
+
+/*
+================
 packTextureStage
 
 The material uniform's stage vector: [colour op, colour args, alpha op,

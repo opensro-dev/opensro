@@ -19,6 +19,8 @@ import { spiritWoke } from "@/engine/foundation/gameplay/spirit-effects";
 import {
 	companionItemUseNotice,
 	cosItemUseTail,
+	isSummonFlower,
+	summonFlowerTail,
 	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
 import { globalChatTail, isGlobalChatItem } from "@/engine/foundation/gameplay/global-chat";
@@ -66,6 +68,7 @@ import { cosQuickDestination, cosTransferRequest, planCosTransfer } from "@/engi
 import {
 	storageMoveRequest,
 	storageMoveResult,
+	STORAGE_GOLD_DEPOSIT,
 	STORAGE_MOVE_ROOM,
 	STORAGE_MOVE_DEPOSIT,
 	STORAGE_MOVE_WITHDRAW,
@@ -1710,7 +1713,12 @@ frame is not that echo (a rejection takes the generic receive path).
 				v.getUint16( 4, true ) === pending.quantity :
 				pending.movementType === STORAGE_MOVE_DEPOSIT || pending.movementType === STORAGE_MOVE_WITHDRAW ?
 				p.length === 4 && p[2] === pending.source && p[3] === pending.destination :
-				p.length === 6 && v.getUint32( 2, true ) === pending.amount;
+				p.length === 6 && v.getUint32( 2, true ) === pending.amount ||
+				// A deposit past the u32 range is echoed wide, in its own
+				// width ([1][type][u64], storage-room.ts): the same amount
+				// in eight bytes, not a different move.
+				p.length === 10 && pending.movementType === STORAGE_GOLD_DEPOSIT &&
+					v.getBigUint64( 2, true ) === BigInt( pending.amount ?? 0 );
 			if ( !echo ) throw Error( "Unmatched storage move result" );
 			const move: StorageMove = {
 				type: pending.movementType!,
@@ -2273,6 +2281,10 @@ use
 				throw new Error( "Item use unavailable" );
 			}
 			if ( itemCooldown( itemCooldowns, item.typeFlags, now ) ) return null;
+			// Port-only, not native: a summon flower's right click enters
+			// placement mode. The ground click supplies the point; without
+			// one nothing goes out.
+			if ( isSummonFlower( item.typeFlags ) && !context?.summonFlowerPoint ) return null;
 			// The Global Chatting item carries its line (693C90); the
 			// name-change scroll carries its new name (#1689) and the
 			// weapon switch scroll its weapon and kind and the race switch
@@ -2286,6 +2298,17 @@ use
 				raceSwitchTail( context?.targetSlot ) :
 				isGlobalChatItem( item.typeFlags ) ?
 				Uint8Array.from( [ ...globalChatTail( message ?? "" ), ...encodeChatLinkRefs( links ) ] ) :
+				isSummonFlower( item.typeFlags ) ?
+				context?.summonFlowerPoint ?
+					summonFlowerTail(
+						context.summonFlowerPoint.region,
+						context.summonFlowerPoint.x,
+						context.summonFlowerPoint.y,
+						context.summonFlowerPoint.z
+					) :
+					// Port-only: the right click only enters placement mode.
+					// Nothing is sent until the ground click names a point.
+					new Uint8Array() :
 				cosItemUseTail( item.typeFlags, [ ...slots.values() ], companionContext( item.typeFlags, context ) );
 			const p = new Uint8Array( 3 + tail.length );
 			p.set( tail, 3 );

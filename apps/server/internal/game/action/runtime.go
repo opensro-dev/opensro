@@ -216,6 +216,13 @@ type Runtime struct {
 	// settled marks (skillobjects.go, #3101).
 	skillObjectScopeMu    sync.Mutex
 	skillObjectScopeMarks map[string]skillObjectScopeMark
+	// summonFlowerReady holds the Magic POP flowers' in-memory reuse
+	// deadlines by character and item reference (summonflower.go,
+	// port-only, not native). Runtime-only and never persisted: an ended
+	// delay is pruned on the next read or insert, so the map holds one
+	// window's rows, not a process lifetime's.
+	summonFlowerMu    sync.Mutex
+	summonFlowerReady map[summonFlowerCooldownKey]int64
 	// staticRefs is the published static reference set
 	// (ground_references.go).
 	staticRefs staticRefCache
@@ -849,9 +856,9 @@ type Runtime struct {
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
-	// NasrunTokens pays Devil's Spirit tokens on unique kills
-	// (SRO_NASRUN; nasrun_tokens.go; port-only, not native). False is
-	// native: no kill pays a token.
+	// NasrunTokens enables unique tokens, lucky drops and mall withholding
+	// (SRO_NASRUN && SRO_NASRUN_UNIQUE_DROPS; port-only, not native).
+	// False pays no rewards and leaves the system's mall goods available.
 	NasrunTokens bool
 	// MagicCube admits deposit/withdraw and the non-empty sell /
 	// consignment refusals (SRO_MAGIC_CUBE; game/magiccube; port-only,

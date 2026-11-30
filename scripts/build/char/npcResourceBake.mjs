@@ -348,6 +348,15 @@ export async function bakeCharacterResource(
 			} ) :
 			await assembleStaticBsrModel( bsrPath );
 	}
+	// A BSR that authors no animation table at all (the archive's four
+	// balloons: pet_bear_a reskins with 0 paths and 0 sets) has nothing for
+	// native CPrimAnimation to open, so the client draws it in its bind pose.
+	// Its required states do not apply; one that authors a table but lacks a
+	// required state still fails below.
+	const authoredStatic = !bsr.animationPaths?.length && !bsr.animationSets?.length;
+	if ( authoredStatic && isMob && requiredStates.length ) {
+		console.log( `[npc] ${bsrPath}: authors no animation table; published in its bind pose` );
+	}
 	const clips = [];
 	const movementRules = isMob ?
 		[
@@ -383,7 +392,7 @@ export async function bakeCharacterResource(
 	) {
 		const state = findDefaultAnimationState( bsr, stateId );
 		if ( !state?.animationPath ) {
-			if ( isMob && requiredStates.includes( stateId ) ) {
+			if ( isMob && !authoredStatic && requiredStates.includes( stateId ) ) {
 				throw new Error( `${bsrPath} has no authored default animation state ${stateId} (${role})` );
 			}
 			continue;

@@ -73,6 +73,12 @@ type MonsterDef struct {
 	// BodyStatus is the body mode byte after MotionState (monster.Instance
 	// BodyStatus); zero is no mode.
 	BodyStatus uint8
+	// NoAttack publishes the client's attack-flags mask word as zero: set
+	// only for inert scenery (the Magic POP summon flowers) so the client
+	// offers no attack cursor or engage, leaving existing monsters
+	// including protected body modes (like the Pandora box) on their native
+	// create row (port-only, not native).
+	NoAttack bool
 	// Structure selects the CICATStruct row (BuildStructureCreateRow) and
 	// carries its fields: hit points, event zone, state, TypeID4.
 	Structure      bool
@@ -175,9 +181,18 @@ func BuildMonsterCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 	for effect := range def.LinkedEffects.Entries() {
 		w.U32(effect.SkillID).U32(effect.Token)
 	}
-	w.U8(1)
+	mask := uint8(1)
+	if def.NoAttack {
+		mask |= 2
+	}
+	w.U8(mask)
 	name := []byte(def.Name)
 	w.U16(uint16(len(name))).Bytes(name)
+	if def.NoAttack {
+		// The client's 859D40 attack-flags word: 0 keeps the attack cursor
+		// and the engage off the actor.
+		w.U32(0)
+	}
 	w.U8(def.Rarity)
 	if def.TradeNpc {
 		w.U8(def.TradeVariant)
@@ -277,6 +292,7 @@ func MonsterWireDefFromInstance(instance monster.Instance, nowMs int64) MonsterD
 		EventStructID: instance.Nest.EventStructID, TypeID4: ref.TypeID4,
 		TradeNpc: monster.TradeNpcMonster(ref), TradeVariant: instance.TradeVariant,
 		StructureState: instance.StructureState, BodyStatus: instance.BodyStatus,
+		NoAttack: instance.InertScenery,
 	}
 	if instance.CurrentHP == 0 {
 		def.LifeState = wire.LifeStateDead

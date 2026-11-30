@@ -435,7 +435,10 @@ var Settings = []Setting{
 	// The Devil's Spirit's fifth avatar socket (#3456, port-only, not
 	// native; "off" is native: avatar storage keeps four slots). The same
 	// switch imports the Spirit's item rows at build time.
-	{Env: "SRO_NASRUN", NomadVar: "nasrun", Default: "off"},
+	{Env: "SRO_NASRUN", NomadVar: "nasrun", Default: "off", Catalogue: true},
+	// Port-only, not native (#4360): unique-only Spirits and jewels,
+	// their lucky drops and honor token shops. Requires SRO_NASRUN too.
+	{Env: "SRO_NASRUN_UNIQUE_DROPS", NomadVar: "nasrun_unique_drops", Default: "off", Catalogue: true},
 	// The mall Magic Cube (#3906, port-only, not native; "off" is native:
 	// no deposit/withdraw, no sell/consignment refusal). The same switch
 	// imports the sixteen cube rows at build time (scripts/magic_cube_import.py).

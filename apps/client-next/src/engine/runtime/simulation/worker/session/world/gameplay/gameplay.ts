@@ -34,6 +34,7 @@ import {
 	autoPotionTargetNotice,
 	createCosSelection,
 	isRideStateRefusedItem,
+	isSummonFlower,
 	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
@@ -667,6 +668,10 @@ const OP_TRADE_STAR_COUNT = 0x352d;
 // after sending a ground-targeted 0x72CD; 878410 ticks it down and 8782D0 /
 // 877D80 / 877540 / 8777B0 refuse to send any movement packet until it expires.
 const GROUND_SKILL_MOVE_SUPPRESS_MS = 500;
+// Port-only, not native: after a Magic POP summon flower consumes a ground
+// click and sends 0x75BD, drop any follow-up ground-move within this window so
+// a rapid double-click does not walk onto the flower before the player sees it.
+const SUMMON_FLOWER_DOUBLE_CLICK_MS = 500;
 // Port-only, not native: the player's own inventory, warehouse and
 // companion bag commands, each of which ends a sort in progress
 // (inventory-sort-run.ts).
@@ -1434,6 +1439,31 @@ scroll's kind-0 row does not.
 	}
 	/*
 	================
+	reconcileSummonFlower
+
+	The worker's arm is valid only while its exact row (slot, reference and
+	flower type word) still stands in the bag. Reports whether the arm was
+	dropped, so the caller can mark the published state dirty.
+	================
+	*/
+	function reconcileSummonFlower(): boolean {
+		if ( !summonFlowerPlacement ) return false;
+		// Death drops the arm: a dead player's next click is the corpse
+		// dialog, never a placement.
+		const local = localGid ? readEntity( localGid ) : undefined;
+		if ( local && local.appearanceState?.[0] === 2 ) {
+			summonFlowerPlacement = null;
+			return true;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === summonFlowerPlacement!.slot );
+		if (
+			row && row.refObjId === summonFlowerPlacement.refObjId && isSummonFlower( row.typeFlags )
+		) return false;
+		summonFlowerPlacement = null;
+		return true;
+	}
+	/*
+	================
 	holdGroundClick
 
 Resolves a ground click at click time and holds it in the move
@@ -1596,6 +1626,17 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let weaponSwitchUseInFlight = false;
 	// Port-only: a race switch scroll's use is in flight, by kind (race-switch.ts).
 	let raceSwitchUseInFlight: RaceSwitchKind | null = null;
+	// Port-only, not native: the bag row of a Magic POP summon flower
+	// waiting for its ground click (summon-flower placement mode). This is
+	// the one owner of the arm; it is published in the gameplay state so
+	// the main thread can draw the cursor and route the click. A background
+	// command (navigation, a tick) never cancels it; only the placement, the
+	// explicit cancel, another item use, or the row leaving or changing does.
+	let summonFlowerPlacement: GameplayState["summonFlowerPlacement"] = null;
+	// Port-only, not native: timestamp of the last summon-flower 0x75BD send so
+	// rapid follow-up ground-moves within SUMMON_FLOWER_DOUBLE_CLICK_MS drop
+	// instead of walking.
+	let summonFlowerSentAtMs: number | null = null;
 	let flagWarTeam: number | null = null;
 	let progression: Progression = { masteries: [] };
 	const skillGroups = new Map<number, { group: number; level: number; }>();
@@ -2249,6 +2290,8 @@ clears it when another character enters.
 		journalRows = null;
 		journalBag = new Map();
 		groundSkillMoveSuppressUntil = 0;
+		summonFlowerPlacement = null;
+		summonFlowerSentAtMs = null;
 		walkPredictable = false;
 		walkHeld = false;
 		moveReservation.clear();
@@ -2973,6 +3016,66 @@ state here before a command can claim a native wire conversation.
 				gmCatalogPending = false;
 				return null;
 			}
+			// Port-only, not native (summon-flower placement): the flower's
+			// right click only arms its bag row. The next ground click places
+			// it; the explicit cancel, another item use, or the row leaving
+			// or changing drops the arm. Every command reconciles against the
+			// bag first, so a moved, emptied or replaced row never places.
+			if ( reconcileSummonFlower() ) dirty = true;
+			if ( command.kind === "summon-flower-cancel" ) {
+				if ( summonFlowerPlacement ) {
+					summonFlowerPlacement = null;
+					dirty = true;
+				}
+				summonFlowerSentAtMs = null;
+				return null;
+			}
+			if ( command.kind === "item-use" ) {
+				const usedSlot = command.slot;
+				const used = inventory.state().inventory.find( row => row.slot === usedSlot );
+				const flower = Boolean( used && isSummonFlower( used.typeFlags ) );
+				const local = localGid ? readEntity( localGid ) : undefined;
+				const alive = local?.appearanceState?.[0] !== 2;
+				const next = flower && alive ?
+					{ slot: used!.slot, refObjId: used!.refObjId } :
+					null;
+				if (
+					next?.slot !== summonFlowerPlacement?.slot ||
+					next?.refObjId !== summonFlowerPlacement?.refObjId
+				) dirty = true;
+				summonFlowerPlacement = next;
+				if ( flower ) return null;
+			}
+			if ( command.kind === "ground-move" && summonFlowerPlacement ) {
+				const state = movement.state();
+				const picked = state.pose ? movement.pick( command.query ) : null;
+				if ( !picked ) {
+					summonFlowerPlacement = null;
+					dirty = true;
+					return null;
+				}
+				// An inventory transaction in flight is not an error: the
+				// arm waits (without recording a send) and the next click places it.
+				if ( inventory.state().inventoryPending ) {
+					dirty = true;
+					return null;
+				}
+				const armed = summonFlowerPlacement;
+				summonFlowerPlacement = null;
+				dirty = true;
+				const frame = inventory.use( armed.slot, now, {
+					records: [ ...cosRecords.values() ],
+					summonFlowerPoint: { region: picked.regionId, x: picked.x, y: picked.y, z: picked.z }
+				} );
+				if ( frame ) summonFlowerSentAtMs = now;
+				return frame;
+			}
+			if (
+				command.kind === "ground-move" &&
+				summonFlowerSentAtMs !== null &&
+				now >= summonFlowerSentAtMs &&
+				now - summonFlowerSentAtMs < SUMMON_FLOWER_DOUBLE_CLICK_MS
+			) return null;
 			dirty = true;
 			soundClock = now;
 			movement.holdPrediction( movementDropped() );
@@ -6194,6 +6297,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				) {
 					movement.life( frame.payload[5] as 1 | 2, now );
 					potionFacts = { ...potionFacts, alive: (frame.payload[5]! & 1) !== 0 };
+					if ( frame.payload[5] === 2 ) summonFlowerPlacement = null;
 					dirty = true;
 				}
 				if (
@@ -7224,9 +7328,13 @@ die
 			combat.cancelGuided( gid, now );
 			if ( gid === localGid ) {
 				groundSkillMoveSuppressUntil = 0;
+				summonFlowerPlacement = null;
+				summonFlowerSentAtMs = null;
 				movement.life( 2, now );
 				potionFacts = { ...potionFacts, alive: false };
 				selectionDecal = null;
+				summonFlowerPlacement = null;
+				summonFlowerSentAtMs = null;
 				dirty = true;
 			}
 		},
@@ -7291,6 +7399,7 @@ The published plane when something changed since the last take, else null.
 		take(): GameplayState | null {
 			// A bag change no frame or tick made (a local command) is still a change.
 			journalBagChange( journalClock, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
+			if ( reconcileSummonFlower() ) dirty = true;
 			if ( !dirty ) {
 				return null;
 			}
@@ -7334,6 +7443,7 @@ The published plane when something changed since the last take, else null.
 				...(gmCatalogPending && gmCatalog ? { gmCatalog } : {}),
 				autoPotion,
 				selectionDecal,
+				summonFlowerPlacement,
 				notices,
 				partyMatching,
 				levelCap,
@@ -7485,6 +7595,8 @@ World transfer retires spatial work while retaining character/session data.
 			pickup.clear();
 			cosPickup.clear();
 			groundSkillMoveSuppressUntil = 0;
+			summonFlowerPlacement = null;
+			summonFlowerSentAtMs = null;
 			walkPredictable = false;
 			walkHeld = false;
 			moveReservation.clear();

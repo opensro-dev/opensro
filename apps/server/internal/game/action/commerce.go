@@ -151,7 +151,7 @@ type shopProjection struct {
 	Error      string                `json:"error,omitempty"`
 	// TokenOffers are the shop's Devil's Spirit token goods and
 	// NasrunTokens the buyer's balance, sent only by a shop that sells
-	// them (port-only, SRO_NASRUN). They travel apart from Offers so a
+	// them (port-only, SRO_NASRUN_UNIQUE_DROPS). They travel apart from Offers so a
 	// client built before them, which refuses an unknown payment in
 	// Offers and loses its session on it, reads the native stock alone.
 	TokenOffers  []shopOffer `json:"tokenOffers,omitempty"`
@@ -465,7 +465,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	var guildPointCost uint64
 	var honorCost uint64
 	// tokenCost is the Devil's Spirit tokens a token offer spends
-	// (port-only, SRO_NASRUN; commerce/nasrungoods.go). The balance is the
+	// (port-only, SRO_NASRUN_UNIQUE_DROPS; commerce/nasrungoods.go). The balance is the
 	// buyer's own record, so it is spent inside the door, with the goods.
 	var tokenCost uint64
 	// The ordinary sale's item evidence (noteItemSale after the
@@ -847,7 +847,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
 	}
 	if tokenCost > 0 {
-		// Port-only (SRO_NASRUN): the spend is told as 3a tells an award,
+		// Port-only (SRO_NASRUN_UNIQUE_DROPS): the spend is told as 3a tells an award,
 		// and the shop is sent again so the client's balance follows.
 		after := rt.characterSnapshot(division, c)
 		result.Frames = append(result.Frames, sookBanner(fmt.Sprintf(nasrunTokenSpentNotice, tokenCost, after.NasrunTokens)),

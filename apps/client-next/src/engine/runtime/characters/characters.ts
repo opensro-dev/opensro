@@ -935,7 +935,8 @@ export function createCharacterPresentation(
 				localMover,
 				castByActor,
 				actionLayersByActor,
-				particleHolders
+				particleHolders,
+				animationHolders
 			},
 			{
 				resourceFor,

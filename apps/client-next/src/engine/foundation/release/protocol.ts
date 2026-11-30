@@ -100,10 +100,11 @@ checks) reads the same numbers the client ships.
 // entry ids 1..12, which a 24 tab shows as its hard-coded v1.150 prizes
 // (gacha-catalog.ts), so it would pay a prize other than the one it
 // shows. 24, 23 and 22 are refused.
-// Protocol 26 reads the Battle Arena manager's state word on the 0xB45A
-// select grant (#3910); 25 stays served, except by a shard with the
-// opt-in SRO_BATTLE_ARENA on, which serves only 26.
-export const RELEASE_PROTOCOL = 26;
+// Protocol 26 reads ten-second Blood Hunt shields on 0x3FB2. Older tabs reject the hunt flag.
+// Protocol 27 reads the Battle Arena manager's state word on the 0xB45A
+// select grant (#3910); 26 stays served, except by a shard with the
+// opt-in SRO_BATTLE_ARENA on, which serves only 27.
+export const RELEASE_PROTOCOL = 27;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

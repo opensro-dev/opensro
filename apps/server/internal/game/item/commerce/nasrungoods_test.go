@@ -61,14 +61,18 @@ func TestNasrunGoodsAreTokenPricedSpiritsOnEveryHonorShop(t *testing.T) {
 ================
 TestNasrunGoodsFollowTheSwitch
 
-Off (and unset) is the native stock; on lists the token goods.
+Off (and unset) in either switch keeps native stock; both on lists token goods.
 ================
 */
 func TestNasrunGoodsFollowTheSwitch(t *testing.T) {
-	for value, want := range map[string]bool{"": false, "off": false, "on": true} {
-		t.Setenv(nasrun.Env, value)
-		if got := len(NasrunGoodsFromEnv()) > 0; got != want {
-			t.Fatalf("%s=%q lists goods %v, want %v", nasrun.Env, value, got, want)
+	for _, system := range []string{"", "off", "on"} {
+		for _, uniqueDrops := range []string{"", "off", "on"} {
+			t.Setenv(nasrun.Env, system)
+			t.Setenv(nasrun.UniqueDropsEnv, uniqueDrops)
+			want := system == "on" && uniqueDrops == "on"
+			if got := len(NasrunGoodsFromEnv()) > 0; got != want {
+				t.Fatalf("system=%q uniqueDrops=%q lists goods %v, want %v", system, uniqueDrops, got, want)
+			}
 		}
 	}
 }
@@ -85,6 +89,7 @@ token goods never come back through it.
 func TestNasrunIsNotAnExtraGoodsSetting(t *testing.T) {
 	t.Setenv(EnvShopExtraGoods, "")
 	t.Setenv(nasrun.Env, "on")
+	t.Setenv(nasrun.UniqueDropsEnv, "on")
 	goods, err := ExtraGoodsFromEnv()
 	if err != nil || len(goods) != 0 {
 		t.Fatalf("extra goods off, Nasrun on: %d goods, %v; want none", len(goods), err)

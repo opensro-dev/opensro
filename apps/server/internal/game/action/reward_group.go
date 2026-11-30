@@ -405,6 +405,9 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	}
 	out.public = append(out.public, rt.battleArenaMonsterKill(division, arenaKiller, impact,
 		simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, now)...)
+	if actor != nil && countSeals && !roster.companionKill && !impact.Instance.Ref.Structure {
+		rt.refreshWolfHunt(division, actor)
+	}
 	arena := rt.sookPopulation(division, impact.Population)
 	if arena != nil {
 		arena.program.Kill(now)

@@ -93,6 +93,16 @@ test("native admission rejects changed formats, missing blocks and corrupt autho
 	assert.equal( compressedSource( unsupported ), null );
 });
 
+test("a surface smaller than one block stays out of native mip generation", () => {
+	for ( const [width, height] of [ [ 2, 2 ], [ 4, 2 ], [ 1, 4 ] ] ) {
+		const { source } = fixture( DXT5 );
+		source.writeUInt32LE( height, 32 );
+		source.writeUInt32LE( width, 36 );
+		assert.equal( compressedSource( source ), null, `${width}x${height}` );
+	}
+	assert.equal( compressedSource( fixture( DXT5 ).source ).width, 4 );
+});
+
 /*
 ================
 selector

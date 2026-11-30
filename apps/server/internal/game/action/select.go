@@ -444,6 +444,9 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		}
 	}
 	rt.Selected.Set(divisionID, character.Name, gid)
+	if step, ok := rt.wolfCompanion(divisionID, character, 0, rt.Now().UnixMilli()); ok {
+		step.state.wolf.blood[wolfBloodOwner].retarget(gid)
+	}
 	rt.NpcDialogs.Clear(divisionID, character.Name)
 	outcome := SelectOutcome{Selected: gid}
 	var flags uint32

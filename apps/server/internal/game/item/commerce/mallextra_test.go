@@ -271,3 +271,37 @@ func TestMallExtraGoodsLaterPetsPreset(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestMallExtraGoodsDataPackageWins
+
+An authored entry whose package the data already carries is sold as the
+data has it. Listed by the data: no row is added and the boot goes on
+(the archive's Raccoon Dog refused it, "already has package data").
+Unlisted: the data's package is listed once, and no second package is
+written.
+================
+*/
+func TestMallExtraGoodsDataPackageWins(t *testing.T) {
+	const tab, pkg = "MALL_PET_B_SILK", "PACKAGE_ITEM_COS_P_RACCOONDOG_SCROLL"
+	good := MallExtraGood{Tab: tab, Package: pkg, Item: "ITEM_COS_P_RACCOONDOG_SCROLL", Silk: 88}
+	for _, dataListed := range []bool{true, false} {
+		tables := map[string][][]string{
+			"refshoptab":     {{"1", "11", "1", tab}},
+			"refpackageitem": {{"1", "11", "203255", pkg}},
+		}
+		if dataListed {
+			tables["refshopgoods"] = [][]string{{"1", "11", tab, pkg, "9"}}
+		}
+		if err := addMallExtraRows(tables, []MallExtraGood{good}, nil); err != nil {
+			t.Fatalf("data lists it %v: %v", dataListed, err)
+		}
+		if n := len(tables["refpackageitem"]); n != 1 {
+			t.Errorf("data lists it %v: %d packages, want the data's one", dataListed, n)
+		}
+		if n := len(tables["refshopgoods"]); n != 1 || tables["refshopgoods"][0][3] != pkg {
+			t.Errorf("data lists it %v: goods %v, want one listing of %s", dataListed, tables["refshopgoods"], pkg)
+		}
+	}
+}

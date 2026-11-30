@@ -8,9 +8,9 @@ Two phases over stdin/stdout JSON, binary payloads as base64, never code.
 paths and environment modifiers the builder would see. "verdicts" parses
 each material set (.bmt) and runs the builder's own material-state rule
 (characterMaterialState) on every material: the builder throws on an
-animated or material-scoped environment map when the material carries no
-environment coverage of its own, and one such model aborts the whole
-asset build, so the avatar packer drops those rows before packing.
+animated environment map, or one model mixing the general and material
+passes, and one such model aborts the whole asset build, so the avatar
+packer drops those rows before packing.
 
 ===========================================================================
 */

@@ -216,11 +216,19 @@ test("Phase 6 native blend pairs, leaf anchor, lifetime budget, and inert rotati
 	longVal.effects["hit.efp"].root.globalData.totalFrames = 803;
 	const longDecoded = createCatalogEffects().decode( encode( longVal ), "hit.efp" );
 	assert.equal( longDecoded.model.clips[0].duration, 803 / 20 );
+	// A zero-frame element never goes extinct (AEFE50) and runs none of its
+	// commands (B0C290): it is admitted and draws nothing of its own.
+	const zeroVal = catalog();
+	zeroVal.effects["hit.efp"].root.globalData.totalFrames = 0;
+	const zeroDecoded = createCatalogEffects().decode( encode( zeroVal ), "hit.efp" );
+	assert.equal( zeroDecoded.model.primitives.length, 0 );
+	// Past the 60 s budget an element is refused (its birth schedule is
+	// over the 1200-frame budget before its lifetime is checked).
 	const excessiveVal = catalog();
-	excessiveVal.effects["hit.efp"].root.globalData.totalFrames = 0;
+	excessiveVal.effects["hit.efp"].root.globalData.totalFrames = 60 * 20 + 1;
 	assert.throws(
 		() => createCatalogEffects().decode( encode( excessiveVal ), "hit.efp" ),
-		/Effect lifetime exceeds budget/
+		/Effect lifetime exceeds budget|Particle schedule budget/
 	);
 
 	const inertVal = catalog();
