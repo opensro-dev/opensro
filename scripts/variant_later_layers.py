@@ -119,8 +119,10 @@ LATER_LAYERS = (
 	# SRO_ARMOR_ and SRO_ACCESSORY_SWITCH_SCROLL): each on stages its
 	# item beside the mall listing the server authors.
 	("switchScrolls", switch_scroll_import.add_switch_scrolls),
-	# The winter event's monsters ride the Christmas event's switch
-	# (SRO_CHRISTMAS_EVENT): their own identity band, no placement.
+	# The winter event's monsters: later-native rows, staged
+	# whenever the later client root is there (#4925);
+	# SRO_CHRISTMAS_EVENT decides at boot what spawns, in their
+	# own identity band, no placement.
 	("winterEvent", winter_event_import.add_winter_monsters),
 	# The Rigid L2 summon scrolls (#3785): later-native content with
 	# no switch of their own - on whenever the later client root is
