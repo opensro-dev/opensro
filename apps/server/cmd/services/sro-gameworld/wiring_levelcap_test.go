@@ -38,8 +38,9 @@ func TestApplyLevelCapRefusesMalformedBands(t *testing.T) {
 ================
 TestPublishedLevelCap
 
-Only the expansion cap reaches the world-entry blob; the native cap and
-an unset limit publish nothing, so the native blob stays byte-identical.
+Only a configured cap above the native one reaches the world-entry blob;
+the native cap and an unset limit publish nothing, so the native blob
+stays byte-identical.
 ================
 */
 func TestPublishedLevelCap(t *testing.T) {
@@ -49,6 +50,7 @@ func TestPublishedLevelCap(t *testing.T) {
 	}{
 		{0, 0},
 		{progression.LevelCap, 0},
+		{progression.Degree10LevelCap, progression.Degree10LevelCap},
 		{progression.ExpansionLevelCap, progression.ExpansionLevelCap},
 	} {
 		if got := publishedLevelCap(tc.limit); got != tc.want {
