@@ -138,13 +138,13 @@ A 3/3/12/5 item the book does not name answers error 2 and is kept.
 */
 func TestCollectionBookUnknownCodenameIsRefused(t *testing.T) {
 	t.Setenv(monster.EnvCap110Temple, "on")
-	c, items, body := collectionBookFixture(t, 1)
+	c, items, _ := collectionBookFixture(t, 1)
 	unknown := *items[collectionBookTalisman]
 	unknown.Codename = "ITEM_TALISMAN_NOT_IN_THE_BOOK"
 	c.MissionInventory[1].Codename = unknown.Codename
 	c.MissionInventory[1].RefObjID = unknown.RefObjID
 	items[unknown.Codename] = &unknown
-	body = wire.NewWriter(3).U8(21).U16(unknown.TypeFlags()).Payload()
+	body := wire.NewWriter(3).U8(21).U16(unknown.TypeFlags()).Payload()
 	rt, _ := newTestRuntime(c, items)
 
 	result := rt.HandleItemUse(testDivision, c, body)
