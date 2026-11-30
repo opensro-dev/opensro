@@ -316,6 +316,9 @@ var Settings = []Setting{
 	{Env: "SRO_CHRISTMAS_EVENT_MODE", NomadVar: "christmas_event_mode", Default: "winter"},
 	{Env: "SRO_CHRISTMAS_SOOK_BOX_CHANCE", NomadVar: "christmas_sook_box_chance", Default: "1.5"},
 	{Env: "SRO_CHRISTMAS_SOOK_GIFTS", NomadVar: "christmas_sook_gifts", Default: ""},
+	// Port-only, not native: the winter event's gift of the week
+	// (progression/christmas_weekly.go); off, So-ok rolls her table alone.
+	{Env: "SRO_CHRISTMAS_WEEKLY_GIFTS", NomadVar: "christmas_weekly_gifts", Default: "off"},
 	// The reference shard's climate weather (world/climate): every
 	// region's rain, snow and clear cycle. On by default, as natively; off
 	// sends no weather and every client stays clear.

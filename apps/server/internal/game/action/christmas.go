@@ -48,7 +48,7 @@ func (rt *Runtime) christmasExchange() *seasonalExchange {
 	return &seasonalExchange{
 		name: "christmas", host: christmasSnowflakeHost, token: progression.ChristmasSnowflakeCodename,
 		perGift: progression.ChristmasSnowflakesPerGift, active: rt.Christmas.ActiveAt,
-		gifts: progression.ChristmasGifts, service: ChristmasExchangeService,
+		gifts: func() []progression.HalloweenGift { return rt.Christmas.GiftsAt(rt.Now()) }, service: ChristmasExchangeService,
 		talk: exchangeTalk{
 			prompt: christmasTalkPrompt, option: christmasTalkOption, granted: christmasTalkGranted,
 			bagFull: christmasTalkBagFull, noToken: christmasTalkNoFlakes,

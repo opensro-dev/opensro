@@ -19,6 +19,11 @@ import {
 } from "@/engine/foundation/gameplay/alchemy-notices";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import { repairOptionsAllow } from "@/engine/foundation/gameplay/repair";
+import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
+
+// The Devil's Spirit magic stone's type (3/3/11/7), the one stone a
+// Spirit takes (port-only; the server's alchemy/nasrun.go spiritStone).
+const SPIRIT_STONE_FLAGS = 0x3dec;
 
 // 0x005504C0: the fortress hammer (TypeID 3/1/6/16), equipment the
 // Reinforce page names as unreinforceable rather than as missing.
@@ -112,6 +117,11 @@ local and never sends a packet.
 ================
 */
 export function alchemyStoneRefusal( target: InventoryItem, stone: InventoryItem ): string | null {
+	// Port-only, not native: a Devil's Spirit has no stone degree or family;
+	// it takes its own magic stone and no other.
+	if ( isSpiritItem( target.typeFlags ) ) {
+		return (stone.typeFlags & 0xfffe) === SPIRIT_STONE_FLAGS ? null : "UIIT_STRGERR_CANNOT_BE_USED_TO_TARGET";
+	}
 	const targetFields = target.tooltip?.fields,
 		stoneFields = stone.tooltip?.fields;
 	if ( !targetFields || !stoneFields ) return null;

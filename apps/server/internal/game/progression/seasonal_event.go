@@ -43,11 +43,7 @@ or ends before it starts, is no window.
 ================
 */
 func seasonalEventFromEnv(switchEnv, windowEnv string) SeasonalEvent {
-	event := SeasonalEvent{}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(switchEnv))) {
-	case "on", "1", "true":
-		event.enabled = true
-	}
+	event := SeasonalEvent{enabled: switchOn(os.Getenv(switchEnv))}
 	window := strings.Split(strings.TrimSpace(os.Getenv(windowEnv)), "/")
 	if len(window) == 2 {
 		startsAt, startErr := time.Parse(time.RFC3339, strings.TrimSpace(window[0]))
@@ -57,6 +53,22 @@ func seasonalEventFromEnv(switchEnv, windowEnv string) SeasonalEvent {
 		}
 	}
 	return event
+}
+
+/*
+================
+switchOn
+
+A port-only switch's value: "on", "1" or "true", any case; anything else
+is off, the native game.
+================
+*/
+func switchOn(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
 }
 
 /*

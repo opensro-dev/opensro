@@ -181,7 +181,7 @@ and how many fit.
 func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
 	var rows []enterworld.InventoryRow
 	var frames []wire.Frame
-	var grant []inventory.ItemAmount
+	var grant []inventory.Item
 	female := enterworld.ResolveCharacterGenderIndex(character) == enterworld.GenderFemale
 	gifts := uint32(0)
 	for gifts < wanted {
@@ -189,18 +189,18 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 		if rollErr != nil {
 			return "", nil, nil, 0, rollErr
 		}
-		codename := gift.Codename
-		if female && gift.FemaleCodename != "" {
-			codename = gift.FemaleCodename
+		item, itemErr := rt.exchangeGiftItem(gift, female)
+		if itemErr != nil {
+			return "", nil, nil, 0, itemErr
 		}
-		next := addExchangeGrant(grant, codename, gift.Count)
+		next := addExchangeGrant(grant, item)
 		if gifts == 0 {
-			if _, _, planErr := rt.PlanQuestInventory(character, nil, next); planErr != nil {
+			if _, _, planErr := rt.planQuestInventoryItems(character, nil, next); planErr != nil {
 				break
 			}
 		}
 		consume := []inventory.ItemAmount{{Codename: ex.token, Count: (gifts + 1) * ex.perGift}}
-		planned, plannedFrames, planErr := rt.PlanQuestInventory(character, consume, next)
+		planned, plannedFrames, planErr := rt.planQuestInventoryItems(character, consume, next)
 		if planErr != nil {
 			break
 		}
@@ -215,21 +215,56 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 
 /*
 ================
-addExchangeGrant
+Runtime.exchangeGiftItem
 
-One more gift on a copy of the grant list, same codenames merged so the
-plan fills one stack rather than opening a row per gift.
+The rolled gift as the item it grants: the female row for a woman when
+the gift names one, and the gift's fixed magic options (magicoption.txt
+codename and degree, through the Alchemy catalog) encoded on it. An
+option the catalog lacks refuses: the gift would land without its stats.
 ================
 */
-func addExchangeGrant(grant []inventory.ItemAmount, codename string, count uint32) []inventory.ItemAmount {
-	next := append([]inventory.ItemAmount(nil), grant...)
-	for i := range next {
-		if next[i].Codename == codename {
-			next[i].Count += count
-			return next
+func (rt *Runtime) exchangeGiftItem(gift progression.HalloweenGift, female bool) (inventory.Item, error) {
+	codename := gift.Codename
+	if female && gift.FemaleCodename != "" {
+		codename = gift.FemaleCodename
+	}
+	item, err := rt.defaultGrantItem(inventory.ItemAmount{Codename: codename, Count: gift.Count})
+	if err != nil {
+		return inventory.Item{}, err
+	}
+	for _, option := range gift.MagicOptions {
+		if rt.Alchemy == nil {
+			return inventory.Item{}, fmt.Errorf("exchange gift %s: no magic option catalog", codename)
+		}
+		magic, ok := rt.Alchemy.Option(option.Option, int(option.Degree))
+		if !ok {
+			return inventory.Item{}, fmt.Errorf("exchange gift %s: no magic option %s at degree %d", codename, option.Option, option.Degree)
+		}
+		item.MagicOptions = append(item.MagicOptions, enterworld.EncodeMagicOption(uint32(magic.ID), option.Value))
+	}
+	return item, nil
+}
+
+/*
+================
+addExchangeGrant
+
+One more gift on a copy of the grant list, the same plain codename merged
+so the plan fills one stack rather than opening a row per gift. A gift
+with magic options is its own row.
+================
+*/
+func addExchangeGrant(grant []inventory.Item, item inventory.Item) []inventory.Item {
+	next := append([]inventory.Item(nil), grant...)
+	if len(item.MagicOptions) == 0 {
+		for i := range next {
+			if next[i].Codename == item.Codename && len(next[i].MagicOptions) == 0 {
+				next[i].Quantity += item.Quantity
+				return next
+			}
 		}
 	}
-	return append(next, inventory.ItemAmount{Codename: codename, Count: count})
+	return append(next, item)
 }
 
 /*

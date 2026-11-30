@@ -259,3 +259,24 @@ test("v1.188 avatar Lucky and 4x stacking dress options format via avatarMagicOp
 		] );
 	}
 });
+
+test("the Devil's Spirit stone's option shows on a Spirit whatever its class (port-only)", () => {
+	const spirit = {
+		...optionItem( "MATTR_NASRUN_UMDU", 10 ),
+		typeFlags: 0x072c,
+		magic: [ String( 10n << 32n | 377n ) ],
+		tooltip: { fields: { itemClass: 14 } },
+		magicReferences: [ {
+			paramId: 377,
+			optionName: "MATTR_NASRUN_UMDU",
+			degree: 1,
+			paramName: "+",
+			rangeWords: /** @type {[number,number,number]} */ ([ 10, 10, 10 ])
+		} ]
+	};
+	assert.deepEqual( itemTooltipMagic( spirit, s => s ), [ {
+		value: "Damage on unique monsters 10% PARAM_INCREASE",
+		color: 0xff00eaff,
+		strong: true
+	} ] );
+});

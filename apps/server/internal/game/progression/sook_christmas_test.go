@@ -90,7 +90,7 @@ func TestSoOkChristmasSnowsOnTheWinterTimetable(t *testing.T) {
 	t.Setenv(EnvChristmasEventMode, "so_ok_2006")
 	t.Setenv(EnvChristmasEventWindow, sookTestWindow)
 	e := SoOkChristmasFromEnv()
-	winter := ChristmasEvent{e.SeasonalEvent}
+	winter := ChristmasEvent{SeasonalEvent: e.SeasonalEvent}
 	snowing := time.Duration(0)
 	for at := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC); at.Before(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)); at = at.Add(time.Minute) {
 		if e.SnowingAt(at) != winter.SnowingAt(at) {

@@ -1005,6 +1005,9 @@ type SpiritEffect struct {
 	Slot, Plus                  int64
 	Skills                      []uint32
 	HPPercent, MPPercent, Block uint32
+	// UniqueDamagePercent is the Spirit stone's option (MATTR_NASRUN_UMDU,
+	// port-only): the extra damage its wearer deals to a unique.
+	UniqueDamagePercent uint32
 }
 
 /*

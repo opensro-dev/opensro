@@ -39,6 +39,7 @@ func MonsterInstanceStats(instance monster.Instance) (Stats, error) {
 	// step tests it on the target (esi), which this projection is when the
 	// instance is the defender.
 	s.AbnormalMask = instance.AbnormalMask()
+	s.Unique = monster.RarityIsUnique(instance.Rarity())
 	if err = applyMonsterSelfEffects(&s, instance.SelfEffects, instance.TargetEffects, instance.Abnormal); err != nil {
 		return Stats{}, err
 	}
