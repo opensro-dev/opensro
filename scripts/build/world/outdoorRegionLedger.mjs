@@ -30,22 +30,22 @@ and rebuilds - or restores - that region alone. A damaged
 materialization whose record and blob survive is restored from the
 blob, never rebuilt.
 
-Warm cost carries no reads or hashes: a warm check stats each
-region's four input files (its signature) and its output file
-(against its record), and opens nothing but the one index. The
-whole-set key (set record in meta) alone never vouches: records exist
-under this builder and outputs stand, or the region is named.
+Verification is by content, never by stat alone: a warm check hashes
+each region's four input files (its signature) and its output file
+against the record's SHA-256, because a same-size, same-mtime rewrite
+is corruption, not a cache hit. The whole-set key (set record in meta)
+alone never vouches: records exist under this builder, describe these
+inputs, and outputs and references stand, or the region is named.
 
 The single-file ledger this replaces (outdoor-terrain-tiles.json,
-versions to v8) is read once as migration evidence only: a region is
-adopted only after its bundle verifies against the sector it claims
-and the input digest the ledger recorded; a corrupt or foreign bundle
-is rebuilt, never certified.
+versions to v8) is never consulted: it carries no trusted output
+provenance, so it cannot validate a region under any builder.
 
 ===========================================================================
 */
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +56,7 @@ import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH } from "./constants.mjs";
+import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
 import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
 
@@ -63,12 +64,65 @@ import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
 // and the bundle blob store beside it.
 const OUTDOOR_RECORDS_ROOT = path.join( generatedRoot, "intermediate", "outdoor-regions" );
 const OUTDOOR_STORE_NAME = "outdoor-actions.sqlite";
-// The single-file ledger this design replaces: migration evidence only.
-const LEGACY_LEDGER_PATH = path.join( generatedRoot, "intermediate", "outdoor-terrain-tiles.json" );
-const LEGACY_LEDGER_VERSIONS = [ 7, 8 ];
+// The store's schema version (PRAGMA user_version). Every schema
+// change lands as an explicit numbered migration in
+// migrateOutdoorActionStore, never as an implicit shape drift.
+const OUTDOOR_SCHEMA_VERSION = 1;
 
 // Open stores by records root: one connection a process and root.
 const stores = new Map();
+const writerContext = new AsyncLocalStorage();
+
+/*
+================
+withOutdoorPublicationLock
+
+Exclusive publication ownership for the outdoor trees: one writer at
+a time across the records root and the public root, spanning the
+whole action (materialization, verification, stat, database commit).
+The locks are separate small SQLite databases beside the locked roots
+- a BEGIN IMMEDIATE held for the action's duration - so the action
+database itself stays free for readers, and OS process death releases
+the lock (no stale pid file to break). Fail fast when another writer
+owns either root: a second outdoor build is an operator error, not a
+queue. Nested entry points (builder -> shared stores -> routing)
+inherit the outer writer's context; every other writer must cooperate
+or be excluded externally.
+================
+*/
+export async function withOutdoorPublicationLock( options, action ) {
+	const roots = [ outdoorRecordsRoot( options.recordsRoot ), options.publicRoot ?? publicRoot ];
+	const lockPaths = [
+		...new Set( roots.map( ( root ) => {
+			mkdirSync( root, { recursive: true } );
+			const canonical = realpathSync( root );
+			const named = process.platform === "win32" ? canonical.toLowerCase() : canonical;
+			return path.join( path.dirname( canonical ), `.outdoor-lock-${sha256Hex( named ).slice( 0, 24 )}.sqlite` );
+		} ) )
+	].sort( compareText );
+	const inherited = writerContext.getStore();
+	if ( inherited?.active && lockPaths.every( ( name ) => inherited.paths.includes( name ) ) ) {
+		return action();
+	}
+	if ( inherited?.active ) {
+		throw new Error( "Nested outdoor action requested different publication roots" );
+	}
+	const locks = [];
+	const context = { paths: lockPaths, active: true };
+	try {
+		for ( const name of lockPaths ) {
+			const db = new DatabaseSync( name );
+			locks.push( db );
+			db.exec( "PRAGMA busy_timeout = 0; BEGIN IMMEDIATE;" );
+		}
+		return await writerContext.run( context, action );
+	} finally {
+		context.active = false;
+		for ( const db of locks.reverse() ) {
+			db.close();
+		}
+	}
+}
 
 /*
 ================
@@ -99,23 +153,119 @@ export function openOutdoorActionStore( recordsRoot ) {
 	// Concurrent builders (and the kill tests' writers) commit
 	// independently: a writer waits out another's transaction instead
 	// of failing it, and WAL keeps readers off the writer's path.
-	db.exec( "PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL;" );
-	db.exec( `
-		CREATE TABLE IF NOT EXISTS meta ( key TEXT PRIMARY KEY, value TEXT );
-		CREATE TABLE IF NOT EXISTS regions (
-			id TEXT PRIMARY KEY, builderHash TEXT, inputDigest TEXT, signature TEXT,
-			sharedDigest TEXT, outputSha256 TEXT, outputSize REAL, outputMtimeMs REAL,
-			tiles TEXT, refs TEXT
-		);
-		CREATE TABLE IF NOT EXISTS history (
-			id TEXT, builderHash TEXT, inputDigest TEXT, signature TEXT, sharedDigest TEXT,
-			outputSha256 TEXT, outputSize REAL, tiles TEXT, refs TEXT,
-			PRIMARY KEY ( id, builderHash, inputDigest )
-		);
-	` );
+	db.exec( "PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;" );
+	migrateOutdoorActionStore( db );
 	const store = { root, db };
 	stores.set( root, store );
 	return store;
+}
+
+/*
+================
+migrateOutdoorActionStore
+
+The explicit schema migration ladder, keyed by PRAGMA user_version.
+Version 0 is any store written before versioning existed (including a
+brand-new file): it gains the v1 tables and indexes in one
+transaction and is stamped 1. A store from a newer schema is refused,
+never silently reinterpreted.
+================
+*/
+const OUTDOOR_TABLE_COLUMNS = {
+	meta: [ [ "key", "TEXT" ], [ "value", "TEXT" ] ],
+	regions: [
+		[ "id", "TEXT" ],
+		[ "builderHash", "TEXT" ],
+		[ "inputDigest", "TEXT" ],
+		[ "signature", "TEXT" ],
+		[ "sharedDigest", "TEXT" ],
+		[ "outputSha256", "TEXT" ],
+		[ "outputSize", "REAL" ],
+		[ "outputMtimeMs", "REAL" ],
+		[ "tiles", "TEXT" ],
+		[ "refs", "TEXT" ]
+	],
+	history: [
+		[ "id", "TEXT" ],
+		[ "builderHash", "TEXT" ],
+		[ "inputDigest", "TEXT" ],
+		[ "signature", "TEXT" ],
+		[ "sharedDigest", "TEXT" ],
+		[ "outputSha256", "TEXT" ],
+		[ "outputSize", "REAL" ],
+		[ "tiles", "TEXT" ],
+		[ "refs", "TEXT" ]
+	],
+	shared: [
+		[ "kind", "TEXT" ],
+		[ "builderHash", "TEXT" ],
+		[ "inputDigest", "TEXT" ],
+		[ "outputSha256", "TEXT" ],
+		[ "refs", "TEXT" ]
+	],
+	sectorusage: [ [ "id", "TEXT" ], [ "signature", "TEXT" ], [ "ids", "TEXT" ] ]
+};
+
+function migrateOutdoorActionStore( db ) {
+	const version = db.prepare( "PRAGMA user_version" ).get().user_version;
+	if ( version > OUTDOOR_SCHEMA_VERSION ) {
+		throw new Error(
+			`Outdoor action store schema ${version} is newer than this build understands (${OUTDOOR_SCHEMA_VERSION})`
+		);
+	}
+	// The version stamp alone is never trusted: a store stamped by a
+	// broken or partial migration may still lack columns. The actual
+	// shape is inspected, and whatever is missing is added, in one
+	// transaction, before the store serves anything.
+	const missing = [];
+	for ( const [table, columns] of Object.entries( OUTDOOR_TABLE_COLUMNS ) ) {
+		const existing = new Set( db.prepare( `PRAGMA table_info(${table})` ).all().map( ( row ) => row.name ) );
+		for ( const [column] of columns ) {
+			if ( existing.size && !existing.has( column ) ) missing.push( [ table, column ] );
+		}
+		if ( !existing.size ) missing.push( [ table, null ] );
+	}
+	if ( version === OUTDOOR_SCHEMA_VERSION && missing.length === 0 ) return;
+	db.exec( "BEGIN" );
+	try {
+		db.exec( `
+			CREATE TABLE IF NOT EXISTS meta ( key TEXT PRIMARY KEY, value TEXT );
+			CREATE TABLE IF NOT EXISTS regions (
+				id TEXT PRIMARY KEY, builderHash TEXT, inputDigest TEXT, signature TEXT,
+				sharedDigest TEXT, outputSha256 TEXT, outputSize REAL, outputMtimeMs REAL,
+				tiles TEXT, refs TEXT
+			);
+			CREATE TABLE IF NOT EXISTS history (
+				id TEXT, builderHash TEXT, inputDigest TEXT, signature TEXT, sharedDigest TEXT,
+				outputSha256 TEXT, outputSize REAL, tiles TEXT, refs TEXT,
+				PRIMARY KEY ( id, builderHash, inputDigest )
+			);
+			CREATE TABLE IF NOT EXISTS shared (
+				kind TEXT PRIMARY KEY, builderHash TEXT, inputDigest TEXT,
+				outputSha256 TEXT, refs TEXT
+			);
+			CREATE TABLE IF NOT EXISTS sectorusage (
+				id TEXT PRIMARY KEY, signature TEXT, ids TEXT
+			);
+			CREATE INDEX IF NOT EXISTS history_by_region ON history ( id );
+		` );
+		// CREATE TABLE IF NOT EXISTS does not migrate an existing
+		// table: every column the current shape requires is added to
+		// tables an earlier schema left behind.
+		for ( const [table, columns] of Object.entries( OUTDOOR_TABLE_COLUMNS ) ) {
+			const existing = new Set( db.prepare( `PRAGMA table_info(${table})` ).all().map( ( row ) => row.name ) );
+			for ( const [column, type] of columns ) {
+				if ( !existing.has( column ) ) {
+					db.exec( `ALTER TABLE ${table} ADD COLUMN ${column} ${type}` );
+				}
+			}
+		}
+		db.exec( `PRAGMA user_version = ${OUTDOOR_SCHEMA_VERSION};` );
+		db.exec( "COMMIT" );
+	} catch ( error ) {
+		db.exec( "ROLLBACK" );
+		throw error;
+	}
 }
 
 /*
@@ -139,6 +289,7 @@ recordFromRow
 */
 function recordFromRow( row ) {
 	if ( !row ) return undefined;
+	const refs = row.refs ? JSON.parse( row.refs ) : [];
 	return {
 		id: row.id,
 		builderHash: row.builderHash,
@@ -149,7 +300,13 @@ function recordFromRow( row ) {
 		outputSize: row.outputSize,
 		outputMtimeMs: row.outputMtimeMs,
 		tiles: row.tiles ? JSON.parse( row.tiles ) : [],
-		references: row.refs ? JSON.parse( row.refs ) : []
+		// References persist as {paths, digests}: the digest of every
+		// referenced output at commit time. Rows written before digests
+		// (a bare path array) read back with referenceDigests null, and
+		// null cannot certify a nonempty reference set - the region
+		// rebuilds and re-commits with digests.
+		references: Array.isArray( refs ) ? refs : refs.paths,
+		referenceDigests: Array.isArray( refs ) ? null : refs.digests
 	};
 }
 
@@ -173,6 +330,78 @@ export async function readRegionRecords( recordsRoot ) {
 
 /*
 ================
+readRegionRecord
+
+One region's committed record by indexed query: a single-region build
+never loads the whole store.
+================
+*/
+export function readRegionRecord( recordsRoot, regionId ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	return recordFromRow( db.prepare( "SELECT * FROM regions WHERE id = ?" ).get( String( regionId ) ) );
+}
+
+/*
+================
+readSharedRecord / commitSharedRecord
+
+The shared stores' action records, same shape as a region's: reuse is
+decided by builder, dependency digest and the output standing on disk,
+never by existence or a stamp.
+================
+*/
+export function readSharedRecord( recordsRoot, kind ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	const row = db.prepare( "SELECT * FROM shared WHERE kind = ?" ).get( kind );
+	if ( !row ) return null;
+	return {
+		kind: row.kind,
+		builderHash: row.builderHash,
+		inputDigest: row.inputDigest,
+		outputSha256: row.outputSha256,
+		references: row.refs ? JSON.parse( row.refs ) : []
+	};
+}
+
+export function commitSharedRecord( recordsRoot, record ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	db.prepare( `
+		INSERT OR REPLACE INTO shared ( kind, builderHash, inputDigest, outputSha256, refs )
+		VALUES ( ?, ?, ?, ?, ? )
+	` ).run(
+		record.kind,
+		record.builderHash,
+		record.inputDigest,
+		record.outputSha256,
+		JSON.stringify( record.references ?? [] )
+	);
+}
+
+/*
+================
+readSectorUsage / commitSectorUsage
+
+One sector's object usage (ids and placement counts) under the .o2
+file's stat signature: a warm shared-store build re-reads only the
+sectors whose .o2 moved, and aggregates by delta instead of parsing
+every sector.
+================
+*/
+export function readSectorUsage( recordsRoot, sectorId ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	const row = db.prepare( "SELECT * FROM sectorusage WHERE id = ?" ).get( String( sectorId ) );
+	if ( !row ) return null;
+	return { signature: row.signature, ids: JSON.parse( row.ids ) };
+}
+
+export function commitSectorUsage( recordsRoot, sectorId, usage ) {
+	const { db } = openOutdoorActionStore( recordsRoot );
+	db.prepare( "INSERT OR REPLACE INTO sectorusage ( id, signature, ids ) VALUES ( ?, ?, ? )" )
+		.run( String( sectorId ), usage.signature, JSON.stringify( usage.ids ) );
+}
+
+/*
+================
 commitRegionRecord
 
 The one commit point of a region: its current record and its history
@@ -185,6 +414,14 @@ interrupted build merely saw.
 ================
 */
 export async function commitRegionRecord( recordsRoot, record ) {
+	// A region is never committed (and so never reused) without the
+	// shared dependency identity it was built under: a null identity
+	// means its consumed shared subset was never established.
+	if ( !record || typeof record.sharedDigest !== "string" || record.sharedDigest.length === 0 ) {
+		throw new Error(
+			`outdoor ${record?.id}: refusing to commit a region record with no shared dependency identity`
+		);
+	}
 	const { db } = openOutdoorActionStore( recordsRoot );
 	db.exec( "BEGIN" );
 	try {
@@ -197,16 +434,33 @@ export async function commitRegionRecord( recordsRoot, record ) {
 				sharedDigest = excluded.sharedDigest, outputSha256 = excluded.outputSha256,
 				outputSize = excluded.outputSize, outputMtimeMs = excluded.outputMtimeMs,
 				tiles = excluded.tiles, refs = excluded.refs
-		` ).run( record.id, record.builderHash, record.inputDigest, record.signature, record.sharedDigest,
-			record.outputSha256, record.outputSize, record.outputMtimeMs,
-			JSON.stringify( record.tiles ?? [] ), JSON.stringify( record.references ?? [] ) );
+		` ).run(
+			record.id,
+			record.builderHash,
+			record.inputDigest,
+			record.signature,
+			record.sharedDigest,
+			record.outputSha256,
+			record.outputSize,
+			record.outputMtimeMs,
+			JSON.stringify( record.tiles ?? [] ),
+			referencesJson( record )
+		);
 		db.prepare( `
 			INSERT OR REPLACE INTO history ( id, builderHash, inputDigest, signature, sharedDigest,
 				outputSha256, outputSize, tiles, refs )
 			VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ? )
-		` ).run( record.id, record.builderHash, record.inputDigest, record.signature, record.sharedDigest,
-			record.outputSha256, record.outputSize,
-			JSON.stringify( record.tiles ?? [] ), JSON.stringify( record.references ?? [] ) );
+		` ).run(
+			record.id,
+			record.builderHash,
+			record.inputDigest,
+			record.signature,
+			record.sharedDigest,
+			record.outputSha256,
+			record.outputSize,
+			JSON.stringify( record.tiles ?? [] ),
+			referencesJson( record )
+		);
 		db.exec( "COMMIT" );
 	} catch ( error ) {
 		db.exec( "ROLLBACK" );
@@ -224,9 +478,11 @@ null: what an A -> B -> A return restores from.
 */
 export function lookupRegionAction( recordsRoot, regionId, builderHash, inputDigest ) {
 	const { db } = openOutdoorActionStore( recordsRoot );
-	return recordFromRow( db.prepare(
-		"SELECT * FROM history WHERE id = ? AND builderHash = ? AND inputDigest = ?"
-	).get( regionId, builderHash, inputDigest ) );
+	return recordFromRow(
+		db.prepare(
+			"SELECT * FROM history WHERE id = ? AND builderHash = ? AND inputDigest = ?"
+		).get( regionId, builderHash, inputDigest )
+	);
 }
 
 /*
@@ -241,20 +497,43 @@ when the action was never committed, its blob is gone, or its blob no
 longer hashes to its name (the blob is removed; the region rebuilds).
 ================
 */
-export async function restoreRegionFromStore( recordsRoot, regionId, builderHash, inputDigest, targetPath ) {
+export async function restoreRegionFromStore(
+	recordsRoot,
+	regionId,
+	builderHash,
+	inputDigest,
+	targetPath,
+	options = {}
+) {
 	const action = lookupRegionAction( recordsRoot, regionId, builderHash, inputDigest );
 	if ( !action ) return null;
 	try {
 		await materializeBundle( recordsRoot, action.outputSha256, targetPath );
-	} catch {
-		return null;
+	} catch ( error ) {
+		if ( error.code === "ENOENT" || error.code === "SRO_CORRUPT_BLOB" ) return null;
+		throw error;
 	}
 	if ( sha256Hex( await readFile( targetPath ) ) !== action.outputSha256 ) {
 		return null;
 	}
 	const info = await stat( targetPath );
-	const record = { ...action, outputMtimeMs: info.mtimeMs };
-	await commitRegionRecord( recordsRoot, record );
+	// The restored signature is the caller's current one when it hands
+	// it in: the action is keyed by input digest, and committing the
+	// historical signature would re-digest this region on every later
+	// run even though its content never moved.
+	const record = {
+		...action,
+		signature: options.signature ?? action.signature,
+		outputSize: info.size,
+		outputMtimeMs: info.mtimeMs
+	};
+	// The caller may still owe dependency validation (the tile images
+	// and referenced outputs the bundle names must stand before
+	// anything commits): commit only with commit: true, after that
+	// validation. The default commits nothing.
+	if ( options.commit === true ) {
+		await commitRegionRecord( recordsRoot, record );
+	}
 	return record;
 }
 
@@ -291,13 +570,14 @@ export async function storeBundleBlob( recordsRoot, bytes ) {
 	const sha = sha256Hex( bytes );
 	const target = path.join( outdoorRecordsRoot( recordsRoot ), "blobs", sha );
 	try {
-		await stat( target );
-		return sha;
+		// Existence is not the blob: a same-named file whose bytes are
+		// not its name is repaired from the known bytes, never trusted.
+		if ( sha256Hex( await readFile( target ) ) === sha ) return sha;
 	} catch ( error ) {
 		if ( error.code !== "ENOENT" ) throw error;
 	}
 	await mkdir( path.dirname( target ), { recursive: true } );
-	await publishBytesAtomically( target, bytes, { skipIfUnchanged: false } );
+	await publishBytesAtomically( target, bytes, { skipIfUnchanged: false, claim: false } );
 	return sha;
 }
 
@@ -313,11 +593,20 @@ and is never laid down.
 ================
 */
 export async function materializeBundle( recordsRoot, sha, targetPath ) {
+	if ( !/^[0-9a-f]{64}$/.test( sha ) ) {
+		throw Object.assign( new Error( "Invalid blob digest" ), { code: "SRO_CORRUPT_BLOB" } );
+	}
 	const blobPath = path.join( outdoorRecordsRoot( recordsRoot ), "blobs", sha );
 	const bytes = await readFile( blobPath );
 	if ( sha256Hex( bytes ) !== sha ) {
-		await unlink( blobPath ).catch( () => {} );
-		throw new Error( `outdoor bundle blob ${sha.slice( 0, 12 )} does not hash to its name; removed, not materialized` );
+		// Never laid down, and not unlinked either: another writer may
+		// have just repaired it (storeBundleBlob), so the corrupt verdict
+		// is reported and the caller rebuilds, which repairs the blob
+		// from known bytes.
+		throw Object.assign(
+			new Error( `outdoor bundle blob ${sha.slice( 0, 12 )} does not hash to its name; not materialized` ),
+			{ code: "SRO_CORRUPT_BLOB" }
+		);
 	}
 	await publishBytesAtomically( targetPath, bytes );
 }
@@ -326,14 +615,12 @@ export async function materializeBundle( recordsRoot, sha, targetPath ) {
 ================
 regionOutputStands
 
-Whether the file at targetPath is the output the record committed: its
-size and mtime are the ones the materialization left, or (a moved
-mtime, a copied tree) its bytes still hash to the record's SHA-256.
-Anything else - replaced, truncated, gone - does not stand, and the
-region rebuilds or restores. The stat trust is bounded by the
-immutable-content contract: outputs reach the public tree only by
-atomic rename from a verified blob (materializeBundle), never by an
-in-place write, and every stat divergence is settled by content.
+Whether the file at targetPath is the output the record committed:
+its bytes hash to the record's SHA-256. Size is only a cheap reject.
+Stat never vouches: a rewrite preserving size and mtime is exactly
+the corruption this check exists to catch, so content decides, every
+time. Anything else - replaced, truncated, gone - does not stand,
+and the region rebuilds or restores.
 ================
 */
 export async function regionOutputStands( record, targetPath ) {
@@ -344,13 +631,153 @@ export async function regionOutputStands( record, targetPath ) {
 		if ( error.code === "ENOENT" ) return false;
 		throw error;
 	}
-	if ( info.size === record.outputSize && info.mtimeMs === record.outputMtimeMs ) {
-		return true;
-	}
 	if ( info.size !== record.outputSize ) {
 		return false;
 	}
 	return sha256Hex( await readFile( targetPath ) ) === record.outputSha256;
+}
+
+/*
+================
+referencesJson
+
+The persisted shape of a record's references: the public paths plus
+the SHA-256 of each one's bytes at commit time.
+================
+*/
+function referencesJson( record ) {
+	return JSON.stringify( {
+		paths: record.references ?? [],
+		digests: record.referenceDigests ?? null
+	} );
+}
+
+/*
+================
+fingerprintRegionReferences
+
+The [path, sha256] pairs of the outputs a bundle references, as they
+stand under the public root now. A missing referenced output fails:
+the caller is about to commit a record naming it.
+================
+*/
+// The shared stores' own public files are validated by the
+// shared-store gate against their committed records, and their
+// per-region subsets by regionSharedDigest. They are not immutable
+// per-region references: folding the whole object index into every
+// region's reference set would rebuild every region on any index
+// change, which is exactly the world-global invalidation the subset
+// digests exist to remove.
+const GLOBAL_SHARED_REFERENCE_PATHS = new Set( [
+	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH
+] );
+
+export async function fingerprintRegionReferences( references, root, digestCache = new Map() ) {
+	const digests = [];
+	for ( const reference of [ ...new Set( references ?? [] ) ].sort( compareText ) ) {
+		if ( GLOBAL_SHARED_REFERENCE_PATHS.has( reference ) ) continue;
+		// A commit-time fingerprint always reads the bytes as they
+		// stand now: one read serves the digest, and no stat taken
+		// before or after it is paired with those bytes (a stat from
+		// a different generation than the read would certify bytes
+		// nobody hashed).
+		digests.push( [ reference, await referencedDigest( reference, root, digestCache ) ] );
+	}
+	return digests;
+}
+
+/*
+================
+referenceCacheKey / referencedDigest / invalidateReferencedDigests
+
+One referenced output's content hash. The caller's cache coalesces
+reads only while they are in flight: regions validated concurrently
+that name the same texture share the one read already running, and
+the entry is dropped the moment that read settles. A completed read
+is never believed again - the next lookup reads the file as it
+stands. No stat reading can stand in for that read: an in-place
+rewrite that restores the old size and mtime (and, on Windows, the
+old ctime, which is the creation time) leaves every stat field
+unchanged, so a generation token built from stat fields certifies
+bytes nobody hashed. Validation therefore hashes actual bytes, and
+the only digests trusted without a read are the producer manifests'
+own (the shared stores, verified in prepareRegionSharedContext).
+A failed read is never kept: the entry is dropped as the rejection
+propagates, so a file restored later in the run is read again.
+Publication and repair also invalidate explicitly
+(invalidateReferencedDigests), which drops even an in-flight entry:
+a caller after the repair starts a fresh read instead of joining
+the one that began before it.
+================
+*/
+function referenceCacheKey( root, reference ) {
+	return `${root}\0${reference}`;
+}
+
+async function referencedDigest( reference, root, digestCache ) {
+	const key = referenceCacheKey( root, reference );
+	const inFlight = digestCache.get( key );
+	if ( inFlight ) {
+		return inFlight;
+	}
+	const pending = readFile( publicPathToFile( reference, root ) ).then( ( bytes ) => sha256Hex( bytes ) );
+	digestCache.set( key, pending );
+	try {
+		return await pending;
+	} finally {
+		if ( digestCache.get( key ) === pending ) {
+			digestCache.delete( key );
+		}
+	}
+}
+
+export function invalidateReferencedDigests( digestCache, root, references ) {
+	for ( const reference of references ?? [] ) {
+		digestCache.delete( referenceCacheKey( root, reference ) );
+	}
+}
+
+/*
+================
+regionReferencesStand
+
+Whether every output the record's bundle references still holds the
+bytes the record committed. Existence is not evidence: contents are
+hashed. A record whose references predate digests (referenceDigests
+null) cannot certify a nonempty set and does not stand.
+================
+*/
+export async function regionReferencesStand( record, root, digestCache = new Map() ) {
+	const references = [ ...new Set( record.references ?? [] ) ]
+		.filter( ( reference ) => !GLOBAL_SHARED_REFERENCE_PATHS.has( reference ) )
+		.sort( compareText );
+	if ( !references.length ) return true;
+	if ( !Array.isArray( record.referenceDigests ) ) {
+		return false;
+	}
+	const committed = new Map();
+	for ( const pair of record.referenceDigests ) {
+		if ( !Array.isArray( pair ) || typeof pair[0] !== "string" || !/^[0-9a-f]{64}$/.test( pair[1] ?? "" ) ) {
+			return false;
+		}
+		committed.set( pair[0], pair[1] );
+	}
+	for ( const reference of references ) {
+		const digest = committed.get( reference );
+		if ( !digest ) return false;
+		try {
+			if ( (await referencedDigest( reference, root, digestCache )) === digest ) continue;
+			// referencedDigest read the bytes as they stand (a
+			// completed read is never cached), so a disagreement here
+			// is genuine: the bytes are not the committed bytes.
+			return false;
+		} catch ( error ) {
+			if ( error.code === "ENOENT" ) return false;
+			throw error;
+		}
+	}
+	return true;
 }
 
 /*
@@ -371,12 +798,13 @@ export function regionRecordCurrent( record, builderHash, inputDigest ) {
 readOutdoorSetRecord / writeOutdoorSetRecord
 
 The whole-set voucher a completed full run leaves in meta: the
-builder, the shared digest, one key over every region's stat
-signature, and the input directories' stat record. While a later run
-reproduces them, every region's signature stands. The set record
-never vouches on its own: findStaleOutdoorRegions still checks that
-every region's record exists under this builder and that its output
-stands.
+builder, the shared scope (one key over every region's consumed
+shared subset, outdoorSharedScopeDigest), and one key over every
+region's input signature. While a later run reproduces them, every
+region's signature stands. The set record never vouches on its own:
+findStaleOutdoorRegions still checks that every region's record
+exists under this builder, describes these inputs, and that its
+output and references stand.
 ================
 */
 function readMeta( recordsRoot, key ) {
@@ -400,104 +828,6 @@ export async function writeOutdoorSetRecord( recordsRoot, setRecord ) {
 
 /*
 ================
-outdoorInputDirectories
-
-The directories a world's region inputs live in: the map folders (one
-a sector row) and the navmesh folder. A change to any input file moves
-its folder's mtime; while every folder stands, every signature stands.
-================
-*/
-export function outdoorInputDirectories( sectors ) {
-	const directories = new Set();
-	for ( const sector of sectors ) {
-		directories.add( path.dirname( `${sector.mapBasePath}.m` ) );
-		directories.add( path.dirname( sector.navmeshPath ) );
-	}
-	return [ ...directories ].sort( compareText );
-}
-
-/*
-================
-probeDirectoryStats
-
-{directory: mtimeMs} for these directories, or "absent".
-================
-*/
-export async function probeDirectoryStats( directories ) {
-	const stats = {};
-	for ( const directory of directories ) {
-		try {
-			stats[directory] = (await stat( directory )).mtimeMs;
-		} catch ( error ) {
-			if ( error.code !== "ENOENT" ) throw error;
-			stats[directory] = "absent";
-		}
-	}
-	return stats;
-}
-
-/*
-================
-directoryStatsStand
-
-Whether a stored directory stat record still describes these
-directories: same set, same mtimes. Missing directories (a fresh
-store) never stand.
-================
-*/
-export function directoryStatsStand( stored, directories ) {
-	if ( !stored ) return false;
-	const current = new Set( directories );
-	if ( Object.keys( stored ).length !== current.size ) return false;
-	return directories.every( ( directory ) => typeof stored[directory] === "number" );
-}
-
-/*
-================
-readLegacyRegionLedger
-
-The single-file ledger (v7/v8) as migration evidence. It is never
-trusted on its own: the builder adopts a region only after the bundle
-verifies (sector frame, tile references) and the digest here equals
-the digest of the inputs as they stand now. A corrupt legacy fixture
-adopts nothing.
-================
-*/
-export async function readLegacyRegionLedger( ledgerPath = LEGACY_LEDGER_PATH ) {
-	const empty = {
-		tiles: new Map(),
-		references: new Map(),
-		inputs: new Map(),
-		builders: new Map(),
-		inputStats: new Map(),
-		setKey: null,
-		sharedDigest: null
-	};
-	try {
-		const ledger = JSON.parse( await readFile( ledgerPath, "utf8" ) );
-		if (
-			LEGACY_LEDGER_VERSIONS.includes( ledger.version ) && ledger.regions && ledger.references && ledger.inputs &&
-			ledger.inputStats
-		) {
-			return {
-				tiles: new Map( Object.entries( ledger.regions ) ),
-				references: new Map( Object.entries( ledger.references ) ),
-				inputs: new Map( Object.entries( ledger.inputs ) ),
-				builders: new Map( Object.entries( ledger.builders ?? {} ) ),
-				inputStats: new Map( Object.entries( ledger.inputStats ) ),
-				setKey: ledger.setKey ?? null,
-				sharedDigest: ledger.sharedDigest ?? null
-			};
-		}
-	} catch ( error ) {
-		// A corrupt legacy ledger is no evidence at all: adopt nothing.
-		if ( error.code !== "ENOENT" && !(error instanceof SyntaxError) ) throw error;
-	}
-	return empty;
-}
-
-/*
-================
 readTerrainTileLedger
 
 The terrain tiles each committed record's bundle names (a reused region
@@ -508,7 +838,7 @@ while the images it names are missing).
 export async function readTerrainTileLedger( recordsRoot ) {
 	const records = await readRegionRecords( recordsRoot );
 	const tiles = new Map();
-	for ( const [ id, record ] of records ) {
+	for ( const [id, record] of records ) {
 		if ( Array.isArray( record.tiles ) ) tiles.set( id, record.tiles );
 	}
 	return tiles;
@@ -572,37 +902,48 @@ same bytes.
 ================
 */
 export async function outdoorRegionInputDigest( sector, sharedDigest ) {
-	const parts = await Promise.all( outdoorRegionInputPaths( sector ).map( fileDigestOrAbsent ) );
-	return sha256Hex( `${sharedDigest}:${parts.join( ":" )}` );
+	return outdoorRegionInputDigestFromSignature( await outdoorRegionInputSignature( sector ), sharedDigest );
+}
+
+/*
+================
+outdoorRegionInputDigestFromSignature
+
+The input digest of a sector whose content signature is already
+computed: the digest is a pure fold of the signature's per-file
+hashes under the shared identity, so a caller holding the signature
+(the builder's loop, the stale check) never hashes the same four
+files a second time to learn it. One read generation serves both.
+================
+*/
+export function outdoorRegionInputDigestFromSignature( signature, sharedDigest ) {
+	return sha256Hex( `${sharedDigest}:${signature}` );
 }
 
 /*
 ================
 outdoorRegionInputSignature
 
-One sector's input files as stats alone: each file's size and mtime,
-or absent. Equal signatures mean the files the recorded digest was
-computed from still stand as they were, so the digest still describes
-them and the files are never read. The trust is the one
-fileHashCache.mjs documents: a content change preserving both size and
-mtime is invisible, and none of this pipeline's writers do that
-(extractors and builders always rewrite with fresh mtimes). A
+One sector's input files as content: each file's SHA-256, or absent.
+Equal signatures mean the files hold the bytes the recorded digest
+was computed from, so the digest still describes them. Stat is never
+trusted here: a content change preserving size and mtime must move
+the signature, because it moves what the builder would read. A
 signature is only ever persisted inside a region's record at commit
 time, after its bundle exists - a signature recorded before a
 successful build could vouch for inputs the old bundle never saw.
 ================
 */
-export async function outdoorRegionInputSignature( sector ) {
-	const parts = [];
-	for ( const file of outdoorRegionInputPaths( sector ) ) {
-		try {
-			const info = await stat( file );
-			parts.push( `${info.size}:${info.mtimeMs}` );
-		} catch ( error ) {
-			if ( error.code !== "ENOENT" ) throw error;
-			parts.push( "absent" );
-		}
-	}
+export async function outdoorRegionInputSignature( sector, knownO2Hash = null ) {
+	// knownO2Hash is the .o2 content hash from the one read this run
+	// already made of that file (prepareRegionSharedContext's
+	// o2HashById, or a producer's handover): the signature folds that
+	// read generation in instead of hashing the .o2 a second time.
+	const parts = await Promise.all(
+		outdoorRegionInputPaths( sector ).map( ( file, index ) =>
+			index === 2 && knownO2Hash ? knownO2Hash : fileDigestOrAbsent( file )
+		)
+	);
 	return parts.join( ":" );
 }
 
@@ -652,22 +993,295 @@ async function fileDigestOrAbsent( file ) {
 
 /*
 ================
+prepareRegionSharedContext / regionSharedDigest
+
+What one region's bundle actually consumes from the shared stores,
+per region: the shared render identity and the tile catalogue (every
+bundle embeds them), plus - for exactly the objects this sector
+places - their index rows and, following each row's own dependency
+links (meshPaths and materialPaths, through compound branches), the
+mesh files and material sets those rows name. A placement-count
+change in an unrelated sector moves no other region's digest, because
+placement counts are excluded and only the sector's own objects enter
+its subset.
+
+The content identities consumed here are the producers' own, and
+the validation contract is explicit: both producer manifests are
+verified against the actual files, once, here - the object index's
+bytes must hash to the object store record's committed outputSha256,
+and the shared render file's bytes must hash to the render store
+record's committed outputSha256. A record's stored digest alone
+never vouches for a file this context has not hashed. Each mesh then
+enters by the sha256 the verified index itself carries. No shared
+file is re-hashed per region. The lookup maps are built once, here,
+not once per region. Sector usage keys are the full parser/content
+key ("<parser identity>:<.o2 content hash>"): a row written by a
+different parser, or for different bytes, is re-parsed from the
+buffer at hand. Returns a context whose regionSharedDigest is null
+for a sector with no usage, no trusted manifest, or a row whose
+links do not resolve: such a region has no shared identity and is
+never committed or reused. parserIdentity names the parser that
+wrote the usage rows (the builder's identity) and is required
+whenever sectors are named: a caller that cannot name its parser
+re-parses every sector by accident, so that is refused instead of
+silently paid. preparedUsage, when a producer in this same action
+already read the .o2 files (the object store's collector), hands
+their content hashes - and optionally their parsed usage - straight
+to this context: those bytes are not read a second time. The
+context also carries each sector's .o2 content hash (o2HashById),
+so a caller computing input signatures reuses the same single read
+generation instead of hashing the .o2 again.
+================
+*/
+export async function prepareRegionSharedContext(
+	recordsRoot,
+	extractedRootPath,
+	publicRootPath = publicRoot,
+	sectors = [],
+	parserIdentity = null,
+	preparedUsage = null
+) {
+	if ( sectors.length > 0 && !parserIdentity ) {
+		throw new Error( "prepareRegionSharedContext requires the parser identity that keyed the sector usage rows" );
+	}
+	const mapRoot = path.join( extractedRootPath, "Map_extracted" );
+	let index = null;
+	try {
+		const indexBytes = await readFile( publicPathToFile( OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, publicRootPath ) );
+		const objectRecord = readSharedRecord( recordsRoot, "object-index" );
+		// The index is a producer manifest: consume its embedded
+		// content identities only while the manifest itself is the one
+		// its producer committed. A hand-edited or foreign index has no
+		// standing here.
+		if ( objectRecord && objectRecord.outputSha256 === sha256Hex( indexBytes ) ) {
+			index = JSON.parse( indexBytes.toString( "utf8" ) );
+		}
+	} catch ( error ) {
+		if ( error.code !== "ENOENT" ) throw error;
+	}
+	// The render identity is verified the same way: the record's
+	// stored digest counts only while the file on disk hashes to it.
+	// A corrupted render file therefore yields no identity (every
+	// region is stale), never a trusted stored digest.
+	let renderDigest = null;
+	const renderRecord = readSharedRecord( recordsRoot, "render-assets" );
+	if ( renderRecord && /^[0-9a-f]{64}$/.test( renderRecord.outputSha256 ?? "" ) ) {
+		try {
+			const renderBytes = await readFile(
+				publicPathToFile( OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH, publicRootPath )
+			);
+			if ( sha256Hex( renderBytes ) === renderRecord.outputSha256 ) {
+				renderDigest = renderRecord.outputSha256;
+			}
+		} catch ( error ) {
+			if ( error.code !== "ENOENT" ) throw error;
+		}
+	}
+	const bsrById = new Map();
+	const meshBySourcePath = new Map();
+	const materialBySourcePath = new Map();
+	if ( index ) {
+		for ( const row of index.bsr ?? [] ) bsrById.set( row.objectId, row );
+		for ( const mesh of index.meshFiles ?? [] ) meshBySourcePath.set( sharedPathKey( mesh.sourcePath ), mesh );
+		for ( const set of index.materialSets ?? [] ) materialBySourcePath.set( sharedPathKey( set.sourcePath ), set );
+	}
+	// Sector usage is verified against the actual .o2 bytes, from the
+	// same single read that hashes them: a cached row counts only
+	// while its signature names these bytes; anything else is parsed
+	// from the buffer just read, never trusted from the row alone.
+	// A sector whose producer already read its .o2 in this action
+	// (preparedUsage) is not read again: its handed-over content hash
+	// keys the same row check, and handed-over usage stands as the
+	// parse of exactly those bytes.
+	const usageById = new Map();
+	const o2HashById = new Map();
+	// Without both trusted producer manifests no sector can have a
+	// shared identity at all (regionSharedDigest is null), so usage
+	// established here could certify nothing: the .o2 files are not
+	// even read. This is the cold-store case - records exist but the
+	// shared stores were never committed under this builder.
+	const usageCertifiable = Boolean( index && renderDigest );
+	for ( const sector of usageCertifiable ? sectors : [] ) {
+		const id = String( sector.id );
+		const o2Path = sector.mapBasePath ?
+			`${sector.mapBasePath}.o2` :
+			path.join( mapRoot, String( sector.sectorY ), `${sector.sectorX}.o2` );
+		const prepared = preparedUsage?.get( id );
+		const preparedHash = typeof prepared === "string" ? prepared : prepared?.contentHash;
+		if ( preparedHash ) {
+			o2HashById.set( id, preparedHash );
+			if ( prepared && typeof prepared === "object" && Array.isArray( prepared.ids ) ) {
+				usageById.set( id, { signature: `${parserIdentity}:${preparedHash}`, ids: prepared.ids } );
+				continue;
+			}
+			const handedRow = readSectorUsage( recordsRoot, id );
+			if ( handedRow && handedRow.signature === `${parserIdentity}:${preparedHash}` ) {
+				usageById.set( id, handedRow );
+				continue;
+			}
+		}
+		let bytes;
+		try {
+			bytes = await readFile( o2Path );
+		} catch ( error ) {
+			if ( error.code !== "ENOENT" ) throw error;
+			usageById.set( id, null );
+			o2HashById.set( id, "absent" );
+			continue;
+		}
+		const contentHash = sha256Hex( bytes );
+		o2HashById.set( id, contentHash );
+		const cached = readSectorUsage( recordsRoot, id );
+		// The full parser/content key: a row counts only when it was
+		// written by this parser for exactly these bytes. A suffix
+		// match would let a foreign parser's row (or a row keyed by
+		// another identity entirely) vouch for contents it never saw.
+		if ( cached && parserIdentity && cached.signature === `${parserIdentity}:${contentHash}` ) {
+			usageById.set( id, cached );
+		} else {
+			const counts = new Map();
+			for ( const placement of parseJmxMapObjectPlacementO2( bytes, o2Path ).placements ) {
+				counts.set( placement.objectId, (counts.get( placement.objectId ) ?? 0) + 1 );
+			}
+			usageById.set( id, {
+				signature: parserIdentity ? `${parserIdentity}:${contentHash}` : `unkeyed:${contentHash}`,
+				ids: [ ...counts ].sort( ( left, right ) => left[0] - right[0] )
+			} );
+		}
+	}
+	return {
+		recordsRoot,
+		index,
+		bsrById,
+		meshBySourcePath,
+		materialBySourcePath,
+		usageById,
+		o2HashById,
+		renderDigest,
+		tileDigest: await fileDigestOrAbsent( path.join( mapRoot, "tile2d.ifo" ) )
+	};
+}
+
+/*
+================
+sharedPathKey
+
+The lookup key of a shared source path: separators folded, case
+folded, as the path matching elsewhere in this pipeline does.
+================
+*/
+function sharedPathKey( sourcePath ) {
+	return String( sourcePath ?? "" ).replaceAll( "\\", "/" ).toLowerCase();
+}
+
+/*
+================
+semanticSharedValue
+
+A BSR row as the region semantically consumes it: placement counts
+removed at every depth (the top row's, and each compound branch's),
+because a count is world usage, not this region's dependency. A mesh
+or material change keeps its full weight.
+================
+*/
+function semanticSharedValue( value ) {
+	if ( Array.isArray( value ) ) return value.map( semanticSharedValue );
+	if ( value && typeof value === "object" ) {
+		return Object.fromEntries(
+			Object.entries( value )
+				.filter( ( [key] ) => key !== "placementCount" )
+				.map( ( [key, entry] ) => [ key, semanticSharedValue( entry ) ] )
+		);
+	}
+	return value;
+}
+
+/*
+================
+collectDependencyLinks
+
+The mesh and material source paths one BSR row actually links to: its
+own meshPaths/materialPaths and, for a compound, every branch's. The
+row's own sourcePath is not a mesh link - a foo.bsr naming foo.bms
+through meshPaths consumes that mesh; one that does not, does not.
+================
+*/
+function collectDependencyLinks( node, links ) {
+	if ( !node || typeof node !== "object" ) return;
+	for ( const meshPath of node.meshPaths ?? [] ) links.mesh.add( sharedPathKey( meshPath ) );
+	for ( const materialPath of node.materialPaths ?? [] ) links.material.add( sharedPathKey( materialPath ) );
+	for ( const branch of node.branches ?? [] ) collectDependencyLinks( branch, links );
+}
+
+export function regionSharedDigest( context, sectorId ) {
+	if ( !context.index || !context.renderDigest ) return null;
+	// Only usage the context itself established counts: a sector the
+	// context never prepared has no verified usage here, and reading
+	// its stored row directly would trust a signature nobody checked
+	// against the .o2 bytes and the parser that wrote it.
+	if ( !context.usageById.has( String( sectorId ) ) ) return null;
+	const usage = context.usageById.get( String( sectorId ) );
+	if ( !usage ) return null;
+	const ids = [ ...new Set( usage.ids.map( ( [objectId] ) => objectId ) ) ].sort( ( a, b ) => a - b );
+	const parts = [];
+	for ( const objectId of ids ) {
+		const row = context.bsrById.get( objectId );
+		if ( !row ) return null;
+		parts.push( JSON.stringify( semanticSharedValue( row ) ) );
+		const links = { mesh: new Set(), material: new Set() };
+		collectDependencyLinks( row, links );
+		for ( const meshKey of [ ...links.mesh ].sort( compareText ) ) {
+			const mesh = context.meshBySourcePath.get( meshKey );
+			if ( !mesh || !/^[0-9a-f]{64}$/.test( mesh.sha256 ?? "" ) ) return null;
+			parts.push( `mesh:${mesh.sourcePath}:${mesh.sha256}` );
+		}
+		for ( const materialKey of [ ...links.material ].sort( compareText ) ) {
+			const set = context.materialBySourcePath.get( materialKey );
+			if ( !set ) return null;
+			parts.push( `material:${set.sourcePath}:${JSON.stringify( semanticSharedValue( set ) )}` );
+		}
+	}
+	return sha256Hex( `${context.renderDigest}:${context.tileDigest}:${parts.join( "\n" )}` );
+}
+
+/*
+================
+outdoorSharedScopeDigest
+
+One key over every listed region's consumed shared subset, in id
+order: the set record's shared scope. Semantic subsets, never the
+shared files themselves - an unrelated sector's placement-count
+change moves no region's subset, so it moves no scope either. Null
+when any region has no shared identity.
+================
+*/
+export function outdoorSharedScopeDigest( context, sectorIds ) {
+	const lines = [];
+	for ( const sectorId of [ ...sectorIds ].map( String ).sort( compareText ) ) {
+		const digest = regionSharedDigest( context, sectorId );
+		if ( !digest ) return null;
+		lines.push( `${sectorId}=${digest}` );
+	}
+	return sha256Hex( lines.join( "\n" ) );
+}
+
+/*
+================
 findStaleOutdoorRegions
 
-The sectors whose committed record (or, before migration, the legacy
-ledger) does not vouch for their bundle under this builder and these
-inputs, whose record is missing, or whose bundle on disk is not the
-record's bytes. The resource build refuses them: a stale bundle loads,
-but names objects the published index may not hold.
+The sectors whose committed record does not vouch for their bundle
+under this builder and these inputs, whose record is missing, or
+whose bundle or referenced outputs on disk are not the record's
+bytes. The resource build refuses them: a stale bundle loads, but
+names objects the published index may not hold. Only committed
+region records vouch - no legacy ledger is consulted.
 
-A set record that matches does not answer alone: while the input
-directories stand, this checks every region's record and output stat
-against the one index (and hashes any output whose stat moved), so a
-corrupted output, a missing record or mixed-generation leftovers of
-an interrupted foreign build are named even beside a matching set
-record. When the directories moved, only regions whose signature
-moved are re-hashed - unless the shared digest moved, which is folded
-into every region's digest. options.regionDigest and
+Every branch applies the same integrity checks: the record exists
+under this builder, its output hashes to the record, and every
+referenced output still holds its committed bytes. A matching set
+record only skips the per-region input digests; it never skips
+record, output or reference integrity. A region with no shared
+dependency identity (regionSharedDigest null) is stale. options.regionDigest and
 options.builderHash replace the digest and builder computations (a
 test counts the calls to prove the unchanged case makes none).
 options.publicRoot says where the bundles live; options.recordsRoot
@@ -680,64 +1294,150 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	const sectors = options.sectors;
 	const regionDigest = options.regionDigest ?? outdoorRegionInputDigest;
 	const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceExtractedRoot ));
-	const sharedDigest = await outdoorSharedInputDigest( sourceExtractedRoot, outputPublicRoot );
-	const records = await readRegionRecords( options.recordsRoot );
-	const legacy = records.size === 0 ? await readLegacyRegionLedger( options.ledgerPath ) : null;
+	// Records load by indexed query, one region at a time: validating
+	// one region (or a world) never loads the whole store into memory.
+	const recordCache = new Map();
+	const recordFor = ( regionId ) => {
+		const id = String( regionId );
+		if ( !recordCache.has( id ) ) {
+			recordCache.set( id, readRegionRecord( options.recordsRoot, id ) ?? null );
+		}
+		return recordCache.get( id ) ?? undefined;
+	};
 	const outputPath = ( sector ) =>
-		publicPathToFile( `/assets/world/outdoor/regions/region-${String( sector.id ).replace( /^0x/, "" )}.json`, outputPublicRoot );
+		publicPathToFile(
+			`/assets/world/outdoor/regions/region-${String( sector.id ).replace( /^0x/, "" )}.json`,
+			outputPublicRoot
+		);
+	const referenceCache = new Map();
 
-	// Signatures first (stats only, no reads): while the whole-set key
-	// over them matches the set record's, no region's inputs moved, and
-	// staleness is a question about records and outputs, answered from
-	// the one index and output stats. A matching set record alone never
+	// Changed-only scheduling: a sector with no committed record is
+	// stale by that fact alone, so its input files are never hashed
+	// and its .o2 never parsed in this check. The shared context is
+	// prepared for exactly the sectors that can still be vouched
+	// for - every sector when a set record exists (its scope keys
+	// every region's subset), otherwise only the record-bearing
+	// ones. The context reads each prepared sector's .o2 once, and
+	// signatures fold that read's hash in (signatureFor), so no
+	// sector's .o2 is read twice in one check - not even a sector
+	// whose usage row is missing and must be parsed. Signatures are
+	// likewise lazy: computed for a sector only when a record (or
+	// the set record's key) actually asks for them. While the
+	// whole-set key over the signatures and the shared scope match
+	// the set record's, no region's inputs or consumed shared
+	// subsets moved, and staleness is a question about records,
+	// outputs and references. A matching set record alone never
 	// vouches - this block is exactly that check.
-	const signatures = new Map();
-	await mapWithConcurrency( sectors, options.jobs ?? 1, async ( sector ) => {
-		signatures.set( String( sector.id ), await outdoorRegionInputSignature( sector ) );
-	} );
 	const setRecord = await readOutdoorSetRecord( options.recordsRoot );
-	if ( setRecord && setRecord.builderHash === builderHash && setRecord.sharedDigest === sharedDigest &&
-			setRecord.setKey === outdoorInputSetKey( builderHash, sharedDigest, signatures ) ) {
+	const preparedSectors = setRecord ?
+		sectors :
+		sectors.filter( ( sector ) => recordFor( sector.id ) );
+	const sharedContext = await prepareRegionSharedContext(
+		options.recordsRoot,
+		sourceExtractedRoot,
+		outputPublicRoot,
+		preparedSectors,
+		builderHash
+	);
+	const signatures = new Map();
+	const signatureFor = async ( sector ) => {
+		const id = String( sector.id );
+		if ( !signatures.has( id ) ) {
+			signatures.set(
+				id,
+				await outdoorRegionInputSignature( sector, sharedContext.o2HashById.get( id ) )
+			);
+		}
+		return signatures.get( id );
+	};
+	const sharedScope = setRecord ?
+		outdoorSharedScopeDigest( sharedContext, sectors.map( ( sector ) => sector.id ) ) :
+		null;
+	if ( sharedScope && setRecord.builderHash === builderHash && setRecord.sharedDigest === sharedScope ) {
+		await mapWithConcurrency(
+			sectors,
+			options.jobs ?? 1,
+			async ( sector ) => signatureFor( sector )
+		);
+	}
+	if (
+		sharedScope && setRecord && setRecord.builderHash === builderHash && setRecord.sharedDigest === sharedScope &&
+		setRecord.setKey === outdoorInputSetKey( builderHash, sharedScope, signatures )
+	) {
 		const stale = [];
 		await mapWithConcurrency( sectors, options.jobs ?? 1, async ( sector ) => {
-			const record = records.get( String( sector.id ) );
-			if ( !record || record.builderHash !== builderHash || record.sharedDigest !== sharedDigest ) {
+			const record = recordFor( sector.id );
+			// The record must describe these inputs, not merely exist
+			// under this builder: a partial build under another input
+			// generation (signature B) leaves its record behind when the
+			// inputs return to A and the set key matches A again. Only
+			// the signature comparison catches that; the bundle B record
+			// would otherwise validate A's set.
+			if (
+				!record || record.builderHash !== builderHash ||
+				record.sharedDigest !== regionSharedDigest( sharedContext, String( sector.id ) ) ||
+				record.signature !== signatures.get( String( sector.id ) )
+			) {
 				stale.push( sector.id );
 				return;
 			}
-			if ( !(await regionOutputStands( record, outputPath( sector ) )) ) {
+			if (
+				!(await regionOutputStands( record, outputPath( sector ) )) ||
+				!(await regionReferencesStand( record, outputPublicRoot, referenceCache ))
+			) {
 				stale.push( sector.id );
 			}
 		} );
 		return stale.sort( compareText );
 	}
-	const recordedInput = ( id ) => records.get( id )?.inputDigest ?? legacy?.inputs.get( id );
-	const recordedBuilder = ( id ) => records.get( id )?.builderHash ?? legacy?.builders.get( id );
-	const recordedSignature = ( id ) => records.get( id )?.signature ?? legacy?.inputStats.get( id );
-	const recordedShared = ( id ) => records.get( id )?.sharedDigest ?? legacy?.sharedDigest;
 	const stale = [];
 	await mapWithConcurrency( sectors, options.jobs ?? 1, async ( sector ) => {
 		const id = String( sector.id );
-		const record = records.get( id );
-		if ( record && !(await regionOutputStands( record, outputPath( sector ) )) ) {
+		const record = recordFor( id );
+		if ( !record ) {
 			stale.push( sector.id );
 			return;
 		}
-		if ( !recordedInput( id ) ) {
+		// A region with no shared identity is stale however its
+		// output stands, so that verdict comes first: hashing the
+		// bundle and its references could not change it.
+		const regionShared = regionSharedDigest( sharedContext, id );
+		if ( !regionShared ) {
 			stale.push( sector.id );
 			return;
 		}
-		// The signature stands where the digest was recorded, the shared
-		// digest stands with it, and this builder built it: these bytes
-		// are the digested bytes. Only that region is ever named.
-		if ( recordedShared( id ) === sharedDigest && signatures.get( id ) === recordedSignature( id ) ) {
-			if ( recordedBuilder( id ) !== builderHash ) {
+		// Reference integrity applies here exactly as in the matching
+		// branch: a corrupted texture is stale whichever way the set
+		// key fell.
+		if (
+			!(await regionOutputStands( record, outputPath( sector ) )) ||
+			!(await regionReferencesStand( record, outputPublicRoot, referenceCache ))
+		) {
+			stale.push( sector.id );
+			return;
+		}
+		// The signature stands where the digest was recorded, the
+		// region's consumed shared subset stands with it, and this
+		// builder built it: these bytes are the digested bytes. Only
+		// that region is ever named. The signature is computed here,
+		// for this record-bearing sector only (signatureFor).
+		const signature = await signatureFor( sector );
+		if ( record.sharedDigest === regionShared && signature === record.signature ) {
+			if ( record.builderHash !== builderHash ) {
 				stale.push( sector.id );
 			}
 			return;
 		}
-		if ( recordedInput( id ) !== (await regionDigest( sector, sharedDigest )) ||
-				recordedBuilder( id ) !== builderHash ) {
+		// Without a test seam, the digest derives from the signature
+		// just computed: the same four files are not hashed a second
+		// time to learn what the signature already says.
+		const currentDigest = options.regionDigest ?
+			await regionDigest( sector, regionShared ) :
+			outdoorRegionInputDigestFromSignature( signature, regionShared );
+		if (
+			record.inputDigest !== currentDigest ||
+			record.builderHash !== builderHash
+		) {
 			stale.push( sector.id );
 		}
 	} );
