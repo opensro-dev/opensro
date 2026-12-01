@@ -597,6 +597,11 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 	const { meshes: _discardedMeshes, ...resourceIndexFields } = resources;
 	const index = {
 		...resourceIndexFields,
+		// Placement counts are world usage, not a property of the shared
+		// object resources (no client reads them): an index that carried
+		// them republished, and an identity that hashed them rebuilt, every
+		// mesh and material whenever one sector added or moved a placement.
+		bsr: resourceIndexFields.bsr.map( withoutPlacementCount ),
 		format: "sro-world-object-resource-index",
 		version: 1,
 		meshFiles
@@ -659,8 +664,10 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 outdoorObjectIndexMatchesDefinitions
 
 A retained resource index must describe every currently used object, with
-the same catalog identity and placement count. Added regions can introduce
-objects without changing any builder code or the existing index's shape.
+the same catalog identity. Added regions can introduce objects without
+changing any builder code or the existing index's shape. A placement
+count is not compared: more or fewer copies of an object change no
+shared resource.
 ================
 */
 export function outdoorObjectIndexMatchesDefinitions( index, definitions ) {
@@ -671,7 +678,6 @@ export function outdoorObjectIndexMatchesDefinitions( index, definitions ) {
 		definitions.every( ( definition ) => {
 			const resource = resources.get( definition.objectId );
 			return resource !== undefined && resource.objectFlags === definition.flags &&
-				resource.placementCount === definition.placementCount &&
 				normalizeAssetPath( resource.sourcePath ) === normalizeAssetPath( definition.sourcePath );
 		} );
 }
@@ -914,8 +920,10 @@ function sameSectorHashes( left, right ) {
 ================
 objectUsageDigest
 
-The aggregate identity of the object usage: every definition's id,
-flags, source and placement count, in id order.
+The identity of the used object set: every definition's id, flags and
+source, in id order. Placement counts are left out, as the region
+ledger leaves them out of a region's shared dependencies: a count is
+world usage, and the shared object resources do not depend on it.
 ================
 */
 function objectUsageDigest( definitions ) {
@@ -923,11 +931,26 @@ function objectUsageDigest( definitions ) {
 		JSON.stringify( definitions.map( ( definition ) => [
 			definition.objectId,
 			definition.flags,
-			definition.sourcePath,
-			definition.placementCount
+			definition.sourcePath
 		] ) ),
 		"utf8"
 	) );
+}
+
+/*
+================
+withoutPlacementCount
+
+A BSR index row without its placement count, at every depth (a
+compound's branches carry one each).
+================
+*/
+function withoutPlacementCount( resource ) {
+	const { placementCount: _count, ...rest } = resource;
+	if ( Array.isArray( rest.branches ) ) {
+		rest.branches = rest.branches.map( withoutPlacementCount );
+	}
+	return rest;
 }
 
 /*

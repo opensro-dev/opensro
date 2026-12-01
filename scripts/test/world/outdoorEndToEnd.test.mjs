@@ -52,6 +52,9 @@ import { extractedRoot, generatedRoot } from "../../build/world/paths.mjs";
 
 const ZERO_PLACEMENT_COUNT = 4;
 const ACTION_BUDGET_MS = 5000;
+const MAPO2_PLACEMENT_BYTES = 30;
+// A uid no retail placement in the fixture sectors uses.
+const DUPLICATE_PLACEMENT_UID = 0x7ff1;
 const WORLD_DIR = path.dirname( fileURLToPath( import.meta.url ) );
 
 /*
@@ -322,6 +325,27 @@ async function buildFixture( root, chosen, source ) {
 
 /*
 ================
+duplicateFirstPlacement
+
+The same .o2 with its first placement placed twice: the copy sits one
+unit along x with its own uid, in the same block and LOD group, whose
+count grows by one. Every other byte is unchanged.
+================
+*/
+function duplicateFirstPlacement( buffer ) {
+	const first = parseJmxMapObjectPlacementO2( buffer ).placements[0];
+	assert.ok( first, "the object-bearing fixture sector has no placement" );
+	const countOffset = first.recordOffset - 2 - first.blockPlacementIndex * MAPO2_PLACEMENT_BYTES;
+	const copy = Buffer.from( buffer.subarray( first.recordOffset, first.recordOffset + MAPO2_PLACEMENT_BYTES ) );
+	copy.writeFloatLE( copy.readFloatLE( 4 ) + 1, 4 );
+	copy.writeInt16LE( DUPLICATE_PLACEMENT_UID, 22 );
+	const head = Buffer.from( buffer.subarray( 0, first.recordOffset + MAPO2_PLACEMENT_BYTES ) );
+	head.writeUInt16LE( head.readUInt16LE( countOffset ) + 1, countOffset );
+	return Buffer.concat( [ head, copy, buffer.subarray( first.recordOffset + MAPO2_PLACEMENT_BYTES ) ] );
+}
+
+/*
+================
 driverSource
 
 The child driver: counters patched in before the builder modules
@@ -334,43 +358,111 @@ first built region, mid-action.
 function driverSource( builderUrl ) {
 	return `
 import fs from "node:fs";
-let reads = 0, readBytes = 0, writes = 0, writeBytes = 0, stats = 0, o2Reads = 0;
-const origRead = fs.promises.readFile;
-const origWrite = fs.promises.writeFile;
-const origStat = fs.promises.stat;
-fs.promises.readFile = async (...a) => {
-	const r = await origRead(...a);
+import path from "node:path";
+const wallStart = performance.now();
+const cpuStart = process.cpuUsage();
+let reads = 0, readBytes = 0, writes = 0, writeBytes = 0, stats = 0, listings = 0, o2Reads = 0;
+// Time spent inside filesystem calls, summed over calls (concurrent
+// calls overlap, so it can exceed wall time): the I/O share of an
+// action, reported beside wall and CPU time instead of guessed.
+let ioMs = 0;
+// Reads split by the configured root they fall under; the fixture's
+// own roots, never a path rebuilt from a guess.
+const fixtureConfig = JSON.parse(process.env.FIXTURE_CONFIG);
+const treeRoots = [
+	["map", path.join(fixtureConfig.extracted, "Map_extracted")],
+	["data", path.join(fixtureConfig.extracted, "Data_extracted")],
+	["public", fixtureConfig.publicRoot],
+	["records", fixtureConfig.recordsRoot]
+].map(([name, root]) => [name, path.resolve(root).toLowerCase() + path.sep]);
+const readsByTree = { map: 0, data: 0, public: 0, records: 0, other: 0 };
+const treeOf = (file) => {
+	const named = path.resolve(String(file)).toLowerCase();
+	for (const [name, root] of treeRoots) if (named.startsWith(root)) return name;
+	return "other";
+};
+// DRIVER_TRACE=1 lists every write and every read outside the
+// fixture's roots on stderr: where an action's I/O went, by name.
+const trace = process.env.DRIVER_TRACE === "1";
+const countRead = (file, bytes) => {
+	if (trace && treeOf(file) === "other") process.stderr.write("READ " + String(file) + "\\n");
 	reads += 1;
-	readBytes += Buffer.byteLength(r);
-	if (String(a[0]).endsWith(".o2")) o2Reads += 1;
-	return r;
+	readBytes += bytes;
+	readsByTree[treeOf(file)] += 1;
+	if (String(file).endsWith(".o2")) o2Reads += 1;
 };
-fs.promises.writeFile = async (file, data, ...rest) => {
+const timedAsync = (original, after) => async (...a) => {
+	const started = performance.now();
+	try {
+		const result = await original(...a);
+		after?.(a, result);
+		return result;
+	} finally {
+		ioMs += performance.now() - started;
+	}
+};
+const timedSync = (original, after) => (...a) => {
+	const started = performance.now();
+	try {
+		const result = original(...a);
+		after?.(a, result);
+		return result;
+	} finally {
+		ioMs += performance.now() - started;
+	}
+};
+const byteLength = (data) => data?.byteLength ?? Buffer.byteLength(String(data ?? ""));
+fs.promises.readFile = timedAsync(fs.promises.readFile, (a, r) => countRead(a[0], byteLength(r)));
+fs.readFileSync = timedSync(fs.readFileSync, (a, r) => countRead(a[0], byteLength(r)));
+// Writes into the shared object store (object meshes, object textures,
+// the object index): a change that is only world usage must write none.
+let objectStoreWrites = 0;
+const countWrite = (file, data) => {
+	if (trace) process.stderr.write("WRITE " + String(file) + "\\n");
 	writes += 1;
-	writeBytes += data?.byteLength ?? Buffer.byteLength(String(data));
-	return origWrite(file, data, ...rest);
+	writeBytes += byteLength(data);
+	const named = String(file).replace(/\\\\/g, "/");
+	if (/\\/assets\\/world\\/outdoor\\/object[-_]/.test(named) || named.includes("/outdoor/object-resources.json")) {
+		objectStoreWrites += 1;
+	}
 };
-fs.promises.stat = (...a) => { stats += 1; return origStat(...a); };
+fs.promises.writeFile = timedAsync(fs.promises.writeFile, (a) => countWrite(a[0], a[1]));
+fs.writeFileSync = timedSync(fs.writeFileSync, (a) => countWrite(a[0], a[1]));
+fs.promises.stat = timedAsync(fs.promises.stat, () => { stats += 1; });
+fs.statSync = timedSync(fs.statSync, () => { stats += 1; });
+fs.promises.readdir = timedAsync(fs.promises.readdir, () => { listings += 1; });
+fs.readdirSync = timedSync(fs.readdirSync, () => { listings += 1; });
 const { syncBuiltinESMExports } = await import("node:module");
 syncBuiltinESMExports();
-let dbQueries = 0;
-const { DatabaseSync } = await import("node:sqlite");
-for (const method of ["prepare", "exec"]) {
-	const original = DatabaseSync.prototype[method];
-	DatabaseSync.prototype[method] = function (...a) { dbQueries += 1; return original.apply(this, a); };
+// SQLite: statements prepared and statements executed are different
+// costs; a cached prepared statement run a thousand times is a
+// thousand executions, one preparation.
+let dbPrepares = 0, dbExecutions = 0;
+const { DatabaseSync, StatementSync } = await import("node:sqlite");
+{
+	const prepare = DatabaseSync.prototype.prepare;
+	DatabaseSync.prototype.prepare = function (...a) { dbPrepares += 1; return prepare.apply(this, a); };
+	const exec = DatabaseSync.prototype.exec;
+	DatabaseSync.prototype.exec = function (...a) { dbExecutions += 1; return exec.apply(this, a); };
+	for (const method of ["run", "get", "all", "iterate"]) {
+		const original = StatementSync.prototype[method];
+		StatementSync.prototype[method] = function (...a) { dbExecutions += 1; return original.apply(this, a); };
+	}
 }
 const builder = await import(${JSON.stringify( builderUrl )});
 const cfg = JSON.parse(process.env.FIXTURE_CONFIG);
 let killed = false;
+const builtIds = [];
 const result = await builder.buildOutdoorWorldRegionResources({
 	extractedRoot: cfg.extracted,
 	gameRoot: cfg.gameRoot,
 	recordsRoot: cfg.recordsRoot,
 	publicRoot: cfg.publicRoot,
-	jobs: 4,
+	jobs: Number(process.env.JOBS ?? 4),
 	updateCatalog: false,
 	force: process.env.FORCE === "1",
 	onProgress: (progress) => {
+		if (progress.status === "built") builtIds.push(String(progress.regionId));
 		if (process.env.MODE === "build-kill" && progress.status === "built" && !killed) {
 			killed = true;
 			// The checkpoint proof, flushed to disk before the kill:
@@ -382,8 +474,12 @@ const result = await builder.buildOutdoorWorldRegionResources({
 	}
 });
 console.log("RESULT " + JSON.stringify({
-	built: result.built, reused: result.reused, restored: result.restored,
-	published: result.published, reads, readBytes, writes, writeBytes, stats, o2Reads, dbQueries
+	built: result.built, reused: result.reused, restored: result.restored, builtIds,
+	published: result.published,
+	wallMs: Math.round(performance.now() - wallStart),
+	cpuMs: Math.round((process.cpuUsage(cpuStart).user + process.cpuUsage(cpuStart).system) / 1000),
+	ioMs: Math.round(ioMs),
+	reads, readsByTree, readBytes, writes, writeBytes, objectStoreWrites, stats, listings, o2Reads, dbPrepares, dbExecutions
 }));
 `;
 }
@@ -394,22 +490,23 @@ runAction
 
 One supervised builder action in a fresh child process: the spawn
 timeout is the external supervisor, and a timeout or nonzero exit
-fails the action with the child's output. Incremental actions
-(warm reuse, one change, CAS repair, recovery) run under the
-five-second budget. The cold build (and the forced build the
-kill action interrupts) is full producer work over a just-copied
-fixture - profiled I/O-wait bound (about two thirds idle waiting
-on first-touch file reads), not an incremental smoke - so those
-run under their own named budget; a hang still fails.
+fails the action with the child's output. Every incremental action
+(warm reuse, one change, CAS repair, the interrupted build and its
+recovery) runs under the five-second smoke budget, which is never
+raised. A cold build is not an incremental smoke: it is a benchmark,
+reported as its own row (kind "cold") and supervised only by a hang
+guard that says nothing about speed.
 ================
 */
-const COLD_BUDGET_MS = 15000;
+const COLD_HANG_GUARD_MS = 120000;
+const COLD_ACTIONS = new Set( [ "cold-build", "reference-rebuild" ] );
 
 async function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
 	const started = performance.now();
 	const checkpointFile = path.join( fixture.generated, "..", "kill-checkpoint.txt" );
+	const cold = COLD_ACTIONS.has( mode );
 	const child = spawnSync( process.execPath, [ driverPath ], {
-		timeout: mode === "cold-build" || mode === "build-kill" ? COLD_BUDGET_MS : ACTION_BUDGET_MS,
+		timeout: cold ? COLD_HANG_GUARD_MS : ACTION_BUDGET_MS,
 		encoding: "utf8",
 		env: {
 			...process.env,
@@ -441,8 +538,8 @@ async function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
 		);
 		assert.notEqual( child.status, 0, "build-kill: the child exited cleanly instead of being killed" );
 		await rm( checkpointFile, { force: true } );
-		report.push( { action: mode, ms, killedAtRegion: checkpointRegion } );
-		return child;
+		report.push( { action: mode, kind: "smoke", ms, killedAtRegion: checkpointRegion } );
+		return { killedAtRegion: checkpointRegion };
 	}
 	assert.equal(
 		child.status,
@@ -452,7 +549,7 @@ async function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
 	const line = (child.stdout ?? "").split( "\n" ).find( ( entry ) => entry.startsWith( "RESULT " ) );
 	assert.ok( line, `${mode}: no RESULT line: ${(child.stdout ?? "").slice( -500 )} ${child.stderr?.slice( -500 )}` );
 	const result = JSON.parse( line.slice( "RESULT ".length ) );
-	report.push( { action: mode, ms, ...result } );
+	report.push( { action: mode, kind: cold ? "cold" : "smoke", ms, ...result } );
 	return result;
 }
 
@@ -549,19 +646,59 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 			"restored bundle bytes must equal the reference bytes"
 		);
 
-		// Interruption: a forced build killed after its first built
-		// region commits nothing false; the next build completes the
-		// world, publishes, and every bundle still hashes to the
-		// reference bytes.
-		await runAction( driverPath, fixture, "build-kill", report, { FORCE: "1" } );
+		// Interruption with real work: three regions' inputs change,
+		// an incremental build (one job, so exactly one region commits)
+		// is killed right after its first region's record commits. The
+		// next build must keep that finished region and execute only
+		// the two changed regions that never finished; the result must
+		// equal a clean rebuild byte for byte.
+		const killTargets = sectors.slice( 0, 3 ).map( ( sector ) => sector.id );
+		for ( const sector of sectors.slice( 0, 3 ) ) {
+			const terrainPath = `${sector.mapBasePath.replace( source.extracted, fixture.extracted )}.m`;
+			const terrainBytes = await readFile( terrainPath );
+			// Another height byte than the one-change edit, so no
+			// region returns to bytes an earlier action committed.
+			terrainBytes[26] ^= 0x01;
+			await writeFile( terrainPath, terrainBytes );
+		}
+		const { killedAtRegion } = await runAction( driverPath, fixture, "build-kill", report, { JOBS: "1" } );
+		assert.ok( killTargets.includes( killedAtRegion ), `the kill landed on unchanged region ${killedAtRegion}` );
 		const recovered = await runAction( driverPath, fixture, "interruption-recovery", report );
 		assert.equal( recovered.published, true );
-		assert.equal( recovered.built + recovered.reused + recovered.restored, sectorCount );
+		assert.deepEqual(
+			[ ...recovered.builtIds ].sort(),
+			killTargets.filter( ( id ) => id !== killedAtRegion ).sort(),
+			"recovery must execute exactly the changed regions the killed build did not finish"
+		);
+		assert.equal( recovered.restored, 0 );
+		assert.equal( recovered.reused, sectorCount - recovered.built, "the finished region is kept, not rebuilt" );
+		const recoveredHashes = await bundleHashes();
+		assert.notEqual(
+			recoveredHashes[killedAtRegion],
+			referenceHashes[killedAtRegion],
+			"the change reached the bundle"
+		);
+
+		// The byte-for-byte proof: a clean forced rebuild of the same
+		// inputs (a cold benchmark row, not a smoke) writes exactly the
+		// bytes the interrupted-then-recovered sequence left.
+		await runAction( driverPath, fixture, "reference-rebuild", report, { FORCE: "1" } );
 		assert.deepEqual(
 			await bundleHashes(),
-			referenceHashes,
-			"recovered bundle bytes must equal the reference bytes"
+			recoveredHashes,
+			"recovered bundle bytes must equal a clean rebuild's bytes"
 		);
+
+		// A placement-count change: the object-bearing sector gains a
+		// second copy of an object it already places. Its region must
+		// rebuild (its bundle lists the placement); the shared object
+		// store must not - no mesh, texture or index is written.
+		const bearing = sectors[sectors.length - 1];
+		const o2Path = `${bearing.mapBasePath.replace( source.extracted, fixture.extracted )}.o2`;
+		await writeFile( o2Path, duplicateFirstPlacement( await readFile( o2Path ) ) );
+		const counted = await runAction( driverPath, fixture, "placement-count", report );
+		assert.deepEqual( counted.builtIds, [ bearing.id ], "only the sector whose placements moved rebuilds" );
+		assert.equal( counted.objectStoreWrites, 0, "a placement count rebuilt shared object resources" );
 
 		console.log( report.map( ( row ) => JSON.stringify( row ) ).join( "\n" ) );
 	} finally {
