@@ -109,6 +109,63 @@ test("a draw failure after a drawn still stays fatal", async () => {
 	assert.equal( p.calls.publishedBytes, 0, "a working viewer never falls back" );
 });
 
+test("lanes draw at once and keep the references' order", async () => {
+	// Each draw holds until its lane is released, so the test sees how
+	// many run together; the later rows finish first.
+	let running = 0, most = 0;
+	const lanes = [];
+	const p = ports( {
+		cached: () => null
+	} );
+	p.draw = async ( row, lane ) => {
+		p.calls.draw++;
+		running++;
+		most = Math.max( most, running );
+		lanes.push( lane );
+		await new Promise( resolve => setTimeout( resolve, 2000 - row.refObjId ) );
+		running--;
+		return Buffer.from( `still ${row.refObjId} padded to be long enough` );
+	};
+	const references = [
+		row( 1933 ),
+		{ refObjId: 1934, glb: undefined },
+		row( 1935 ),
+		row( 1936 ),
+		row( 1937 ),
+		row( 1938 )
+	];
+	const got = await collectPortraitRows( references, p, 3 );
+	assert.equal( p.calls.draw, 5, "every drawable row is drawn once" );
+	assert.equal( most, 3, "the draws after the first run three at a time" );
+	assert.equal( lanes[0], 0, "the first draw runs alone on lane 0" );
+	assert.deepEqual( got.outcomes.map( outcome => outcome.refObjId ), [ 1933, 1935, 1936, 1937, 1938 ] );
+	assert.deepEqual(
+		got.outcomes.map( outcome => outcome.bytes.toString() ),
+		[ 1933, 1935, 1936, 1937, 1938 ].map( id => `still ${id} padded to be long enough` )
+	);
+	assert.deepEqual( got.missing, [ 1934 ] );
+	assert.equal( got.drawn, 5 );
+});
+
+test("a lane's failure stops the others and propagates once they stop", async () => {
+	const failure = Error( "Monster portrait 1936 failed: asset-load" );
+	let running = 0;
+	const p = ports();
+	p.draw = async row => {
+		p.calls.draw++;
+		running++;
+		await new Promise( resolve => setTimeout( resolve, 5 ) );
+		running--;
+		if ( row.refObjId === 1936 ) throw failure;
+		return PNG;
+	};
+	const references = [ 1933, 1934, 1935, 1936, 1937, 1938, 1939, 1940 ].map( row );
+	await assert.rejects( () => collectPortraitRows( references, p, 2 ), error => error === failure );
+	assert.equal( running, 0, "no draw is still running when the failure is thrown" );
+	assert.ok( p.calls.draw < references.length, "no new row is taken after the failure" );
+	assert.equal( p.calls.publishedBytes, 0 );
+});
+
 test("the published index keeps only the family's own well-formed rows", () => {
 	const index = portraitManifestIndex( {
 		rows: [

@@ -63,6 +63,9 @@ const RENDERER_CLOSURE_FORMAT = "sro-portrait-renderer-closure";
 const MISSING_FILE = Buffer.from( "\0missing\0" );
 export const MONSTER_PORTRAIT_SIZE = 384;
 const STILL_TIMEOUT_MS = 45000;
+// Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
+// page's rate with identical bytes, and eight no faster (#4337).
+const PORTRAIT_DRAW_LANES = 4;
 const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
 const VIEWER_MANIFESTS = [
 	"assets/char/roster.json",
@@ -411,40 +414,70 @@ answer PNG bytes or null; ports.publishedBytes answers the published
 still's bytes or null. The first draw failure before any still is drawn
 means the environment cannot draw (#4015): it is kept in `down` and no
 later row asks the viewer again. A draw failure after a drawn still is
-the viewer's named error and propagates.
+the viewer's named error and propagates, once every lane has stopped.
+
+The draws after the first run on `lanes` viewer pages at once
+(ports.draw( row, lane )): one page drew 84-89 ms a still, four pages
+26 ms, eight no faster, with byte-identical stills (60 and 120 rows,
+2026-12-01, #4337). Whatever the lanes, the outcomes and the missing
+list keep the references' order.
 ================
 */
-export async function collectPortraitRows( references, ports ) {
-	const outcomes = [], missing = [];
-	let drawn = 0, reused = 0, down = null;
+export async function collectPortraitRows( references, ports, lanes = 1 ) {
+	const slots = [];
 	for ( const row of references ) {
-		if ( !portraitRowDrawable( row ) ) {
-			missing.push( row.refObjId );
-			continue;
+		const drawable = portraitRowDrawable( row );
+		const bytes = drawable ? await ports.cached( row ) : null;
+		slots.push( { row, drawable, bytes, source: bytes ? "cache" : null } );
+	}
+	const queue = slots.filter( slot => slot.drawable && !slot.bytes );
+	let drawn = 0, reused = 0, down = null;
+	// The first draw runs alone: it starts the viewer, and its failure is
+	// the environment's, not a row's (#4015).
+	if ( queue.length > 0 ) {
+		try {
+			queue[0].bytes = await ports.draw( queue[0].row, 0 );
+			queue[0].source = "drawn";
+			drawn++;
+		} catch ( error ) {
+			down = error;
 		}
-		let bytes = await ports.cached( row ), source = bytes ? "cache" : null;
-		if ( !bytes && !down ) {
-			try {
-				bytes = await ports.draw( row );
-				source = "drawn";
+	}
+	if ( !down ) {
+		let next = 1, failure = null;
+		/*
+		================
+		lane
+		================
+		*/
+		async function lane( index ) {
+			while ( !failure && next < queue.length ) {
+				const slot = queue[next++];
+				try {
+					slot.bytes = await ports.draw( slot.row, index );
+				} catch ( error ) {
+					failure ??= error;
+					return;
+				}
+				slot.source = "drawn";
 				drawn++;
-			} catch ( error ) {
-				if ( drawn > 0 ) throw error;
-				down = error;
 			}
 		}
-		if ( !bytes && down ) {
-			bytes = await ports.publishedBytes( row );
-			if ( bytes ) {
-				source = "published";
+		await Promise.all( Array.from( { length: Math.max( 1, lanes ) }, ( _, index ) => lane( index ) ) );
+		if ( failure ) throw failure;
+	} else {
+		for ( const slot of queue ) {
+			slot.bytes = await ports.publishedBytes( slot.row );
+			if ( slot.bytes ) {
+				slot.source = "published";
 				reused++;
 			}
 		}
-		if ( !bytes ) {
-			missing.push( row.refObjId );
-			continue;
-		}
-		outcomes.push( { refObjId: row.refObjId, bytes, source } );
+	}
+	const outcomes = [], missing = [];
+	for ( const { row, bytes, source } of slots ) {
+		if ( bytes ) outcomes.push( { refObjId: row.refObjId, bytes, source } );
+		else missing.push( row.refObjId );
 	}
 	return { outcomes, missing, drawn, reused, down };
 }
@@ -502,9 +535,22 @@ export async function buildMonsterPortraitAssets() {
 		return {
 			server,
 			browser: launched.browser,
-			page: launched.page,
+			pages: [ launched.page ],
 			base: `http://127.0.0.1:${server.httpServer.address().port}/`
 		};
+	}
+	/*
+	================
+	viewerPage
+
+	The page of one draw lane, opened on its first still.
+	================
+	*/
+	async function viewerPage( lane ) {
+		viewer.pages[lane] ??= await viewer.browser.newPage( {
+			viewport: { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE }
+		} );
+		return viewer.pages[lane];
 	}
 	try {
 		const collected = await collectPortraitRows( references, {
@@ -517,11 +563,11 @@ export async function buildMonsterPortraitAssets() {
 					await readFile( cacheFile ) :
 					null;
 			},
-			async draw( row ) {
+			async draw( row, lane ) {
 				viewer ??= await startViewer();
 				// Ref ids have their own presentation (rides, scale, effects). Never
 				// collapse them solely because they alias the same base GLB.
-				const bytes = await renderMonsterPortrait( viewer.page, viewer.base, row.refObjId, row );
+				const bytes = await renderMonsterPortrait( await viewerPage( lane ), viewer.base, row.refObjId, row );
 				const cacheFile = path.join(
 					CACHE_ROOT,
 					monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png"
@@ -538,7 +584,7 @@ export async function buildMonsterPortraitAssets() {
 					await readFile( file ) :
 					null;
 			}
-		} );
+		}, PORTRAIT_DRAW_LANES );
 		if ( viewer ) {
 			const graph = viewer.server.environments?.client?.moduleGraph ?? viewer.server.moduleGraph;
 			const drawable = references.filter( portraitRowDrawable ).length;
