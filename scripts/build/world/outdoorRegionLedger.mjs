@@ -103,14 +103,7 @@ export async function withOutdoorPublicationLock( options, action ) {
 		options.publicRoot ?? publicRoot,
 		...(options.extractedRoot ? [ options.extractedRoot ] : [])
 	];
-	const lockPaths = [
-		...new Set( roots.map( ( root ) => {
-			mkdirSync( root, { recursive: true } );
-			const canonical = realpathSync( root );
-			const named = process.platform === "win32" ? canonical.toLowerCase() : canonical;
-			return path.join( path.dirname( canonical ), `.outdoor-lock-${sha256Hex( named ).slice( 0, 24 )}.sqlite` );
-		} ) )
-	].sort( compareText );
+	const lockPaths = [ ...new Set( roots.map( outdoorRootLockPath ) ) ].sort( compareText );
 	const inherited = writerContext.getStore();
 	if ( inherited?.active && lockPaths.every( ( name ) => inherited.paths.includes( name ) ) ) {
 		return action();
@@ -133,6 +126,23 @@ export async function withOutdoorPublicationLock( options, action ) {
 			db.close();
 		}
 	}
+}
+
+/*
+================
+outdoorRootLockPath
+
+The lock database for one root: beside it, named from its canonical
+path (folded to lower case on Windows, where two spellings name one
+folder). extraction_lock.py names the same file for the same root,
+so the Python producers of an extracted tree exclude this builder.
+================
+*/
+export function outdoorRootLockPath( root ) {
+	mkdirSync( root, { recursive: true } );
+	const canonical = realpathSync( root );
+	const named = process.platform === "win32" ? canonical.toLowerCase() : canonical;
+	return path.join( path.dirname( canonical ), `.outdoor-lock-${sha256Hex( named ).slice( 0, 24 )}.sqlite` );
 }
 
 /*

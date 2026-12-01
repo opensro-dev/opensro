@@ -71,7 +71,8 @@ import variant_gates  # noqa: E402
 import variant_settle  # noqa: E402
 import variant_stamp  # noqa: E402
 import variant_steps  # noqa: E402
-import build_progress  # noqa: E402
+import build_progress
+import extraction_lock  # noqa: E402
 import variant_reuse  # noqa: E402
 from build_parallelism import build_jobs  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
@@ -556,7 +557,9 @@ def main():
 	# Every second of the build sits inside a named span, and a long one
 	# says it is alive (#4337, blind spots B3/B4).
 	try:
-		with build_progress.Heartbeat():
+		# The outdoor builder reads <variant>/extracted under this lock;
+		# it never sees a half-rebuilt tree (#4337, PM point 1).
+		with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
 			manifest = stamped_build(args, vsro_root, imported, variant)
 	except KeyboardInterrupt:
 		if not control_of(args).budget.expired:

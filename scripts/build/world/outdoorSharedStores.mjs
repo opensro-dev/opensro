@@ -848,7 +848,7 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 		const nextAggregate = {
 			builderHash,
 			counts: [ ...placementCountsByObjectId ].sort( ( left, right ) => left[0] - right[0] ),
-			sectorHashes: Object.fromEntries(
+			sectorHashes: canonicalSectorHashes(
 				[ ...established ].map( ( [id, usage] ) => [ id, usage.contentHash ] )
 			)
 		};
@@ -856,7 +856,7 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 		// aggregate already says exactly this.
 		const aggregateStands = aggregateUsable && !aggregateInconsistent &&
 			JSON.stringify( storedAggregate.counts ) === JSON.stringify( nextAggregate.counts ) &&
-			JSON.stringify( storedAggregate.sectorHashes ) === JSON.stringify( nextAggregate.sectorHashes );
+			sameSectorHashes( storedAggregate.sectorHashes, nextAggregate.sectorHashes );
 		if ( changedRows.length > 0 || !aggregateStands ) {
 			commitSectorUsageDelta( recordsRoot, changedRows, nextAggregate );
 		}
@@ -867,6 +867,47 @@ async function collectOutdoorObjectUsage( sectors, options ) {
 		placementCountsByObjectId,
 		sectorUsage
 	};
+}
+
+/*
+================
+canonicalSectorHashes
+
+The aggregate's sector -> hash record with its keys in id order.
+Sectors are established concurrently, so insertion order is the
+order jobs finished in; the record is written in one order so the
+stored text of an unchanged aggregate never differs.
+================
+*/
+function canonicalSectorHashes( pairs ) {
+	return Object.fromEntries( [ ...pairs ].sort( ( left, right ) => compareSectorIds( left[0], right[0] ) ) );
+}
+
+/*
+================
+compareSectorIds
+================
+*/
+function compareSectorIds( left, right ) {
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/*
+================
+sameSectorHashes
+
+Two sector -> hash records are the same when they name the same
+sectors at the same hashes, whatever order their keys were written
+in (an aggregate patched by the region ledger appends its keys).
+================
+*/
+function sameSectorHashes( left, right ) {
+	const leftIds = Object.keys( left );
+	if ( leftIds.length !== Object.keys( right ).length ) return false;
+	for ( const id of leftIds ) {
+		if ( !Object.hasOwn( right, id ) || right[id] !== left[id] ) return false;
+	}
+	return true;
 }
 
 /*

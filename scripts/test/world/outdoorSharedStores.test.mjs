@@ -302,6 +302,45 @@ test("the usage aggregate moves by transactional delta: one sector changes, one 
 	}
 });
 
+test("an unchanged aggregate whose sector keys were written in another order commits nothing", async () => {
+	const fixture = await makeFixture();
+	try {
+		const sector2 = {
+			id: "0x0103",
+			regionId: 0x0103,
+			sectorX: 3,
+			sectorY: 1,
+			mapBasePath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3" ),
+			navmeshPath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3.nvm" )
+		};
+		await writeFile( `${sector2.mapBasePath}.o2`, encodeO2( 1 ) );
+		const both = { ...fixture.options, sectors: [ fixture.sector, sector2 ] };
+		await buildOutdoorSharedObjectResources( both );
+
+		// Rewrite the stored aggregate with its sector keys reversed:
+		// the same record, written in the order the region ledger's
+		// appends (or concurrent establishment) can leave it.
+		closeOutdoorActionStore( fixture.recordsRoot );
+		let db = new DatabaseSync( path.join( fixture.recordsRoot, "outdoor-actions.sqlite" ) );
+		const stored = JSON.parse(
+			db.prepare( "SELECT value FROM meta WHERE key = 'objectUsageAggregate'" ).get().value
+		);
+		stored.sectorHashes = Object.fromEntries( Object.entries( stored.sectorHashes ).reverse() );
+		const reversedText = JSON.stringify( stored );
+		db.prepare( "UPDATE meta SET value = ? WHERE key = 'objectUsageAggregate'" ).run( reversedText );
+		db.close();
+
+		await buildOutdoorSharedObjectResources( both );
+		closeOutdoorActionStore( fixture.recordsRoot );
+		db = new DatabaseSync( path.join( fixture.recordsRoot, "outdoor-actions.sqlite" ) );
+		const after = db.prepare( "SELECT value FROM meta WHERE key = 'objectUsageAggregate'" ).get().value;
+		db.close();
+		assert.equal( after, reversedText, "key order alone is not a change: the no-op build wrote nothing" );
+	} finally {
+		await cleanup( fixture );
+	}
+});
+
 test("an inconsistent aggregate is reconstructed from verified rows, and commitSectorUsage keeps it consistent", async () => {
 	const fixture = await makeFixture();
 	try {
