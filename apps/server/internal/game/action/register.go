@@ -140,6 +140,13 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	// 0x34C6 is the party leader's summon into an instanced world
 	// (party_summon.go; the later client's staged request bytes).
 	hub.Handle(opPartySummonRequest, rt.hubHandler(hub, rt.HandlePartySummon))
+	// 0x751D/0x7519/0x751B/0x751C are the Forgotten World attendants'
+	// instance exit and party recall (temple_attendant.go; behind
+	// SRO_FORGOTTEN_WORLD_ENTRY, silent while off).
+	hub.Handle(opTempleAttendantExit, rt.hubHandler(hub, rt.HandleTempleAttendantExit))
+	hub.Handle(opTempleRecallRosterRequest, rt.hubHandler(hub, rt.HandleTempleRecallRoster))
+	hub.Handle(opTempleRecallPickRequest, rt.hubHandler(hub, rt.HandleTempleRecallPick))
+	hub.Handle(opTempleRecallAnswerRequest, rt.hubHandler(hub, rt.HandleTempleRecallAnswer))
 	// Gacha's roll request shares this runtime's selected NPC, inventory
 	// authority and per-division operation lock. Generic 0x7338 is registered
 	// above by the NPC owner, never conditionally by this child feature.

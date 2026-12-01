@@ -245,6 +245,25 @@ export interface SocialState {
 	// and name for UIIT_STT_PARTY_SUMMON_CONFIRM_BOX. Its own slot, like
 	// the instance invitation beside it.
 	readonly summonPrompt?: { readonly gid: number; readonly name: string; };
+	// The Forgotten World recall roster (0xB519 {1, u8 n, rows}): one row
+	// per online member other than the leader, native status 1 in the
+	// layer, 2 possible, 3 impossible, and the remaining keeper minutes
+	// (temple_attendant.go).
+	readonly partyRecall?: {
+		readonly rows: readonly {
+			readonly gid: number;
+			readonly status: number;
+			readonly level: number;
+			readonly cooldownMinutes: number;
+		}[];
+	};
+	// The member's open recall prompt (S->C 0x751A): the leader's gid and
+	// name for UIIT_STT_GNGWC_PARTY_MEMBER_CALL, and the 20-second deadline
+	// after which the box closes and sends nothing.
+	readonly partyRecallPrompt?: { readonly gid: number; readonly name: string; readonly expiresAt: number; };
+	// A one-shot refusal from 0xB519, 0xB51B, 0xB51C or 0xB51D, drained
+	// through the GOD 0x1Cxx router beside the notice.
+	readonly partyRecallNotice?: { readonly code: number; };
 	// A one-shot summon line for the system message board: a refusal
 	// code the item-use error router maps (kind 0) or a leader-side
 	// UIIT key the worker queues verbatim (kind 3). Drained beside

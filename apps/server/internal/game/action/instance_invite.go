@@ -412,7 +412,8 @@ func (rt *Runtime) instanceInviteEligible(req InstanceInviteRequest, member *ent
 	if rt.transportSummoned(member) {
 		return false
 	}
-	if rt.instanceInvites.pending(req.Division, member.Name, nowMs) {
+	if rt.instanceInvites.pending(req.Division, member.Name, nowMs) ||
+		rt.templeRecalls.pending(req.Division, member.Name, nowMs) {
 		return false
 	}
 	if rt.ProposalPending != nil && rt.ProposalPending(req.Division, member.Name) {

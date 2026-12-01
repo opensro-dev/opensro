@@ -179,6 +179,7 @@ export function createEntities(
 			kind: string;
 			tidWord: number;
 			name?: string;
+			codename?: string;
 			level?: number;
 			fortressUpgradeRef?: number;
 			maxHp?: number;
@@ -1068,6 +1069,7 @@ export function createEntities(
 						kind: row.kind,
 						tidWord: row.tidWord ?? 0,
 						name: row.name,
+						codename: row.codename,
 						level: row.level,
 						fortressUpgradeRef: row.fortressUpgradeRef,
 						maxHp: row.maxHp,

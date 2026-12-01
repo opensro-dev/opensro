@@ -133,3 +133,21 @@ test("the later client's party summon lines complete the v1.150 table", () => {
 	completeUiText( shipped );
 	assert.equal( shipped.UIIT_PAG_PARTY_SUMMON, "Shipped" );
 });
+
+test("the Forgotten World attendant rows and GOD refusals complete the table", () => {
+	// The v1.188 client's textuisystem row 5271 and rows 5290-5301 (#4896).
+	const entries = {};
+	completeUiText( entries );
+	assert.equal( entries.UIIT_STT_DUNGEON_EXIT, "Exit Dungeon" );
+	assert.equal(
+		entries.UIIT_MGS_ERR_GOD_LIMIT_TIME,
+		"Unable to enter instance dungeon, because re-entering time limit is not over."
+	);
+	assert.equal( entries.UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY, "Dimensions Holes can only be used in a party." );
+	assert.equal( entries.UIIT_MGS_ERR_GOD_DEADSTATE, "Unable to enter while Character is dead." );
+	assert.equal( entries.UIIT_MGS_ERR_GOD_GUILD, "You cannot enter dungeon during guild or fortress war." );
+	assert.equal(
+		entries.UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART,
+		"Cannot teleport while utilizing a transport."
+	);
+});

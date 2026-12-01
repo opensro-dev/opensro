@@ -1113,6 +1113,9 @@ import {
 	PARTY_SUMMON_POSSIBLE
 } from "@/engine/foundation/ui/party-summon";
 import { createPartySummonHud } from "./hud/party-summon-hud";
+import { partyRecallWindowLayout } from "@/engine/foundation/ui/party-recall";
+import { createPartyRecallHud } from "./hud/party-recall-hud";
+import { attendantTalkRows, godRecallStatusLabel, RECALL_POSSIBLE } from "@/engine/foundation/gameplay/party-recall";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import {
 	systemMenu,
@@ -2072,6 +2075,8 @@ export function createUi( ports: UiPorts ) {
 	// The party summon window and its invitation box (#3918).
 	const partySummonPrompt = createPartySummonPrompt();
 	const partySummonHud = createPartySummonHud();
+	// The Forgotten World recall roster and its status labels (#4896).
+	const partyRecallHud = createPartyRecallHud();
 	const itemMall = createItemMall();
 	// CIFMallNotifyWnd (mall-notify.ts): "pending" until the session's first
 	// world entry decides it, as 683B40's +0x6FC latch; then shown or closed.
@@ -4747,6 +4752,22 @@ export function createUi( ports: UiPorts ) {
 			}
 			return;
 		}
+		// The Forgotten World attendants (finding claim 4): the exit row sends
+		// 0x751D, the recall row opens the roster with 0x7519. Both close the
+		// talk window, as the native click does.
+		if ( id === "npc-instance-exit" || id === "npc-party-recall" ) {
+			const conversation = view.gameplay?.npcConversation;
+			if ( conversation && conversation.phase === "menu" ) {
+				if ( id === "npc-instance-exit" ) {
+					sendGameplay( { kind: "temple-exit", gid: conversation.gid } );
+				} else {
+					partyRecallHud.request();
+					sendGameplay( { kind: "party-recall-roster", gid: conversation.gid } );
+				}
+				sendGameplay( { kind: "npc-close" } );
+			}
+			return;
+		}
 		if ( id.startsWith( "npc-reverse-return:" ) ) {
 			const conversation = view.gameplay?.npcConversation;
 			if ( conversation && conversation.phase === "menu" ) {
@@ -5369,6 +5390,12 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "party-summon" } );
 		} else if ( id === "party-summon-close" ) {
 			partySummonHud.close();
+		} else if ( id === "party-recall-accept" || id === "party-recall-refuse" ) {
+			sendGameplay( { kind: "party-recall-answer", accept: id === "party-recall-accept" } );
+		} else if ( id.startsWith( "party-recall-pick:" ) ) {
+			sendGameplay( { kind: "party-recall-pick", gid: Number( id.slice( 18 ) ) } );
+		} else if ( id === "party-recall-close" ) {
+			partyRecallHud.close();
 		} else if ( id === "party-invite" && view.gameplay?.target ) {
 			sendGameplay( {
 				kind: "party-invite",
@@ -11934,6 +11961,9 @@ export function createUi( ports: UiPorts ) {
 			const summonLeader = phase === "world" || retainedWorld ? next.gameplay?.social?.summonPrompt?.gid ?? 0 : 0;
 			partySummonPrompt.sync( summonLeader );
 			if ( partySummonHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
+				dirty = true;
+			}
+			if ( partyRecallHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
 				dirty = true;
 			}
 			if ( phase !== "disconnected" ) disconnectPosition = null;
@@ -20293,6 +20323,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								label: copy( row.label )
 							}) ) :
 							null,
+						// The two Forgotten World attendant codenames add their
+						// later-client rows (finding claim 4); every other NPC
+						// gets none.
+						attendantRows: attendantTalkRows( target?.codename, copy ),
 						canMagicOption: !!(capabilities & AVATAR_MAGIC_OPTION_FUNCTION),
 						canGacha: !!(capabilities & GACHA_FUNCTION),
 						canGachaOperator: !!(capabilities & GACHA_OPERATOR_FUNCTION),
@@ -30076,6 +30110,131 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				button( "party-summon", hudCopy( "UIIT_CTL_PARTY_SUMMON" ), layout.summon[0], layout.summon[1], 96 );
 				button( "party-summon-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
+			}
+			// The Forgotten World recall prompt (S->C 0x751A, #4896): the
+			// member's 20 s confirm box with the leader's name (finding
+			// claim 3.4), in the shared proposal geometry.
+			if ( game?.social?.partyRecallPrompt && worldVisible ) {
+				const kept = ( id: string | null ) =>
+					!!id &&
+					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
+						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ) ||
+						id.startsWith( "party-recall-" ));
+				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
+				blocks = drawFrame.blocks = [ full ];
+				if ( !kept( focus ) ) {
+					focus = drawFrame.focus = null;
+					composing = false;
+				}
+				paths.push( ...partyProposalAssets() );
+				const layout = partySummonBoxLayout( w, h, null ),
+					name = game.social.partyRecallPrompt.name;
+				controls.push( {
+					id: "party-recall-body",
+					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					kind: "region",
+					rect: layout.frame
+				} );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...frameRing(
+						layout.frame,
+						MESSAGE_FRAME,
+						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} ),
+					...text.quads(
+						hudCopy( "UIIT_STT_GNGWC_PARTY_MEMBER_CALL" ).replace( "%s", name ),
+						layout.question,
+						full,
+						white,
+						{ vAlign: 0 }
+					)
+				);
+				button( "party-recall-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
+				button( "party-recall-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+			}
+			// The Forgotten World recall roster (0xB519, #4896): the later
+			// client's window drawn programmatically, one row per member
+			// with the native status cell. A status-2 row is the pick.
+			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
+				const recall = game.social.partyRecall,
+					layout = partyRecallWindowLayout( w, h, recall.rows.length, null );
+				paths.push( ...partyProposalAssets() );
+				controls.push( {
+					id: "party-recall-window-body",
+					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
+					kind: "region",
+					rect: layout.frame
+				} );
+				quads.push(
+					...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...frameRing(
+						layout.frame,
+						MESSAGE_FRAME,
+						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} ),
+					...text.quads(
+						hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ),
+						layout.columns[0],
+						full,
+						white,
+						{ vAlign: 0 }
+					),
+					...text.quads( "", layout.columns[1], full, white, { vAlign: 0 } ),
+					...text.quads(
+						hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ),
+						layout.columns[2],
+						full,
+						white,
+						{ vAlign: 0 }
+					)
+				);
+				for ( let i = 0; i < recall.rows.length; i++ ) {
+					const row = recall.rows[i]!,
+						name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
+						possible = row.status === RECALL_POSSIBLE,
+						color: readonly [number, number, number, number] = row.status === 1 ?
+							[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
+							possible ?
+							[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
+							white,
+						cells = layout.rows[i]!;
+					quads.push(
+						...text.quads( name, cells.name, full, white, { vAlign: 0 } ),
+						...text.quads( String( row.level ), cells.level, full, white, { vAlign: 0 } ),
+						...text.quads(
+							godRecallStatusLabel( row.status, row.cooldownMinutes, hudCopy ),
+							cells.state,
+							full,
+							color,
+							{ vAlign: 0 }
+						)
+					);
+					if ( possible ) {
+						controls.push( {
+							id: "party-recall-pick:" + row.gid,
+							label: name,
+							kind: "button",
+							rect: [
+								cells.name[0],
+								cells.name[1],
+								cells.state[0] + cells.state[2] - cells.name[0],
+								cells.name[3]
+							]
+						} );
+					}
+				}
+				button( "party-recall-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
 			}
 			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
 				guideResources.error() ??
