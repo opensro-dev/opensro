@@ -36,6 +36,9 @@ QUESTS_ON = {"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "110"}
 # The opener both layers import, and the English the later client gives it.
 SHARED_OPENER = "SN_NPC_SD_M_AREA_SENMUTE_QS"
 OPENER_ENGLISH = "The governor of the Egyptian province greets you."
+# The fixture's one region header title, and its later English.
+HEAD_TITLE = "SRO_GGW_MENU_QSD_FW01_MSG"
+HEAD_ENGLISH = "The Phantom of the Crimson Blood"
 CODES = tuple(quest.code for quest in quest_tables.QUESTS)
 # The Korean cell a replaced row keeps from the variant's own line.
 KOREAN_COLUMN = 2
@@ -53,8 +56,19 @@ def contents(code):
 	return [code, "name", "3", "xxx", "1", "SN_CON_" + code + "_1", "xxx", "xxx", "xxx", "xxx", "xxx", "xxx", "xxx", "0", "xxx", "xxx", "0"]
 
 
-def guide(code, identity):
-	return ["1", str(identity), "name", "1", "140000", "SN_PAYCON_" + code, "SN_" + code]
+def guide(code, identity, parent="140000"):
+	return ["1", str(identity), "name", "1", parent, "SN_PAYCON_" + code, "SN_" + code]
+
+
+# ================
+# head
+#
+# A region header row (depth 0) of the game guide: it names no quest, and
+# its title is a later help string.
+# ================
+def head(identity, children, region):
+	return ["1", str(identity), "region", "0", str(children), "SRO_GGW_QSD_" + region + "_MSG",
+		"SRO_GGW_MENU_QSD_" + region + "_MSG"]
 
 
 def text_row(key, english):
@@ -82,8 +96,10 @@ def later_fixture():
 			quest("QNO_FW_RS1_001", 799, 101), quest("QNO_FW_RB1_010", 726)],
 		"questcontentsdata.txt": [contents("QNO_FW_RB1_001"), contents("QNO_FW_BA1_001"), contents("QNO_FW_GS1_001"),
 			contents("QNO_FW_RS1_001"), contents("QNO_FW_RB1_010")],
-		"gameguidedata.txt": [guide("QNO_FW_RB1_001", 140015), guide("QNO_FW_BA1_001", 140043), guide("QNO_FW_GS1_001", 140044),
-			guide("QNO_FW_RS1_001", 140045), guide("QNO_FW_RB1_010", 140046)],
+		"gameguidedata.txt": [head(210000, 40, "FW01"), guide("QNO_FW_RB1_001", 210001, "210000"),
+			guide("QNO_FW_RB1_010", 210010, "210000"), head(220000, 27, "FW02"), guide("QNO_FW_BA1_001", 220001, "220000"),
+			head(230000, 15, "FW03"), guide("QNO_FW_GS1_001", 230001, "230000"), head(240000, 16, "FW04"),
+			guide("QNO_FW_RS1_001", 240001, "240000"), head(250000, 3, "FW05")],
 	}
 
 
@@ -115,8 +131,9 @@ def opener_fixture(base):
 	media = {
 		"questdata.txt": utf16([quest(code, identity) for code, identity in identities] + [quest("QNO_CH_HWAN_1_1", 346)]),
 		"questcontentsdata.txt": utf16([contents(code) for code, _ in identities] + [contents("QNO_CH_HWAN_1_1")]),
-		"gameguidedata.txt": utf16([guide(code, 140000 + at) for at, (code, _) in enumerate(identities)]
+		"gameguidedata.txt": utf16([head(140000, 4, "FW01")] + [guide(code, 140001 + at) for at, (code, _) in enumerate(identities)]
 			+ [guide("QNO_CH_HWAN_1_1", 140050)]),
+		"texthelp.txt": utf16([text_row(HEAD_TITLE, HEAD_ENGLISH), text_row("SRO_GGW_MENU_QSD_FW05_MSG", "Elsewhere")]),
 		"textquest_queststring.txt": utf16([text_row("SN_TALK_QNO_FW_RB1_001_01", "A collection, you say?"),
 			text_row("SN_TALK_QNO_CH_HWAN_1_1_01", "The Army calls.")]),
 		"textquest_speech&name.txt": utf16([text_row(SHARED_OPENER, OPENER_ENGLISH),
@@ -169,7 +186,26 @@ class QuestTablesTest(unittest.TestCase):
 		got = quest_tables.quest_rows(later_fixture(), variant_fixture(), CODES)
 		self.assertEqual([row[2] for row in got["questdata.txt"]], list(CODES))
 		self.assertEqual({len(row) for row in got["questcontentsdata.txt"]}, {13})
-		self.assertEqual(len(got["gameguidedata.txt"]), 4)
+		self.assertEqual([row[1] for row in got["gameguidedata.txt"]],
+			["210000", "210001", "220000", "220001", "230000", "230001", "240000", "240001"])
+
+	# ================
+	# test_every_imported_article_comes_with_its_region_header
+	#
+	# The client refuses the whole guide when an article's header is missing
+	# ("Orphan quest guide article"). A header heading only skipped or foreign
+	# quests stays out, and one the variant already has is not appended twice.
+	# ================
+	def test_every_imported_article_comes_with_its_region_header(self):
+		later = later_fixture()
+		self.assertEqual(quest_tables.guide_heads(later["gameguidedata.txt"], CODES), {"210000", "220000", "230000", "240000"})
+		self.assertEqual(quest_tables.guide_heads(later["gameguidedata.txt"], CODES[:3]), {"210000", "220000", "230000"})
+		variant = variant_fixture()
+		variant["gameguidedata.txt"].append(head(210000, 40, "FW01"))
+		got = quest_tables.quest_rows(later, variant, CODES)["gameguidedata.txt"]
+		self.assertNotIn("210000", [row[1] for row in got])
+		self.assertEqual(quest_tables.head_titles(got), ("SRO_GGW_MENU_QSD_FW02_MSG", "SRO_GGW_MENU_QSD_FW03_MSG",
+			"SRO_GGW_MENU_QSD_FW04_MSG"))
 
 	# ================
 	# test_a_skipped_quest_keeps_every_row_out
@@ -315,6 +351,25 @@ class QuestTablesTest(unittest.TestCase):
 					rows = self.opener_rows(text_root)
 					self.assertEqual(len(rows), 1, f"opener rows with {env}")
 					self.assertEqual(rows[0][characters.TEXT_ENGLISH_COLUMN], english, f"opener with {env}")
+
+	# ================
+	# test_the_region_header_and_its_title_are_imported_and_reaped
+	#
+	# A build with the temple switch on appends the header row and its title
+	# to the tree; the switch off takes both back out.
+	# ================
+	def test_the_region_header_and_its_title_are_imported_and_reaped(self):
+		with tempfile.TemporaryDirectory() as root:
+			vsro, native, output, text_root = opener_fixture(Path(root))
+			for env, present in ((ON, True), ({}, False)):
+				self.run_layers(vsro, native, output, env)
+				guide_ids = [row[1] for row in tables.table_rows((text_root / "gameguidedata.txt").read_bytes()) if len(row) > 1]
+				titles = [row for row in tables.table_rows((text_root / quest_tables.TEXT_FILE).read_bytes())
+					if len(row) > characters.TEXT_ENGLISH_COLUMN and row[characters.TEXT_KEY_COLUMN] == HEAD_TITLE]
+				self.assertEqual("140000" in guide_ids, present, f"header with {env}")
+				self.assertEqual([row[characters.TEXT_ENGLISH_COLUMN] for row in titles], [HEAD_ENGLISH] if present else [],
+					f"title with {env}")
+				self.assertNotIn("SRO_GGW_MENU_QSD_FW05_MSG", (text_root / quest_tables.TEXT_FILE).read_bytes().decode("utf-16"))
 
 	# ================
 	# run_layers

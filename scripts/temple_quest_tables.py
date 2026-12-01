@@ -15,7 +15,11 @@ client:
 	  used in v1.150),
 	- their four contents rows (questcontentsdata.txt; the later table has four
 	  more trailing columns than the v1.150 layout, which are dropped),
-	- their four rows of the game guide (gameguidedata.txt),
+	- their four rows of the game guide (gameguidedata.txt), plus the
+	  region header (depth 0) each one sits under, 210000-240000, whose
+	  titles come from the later help strings (texthelp.txt): without its
+	  header the client refuses the whole guide ("Orphan quest guide
+	  article"),
 	- the quest strings: the name, pay and condition lines, the notify name
 	  and condition, the contents line and the seven talk lines, plus each
 	  giver's conversation opener (three later files, merged into the one
@@ -75,6 +79,11 @@ CONTENTS_COLUMNS = 13
 # key or by any of its fields (the game guide names the quest in a symbol column).
 QUEST_TABLE, CONTENTS_TABLE, GUIDE_TABLE = "questdata.txt", "questcontentsdata.txt", "gameguidedata.txt"
 KEYS = {QUEST_TABLE: 2, CONTENTS_TABLE: 0, GUIDE_TABLE: 1}
+# The game guide's columns: 0 depth-0 header / 1 article, the parent (an
+# article) or child count (a header), and the title symbol.
+GUIDE_DEPTH_COLUMN, GUIDE_PARENT_COLUMN, GUIDE_TITLE_COLUMN = 3, 4, 6
+# The later help strings, which carry the region headers' titles.
+HELP_TABLE = "texthelp.txt"
 ID_COLUMN = {QUEST_TABLE: 1}
 
 
@@ -146,9 +155,11 @@ def is_quest_row(name, row, codes):
 # ================
 def quest_rows(later, variant, codes):
 	out = {}
+	heads = guide_heads(later[GUIDE_TABLE], codes)
 	for name, key in KEYS.items():
 		have = {row[key] for row in variant[name] if len(row) > key}
-		chosen = [row for row in later[name] if is_quest_row(name, row, codes) and row[key] not in have]
+		chosen = [row for row in later[name] if (is_quest_row(name, row, codes) or name == GUIDE_TABLE and row[key] in heads)
+			and row[key] not in have]
 		if name == CONTENTS_TABLE:
 			chosen = [row[:CONTENTS_COLUMNS] for row in chosen]
 		out[name] = chosen
@@ -159,6 +170,34 @@ def quest_rows(later, variant, codes):
 	if not out[QUEST_TABLE]:
 		raise ValueError("the later client holds none of the Collection Book quests")
 	return out
+
+
+# ================
+# guide_heads
+#
+# The ids of the region headers (depth 0) that head an imported quest's
+# guide article. The headers name no quest (210000 heads QNO_FW_RB1_001,
+# 220000 BA1, 230000 GS1, 240000 RS1), so the quest-code filter alone left
+# the articles orphaned and the client refused the whole guide. The header
+# keeps its native child count; the client reads it as a number only.
+# ================
+def guide_heads(rows, codes):
+	parents = {row[GUIDE_PARENT_COLUMN] for row in rows
+		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "1" and is_quest_row(GUIDE_TABLE, row, codes)}
+	return {row[KEYS[GUIDE_TABLE]] for row in rows
+		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "0" and row[KEYS[GUIDE_TABLE]] in parents}
+
+
+# ================
+# head_titles
+#
+# The title symbols of the imported region headers, in row order. Their
+# English comes from the later help strings; the header's content symbol
+# has no string in the later client, and the client shows a header with
+# empty content.
+# ================
+def head_titles(guide):
+	return tuple(dict.fromkeys(row[GUIDE_TITLE_COLUMN] for row in guide if row[GUIDE_DEPTH_COLUMN] == "0"))
 
 
 # ================
@@ -275,6 +314,11 @@ def add_temple_quest_tables(vsro_root, native, output):
 		new_rows = quest_rows(later, variant, codes)
 		later_texts = [read.rows(name) for name in TEXT_SOURCES]
 		symbols = text_symbols(later_texts, codes, tuple(quest.giver for quest in chosen))
+		titles = head_titles(new_rows[GUIDE_TABLE])
+		if titles:
+			later_texts.append([row for row in read.rows(HELP_TABLE) if len(row) > characters.TEXT_KEY_COLUMN
+				and row[characters.TEXT_KEY_COLUMN] in titles])
+			symbols += tuple(title for title in titles if title not in symbols)
 		text_path = safe_target(text_root, TEXT_FILE)
 		raw, appended, replaced = merge_text(text_path.read_bytes(), later_texts, symbols)
 		ended = {}
