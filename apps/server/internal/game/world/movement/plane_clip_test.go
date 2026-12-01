@@ -36,7 +36,7 @@ func legacyClipSegment(v *WaterValidator, from simulation.Spawn, fromOwner simul
 		// retained cell (it reports the rest's owner itself).
 		return v.walkDungeon(from, fromOwner, to), nil
 	}
-	return v.clipOutdoorSegment(from, fromOwner, to)
+	return v.clipOutdoorSegment(from, fromOwner, to, simulation.GateRule{})
 }
 
 /*

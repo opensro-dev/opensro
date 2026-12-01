@@ -179,7 +179,7 @@ func (rt *Runtime) ConstrainMovementFrom(characterName string, from simulation.S
 	requested := to
 	clipBlocked := false
 	if rt.ClientClip != nil {
-		to, clipBlocked = rt.ClientClip.ProcessStepFrom(characterName, from, fromOwner, to)
+		to, clipBlocked = rt.ClientClip.ProcessStepFromGate(characterName, from, fromOwner, to, rt.gateFor(characterName))
 	}
 	if rt.PathGuard != nil {
 		// A goal the clip already constrained is native-legal by

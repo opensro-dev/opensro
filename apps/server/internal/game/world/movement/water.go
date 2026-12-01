@@ -146,6 +146,17 @@ type WaterValidator struct {
 	// walkInSets holds, per cached set, the indices of the placements
 	// whose meshes carry event-zone cells (walkin_zone.go).
 	walkInSets map[objectNavSetKey][]int
+	// structureZonesFile is the bundle's world-authority/structure-zones.json
+	// (NewAuthorityValidator): the objectstring placements that name a nav
+	// placement's zone (event_zone_gate.go). Empty over a fixture root.
+	structureZonesFile string
+	// structureZonesRead is the bounded reader over the authority root that
+	// file sits in (the movement root's parent); nil reads through os.
+	structureZonesRead func(string) ([]byte, error)
+	// structureZonesOnce and structureZones hold the one-shot binding load;
+	// nil is the cached negative (no structure-zone projection).
+	structureZonesOnce sync.Once
+	structureZones     *structureZones
 	// dungeonSpawnOnce owns the separately packaged DOF resident-nav
 	// plane. Dungeon coordinates are not outdoor sector-local frames and
 	// must never enter surfaceByRegion/grid tile math.
@@ -184,6 +195,8 @@ func NewAuthorityValidator(worldAuthorityDir string) *WaterValidator {
 		filepath.Join("dungeon", "dungeon-resources.json"),
 	)
 	v.aiNavDataPath = filepath.Join("dungeon", "ainav-data.json")
+	v.structureZonesFile = filepath.Join(worldAuthorityDir, "structure-zones.json")
+	v.structureZonesRead = boundedMovementAssetReader(worldAuthorityDir)
 	return v
 }
 

@@ -131,7 +131,7 @@ func (v *WaterValidator) caveRoutePoint(block *caveRouteBlock, dest, cur int, fr
 	hi := block.points[word>>16]
 	toward := from
 	toward.X, toward.Y, toward.Z = float64(hi[0]), float64(hi[1]), float64(hi[2])
-	path, work := v.planMonsterPathFrom(from, fromOwner, toward)
+	path, work := v.planMonsterPathFrom(from, fromOwner, toward, simulation.GateRule{})
 	// A query with no answer (no coverage under the line) is taken as
 	// clipped: the native query always answers, and a line the port cannot
 	// walk is one the high point cannot be reached along.

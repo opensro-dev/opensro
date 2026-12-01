@@ -178,7 +178,7 @@ func (rt *Runtime) constrainDirectionLeg(character *enterworld.Character, from s
 	full := simulation.DirectionLegGoal(from, heading, simulation.DirectionLegUnits)
 	end := full
 	if !rt.groundEnabled && rt.ClientClip != nil {
-		end = rt.ClientClip.ProcessMoveFrom(character.Name, from, fromOwner, full)
+		end = rt.ClientClip.ProcessMoveFromGate(character.Name, from, fromOwner, full, rt.gateFor(character.Name))
 	}
 	blocked := end.RegionID != full.RegionID || end.X != full.X || end.Z != full.Z
 

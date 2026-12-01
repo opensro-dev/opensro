@@ -173,7 +173,21 @@ the owner the previous leg reached; ownership is never re-guessed from Y.
 ================
 */
 func (v *WaterValidator) ClipMovementPathFrom(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) ClipReport {
-	report, _ := v.clipMovementPathFromWithWalk(from, fromOwner, to)
+	return v.ClipMovementPathFromGated(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ClipMovementPathFromGated
+
+ClipMovementPathFrom with the event-zone doorway rule
+(event_zone_gate.go): a gate crossing the rule blocks stops the walk at
+its boundary; one it passes is no contact. A nil rule passes every
+crossing, which is the package's fail-open posture for missing data.
+================
+*/
+func (v *WaterValidator) ClipMovementPathFromGated(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) ClipReport {
+	report, _ := v.clipMovementPathFromWithGate(from, fromOwner, to, gate)
 	return report
 }
 
@@ -187,11 +201,23 @@ route probes do not walk the same chord a second time.
 ================
 */
 func (v *WaterValidator) clipMovementPathFromWithWalk(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+	return v.clipMovementPathFromWithGate(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+clipMovementPathFromWithGate
+
+clipMovementPathFromWithWalk with the event-zone doorway rule
+(event_zone_gate.go).
+================
+*/
+func (v *WaterValidator) clipMovementPathFromWithGate(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	start := from
 	startOwner := fromOwner
 	checked, uncovered, overrides, work := 0, 0, 0, 0
 	for calls := 1; calls <= 6; calls++ {
-		report, walk := v.clipMovementSegmentWithWalk(start, startOwner, to)
+		report, walk := v.clipMovementSegmentWithGate(start, startOwner, to, gate)
 		checked += report.TilesChecked
 		uncovered += report.TilesUncovered
 		overrides += report.ObjectDeckOverrides
@@ -355,8 +381,19 @@ are on clips it (clipSegmentOnPlane, plane.go).
 ================
 */
 func (v *WaterValidator) clipMovementSegmentWithWalk(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+	return v.clipMovementSegmentWithGate(from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+clipMovementSegmentWithGate
+
+clipMovementSegmentWithWalk with the event-zone doorway rule.
+================
+*/
+func (v *WaterValidator) clipMovementSegmentWithGate(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	from = v.ownedStart(from, fromOwner)
-	return clipSegmentOnPlane(v, from, fromOwner, to)
+	return clipSegmentOnPlane(v, from, fromOwner, to, gate)
 }
 
 /*
@@ -368,7 +405,7 @@ tile grid walk, then the owned object surfaces and their contacts. The
 start is already owned.
 ================
 */
-func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	report := ClipReport{Outcome: ClipArrived, Rest: to}
 
 	tilesPerAxis, tileSize, ok := v.gridParamsForRegion(from.RegionID)
@@ -430,7 +467,7 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 	// move can still cross a deck rail). Composition below is
 	// nearest-wins: the native walk stops at its first clip on either
 	// plane and never continues past it (client CRTNavMeshObj_WalkOwnedCells bit0 semantics).
-	objectT, objectKey, objectFound, objectPoint := v.objectChordFirstContact(fromWX, fromWZ, from.Y, toWX, toWZ, to.Y, walk)
+	objectT, objectKey, objectFound, objectPoint := v.objectChordFirstContact(fromWX, fromWZ, from.Y, toWX, toWZ, to.Y, walk, gate)
 	if transfer != nil && (!objectFound || objectT >= transfer.at-1e-9) {
 		// The next QueryMovement leg starts at the linked cell's repaired
 		// point. Contacts beyond this exit belong to that next leg.

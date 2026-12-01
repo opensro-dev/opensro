@@ -27,10 +27,10 @@ refuses a chord across regions - so a chord between the open world and
 a cave is refused, as the boundary is crossed only by teleport.
 ================
 */
-func clipSegmentOnPlane(v *WaterValidator, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
+func clipSegmentOnPlane(v *WaterValidator, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
 	services := planeServices{water: v}
 	if pairIsOutdoor(from.RegionID, to.RegionID) {
-		return outdoorPlane{services}.clipSegment(from, fromOwner, to)
+		return outdoorPlane{services}.clipSegment(from, fromOwner, to, gate)
 	}
 	return cavePlane{services}.clipSegment(from, fromOwner, to)
 }
@@ -72,8 +72,8 @@ outdoorPlane.clipSegment
 The world tile grid walk and the owned object surfaces (clip.go).
 ================
 */
-func (o outdoorPlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (ClipReport, *navWalk) {
-	return o.water.clipOutdoorSegment(from, fromOwner, to)
+func (o outdoorPlane) clipSegment(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (ClipReport, *navWalk) {
+	return o.water.clipOutdoorSegment(from, fromOwner, to, gate)
 }
 
 /*

@@ -469,6 +469,7 @@ func newGameplayPlane(
 	// Surface ownership (native source pNavCell): every character walk starts
 	// from its retained owner and commits the owner it reached.
 	movementRuntime.Nav = water
+	movementRuntime.GateRule = items.GateRule(ownedShard.ID)
 	movementRuntime.CanEnterRegion = func(character *enterworld.Character, regionID uint16) bool {
 		return authoredAreas.CanEnterRegion(regionID, character.GMPrivilege)
 	}

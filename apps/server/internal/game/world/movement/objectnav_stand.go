@@ -3,6 +3,9 @@
 
 objectnav_stand.go - selects the nearest native navigation plane at a point
 
+Also the deck-cell helpers that choice rests on: a cell's plane height at a
+point and the sealed-lane verdict.
+
 ===========================================================================
 */
 package movement
@@ -179,4 +182,74 @@ func (v *WaterValidator) rebindStandToSector(stand *objectDeckStand, sectorX, se
 		return next
 	}
 	return trySurface(v.surfaceForRegion(simulation.RegionIDForSectors(sectorX, sectorZ)))
+}
+
+// ---- the sealed-deck verdict ----
+
+// objectDeckStand is the winning nearest-Y candidate: the object cell the
+// spawn stands on, when one beats the terrain plane.
+/*
+================
+objectDeckStand
+================
+*/
+type objectDeckStand struct {
+	set              []resolvedObjectNav
+	objectIndex      int
+	mesh             *objectNavMesh
+	cellIndex        int
+	planeY           float64
+	placement        objectNavPlacement
+	anchorX, anchorZ float64 // world-grid origin of the placement's region
+	// surface/setDX/setDZ/meshIndex address the stand as a value
+	// simulation.NavObjectCell (navowner.go): the cached set is
+	// objectNavSetForOffset(surface, setDX, setDZ).
+	surface      *groundSurface
+	setDX, setDZ int
+	meshIndex    int
+}
+
+// objectCellPlaneYAt reports whether the object-LOCAL point (lx, lz) lies
+// inside cell's XZ triangle and, when it does, the cell plane's
+// barycentric Y there. The small negative tolerance absorbs edge-exact
+// spawns (the native containment is inclusive at cell borders).
+/*
+================
+objectCellPlaneYAt
+================
+*/
+func objectCellPlaneYAt(mesh *objectNavMesh, cell int, lx, lz float64) (float64, bool) {
+	const eps = -1e-4
+	a := mesh.cellA[cell]
+	b := mesh.cellB[cell]
+	cc := mesh.cellC[cell]
+	ax, ay, az := float64(mesh.vertices[a*3]), float64(mesh.vertices[a*3+1]), float64(mesh.vertices[a*3+2])
+	bx, by, bz := float64(mesh.vertices[b*3]), float64(mesh.vertices[b*3+1]), float64(mesh.vertices[b*3+2])
+	cx, cy, cz := float64(mesh.vertices[cc*3]), float64(mesh.vertices[cc*3+1]), float64(mesh.vertices[cc*3+2])
+	den := (bz-cz)*(ax-cx) + (cx-bx)*(az-cz)
+	if math.Abs(den) < 1e-9 {
+		return 0, false
+	}
+	l0 := ((bz-cz)*(lx-cx) + (cx-bx)*(lz-cz)) / den
+	l1 := ((cz-az)*(lx-cx) + (ax-cx)*(lz-cz)) / den
+	l2 := 1 - l0 - l1
+	if l0 < eps || l1 < eps || l2 < eps {
+		return 0, false
+	}
+	return l0*ay + l1*by + l2*cy, true
+}
+
+// objectLaneSealed runs the sealed-lane BFS from startCell: crossing an
+// internal edge from its srcCell is blocked by flag 0x2, from its dstCell
+// by 0x1 (client CRTNavMeshObj_WalkOwnedCells's side-block bits). The lane is sealed when no OPEN
+// outline edge (flags 0x0) belongs to a reachable cell - the only edge
+// kind whose reflect path lets the native walk exit the object
+// (client CRTNavMeshTerrain_StepPlacedObject's exitObjectToTerrain tail).
+/*
+================
+objectLaneSealed
+================
+*/
+func objectLaneSealed(mesh *objectNavMesh, startCell int) bool {
+	return objectLinkedLaneSealed([]resolvedObjectNav{{meshes: []*objectNavMesh{mesh}}}, 0, mesh, startCell)
 }

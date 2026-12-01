@@ -534,6 +534,7 @@ func (ops *MonsterMoverOps) runLegPlanBin(bin *legPlanBin, plans []legPlan, work
 		plan := &plans[pos]
 		owned := binOps
 		owned.plan = plan
+		owned.actorWorld = work.key.lease.ID
 		owned.Rand = newLegRand(work.nowMs, plan.actor.instance.Gid).Float64
 		if canAttack {
 			owned.BasicAttack = legPlanDeferredAttack

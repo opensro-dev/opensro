@@ -174,8 +174,9 @@ Inferences and port choices (the finding marks them; each is recorded in code):
 - **Delays.** A delayed action runs on the layer's tick. If the layer closed first, the action is dropped.
 - **Targets.** `TARGET_PLAYER_ALL` is every resident, `EVENT_USER` the kill's killer or the entering
   character, `RANDOM` one random resident.
-- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; it does not
-  block movement, as the fortress gates do not yet (#4894). The browser client hides an
+- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; a shut gate now
+  stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
+  `action/gate_blocking.go`, #4894), as the fortress gates do. The browser client hides an
   opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
