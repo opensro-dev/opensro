@@ -58,7 +58,10 @@ const WRITERS = [
 	/^scripts\/checks\/check_(?:served_size|precompressed_freshness|asset_pack_integrity|published_reads|build_footprint|generated_root)\.mjs$/,
 	// Pack readers: they read the shipped pack files and pack manifests by
 	// path, never a loose copy, so they keep working once loose copies go.
-	/^apps\/client-next\/tools\/beta\/build\.mjs$/
+	/^apps\/client-next\/tools\/beta\/build\.mjs$/,
+	// The dev and preview file server: it serves what the published tree
+	// holds, as the release host does (the client loads through the packs).
+	/^apps\/client-next\/tools\/published-assets\.mjs$/
 ];
 
 /*

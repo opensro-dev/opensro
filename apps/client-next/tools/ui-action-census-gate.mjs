@@ -42,9 +42,10 @@ import path from "node:path";
 
 import { findResult, fingerprintOf, recordResult, snapshot } from "../../../scripts/checks/checkStamps.mjs";
 import { MISSING_DIGEST } from "../../../scripts/build/graph/action.mjs";
-import { openFileHashCache } from "../../../scripts/build/shared/fileHashCache.mjs";
-import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
-import { pngSizeDigest } from "./census-reads.mjs";
+import { sha256Hex } from "../../../scripts/build/shared/hash.mjs";
+import { buildStatePath } from "../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
+import { pngDigest } from "./census-reads.mjs";
 import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
 import { imports, project, resolve, root } from "./project.mjs";
 
@@ -98,9 +99,6 @@ const SNAPSHOT_PATHS = [ "apps/client-next/src", ...ACTION_CENSUS_FILES ];
 // Non-path key parts: the Node that strips the types and this gate's
 // format salt. The published files are keyed per scene, by what it read.
 export const ACTION_CENSUS_KEYS = [ "@node,--version", "=ui-action-census-gate-5" ];
-// The gate's own (path -> sha256) cache of the published files the scenes
-// read: one owner per cache file.
-const HASH_CACHE_PATH = buildStatePath( "census-file-hash-cache.json" );
 
 const CLIENT_PREFIX = "apps/client-next/";
 
@@ -266,16 +264,18 @@ export async function censusGate( { key, committed, cache, build, digest, verdic
 publishedDigest
 
 A digest function over the published tree: what the fixture sees of a
-file (a PNG's size, census-reads.mjs; any other file's sha256 through
-the gate's hash cache), MISSING_DIGEST for one the fixture could not
-read (the census treats any read failure as absent).
+file (a PNG's size, census-reads.mjs; any other file's sha256), read
+through the reader as the fixture reads it, loose or packed;
+MISSING_DIGEST for one the fixture could not read (the census treats
+any read failure as absent). No cache: the scenes' 380 non-PNG files
+digest in about 0.3 s, and the key is always the bytes actually read.
 ================
 */
-function publishedDigest( hashes ) {
+function publishedDigest() {
 	return async file => {
 		try {
-			if ( file.endsWith( ".png" ) ) return pngSizeDigest( CLIENT_PUBLIC_ROOT + file );
-			return await hashes.hashFile( CLIENT_PUBLIC_ROOT + file );
+			const bytes = readPublishedAssetBytesSync( file );
+			return file.endsWith( ".png" ) ? pngDigest( bytes ) : sha256Hex( bytes );
 		} catch {
 			return MISSING_DIGEST;
 		}
@@ -294,7 +294,6 @@ async function main() {
 	const closure = actionCensusClosure( model.files );
 	const key = actionCensusKey( snapshot( SNAPSHOT_PATHS ), actionCensusInputSet( closure ) );
 	const committed = fs.existsSync( CENSUS_PATH ) ? fs.readFileSync( CENSUS_PATH, "utf8" ) : "";
-	const hashes = await openFileHashCache( HASH_CACHE_PATH );
 	const result = await censusGate( {
 		key,
 		committed,
@@ -303,9 +302,8 @@ async function main() {
 			record: ( k, text ) => recordResult( ACTION_CENSUS_STAMP, k, text )
 		},
 		build: buildParts,
-		digest: publishedDigest( hashes )
+		digest: publishedDigest()
 	} );
-	await hashes.save();
 	for ( const line of result.lines ) (result.code === 0 ? console.log : console.error)( line );
 	process.exitCode = result.code;
 }
