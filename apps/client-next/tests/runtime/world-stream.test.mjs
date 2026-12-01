@@ -551,6 +551,33 @@ test("ordinary sector crossings remain visible while discontinuous travel reques
 	f.stream.dispose();
 });
 
+test("a walk the stream has not caught up with shows no loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// Cross into 2 and hold its scene objects: the load never finishes.
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	// A second crossing leaves the displayed scene (1) two regions behind.
+	f.step( 3 );
+	assert.equal( f.stream.ready(), false );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.ready(), true );
+	f.stream.dispose();
+});
+
+test("a pose that jumps past the neighbours still asks for a loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
 test("leaving a cave for the outdoor sector beside its id is a loading screen (#1793 F)", () => {
 	// Cave 0x8001 masks to sector (1, 0), beside outdoor region 2 at (2, 0):
 	// only the displayed cave's plane makes the step discontinuous.
