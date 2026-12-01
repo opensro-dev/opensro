@@ -12,28 +12,26 @@ Needs the full asset build (.generated/client-public).
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { avatarToGlb } from "../../build/char/exportGlb.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
 import { npcManifestModels } from "../../build/shared/npcManifest.mjs";
 import { qinshiTombEnabled } from "../../build/shared/qinshiTomb.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
-const publicRoot = CLIENT_PUBLIC_ROOT;
 
 /*
 ================
-publicAssetPath
+publicAssetBytes
 ================
 */
-function publicAssetPath( publicPath ) {
+function publicAssetBytes( publicPath ) {
 	assert.match( publicPath, /^\/assets\//, `invalid public asset path ${publicPath}` );
-	return path.join( publicRoot, ...publicPath.slice( 1 ).split( "/" ) );
+	return readPublishedAssetBytesSync( publicPath );
 }
 
 /*
@@ -248,9 +246,7 @@ test("root-motion role policy rejects malformed ownership declarations", () => {
 });
 
 test("published Baroi locomotion is horizontally in-place", () => {
-	const glb = fs.readFileSync(
-		path.join( CLIENT_PUBLIC_ROOT, "assets", "npc", "mob", "europe", "baroi.glb" )
-	);
+	const glb = readPublishedAssetBytesSync( "/assets/npc/mob/europe/baroi.glb" );
 	const { json, binary } = readGlb( glb );
 	const rootNode = json.skins[0].skeleton;
 	const rootBindTranslation = json.nodes[rootNode].translation;
@@ -335,12 +331,8 @@ const TOMB_LOCOMOTION_RESOURCES = [
 const TOMB_COS_LOCOMOTION_RESOURCES = [ "/assets/npc/mob/qinshi/thief_01.glb" ];
 
 test("every holder-driven actor resource exports in-place locomotion", () => {
-	const npcManifest = JSON.parse(
-		fs.readFileSync( path.join( publicRoot, "assets", "npc", "manifest.json" ), "utf8" )
-	);
-	const avatarRoster = JSON.parse(
-		fs.readFileSync( path.join( publicRoot, "assets", "char", "roster.json" ), "utf8" )
-	);
+	const npcManifest = readPublishedAssetJsonSync( "/assets/npc/manifest.json" );
+	const avatarRoster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 	// COS (growth pets, transports) are counted apart from NPCs, monsters and
 	// avatars, so each census still flags a new or removed resource.
 	const resources = new Map();
@@ -372,7 +364,7 @@ test("every holder-driven actor resource exports in-place locomotion", () => {
 	const tombResources = { actor: [], cos: [] };
 	for ( const [publicPath, { label, cos, codenames }] of resources ) {
 		const roleCount = assertHorizontalLocomotionInPlace(
-			fs.readFileSync( publicAssetPath( publicPath ) ),
+			publicAssetBytes( publicPath ),
 			label
 		);
 		const bucket = cos ? "cos" : "actor";
@@ -422,9 +414,9 @@ test("every holder-driven actor resource exports in-place locomotion", () => {
 });
 
 test("published Baroi VAT preserves the in-place locomotion contract", () => {
-	const vatDirectory = path.join( CLIENT_PUBLIC_ROOT, "assets", "npc", "vat", "mob", "europe" );
-	const manifest = JSON.parse( fs.readFileSync( path.join( vatDirectory, "baroi.vat.json" ), "utf8" ) );
-	const binary = fs.readFileSync( path.join( vatDirectory, "baroi.vat.bin" ) );
+	const vatDirectory = "/assets/npc/vat/mob/europe";
+	const manifest = readPublishedAssetJsonSync( `${vatDirectory}/baroi.vat.json` );
+	const binary = readPublishedAssetBytesSync( `${vatDirectory}/baroi.vat.bin` );
 	assert.equal(
 		binary.byteLength,
 		manifest.texture.frameCount * manifest.texture.floatsPerFrame * 2,

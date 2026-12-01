@@ -1,13 +1,11 @@
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
+import { readPackManifestSync, readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
 import { npcManifestModels } from "../../build/shared/npcManifest.mjs";
 
 test("every NPC model and authored material variant has exactly one published pack owner", async () => {
 	const catalog = await readPublishedAssetJson( "/assets/npc/manifest.json" );
-	const index = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
+	const index = readPackManifestSync();
 	const owners = new Map();
 	for ( const entry of index.assets ) {
 		const key = entry.path.toLowerCase();
@@ -30,7 +28,7 @@ test("every NPC model and authored material variant has exactly one published pa
 });
 
 test("quick status fills and the directly requested alarm sound are published", async () => {
-	const index = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
+	const index = readPackManifestSync();
 	for (
 		const file of [
 			"/assets/images/Media_extracted/interface/ifcommon/quick_hp.png",

@@ -118,4 +118,9 @@ test("a reader of the published tree by path is seen; comments and the writers a
 	assert.equal( isWriter( "scripts/build/world/buildOutdoorWorldRegionResources.mjs" ), true );
 	assert.equal( isWriter( "scripts/lib/publishedAsset.mjs" ), true );
 	assert.equal( isWriter( "apps/client-next/tests/runtime/asset-delivery.test.mjs" ), false );
+	const option = [ "public", "AssetsRoot" ].join( "" );
+	assert.equal( namesPublishedRoot( `resourceGlbOutput( file, { ${option}: scratch } );` ), false );
+	assert.equal( namesPublishedRoot( `fs.mkdir( context.${option} );` ), false );
+	assert.equal( namesPublishedRoot( `const { ${root}: published } = await import( "./generatedRoot.mjs" );` ), true );
+	assert.equal( namesPublishedRoot( `env: { SRO_GENERATED_ROOT: scratch }\nfs.readFileSync( ${root} );` ), false );
 });

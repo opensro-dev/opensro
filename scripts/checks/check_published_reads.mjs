@@ -19,8 +19,11 @@ This gate refuses a file outside the writers that names the tree's root
 that did so when the gate arrived are listed in
 scripts/checks/published-reads-baseline.txt, which may only shrink: move a
 file to the reader, then run --update to drop its line. The writers - the
-asset build (scripts/build/), the reader itself and the path owners - are
-exempt; the build moves to staged outputs in step 2b of #5005.
+asset build (scripts/build/), the readers and the path owners - are exempt,
+and so is a test that points SRO_GENERATED_ROOT at its own scratch tree. An
+object key or member of the same name (a builder option given a scratch
+root) is not the root. The build itself stops keeping loose copies in step
+2c of #5005.
 
 ===========================================================================
 */
@@ -37,11 +40,20 @@ const BASELINE_HEADER = [
 	"# node scripts/checks/check_published_reads.mjs --update (#5005)."
 ];
 const ROOT_NAMES = /\b(?:CLIENT_PUBLIC_ROOT|publicAssetsRoot|clientPublicPath)\b/;
+// The same words as an object key or a member (a builder's option named
+// publicAssetsRoot, given a scratch tree) are not the published root.
+const KEY_OR_MEMBER =
+	/\.(?:CLIENT_PUBLIC_ROOT|publicAssetsRoot|clientPublicPath)\b|\b(?:CLIENT_PUBLIC_ROOT|publicAssetsRoot|clientPublicPath)\s*:(?!:)/g;
+// A test that points the root at its own scratch tree for a child process
+// reads that tree, not the published one.
+const SCRATCH_ROOT = /\bSRO_GENERATED_ROOT\s*:/;
 const SOURCE = /\.(?:mjs|cjs|js|ts)$/;
 // The tree's writers and path owners, and this gate.
 const WRITERS = [
 	/^scripts\/build\//,
 	/^scripts\/lib\/(?:generatedRoot|publishedAsset)\.mjs$/,
+	// Readers built on publishedAsset.mjs, which take the root only as a default.
+	/^scripts\/lib\/effectCatalog\.mjs$/,
 	/^scripts\/refresh_[\w]+\.mjs$/,
 	/^scripts\/checks\/check_(?:served_size|precompressed_freshness|asset_pack_integrity|published_reads|build_footprint|generated_root)\.mjs$/
 ];
@@ -54,7 +66,12 @@ Whether source text names the published tree's root outside comments.
 ================
 */
 export function namesPublishedRoot( text ) {
-	return text.split( "\n" ).some( line => !/^\s*(?:\/\/|\/\*|\*)/.test( line ) && ROOT_NAMES.test( line ) );
+	if ( SCRATCH_ROOT.test( text ) ) return false;
+	return text.split( "\n" ).some( line => {
+		if ( /^\s*(?:\/\/|\/\*|\*)/.test( line ) ) return false;
+		// A renaming destructure of an import ({ CLIENT_PUBLIC_ROOT: root }) still names the root.
+		return ROOT_NAMES.test( /\bimport\b/.test( line ) ? line : line.replace( KEY_OR_MEMBER, "" ) );
+	} );
 }
 
 /*
