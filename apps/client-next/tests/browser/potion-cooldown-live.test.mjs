@@ -5,6 +5,7 @@ import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { resetMissionMovementFixture } from "../../../../scripts/lib/missionMovementFixture.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "MP potion acknowledgement owns quickslot cooldown and repeat-use suppression", {
 	skip: process.env.SRO_POTION_LIVE !== "1",

@@ -18,7 +18,7 @@ import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { join } from "node:path";
 import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 
 test( "published movement, Manyang and Jangan ambience WAVs decode intact through the production asset owner", {
 	timeout: 90000

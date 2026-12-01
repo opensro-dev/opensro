@@ -5,6 +5,7 @@ import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAs
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test(
 	"GPU material ambient is independent of diffuse and vertex lighting precedes interpolation",
 	{ timeout: 60000 },

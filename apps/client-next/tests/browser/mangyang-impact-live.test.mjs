@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Uses an ordinary equipped scratch character and real server outcomes. The
 // route wrappers observe production traffic/render actors; they replace no result.

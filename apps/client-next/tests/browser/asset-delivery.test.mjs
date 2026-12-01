@@ -6,6 +6,7 @@ import { publishedAssets } from "../../tools/published-assets.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test( "gzip-stored pack members survive cold decode, warm worker replacement and arbitrary member reads", {
 	timeout: 120000
 }, async () => {

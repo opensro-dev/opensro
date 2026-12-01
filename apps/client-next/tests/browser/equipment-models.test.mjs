@@ -4,6 +4,7 @@ import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "real 9th-degree equipment resources render on all four body rigs", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/equipment-models";

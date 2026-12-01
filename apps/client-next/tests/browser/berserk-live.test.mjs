@@ -20,7 +20,7 @@ import { assertCharacterAllowed } from "../../../../scripts/lib/probeCharacter.m
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { installPursuitRecorder } from "./helpers/pursuit-recorder.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 
 test( "live complete armor, Berserk potion, Tab, appearance and server expiry", { timeout: 300000 }, async () => {
 	const character = assertCharacterAllowed( "asd2", { context: "Berserk gameplay regression" } ),

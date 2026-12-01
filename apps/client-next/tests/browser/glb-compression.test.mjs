@@ -6,6 +6,7 @@ import { publishedAssets } from "../../tools/published-assets.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test(
 	"Chromium and the production asset worker admit compressed GLBs without changing bytes",
 	{ timeout: 60000 },

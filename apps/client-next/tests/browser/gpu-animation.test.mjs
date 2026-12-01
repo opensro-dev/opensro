@@ -16,6 +16,7 @@ import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAs
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, release and recreation", {
 	timeout: 90000

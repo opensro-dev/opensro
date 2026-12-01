@@ -3,6 +3,7 @@ import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs"
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { bootPlayableSession } from "./playable-session.mjs";
 import { readPublishedAssetJsonSync } from "../../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Scratch provisioning uses normal merchant, equipment and learning commands.
 // Only relocation uses the existing gated offline development fixture route.
