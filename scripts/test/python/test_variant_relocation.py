@@ -105,8 +105,11 @@ class MovedStaging(unittest.TestCase):
 	def setUp(self):
 		RUNS.clear()
 		self.temp = tempfile.TemporaryDirectory()
-		self.first = Path(self.temp.name) / "built-here"
-		self.moved = Path(self.temp.name) / "moved-here"
+		# Resolved: the code before the relative keys recorded a root by its
+		# resolved text, which expands a short temp name (RUNNER~1 on CI).
+		base = Path(self.temp.name).resolve()
+		self.first = base / "built-here"
+		self.moved = base / "moved-here"
 		(self.first / "stage1").mkdir(parents=True)
 		(self.first / "stage1" / "table.txt").write_bytes(b"rows")
 

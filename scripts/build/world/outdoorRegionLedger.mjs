@@ -141,7 +141,7 @@ so the Python producers of an extracted tree exclude this builder.
 */
 export function outdoorRootLockPath( root ) {
 	mkdirSync( root, { recursive: true } );
-	const canonical = realpathSync( root );
+	const canonical = realpathSync.native( root );
 	return path.join(
 		path.dirname( canonical ),
 		`.outdoor-lock-${sha256Hex( canonicalRootName( root ) ).slice( 0, 24 )}.sqlite`
@@ -153,11 +153,13 @@ export function outdoorRootLockPath( root ) {
 canonicalRootName
 
 A root's canonical path, folded to lower case on Windows, where two
-spellings name one folder.
+spellings name one folder. The native realpath expands 8.3 short
+names (RUNNER~1) as Python's os.path.realpath does; the JavaScript one
+keeps them, and the two languages would then lock different files.
 ================
 */
 function canonicalRootName( root ) {
-	const canonical = realpathSync( root );
+	const canonical = realpathSync.native( root );
 	return process.platform === "win32" ? canonical.toLowerCase() : canonical;
 }
 
