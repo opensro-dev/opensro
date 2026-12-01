@@ -91,6 +91,33 @@ class Stamp(unittest.TestCase):
 		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
 		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), ["sources:@staging/stage1"])
 
+	def test_a_stamp_from_before_the_relative_keys_stays_current(self):
+		# The stamp every staging held when the keys became relative: its
+		# staging named by absolute path. Neither the upgrade nor a move
+		# rebuilds it. Its variables name nothing inside the staging, as a
+		# release's do not.
+		outside = tempfile.TemporaryDirectory()
+		self.addCleanup(outside.cleanup)
+		env = {"SRO_ALEXANDRIA": "1", "SRO_V1696_ROOT": str(self.write(Path(outside.name) / "v1696" / "Media.pk2", b"later").parent)}
+		staging = Path(self.temp.name).resolve()
+		prefix = variant_stamp.STAGING_PREFIX
+
+		def absolute(text):
+			return str(staging / text[len(prefix):]) if text.startswith(prefix) else text
+		inputs = self.inputs(env)
+		variant_stamp.write_stamp(self.variant, {**inputs,
+			"arguments": {name: absolute(text) for name, text in inputs["arguments"].items()},
+			"sources": {absolute(root): digest for root, digest in inputs["sources"].items()}})
+		self.assertEqual(self.stale(env), [])
+		moved = Path(self.temp.name + "-moved")
+		shutil.copytree(self.temp.name, moved, copy_function=shutil.copy2)
+		self.addCleanup(shutil.rmtree, moved, True)
+		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), [])
+		(moved / "vsro" / "Data.pk2").write_bytes(b"another archive")
+		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), ["sources:@staging/vsro"])
+
 	def test_a_touched_source_is_named(self):
 		archive = self.vsro / "Data.pk2"
 		os.utime(archive, ns=(LATER_NS, LATER_NS))

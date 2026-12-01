@@ -419,12 +419,42 @@ def differences(before: dict, after: dict) -> list[str]:
 
 
 # ================
+# portable_stamp
+#
+# A stamp written before the staging-relative keys (portable_path) named
+# its staging by absolute path. It is read as the record this code writes
+# for the same build: its own variant argument says where that staging
+# was, so the roots under it key relative. Read as written, every staging
+# built before the change rebuilt once after it, on the spot or moved
+# ("rebuilding: arguments, sources:H:\...\Alexandria_extracted"). The
+# variables are kept as hashed: no release variable names a path inside
+# its staging (the r-3e603747c stamp: 113 variables, none), and one that
+# did rebuilds once.
+# ================
+def portable_stamp(stamp: dict) -> dict:
+	arguments = stamp.get("arguments") or {}
+	variant = arguments.get("variant") or ""
+	if not variant or variant.startswith(STAGING_PREFIX):
+		return stamp
+	staging = Path(variant).parent
+
+	def portable(text: str) -> str:
+		try:
+			return STAGING_PREFIX + Path(text).relative_to(staging).as_posix()
+		except ValueError:
+			return text
+	return {**stamp, "arguments": {name: portable(text) for name, text in arguments.items()},
+		"sources": {portable(root): digest for root, digest in (stamp.get("sources") or {}).items()}}
+
+
+# ================
 # load_stamp
 #
 # The inputs the last successful build recorded, or None.
 # ================
 def load_stamp(variant_root: Path) -> dict | None:
-	return state_document.read_document(stamp_path(variant_root), STAMP_FORMAT, "inputs", STAMP_VERSION)
+	stamp = state_document.read_document(stamp_path(variant_root), STAMP_FORMAT, "inputs", STAMP_VERSION)
+	return None if stamp is None else portable_stamp(stamp)
 
 
 # ================
