@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextlib
 import hashlib
 import re
 import sysconfig
@@ -121,7 +122,7 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 	reached = script_reach(scripts)
 	for path in sorted(files, key=lambda item: code_location(item, repository_root)):
 		location = code_location(path, repository_root)
-		script = reached.get(str(path.resolve()), NOT_REACHED) if path.suffix in SCRIPT_SUFFIXES else NOT_REACHED
+		script = reached.get(str(resolved_path(str(path))), NOT_REACHED) if path.suffix in SCRIPT_SUFFIXES else NOT_REACHED
 		if script is None:
 			# A Node module the step reaches none of (scriptReach.mjs):
 			# not part of what it ran.
@@ -131,19 +132,13 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 			digest.update(script["digest"].encode("ascii") + b"\n")
 			names = script["flags"]
 		else:
-			try:
-				content = path.read_bytes()
-			except OSError:
+			keep = None if functions is None else functions.get(location)
+			keyed = keyed_file(path, location in ran, keep)
+			if keyed is None:
 				digest.update(b"gone\n")
 				continue
-			keep = None if functions is None else functions.get(location)
-			digest.update(content_digest(path, content, location in ran, keep).encode("ascii") + b"\n")
-			# The flags the keyed code names, not the whole file's: a shared
-			# module naming a flag in a function this step never ran keyed
-			# every step that imported it on that flag, so the shard profile
-			# made all 49 steps stale on "code" (#4337).
-			keyed = code_content(path, content, location in ran, keep)
-			names = FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))
+			digest.update(keyed[0].encode("ascii") + b"\n")
+			names = keyed[1]
 		for name in names:
 			value = environ.get(name)
 			flags[name] = hashlib.sha256(value.encode("utf-8")).hexdigest() if value is not None else ""
@@ -153,29 +148,82 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 
 
 # ================
+# one_reading
+#
+# Within it, a code file is read once for each way it is keyed, however
+# many step keys name it. A build keys every journaled step's code in
+# one batch, and each of those keys names the same shared modules: the
+# r-3e603747c checkpoint's 52 steps opened and hashed about 10,000 files
+# to key some 400, and the start alone passed the five-second budget
+# (#4337). The memo lives only for the batch: the next batch reads every
+# file again, so an edit between two builds in one process is seen.
+# ================
+_batch: dict | None = None
+
+
+@contextlib.contextmanager
+def one_reading():
+	global _batch
+	outer = _batch
+	_batch = {} if outer is None else outer
+	try:
+		yield
+	finally:
+		_batch = outer
+
+
+# ================
+# keyed_file
+#
+# (digest of a code file's keyed content, the SRO_* flags that content
+# names), or None for a file that is gone. The flags are the keyed
+# code's, not the whole file's: a shared module naming a flag in a
+# function this step never ran keyed every step that imported it on that
+# flag, so the shard profile made all 49 steps stale on "code" (#4337).
+# ================
+def keyed_file(path: Path, ran: bool, keep=None) -> tuple[str, list[str]] | None:
+	kept = "*" if keep is None else "\0".join(sorted(keep))
+	way = (str(path), ran, kept)
+	if _batch is not None and way in _batch:
+		return _batch[way]
+	try:
+		content = path.read_bytes()
+	except OSError:
+		keyed = None
+	else:
+		keyed = content_digest(path, content, ran, keep)
+	if _batch is not None:
+		_batch[way] = keyed
+	return keyed
+
+
+# ================
 # content_digest
 #
-# sha256 of code_content, computed once a build for each file and way it
-# is keyed. Every step imports the same shared modules, and keyed them
-# again: r205's explain parsed about 1,500 files 46 times over (11 s of
-# its 23 s). The memo is keyed by the bytes' own hash, the suffix and the
-# way they are keyed, which is all code_content reads, so a file that
-# changed keys afresh and an entry never goes stale. CONTENT_DIGESTS
-# keeps it between builds: a warm build parses only what changed.
+# (sha256 of code_content, the flags it names), computed once a build
+# for each file and way it is keyed. Every step imports the same shared
+# modules, and keyed them again: r205's explain parsed about 1,500 files
+# 46 times over (11 s of its 23 s). The memo is keyed by the bytes' own
+# hash, the suffix and the way they are keyed, which is all code_content
+# reads, so a file that changed keys afresh and an entry never goes
+# stale. CONTENT_DIGESTS keeps it between builds: a warm build parses
+# only what changed. The flag names are kept beside the digest: taking
+# them again meant parsing every file on every key, memo or not.
 # ================
-CONTENT_DIGESTS: dict[str, str] = {}
+CONTENT_DIGESTS: dict[str, list] = {}
 
 
-def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> str:
+def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> tuple[str, list[str]]:
 	kept = "*" if keep is None else "\0".join(sorted(keep))
 	memo = hashlib.sha256(
 		f"{path.suffix}\0{int(ran)}\0{kept}\0".encode("utf-8") + hashlib.sha256(content).digest()
 	).hexdigest()
 	known = CONTENT_DIGESTS.get(memo)
 	if known is None:
-		known = hashlib.sha256(code_content(path, content, ran, keep)).hexdigest()
+		keyed = code_content(path, content, ran, keep)
+		known = [hashlib.sha256(keyed).hexdigest(), sorted(set(FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))))]
 		CONTENT_DIGESTS[memo] = known
-	return known
+	return known[0], known[1]
 
 
 # ================
@@ -188,7 +236,8 @@ def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> str:
 CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
 # 2: an unseen module-level def keys as nothing (unseen_definitions); a
 # digest of version 1 kept it and would key the same file differently.
-CONTENT_DIGESTS_VERSION = 2
+# 3: each entry is [digest, flag names]; version 2 held the digest alone.
+CONTENT_DIGESTS_VERSION = 3
 
 
 def load_content_digests(path: Path) -> None:

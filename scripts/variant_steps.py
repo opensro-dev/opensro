@@ -655,12 +655,19 @@ class Runner:
 			[([f for f in ran if f.is_file()], [f for f in imported if f.is_file()]) for ran, imported in records],
 			self.repository_root,
 		)
-		for key, (ran, imported), (closure, scripts) in zip(keys, records, closures):
-			files = set(closure) | set(ran) | set(imported)
-			functions = None if key[2] is None else dict(key[2])
-			self._code_keys[key] = code_key(
-				sorted(files), self.code_root, self.environ, frozenset(key[0]), functions, scripts if key[3] else None
-			)
+		parsed = len(variant_code.CONTENT_DIGESTS)
+		with variant_code.one_reading():
+			for key, (ran, imported), (closure, scripts) in zip(keys, records, closures):
+				files = set(closure) | set(ran) | set(imported)
+				functions = None if key[2] is None else dict(key[2])
+				self._code_keys[key] = code_key(
+					sorted(files), self.code_root, self.environ, frozenset(key[0]), functions, scripts if key[3] else None
+				)
+		if len(variant_code.CONTENT_DIGESTS) != parsed:
+			# Kept at once, not at the first checkpoint: a start stopped at its
+			# budget parsed the same files again on every try and never got
+			# further (#4337).
+			variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
 
 	# ================
 	# key_journal_code
