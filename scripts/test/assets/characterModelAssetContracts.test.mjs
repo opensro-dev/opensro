@@ -45,6 +45,11 @@ import { joinedNpcManifest, NPC_MANIFEST_VERSION } from "../../build/shared/npcM
 const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 
+// The two Forgotten World attendant kinds stand only in that world's layers
+// while SRO_FORGOTTEN_WORLD_ENTRY is on (sro-evidence spawnable-npcs appends
+// them after the placed types), so they are no part of the town roster count.
+const FORGOTTEN_WORLD_ATTENDANT_KINDS = new Set( [ "NPC_FWORLD_RECALL_PARTY", "NPC_INS_EXIT_TELEPORT" ] );
+
 /*
 ================
 readJson
@@ -507,8 +512,10 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	}
 	// 174 npcpos types, plus #976's Magic Pang machine and Exchanger Gori
 	// (NPC_CH_GACHA_MACHINE 9251, NPC_CH_GACHA_OPERATOR 9252), placed from
-	// the later server's nest table.
-	assert.equal( npcRoster.length, 176, "the authored CH/EU town roster lost model coverage" );
+	// the later server's nest table. The Forgotten World attendants are not
+	// town types and are counted by the manifest coverage loop above.
+	const townNpcRoster = npcRoster.filter( ( ref ) => !FORGOTTEN_WORLD_ATTENDANT_KINDS.has( ref.codename ) );
+	assert.equal( townNpcRoster.length, 176, "the authored CH/EU town roster lost model coverage" );
 	for ( const codename of [ "NPC_CH_SMITH", "NPC_EU_SMITH", "NPC_EU_ADVICE3", "STRUCTURE_GATE_PULLEY_JA_01" ] ) {
 		assert.ok( npcRoster.some( ( ref ) => ref.codename === codename ), `${codename} left the server roster` );
 	}
