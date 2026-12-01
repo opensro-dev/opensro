@@ -308,46 +308,99 @@ func (rt *Runtime) prepareUniqueDrops(ctx uniqueDropContext) []grounditem.Item {
 }
 
 //============================================================================
-// Guaranteed seals (port-only, not native; owner 2026-10-25)
+// Unique Sun reward (port-only, not native; owner 2026-10-25)
 //============================================================================
 
-// uniqueSealAttempts bounds the re-draws of one guaranteed seal: a seal
-// bucket's absolute admission or a reference lookup can refuse a pick, but a
-// guaranteed reward must not go missing on an ordinary draw.
+// uniqueSealAttempts bounds the re-draws of one rolled seal: a seal
+// bucket's absolute admission or a reference lookup can refuse a pick, but
+// a rolled reward must not go missing on an ordinary draw.
 const uniqueSealAttempts = 32
 
 /*
 ================
-uniqueSealRewards
+uniqueSealDrop
 
-The seal tiers one unique kill rewards, in drop order, with the draw each is
-guaranteed on: 0 means every kill. Owner decision 2026-12-01 (superseding
-2026-10-26): a Star every kill, a Moon one kill in five and a Sun one kill
-in ten, on top of whatever the ordinary rare rolls bring.
+One unique kill's sealed drop and its ground ownership: public lands
+unowned, free for all from the first second; the caller stamps every
+other drop with the killer's JID, which the party pickup rule opens to
+the killer's party for the owner lifetime.
 ================
 */
-var uniqueSealRewards = []struct {
-	tier  int
-	oneIn uint32
-}{
-	{enterworld.SealStar, 0},
-	{enterworld.SealMoon, 5},
-	{enterworld.SealSun, 10},
+type uniqueSealDrop struct {
+	item   grounditem.Item
+	public bool
+}
+
+/*
+================
+uniqueSunChanceNamed
+
+The owner's per-unique Seal of Sun chances in percent (2026-12-01),
+keyed by base codename: a build-locked copy rolls its base's line, the
+same key every other "which unique" rule reads. Medusa's 50% line is
+owed: no Medusa monster is in the shipped catalog, so there is no
+codename to key it on yet.
+================
+*/
+var uniqueSunChanceNamed = map[string]uint32{
+	"MOB_CH_TIGERWOMAN": 1,  // Tiger Girl
+	"MOB_EU_KERBEROS":   1,  // Cerberus
+	"MOB_AM_IVY":        5,  // Captain Ivy
+	"MOB_OA_URUCHI":     5,  // Uruchi
+	"MOB_KK_ISYUTARU":   8,  // Isyutaru
+	"MOB_TK_BONELORD":   10, // Lord Yarkan
+	"MOB_RM_TAHOMET":    15, // Demon Shaitan
+}
+
+// uniqueRocCodename never rolls the percent below: the Roc leaves two
+// Suns a kill, the first for the killing party, the second free for all.
+const uniqueRocCodename = "MOB_RM_ROC"
+
+/*
+================
+uniqueSunChancePercent
+
+One unique kill's Seal of Sun chance in percent. A unique the owner did
+not name takes the level ladder his list implies (2026-12-01): the
+named rungs already sit on it (levels 20 and 24 at 1, 30 and 40 at 5,
+60 at 8, 80 at 10, 90 at 15), so an unnamed unique interpolates its
+own rung instead of owing the table a line.
+================
+*/
+func uniqueSunChancePercent(ref monster.MonsterRef) uint32 {
+	if chance, named := uniqueSunChanceNamed[ref.BaseCodename()]; named {
+		return chance
+	}
+	level := ref.Level
+	switch {
+	case level >= 90:
+		return 15
+	case level >= 70:
+		return 10
+	case level >= 50:
+		return 8
+	case level >= 30:
+		return 5
+	default:
+		return 1
+	}
 }
 
 /*
 ================
 prepareUniqueSeals
 
-One unique kill's guaranteed sealed equipment: the highest degree the drop
-level offers (loot.SealGroupAt; degree 9 at the native cap, degree 11 once
-the cap-110 catalog moves it), one named seal each. The Star leaves every
-kill, the Moon one in five, the Sun one in ten (uniqueSealRewards). The
-seal rates and the Sun class widening do not thin these: they are the
+One unique kill's sealed reward: a Seal of Sun of the installed
+catalog's top degree (loot.SealGroupAt over loot.UniqueDropLevel;
+degree 9 at the native cap, degree 11 once the cap-110 catalog moves
+it), never the unique's own degree. The kill leaves it on its unique's
+percent (uniqueSunChancePercent); the Roc leaves two, the first
+reserved for the killing party, the second free for all. The seal
+rates and the Sun class widening do not thin these: they are the
 reward, not a rare roll.
 ================
 */
-func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
+func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []uniqueSealDrop {
 	if !RollsUniqueDrops(ctx.mob.Rarity()) || rt.DropRoll == nil {
 		return nil
 	}
@@ -355,27 +408,33 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 	if !ok {
 		return nil
 	}
-	level := rt.uniqueDropTableLevel(ctx.mob)
-	var drops []grounditem.Item
-	for _, reward := range uniqueSealRewards {
-		if reward.oneIn > 1 {
-			draw, err := rt.DropRoll()
-			if err != nil {
-				return drops
-			}
-			if draw%reward.oneIn != 0 {
-				continue
-			}
-		}
-		group, ok := loot.SealGroupAt(level, reward.tier)
-		if !ok {
-			continue
+	level := loot.UniqueDropLevel()
+	group, ok := loot.SealGroupAt(level, enterworld.SealSun)
+	if !ok {
+		return nil
+	}
+	if ctx.mob.Ref.BaseCodename() == uniqueRocCodename {
+		var drops []uniqueSealDrop
+		if item, ok := rt.prepareSealEquipment(country, group, level, ctx); ok {
+			drops = append(drops, uniqueSealDrop{item: item})
 		}
 		if item, ok := rt.prepareSealEquipment(country, group, level, ctx); ok {
-			drops = append(drops, item)
+			drops = append(drops, uniqueSealDrop{item: item, public: true})
 		}
+		return drops
 	}
-	return drops
+	draw, err := rt.DropRoll()
+	if err != nil {
+		return nil
+	}
+	if draw%100 >= uniqueSunChancePercent(ctx.mob.Ref) {
+		return nil
+	}
+	item, ok := rt.prepareSealEquipment(country, group, level, ctx)
+	if !ok {
+		return nil
+	}
+	return []uniqueSealDrop{{item: item}}
 }
 
 /*

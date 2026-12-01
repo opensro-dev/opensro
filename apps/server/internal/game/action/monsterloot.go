@@ -762,14 +762,18 @@ func (rt *Runtime) planMonsterKillLoot(
 		}
 	}
 	// Port-only, not native (owner 2026-10-25, rates 2026-12-01):
-	// SRO_UNIQUE_SEAL_DROPS is the unique kill's guarantee — one Seal of
-	// Star every kill, a Moon one in five and a Sun one in ten, at the
-	// highest degree the drop level offers. Appended after admission and
-	// the drop cap like the ticket, so neither can take it; the ordinary
-	// rare rolls may still add seals on top.
+	// SRO_UNIQUE_SEAL_DROPS is the unique kill's Sun reward — one Seal
+	// of Sun of the top degree on the unique's own percent, none at its
+	// own degree and no Star or Moon beside it; the Roc leaves two, one
+	// reserved for the killing party and one free for all. Appended
+	// after admission and the drop cap like the ticket, so neither can
+	// take it; the ordinary rare rolls may still add seals on top.
 	if rt.UniqueRules.SealDrops {
-		for _, seal := range rt.prepareUniqueSeals(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}) {
-			seal.OwnerJID = ownerJID
+		for _, drop := range rt.prepareUniqueSeals(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}) {
+			seal := drop.item
+			if !drop.public {
+				seal.OwnerJID = ownerJID
+			}
 			admitted = append(admitted, rt.scatterMonsterDrop(seal, at, monster.Rarity()))
 		}
 	}

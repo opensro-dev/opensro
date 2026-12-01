@@ -28,11 +28,14 @@ ticket rules default ON; the new equipment-level and seal rules are opt-in:
     gear once the cap moves to 110. Its ordinary (non-seal) picks also
     take the level's highest strength tier. Every other unique keeps its
     own level's table, as native. Default OFF.
-  - SRO_UNIQUE_SEAL_DROPS: every unique kill leaves one Seal of Star of
-    the highest degree the drop level offers, one Seal of Moon on a kill
-    in five and one Seal of Sun on a kill in ten (rates: owner
-    2026-12-01). Appended after admission and the drop cap, so neither
-    can take a guaranteed seal. Default OFF.
+  - SRO_UNIQUE_SEAL_DROPS: every unique kill rolls its own percent at
+    one Seal of Sun of the installed catalog's top degree (degree 9 at
+    the 90 cap), never the unique's own degree and with no Star or Moon
+    beside it: 1% for Tiger Girl and Cerberus up to 15% for Demon
+    Shaitan, the unnamed on the same ladder by level, and the Roc two
+    at 100% (one for the killing party, one free for all) (rates:
+    owner 2026-12-01). Appended after admission and the drop cap, so
+    neither can take the rolled seal. Default OFF.
 
 Any switch at "off" restores the exact native rule for its half; all
 four off is byte-native. The zero value of UniqueRules is native, so a
@@ -56,7 +59,7 @@ const EnvUniquePopTicket = "SRO_UNIQUE_POP_TICKET"
 // EnvUniqueMaxLevelLoot rolls unique equipment at the shard's highest level.
 const EnvUniqueMaxLevelLoot = "SRO_UNIQUE_MAX_LEVEL_LOOT"
 
-// EnvUniqueSealDrops guarantees the seal reward of every unique kill.
+// EnvUniqueSealDrops rolls the Sun reward of every unique kill.
 const EnvUniqueSealDrops = "SRO_UNIQUE_SEAL_DROPS"
 
 /*
@@ -73,8 +76,9 @@ type UniqueRules struct {
 	// shard's highest installed level instead of the unique's own level
 	// (action/uniqueDropTableLevel). Off is the native table.
 	MaxLevelLoot bool
-	// SealDrops guarantees one Seal of Star per unique kill plus the
-	// Moon and Sun draws (action/prepareUniqueSeals). Off is native.
+	// SealDrops rolls one top-degree Seal of Sun per unique kill on
+	// the unique's own percent (action/prepareUniqueSeals). Off is
+	// native.
 	SealDrops bool
 }
 

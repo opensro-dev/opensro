@@ -127,7 +127,7 @@ type UniqueRules struct {
 	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly two Magic Pop cards after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
 	PopTicketItem uint32 `json:"popTicketItem,omitempty" doc:"The item id of the guaranteed Magic Pop card (popTicketItem); present only while popTicket runs."`
 	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: a top-band unique's equipment tables roll at the shard's highest installed level instead of the unique's own (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
-	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill guarantees one Seal of Star, a one-in-five Seal of Moon draw and a one-in-ten Seal of Sun draw (SRO_UNIQUE_SEAL_DROPS)."`
+	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill rolls its own percent at one Seal of Sun of the top degree, the Roc two (SRO_UNIQUE_SEAL_DROPS)."`
 }
 
 /*
