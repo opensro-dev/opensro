@@ -176,8 +176,11 @@ Inferences and port choices (the finding marks them; each is recorded in code):
   character, `RANDOM` one random resident.
 - **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; a shut gate now
   stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
-  `action/gate_blocking.go`, #4894), as the fortress gates do. The browser client hides an
-  opened gate rather than inventing an open animation.
+  `action/gate_blocking.go`, #4894), as the fortress gates do. The Shipwreck gates' doorways are named in
+  the room meshes (`..._r<yaw>`: the zone codename plus the gate's yaw) and now stop a mover while shut,
+  whether or not the gate is in view. Flame Mountain's doorways are named the same way but sit in its
+  dungeon, whose cave clip carries no gate rule, so a shut Flame gate does not stop movement yet. The
+  browser client hides an opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
   (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
