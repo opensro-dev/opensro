@@ -20,9 +20,9 @@ folder.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveMainCheckout } from "../../../../scripts/lib/generatedRoot.mjs";
+import { mainStatePath } from "../../../../scripts/lib/generatedRoot.mjs";
 
-const CACHE_SUBDIR = path.join( ".state", "client-test-cache" );
+const CACHE_ENTRY = "client-test-cache";
 const RECORDS_FILE = /^index-[0-9a-f]{16}\.json$/;
 // A key unused this long is a retired Node version or flag set.
 const RECORDS_MAX_AGE_DAYS = 14;
@@ -34,7 +34,7 @@ recordsDir
 ================
 */
 export function recordsDir( repoRoot, env = process.env ) {
-	return env.SRO_TEST_CACHE_DIR ?? path.join( resolveMainCheckout( repoRoot ), CACHE_SUBDIR );
+	return env.SRO_TEST_CACHE_DIR ?? mainStatePath( repoRoot, CACHE_ENTRY );
 }
 
 /*

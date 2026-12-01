@@ -82,7 +82,7 @@ from pin_file import read_pin_field
 from prepare_client_resources import safe_target, write_atomically
 import sro_pk2
 import later_tables
-from sro_paths import EXTRACTED_ROOT, REPO_ROOT
+from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path
 
 FLAG = "SRO_PETS"
 FLAG_OFF = ("0", "off", "false", "no")
@@ -887,7 +887,7 @@ def main():
 	parser.add_argument("--vsro-root", type=Path, required=True)
 	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {V1696_ENV})")
 	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
-	parser.add_argument("--output-extracted", type=Path, default=REPO_ROOT / ".state" / "pets" / "extracted")
+	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "pets", "extracted"))
 	args = parser.parse_args()
 	summaries = add_all_sources(args.vsro_root, args.native_extracted, args.output_extracted)
 	for name, summary in summaries.items():

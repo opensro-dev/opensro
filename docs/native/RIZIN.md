@@ -273,8 +273,8 @@ if __name__ == "__main__":
 	main()
 ```
 
-Run from `.state/re-venv/Scripts/python.exe` (Linux/macOS:
-`.state/re-venv/bin/python`) after `pip install --only-binary=:all:
+Run from `.state/re/re-venv/Scripts/python.exe` (Linux/macOS:
+`.state/re/re-venv/bin/python`) after `pip install --only-binary=:all:
 rzpipe` into that environment. On the verified binary this prints:
 
 ```text

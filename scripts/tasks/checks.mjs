@@ -11,7 +11,24 @@ and every suite that reads them.
 ===========================================================================
 */
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { commandTask, pipelineTask, seriesTask } from "./define.mjs";
+
+const repositoryRoot = fileURLToPath( new URL( "../../", import.meta.url ) );
+
+/*
+================
+tscBuildInfo
+
+Where an incremental tsc check keeps its build info: the checkout's own
+cache, relative to the repository the task runs in.
+================
+*/
+function tscBuildInfo( name ) {
+	return path.relative( repositoryRoot, checkoutStatePath( repositoryRoot, "tsc", name ) );
+}
 
 export const CHECK_TASKS = [
 	commandTask( {
@@ -232,7 +249,7 @@ export const CHECK_TASKS = [
 			"false",
 			"--incremental",
 			"--tsBuildInfoFile",
-			".state/tsc/scripts.tsbuildinfo"
+			tscBuildInfo( "scripts.tsbuildinfo" )
 		]
 	} ),
 	commandTask( {
@@ -253,7 +270,7 @@ export const CHECK_TASKS = [
 			"false",
 			"--incremental",
 			"--tsBuildInfoFile",
-			".state/tsc/scripts-tests.tsbuildinfo"
+			tscBuildInfo( "scripts-tests.tsbuildinfo" )
 		]
 	} ),
 	commandTask( {

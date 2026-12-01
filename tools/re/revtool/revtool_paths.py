@@ -18,7 +18,7 @@ overrides; nothing names a drive letter.
 
 Layout:
   repo root          three parents up from this file (tools/re/revtool)
-  per-machine data   <main checkout>/.state/revtool (REVTOOL_DATA_DIR overrides)
+  per-machine data   <main checkout>/.state/re/revtool (REVTOOL_DATA_DIR overrides)
                      the overlay DB, JSONL ledger, evidence lock and
                      the derived-evidence tree live here; .state is
                      ignored scratch, rebuilt by the producers
@@ -53,13 +53,15 @@ if os.path.isdir(_SCRIPTS_DIR) and _SCRIPTS_DIR not in sys.path:
 	sys.path.insert(0, _SCRIPTS_DIR)
 try:
 	from checkout_root import resolve_main_checkout
+	from state_layout import STATE_FOLDER, state_path
 
 	MAIN_CHECKOUT_ROOT = str(resolve_main_checkout(Path(REPO_ROOT)))
+	_DEFAULT_DATA_DIR = str(state_path(Path(MAIN_CHECKOUT_ROOT) / STATE_FOLDER, "revtool"))
 except ImportError:
 	MAIN_CHECKOUT_ROOT = REPO_ROOT
+	_DEFAULT_DATA_DIR = os.path.join(REPO_ROOT, ".state", "re", "revtool")
 
-DATA_DIR = os.environ.get("REVTOOL_DATA_DIR") or os.path.join(
-    MAIN_CHECKOUT_ROOT, ".state", "revtool")
+DATA_DIR = os.environ.get("REVTOOL_DATA_DIR") or _DEFAULT_DATA_DIR
 RECONSTRUCT_DIR = DATA_DIR
 EVIDENCE_DIR = os.path.join(DATA_DIR, "evidence")
 EVIDENCE_CURRENT = os.path.join(EVIDENCE_DIR, "current")

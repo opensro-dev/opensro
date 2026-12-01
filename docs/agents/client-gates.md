@@ -18,7 +18,7 @@
 
 One developer machine, several agents working: the per-checkout caches under `apps/client-next/temp/cache` decide
 whether a fresh worktree's first gates take minutes or seconds. The caches are content-addressed, so
-`tools/warm-cache.mjs` shares them through the main checkout's `.state/client-warm-cache`: `pnpm run typecheck` and
+`tools/warm-cache.mjs` shares them through the main checkout's `.state/cache/client-warm-cache`: `pnpm run typecheck` and
 `verify:test-types` seed before tsc runs and publish after, and the execution graph seeds itself on a cache miss.
 
 | Gate | Cold (fresh worktree) | Warm / seeded |

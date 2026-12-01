@@ -183,6 +183,12 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
   (Python: `scripts/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
   Never build a `.generated/...` path yourself; `check:generated-root`
   refuses it.
+- A `.state/` folder has five role folders: `cache`, `ledgers`, `locks`,
+  `logs`, `re`. Each entry is listed once in `scripts/lib/state-layout.json`
+  and named through `statePath` / `buildStatePath` / `checkoutStatePath`
+  (`scripts/lib/stateLayout.mjs`; Python `state_layout.py`). A new cache or
+  log gets a row there; an unlisted name throws, and a hand-built `.state`
+  path fails `check:generated-root`.
 
 ## Worktrees
 
@@ -281,8 +287,8 @@ The agent bus refuses them for Cursor agents.
 Speed: the gates run concurrently, and the two heavy ones (the Go server
 gate and the client check) are skipped when nothing they read changed since
 one of their recent passes (`scripts/checks/run_if_changed.mjs`; stamps live
-in the main checkout's ignored `.state/check-stamps/`, and the client test
-cache in its `.state/client-test-cache/`, both shared by every worktree, so a
+in the main checkout's ignored `.state/cache/check-stamps/`, and the client test
+cache in its `.state/cache/client-test-cache/`, both shared by every worktree, so a
 fresh worktree starts warm). A skipped gate prints "up to date".
 Set `SRO_CHECK_FORCE=1` to run everything regardless; CI and fresh clones
 have no stamps and always run everything.

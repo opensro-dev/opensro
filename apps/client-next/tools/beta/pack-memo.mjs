@@ -27,7 +27,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BUILD_STATE_ROOT, sharedCachePath } from "../../../../scripts/lib/generatedRoot.mjs";
+import { buildStatePath, sharedCachePath } from "../../../../scripts/lib/generatedRoot.mjs";
 import { codeHash } from "../../../../scripts/build/shared/codeStamp.mjs";
 import { writeStateFile, writeStateJson } from "../../../../scripts/build/shared/stateFile.mjs";
 
@@ -67,7 +67,7 @@ the projection code's hash; a test passes its own.
 */
 /** @param {{ root?: string, codeKey?: string }} [options] */
 export async function openPackMemo(
-	{ root = sharedCachePath( PACK_MEMO_NAME, path.join( BUILD_STATE_ROOT, PACK_MEMO_NAME ) ), codeKey } = {}
+	{ root = sharedCachePath( PACK_MEMO_NAME, buildStatePath( PACK_MEMO_NAME ) ), codeKey } = {}
 ) {
 	const code = codeKey ?? await codeHash( PROJECTION_ENTRY );
 	const entryPath = key => path.join( root, key.slice( 0, 2 ), key + ".json" );

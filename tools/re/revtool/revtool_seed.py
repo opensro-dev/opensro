@@ -15,9 +15,9 @@ binary itself carries as data - its import table - are conclusions
 and may of course appear; machine code may not.)
 
   revtool.py --db revtool.db seed build --target client
-  revtool.py seed verify .state/revtool/seed/revtool-seed-client.xz
+  revtool.py seed verify .state/re/revtool/seed/revtool-seed-client.xz
   revtool.py --binary SRO_Client.exe seed apply \
-      .state/revtool/seed/revtool-seed-client.xz --rzdb SRO_Client.rzdb
+      .state/re/revtool/seed/revtool-seed-client.xz --rzdb SRO_Client.rzdb
   revtool.py seed publish [--dry-run]   (the pinned seeds as a release)
 
 `apply` needs rzpipe (the pinned venv from

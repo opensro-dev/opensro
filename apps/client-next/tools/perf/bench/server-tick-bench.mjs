@@ -30,6 +30,7 @@ import { createCrowd, crowdLayout } from "../core/crowd.mjs";
 import { groundClickBody } from "../core/crowd-activity.mjs";
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { serverGameDataRoot } from "../../../../../scripts/build/world/paths.mjs";
+import { checkoutStatePath } from "../../../../../scripts/lib/generatedRoot.mjs";
 
 const USAGE = "server-tick-bench.mjs [--count 20] [--warmup 30] [--seconds 120] [--skills 64] " +
 	"[--scenario idle|chase|return] [--move-ms 2000] [--recall-ms 35000] [--metrics URL] [--out FILE.json]";
@@ -80,7 +81,7 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	recallMs: 35000,
 	provisioning: "http://127.0.0.1:8789",
 	token: path.join( process.cwd(), "../server/.state/cluster/agent-provisioning-token" ),
-	journal: path.join( process.cwd(), "../../.state/server-tick-bench/crowd-cleanup.json" )
+	journal: checkoutStatePath( path.join( process.cwd(), "../.." ), "server-tick-bench", "crowd-cleanup.json" )
 }, USAGE );
 
 /*

@@ -96,9 +96,7 @@ test("the gate finds every hand-built path to the tree and ignores prose and oth
 		'const publicRoot = path.join( rebuildRoot, ".generated", "client-public" );',
 		'root := filepath.Join("..", "..", ".generated", "client-public")',
 		'OUT_DIR = REPO_ROOT / ".generated" / "client-public" / "assets"',
-		'const catalog = ".generated/observatory/items.json";',
-		'const MEMO_ROOT = path.join( rebuildRoot, ".state", "lane-memo" );',
-		'const cachePath = path.join( root, ".state", "file-hash-cache.json" );'
+		'const catalog = ".generated/observatory/items.json";'
 	];
 	for ( const line of flagged ) {
 		assert.equal( findGeneratedPaths( line ).length, 1, line );
