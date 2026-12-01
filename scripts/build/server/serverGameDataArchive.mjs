@@ -17,12 +17,17 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { once } from "node:events";
 import { finished } from "node:stream/promises";
-import { constants, createGzip, gunzipSync } from "node:zlib";
+import { createGzip, gunzipSync } from "node:zlib";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 
 const ARCHIVE_MAGIC = Buffer.from( "SROGDB1\n", "ascii" );
 const MAX_ARCHIVE_FILES = 100_000;
+// zlib's default level. Measured on a release variant's 644 MB stream
+// (#4337): level 9 took 18.1 s for 142.0 MiB, level 6 6.4 s for 143.3 MiB.
+// The server data step sits on the release's critical path, and one more
+// MiB of upload costs far less than 12 s.
+const ARCHIVE_GZIP_LEVEL = 6;
 
 export async function buildServerGameDataArchive( bundleRoot, archivePath = `${bundleRoot}.srogz` ) {
 	const files = await listRelativeFiles( bundleRoot );
@@ -35,7 +40,7 @@ export async function buildServerGameDataArchive( bundleRoot, archivePath = `${b
 	await rm( temporaryPath, { force: true } );
 	const output = createWriteStream( temporaryPath, { flags: "wx" } );
 	const gzip = createGzip( {
-		level: constants.Z_BEST_COMPRESSION,
+		level: ARCHIVE_GZIP_LEVEL,
 		mtime: 0
 	} );
 	gzip.pipe( output );
