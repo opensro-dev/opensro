@@ -12,7 +12,7 @@ import (
 )
 
 func TestShippedUniqueSummonActionsAcrossAllHealthBands(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	refs := monster.LoadMonsterRefs(dir)
 	skills := enterworld.NewTextdataSkills(dir)

@@ -8,12 +8,12 @@ arenastore_test.go - the Battle Arena coin store's goods and tabs
 package commerce
 
 import (
-	"os"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 // arenaStoreGoodsPerTab is thirty packages per race (refshopgoods_150).
@@ -23,15 +23,15 @@ const arenaStoreGoodsPerTab = 30
 ================
 arenaStoreCatalog
 
-The shipped catalogue with goods applied, or a skip without media.
+The tree's catalogue with goods applied. The degree 10-11 goods' items
+exist only in a tree built with the arena's item import, so without it
+the test skips.
 ================
 */
 func arenaStoreCatalog(t *testing.T, goods []ExtraGood) *Catalog {
 	t.Helper()
-	dir := clientdata.RetailTextdataDir(t)
-	if _, e := os.Stat(dir); e != nil {
-		t.Skip("original media unavailable")
-	}
+	clientdata.RequireGameDataImport(t, "battle-arena-items")
+	dir := gamedatatest.TextdataDir(t)
 	c, err := LoadWithExtraGoods(dir, enterworld.NewTextdataItems(dir), goods)
 	if err != nil {
 		t.Fatal(err)

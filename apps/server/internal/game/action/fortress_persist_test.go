@@ -1,6 +1,7 @@
 package action
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -55,6 +56,7 @@ rows the structures stand with.
 ================
 */
 func TestStructuresKeepTheirDamageAcrossARestart(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, _, clock, _ := captureFixture(t)
 	jangan := uint32(0)
 	for _, record := range rt.Fortresses.Records(testDivision) {

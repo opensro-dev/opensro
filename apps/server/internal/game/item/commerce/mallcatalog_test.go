@@ -8,6 +8,7 @@ mallcatalog_test.go - complete authored mall coverage and native shop addresses
 package commerce
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ TestShippedMallCatalog
 */
 func TestShippedMallCatalog(t *testing.T) {
 	tier.Long(t, "the whole shipped mall catalogue loads")
+	clientdata.RequireNativeGameData(t)
 	catalog, err := LoadMall(gamedatatest.TextdataDir(t), nil, false, nil)
 	if err != nil {
 		t.Fatal(err)

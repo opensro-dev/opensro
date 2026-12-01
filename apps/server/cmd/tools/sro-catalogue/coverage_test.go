@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"os"
 	"strconv"
 	"strings"
@@ -310,6 +311,7 @@ unit test that proves each of those readers instead.
 */
 func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	tier.Long(t, "every modelled catalogue setting moves the output it feeds")
+	clientdata.RequireNativeGameData(t)
 	for _, s := range shardsettings.Settings {
 		t.Setenv(s.Env, "")
 	}

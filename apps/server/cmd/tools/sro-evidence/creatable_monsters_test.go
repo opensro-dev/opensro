@@ -32,7 +32,7 @@ TestCreatableRosterHoldsEveryRuntimeMonster
 */
 func TestCreatableRosterHoldsEveryRuntimeMonster(t *testing.T) {
 	tier.Long(t, "every runtime monster is creatable")
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir, err := gamedata.ResolveTextdataDir()
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ bake and a flag-off server agree on what can appear.
 */
 func TestCreatableMonstersQinShiTombGate(t *testing.T) {
 	tier.Long(t, "every Qin-Shi tomb monster is creatable behind its gate")
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 
 	run := func() monsterRosterOutput {
 		reader, writer, err := os.Pipe()

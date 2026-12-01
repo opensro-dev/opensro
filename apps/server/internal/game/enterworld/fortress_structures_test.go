@@ -68,7 +68,7 @@ including the column 10 tax target mask the tax management window ticks.
 ================
 */
 func TestDefaultSiegeFortressRowsMatchShippedTextdata(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	rows := ReadTextdataFile(filepath.Join(gamedatatest.TextdataDir(t), "siegefortress.txt"))
 	defaults := DefaultSiegeFortressDataRows()
 	enabled := 0

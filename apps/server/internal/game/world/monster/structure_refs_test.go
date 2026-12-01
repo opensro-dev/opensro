@@ -8,6 +8,7 @@ structure_refs_test.go - fortress structures' repair and revive fields
 package monster
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strings"
 	"testing"
 
@@ -29,6 +30,7 @@ NPCs.)
 */
 func TestStructureRefsCarryRepairAndRevive(t *testing.T) {
 	tier.Long(t, "every shipped structure reference carries its repair and revive data")
+	clientdata.RequireNativeGameData(t)
 	refs := LoadMonsterRefs(gamedatatest.TextdataDir(t))
 	stone, ok := refs[19553]
 	if !ok || !stone.Structure || stone.CostRepair != 187200 {

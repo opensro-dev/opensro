@@ -101,7 +101,7 @@ TestPublishedNPCHeadingCoverage
 */
 func TestPublishedNPCHeadingCoverage(t *testing.T) {
 	tier.Long(t, "every published NPC placement has a heading")
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	roster := sharedNpcWorldRoster(dir)
 	if len(roster) < 150 {
