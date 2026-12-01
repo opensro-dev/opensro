@@ -196,6 +196,7 @@ roster gate.
 ================
 */
 func TestRuntimeGateKindsCarryTheQuestGate(t *testing.T) {
+	clientdata.RequireGameData(t)
 	dir := clientdata.RetailTextdataDir(t)
 	kinds, err := LoadRuntimeGateKinds(dir)
 	if err != nil {
