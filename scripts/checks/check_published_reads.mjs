@@ -55,7 +55,10 @@ const WRITERS = [
 	// Readers built on publishedAsset.mjs, which take the root only as a default.
 	/^scripts\/lib\/effectCatalog\.mjs$/,
 	/^scripts\/refresh_[\w]+\.mjs$/,
-	/^scripts\/checks\/check_(?:served_size|precompressed_freshness|asset_pack_integrity|published_reads|build_footprint|generated_root)\.mjs$/
+	/^scripts\/checks\/check_(?:served_size|precompressed_freshness|asset_pack_integrity|published_reads|build_footprint|generated_root)\.mjs$/,
+	// Pack readers: they read the shipped pack files and pack manifests by
+	// path, never a loose copy, so they keep working once loose copies go.
+	/^apps\/client-next\/tools\/beta\/build\.mjs$/
 ];
 
 /*
