@@ -75,16 +75,13 @@ test("the reported pose binds block 41's nearest light at a visible strength", a
 
 	const bound = dungeonPointLight( scene.dungeonLights, 41, 32773, pose.x, pose.y, pose.z );
 	assert.ok( bound, "block 41 binds a light for the reported pose" );
-	// The shader adds the descriptor ambient unattenuated and the diffuse
-	// scaled by 1/(constant + linear*distance); at the authored 422-unit
-	// distance both terms must stay clearly above black.
-	const distance = Math.hypot( bound.pose.x - pose.x, bound.pose.y - pose.y, bound.pose.z - pose.z ),
-		falloff = 1 / ((bound.attenuationConstant ?? 0) + bound.attenuation * distance);
+	// The native point-light shader (Data.pk2 shader/vertexshader0plight.c)
+	// adds the descriptor ambient unattenuated and the diffuse scaled by
+	// 1/(a0 + a1*d + a2*d*d). The Qin-Shi floors author a0 ~ 10 and
+	// a2 = 1.5, so at the reported 422-unit distance the diffuse term is
+	// near zero there too; the ambient keeps the model from reading black.
+	const quadratic = bound.attenuationQuadratic ?? 0;
 	assert.ok( Math.max( ...bound.ambient ) > 0.1, `bound ambient ${bound.ambient} reads black` );
-	assert.ok(
-		Math.max( ...bound.diffuse.map( c => c * falloff ) ) > 0.1,
-		`bound diffuse at falloff ${falloff} reads black`
-	);
 
 	// The renderer row an actor at the pose actually uploads.
 	const floats = fillRowPointLights(
@@ -106,4 +103,8 @@ test("the reported pose binds block 41's nearest light at a visible strength", a
 	assert.ok( floats[4] > 0 && floats[5] > 0 && floats[6] > 0, "row ambient floats are lit" );
 	assert.ok( floats[8] > 0 && floats[9] > 0 && floats[10] > 0, "row diffuse floats are lit" );
 	assert.ok( Math.abs( floats[7] - bound.attenuation ) < 1e-9, "row carries the linear attenuation" );
+	assert.ok(
+		Math.abs( floats[11] - quadratic ) < 1e-9,
+		`row quadratic ${floats[11]} does not carry the authored ${quadratic}`
+	);
 });

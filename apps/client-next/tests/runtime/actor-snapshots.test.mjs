@@ -158,7 +158,9 @@ test("effect metadata reuses owned storage without aliasing producer values or r
 				ambient: [ .1, .2, .3 ],
 				diffuse: [ .4, .5, .6 ],
 				range: 50,
-				attenuation: i
+				attenuation: i,
+				attenuationConstant: i / 80,
+				attenuationQuadratic: i / 6400
 			}
 		};
 		const expected = json( source ), row = owner.update( [ source ] )[0];
@@ -227,6 +229,35 @@ test("point light admission tests own pose values only, as Object.values did", (
 		() => owner.update( [ { ...actor( 1, 0 ), pointLight: light( { regionId: 1, x: NaN, y: 2, z: 3 } ) } ] ),
 		/Invalid character point light/
 	);
+});
+
+test("point light admission rejects a non-finite attenuation term", () => {
+	const owner = createActorSnapshots();
+	const light = extra => ({
+		pose: { regionId: 1, x: 1, y: 2, z: 3 },
+		ambient: [ .1, .2, .3 ],
+		diffuse: [ .4, .5, .6 ],
+		range: 50,
+		attenuation: 1,
+		...extra
+	});
+	assert.equal(
+		owner.update( [ { ...actor( 1, 0 ), pointLight: light( { attenuationQuadratic: .0001 } ) } ] ).length,
+		1
+	);
+	for (
+		const extra of [
+			{ attenuationConstant: NaN },
+			{ attenuationQuadratic: NaN },
+			{ attenuationQuadratic: Infinity }
+		]
+	) {
+		assert.throws(
+			() => owner.update( [ { ...actor( 1, 0 ), pointLight: light( extra ) } ] ),
+			/Invalid character point light/,
+			JSON.stringify( extra )
+		);
+	}
 });
 
 test("an invalid published clock holds the last valid value and reports once per gid", () => {

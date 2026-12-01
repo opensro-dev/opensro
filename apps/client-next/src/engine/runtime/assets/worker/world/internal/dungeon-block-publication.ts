@@ -20,8 +20,9 @@ validDungeonBlocks
 
 True when the published blocks are well formed: at most 4096 blocks,
 each named by its own index, a valid optional ambient colour, and
-optional light entries whose name, three colour triplets, range and
-(constant, linear) attenuation pair are all finite.
+optional light entries whose name, three colour triplets, range,
+(constant, linear) attenuation pair and quadratic term (when present)
+are all finite.
 ================
 */
 export function validDungeonBlocks( blocks: Bundle["dungeonBlocks"] ): boolean {
@@ -40,7 +41,9 @@ export function validDungeonBlocks( blocks: Bundle["dungeonBlocks"] ): boolean {
 					) ||
 					!Number.isFinite( light.range ) ||
 					!Array.isArray( light.attenuation ) || light.attenuation.length !== 2 ||
-					!Number.isFinite( light.attenuation[0] ) || !Number.isFinite( light.attenuation[1] )
+					!Number.isFinite( light.attenuation[0] ) || !Number.isFinite( light.attenuation[1] ) ||
+					(light.attenuationQuadratic !== undefined &&
+						!Number.isFinite( light.attenuationQuadratic ))
 				)))
 	);
 }

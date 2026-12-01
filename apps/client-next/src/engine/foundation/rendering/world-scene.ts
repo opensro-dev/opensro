@@ -38,6 +38,8 @@ worldSceneBytes
 
 Validate before copying. Count owned arrays, selection scratch and retained
 interleaved vertices; caller-owned metadata is never retained by admission.
+A dungeon block light's optional quadratic attenuation term, when present,
+must be finite (absent reads as 0, the native default).
 ================
 */
 export function worldSceneBytes( scene: WorldScene | null ): number {
@@ -83,7 +85,9 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 					) ||
 					!Number.isFinite( light.range ) ||
 					!Array.isArray( light.attenuation ) || light.attenuation.length !== 2 ||
-					!Number.isFinite( light.attenuation[0] ) || !Number.isFinite( light.attenuation[1] )
+					!Number.isFinite( light.attenuation[0] ) || !Number.isFinite( light.attenuation[1] ) ||
+					(light.attenuationQuadratic !== undefined &&
+						!Number.isFinite( light.attenuationQuadratic ))
 				)
 			))
 	) throw Error( "Invalid dungeon lights" );

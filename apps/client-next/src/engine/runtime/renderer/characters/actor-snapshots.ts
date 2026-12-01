@@ -349,6 +349,7 @@ export function createActorSnapshots( reuse = true ) {
 				copyVector( old.diffuse, value.diffuse );
 				old.attenuation = value.attenuation;
 				old.attenuationConstant = value.attenuationConstant;
+				old.attenuationQuadratic = value.attenuationQuadratic;
 				old.range = value.range;
 			} else {
 				target.pointLight = {
@@ -405,6 +406,9 @@ export function createActorSnapshots( reuse = true ) {
 	function finitePointLight( light: NonNullable<CharacterActor["pointLight"]> ) {
 		if ( !Number.isFinite( light.attenuation ) || !Number.isFinite( light.range ) ) return false;
 		if ( light.attenuationConstant !== undefined && !Number.isFinite( light.attenuationConstant ) ) {
+			return false;
+		}
+		if ( light.attenuationQuadratic !== undefined && !Number.isFinite( light.attenuationQuadratic ) ) {
 			return false;
 		}
 		for ( const value of light.ambient ) if ( !Number.isFinite( value ) ) return false;

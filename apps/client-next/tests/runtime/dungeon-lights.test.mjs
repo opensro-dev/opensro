@@ -40,7 +40,8 @@ function entry( x, y, z ) {
 		ambient: [ 3.34, 1.67, 0.835 ],
 		specular: [ 0.9, 0.9, 0.9 ],
 		range: 120,
-		attenuation: [ 1.5, 0.02 ]
+		attenuation: [ 1.5, 0.02 ],
+		attenuationQuadratic: 0.0001
 	};
 }
 
@@ -79,5 +80,30 @@ test("channels follow RenderLight_ApplyLight1: ambient over 1.67, the rest raw",
 	// descriptor's constant slot, the linear term the linear slot.
 	assert.equal( light.attenuationConstant, 1.5 );
 	assert.equal( light.attenuation, 0.02 );
+	// The authored quadratic term is the third scalar, kept separate.
+	assert.equal( light.attenuationQuadratic, 0.0001 );
 	assert.equal( light.range, 120 );
+});
+
+test("an entry without a quadratic term binds the native 0", () => {
+	// A tab or archive that predates the field: absent reads as the D3D
+	// Attenuation2 default the original leaves at 0.
+	const light = dungeonPointLight(
+		[ [ {
+			name: "legacy",
+			position: [ 10, 20, 30 ],
+			diffuse: [ 0.6, 0.5, 0.4 ],
+			ambient: [ 3.34, 1.67, 0.835 ],
+			specular: [ 0.9, 0.9, 0.9 ],
+			range: 99999,
+			attenuation: [ 1.5, 0.02 ]
+		} ] ],
+		0,
+		32773,
+		0,
+		0,
+		0
+	);
+	assert.ok( light );
+	assert.equal( light.attenuationQuadratic, 0 );
 });
