@@ -219,9 +219,17 @@ class Recorder:
 	# ================
 	def ran_code(self, files):
 		for path in files:
-			if path and os.path.normcase(path).startswith(PACKAGE_CODE):
-				self.opaque = self.opaque or f"ran installed package code {path}"
-				return
+			if not path:
+				continue
+			folded = os.path.normcase(path)
+			root = next((root for root in PACKAGE_CODE if folded.startswith(root)), None)
+			# A package on child_outputs' read-only list computes in memory
+			# (pycryptodome's pk2 Blowfish): it reads no tree file, as it
+			# writes none, so base keeps its reads.
+			if root is None or child_outputs.read_only_package(folded, root):
+				continue
+			self.opaque = self.opaque or f"ran installed package code {path}"
+			return
 
 	# ================
 	# reads

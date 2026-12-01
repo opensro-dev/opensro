@@ -493,7 +493,8 @@ def convert_tracks(vsro_root, tracks, out):
 				partial = Path(scratch) / target.name
 				# ffmpeg writes only its partial file in the scratch folder,
 				# outside the tree; the tree's copy is written below, in Python.
-				with child_outputs.read_only():
+				# It reads only the scratch source, also outside the tree.
+				with child_outputs.read_only(reads=()):
 					subprocess.run(
 						[ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), *prepare.MUSIC_ENCODER_ARGS, str(partial)],
 						check=True

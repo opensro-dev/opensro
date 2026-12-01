@@ -213,8 +213,9 @@ def export_text_row(row):
 # run_screen
 # ================
 def run_screen(mode, requests):
-	# The screen answers on stdout and writes no file.
-	with child_outputs.read_only():
+	# The screen answers on stdout and writes no file, and reads only the
+	# requests on its stdin (avatar_model_screen.mjs reads fd 0).
+	with child_outputs.read_only(reads=()):
 		result = subprocess.run(
 			["node", str(REPO_ROOT / "scripts" / "analysis" / "avatar_model_screen.mjs"), mode],
 			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False

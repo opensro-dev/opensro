@@ -15,6 +15,7 @@ and a journal written before reads were recorded replays unchanged.
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -206,8 +207,16 @@ class TreeReads(unittest.TestCase):
 		recorder.audit("ctypes.dlopen", ("kernel32",))
 		self.assertIsNone(recorder.opaque)
 		recorder.audit("ctypes.dlopen", ("someother",))
+		# A package on the read-only list leaves reads known; any other
+		# installed package does not.
+		root = variant_tree_reads.PACKAGE_CODE[0]
+		clean = variant_tree_reads.Recorder(self.variant, "extracted")
+		clean.ran_code([os.path.join(root, "Crypto", "Cipher", "_mode_ecb.py")])
+		self.assertIsNone(clean.opaque)
+		clean.ran_code([os.path.join(root, "PIL", "Image.py")])
+		self.assertTrue(clean.opaque.startswith("ran installed package code"))
 		# The reason names the build code that made the call.
-		self.assertEqual(recorder.opaque, "ran ctypes.dlopen at test_variant_tree_reads.py:208")
+		self.assertRegex(recorder.opaque, r"^ran ctypes\.dlopen at test_variant_tree_reads\.py:\d+$")
 
 	# ================
 	# test_a_journal_without_tree_reads_replays
