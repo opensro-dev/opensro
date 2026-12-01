@@ -62,6 +62,13 @@ import later_world_population
 ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_GOD_DATABASE"
 TEMPLE_FLAG = "SRO_CAP110_TEMPLE"
+# The Forgotten World's entry switch (temple_entry_import.py and
+# temple_trigger_import.py, both of which read this module).
+ENTRY_FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
+# The trigger evidence temple_trigger_import.py stages: its LOAD_MONSTER
+# actions summon kinds no nest of the export places.
+TRIGGER_SOURCE = Path(__file__).with_name("data") / "temple-trigger-source.json"
+TRIGGER_SUMMON = "LOAD_MONSTER"
 POPULATION_FILE = "cap110-temple.txt"
 MARKER = ".opensro-god.json"
 # The 190000 identity band: 120000 is the cap-110 family's, 130000 the
@@ -118,6 +125,11 @@ later_text_row = later_world_import.later_text_row
 def temple_enabled(env=os.environ):
 	"""True only when SRO_CAP110_TEMPLE names an on value."""
 	return env.get(TEMPLE_FLAG, "").strip().lower() in tables.FLAG_ON
+
+
+def entry_enabled(env=os.environ):
+	"""True only when SRO_FORGOTTEN_WORLD_ENTRY names an on value."""
+	return env.get(ENTRY_FLAG, "").strip().lower() in tables.FLAG_ON
 
 
 def monsters_enabled(env=os.environ):
@@ -179,10 +191,38 @@ def population_regions(export):
 # summarize_populations reports per area.
 # ================
 def _claim_groups(rows, sub_enabled):
-	return {
+	claimed = {
 		name: {row["Codename"] for row in rows if row["WorldID"] in AREAS[name]["worlds"]}
 		for name in AREAS
 	}
+	if sub_enabled:
+		for name, codes in summoned_claims().items():
+			claimed[name] |= codes
+	return claimed
+
+
+# ================
+# summoned_claims
+#
+# The kinds the Forgotten World's triggers summon (the Shipwreck's eight
+# curse ghosts, one per world 77-84) stand in no nest, so the export's
+# rows never claim them; without their rows the server refuses the
+# trigger file at boot. With the entry switch on (GOD's sub flag) each
+# joins the family of the world whose trigger summons it, under the same
+# admission window as the placed kinds.
+# ================
+def summoned_claims(source=None):
+	source = source or json.loads(TRIGGER_SOURCE.read_text(encoding="utf-8"))
+	claims = {}
+	for world, triggers in source["worlds"].items():
+		family = next((name for name, area in AREAS.items() if int(world) in area["worlds"]), None)
+		if family is None:
+			raise ValueError(f"trigger world {world} is not a GOD world")
+		for trigger in triggers:
+			for action in trigger["actions"]:
+				if action["kind"] == TRIGGER_SUMMON:
+					claims.setdefault(family, set()).add(action["codeName"])
+	return claims
 
 
 def _admit(code, row, families):
@@ -272,7 +312,7 @@ def project_population(rows, worlds):
 # add_monsters
 # ================
 def add_monsters(v1696_root, native, output, source_root=None):
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), False, archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), entry_enabled(), archive_pins)
 
 
 # ================
@@ -302,7 +342,7 @@ def add_god(native, out, v1696_root=None, source_root=None):
 		god_rewards.remove_rewards(Path(out) / TEXT_ROOT)
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, False, archive_pins)
+	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, entry_enabled(), archive_pins)
 	summary["rewards"] = god_rewards.add_rewards(Path(out) / TEXT_ROOT)
 	return summary
 
