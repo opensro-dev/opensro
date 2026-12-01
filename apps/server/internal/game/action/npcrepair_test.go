@@ -168,10 +168,23 @@ func TestRepairHammerRestoresEverythingFree(t *testing.T) {
 // repairChargeParamID names the fixture's MATTR_REPAIR row.
 const repairChargeParamID = 7
 
-// repairChargeOptions is the repair tests' magic-option table: one
-// MATTR_REPAIR row (its tag 'rep' is what spendRepairCharge dispatches on).
+/*
+================
+repairChargeOptions
+
+The repair tests' magic-option table: one MATTR_REPAIR row (its tag 'rep'
+is what spendRepairCharge dispatches on).
+================
+*/
 type repairChargeOptions struct{}
 
+/*
+================
+MagicOptionByParamID
+
+The fixture's one row, by its param id.
+================
+*/
 func (repairChargeOptions) MagicOptionByParamID(id uint32) (*enterworld.MagicOptionRow, bool) {
 	if id != repairChargeParamID {
 		return nil, false
