@@ -62,6 +62,10 @@ const ALEXANDRIA_OVERLAY_FILE = path.join( "textdata", "alexandria-overlay.json"
 const OPTIONAL_TELEPORT_NAME = "vsro-optional-teleport.json";
 const OPTIONAL_TELEPORT_SOURCE = path.join( extractedRoot, "VsroOptionalTeleport_extracted", OPTIONAL_TELEPORT_NAME );
 const OPTIONAL_TELEPORT_FORMAT = "opensro-vsro-optional-teleport-v1";
+// Written by scripts/temple_trigger_import.py under SRO_FORGOTTEN_WORLD_ENTRY;
+// read by apps/server/internal/game/world/monster (temple.go) and
+// internal/game/world/simulation (temple_attendants.go).
+const TEMPLE_STAGED_FILES = [ "temple-triggers.json", "temple-attendants.json" ];
 
 export const defaultServerGameDataRoot = serverGameDataRoot;
 
@@ -91,6 +95,7 @@ export async function buildServerGameDataBundle( options ) {
 			temporaryRoot,
 			options.optionalTeleportSource ?? OPTIONAL_TELEPORT_SOURCE
 		);
+		await buildTempleProjection( temporaryRoot, textdataRoot );
 		await buildCharacterAuthorityProjection( temporaryRoot, textdataRoot );
 		await buildAreaProjection( temporaryRoot, worldPublicRoot );
 		const regionsById = await buildMovementProjection( temporaryRoot, worldPublicRoot );
@@ -269,6 +274,41 @@ export async function buildAlexandriaOverlayProjection( bundleRoot, variantManif
 		teleports: [ ...teleports ].sort(),
 		buildings: [ ...buildings ].sort()
 	} );
+}
+
+/*
+================
+buildTempleProjection
+
+The Forgotten World's trigger import stages its triggers and attendant
+placements as JSON beside the textdata, which the .txt copy skips; the
+server refuses to boot the entry switch without them. They join the
+textdata byte for byte. The import writes both or neither, so one alone is
+a broken build and is refused. A game root without the import gains no
+file, so its manifest stays byte-identical.
+================
+*/
+export async function buildTempleProjection( bundleRoot, textdataRoot ) {
+	const present = [];
+	for ( const name of TEMPLE_STAGED_FILES ) {
+		if ( await isRegularFile( path.join( textdataRoot, name ) ) ) {
+			present.push( name );
+		}
+	}
+	if ( present.length === 0 ) {
+		return;
+	}
+	if ( present.length !== TEMPLE_STAGED_FILES.length ) {
+		throw new Error(
+			`Forgotten World textdata under ${textdataRoot} has ${present.join( ", " )} but not ` +
+				TEMPLE_STAGED_FILES.filter( ( name ) => !present.includes( name ) ).join( ", " )
+		);
+	}
+	const targetRoot = path.join( bundleRoot, "textdata" );
+	await mkdir( targetRoot, { recursive: true } );
+	for ( const name of TEMPLE_STAGED_FILES ) {
+		await copyFile( path.join( textdataRoot, name ), path.join( targetRoot, name ) );
+	}
 }
 
 /*
