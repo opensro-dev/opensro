@@ -326,11 +326,19 @@ def parts_key(name: str, parts: dict) -> str:
 # moved). What a path's content is belongs to the sources key, which
 # fingerprints what the step actually read. A path under no root keys
 # by its name alone.
+#
+# path_text replaces that rule with another text for a path: a journal
+# from before it keyed a path by its absolute text, and is checked as it
+# was written (Runner.legacy_digest).
 # ================
-def arguments_digest(values, roots=()) -> str:
+def arguments_digest(values, roots=(), path_text=None) -> str:
+	if path_text is None:
+		def path_text(value):
+			return relative_argument_path(value, roots)
+
 	def plain(value):
 		if isinstance(value, Path):
-			return {"@path": relative_argument_path(value, roots)}
+			return {"@path": path_text(value)}
 		if isinstance(value, bytes):
 			return {"@bytes": hashlib.sha256(value).hexdigest()}
 		if isinstance(value, (tuple, list)):
@@ -359,6 +367,39 @@ def relative_argument_path(value: Path, roots) -> str:
 		except ValueError:
 			continue
 	return value.name
+
+
+# ================
+# portable_journal
+#
+# A journal's arguments and steps as this code keys them. A source root
+# inside the staging (the stage 1 import) is named relative to it, so a
+# staging copied or restored under another folder keeps its record: the
+# r-3e603747c staging read "no usable journal: every step runs" one
+# folder over, with every byte in place (#4337).
+#
+# A journal written before that named its staging by absolute path. Its
+# own variant argument says where the staging was, so its roots under it
+# are renamed, and each keeps the text its step's key was taken with
+# (rootKeys): the key is checked as it was written, against the root
+# where it is now.
+# ================
+def portable_journal(arguments: dict, entries: list[dict]) -> tuple[dict, list[dict]]:
+	staging = variant_stamp.recorded_staging(arguments)
+	if staging is None:
+		return arguments, entries
+	moved = []
+	for entry in entries:
+		reads = entry.get("reads")
+		if not isinstance(reads, dict) or not reads.get("roots"):
+			moved.append(entry)
+			continue
+		keys = {variant_stamp.portable_text(root, staging): root for root in reads["roots"]}
+		moved.append({**entry, "reads": {
+			**reads, "roots": sorted(keys),
+			"rootKeys": {portable: root for portable, root in keys.items() if portable != root},
+		}})
+	return {name: variant_stamp.portable_text(text, staging) for name, text in arguments.items()}, moved
 
 
 #============================================================================
@@ -402,7 +443,14 @@ class Runner:
 		# How many of the journal's steps are this build's steps, in
 		# order (load): only those can be judged; the rest are undone.
 		self.matched = 0
+		# The journal's arguments as it keys them (a path inside the
+		# staging relative to it, variant_stamp.portable_path) and as
+		# the driver gave them (located): load sets both.
 		self.arguments: dict | None = None
+		self.located: dict | None = None
+		# Where the staging was when a journal from before the relative
+		# keys was written (load); None for a journal this code wrote.
+		self.legacy_staging: Path | None = None
 		self.fresh = True
 		self.first = 0
 		self.state = EMPTY_STATE
@@ -452,7 +500,7 @@ class Runner:
 			# registration, not halfway through a build.
 			"name": name, "function": function, "arguments": tuple(arguments), "later": later,
 			"argumentsKey": arguments_digest(tuple(arguments), (self.variant, self.code_root, *self.roots)),
-			"roots": [str(Path(root).resolve()) for root in roots],
+			"roots": [variant_stamp.portable_path(Path(root), self.variant) for root in roots],
 		})
 
 	# ================
@@ -480,13 +528,21 @@ class Runner:
 	# variant down again (base 658 s, every step run, #4337).
 	# ================
 	def load(self, arguments: dict) -> bool:
-		self.arguments = arguments
+		self.located = arguments
+		self.arguments = {
+			name: variant_stamp.portable_path(Path(text), self.variant) if Path(text).is_absolute() else text
+			for name, text in arguments.items()
+		}
 		body = state_document.read_document(journal_path(self.variant), JOURNAL_FORMAT, "journal", JOURNAL_VERSION)
-		if not body or body.get("arguments") != arguments:
+		if not body or not isinstance(body.get("arguments"), dict):
 			return False
 		entries = body.get("steps")
 		if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
 			return False
+		recorded, entries = portable_journal(body["arguments"], entries)
+		if recorded != self.arguments:
+			return False
+		self.legacy_staging = variant_stamp.recorded_staging(body["arguments"])
 		names = [step["name"] for step in self.steps]
 		matched = 0
 		while matched < min(len(entries), len(names)) and entries[matched].get("name") == names[matched]:
@@ -502,9 +558,54 @@ class Runner:
 		elif matched < len(names) or matched < len(entries):
 			print(f"variant steps: the step list changed after {names[matched - 1]}: "
 				  f"{matched} of {len(names)} steps keep their record", flush=True)
-		self.journal = entries
+		kept = [self.modern_entry(step, entry) for step, entry in zip(self.steps[:matched], entries[:matched])]
+		self.journal = kept + entries[matched:]
 		self.matched = matched
 		return True
+
+	# ================
+	# legacy_digest
+	#
+	# A step's arguments as a journal from before the relative keys
+	# digested them: each path by its absolute text, a path inside the
+	# staging by where that staging then was.
+	# ================
+	def legacy_digest(self, values) -> str:
+		staging = self.variant.resolve().parent
+
+		def absolute(value: Path) -> str:
+			try:
+				return str(self.legacy_staging / value.resolve().relative_to(staging))
+			except ValueError:
+				return str(value)
+		return arguments_digest(values, path_text=absolute)
+
+	# ================
+	# modern_entry
+	#
+	# An older journal's entry as this code keys it. Its arguments (and
+	# later, the arguments an earlier step's result supplied) were keyed
+	# by absolute path. Where the old digest is what these arguments
+	# gave then, they have not changed, and the entry takes the digest
+	# this code gives them: what the step was built from is kept, only
+	# its spelling moves. An entry whose key is not the key of its own
+	# parts is left alone and reads stale. Without this every step of a
+	# checkpoint recorded before the change read "stale: arguments" on
+	# the spot, moved or not (#4337).
+	# ================
+	def modern_entry(self, step: dict, entry: dict, later: tuple = ()) -> dict:
+		parts = entry.get("parts")
+		if self.legacy_staging is None or not parts or entry.get("key") != parts_key(step["name"], parts):
+			return entry
+		modern = dict(entry)
+		parts = dict(parts)
+		if parts["arguments"] == self.legacy_digest(step["arguments"]):
+			parts["arguments"] = step["argumentsKey"]
+		if later and entry.get("laterKey") == self.legacy_digest(later):
+			modern["laterKey"] = parts["later"] = arguments_digest(later, (self.variant, self.code_root, *self.roots))
+		modern["parts"] = parts
+		modern["key"] = parts_key(step["name"], parts)
+		return modern
 
 	# ================
 	# root_fingerprint
@@ -515,7 +616,7 @@ class Runner:
 	def root_fingerprint(self, root: Path) -> str:
 		key = str(root)
 		if key not in self._root_fingerprints:
-			arguments = self.arguments or {}
+			arguments = self.located or {}
 			self._root_fingerprints[key] = variant_stamp.source_fingerprint(
 				root, arguments.get("native"), arguments.get("imported"))
 		return self._root_fingerprints[key]
@@ -592,8 +693,12 @@ class Runner:
 		if recorded is None:
 			return "unrecorded"
 		digest = hashlib.sha256()
-		for root in recorded.get("roots", []):
-			digest.update(f"root\0{root}\0{self.root_fingerprint(Path(root))}\n".encode("utf-8"))
+		# A root keys under the text its record was taken with (rootKeys,
+		# portable_journal), in that text's order, and is read where it is now.
+		keyed = recorded.get("rootKeys") or {}
+		for label, root in sorted((keyed.get(root, root), root) for root in recorded.get("roots", [])):
+			located = variant_stamp.located_path(root, self.variant)
+			digest.update(f"root\0{label}\0{self.root_fingerprint(located)}\n".encode("utf-8"))
 		for path in sorted(recorded.get("files", {})):
 			target = Path(path)
 			key = variant_stamp.file_key(target, True) if target.is_file() else "gone"
@@ -630,7 +735,7 @@ class Runner:
 				continue
 			owner = next((root for root in self.roots if path == root or root in path.parents), None)
 			if owner is not None:
-				roots.add(str(owner))
+				roots.add(variant_stamp.portable_path(owner, self.variant))
 			elif checkout == path or checkout in path.parents:
 				if path.is_file():
 					# A module's source is opened by its import, which is not a
@@ -989,12 +1094,16 @@ class Runner:
 		step = self.steps[index]
 		entry = None if self.fresh or index >= self.matched else self.journal[index]
 		if entry is not None and index < self.first:
+			if self.legacy_staging is not None and step["later"]:
+				entry = self.modern_entry(step, entry, tuple(step["later"]()))
 			self.records.append(self.reached_entry(step, entry))
 			self.advance(entry["effect"])
 			return variant_codec.decode_result(entry["result"], self.variant), "current"
 		# Every earlier step is settled, so their results are in hand.
 		later = tuple(step["later"]()) if step["later"] else ()
 		later_key = arguments_digest(later, (self.variant, self.code_root, *self.roots)) if later else ""
+		if entry is not None:
+			entry = self.modern_entry(step, entry, later)
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
 		# A replay lays the effect from the store; with a blob gone it
 		# cannot, so the step runs (a cleared or damaged store).

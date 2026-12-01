@@ -440,18 +440,51 @@ def differences(before: dict, after: dict) -> list[str]:
 # ================
 def portable_stamp(stamp: dict) -> dict:
 	arguments = stamp.get("arguments") or {}
+	staging = recorded_staging(arguments)
+	if staging is None:
+		return stamp
+	return {**stamp, "arguments": {name: portable_text(text, staging) for name, text in arguments.items()},
+		"sources": {portable_text(root, staging): digest for root, digest in (stamp.get("sources") or {}).items()}}
+
+
+# ================
+# recorded_staging
+#
+# The staging a record's absolute arguments were written under (the
+# folder that held its variant), or None for a record already keyed
+# relative, or one that names no variant. The stamp and the step journal
+# (variant_steps.py) both read their older records through it.
+# ================
+def recorded_staging(arguments: dict) -> Path | None:
 	variant = arguments.get("variant") or ""
 	if not variant or variant.startswith(STAGING_PREFIX):
-		return stamp
-	staging = Path(variant).parent
+		return None
+	return Path(variant).parent
 
-	def portable(text: str) -> str:
-		try:
-			return STAGING_PREFIX + Path(text).relative_to(staging).as_posix()
-		except ValueError:
-			return text
-	return {**stamp, "arguments": {name: portable(text) for name, text in arguments.items()},
-		"sources": {portable(root): digest for root, digest in (stamp.get("sources") or {}).items()}}
+
+# ================
+# portable_text
+#
+# A recorded absolute path as portable_path keys it, given the staging
+# the record was written under; a path outside that staging is kept.
+# ================
+def portable_text(text: str, staging: Path) -> str:
+	try:
+		return STAGING_PREFIX + Path(text).relative_to(staging).as_posix()
+	except ValueError:
+		return text
+
+
+# ================
+# located_path
+#
+# The path a portable key text names for this variant: the reverse of
+# portable_path.
+# ================
+def located_path(text: str, variant: Path) -> Path:
+	if text.startswith(STAGING_PREFIX):
+		return Path(variant).resolve().parent / text[len(STAGING_PREFIX):]
+	return Path(text)
 
 
 # ================

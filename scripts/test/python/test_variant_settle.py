@@ -198,6 +198,21 @@ class Incremental(unittest.TestCase):
 		self.assertEqual(variant_settle.tree_difference(self.root, {}), "extracted/Data/b/two.bin changed")
 		self.assertIsNotNone(variant_settle.quick_difference(self.root))
 
+	# ================
+	# test_a_moved_tree_is_read_not_trusted_by_size_and_time
+	#
+	# Bytes rewritten in place with the size and time put back, under
+	# folders that moved: a check by size and time passes this tree. The
+	# moved tree is read whole, so the file is named.
+	# ================
+	def test_a_moved_tree_is_read_not_trusted_by_size_and_time(self):
+		before = self.a.stat()
+		self.a.write_bytes(b"ONE.bin"[:before.st_size])
+		os.utime(self.a, ns=(before.st_atime_ns, before.st_mtime_ns))
+		self.moved()
+		self.assertEqual(variant_settle.tree_difference(self.root, {}), "extracted/Data/a/one.bin changed")
+		self.assertIsNotNone(variant_settle.quick_difference(self.root), "the folders' new times were not recorded")
+
 	def test_a_moved_tree_with_an_added_file_or_folder_is_named(self):
 		(self.b.parent / "three.bin").write_bytes(b"three")
 		self.assertEqual(variant_settle.tree_difference(self.root, {}), "extracted/Data/b/three.bin is new")
