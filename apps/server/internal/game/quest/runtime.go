@@ -178,10 +178,11 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill:
-		// A kill counter stops at its target; a collect count is the
-		// raw balance (heldCollectCount).
-		if def.Objective == ObjectiveKill && progress > objectiveRequired(def) {
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme:
+		// A kill counter and a Collection Book theme's registered count
+		// stop at the objective; a collect count is the raw balance
+		// (heldCollectCount).
+		if def.Objective != ObjectiveCollect && progress > objectiveRequired(def) {
 			progress = objectiveRequired(def)
 		}
 		if progress >= objectiveRequired(def) {
@@ -280,6 +281,10 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		return heldCollectCount(c, def) >= def.CollectCount
 	case ObjectiveKill:
 		return recordProgress(record) >= def.KillCount
+	case ObjectiveCollectionTheme:
+		// The native talisman mission's check: registered count ==
+		// CompleteNum (CMissionTalismanCollection::Check).
+		return collectionThemeAccomplished(c, def)
 	default:
 		return false
 	}
@@ -435,11 +440,17 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			setCaptureSupply(character, def.RefID, rt.CalendarNow().Day, false)
 		}
 		progress := uint32(0)
-		if def.Objective == ObjectiveCollect {
+		switch def.Objective {
+		case ObjectiveCollect:
 			// A collect quest accepted while the character already
 			// holds objective items starts at the held count (the
 			// recompute-from-inventory rule the action hook keeps).
 			progress = heldCollectCount(character, def)
+		case ObjectiveCollectionTheme:
+			// The native setup and enter-world paths re-check every mission,
+			// so a theme finished before the acceptance stands complete at
+			// once (the theme-reward quest finding, claim 3.4).
+			progress = collectionThemeRegistered(character, def)
 		}
 		record = BuildActiveQuestRecord(def, progress)
 		if def.Codename == easteu21QuestCodename {
@@ -1105,7 +1116,7 @@ func (rt *Runtime) applyInventoryChange(character *enterworld.Character) ([]wire
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || !collectsItems(def) || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
+		if !ok || !refreshesOnItemChange(def) || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
 			continue
 		}
 		updated, changed := refreshMissions(character, def, record, "", 0)

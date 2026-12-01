@@ -180,6 +180,81 @@ func TestCollectionBookEntryFrameFollowsTheSwitch(t *testing.T) {
 
 /*
 ================
+TestCollectionBookRegistrationTicksTheThemeQuest
+
+A registration runs the quest lane's inventory updater inside the item-use
+transaction and appends its frames to the item-use reply: natively each
+successful registration raises quest event 0x3d once the book's DB write
+succeeded (the theme-reward quest finding, claim 3.1), so the book bit, the
+spent talisman and the quest progress commit together.
+================
+*/
+func TestCollectionBookRegistrationTicksTheThemeQuest(t *testing.T) {
+	t.Setenv(monster.EnvCap110Temple, "on")
+	c, items, body := collectionBookFixture(t, 1)
+	rt, _ := newTestRuntime(c, items)
+
+	hookCalls := 0
+	rt.UpdateQuestInventory = func(acted *enterworld.Character) ([]wire.Frame, bool) {
+		hookCalls++
+		if acted != c {
+			t.Fatal("the updater must receive the acting character")
+		}
+		return []wire.Frame{{Opcode: 0x31ED, Payload: []byte{2, 0, 0, 0, 0}}}, true
+	}
+
+	result := rt.HandleItemUse(testDivision, c, body)
+	// The ordinary item-use reply and the book snapshot come first, then the
+	// generic item-use finish frames every use carries; the quest lane's
+	// updater frame follows them (the assertion is the order and the one call,
+	// not the finish frames' own opcodes).
+	snapshot, progress := -1, -1
+	for i, frame := range result.Frames {
+		switch frame.Opcode {
+		case wire.OpCollectionBookSnapshot:
+			snapshot = i
+		case 0x31ED:
+			progress = i
+		}
+	}
+	if snapshot < 0 || progress < 0 || progress < snapshot || hookCalls != 1 {
+		t.Fatalf("frames = %+v with %d updater call(s), want the snapshot then the quest update", result.Frames, hookCalls)
+	}
+	if c.CollectionBook[collectionbook.ThemeToguiRedBlood] != 1 {
+		t.Fatalf("book %#x, want theme 1 slot 1", c.CollectionBook)
+	}
+}
+
+/*
+================
+TestCollectionBookDuplicateRunsNoQuestUpdater
+
+The 0x1818 refusal is not a registration, so it raises no quest event.
+================
+*/
+func TestCollectionBookDuplicateRunsNoQuestUpdater(t *testing.T) {
+	t.Setenv(monster.EnvCap110Temple, "on")
+	c, items, body := collectionBookFixture(t, 2)
+	rt, _ := newTestRuntime(c, items)
+	if result := rt.HandleItemUse(testDivision, c, body); len(result.Frames) == 0 {
+		t.Fatalf("first use: %+v", result.Frames)
+	}
+
+	hookCalls := 0
+	rt.UpdateQuestInventory = func(*enterworld.Character) ([]wire.Frame, bool) {
+		hookCalls++
+		return []wire.Frame{{Opcode: 0x31ED, Payload: []byte{2, 0, 0, 0, 0}}}, true
+	}
+	if result := rt.HandleItemUse(testDivision, c, body); len(result.Frames) != 1 {
+		t.Fatalf("duplicate reply: %+v", result.Frames)
+	}
+	if hookCalls != 0 {
+		t.Fatalf("a refused duplicate ran the updater %d time(s)", hookCalls)
+	}
+}
+
+/*
+================
 entryHasOpcode
 
 Whether an enter-world seed list carries one opcode.

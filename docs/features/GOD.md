@@ -13,7 +13,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, and the talismans' Collection Book. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
+| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, the talismans' Collection Book and its four theme-reward quests. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
 | `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
 
@@ -299,17 +299,56 @@ game exactly: the talismans do not exist and nothing is admitted, sent or shown.
 
 **Port choices.**
 
-1. **Book only.** No reward quests in this slice; the predicates the quests will read stand as Go
-   functions in `internal/game/collectionbook`.
+1. **Book only.** No reward quest inside the book's own slice; the predicates
+   they read stand as Go functions in `internal/game/collectionbook`. The
+   four theme-reward quests are "Collection Book quests (#4933)" below.
 2. **Confirm, then register.** The confirmation box, then the ordinary item use (see above).
 3. **State on the wire.** The book rides the port's own snapshot frame, sent at enter-world and
    after each registration, because the port's bootstrap is its own.
 4. **Opening the window.** A system-menu entry with the book icon, only where the book is on.
 5. **One switch.** `SRO_CAP110_TEMPLE` covers the whole feature.
 
-Not in this PR: the four theme-reward quests (`QNO_FW_RB1_001`, `QNO_FW_BA1_001`, `QNO_FW_GS1_001`,
-`QNO_FW_RS1_001`, which read "theme accomplished" and "item registered"), a casting bar, and any
-removal of registrations. The quests come with the Forgotten World quests.
+Not in this PR: a casting bar and any removal of registrations.
+
+## Collection Book quests (#4933)
+
+The v1.188 server's four theme-reward quests are a one-time quest each, given and taken back by one
+town NPC: finish the NPC's Collection Book theme (all eight talismans registered) and pick one of
+fourteen weapons of the theme's degree. They are Lua chunks in the v1.188 `Quest.sct`, never compiled
+classes; the evidence is `research/findings/forgotten-world-collection-quests-v1188.md`.
+
+| Quest | Giver = turn-in | Theme | Min level | Reward family |
+| --- | --- | --- | --- | --- |
+| `QNO_FW_RB1_001` | `NPC_KT_DESIGNER` | `THEME_GOD_TOGUI_RED_BLOOD` | 35 | `ITEM_<race>_<weapon>_08_C_RARE` |
+| `QNO_FW_BA1_001` | `NPC_KT_MINISTER` | `THEME_GOD_FLAME_BURNING_ABYSS` | 71 | `..._09_C_RARE` |
+| `QNO_FW_GS1_001` | `NPC_KT_GUILD` | `THEME_GOD_WRECK_GREEN_DEEP_SEE` | 91 | `..._10_B_RARE` |
+| `QNO_FW_RS1_001` | `NPC_SD_M_AREA_SENMUTE` | `THEME_GOD_WRECK_BLAME_SEE` | 101 | `..._11_SET_A_RARE` |
+
+**Offer.** Level ≥ the quest's minimum, with no upper bound, and no prerequisite quest, race, job,
+gender or item. One completion only (`LuaSetAchievementLimit(1)`, no daily reset): a finished quest
+is never offered again.
+
+**Objective.** The v1.188 talisman mission (mission type 13): done when the theme's registered count
+equals its `CompleteNum` (8). It is ticked by the registration, not at the NPC: every successful
+talisman use runs the book's registration and then the quest lane's inventory updater in the same
+item-use transaction, so the book bit, the spent talisman and the quest progress commit together, and
+the eighth registration carries the quest's achieved-now line (`_07`). A theme finished before the
+quest was accepted (or before a relog) stands complete as soon as the quest is taken or the entry
+section is built. The turn-in consumes nothing: the talismans stay registered.
+
+**Reward.** The choose-one window (`SelectionCnt 1`, `IsCheckCountry 1`): fourteen weapons, five
+Chinese (`BLADE`, `BOW`, `SPEAR`, `SWORD`, `TBLADE`) and nine European (`AXE`, `CROSSBOW`, `DAGGER`,
+`DARKSTAFF`, `HARP`, `STAFF`, `SWORD`, `TSTAFF`, `TSWORD`), one item each, and no gold or exp. The
+other race's weapons are not offered, and a forged pick of one is refused. A full bag answers `_05`
+and leaves the quest achieved and unpaid.
+
+**The switch and the skips.** Everything rides `SRO_CAP110_TEMPLE` through the build:
+`scripts/temple_quest_tables.py` imports the quest rows, the contents rows, the game-guide rows and
+the quest strings (with each giver's conversation opener), and the server admits a quest only when
+its row stands. Off, the tool removes exactly what the marker records and restores the text it
+replaced, so the server admits no Collection Book quest. A quest whose giver or rewards the build
+does not carry is left out whole: `QNO_FW_RS1_001` needs `SRO_ALEXANDRIA` (Senmute), and
+`QNO_FW_GS1_001` and `QNO_FW_RS1_001` need `SRO_CAP110_ITEMS` (the degree 10/11 weapons).
 
 ## Attendants (#4891)
 

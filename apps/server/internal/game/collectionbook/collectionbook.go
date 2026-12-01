@@ -167,6 +167,42 @@ func Themes() []Theme {
 
 /*
 ================
+ThemeByCodeName
+
+The theme the script names (LuaSetTalismanMissionData's theme argument,
+the collectionbook_theme.txt ThemeCodeName cell). The second result is
+false for a codename the book does not name: the native quest loader logs
+"false Talisman Code in Quest" and refuses the quest (the theme-reward
+quest finding, claim 1.4).
+================
+*/
+func ThemeByCodeName(codeName string) (Theme, bool) {
+	for _, theme := range themes {
+		if theme.CodeName == codeName {
+			return theme, true
+		}
+	}
+	return Theme{}, false
+}
+
+/*
+================
+themeByID
+
+The theme row one ID names; false when the table has none.
+================
+*/
+func themeByID(themeID uint32) (Theme, bool) {
+	for _, theme := range themes {
+		if theme.ID == themeID {
+			return theme, true
+		}
+	}
+	return Theme{}, false
+}
+
+/*
+================
 Items
 
 The 32 native item rows, in table order. Read-only.
@@ -248,6 +284,22 @@ func ItemRegistered(book map[uint32]uint32, codename string) bool {
 
 /*
 ================
+RegisteredCount
+
+How many of the theme's slots stand registered: the popcount of its mask
+over SlotsPerTheme bits (section 3). A theme the table does not name is
+zero, as is a book with nothing registered.
+================
+*/
+func RegisteredCount(book map[uint32]uint32, themeID uint32) uint32 {
+	if _, known := themeByID(themeID); !known {
+		return 0
+	}
+	return uint32(bits.OnesCount32(book[themeID] & ((1 << SlotsPerTheme) - 1)))
+}
+
+/*
+================
 ThemeAccomplished
 
 Whether the theme's registered count equals its CompleteNum, the native
@@ -256,14 +308,9 @@ accomplished.
 ================
 */
 func ThemeAccomplished(book map[uint32]uint32, themeID uint32) bool {
-	for _, theme := range themes {
-		if theme.ID != themeID {
-			continue
-		}
-		if book == nil {
-			return false
-		}
-		return bits.OnesCount32(book[theme.ID]&((1<<SlotsPerTheme)-1)) == int(theme.CompleteNum)
+	theme, known := themeByID(themeID)
+	if !known {
+		return false
 	}
-	return false
+	return RegisteredCount(book, themeID) == uint32(theme.CompleteNum)
 }
