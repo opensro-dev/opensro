@@ -22,6 +22,7 @@ import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
 import { trackReads } from "../graph/reads.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { claimKeptOutput, claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import {
@@ -107,7 +108,7 @@ export async function contentDigestOfFileSet( filePaths, keyBase = null ) {
 		}
 		let digest = "missing";
 		try {
-			digest = sha256Hex( await readFile( entry ) );
+			digest = await outdoorFileDigest( entry );
 		} catch ( error ) {
 			// Absence is a digestible fact; a permission or I/O failure
 			// is not "missing" and must not be folded into an identity.
@@ -239,7 +240,7 @@ async function sharedRecordOutputsStand( record, root ) {
 		if ( info.size !== reference.size ) {
 			return false;
 		}
-		if ( sha256Hex( await readFile( filePath ) ) !== reference.sha256 ) {
+		if ( (await outdoorFileDigest( filePath, info )) !== reference.sha256 ) {
 			return false;
 		}
 	}

@@ -55,6 +55,7 @@ import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { codeHash } from "../shared/codeStamp.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH } from "./constants.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
@@ -849,7 +850,7 @@ export async function regionOutputStands( record, targetPath ) {
 	if ( info.size !== record.outputSize ) {
 		return false;
 	}
-	return sha256Hex( await readFile( targetPath ) ) === record.outputSha256;
+	return (await outdoorFileDigest( targetPath, info )) === record.outputSha256;
 }
 
 /*
@@ -936,7 +937,7 @@ async function referencedDigest( reference, root, digestCache ) {
 	if ( inFlight ) {
 		return inFlight;
 	}
-	const pending = readFile( publicPathToFile( reference, root ) ).then( ( bytes ) => sha256Hex( bytes ) );
+	const pending = outdoorFileDigest( publicPathToFile( reference, root ) );
 	digestCache.set( key, pending );
 	try {
 		return await pending;
@@ -1199,7 +1200,7 @@ table is optional), so adding or removing it changes the digest.
 */
 async function fileDigestOrAbsent( file ) {
 	try {
-		return sha256Hex( await readFile( file ) );
+		return await outdoorFileDigest( file );
 	} catch ( error ) {
 		if ( error.code === "ENOENT" ) return "absent";
 		throw error;

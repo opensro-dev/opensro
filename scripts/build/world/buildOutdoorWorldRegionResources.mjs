@@ -27,6 +27,7 @@ sector; without the digest the old bundle named ids the new index lacked
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
+import { openOutdoorFileDigests, saveOutdoorFileDigests } from "./outdoorFileDigests.mjs";
 import { claimKeptOutput, detachedString, namedPublicPaths } from "../shared/publicationLedger.mjs";
 import {
 	OUTDOOR_WORLD_AREA,
@@ -443,7 +444,16 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 	// what lets those identities flow to the publication gate.
 	return withOutdoorPublicationLock(
 		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
-		() => buildOutdoorWorldRegionResourcesUnlocked( options )
+		async () => {
+			// The digest cache belongs to the default tree's build state; a
+			// custom records root (a test's temp tree) hashes every file.
+			if ( options.recordsRoot === undefined ) await openOutdoorFileDigests();
+			try {
+				return await buildOutdoorWorldRegionResourcesUnlocked( options );
+			} finally {
+				await saveOutdoorFileDigests();
+			}
+		}
 	);
 }
 
