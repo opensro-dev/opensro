@@ -162,6 +162,14 @@ export async function collectAssetPackGroups( {
 	const uiIconImages = allGameImages.filter( file => imagePackGroup( file ) === "ui-icons" );
 	const particleTextureImages = allGameImages.filter( file => imagePackGroup( file ) === "particle-textures" );
 	const astcTextureVariants = allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-astc" );
+	// The retail tile list, plus any tile another step published (the later
+	// client's tomb floors) that the path rule places with them.
+	const missionMinimap = [
+		...new Set( [
+			...missionMinimapTilePaths,
+			...allGameImages.filter( file => imagePackGroup( file ) === "mission-minimap" )
+		] )
+	];
 
 	const compressedJson = (
 		await listPublicAssetFiles( {
@@ -266,7 +274,7 @@ export async function collectAssetPackGroups( {
 		{ name: "game-audio", load: "manual", files: gameAudio },
 		{ name: "title-crowd-vat", load: "lazy", targetBytes: VAT_PACK_TARGET_BYTES, files: titleCrowdVat },
 		{ name: "mission-npc-vat", load: "lazy", targetBytes: VAT_PACK_TARGET_BYTES, files: missionNpcVat },
-		{ name: "mission-minimap", load: "lazy", files: [ ...missionMinimapTilePaths ] },
+		{ name: "mission-minimap", load: "lazy", files: missionMinimap },
 		{ name: "game-models", load: "lazy", files: gameModels },
 		...dedicated.groups,
 		{
