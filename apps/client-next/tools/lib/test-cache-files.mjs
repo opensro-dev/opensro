@@ -20,7 +20,7 @@ folder.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { mainStatePath } from "../../../../scripts/lib/generatedRoot.mjs";
+import { checkoutStatePath, mainStatePath } from "../../../../scripts/lib/generatedRoot.mjs";
 
 const CACHE_ENTRY = "client-test-cache";
 const RECORDS_FILE = /^index-[0-9a-f]{16}\.json$/;
@@ -99,5 +99,5 @@ statsPath
 ================
 */
 export function statsPath( repoRoot, env = process.env ) {
-	return path.join( env.SRO_TEST_CACHE_DIR ?? path.join( repoRoot, CACHE_SUBDIR ), "stats.json" );
+	return path.join( env.SRO_TEST_CACHE_DIR ?? checkoutStatePath( repoRoot, CACHE_ENTRY ), "stats.json" );
 }
