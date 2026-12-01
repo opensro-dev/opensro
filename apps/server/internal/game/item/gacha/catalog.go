@@ -766,6 +766,46 @@ func (c *Catalog) ApplyPoolV2(items enterworld.ItemRefSource) error {
 	return c.rebuildPairs()
 }
 
+/*
+================
+ApplySealChances
+
+Rewrites every sealed equipment prize's win chance to the port-only
+per-tier chances (owner 2026-12-01: the Magic POP seal rates), in
+ChancePer10000 units indexed by enterworld.SealStar, SealMoon and
+SealSun. The shipped tables are never edited; the rewrite runs after
+LoadCatalog, so the waste pools keep their authored weights and a lost
+roll pays its consolation exactly as before. Unsealed prizes keep their
+authored chance.
+================
+*/
+func (c *Catalog) ApplySealChances(items enterworld.ItemRefSource, chances [3]uint32) error {
+	source, ok := items.(interface {
+		ItemRefByID(uint32) (*enterworld.ItemRef, bool)
+	})
+	if !ok {
+		return fmt.Errorf("gacha: seal chances itemdata source requires ID lookup")
+	}
+	for _, chance := range chances {
+		if chance > 10000 {
+			return fmt.Errorf("gacha: seal chance %d exceeds 10000", chance)
+		}
+	}
+	for entry, prize := range c.prizesByEntry {
+		ref, found := source.ItemRefByID(prize.RewardRefObjID)
+		if !found || ref == nil {
+			return fmt.Errorf("gacha: seal chances entry %d reward %d is missing", entry, prize.RewardRefObjID)
+		}
+		tier, sealed := enterworld.EquipmentSeal(ref)
+		if !sealed {
+			continue
+		}
+		prize.ChancePer10000 = chances[tier]
+		c.prizesByEntry[entry] = prize
+	}
+	return nil
+}
+
 // RewardCodenames admits the complete reward reference closure to world data.
 // Return detached storage so callers cannot mutate catalog ownership.
 func (c *Catalog) RewardCodenames() []string {

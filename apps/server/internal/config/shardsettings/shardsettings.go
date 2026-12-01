@@ -496,6 +496,9 @@ var Settings = []Setting{
 	// v1.150 machine. Server and browser: the pool rides the public
 	// references, not the catalogue.
 	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
+	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
 	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
 	// only: the catalogue publishes no Magic Pop pool, so nothing it
 	// publishes changes; a pool export is its own change (#2542).
@@ -729,18 +732,23 @@ var Settings = []Setting{
 	// is capped at the Moon class's width, so a Sun expects about twice
 	// a Moon's kills; the cap supersedes the eleven-a-week calibration.
 	{Env: "SRO_SUN_DROP_RATE", NomadVar: "sun_drop_rate", Default: "2", Catalogue: true},
+	// Owner, 2026-12-01: the degree-8 Sun class widens to the degree-9
+	// class's effective width, so no degree's field Sun is the harder one
+	// (progression/suncurve.go); the shipped shard names it explicitly
+	// because the rate above defaults on.
+	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
 	// always leave exactly one Magic Pop ticket; "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},
 	{Env: "SRO_UNIQUE_POP_TICKET", NomadVar: "unique_pop_ticket", Default: "on", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): a unique in the top loot
-	// band (own level within ten of the highest installed level: degree 9
-	// at cap 90, degree 11 at cap 110) rolls its equipment at that level;
-	// every other unique keeps its own level. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (redefined 2026-11-30): every unique's equipment
+	// rolls at the level cap's degree (degree 9 at cap 90, 10 at cap 100,
+	// 11 at cap 110), whatever the unique's own level; its ordinary pieces
+	// take the top strength tier. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_MAX_LEVEL_LOOT", NomadVar: "unique_max_level_loot", Default: "off", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): every unique kill leaves one
-	// Seal of Star of the top degree and a Moon one in ten; no guaranteed
-	// Sun. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (rates 2026-11-30): every unique kill leaves one
+	// Seal of Star of the top degree and a Moon one in five; the Sun drops
+	// at the unique's own chance. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_SEAL_DROPS", NomadVar: "unique_seal_drops", Default: "off", Catalogue: true},
 	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
 	// as build-locked STR and INT copies, each admitting only a character

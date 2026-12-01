@@ -317,6 +317,13 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// Port-only, not native, beta balance (owner 2026-10-20): the degree-9
 	// Sun class of the rare table widens by the rate. The event rule still
 	// wins over it - Sun then drops nothing, which must not be silent.
+	// Port-only, not native (owner 2026-12-01): the degree-8 Sun class of
+	// the rare table widens to the degree-9 class's effective width, so a
+	// field Sun is no harder at degree 8 than at degree 9.
+	game.items.SunCurveFix = progression.SunCurveFixFromEnv()
+	if game.items.SunCurveFix {
+		log.Infof("loot: degree-8 Seal of Sun drops level with degree 9 (%s)", progression.EnvSunCurveFix)
+	}
 	game.items.SunRate = progression.SunRateFromEnv()
 	if game.items.SunRate.Active() {
 		log.Infof("loot: degree-9 Seal of Sun drops at class mass up to x%d on levels 76-90, capped at the Moon class (#1605 P1) (%s=%d)", game.items.SunRate.MassMultiplier(), progression.EnvSunDropRate, game.items.SunRate.Rate())

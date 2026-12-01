@@ -105,6 +105,9 @@ type BetaRates struct {
 	// SunDropRate is the degree-9 Sun class rate (progression.SunRate);
 	// while it runs, Rare's named tables carry the widened Sun class.
 	SunDropRate int `json:"sunDropRate,omitempty" doc:"Port-only beta balance: the degree-9 Seal of Sun class of the rare table is 30 times this rate as wide on levels 76-90, so each Sun item's chance is that multiple of its native one; every other class is unchanged. Rare's named tables already carry the widened chances."`
+	// SunCurveFix is the degree-8 Sun floor (progression.SunCurveFix);
+	// while it runs, Rare's named tables carry the widened class.
+	SunCurveFix bool `json:"sunCurveFix,omitempty" doc:"Port-only beta balance: the degree-8 Seal of Sun class of the rare table is widened to the degree-9 class's effective width, so a field Sun expects the same kills at either degree; every other class is unchanged. Rare's named tables already carry the widened chances."`
 }
 
 /*
@@ -121,10 +124,14 @@ object the native rules apply.
 */
 type UniqueRules struct {
 	GapExempt     bool   `json:"gapExempt,omitempty" doc:"Port-only: a unique's drops ignore the killer's level gap (SRO_UNIQUE_GAP_EXEMPT); without it the native gap admission decides."`
-	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly one Magic Pop card after admission and the per-kill drop cap, so neither can take it (SRO_UNIQUE_POP_TICKET); the card is guaranteed, not a chance."`
+	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly two Magic Pop cards after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
 	PopTicketItem uint32 `json:"popTicketItem,omitempty" doc:"The item id of the guaranteed Magic Pop card (popTicketItem); present only while popTicket runs."`
-	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: a top-band unique's equipment tables roll at the shard's highest installed level instead of the unique's own (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
-	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill guarantees one Seal of Star plus a one-in-ten Seal of Moon draw (SRO_UNIQUE_SEAL_DROPS)."`
+	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: every unique's equipment tables roll at the level cap's degree (9 at cap 90, 10 at cap 100, 11 at cap 110) instead of the unique's own level, and its ordinary pieces take the top strength tier (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
+	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill guarantees one Seal of Star and a one-in-five Seal of Moon; the Seal of Sun follows the unique's own chance in sunChances (SRO_UNIQUE_SEAL_DROPS)."`
+	// SunChances maps a base unique codename to its guaranteed Seal of Sun
+	// chance per 10000 kills. A build-locked STR/INT copy shares its
+	// base's chance; a unique absent from the map leaves no Sun.
+	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs."`
 }
 
 /*
@@ -201,11 +208,12 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		}
 	}
 	sunRate := progression.SunRateFromEnv()
-	if beta := progression.BetaGrowthFromEnv(); beta.Enabled || sunRate.Active() {
+	sunCurveFix := progression.SunCurveFixFromEnv()
+	if beta := progression.BetaGrowthFromEnv(); beta.Enabled || sunRate.Active() || sunCurveFix {
 		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate,
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
 			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
-			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate()}
+			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}
 		sealBand := progression.BetaSealRatesFromEnv().Enabled()
 		for _, m := range monsters {
 			level := uint8(m.Level)
@@ -215,13 +223,14 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 			// The published rare attempt is the one the roll composes:
 			// the seal band's row while the band runs, the Sun-widened
 			// class while the rate runs, both together on levels 86-90.
-			if !(sealBand && loot.InSealBand(level)) && !(sunRate.Active() && loot.SunScaleCovers(level)) {
+			if !(sealBand && loot.InSealBand(level)) && !(sunRate.Active() && loot.SunScaleCovers(level)) &&
+				!(sunCurveFix && loot.SunFloorCovers(level)) {
 				continue
 			}
 			if file.Beta.Rare == nil {
 				file.Beta.Rare = map[string][]DropChance{}
 			}
-			file.Beta.Rare[m.Table] = dropChances(loot.ComposedRareChances(level, m.Country, sealBand, sunRate.MassMultiplier()), itemID)
+			file.Beta.Rare[m.Table] = dropChances(loot.ComposedRareChances(level, m.Country, sealBand, sunRate.MassMultiplier(), sunCurveFix), itemID)
 		}
 		// A malformed mix stops the GameWorld at boot, and sro-catalogue
 		// refuses it before building, so an error here is never published.
@@ -238,6 +247,9 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
 		if rules.PopTicket {
 			unique.PopTicketItem = itemID(gacha.CardCodename)
+		}
+		if rules.SealDrops {
+			unique.SunChances = action.UniqueSunChances()
 		}
 		file.Unique = unique
 	}
