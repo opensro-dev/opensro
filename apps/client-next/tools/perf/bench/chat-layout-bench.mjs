@@ -23,8 +23,7 @@ shapes), channels and names mixed the way the log mixes them.
 ===========================================================================
 */
 import "../../../tests/helpers/native-source-loader.mjs";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 
 const { chatLayout } = await import( "../../../src/engine/foundation/ui/chat-layout.ts" );
 const { decodeAuthoredLayout } = await import( "../../../src/engine/foundation/ui/authored-layout.ts" );
@@ -117,7 +116,7 @@ Times the rebuilds and reports the median against the budget.
 */
 function main() {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 	);
 	const wrapCache = new Map();
 	const lines = makeLines();
