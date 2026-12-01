@@ -246,6 +246,9 @@ func (rt *Runtime) handleItemUse(
 	// point is judged and the cast started after this door closes
 	// (reverseuser.go).
 	var reverseParty *reversePartyMove
+	// A siege manual the closure admitted: judged, spent and raised
+	// after this door closes (siege_manual.go).
+	var siegeManual *siegeManualUse
 	// The object the 0x3449 sparkle plays on: the user, unless the item
 	// names a pet (petItemVisualTarget).
 	var visualGID uint32
@@ -523,6 +526,12 @@ func (rt *Runtime) handleItemUse(
 			// cannot run inside this character door: admit here, clear
 			// and spend after the door closes (finishCrestDeleteUse).
 			crestDelete = rt.admitCrestDeleteUse(character, ref, tail, &result)
+			return false
+		}
+		if family == itemUseSiegeManual {
+			// The fortress authority and the guild store take their own
+			// locks: admit here, judge and raise after the door closes.
+			siegeManual = admitSiegeManualUse(tail, nowMs)
 			return false
 		}
 		if family == itemUseGuildRecall {
@@ -909,6 +918,7 @@ func (rt *Runtime) handleItemUse(
 		warehouseUse: warehouseUse,
 		recallUse:    recallUse,
 		reverseParty: reverseParty,
+		siegeManual:  siegeManual,
 	}, &result)
 	return result
 }

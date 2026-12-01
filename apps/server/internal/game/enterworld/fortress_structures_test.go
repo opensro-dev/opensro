@@ -18,8 +18,8 @@ import (
 TestJanganFortressStartsWithItsStructures
 
 The shipped event zones place Jangan's fort stone (zone 84), its three
-guard towers and its three gates in INS_FORT_JA; the barricades (kind 2)
-and the unplaced defensive sites hold nothing.
+guard towers and its three gates in INS_FORT_JA; the barricades (kind 2),
+the headquarters sites and the unplaced defensive sites hold nothing.
 ================
 */
 func TestJanganFortressStartsWithItsStructures(t *testing.T) {
@@ -55,6 +55,16 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 	}
 	if barricade, ok := byZone[109]; !ok || !barricade.StartVacant || template.Refs[barricade.RefObjID].TypeID4 != 6 {
 		t.Errorf("zone 109 should be a vacant barricade site: %+v", barricade)
+	}
+	// The headquarters sites have no hit points either, but an attacker's
+	// camp manual raises its camp there: each is a vacant nest naming the
+	// camp the site becomes.
+	for zone := uint32(127); zone <= 136; zone++ {
+		site, ok := byZone[zone]
+		ref := template.Refs[site.RefObjID]
+		if !ok || !site.StartVacant || !ref.Structure || ref.Codename != "STRUCTURE_HEADQUARTERS_01" {
+			t.Errorf("zone %d should be a vacant headquarters site, ref %q vacant %v", zone, ref.Codename, site.StartVacant)
+		}
 	}
 }
 

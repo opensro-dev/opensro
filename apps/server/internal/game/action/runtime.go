@@ -424,6 +424,9 @@ type Runtime struct {
 	// fortressRoster times the structure rosters (fortress_roster.go).
 	fortressRosterMu sync.Mutex
 	fortressRoster   fortressRosterClock
+	// fortressCamps owns which guild placed each standing camp
+	// (siege_manual.go).
+	fortressCamps fortressCampLedger
 
 	// GachaCatalog is the strict gachaitemset/gachanpcmap authority: the
 	// v1.150 tables, or the v1.696 ones under EnvMagicPopV1696. The
