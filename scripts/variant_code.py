@@ -17,6 +17,7 @@ code they never ran (#4251, #4337).
 from __future__ import annotations
 
 import ast
+import builtins
 import hashlib
 import re
 import sysconfig
@@ -185,7 +186,9 @@ def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> str:
 # wrong key.
 # ================
 CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
-CONTENT_DIGESTS_VERSION = 1
+# 2: an unseen module-level def keys as nothing (unseen_definitions); a
+# digest of version 1 kept it and would key the same file differently.
+CONTENT_DIGESTS_VERSION = 2
 
 
 def load_content_digests(path: Path) -> None:
@@ -259,6 +262,91 @@ class BodyStripper(ast.NodeTransformer):
 
 
 # ================
+# unseen_definitions
+#
+# The module-level defs of tree that key as nothing: a function the step
+# never started, that nothing at import time can reach. BodyStripper left
+# its signature in the key, so adding any helper to a shared module made
+# every step that used the module stale: #4944's new
+# character_model_seeds in cap110_item_import.py, which no step calls,
+# moved 22 steps' code keys on the way to the next release (#4337).
+#
+# A def stays in the key (stripped) when anything could see it without
+# starting it: a decorator (it runs at import and may register the
+# function), a default or annotation that evaluates more than plain
+# names and values, a dunder name (Python calls those on its own), a
+# builtin's name, a name the module binds more than once (the def may
+# replace another binding a started function calls), or a name a
+# module-level statement or class body reads (a dispatch table that a
+# started function walks). Class methods always stay: their dunders and
+# overrides are reached without a call site. The build's scripts look up
+# no module function by a string name (no star import, no getattr on a
+# module), so a def outside these cases is reached only through a call
+# from a function that started, whose own body is in the key.
+# ================
+SIMPLE_EXPRESSIONS = (ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.List, ast.Set,
+	ast.Dict, ast.BinOp, ast.UnaryOp, ast.Load, ast.operator, ast.unaryop)
+
+
+def simple_expression(node) -> bool:
+	return node is None or all(isinstance(inner, SIMPLE_EXPRESSIONS) for inner in ast.walk(node))
+
+
+def module_level_nodes(tree: ast.Module):
+	# Every node that runs when the module loads: module statements and
+	# class bodies, not function bodies (a def's decorators, defaults and
+	# annotations are judged in unseen_definitions).
+	stack = list(tree.body)
+	while stack:
+		node = stack.pop()
+		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+			continue
+		yield node
+		stack.extend(ast.iter_child_nodes(node))
+
+
+def unseen_definitions(tree: ast.Module, keep: frozenset) -> set[int]:
+	bound: dict[str, int] = {}
+	read: set[str] = set()
+	for node in module_level_nodes(tree):
+		if isinstance(node, ast.Name):
+			if isinstance(node.ctx, ast.Load):
+				read.add(node.id)
+			else:
+				bound[node.id] = bound.get(node.id, 0) + 1
+		elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+			bound[node.name] = bound.get(node.name, 0) + 1
+		elif isinstance(node, ast.alias):
+			name = (node.asname or node.name).split(".")[0]
+			bound[name] = bound.get(name, 0) + 1
+	for node in tree.body:
+		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+			bound[node.name] = bound.get(node.name, 0) + 1
+	# A name a function declares global may be rebound when it runs.
+	for node in ast.walk(tree):
+		if isinstance(node, ast.Global):
+			for name in node.names:
+				bound[name] = bound.get(name, 0) + 2
+	unseen = set()
+	for node in tree.body:
+		if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name in keep:
+			continue
+		arguments = node.args
+		evaluated = [*arguments.defaults, *arguments.kw_defaults, node.returns,
+			*(argument.annotation for argument in
+				[*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+				if argument is not None)]
+		if node.decorator_list or not all(simple_expression(value) for value in evaluated):
+			continue
+		if node.name.startswith("__") or hasattr(builtins, node.name):
+			continue
+		if bound.get(node.name, 0) != 1 or node.name in read:
+			continue
+		unseen.add(id(node))
+	return unseen
+
+
+# ================
 # code_content
 #
 # What a code file keys by. A Python file is its syntax tree, which
@@ -278,8 +366,9 @@ def code_content(path: Path, content: bytes, ran: bool, keep=None) -> bytes:
 		tree = ast.parse(content)
 	except (SyntaxError, ValueError):
 		return content
-	if not ran:
-		tree = BodyStripper().visit(tree)
-	elif keep is not None:
-		tree = BodyStripper(frozenset(keep)).visit(tree)
+	if not ran or keep is not None:
+		kept = frozenset() if not ran else frozenset(keep)
+		unseen = unseen_definitions(tree, kept)
+		tree.body = [node for node in tree.body if id(node) not in unseen]
+		tree = BodyStripper(kept).visit(tree)
 	return ast.dump(tree).encode("utf-8")

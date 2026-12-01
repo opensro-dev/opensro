@@ -715,6 +715,55 @@ class VariantSteps(unittest.TestCase):
 				sys.modules.pop(name, None)
 
 	# ================
+	# test_a_new_function_nothing_reaches_is_not_code
+	#
+	# #4944 added character_model_seeds to cap110_item_import.py, a module
+	# 22 variant steps run, and no step calls it; its signature alone made
+	# all 22 stale on the way to the next release (#4337). A new def the
+	# step never started keys as nothing, in a module it ran and in one it
+	# only imported. One a decorator registers, or one a module-level
+	# table names, is reached without a call site the step's code shows,
+	# and stays its code.
+	# ================
+	def test_a_new_function_nothing_reaches_is_not_code(self):
+		repo = Path(self.temp.name) / "repo"
+		scripts = repo / "scripts"
+		scripts.mkdir(parents=True)
+		(scripts / "stepmod.py").write_text(
+			"import shared\nimport table\n\nCALLS = {'n': 0}\n\n\n"
+			"def run(variant):\n"
+			"\tCALLS['n'] += 1\n"
+			"\tout = variant / 'extracted'\n"
+			"\tout.mkdir(parents=True, exist_ok=True)\n"
+			"\t(out / 'step.txt').write_text(str(shared.used() + table.X + len(shared.HANDLERS)))\n"
+			"\treturn {'n': 1}\n",
+			encoding="utf-8",
+		)
+		base = "HANDLERS = []\n\n\ndef register(f):\n\tHANDLERS.append(f)\n\treturn f\n\n\ndef used():\n\treturn 1\n"
+		(scripts / "shared.py").write_text(base, encoding="utf-8")
+		(scripts / "table.py").write_text("X = 1\n", encoding="utf-8")
+		stepmod = self.load_module(scripts, "stepmod")
+		steps = [("step", stepmod.run, (self.variant,))]
+
+		def edit(name, text):
+			(scripts / name).write_text(text, encoding="utf-8")
+			run_build(self.variant, steps, repository_root=repo)
+			return stepmod.CALLS["n"]
+
+		try:
+			run_build(self.variant, steps, repository_root=repo)
+			# A new helper in a module the step ran, and in one it imported.
+			self.assertEqual(edit("shared.py", base + "\n\ndef seeds(rows, column='x'):\n\treturn rows\n"), 1)
+			self.assertEqual(edit("table.py", "X = 1\n\n\ndef added():\n\treturn 2\n"), 1)
+			# Registered by a decorator at import: reached, so code.
+			self.assertEqual(edit("shared.py", base + "\n\n@register\ndef hook():\n\treturn 1\n"), 2)
+			# Named by a module-level table: reached, so code.
+			self.assertEqual(edit("shared.py", base + "\n\ndef late():\n\treturn 1\n\n\nTABLE = [late]\n"), 3)
+		finally:
+			for name in ("stepmod", "shared", "table"):
+				sys.modules.pop(name, None)
+
+	# ================
 	# test_a_node_declaration_the_step_never_reaches_is_not_code
 	#
 	# The step's Python names tool.mjs, which calls one helper of
