@@ -129,7 +129,6 @@ apps/client-next/tests/runtime/wolf-howl.test.mjs
 apps/client-next/tests/runtime/world-decoder.test.mjs
 apps/client-next/tests/runtime/world-music.test.mjs
 apps/client-next/tests/runtime/world-surfaces.test.mjs
-apps/client-next/tools/audit-retail-panels.mjs
 apps/client-next/tools/beta/build.mjs
 apps/client-next/tools/dev/updates-plugin.mjs
 apps/client-next/tools/perf/presentation/harness.mjs
