@@ -189,7 +189,9 @@ func (rt *Runtime) repairInventorySlot(division string, c *enterworld.Character,
 	}
 	gold := int64(min(goldOf(c), math.MaxInt64)) - cost
 	c.Gold = &gold
-	rt.spendRepairCharge(c, index)
+	if delta, spent := rt.spendRepairCharge(c, index); spent {
+		frames.actor = append(frames.actor, delta)
+	}
 	return frames, 0
 }
 
@@ -222,13 +224,15 @@ func (rt *Runtime) itemRepairable(ref *enterworld.ItemRef, row enterworld.Invent
 spendRepairCharge
 
 The reference server's repair charge spend: a MATTR_REPAIR count above 1
-loses one.
+loses one, and the item's owner is sent the item's options again
+(ItemOptionsDeltaFrame), so the count drops on their screen. A count of
+one spends nothing and sends nothing.
 ================
 */
-func (rt *Runtime) spendRepairCharge(c *enterworld.Character, index int) {
+func (rt *Runtime) spendRepairCharge(c *enterworld.Character, index int) (wire.Frame, bool) {
 	source := rt.deps.MagicOptionDefinitions()
 	if source == nil {
-		return
+		return wire.Frame{}, false
 	}
 	row := &c.MissionInventory[index]
 	for i, encoded := range row.MagicOptions {
@@ -238,8 +242,10 @@ func (rt *Runtime) spendRepairCharge(c *enterworld.Character, index int) {
 		}
 		if count := uint32(encoded >> 32); count > 1 {
 			row.MagicOptions[i] = uint64(count-1)<<32 | encoded&0xffffffff
+			return wire.ItemOptionsDeltaFrame(uint8(row.Slot), row.MagicOptions), true
 		}
 	}
+	return wire.Frame{}, false
 }
 
 /*
@@ -272,8 +278,10 @@ func (rt *Runtime) hammerRepair(division string, c *enterworld.Character) wearFr
 		if len(taken.actor) == 0 {
 			continue
 		}
-		rt.spendRepairCharge(c, index)
 		out.actor = append(out.actor, taken.actor...)
+		if delta, spent := rt.spendRepairCharge(c, index); spent {
+			out.actor = append(out.actor, delta)
+		}
 		out.public = append(out.public, taken.public...)
 	}
 	return out
