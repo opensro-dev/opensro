@@ -156,7 +156,7 @@ func TestGroundCollisionStatusStopsAtUnchangedEndpoint(t *testing.T) {
 	from := spawnAt(0x6B4F, 30, 110)
 	to := spawnAt(0x6B4F, 35, 110)
 	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: &fakeClipValidator{report: ClipReport{Outcome: ClipBlocked, Rest: to, NativeResult: 1}}}}
-	accepted, _, blocked := rt.groundStep(from, simulation.NavOwner{}, to)
+	accepted, _, blocked := rt.groundStep("test:walker", from, simulation.NavOwner{}, to)
 	if accepted != to || !blocked {
 		t.Fatalf("native stop status lost when endpoint unchanged: %+v blocked=%v", accepted, blocked)
 	}
@@ -182,21 +182,21 @@ func TestGroundStepRestsAtObjectContactDespiteEndpointVerdict(t *testing.T) {
 	endpointGuard := &PathGuard{Mode: PathGuardEnforce, Validator: fakePathValidator{PathReport{Verdict: PathEndpointBlocked}}}
 
 	rt := &Runtime{ClientClip: clippedClip, PathGuard: endpointGuard}
-	accepted, _, blocked := rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked := rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != rest || !blocked {
 		t.Fatalf("clipped step did not rest at the contact: %+v blocked=%v", accepted, blocked)
 	}
 
 	arrivedClip := &ClientClip{Mode: ClipApply, Validator: &fakeClipValidator{report: ClipReport{Outcome: ClipArrived, Rest: goal}}}
 	rt = &Runtime{ClientClip: arrivedClip, PathGuard: endpointGuard}
-	accepted, _, blocked = rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked = rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != from || !blocked {
 		t.Fatalf("unconstrained endpoint-blocked step not refused: %+v blocked=%v", accepted, blocked)
 	}
 
 	coverageGuard := &PathGuard{Mode: PathGuardEnforce, Validator: fakePathValidator{PathReport{Verdict: PathNoCoverage}}}
 	rt = &Runtime{ClientClip: clippedClip, PathGuard: coverageGuard}
-	accepted, _, blocked = rt.groundStep(from, simulation.NavOwner{}, goal)
+	accepted, _, blocked = rt.groundStep("test:walker", from, simulation.NavOwner{}, goal)
 	if accepted != from || !blocked {
 		t.Fatalf("coverage refusal of a clipped step not honoured: %+v blocked=%v", accepted, blocked)
 	}

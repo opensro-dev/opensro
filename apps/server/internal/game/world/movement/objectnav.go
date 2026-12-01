@@ -65,7 +65,12 @@ type objectNavPlacement struct {
 	yaw           float64
 	linkEdgeCount int
 	ordinal       int
-	links         []objectNavLink
+	// regionID and localUID are the bundle's placement identity: the
+	// objectstring row's object id packs regionID over localUID, which is
+	// how a structure zone finds its nav placement (event_zone_gate.go).
+	regionID uint16
+	localUID uint32
+	links    []objectNavLink
 }
 
 // objectNavEdges is one decoded edge group (columnar, like the wire):
@@ -118,8 +123,11 @@ type objectNavMesh struct {
 	internal         objectNavEdges
 	// eventNames is the payload's event-name list; cellEvents gives each
 	// cell's index into it, or noCellEvent (nil when the mesh has none).
-	eventNames []string
-	cellEvents []int8
+	// cellEventBytes keeps the raw extra byte, whose direction bits decide
+	// which event the crossing may fire (event_zone_gate.go).
+	eventNames     []string
+	cellEvents     []int8
+	cellEventBytes []byte
 
 	minX, minY, minZ float64
 	maxX, maxY, maxZ float64
@@ -408,8 +416,10 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 			if event, ok := cellEventIndex(c.raw[base+8]); ok {
 				if mesh.cellEvents == nil {
 					mesh.cellEvents = newCellEvents(cellCountInt)
+					mesh.cellEventBytes = make([]byte, cellCountInt)
 				}
 				mesh.cellEvents[i] = event
+				mesh.cellEventBytes[i] = c.raw[base+8]
 			}
 		}
 	}
@@ -524,6 +534,8 @@ type navObjectRecordJSON struct {
 	Yaw           json.Number `json:"yaw"`
 	LinkEdgeCount json.Number `json:"linkEdgeCount"`
 	LinkEdges     string      `json:"linkEdges"`
+	RegionID      json.Number `json:"regionId"`
+	LocalUID      json.Number `json:"localUid"`
 }
 
 /*
@@ -579,6 +591,8 @@ func decodeObjectPlacements(raw json.RawMessage) (placements []objectNavPlacemen
 			z:             z,
 			yaw:           yaw,
 			linkEdgeCount: linkEdgeCount,
+			regionID:      jsonU16(row.RegionID),
+			localUID:      jsonU32(row.LocalUID),
 		})
 	}
 	return placements, len(rows)
@@ -825,6 +839,10 @@ type resolvedObjectNav struct {
 	placement      objectNavPlacement
 	meshes         []*objectNavMesh
 	cosYaw, sinYaw float64 // immutable outdoor placement rotation, computed at cache construction
+	// gateZone is the structure-zone codename this placement's objectstring
+	// row names, or "" when it is no gate (event_zone_gate.go). A mesh cell
+	// named "event"/"EVENT" then carries this zone.
+	gateZone string
 	// reach bounds everything the chord scans consult for this placement
 	// (objectnav_reach.go): a chord that misses it can find nothing here.
 	reach objectReach
@@ -907,6 +925,7 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 	if index == nil {
 		return nil
 	}
+	zones := v.loadStructureZones()
 	set := make([]resolvedObjectNav, 0, len(placements))
 	for _, placement := range placements {
 		var meshes []*objectNavMesh
@@ -915,6 +934,7 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 		}
 		if len(meshes) > 0 {
 			entry := resolvedObjectNav{placement: placement, meshes: meshes, cosYaw: math.Cos(placement.yaw), sinYaw: math.Sin(placement.yaw)}
+			entry.gateZone = zones.zoneForPlacement(placement, surface.seedRegionID)
 			if !v.scanEveryPlacement {
 				entry.reach = newObjectReach(&entry)
 			}
@@ -922,74 +942,4 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 		}
 	}
 	return set
-}
-
-// ---- the sealed-deck verdict ----
-
-// objectDeckStand is the winning nearest-Y candidate: the object cell the
-// spawn stands on, when one beats the terrain plane.
-/*
-================
-objectDeckStand
-================
-*/
-type objectDeckStand struct {
-	set              []resolvedObjectNav
-	objectIndex      int
-	mesh             *objectNavMesh
-	cellIndex        int
-	planeY           float64
-	placement        objectNavPlacement
-	anchorX, anchorZ float64 // world-grid origin of the placement's region
-	// surface/setDX/setDZ/meshIndex address the stand as a value
-	// simulation.NavObjectCell (navowner.go): the cached set is
-	// objectNavSetForOffset(surface, setDX, setDZ).
-	surface      *groundSurface
-	setDX, setDZ int
-	meshIndex    int
-}
-
-// objectCellPlaneYAt reports whether the object-LOCAL point (lx, lz) lies
-// inside cell's XZ triangle and, when it does, the cell plane's
-// barycentric Y there. The small negative tolerance absorbs edge-exact
-// spawns (the native containment is inclusive at cell borders).
-/*
-================
-objectCellPlaneYAt
-================
-*/
-func objectCellPlaneYAt(mesh *objectNavMesh, cell int, lx, lz float64) (float64, bool) {
-	const eps = -1e-4
-	a := mesh.cellA[cell]
-	b := mesh.cellB[cell]
-	cc := mesh.cellC[cell]
-	ax, ay, az := float64(mesh.vertices[a*3]), float64(mesh.vertices[a*3+1]), float64(mesh.vertices[a*3+2])
-	bx, by, bz := float64(mesh.vertices[b*3]), float64(mesh.vertices[b*3+1]), float64(mesh.vertices[b*3+2])
-	cx, cy, cz := float64(mesh.vertices[cc*3]), float64(mesh.vertices[cc*3+1]), float64(mesh.vertices[cc*3+2])
-	den := (bz-cz)*(ax-cx) + (cx-bx)*(az-cz)
-	if math.Abs(den) < 1e-9 {
-		return 0, false
-	}
-	l0 := ((bz-cz)*(lx-cx) + (cx-bx)*(lz-cz)) / den
-	l1 := ((cz-az)*(lx-cx) + (ax-cx)*(lz-cz)) / den
-	l2 := 1 - l0 - l1
-	if l0 < eps || l1 < eps || l2 < eps {
-		return 0, false
-	}
-	return l0*ay + l1*by + l2*cy, true
-}
-
-// objectLaneSealed runs the sealed-lane BFS from startCell: crossing an
-// internal edge from its srcCell is blocked by flag 0x2, from its dstCell
-// by 0x1 (client CRTNavMeshObj_WalkOwnedCells's side-block bits). The lane is sealed when no OPEN
-// outline edge (flags 0x0) belongs to a reachable cell - the only edge
-// kind whose reflect path lets the native walk exit the object
-// (client CRTNavMeshTerrain_StepPlacedObject's exitObjectToTerrain tail).
-/*
-================
-objectLaneSealed
-================
-*/
-func objectLaneSealed(mesh *objectNavMesh, startCell int) bool {
-	return objectLinkedLaneSealed([]resolvedObjectNav{{meshes: []*objectNavMesh{mesh}}}, 0, mesh, startCell)
 }

@@ -154,6 +154,10 @@ StructureByZone
 The structure instance standing on a layer's event zone. A gate the
 trigger names but that did not spawn reports false; the action then does
 nothing rather than inventing an object.
+
+The per-population index (structureZones) answers in O(1); a stale entry
+(the actor despawned or was replaced) rebuilds it once before answering
+false. The first query builds the index by one scan.
 ================
 */
 func (s *MonsterState) StructureByZone(division string, lease instance.Lease, zone uint32) (monster.Instance, bool) {
@@ -163,10 +167,64 @@ func (s *MonsterState) StructureByZone(division string, lease instance.Lease, zo
 	if state == nil {
 		return monster.Instance{}, false
 	}
-	for _, row := range state.instances.values() {
-		if row.Ref.Structure && row.Nest.EventStructID == zone {
-			return row, true
-		}
+	if state.structureZones == nil {
+		indexStructureZonesLocked(state)
+	}
+	if _, indexed := state.structureZones[zone]; !indexed {
+		// Built and no entry: a spawn keeps the index current, so the zone
+		// has no standing structure. No rescan (a gate that never spawned
+		// is probed on every crossing).
+		return monster.Instance{}, false
+	}
+	if row, live := structureZoneInstanceLocked(state, zone); live {
+		return row, true
+	}
+	// The index names an actor another lane replaced without going through
+	// removeInstanceLocked (a GM spawn or a whole-row restore). Rebuild
+	// once, then the answer is authoritative for this call.
+	indexStructureZonesLocked(state)
+	if row, live := structureZoneInstanceLocked(state, zone); live {
+		return row, true
 	}
 	return monster.Instance{}, false
+}
+
+/*
+================
+structureZoneInstanceLocked
+
+The indexed instance when it still stands on the zone.
+================
+*/
+func structureZoneInstanceLocked(state *divisionMonsterState, zone uint32) (monster.Instance, bool) {
+	gid, indexed := state.structureZones[zone]
+	if !indexed {
+		return monster.Instance{}, false
+	}
+	row, live := state.instances.lookup(gid)
+	if !live || !row.Ref.Structure || row.Nest.EventStructID != zone {
+		return monster.Instance{}, false
+	}
+	return row, true
+}
+
+/*
+================
+indexStructureZonesLocked
+
+Rebuilds a population's zone -> gid index in one pass. Only structure
+instances with a zone are indexed; a later spawn or removal keeps the
+index current (attemptNestSpawn, removeInstanceLocked).
+================
+*/
+func indexStructureZonesLocked(state *divisionMonsterState) {
+	state.structureZones = make(map[uint32]uint32)
+	for _, row := range state.instances.values() {
+		if !row.Ref.Structure || row.Nest.EventStructID == 0 {
+			continue
+		}
+		if _, seen := state.structureZones[row.Nest.EventStructID]; !seen {
+			state.structureZones[row.Nest.EventStructID] = row.Gid
+		}
+	}
 }

@@ -27,8 +27,10 @@ EnableGroundWalk
 func (rt *Runtime) EnableGroundWalk() {
 	rt.groundEnabled = true
 	rt.Worlds.ConfigureGroundWalk(simulation.GroundWalkConfig{
-		Now:  func() int64 { return rt.Now().UnixMilli() },
-		Step: rt.groundStep,
+		Now: func() int64 { return rt.Now().UnixMilli() },
+		StepFor: func(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+			return rt.groundStep(key, from, owner, to)
+		},
 	})
 }
 
@@ -60,12 +62,12 @@ No character or world-store callbacks may be introduced here: the shared
 world store already owns its lock and may be called inside a read door.
 ================
 */
-func (rt *Runtime) groundStep(from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+func (rt *Runtime) groundStep(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
 	requested := to
 	blocked := false
 	var acceptedOwner simulation.NavOwner
 	if rt.ClientClip != nil {
-		to, acceptedOwner, blocked = rt.ClientClip.processOwnedStep("ground-step", from, owner, to)
+		to, acceptedOwner, blocked = rt.ClientClip.processOwnedStepGate(key, from, owner, to, rt.gateFor(key))
 	}
 	if rt.PathGuard != nil {
 		// A step the clip already constrained rests at the native

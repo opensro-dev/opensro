@@ -744,6 +744,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	}
 	instance.CurrentHP = instance.EffectiveMaxHP()
 	state.instances.set(gid, instance)
+	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
 	if instance.Announces() {

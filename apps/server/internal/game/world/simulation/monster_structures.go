@@ -264,6 +264,21 @@ func (s *MonsterState) StructureZone(divisionID string, world instance.ID, zone 
 
 /*
 ================
+divisionMonsterState.indexStructureZone
+
+Records a freshly spawned structure under its event zone, so the gate
+rule finds the standing gate in O(1) (StructureByZone). removeInstanceLocked
+drops the entry when that copy goes.
+================
+*/
+func (state *divisionMonsterState) indexStructureZone(ref monster.MonsterRef, zone, gid uint32) {
+	if state.structureZones != nil && ref.Structure && zone != 0 {
+		state.structureZones[zone] = gid
+	}
+}
+
+/*
+================
 removeInstanceLocked
 
 Drops one instance and everything keyed by it, as Defeat does, without
@@ -273,6 +288,10 @@ the nest's death bookkeeping.
 func (s *MonsterState) removeInstanceLocked(state *divisionMonsterState, gid uint32, row monster.Instance) {
 	// A removed copy no longer stands: the unique tracker forgets it,
 	// or the reference would read alive forever.
+	if state.structureZones != nil && row.Ref.Structure && row.Nest.EventStructID != 0 &&
+		state.structureZones[row.Nest.EventStructID] == gid {
+		delete(state.structureZones, row.Nest.EventStructID)
+	}
 	state.markUniqueDeath(row.Ref.RefObjID, gid)
 	state.instances.remove(gid)
 	s.releaseAnchorHeldBy(state, gid)

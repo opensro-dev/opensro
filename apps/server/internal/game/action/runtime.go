@@ -377,6 +377,9 @@ type Runtime struct {
 	// gatePulleys maps a gate pulley's RefObjID to its gate's event zone
 	// (ConfigurePortals, fortress_gates.go).
 	gatePulleys map[uint32]uint32
+	// gateZones holds every event zone's id and type (eventzonedata
+	// Param1), the doorway rule's data (gate_blocking.go).
+	gateZones map[string]gateZone
 	// structureUpgrades is the siege structure upgrade table by codename
 	// (ConfigurePortals, fortress_upgrade.go).
 	structureUpgrades structureUpgradeTable

@@ -76,6 +76,11 @@ type Runtime struct {
 	// rules and may use authoritative character privileges. Nil is accepted
 	// only by narrow tests with no restricted-area catalog.
 	CanEnterRegion func(character *enterworld.Character, regionID uint16) bool
+	// GateRule is the event-zone doorway rule (event_zone_gate.go): the
+	// action lane binds it once per shard, and each clip copies it with the
+	// mover named. movement owns the crossing detection and the stop
+	// geometry, never the gate state. The zero value passes every crossing.
+	GateRule simulation.GateRule
 	// WalkAllowed is the port-only leash of a quest arena that stands in an open region (the rituals): false for
 	// a pose the character may not walk to, so a destination click there is refused and a direction walk stops at the
 	// edge. Nil allows every pose.

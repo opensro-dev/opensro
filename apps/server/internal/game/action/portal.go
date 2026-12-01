@@ -265,7 +265,7 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 		return err
 	}
 	rt.Fortresses = fortress.New(fortresses)
-	if rt.gatePulleys, err = loadGatePulleys(dir); err != nil {
+	if rt.gatePulleys, rt.gateZones, err = loadGatePulleys(dir); err != nil {
 		return err
 	}
 	if rt.structureUpgrades, err = loadStructureUpgrades(dir); err != nil {

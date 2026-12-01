@@ -293,7 +293,7 @@ func (v *WaterValidator) planCaveRouteFrom(from monster.Pose, fromOwner simulati
 	// The plan's work is every scan it pays for (#1678): the head's
 	// direct chord is a floor scan, often the plan's dearest step, so
 	// it counts by its size; Probes stays the path queries alone.
-	head, work := v.planMonsterPathFrom(from, fromOwner, goal)
+	head, work := v.planMonsterPathFrom(from, fromOwner, goal, simulation.GateRule{})
 	if routeClear(head, goal) {
 		return monster.NewNavigationRoute(goal, []monster.Pose{goal}).WithProbes(1).WithWork(work)
 	}
@@ -365,7 +365,7 @@ plan counts it by that size rather than as one call (#1678).
 ================
 */
 func (v *WaterValidator) caveChordClear(from, to monster.Pose) (bool, int) {
-	path, work := v.planMonsterPathFrom(from, simulation.NavOwner{}, to)
+	path, work := v.planMonsterPathFrom(from, simulation.NavOwner{}, to, simulation.GateRule{})
 	return routeClear(path, to), work
 }
 

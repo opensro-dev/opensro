@@ -124,6 +124,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		// set. Mutable actor state remains in MonsterState.
 		owned := *ops
 		owned.BasicAttack = attack
+		owned.actorWorld = dispatch.key.lease.ID
 		// The step starts from the leg-start snapshot (monsterlegsnapshot.go),
 		// not a resolve inside this lock: a mover set by a slower lane
 		// (an abnormal retime, a GM or impact set) while the leg waited
@@ -223,6 +224,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			if !ok {
 				continue
 			}
+			ops.actorWorld = batch.key.lease.ID
 			ops.advanceAndPublish(divisionID, actor, players, nowMs, sessions, push)
 		}
 		ops.Monsters.releaseLegSnapshot(view)

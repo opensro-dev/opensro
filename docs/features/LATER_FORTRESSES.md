@@ -46,6 +46,11 @@ Jangan's page 1001, and the battle aide's fortress map reads the same page row.
 The server bundle's structure-zones projection merges every `objectstring.*portonly.ifo` beside the native
 `objectstring.ifo`. A zone two files place differently stops the build.
 
+A fortress gate blocks movement while it stands shut: its BMS cells name the generic event `EVENT`, the
+structure-zone placement gives that name the gate's zone, and the server stops a mover at the doorway
+until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
+#4894). Leaving an open gate's cells never blocks.
+
 | Part | Bandit (real inputs) | Hotan (real inputs) |
 | --- | --- | --- |
 | Regions | 16 (`RN_FORT_BIJEOKDAN`, sectors x 77-80, z 67-70; they already exist natively and are replaced) | 40 (`RN_FORT_HOTAN`) |

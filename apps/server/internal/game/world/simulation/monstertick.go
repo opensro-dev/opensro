@@ -16,6 +16,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -161,6 +162,15 @@ type MonsterMoverOps struct {
 	// (native source pNavCell). Production wires it; when set, every leg that
 	// departs from the monster's own live pose uses it (planPath below).
 	PlanPathFrom func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// PlanPathFromWorld is PlanPathFrom with the actor's instance world, for
+	// a clip that needs the mover (the event-zone doorway rule): the leg
+	// fills actorWorld from the population batch before each actor's step.
+	// Production wires it; tests may leave it nil.
+	PlanPathFromWorld func(world instance.ID, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// actorWorld is the world of the actor being stepped: the leg sets it
+	// from the batch's population lease (planPath reads it for the doorway
+	// rule). Zero means no world, and PlanPathFrom answers.
+	actorWorld instance.ID
 	// AI route policy, separate from raw clipping used by sight/help probes.
 	PlanRoute func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationRoute
 	// PlanGlobalRoute is PlanRoute with the homing budget: the global
@@ -756,7 +766,7 @@ hasPlanner
 ================
 */
 func (ops *MonsterMoverOps) hasPlanner() bool {
-	return ops.PlanPathFrom != nil || ops.PlanPath != nil
+	return ops.PlanPathFromWorld != nil || ops.PlanPathFrom != nil || ops.PlanPath != nil
 }
 
 /*
@@ -772,6 +782,9 @@ destination selection clips from HOME).
 func (ops *MonsterMoverOps) planPath(caller navCaller, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath {
 	ops.Navigation.clip(caller)
 	ops.leg.noteClip(caller)
+	if ops.PlanPathFromWorld != nil && ops.actorWorld != 0 {
+		return ops.PlanPathFromWorld(ops.actorWorld, from, fromOwner, goal)
+	}
 	if ops.PlanPathFrom != nil {
 		return ops.PlanPathFrom(from, fromOwner, goal)
 	}

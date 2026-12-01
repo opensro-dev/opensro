@@ -57,14 +57,14 @@ func TestNativeOutdoorReflection(t *testing.T) {
 	for _, flag := range []byte{0, 0x80} {
 		mesh.outline.flags[0] = flag
 		var point objectContactPoint
-		_, ok := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, objectContactOptions{exits: true})
+		_, ok := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, simulation.GateRule{}, "", objectContactOptions{exits: true})
 		if !ok || !point.valid || !point.continuation || point.x != 50.141422271728516 || point.z != point.x {
 			t.Fatalf("reflection %x: %+v", flag, point)
 		}
 	}
 	mesh.outline.flags[0] = 2
 	var point objectContactPoint
-	_, ok := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, objectContactOptions{exits: true})
+	_, ok := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, simulation.GateRule{}, "", objectContactOptions{exits: true})
 	if !ok || point.continuation || point.x != 49.858577728271484 {
 		t.Fatalf("rail became an exit: %+v", point)
 	}

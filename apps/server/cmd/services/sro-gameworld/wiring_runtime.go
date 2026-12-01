@@ -19,6 +19,7 @@ import (
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/market"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/security/auth"
@@ -291,6 +292,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// region: the open-terrain search outdoors, the cave's
 		// region route inside a dungeon floor (#1645/#1646).
 		planes := game.planes
+		// The doorway rule is bound once for the shard: PlanPathFromWorld
+		// copies it and names the actor's world, so a leg allocates no
+		// closure (the caravan tick budget measures this path).
+		var gateRule simulation.GateRule
+		if game.items != nil {
+			gateRule = game.items.GateRule(game.divisionID)
+		}
 		ticker.Monsters = &simulation.MonsterMoverOps{
 			Navigation: navigation,
 			Monsters:   game.deps.MonsterState,
@@ -308,6 +316,15 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			},
 			PlanPath:     game.water.PlanMonsterPath,
 			PlanPathFrom: game.water.PlanMonsterPathFrom,
+			// The actor's gateway rule needs the population's instance
+			// world: a shut gate blocks that layer's AI, not another's
+			// (event_zone_gate.go, movement). The rule value is copied per
+			// plan; no closure is built here.
+			PlanPathFromWorld: func(world instance.ID, from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) *monster.NavigationPath {
+				rule := gateRule
+				rule.Mover = simulation.GateMover{World: world}
+				return game.water.PlanMonsterPathFromGated(from, fromOwner, goal, rule)
+			},
 			PlanRoute: func(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) *monster.NavigationRoute {
 				plane, ok := planes.Between(from.RegionID, goal.RegionID)
 				if !ok {
