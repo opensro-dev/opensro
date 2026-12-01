@@ -2627,6 +2627,37 @@ receive
 				if ( cue ) play( cue );
 				return true;
 			}
+			if ( op === 0x3040 ) {
+				// The reference server's item delta after a repair charge is
+				// spent: [slot][mask] then the mask's fields; the repair flow
+				// sends only the options bit 0x20 ([count] then 8-byte option
+				// records). The v1.150 client registers no handler for it,
+				// so retail keeps the stale count until the next full item
+				// read; this client applies the item's new option list.
+				if ( p.length < 3 || p[1] !== 0x20 || p[2]! > 12 || p.length !== 3 + 8 * p[2]! ) {
+					throw Error( "Invalid item delta" );
+				}
+				const n = p[0]!;
+				const item = slots.get( n );
+				if ( !item ) {
+					// As the durability arm (#2877): an update for a slot
+					// this client no longer holds is dropped and reported,
+					// never the end of the session.
+					degrade( {
+						code: "item-delta-unknown-slot",
+						message: "Item delta for unheld slot " + n,
+						frame: { opcode: op, payload: p }
+					} );
+					return true;
+				}
+				const view = viewOf( p ), magic: string[] = [];
+				for ( let i = 0; i < p[2]!; i++ ) {
+					magic.push( view.getBigUint64( 3 + 8 * i, true ).toString() );
+				}
+				slots.set( n, { ...item, magic } );
+				published = null;
+				return true;
+			}
 			if ( op === 11 ) {
 				const parsed = shopCatalog( p, arenaStore ),
 					next = {

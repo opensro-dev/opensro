@@ -164,3 +164,112 @@ func TestRepairHammerRestoresEverythingFree(t *testing.T) {
 	}
 	assertItemUseRefusedUnchanged(t, rt, c, use, errCodeNothingToRepair)
 }
+
+// repairChargeParamID names the fixture's MATTR_REPAIR row.
+const repairChargeParamID = 7
+
+/*
+================
+repairChargeOptions
+
+The repair tests' magic-option table: one MATTR_REPAIR row (its tag 'rep'
+is what spendRepairCharge dispatches on).
+================
+*/
+type repairChargeOptions struct{}
+
+/*
+================
+MagicOptionByParamID
+
+The fixture's one row, by its param id.
+================
+*/
+func (repairChargeOptions) MagicOptionByParamID(id uint32) (*enterworld.MagicOptionRow, bool) {
+	if id != repairChargeParamID {
+		return nil, false
+	}
+	return &enterworld.MagicOptionRow{ParamID: repairChargeParamID, Tag: 0x726570}, true
+}
+
+/*
+================
+TestRepairSpendsOneChargeAndTellsTheOwner
+
+A MATTR_REPAIR count above one loses one at the repair, and the repair's
+frames carry the item's options again so the owner's count drops
+(ItemOptionsDeltaFrame). A count of one is the stone's last charge: the
+repair check (RepairableByOptions) refuses the repair outright.
+================
+*/
+func TestRepairSpendsOneChargeAndTellsTheOwner(t *testing.T) {
+	for _, charges := range []uint64{2, 1} {
+		rt, c := repairFixture(t, "NPC_CH_SMITH")
+		rt.deps.(*enterworld.Deps).MagicOptions = repairChargeOptions{}
+		c.MissionInventory[0].MagicOptions = []uint64{charges<<32 | repairChargeParamID}
+		out := rt.HandleNpcRepair(testDivision, c, wire.NewWriter(6).U32(3001).U8(repairOneSlot).U8(wearWeaponSlot).Payload())
+		wantDurability := int64(71)
+		if charges == 1 {
+			wantDurability = 30
+		}
+		if durabilityAt(c, wearWeaponSlot) != wantDurability {
+			t.Fatalf("%d charges: durability %d", charges, durabilityAt(c, wearWeaponSlot))
+		}
+		var delta *wire.Frame
+		for i := range out.Frames {
+			if out.Frames[i].Opcode == wire.OpItemDelta {
+				delta = &out.Frames[i]
+			}
+		}
+		if charges > 1 {
+			want := wire.ItemOptionsDeltaFrame(wearWeaponSlot, []uint64{1<<32 | repairChargeParamID}).Payload
+			if delta == nil || !bytes.Equal(delta.Payload, want) {
+				t.Fatalf("%d charges: delta %+v, want %x", charges, delta, want)
+			}
+			if count := uint32(c.MissionInventory[0].MagicOptions[0] >> 32); count != 1 {
+				t.Fatalf("%d charges: row count %d, want 1", charges, count)
+			}
+		} else {
+			if delta != nil {
+				t.Fatalf("one charge: sent %+v", delta)
+			}
+			if count := uint32(c.MissionInventory[0].MagicOptions[0] >> 32); count != 1 {
+				t.Fatalf("one charge: row count %d, want 1", count)
+			}
+		}
+	}
+}
+
+/*
+================
+TestRepairHammerSpendsOneChargeAndTellsTheOwner
+
+The repair hammer spends the same charge (and tells the owner) as the
+smith's repair.
+================
+*/
+func TestRepairHammerSpendsOneChargeAndTellsTheOwner(t *testing.T) {
+	rt, c := repairFixture(t, "NPC_CH_SMITH")
+	rt.deps.(*enterworld.Deps).MagicOptions = repairChargeOptions{}
+	hammer := &enterworld.ItemRef{RefObjID: 3829, Codename: "ITEM_MALL_REPAIR_HAMMER", Country: 3,
+		TypeIDs: [4]int64{3, 3, 13, 7}, ReqQuadTypes: [4]int64{-1, -1, -1, -1},
+		NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "maxStack": 10})}
+	rt.deps.(*enterworld.Deps).Items.(staticItemSource)[hammer.Codename] = hammer
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: 21, RefObjID: hammer.RefObjID,
+		Codename: hammer.Codename, TypeFlags: hammer.TypeFlags(), StackCount: 2})
+	c.MissionInventory[0].MagicOptions = []uint64{2<<32 | repairChargeParamID}
+	out := rt.HandleItemUse(testDivision, c, wire.NewWriter(3).U8(21).U16(hammer.TypeFlags()).Payload())
+	var delta *wire.Frame
+	for i := range out.Frames {
+		if out.Frames[i].Opcode == wire.OpItemDelta {
+			delta = &out.Frames[i]
+		}
+	}
+	want := wire.ItemOptionsDeltaFrame(wearWeaponSlot, []uint64{1<<32 | repairChargeParamID}).Payload
+	if delta == nil || !bytes.Equal(delta.Payload, want) {
+		t.Fatalf("hammer delta %+v, want %x", delta, want)
+	}
+	if count := uint32(c.MissionInventory[0].MagicOptions[0] >> 32); count != 1 {
+		t.Fatalf("hammer: row count %d, want 1", count)
+	}
+}
