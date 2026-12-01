@@ -191,6 +191,33 @@ class QuestTablesTest(unittest.TestCase):
 		self.assertEqual([row[2] for row in got["questdata.txt"]], list(CODES[1:]))
 
 	# ================
+	# test_an_imported_article_brings_its_region_header
+	#
+	# v1.188 files each quest under a header that names no quest (210000 for
+	# QNO_FW_RB1_001). Without it the client refuses the whole guide
+	# ("Orphan quest guide article"). A header over an unowned quest stays
+	# out, and one the variant already has is not appended twice.
+	# ================
+	def test_an_imported_article_brings_its_region_header(self):
+		def head(identity):
+			return ["1", str(identity), "korean", "0", "40", "SRO_GGW_QSD_" + str(identity), "SRO_GGW_MENU_QSD_" + str(identity)]
+
+		def article(code, identity, parent):
+			row = guide(code, identity)
+			row[4] = str(parent)
+			return row
+
+		later = later_fixture()
+		later["gameguidedata.txt"] = [head(210000), article("QNO_FW_RB1_001", 210001, 210000),
+			head(220000), article("QNO_FW_BA1_001", 220001, 220000), head(250000), article("QNO_FW_RB1_010", 250001, 250000)]
+		got = quest_tables.quest_rows(later, variant_fixture(), CODES)
+		self.assertEqual([row[1] for row in got["gameguidedata.txt"]], ["210000", "210001", "220000", "220001"])
+		variant = variant_fixture()
+		variant["gameguidedata.txt"].append(head(220000))
+		got = quest_tables.quest_rows(later, variant, CODES)
+		self.assertEqual([row[1] for row in got["gameguidedata.txt"]], ["210000", "210001", "220001"])
+
+	# ================
 	# test_a_used_quest_id_refuses_and_so_does_an_empty_client
 	# ================
 	def test_a_used_quest_id_refuses_and_so_does_an_empty_client(self):

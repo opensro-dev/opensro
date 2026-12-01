@@ -54,6 +54,7 @@ from pathlib import Path
 import re
 
 import alexandria_npcs as characters
+import arabia_quest_tables as arabia
 import cap110_blue_berserk as blue
 import import_vsro_alexandria as tables
 import cap110_item_import as item_import
@@ -71,6 +72,9 @@ QUEST_CODE = re.compile(r"QNO_FW_(RB1|BA1|GS1|RS1)_001(?!\d)")
 TEXT_FILE = "textquest.txt"
 TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textquest_otherstring.txt")
 CONTENTS_COLUMNS = 13
+# gameguidedata.txt: a row's depth (0 a region header, 1 an article under one)
+# and, for an article, the header it sits under (arabia_quest_tables.py).
+GUIDE_DEPTH_COLUMN, GUIDE_PARENT_COLUMN = arabia.GUIDE_DEPTH_COLUMN, arabia.GUIDE_PARENT_COLUMN
 # Table, the column naming a row, and whether a row belongs to the quests by its
 # key or by any of its fields (the game guide names the quest in a symbol column).
 QUEST_TABLE, CONTENTS_TABLE, GUIDE_TABLE = "questdata.txt", "questcontentsdata.txt", "gameguidedata.txt"
@@ -146,9 +150,11 @@ def is_quest_row(name, row, codes):
 # ================
 def quest_rows(later, variant, codes):
 	out = {}
+	heads = guide_heads(later[GUIDE_TABLE], codes)
 	for name, key in KEYS.items():
 		have = {row[key] for row in variant[name] if len(row) > key}
-		chosen = [row for row in later[name] if is_quest_row(name, row, codes) and row[key] not in have]
+		chosen = [row for row in later[name] if (is_quest_row(name, row, codes) or name == GUIDE_TABLE and row[key] in heads)
+			and row[key] not in have]
 		if name == CONTENTS_TABLE:
 			chosen = [row[:CONTENTS_COLUMNS] for row in chosen]
 		out[name] = chosen
@@ -159,6 +165,24 @@ def quest_rows(later, variant, codes):
 	if not out[QUEST_TABLE]:
 		raise ValueError("the later client holds none of the Collection Book quests")
 	return out
+
+
+# ================
+# guide_heads
+#
+# The ids of the guide's region headers (depth 0) that head an imported quest
+# article. v1.188 files each quest under a header of its own (210000 The
+# Phantom of the Crimson Blood, 220000 The Burning Abyss, 230000 The Green
+# Abyss, 240000 The Sea of Resentment) that names no quest, so the quest-code
+# filter alone left the four articles orphaned, and the client refused the
+# whole guide and with it the HUD ("Orphan quest guide article", quest-guide.ts;
+# 87 asset test files on the #4337 release bench, as Arabia's r204h).
+# ================
+def guide_heads(rows, codes):
+	parents = {row[GUIDE_PARENT_COLUMN] for row in rows
+		if len(row) > GUIDE_PARENT_COLUMN and row[GUIDE_DEPTH_COLUMN] == "1" and is_quest_row(GUIDE_TABLE, row, codes)}
+	return {row[KEYS[GUIDE_TABLE]] for row in rows
+		if len(row) > GUIDE_PARENT_COLUMN and row[GUIDE_DEPTH_COLUMN] == "0" and row[KEYS[GUIDE_TABLE]] in parents}
 
 
 # ================
@@ -275,6 +299,11 @@ def add_temple_quest_tables(vsro_root, native, output):
 		new_rows = quest_rows(later, variant, codes)
 		later_texts = [read.rows(name) for name in TEXT_SOURCES]
 		symbols = text_symbols(later_texts, codes, tuple(quest.giver for quest in chosen))
+		# A header's title is a later help string (SRO_GGW_MENU_QSD_FW01_MSG);
+		# the client refuses a guide row without its title text.
+		heads = arabia.head_help_rows(read, new_rows[GUIDE_TABLE])
+		later_texts.append(heads)
+		symbols += tuple(row[characters.TEXT_KEY_COLUMN] for row in heads if row[characters.TEXT_KEY_COLUMN] not in symbols)
 		text_path = safe_target(text_root, TEXT_FILE)
 		raw, appended, replaced = merge_text(text_path.read_bytes(), later_texts, symbols)
 		ended = {}
