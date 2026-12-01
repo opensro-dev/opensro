@@ -20,7 +20,10 @@ const {
 	endParticleFrame,
 	writeParticleRow
 } = await import( "../../src/engine/runtime/renderer/characters/particle-streams.ts" );
-const { PARTICLE_RECORD, recordLive } = await import( "../../src/engine/foundation/animation/particle-records.ts" );
+const { ACTOR_PALETTE, PARTICLE_RECORD, recordLive } = await import(
+	"../../src/engine/foundation/animation/particle-records.ts"
+);
+const { faceEffectMesh } = await import( "../../src/engine/foundation/rendering/effect-billboard.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 
 const CAPACITY = 1024;
@@ -28,10 +31,16 @@ const CAPACITY = 1024;
 /*
 ================
 fixture
+
+One emitter stream under a program header scale (1 unless given), drawn
+as a billboard when billboard names its view mode.
 ================
 */
-function fixture() {
+/** @param {{ scale?: number, billboard?: "camera" | "y" }} [options] */
+function fixture( { scale = 1, billboard = undefined } = {} ) {
 	const identity = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
+	// A camera on world axes, as cameraAxes reads it (columns 0, 1 and 3).
+	const view = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1 );
 	const graph = [ {
 		parent: -1,
 		parents: [ 0, 0, 0 ],
@@ -48,7 +57,13 @@ function fixture() {
 		rotations: []
 	} ];
 	const model = {
-		nodes: [ { name: "root", parent: -1, translation: [ 0, 0, 0 ], rotation: [ 0, 0, 0, 1 ], scale: [ 1, 1, 1 ] } ],
+		nodes: [ {
+			name: "effect-scale",
+			parent: -1,
+			translation: [ 0, 0, 0 ],
+			rotation: [ 0, 0, 0, 1 ],
+			scale: [ scale, scale, scale ]
+		} ],
 		images: [],
 		clips: [],
 		particleGraph: graph,
@@ -59,6 +74,7 @@ function fixture() {
 			inverseBind: identity,
 			image: -1,
 			particleEmitter: 0,
+			billboard,
 			emission: { capacity: CAPACITY, births: [], lifetime: 1 },
 			geometry: { positions: new Float32Array(), indices: new Uint32Array(), transform: identity }
 		} ]
@@ -67,7 +83,15 @@ function fixture() {
 	const gpuRecords = new Float32Array( stream.records.length );
 	const random = { table: Float32Array.of( .25, .5, .75 ), index: 0 };
 	const plan = createParticleGraphPlan( graph, model.primitives );
-	const history = () => ({ graph: createParticleGraph( graph, 0, plan ), matrices: [], programs: [], origin: 1 });
+	const history = () => ({
+		graph: createParticleGraph( graph, 0, plan, scale ),
+		matrices: [],
+		programs: [],
+		origin: 1
+	});
+	// The holder frame under the program's header scale, as
+	// characters.ts graphHolderTransform hands it to the graph.
+	const holder = Float32Array.of( scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1 );
 	/*
 	================
 	frame
@@ -79,8 +103,8 @@ function fixture() {
 	function frame( owner, time, origin = 1, active = true ) {
 		const shift = (owner.origin - origin) * 1920;
 		owner.origin = origin;
-		advanceParticleGraph( owner.graph, graph, time, identity, random.table, Infinity, shift, 0 );
-		beginParticleFrame( stream, undefined, Number( active ) );
+		advanceParticleGraph( owner.graph, graph, time, holder, random.table, Infinity, shift, 0 );
+		beginParticleFrame( stream, billboard ? view : undefined, Number( active ) );
 		if ( active ) {
 			writeParticleRow( stream, 0, {
 				actor: {
@@ -110,7 +134,7 @@ function fixture() {
 		assert.equal( live, stream.live, "uploaded visibility matches the frame's live count" );
 		return Math.max( 0, end - start );
 	}
-	return { history, frame, stream };
+	return { history, frame, stream, gpuRecords, view };
 }
 
 test("graph uploads used slots and retains live counts between ticks", () => {
@@ -138,4 +162,23 @@ test("a replacement graph clears its predecessor's tail and a retired row stays 
 	assert.equal( f.stream.live, 0 );
 	f.frame( replacement, .01 );
 	assert.equal( f.stream.live, 1 );
+});
+
+test("a billboard takes the program's header scale once", () => {
+	// dun/fire_circle_01.efp (Flame Mountain altar rooms) has header scale
+	// 120. The graph's record frame already carries it, and the billboard
+	// keeps its record's column lengths, so the palette must not add it
+	// again: a unit plate draws 120 wide, not 14,400 (the pink wash).
+	const scale = 120, f = fixture( { scale, billboard: "camera" } ), owner = f.history();
+	f.frame( owner, 0 );
+	const record = f.gpuRecords.slice( 0, 16 ), palette = f.stream.actors.slice( ACTOR_PALETTE, ACTOR_PALETTE + 16 );
+	assert.ok( recordLive( f.gpuRecords, 0 ), "the first birth is live" );
+	faceEffectMesh( palette, 0, record, f.view );
+	for ( let column = 0; column < 3; column++ ) {
+		const world = [ 0, 1, 2 ].map( row =>
+			record[row] * palette[column * 4] + record[4 + row] * palette[column * 4 + 1] +
+			record[8 + row] * palette[column * 4 + 2]
+		);
+		assert.ok( Math.abs( Math.hypot( ...world ) - scale ) < 1e-3, `column ${column}: ${Math.hypot( ...world )}` );
+	}
 });
