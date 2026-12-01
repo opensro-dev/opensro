@@ -11,6 +11,7 @@ surface; both are pinned here so a retune is a deliberate test change.
 package progression
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -110,7 +111,7 @@ func TestHalloweenGiftTableIsTheOwnersTable(t *testing.T) {
 	}
 	total := 0.0
 	for i, want := range wantConsumables {
-		if gifts[i] != want {
+		if !reflect.DeepEqual(gifts[i], want) {
 			t.Fatalf("consumable %d = %+v, want %+v", i, gifts[i], want)
 		}
 		total += gifts[i].Weight

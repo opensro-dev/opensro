@@ -114,6 +114,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveMinters(w, q, at)
 		return
 	}
+	if route == "christmasgifts" {
+		s.serveChristmasGifts(w, r, at)
+		return
+	}
 	if route == "distribution" {
 		block, known := blocks[q.Get("division")]
 		if !known {

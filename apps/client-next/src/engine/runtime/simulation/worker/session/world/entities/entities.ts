@@ -29,6 +29,7 @@ import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spa
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
 import { decodeGroundItem, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
+import { eventZoneState } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
 	decodeSkillObject,
 	DYNAMIC_OBJECT_REFERENCE,
@@ -88,7 +89,8 @@ import {
 	STALL_OPENED_OPCODE,
 	STALL_RENAMED_OPCODE,
 	UNEQUIP_VISUAL_OPCODE,
-	VISUAL_FLAGS_UPDATE_OPCODE
+	VISUAL_FLAGS_UPDATE_OPCODE,
+	EVENT_ZONE_STATE_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 // The kinds whose spawn builds a CICharactor (players, NPCs, monsters, COS,
@@ -177,6 +179,7 @@ export function createEntities(
 			kind: string;
 			tidWord: number;
 			name?: string;
+			codename?: string;
 			level?: number;
 			fortressUpgradeRef?: number;
 			maxHp?: number;
@@ -1066,6 +1069,7 @@ export function createEntities(
 						kind: row.kind,
 						tidWord: row.tidWord ?? 0,
 						name: row.name,
+						codename: row.codename,
 						level: row.level,
 						fortressUpgradeRef: row.fortressUpgradeRef,
 						maxHp: row.maxHp,
@@ -1311,6 +1315,17 @@ export function createEntities(
 				const entity = entities.get( structureState.gid );
 				if ( entity?.kind === "structure" ) {
 					apply( { kind: "state", entity: { ...entity, structureState: structureState.state } } );
+				}
+				return;
+			}
+			if ( frame.opcode === EVENT_ZONE_STATE_OPCODE ) {
+				// 0x351E kind 0x10: the zone object's enable flag. The client
+				// hides an opened gate; a closed one is its standing model.
+				const zone = eventZoneState( frame.payload );
+				if ( !zone ) return;
+				const entity = entities.get( zone.gid );
+				if ( entity?.kind === "structure" ) {
+					apply( { kind: "state", entity: { ...entity, zoneEnabled: zone.flag === 1 } } );
 				}
 				return;
 			}

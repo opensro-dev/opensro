@@ -82,7 +82,7 @@ func buildEventBot(division string, deps *enterworld.Deps, presence *livepresenc
 					// Only a unique's death records a kill owner
 					// (RecordUniqueKiller), so any other monster's
 					// round always ends with no winner.
-					if !monster.RarityIsUnique(ref.MonsterType) {
+					if !monster.RarityAnnounces(ref.MonsterType) {
 						log.Errorf("eventbot: %q unique %q is not a unique; its kills name no owner and its rounds can never be won", event.Title, codename)
 					}
 				}

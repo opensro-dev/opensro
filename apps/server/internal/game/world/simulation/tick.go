@@ -10,12 +10,12 @@ package simulation
 
 import (
 	"context"
-	"opensro.online/server/internal/domain"
 	"runtime/debug"
 	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/instance"
 )
 
@@ -459,14 +459,38 @@ type divisionTickState struct {
 	// peerWatchers is shownPeers inverted, kept where shownPeers changes
 	// (peer_visibility.go); moverPaths is each mover's last fanned-out
 	// path (peer_motion.go). The rest is the visibility pass's scratch.
-	peerWatchers      map[uint32]map[string]struct{}
-	moverPaths        map[uint32]peerPath
-	crossers          []int
-	faceless          []int
-	candidates        []int
-	liveGids          map[uint32]bool
-	sessionIndexes    map[string]int
-	sessionIndexValid bool
+	peerWatchers       map[uint32]map[string]struct{}
+	peerChangedViewers map[string]struct{}
+	moverPaths         map[uint32]peerPath
+	crossers           []int
+	faceless           []int
+	candidates         []int
+	liveGids           map[uint32]bool
+	sessionIndexes     map[string]int
+	sessionIndexValid  bool
+
+	cosWatchers      map[uint32]map[string]struct{}
+	cosViewerKeys    []cosViewerKey
+	cosActorKeys     []cosActorKey
+	cosNextActorKeys []cosActorKey
+	cosActors        []cosActor
+	cosDirtyViewers  []bool
+	cosPresent       map[uint32]bool
+	cosCandidates    []int
+	cosHeads         map[peerInterestKey]int
+	cosNext          []int
+	cosViewerHeads   map[peerInterestKey]int
+	cosViewerNext    []int
+	cosPrevByGID     map[uint32]cosActorKey
+	cosValid         bool
+
+	routeSessionIdx   map[string]int
+	routeCharFirstIdx map[int64]int
+	routeDupChars     bool
+	routeCOSOwnerIdx  map[uint32]int
+	routeDupCOSOwners bool
+	routeTargets      []int
+	routeIndexValid   bool
 }
 
 /*
@@ -746,8 +770,14 @@ func cloneMonsterMoverOps(source *MonsterMoverOps) *MonsterMoverOps {
 	}
 	clone := *source
 	clone.scopeViewers = nil
+	clone.scopeWatchers = nil
 	clone.scopeSlots = nil
 	clone.breachLogged = nil
+	clone.legViewers = nil
+	clone.legLive = nil
+	clone.legSessionBacking = nil
+	clone.legSessionIndexBacking = nil
+	clone.legDivisionSet = nil
 	return &clone
 }
 
@@ -787,6 +817,7 @@ func (t *Ticker) runDivision(work divisionTickWork, tick, nowMs int64) {
 		t.watch.step()
 	}
 	work.state.dropDepartedMovers(work.sessions)
+	work.state.npcScope.prune(live)
 	span.End()
 	for sessionID := range work.state.settled {
 		if !live[sessionID] {
@@ -835,91 +866,6 @@ func (t *Ticker) runHookList(hooks []NamedTickHook, nowMs int64, work []division
 				t.routeHookFrames(hook.Hook(nowMs), work)
 			})
 		}()
-	}
-}
-
-/*
-================
-routeHookFrames
-
-Delivers one hook's routed frames to sessions or divisions.
-================
-*/
-func (t *Ticker) routeHookFrames(routedFrames []DivisionFrames, work []divisionTickWork) {
-	for _, routed := range routedFrames {
-		if routed.Deliver != nil {
-			routed.Deliver()
-			continue
-		}
-		if len(routed.Frames) == 0 {
-			continue
-		}
-		if routed.OnlyCharacterID != 0 {
-			if routed.ExceptSessionID != "" || routed.SourceGID != 0 || routed.ExceptCharacterID != 0 {
-				continue
-			}
-			for _, division := range work {
-				if division.divisionID != routed.DivisionID {
-					continue
-				}
-				for _, session := range division.sessions {
-					if session.CharacterID == routed.OnlyCharacterID {
-						t.Push.PushToSession(session.SessionID, routed.Frames)
-						break
-					}
-				}
-				break
-			}
-			continue
-		}
-		if routed.SourceGID != 0 {
-			// Ground items, and the port-only server actors when wired, are
-			// shown through the object journal rather than a peer lane, so a
-			// viewer that published them receives their frames.
-			publishedSource := routed.SourceGID > domain.GroundItemGIDBase && routed.SourceGID <= domain.GroundItemGIDLimit ||
-				t.RuntimeObject != nil && t.RuntimeObject(routed.SourceGID)
-			for _, division := range work {
-				if division.divisionID != routed.DivisionID {
-					continue
-				}
-				for _, viewer := range division.sessions {
-					if viewer.SessionID == routed.ExceptSessionID ||
-						routed.ExceptCharacterID != 0 && viewer.CharacterID == routed.ExceptCharacterID {
-						continue
-					}
-					peer := PlayerObjectID(viewer.CharacterID) == routed.SourceGID || division.state.shownPeers[viewer.SessionID][routed.SourceGID]
-					published := false
-					if publishedSource {
-						for _, gid := range viewer.PublishedObjects {
-							if gid == routed.SourceGID {
-								published = true
-								break
-							}
-						}
-					}
-					// A pet is never shown to its own owner by the peer lane
-					// (runPeerCOSVisibility skips it), yet the owner sees it:
-					// its own cast closes must reach it as they reach peers.
-					_, cos := division.state.shownCOS[viewer.SessionID][routed.SourceGID]
-					cos = cos || viewer.ownsCompanion(routed.SourceGID)
-					monster := false
-					if ops := division.state.monsters; ops != nil {
-						monster = ops.scopeShown(viewer.SessionID)[routed.SourceGID]
-					}
-					if peer || published || cos || monster {
-						t.Push.PushToSession(viewer.SessionID, routed.Frames)
-					}
-				}
-				break
-			}
-			continue
-		}
-		if routed.ExceptCharacterID != 0 {
-			// ExceptCharacterID belongs to a SourceGID route only; a division
-			// broadcast cannot honour it, so the mixed route fails closed.
-			continue
-		}
-		t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 	}
 }
 

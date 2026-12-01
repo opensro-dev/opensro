@@ -24,7 +24,24 @@ const (
 	structureStateDestroyed     uint16 = 1
 	structureStateGateDestroyed uint16 = 3
 	structureKindGate           uint8  = 3
+	// structureKindGodGate is the Forgotten World gate kind: its rows pack
+	// as zone objects, not the fortress CICATStruct band
+	// (forgotten-world-triggers-v1188.md claim 5). The switch uses the same
+	// gate state word.
+	structureKindGodGate uint8 = 4
 )
+
+/*
+================
+gateStructure
+
+Whether a structure reference is a gate the switch may open and close: a
+fortress gate or a Forgotten World event-zone gate.
+================
+*/
+func gateStructure(ref monster.MonsterRef) bool {
+	return ref.Structure && (ref.TypeID4 == structureKindGate || ref.TypeID4 == structureKindGodGate)
+}
 
 /*
 ================
@@ -247,6 +264,21 @@ func (s *MonsterState) StructureZone(divisionID string, world instance.ID, zone 
 
 /*
 ================
+divisionMonsterState.indexStructureZone
+
+Records a freshly spawned structure under its event zone, so the gate
+rule finds the standing gate in O(1) (StructureByZone). removeInstanceLocked
+drops the entry when that copy goes.
+================
+*/
+func (state *divisionMonsterState) indexStructureZone(ref monster.MonsterRef, zone, gid uint32) {
+	if state.structureZones != nil && ref.Structure && zone != 0 {
+		state.structureZones[zone] = gid
+	}
+}
+
+/*
+================
 removeInstanceLocked
 
 Drops one instance and everything keyed by it, as Defeat does, without
@@ -256,6 +288,10 @@ the nest's death bookkeeping.
 func (s *MonsterState) removeInstanceLocked(state *divisionMonsterState, gid uint32, row monster.Instance) {
 	// A removed copy no longer stands: the unique tracker forgets it,
 	// or the reference would read alive forever.
+	if state.structureZones != nil && row.Ref.Structure && row.Nest.EventStructID != 0 &&
+		state.structureZones[row.Nest.EventStructID] == gid {
+		delete(state.structureZones, row.Nest.EventStructID)
+	}
 	state.markUniqueDeath(row.Ref.RefObjID, gid)
 	state.instances.remove(gid)
 	s.releaseAnchorHeldBy(state, gid)
@@ -338,8 +374,7 @@ func (s *MonsterState) SetGateState(division string, gid uint32, state uint16) (
 	defer s.mu.Unlock()
 	population := s.populationForObject(division, gid)
 	row, ok := population.instances.lookup(gid)
-	if !ok || !row.Ref.Structure || row.Ref.TypeID4 != structureKindGate ||
-		row.CurrentHP == 0 || row.StructureState&structureStateDestroyed != 0 {
+	if !ok || !gateStructure(row.Ref) || row.CurrentHP == 0 || row.StructureState&structureStateDestroyed != 0 {
 		return monster.Instance{}, false
 	}
 	if state == 0 {

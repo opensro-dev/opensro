@@ -23,13 +23,16 @@ What the sources author, and what this import does with them:
 
 	regions   every RN_ARABIA_* region of the client regioncode (264:
 	          town, the three fields, Petra, the Baghdad dungeon and
-	          the garden). The ISRO-R backup binds only 173 of them;
-	          the reconciliation is explicit - terrain, navmesh, tile
-	          and object catalogues merge for every sector the client
-	          built (263: the boss lair is a dungeon-bit region with
-	          no sector files anywhere; its ground is its DOF
-	          template, below), nests land only where the authored
-	          population names them.
+	          the garden), plus the one region its refregion places in
+	          Arabia and its regioncode omits - the coast valley below
+	          Baghdad's south gate (21851, x91 y85), whose code row is
+	          authored from a family neighbour's (265 in all). The
+	          ISRO-R backup binds only 173 of them; the reconciliation
+	          is explicit - terrain, navmesh, tile and object
+	          catalogues merge for every sector the client built (264:
+	          the boss lair is a dungeon-bit region with no sector
+	          files anywhere; its ground is its DOF template, below),
+	          nests land only where the authored population names them.
 	monsters  the 51 MOB_AR_*/MOB_ARABIA_* kinds the authored nests
 	          place, converted from the client's characterdata at
 	          their authored levels 120-130. Kinds the nests never
@@ -63,7 +66,8 @@ What the sources author, and what this import does with them:
 	          Alexandria rule), and Baghdad's stores are not.
 	gates     the dungeon chain stands as authored (its town portal
 	          building, absent from the source, is authored beside
-	          its arrival); travel into Baghdad is authored at Jangan,
+	          its arrival); the shipped world reaches Baghdad on the
+	          source's own links, and Jangan is authored beside them,
 	          see arabia_gates.py. Worlds 114-115 (Petra, garden)
 	          carry no nests in either source and stay unregistered;
 	          their regions import with the map. The boss lair (world
@@ -108,7 +112,7 @@ from arabia_map_tiles import (  # noqa: E402
 import arabia_quest_items  # noqa: E402
 import arabia_quest_tables  # noqa: E402
 import later_tables  # noqa: E402
-from arabia_gates import prepare_gates  # noqa: E402
+from arabia_gates import building_model_seeds, prepare_gates  # noqa: E402
 from arabia_people import SPEECH_ENGLISH, later_speech_texts, npc_placements, speech_english  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
 from skytemple_import import (  # noqa: E402
@@ -142,7 +146,18 @@ POPULATION_FILE = "arabia-monsters.txt"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 
 REGION_PREFIX = "RN_ARABIA_"
+# refregion names the same continents without regioncode's RN_ prefix.
+REFREGION_PREFIX = "ARABIA_"
 REGION_FAMILIES = ("TOWN", "FIELD_01", "FIELD_02", "FIELD_03", "PETRA", "DUNGEON", "GARDEN")
+# Regioncode's placeholder for a region it never named.
+REGION_PLACEHOLDER = "xxx"
+# The regions the later client's refregion places in Arabia and its
+# regioncode omits: 21851 (x91 y85) is the coast valley below Baghdad's
+# south gate, and the only ARABIA_* refregion id without a code row. The
+# client built its sector and navmesh all the same; without the region
+# the town's gate opened onto unbuilt ground (the dead end reported
+# 2026-11-30, ../research/findings/arabia-travel-routes-v1696.md).
+EXTRA_REGIONS = {21851: "FIELD_03"}
 KIND_PREFIXES = ("MOB_AR_", "MOB_ARABIA_")
 FIRST_LEVEL = 120
 LAST_LEVEL = 130
@@ -207,9 +222,11 @@ def nests_path(env=os.environ):
 # ================
 # continent_regions
 #
-# {region id: family} of the RN_ARABIA_* regioncode rows. Every family
-# the issue names must be present; an unknown suffix is a contract
-# break, refused by name rather than silently dropped.
+# {region id: family} of the RN_ARABIA_* regioncode rows, plus the
+# EXTRA_REGIONS the later refregion places in Arabia without a code row
+# of its own. Every family the issue names must be present in the
+# regioncode; an unknown suffix is a contract break, refused by name
+# rather than silently dropped.
 # ================
 def continent_regions(regioncode_rows):
 	regions = {}
@@ -228,7 +245,54 @@ def continent_regions(regioncode_rows):
 	missing = [name for name in REGION_FAMILIES if name not in regions.values()]
 	if missing:
 		raise ValueError(f"v1.696 regioncode lacks Arabia families: {missing}")
+	# After the family check, so a regioncode that lost a whole family
+	# still refuses instead of being covered by the authored rows.
+	regions.update(EXTRA_REGIONS)
 	return regions
+
+
+# ================
+# require_refregion
+#
+# The later client's refregion must still place every EXTRA_REGIONS id
+# in its Arabia family: the import authors the region's code row from a
+# neighbour, so a source that stopped naming it there is a contract
+# break, refused by name rather than shipped under a guessed family.
+# ================
+def require_refregion(refregion_rows):
+	for region, family in sorted(EXTRA_REGIONS.items()):
+		code = REFREGION_PREFIX + family
+		if any(len(row) >= 4 and row[0] == str(region) and row[3].strip() == code
+			for row in refregion_rows):
+			continue
+		raise ValueError(f"v1.696 refregion does not name region {region} {code}")
+
+
+# ================
+# authored_region_rows
+#
+# A region code row for each EXTRA_REGIONS id the later regioncode omits:
+# a region of the same family's row, copied (every coast region carries
+# RN_ARABIA_FIELD_03, so the copied code name is an inference) with its
+# id replaced. Authored only where the variant's current row is absent or
+# a placeholder, the rule every imported row follows.
+# ================
+def authored_region_rows(later_rows, current_by_id):
+	present = {row[1] for row in later_rows if len(row) > 1}
+	rows = []
+	for region, family in sorted(EXTRA_REGIONS.items()):
+		if current_by_id.get(str(region), [0, 0, REGION_PLACEHOLDER])[2] != REGION_PLACEHOLDER:
+			continue
+		if str(region) in present:
+			continue
+		code = REGION_PREFIX + family
+		template = next((list(row) for row in later_rows
+			if len(row) >= 4 and row[1].isdigit() and row[2].strip() == code), None)
+		if template is None:
+			raise ValueError(f"v1.696 regioncode has no {code} row to copy for region {region}")
+		template[1] = str(region)
+		rows.append(template)
+	return rows
 
 
 # ================
@@ -452,7 +516,9 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 
 		later = later_tables.characters(read)
 		codename_by_id = {row[1]: row[2] for row in later.values()}
-		regions = continent_regions(tables.table_rows(read("regioncode.txt")))
+		region_rows = tables.table_rows(read("regioncode.txt"))
+		regions = continent_regions(region_rows)
+		require_refregion(tables.table_rows(read("refregion.txt")))
 		extraction = load_nests(nests, regions)
 		population = build_population(extraction["monsters"])
 		# The hideout rides its nests: an extraction carrying world-113
@@ -682,13 +748,15 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 
 		# Region codes and zone names, on the rules the Alexandria map
 		# merge uses: a code row joins where the current row is absent or
-		# a placeholder, a zone name where its key is new.
+		# a placeholder, a zone name where its key is new. The regions the
+		# later regioncode omits are authored from a family neighbour.
 		region_path = text_root / "regioncode.txt"
 		current_regions = tables.table_rows(region_path.read_bytes())
 		current_by_id = {row[1]: row for row in current_regions if len(row) >= 3}
-		code_rows = [row for row in tables.table_rows(read("regioncode.txt"))
+		code_rows = [row for row in region_rows
 			if len(row) >= 4 and row[1].isdigit() and int(row[1]) in regions
-			and current_by_id.get(row[1], [0, 0, "xxx"])[2] == "xxx"]
+			and current_by_id.get(row[1], [0, 0, REGION_PLACEHOLDER])[2] == REGION_PLACEHOLDER]
+		code_rows += authored_region_rows(region_rows, current_by_id)
 		replaced = {row[1] for row in code_rows}
 		kept = [row for row in current_regions if len(row) < 2 or row[1] not in replaced]
 		write_atomically(region_path, monsters.encode_rows(kept + code_rows))
@@ -804,6 +872,10 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 				for row in all_refs.values()
 				for model in row[characters.MODEL_COLUMN].split(",")
 				if model not in ("", "xxx")}
+			# The gate buildings' own models: the Kirk portal's and the
+			# hideout pair's quest\teleport01.bsr ships only in the v1.696
+			# Data.pk2, so its meshes and material ride the closure.
+			seeds |= building_model_seeds(tables.table_rows(gate_tables["teleportbuilding.txt"]))
 			# The hideout template's block is a seed of its own: the
 			# dungeon bundle reads the block's meshes from the tree.
 			if hideout:
@@ -821,7 +893,8 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 
 		mapinfo_table = text_root / MAPINFO_TABLE
 		box = overview_box(mapinfo_table.read_bytes()) if mapinfo_table.exists() else None
-		pins, label_keys, label_art, map_pages = import_map_labels(media, media_index, text_root, regions)
+		pins, label_keys, label_art, map_pages = import_map_labels(
+			media, media_index, text_root, regions, prior.get("mapPins", []))
 		owned_tiles, replaced_tiles = import_map_tiles(media, media_index, output,
 			map_tile_paths(regions, box) + label_art)
 		copied += owned_tiles
@@ -868,8 +941,13 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 			"gates": gate_summary,
 			"gateCodes": list(gate_codes),
 			"gateBuildingCodes": sorted(row[2] for row in tables.table_rows(gate_tables["teleportbuilding.txt"])),
+			# The prepared rows also carry Jangan's and the entry anchors'
+			# (mapped to the variant's ids by code, never appended): their
+			# names are the shipped world's and Alexandria's, so only the
+			# gates this layer appends own a text.
 			"gateTextSymbols": sorted((({
-				row[4] for row in tables.table_rows(gate_tables["teleportdata.txt"]) if len(row) > 4
+				row[4] for row in tables.table_rows(gate_tables["teleportdata.txt"])
+				if len(row) > 4 and row[2] in gate_codes
 			} | {
 				row[5] for row in tables.table_rows(gate_tables["teleportbuilding.txt"]) if len(row) > 5
 			}) - native_text_keys) | set(prior.get("gateTextSymbols", []))),

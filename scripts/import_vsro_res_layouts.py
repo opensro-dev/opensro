@@ -6,7 +6,9 @@ import_vsro_res_layouts.py - the later client's res_ui window layouts
 The quest list and the mini quest tracker of the later clients are drawn
 from res_ui/questlist.2dt and res_ui/questminilist.2dt (#4245); the
 Battle Arena's windows (#3910, port-only, shown only on a shard running SRO_BATTLE_ARENA)
-from the five res_ui/arena_*.2dt files. The v1.150 archives have none. This step reads both from the pinned VSRO
+from the five res_ui/arena_*.2dt files. The Collection Book's three windows
+(#4898, a v1.188 port, shown only on a shard running SRO_CAP110_TEMPLE) from
+res_ui/nifcollection*.2dt. The v1.150 archives have none. This step reads both from the pinned VSRO
 Media.pk2 (res_ui_layout.py owns the format), publishes each as JSON
 under assets/data/res-ui/, and publishes every piece of art they name:
 the control textures with whichever _focus/_press/_disable faces the
@@ -43,6 +45,13 @@ LAYOUTS = (
 	"arena_game_result",
 	"arena_rule_select",
 	"arena_guilduser_select",
+	# The Collection Book's windows (VSRO sro_client.exe: CNIFCollectionWnd,
+	# CNIFCollectionItemStoryWnd and CNIFCollectionMsgBox; finding
+	# forgotten-world-collection-book-v1188.md, section 5). Shown only on a
+	# shard running SRO_CAP110_TEMPLE.
+	"nifcollectionwnd",
+	"nifcollectionitemstory",
+	"nifcollectionmsgbox",
 )
 
 # Art the quest windows swap in at run time, which no record names: the
@@ -52,6 +61,11 @@ SWAPPED_ART = (
 	"interface/quest/qst_contentviewblue_button.ddj",
 	"interface/quest/qst_contentviewred_button.ddj",
 	"interface/quest/qst_list_open_button.ddj",
+	# The Collection Book's code-set art (VSRO sro_client.exe:
+	# CNIFCollectionWnd's decorative frame and CNIFCollectionItemStoryWnd's
+	# effect, finding forgotten-world-collection-book-v1188.md, section 5).
+	"interface/ifcommon/com_collection_deco_window.ddj",
+	"interface/ifcommon/com_collection_effect.ddj",
 ) + tuple(
 	# The arena windows' code-set art (VSRO sro_client.exe): the score
 	# window's small digits, separator and team marks (585040), the

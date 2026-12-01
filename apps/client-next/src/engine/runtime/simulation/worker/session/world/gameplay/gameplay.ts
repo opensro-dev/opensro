@@ -117,6 +117,7 @@ import { fortressActive } from "@/engine/foundation/gameplay/fortress";
 import { itemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import { skillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
 import { isSpecialtySellEnd, uniqueNotice, uniqueReferences } from "@/engine/foundation/gameplay/unique-notices";
+import { godTriggerNotice } from "@/engine/foundation/gameplay/god-trigger-notices";
 import { inventoryNotice } from "@/engine/foundation/gameplay/inventory-notices";
 import { nameChangeFailureText } from "@/engine/foundation/gameplay/name-change";
 import { crestDeleteKeys, crestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
@@ -130,6 +131,10 @@ import {
 import { AMMO_RELOAD_CONTROL, CREST_UPLOAD_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import { weaponSwitchFailureText } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchFailureText, raceSwitchKindOf, type RaceSwitchKind } from "@/engine/foundation/gameplay/race-switch";
+import {
+	COLLECTION_BOOK_ALREADY_REGISTERED_CODE,
+	isCollectionBookTalisman
+} from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
 import {
 	emptyPartyMatching,
@@ -317,11 +322,19 @@ import {
 	socialPacket,
 	socialRequest,
 	withoutInstance,
+	withoutPartyRecallPrompt,
 	withoutResurrection,
 	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
 import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
+import {
+	attendantExitRequest,
+	godRecallRefusalKey,
+	recallAnswerRequest,
+	recallPickRequest,
+	recallRosterRequest
+} from "@/engine/foundation/gameplay/party-recall";
 import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
@@ -450,6 +463,8 @@ import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { createServerEvent } from "./server-event/server-event";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createAttendance } from "./attendance/attendance";
+// The v1.188 Collection Book's snapshot lane (#4898).
+import { createCollectionBook } from "./collection-book/collection-book";
 import { createJobHonor } from "./job-honor/job-honor";
 import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
 import { createStyria } from "./styria/styria";
@@ -878,6 +893,7 @@ export function createGameplay(
 		jobHonorTiers = createJobHonorTiers(),
 		styria = createStyria(),
 		battleArena = createBattleArena(),
+		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
@@ -1626,6 +1642,13 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let weaponSwitchUseInFlight = false;
 	// Port-only: a race switch scroll's use is in flight, by kind (race-switch.ts).
 	let raceSwitchUseInFlight: RaceSwitchKind | null = null;
+	// The v1.188 Collection Book (#4898): the slot of a confirmed talisman
+	// use, until its 0xB5BD answer arrives. The answer's success prints the
+	// book's RECORD_FINISH line and the already-registered refusal (the low
+	// byte of the native 0x1818, finding section 2) prints RECORD_ERR; the
+	// v1.150 notice table is silent at both, so the text lives here keyed on
+	// the flight, as the rename scroll's does.
+	let collectionBookUseInFlight: number | null = null;
 	// Port-only, not native: the bag row of a Magic POP summon flower
 	// waiting for its ground click (summon-flower placement mode). This is
 	// the one owner of the arm; it is published in the gameplay state so
@@ -2312,6 +2335,11 @@ clears it when another character enters.
 		jobHonorTiers.clear();
 		styria.clear();
 		battleArena.clear();
+		// The book is the character's: another character never inherits it,
+		// and a use still in flight belongs to the character who left - its
+		// answer must never print the book's line against the next one.
+		collectionBook.clear();
+		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
@@ -3217,6 +3245,23 @@ state here before a command can claim a native wire conversation.
 				storage.close();
 				return frame;
 			}
+			// The Forgotten World attendants (party-recall.ts). The exit and
+			// roster rows carry the conversation's NPC gid; the pick a roster
+			// gid; the answer the prompt's leader gid and the local player's.
+			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
+			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
+			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
+			if ( command.kind === "party-recall-answer" ) {
+				if ( !social.partyRecallPrompt || !localGid ) return null;
+				const request = recallAnswerRequest(
+					social.partyRecallPrompt.gid,
+					localGid,
+					command.accept
+				);
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+				return sendFrame( request );
+			}
 			if ( command.kind === "job-join" || command.kind === "job-withdraw" || command.kind === "job-alias" ) {
 				// The job menu exists only on the selected guild NPC (5D79E0).
 				if ( !localGid || targeting.state().target !== command.gid ) throw Error( "Select a job guild NPC" );
@@ -3885,8 +3930,9 @@ state here before a command can claim a native wire conversation.
 				}
 				const processCommand = command as import("@/engine/contracts/item-process").ItemProcessCommand;
 				if ( processCommand.kind === "alchemy-start" ) {
-					// 6220A0: a compound or advanced staging holding only
-					// its target prints the no-dissolvable line and sends
+					// 6220A0: a Material processing staging holding only
+					// its slot-0 rondo or tablet, whichever page it is
+					// (6220BB..6220EE), prints the no-dissolvable line and sends
 					// nothing; 621D00 refuses a dissolve whose products
 					// would not fit the bag. Both judge the staged window
 					// before anything is sent, so they stand here, beside
@@ -3894,7 +3940,7 @@ state here before a command can claim a native wire conversation.
 					const state = inventory.state(), alchemyState = state.alchemy;
 					if ( alchemyState.visible && !alchemyState.pending && !alchemyState.locked ) {
 						if (
-							(processCommand.mode === "compound" || processCommand.mode === "advanced") &&
+							[ "compound", "advanced", "dissolve" ].includes( processCommand.mode ) &&
 							processCommand.slots.length === 1
 						) {
 							notices = [ ...notices.slice( -99 ), {
@@ -4826,6 +4872,12 @@ state here before a command can claim a native wire conversation.
 				if ( sent && command.weaponKind !== undefined ) weaponSwitchUseInFlight = true;
 				// Port-only: the race switch scrolls' refusal bytes likewise.
 				if ( sent && usedItem ) raceSwitchUseInFlight = raceSwitchKindOf( usedItem.codename );
+				// The v1.188 Collection Book (#4898): the confirm box already
+				// asked; this use registers the talisman, so its answer prints
+				// the book's own line.
+				if ( sent && command.collectionBook && usedItem && isCollectionBookTalisman( usedItem.typeFlags ) ) {
+					collectionBookUseInFlight = usedSlot;
+				}
 				return sent;
 			}
 			if ( command.kind === "crest-register" ) {
@@ -5296,6 +5348,15 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				// The v1.188 Collection Book (#4898, port-only 0x3FD4): the
+				// character's registered slots, sent at enter-world and after
+				// every registration; nothing arrives when SRO_CAP110_TEMPLE
+				// is off. Its presence is how the client knows the shard runs
+				// the book.
+				if ( collectionBook.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
 				// Port-only (#3530): the tier titles' roster. Contained:
 				// a malformed roster costs the roster, never the session.
 				if ( jobHonorTiers.receiveContained( frame ) ) {
@@ -5681,6 +5742,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				const notice = restrictionNotice( frame.opcode, frame.payload ) ??
 					uniqueNotice( frame.opcode, frame.payload, uniqueRefs ) ??
+					godTriggerNotice( frame.opcode, frame.payload ) ??
 					fortressNotice( frame.opcode, frame.payload ) ?? fortressRegistrationNotice( fortress, frame ) ??
 					fortressBattleRankNotice( frame, social.localName ) ??
 					fortressCaptureNotice(
@@ -5962,17 +6024,31 @@ Packet handling must not depend on which HUD panel is currently open.
 							} ];
 						}
 					}
+					// The attendants' refusals print through the GOD router
+					// (party-recall.ts): the 0x1Cxx lines the later client maps.
+					if ( nextSocial.partyRecallNotice ) {
+						const key = godRecallRefusalKey( nextSocial.partyRecallNotice.code );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
 					social = withMemberCountries(
-						nextSocial.notice || nextSocial.notices || nextSocial.degradation || nextSocial.summonNotice ?
+						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
+							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
 							{
 								...nextSocial,
 								notice: undefined,
 								notices: undefined,
 								degradation: undefined,
-								summonNotice: undefined
+								summonNotice: undefined,
+								partyRecallNotice: undefined
 							} :
 							nextSocial
 					);
@@ -6932,11 +7008,24 @@ Packet handling must not depend on which HUD panel is currently open.
 					undefined;
 				const reverseSet = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
 					reverseFlight === REVERSE_RETURN_ENROLL;
+				// The v1.188 Collection Book (#4898): a confirmed talisman
+				// use's answer. The success prints RECORD_FINISH; the
+				// already-registered refusal (0x1818's low byte) prints
+				// RECORD_ERR and keeps the item. Any ask retires the flight.
+				const bookFlight = collectionBookUseInFlight;
+				const bookLine = frame.opcode !== ITEM_USE_RESPONSE_OPCODE || bookFlight === null ?
+					undefined :
+					frame.payload[0] === 1 && frame.payload[1] === bookFlight ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_FINISH" :
+					frame.payload[0] === 2 && frame.payload[1] === COLLECTION_BOOK_ALREADY_REGISTERED_CODE ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_ERR" :
+					undefined;
 				if ( frame.opcode === ITEM_USE_RESPONSE_OPCODE ) {
 					renameUseInFlight = false;
 					weaponSwitchUseInFlight = false;
 					raceSwitchUseInFlight = null;
 					reverseFlight = 0;
+					collectionBookUseInFlight = null;
 				}
 				// Port-only (#4136): a 0xB495 answer retires the noted
 				// gate band; the level refusal below reads the note.
@@ -6945,6 +7034,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				const refusal = (portLine ?
 					{ key: "", value: 0, text: portLine, nativeType: 5 as const } :
 					undefined) ??
+					(bookLine ? { key: bookLine, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseKey ? { key: reverseKey, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseSet ?
 						{
@@ -7212,6 +7302,12 @@ before take assembles the presentation snapshot.
 				}
 			}
 			if ( npcConversation.step( now ) ) dirty = true;
+			// The member's recall box lives 20 seconds: at the deadline it
+			// closes and nothing is sent (finding claim 3.4).
+			if ( social.partyRecallPrompt && now >= social.partyRecallPrompt.expiresAt ) {
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+			}
 			const conversation = npcConversation.state();
 			if ( conversation.phase !== "closed" && targeting.state().target !== conversation.gid ) {
 				npcConversation.clear();
@@ -7463,6 +7559,11 @@ The published plane when something changed since the last take, else null.
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
+				// The v1.188 Collection Book (#4898): the snapshot says in one
+				// frame both that the shard runs the book and what it holds,
+				// so its presence is the shard's word (finding section 3,
+				// port choice 3).
+				...(collectionBook.view() ? { collectionBook: collectionBook.view()! } : {}),
 				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
 				...(wideTradeGold ? { wideTradeGold } : {}),
 				...(publishedStorageGoldDepositLimit !== undefined ?

@@ -99,3 +99,28 @@ test("the tooltip names the seal of a sealed set piece and colours its name", ()
 	assert.equal( rows( 6, 31, false )[0].color, 0xffffffff );
 	assert.equal( rows( 2, 31, false ).some( row => row.value === "PARAM_RARE_FIRST" ), true );
 });
+
+test("a sealed item without a class says Sealed, with no tier (port-only)", () => {
+	const rows = ( fields ) =>
+		itemTooltip(
+			{
+				name: "Alchemy Lucky Potion",
+				slot: 13,
+				refObjId: 0,
+				durability: 0,
+				typeFlags: 0x6c | (13 << 7) | (1 << 11),
+				quantity: 1,
+				plus: 0,
+				variance: "0",
+				magic: [],
+				tooltip: { fields }
+			},
+			{ masteries: [] },
+			symbol => symbol
+		);
+	const sealed = rows( { rarity: 2, itemClass: 0 } );
+	assert.equal( sealed.some( row => row.value === "Sealed" ), true );
+	assert.equal( sealed.some( row => /^PARAM_RARE_/.test( row.value ) ), false );
+	assert.equal( sealed[0].color, 0xffffd953 );
+	assert.equal( rows( { rarity: 0, itemClass: 0 } ).some( row => row.value === "Sealed" ), false );
+});

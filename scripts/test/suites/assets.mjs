@@ -60,6 +60,7 @@ export default {
 		"scripts/test/assets/laterResLayoutsStep.test.mjs",
 		"scripts/test/assets/laterWorldMapGuideStep.test.mjs",
 		"scripts/test/assets/laterMacroGuideStep.test.mjs",
+		"scripts/test/assets/laterCollectionBookStep.test.mjs",
 		"scripts/test/assets/laterCentreBannerStep.test.mjs",
 		"scripts/test/assets/laterOptionalTeleportStep.test.mjs",
 		"scripts/test/assets/laterTombMinimapStep.test.mjs",

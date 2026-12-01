@@ -17,6 +17,7 @@ import { test } from "node:test";
 const { serverEventLayout, gaugeRatio, gaugeText, createServerEventHud } = await import(
 	"../../src/engine/runtime/ui/hud/server-event-hud.ts"
 );
+const { macroGuideIconRect } = await import( "../../src/engine/runtime/ui/hud/sro-macro-hud.ts" );
 
 const GAUGE = { id: 30001, count: 59, goal: 118 };
 
@@ -31,18 +32,27 @@ test("the widget sits at the native rects, 244 px from the right edge", () => {
 	assert.deepEqual( serverEventLayout( 1280 ).frame, [ 1036, 56, 120, 24 ] );
 });
 
-test("with the minimap drawn, the widget sits just under it, clear of the screen edge", () => {
-	// The owner's placement (2026-11-17): the native spot covers the pet's
-	// portrait on this HUD. The widget spans the snow icon to the close
-	// button, 122 px; centred under the minimap, then 8 px further from the
-	// right edge, 2 px under the minimap.
-	assert.deepEqual( serverEventLayout( 1024, [ 895, 0, 129, 129 ] ), {
-		frame: [ 891, 131, 120, 24 ],
-		gauge: [ 914, 134, 80, 4 ],
-		text: [ 913, 142, 80, 13 ],
-		snow: [ 890, 131, 24, 24 ],
-		close: [ 996, 136, 16, 16 ]
+test("with the minimap drawn, the widget sits under it, 8 px from the right edge", () => {
+	// The owner's placement (2026-11-17, moved 2026-11-28): the native spot
+	// covers the pet's portrait on this HUD. The widget spans the snow icon
+	// to the close button, 122 px, its right end 8 px from the screen's
+	// edge, its top 5 px into the minimap's lower rim.
+	assert.deepEqual( serverEventLayout( 1024, [ 895, 0, 140, 184 ] ), {
+		frame: [ 895, 179, 120, 24 ],
+		gauge: [ 918, 182, 80, 4 ],
+		text: [ 917, 190, 80, 13 ],
+		snow: [ 894, 179, 24, 24 ],
+		close: [ 1000, 184, 16, 16 ]
 	} );
+});
+
+test("the SRO Macro icon sits 8 px from the right edge under the gauge's slot", () => {
+	const gauge = serverEventLayout( 1024, [ 895, 0, 140, 184 ] );
+	const icon = macroGuideIconRect( 1024, [ 32, 32 ], gauge.snow[1] + gauge.snow[3] );
+	assert.deepEqual( icon, [ 984, 207, 32, 32 ] );
+	assert.ok( icon[1] >= gauge.snow[1] + gauge.snow[3], "the icon clears the gauge" );
+	// Without a minimap it keeps the guide icons' spot (CIFQuestInfoGuide).
+	assert.deepEqual( macroGuideIconRect( 1024, [ 32, 32 ] ), [ 1024 - 0x57, 0xb3, 32, 32 ] );
 });
 
 test("the gauge fills count over goal, never past either end", () => {

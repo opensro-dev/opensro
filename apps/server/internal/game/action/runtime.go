@@ -83,6 +83,9 @@ type Runtime struct {
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
+	// templeTriggers is the Forgotten World in-world trigger state per
+	// layer (temple_trigger.go); empty with SRO_FORGOTTEN_WORLD_ENTRY off.
+	templeTriggers templeTriggerBook
 	// jobWeeks holds, per division, the last week JobWeekTick handed to the
 	// store (jobrank.go).
 	jobWeeks sync.Map
@@ -374,6 +377,9 @@ type Runtime struct {
 	// gatePulleys maps a gate pulley's RefObjID to its gate's event zone
 	// (ConfigurePortals, fortress_gates.go).
 	gatePulleys map[uint32]uint32
+	// gateZones holds every event zone's id and type (eventzonedata
+	// Param1), the doorway rule's data (gate_blocking.go).
+	gateZones map[string]gateZone
 	// structureUpgrades is the siege structure upgrade table by codename
 	// (ConfigurePortals, fortress_upgrade.go).
 	structureUpgrades structureUpgradeTable
@@ -620,6 +626,11 @@ type Runtime struct {
 	// not native, beta balance; owner 2026-10-20). The zero value is off.
 	SunRate progression.SunRate
 
+	// SunCurveFix widens the degree-8 Sun class of the rare table to the
+	// degree-9 class's effective width (port-only, not native; owner
+	// 2026-12-01). The zero value is off.
+	SunCurveFix bool
+
 	// ElixirDrops keeps every elixir out of monster drops (port-only, not
 	// native, beta balance; owner 2026-10-13). The zero value is native.
 	ElixirDrops progression.ElixirDrops
@@ -846,6 +857,16 @@ type Runtime struct {
 	HalloweenHelmetSeal progression.HalloweenHelmetSeal
 	// UniqueRules: the unique reward switches (progression/uniquerules.go; port-only, not native). Zero is native.
 	UniqueRules progression.UniqueRules
+	// LevelCap is the shard's SRO_LEVEL_CAP (90, 100 or 110) as read by
+	// progression.LevelCapFromEnv. With SRO_UNIQUE_MAX_LEVEL_LOOT on, it
+	// decides the degree a unique's equipment rolls at (monsterloot.go,
+	// uniqueDropTableLevel). The zero value is the native 90.
+	LevelCap int64
+	// UniqueCapDropLevel resolves the installed catalogue's level-cap drop
+	// level (loot.UniqueCapDropLevel). nil means that function. Production
+	// never sets it; a test injects a stub when the process carries no
+	// cap-110 class row, so no package state is swapped.
+	UniqueCapDropLevel func(levelCap uint8) uint8
 
 	// PetExpPace is the closed-beta growth multiplier for an attack pet's
 	// EXP gain, read at the owner's level (progression GrowthRates.ExpPace,
@@ -1306,6 +1327,9 @@ type Runtime struct {
 	// partySummons holds the unanswered party summon invitations, one
 	// per summoned party member (party_summon.go).
 	partySummons partySummonBook
+	// templeRecalls holds the unanswered Forgotten World recall prompts,
+	// one per invited party member (temple_attendant.go).
+	templeRecalls templeRecallBook
 	// InstanceEventSink receives instanced-world lifecycle events for
 	// the quest handler registry (instance_events.go); the composition
 	// root points it at the quest runtime's dispatch.

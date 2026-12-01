@@ -58,24 +58,27 @@ export interface ServerEventLayout {
 // The widget's bounds in the 2dt: the snow icon's left to the close
 // button's right, the frame's height.
 const BOX_LEFT = SNOW[0], BOX_TOP = FRAME[1], BOX_WIDTH = CLOSE[0] + CLOSE[2] - SNOW[0];
-// Port-only placement (the owner's ask, 2026-11-17): the native spot
-// covers this HUD's pet portrait, so the widget sits this far under the
-// minimap, centred on it and moved this far from the screen's right edge.
-export const SERVER_EVENT_MINIMAP_GAP = 2;
+// Port-only placement (the owner's asks, 2026-11-17 and 2026-11-28): the
+// native spot covers this HUD's pet portrait, so the widget sits this far
+// from the screen's right edge, its top this far from the minimap's bottom
+// (negative: it tucks under the minimap plate's lower rim), with the SRO
+// Macro icon below it (sro-macro-hud.ts macroGuideIconRect, composed in ui.ts).
+export const SERVER_EVENT_MINIMAP_GAP = -5;
 export const SERVER_EVENT_EDGE_INSET = 8;
 
 /*
 ================
 serverEventLayout
 
-Under the minimap when it is drawn (minimap is its rect); else the 2dt
-rects, kept at their distance from the right edge.
+Under the minimap when it is drawn (minimap is its rect),
+SERVER_EVENT_EDGE_INSET from the screen's right edge; else the 2dt rects, kept at their distance from the
+right edge.
 ================
 */
 export function serverEventLayout( width: number, minimap?: UiRect ): ServerEventLayout {
 	let dx = width - NATIVE_WIDTH, dy = 0;
 	if ( minimap ) {
-		dx = Math.floor( minimap[0] + (minimap[2] - BOX_WIDTH) / 2 ) - SERVER_EVENT_EDGE_INSET - BOX_LEFT;
+		dx = width - SERVER_EVENT_EDGE_INSET - BOX_WIDTH - BOX_LEFT;
 		dy = minimap[1] + minimap[3] + SERVER_EVENT_MINIMAP_GAP - BOX_TOP;
 	}
 	const at = ( r: UiRect ): UiRect => [ r[0] + dx, r[1] + dy, r[2], r[3] ];

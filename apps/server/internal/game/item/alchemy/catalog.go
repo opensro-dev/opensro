@@ -196,7 +196,8 @@ func LoadCatalog(dir string, source enterworld.ItemRefSource) (*Catalog, error) 
 	// Always append the v1.188 avatar Lucky and 4x stacking rows absent from
 	// v1.150 magicoption.txt (Media.pk2 rows 370..376; avatar-luck-and-4x-stacking.md);
 	// refuse any id collision with the loaded table.
-	for _, overlay := range enterworld.AvatarV188MagicOptions() {
+	// The Devil's Spirit stone's row rides with them (enterworld/nasrunoption.go).
+	for _, overlay := range enterworld.PortMagicOptions() {
 		id := uint16(overlay.ParamID)
 		if _, exists := c.Magic[id]; exists {
 			return nil, enterworld.AvatarV188OptionCollisionError(overlay.ParamID)

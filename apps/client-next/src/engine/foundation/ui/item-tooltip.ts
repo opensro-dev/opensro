@@ -15,6 +15,9 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { ITEM_REQUIREMENT_SLOTS } from "@/engine/contracts/item-wire-fields";
 import type { Progression } from "../gameplay/progression";
 import { itemRarityIsSealed, sealTextSymbol } from "../gameplay/item-seal";
+
+// The seal line of a sealed item without a class (port-only, below).
+const SEALED_WITHOUT_TIER = "Sealed";
 import { isPetGearRef } from "../gameplay/inventory-item";
 import { petGear as petGearDefinition } from "./pet-gear";
 import { itemTooltipMagic } from "./item-tooltip-magic";
@@ -118,13 +121,16 @@ export function itemTooltip(
 	// 558FF0 picks the seal text by (class - 1) % 3 (789350) and colours it
 	// like the name. Native appends it after the requirements; the
 	// under-heading place is the Experimental sealUnderHeading row (#2496).
-	const seal = rare && f.itemClass ?
-		{
-			value: text( sealTextSymbol( f.rarity, f.itemClass, viewer?.expansion )! ),
-			color: nameColor,
-			strong: true
-		} :
-		undefined;
+	// Port-only, not native: no native sealed item lacks a class; the winter
+	// event's Alchemy Lucky Potion (scripts/winter_event_import.py) is sealed
+	// without one, and says "Sealed" (no client text names it) in place of
+	// a Star/Moon/Sun tier.
+	const sealValue = !rare ?
+		undefined :
+		f.itemClass ?
+		text( sealTextSymbol( f.rarity, f.itemClass, viewer?.expansion )! ) :
+		SEALED_WITHOUT_TIER;
+	const seal = sealValue === undefined ? undefined : { value: sealValue, color: nameColor, strong: true };
 	if ( seal && viewer?.sealUnderHeading ) rows.push( seal );
 	// Port-only (Experimental set tooltip): the set's name sits under the title, as in the later client;
 	// its pieces and tiers are a second box (item-tooltip-set.ts, drawn by the UI).

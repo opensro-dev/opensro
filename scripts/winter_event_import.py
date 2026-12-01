@@ -3,9 +3,15 @@
 
 winter_event_import.py - the Christmas event's later monsters
 
-Port-only, not native. Off unless SRO_CHRISTMAS_EVENT is "1", "on" or
-"true" when the variant builds; the server spawns these kinds behind the
-same switch (action/christmas_waves.go).
+Port-only, not native. The rows are game data, built in whenever the
+pinned v1.696 client is there (SRO_V1696_ROOT), whatever the event
+switch says (#4925): SRO_CHRISTMAS_EVENT and its mode decide at boot
+what the server spawns and hands out (action/christmas_waves.go, the
+So-ok exchange), never what the build stages. With the switch off
+nothing spawns these kinds or creates these items, so the native game
+is unchanged; the rows only let items a character still holds after
+the event resolve, where a rebuild with the switch off used to reap
+them and lock every holder out of the world.
 
 The v1.150 client has a Christmas event (the stolen socks, event group
 1) but no winter monsters. The later clients' winter event brings
@@ -40,11 +46,26 @@ The event's token rides the same switch (add_winter_items): the Snow
 flake (ITEM_ETC_E091216_SNOWFLAKE, a plain 3/3/9 row the v1.150 table
 takes byte for byte but its identity) with its icon and drop model, its
 name and description, and So-ok's winter talk
-(SN_TALK_QEV_SERVER_EVENT_QUEST_A..E, textevent).
+(SN_TALK_QEV_SERVER_EVENT_QUEST_A..E, textevent). Four gifts of the
+native WINTER_EVENT_2009 table ride with it: the Edenp balloons
+(ITEM_EVENT_BALLOON_A_EDENP_DMG_UP / _DMG_ABS, _B_EDENP_STR / _INT),
+3/3/13/1 rows whose Desc1 names a 30-minute buff skill
+(SKILL_MALL_BALLOON_*_01: dru, odar, stri, inti), so the item-owned
+skill lane (action/skillitemuse.go) serves them; their skills are staged
+with the kinds' (stage_kinds' extra_skills). The Devil's Spirit magic stone,
+the second week's gift (progression/christmas_weekly.go), rides with them.
 
-The kind merge is later_world_import's (stage_kinds); the switch off
-removes exactly the rows and files the marker records (reap_monsters,
-reap_items).
+The third week's gift is authored here (port-only: no client has it):
+the Alchemy Lucky Potion (ITEM_ETC_E261225_REINFORCE_LUCK_POTION), the
+Hit Scroll's 3/3/13/1 row and timed skill with a 30-minute "luck 5" in
+place of the accuracy (the Alchemy reinforce bonus the premium ticket's
+buff carries), sealed (the SoX shine on its icon, "Sealed" in its
+tooltip), English text of its own, and the v1.696 Unknown Liquid's icon
+under a path of its own (author_luck_potion, copy_luck_icon).
+
+The kind merge is later_world_import's (stage_kinds); a build without
+the later client removes exactly the rows and files the marker records
+(reap_monsters, reap_items).
 
 ===========================================================================
 """
@@ -62,15 +83,14 @@ import published_ids
 import import_vsro_alexandria as tables
 import jupiter_import as jupiter
 import later_world_import
+import skilldata_enc as skill_tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 
+# The server's switch for the event these rows serve; it gates spawns and
+# gifts at boot, never the build.
 FLAG = "SRO_CHRISTMAS_EVENT"
-# Which Christmas event the switch runs; the winter event (blank or
-# "winter") and So-Ok's Christmas Gift are the two that spawn these kinds.
-MODE_ENV = "SRO_CHRISTMAS_EVENT_MODE"
-SPAWNING_MODES = ("", "winter", "so_ok_2006")
 ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-winter-event.json"
 # The 240000 identity band: 210000 is the Constantinople fortress's,
@@ -87,7 +107,54 @@ PANDORA_BOX = "MOB_EVENT_PANDORA"
 # row in a shard of its own, its icon and drop model, its name and
 # description, and So-ok's five talk rows.
 ITEM_SHARD = "itemdata_240000.txt"
-ITEMS = ("ITEM_ETC_E091216_SNOWFLAKE",)
+# The flake, then the four balloons the winter gift table hands out
+# (progression/christmas_loot.go), each with the buff skill its Desc1
+# names: v1.150 has none of them.
+BALLOON_SKILLS = {
+	"ITEM_EVENT_BALLOON_A_EDENP_DMG_UP": "SKILL_MALL_BALLOON_A_EDENP_DMG_UP_01",
+	"ITEM_EVENT_BALLOON_A_EDENP_DMG_ABS": "SKILL_MALL_BALLOON_A_EDENP_DMG_ABS_01",
+	"ITEM_EVENT_BALLOON_B_EDENP_STR": "SKILL_MALL_BALLOON_B_EDENP_STR_01",
+	"ITEM_EVENT_BALLOON_B_EDENP_INT": "SKILL_MALL_BALLOON_B_EDENP_INT_01",
+}
+# The second week's gift: the Devil's Spirit magic stone (3/3/11/7,
+# MATTR_NASRUN_UMDU), whose option the server's catalog adds.
+SPIRIT_STONE = "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU"
+ITEMS = ("ITEM_ETC_E091216_SNOWFLAKE", *BALLOON_SKILLS, SPIRIT_STONE)
+ITEM_RARITY = 15
+# The item class: zero, so a sealed potion names no Star/Moon/Sun tier
+# (the client's tooltip says "Sealed" for a sealed item without a class).
+ITEM_CLASS = 61
+ITEM_CLASS_NONE = "0"
+ITEM_ICON = 54
+# The sealed (SoX) rarity: the client lays the rare shine over the icon
+# and writes the name in gold (CSOItemData_IsRare, item-slot-effects.ts).
+# Native consumables carry it too (the pet collars, harnesses and charms).
+ITEM_RARITY_SEALED = "2"
+ITEM_PARAM_DESCRIPTION = 119
+# The third week's gift, authored from the Hit Scroll (author_luck_potion).
+LUCK_POTION = "ITEM_ETC_E261225_REINFORCE_LUCK_POTION"
+LUCK_SKILL = "SKILL_ETC_E261225_REINFORCE_LUCK_POTION_01"
+LUCK_SKILL_BASIC_CODE = "SKILL_ETC_E261225_REINFORCE_LUCK_POTION"
+LUCK_TEMPLATE_ITEM = "ITEM_ETC_E051123_HIT_SCROLL"
+LUCK_TEMPLATE_SKILL = "SKILL_ETC_E051123_HIT_SCROLL_01"
+LUCK_NAME = "SN_ITEM_ETC_E261225_REINFORCE_LUCK_POTION"
+LUCK_DESCRIPTION = LUCK_NAME + "_TT_DESC"
+# Its icon: the v1.696 Unknown Liquid's (the Devil's Spirit alchemy
+# stone 04), copied under the potion's own path so this import owns its
+# copy (its off path deletes it) and never the Spirit import's file.
+LUCK_ICON = "item\\etc\\e261225_alchemy_lucky_potion.ddj"
+LUCK_ICON_SOURCE = "icon/item/etc/etc_nasrun_archemy_stone_04.ddj"
+LUCK_ENGLISH = "Alchemy Lucky Potion"
+LUCK_ENGLISH_DESCRIPTION = "When the potion is used, the success rate of item reinforcement increases by 5% for 30 minutes."
+LUCK_KOREAN = "\uc5f0\uae08 \ud589\uc6b4\uc758 \ubb3c\uc57d"
+LUCK_DURATION_MS = 30 * 60 * 1000
+LUCK_PERCENT = 5
+# Skill row columns: the replacement group, the codename, the Korean name,
+# the basic code, the overlap word, the icon, name and description, and
+# the parameter words (the cbuf program from column 69).
+SKILL_GROUP, SKILL_CODENAME, SKILL_KOREAN, SKILL_BASIC_CODE = 2, 3, 4, 5
+SKILL_OVERLAP, SKILL_ICON, SKILL_NAME, SKILL_DESCRIPTION = 18, 61, 62, 64
+SKILL_PARAMS_FIRST, SKILL_COLUMNS = 69, 118
 ITEM_COLUMNS = 160
 TALK_SYMBOLS = tuple(f"SN_TALK_QEV_SERVER_EVENT_QUEST_{part}" for part in "ABCDE")
 ARCHIVES = ("Data", "Media", "Particles")
@@ -114,20 +181,6 @@ SPEC = later_world_import.WorldImport(
 
 
 # ================
-# flag_enabled
-#
-# The switch on in a mode that spawns these kinds, read the way the
-# server reads it (progression/christmas_mode.go: case-insensitive, a
-# blank mode is the winter event). The decoration mode (#4676) and an
-# unknown mode spawn none, so the import stays off for them.
-# ================
-def flag_enabled(env=os.environ):
-	if env.get(FLAG, "").strip().lower() not in tables.FLAG_ON:
-		return False
-	return env.get(MODE_ENV, "").strip().lower() in SPAWNING_MODES
-
-
-# ================
 # admits
 #
 # One later character row against the import: a winter event monster,
@@ -141,9 +194,9 @@ def admits(row):
 # ================
 # add_winter_monsters
 #
-# The variant layer's entry point (variant_later_layers.py). Off, or
-# without the v1.696 client, a previous import is reaped and no archive
-# is read.
+# The variant layer's entry point (variant_later_layers.py). Without the
+# v1.696 client a previous import is reaped and no archive is read; with
+# it the rows are staged whatever the event switch says (#4925).
 # ================
 def add_winter_monsters(native, out, env=os.environ):
 	native, output = Path(native).resolve(), Path(out).resolve()
@@ -153,11 +206,11 @@ def add_winter_monsters(native, out, env=os.environ):
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	text_root = output / later_world_import.TEXT_ROOT
 	root = env.get(ROOT_ENV, "").strip()
-	if not flag_enabled(env) or not root:
+	if not root:
 		reap_items(output, prior)
 		reap_sounds(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
-		return {"enabled": False, "reason": "off" if not flag_enabled(env) else f"{ROOT_ENV} is not set"}
+		return {"enabled": False, "reason": f"{ROOT_ENV} is not set"}
 	reap_sounds(output, prior)
 	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
 	with ExitStack() as stack:
@@ -179,9 +232,11 @@ def add_winter_monsters(native, out, env=os.environ):
 		refs = {code: characters.convert_character(row) for code, row in sorted(later.items()) if admits(row)}
 		if not refs:
 			raise ValueError(f"the v1.696 client carries no {PREFIX}* character rows")
+		later_items = {row[2]: row for row in read.rows("itemdata.txt", width=3) if len(row) > 2 and row[0] == "1"}
+		luck_item, luck_skill, luck_texts = author_luck_potion(later_items, skill_tables.client_skill_rows(read))
 		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
-			lambda code: code in refs)
-		staged = add_winter_items(native, output, read, archives, prior)
+			lambda code: code in refs, extra_skills=tuple(BALLOON_SKILLS.values()), authored_skills=(luck_skill,))
+		staged = add_winter_items(native, output, read, archives, prior, later_items, (luck_item,), luck_texts)
 		presentation = add_winter_presentation(output, read, set(refs))
 	kinds["characterInfo"] = sorted(set(kinds["characterInfo"]) | set(presentation.pop("characterInfo")))
 	summary = {"enabled": True, **kinds, **staged, **presentation, "levels": {code: int(later[code][characters.LEVEL_COLUMN]) for code in refs}}
@@ -260,6 +315,95 @@ def replace_text_rows(raw, symbols, rows):
 
 
 # ================
+# select_item_rows
+#
+# The ITEMS rows of the later item table (codename to row), in ITEMS
+# order, as copies. A missing or short row refuses, and so does a
+# balloon naming another skill than the one staged for it: either would
+# hand out an item the client cannot name or whose use finds no skill.
+# ================
+def select_item_rows(later_items):
+	rows = []
+	for code in ITEMS:
+		row = later_items.get(code)
+		if row is None or len(row) != ITEM_COLUMNS:
+			raise ValueError(f"the v1.696 client has no item row {code}")
+		if code in BALLOON_SKILLS and row[ITEM_PARAM_DESCRIPTION] != BALLOON_SKILLS[code]:
+			raise ValueError(f"item row {code} names skill {row[ITEM_PARAM_DESCRIPTION]!r}, want {BALLOON_SKILLS[code]}")
+		rows.append(list(row))
+	return rows
+
+
+# ================
+# author_luck_potion
+#
+# The Alchemy Lucky Potion (port-only, no client has it), built from the
+# later client's Hit Scroll: its 3/3/13/1 item row with the potion's own
+# codename, name symbols, icon, sealed rarity (the SoX shine on its icon)
+# without an item class (its tooltip says "Sealed", no tier) and skill,
+# and its timed
+# skill (the cbuf/dura program the item-owned skill lane admits) with one
+# "luck 5" in place of the accuracy words, a replacement group of its own
+# (one above every later group, so no other buff replaces it) and no
+# overlap word (it blocks no casting state). Returns the item row, the
+# skill row (stage_kinds gives it its identity) and the two text rows in
+# the later layout. A missing template refuses.
+# ================
+def author_luck_potion(later_items, client_skills):
+	template = later_items.get(LUCK_TEMPLATE_ITEM)
+	if template is None or len(template) != ITEM_COLUMNS:
+		raise ValueError(f"the v1.696 client has no item row {LUCK_TEMPLATE_ITEM}")
+	skills = [row for row in client_skills if len(row) == SKILL_COLUMNS and row[0] == "1"]
+	skill_template = next((row for row in skills if row[SKILL_CODENAME] == LUCK_TEMPLATE_SKILL), None)
+	if skill_template is None:
+		raise ValueError(f"the v1.696 client has no skill row {LUCK_TEMPLATE_SKILL}")
+	item = list(template)
+	item[2], item[3], item[5], item[6] = LUCK_POTION, LUCK_KOREAN, LUCK_NAME, LUCK_DESCRIPTION
+	item[ITEM_ICON], item[ITEM_PARAM_DESCRIPTION] = LUCK_ICON, LUCK_SKILL
+	item[ITEM_RARITY], item[ITEM_CLASS] = ITEM_RARITY_SEALED, ITEM_CLASS_NONE
+	skill = list(skill_template)
+	skill[SKILL_GROUP] = str(max(int(row[SKILL_GROUP]) for row in skills) + 1)
+	skill[SKILL_CODENAME], skill[SKILL_KOREAN], skill[SKILL_BASIC_CODE] = LUCK_SKILL, LUCK_KOREAN, LUCK_SKILL_BASIC_CODE
+	skill[SKILL_OVERLAP] = "0"
+	skill[SKILL_ICON], skill[SKILL_NAME], skill[SKILL_DESCRIPTION] = LUCK_ICON, LUCK_NAME, LUCK_DESCRIPTION
+	program = [param_word("cbuf"), param_word("dura"), LUCK_DURATION_MS, param_word("luck"), LUCK_PERCENT]
+	skill[SKILL_PARAMS_FIRST:SKILL_COLUMNS] = [str(word) for word in program] + ["0"] * (SKILL_COLUMNS - SKILL_PARAMS_FIRST - len(program))
+	texts = [
+		["1", LUCK_NAME, LUCK_KOREAN, "", *([LUCK_ENGLISH] * 11)],
+		["1", LUCK_DESCRIPTION, LUCK_KOREAN, "", *([LUCK_ENGLISH_DESCRIPTION] * 11)],
+	]
+	return item, skill, texts
+
+
+# ================
+# copy_luck_icon
+#
+# The potion's icon: the v1.696 Unknown Liquid's bytes written under the
+# potion's own path, recorded as a later resource so the off path deletes
+# this copy alone. A missing source refuses.
+# ================
+def copy_luck_icon(output, archives):
+	data, index = archives["Media"]
+	entry = index.get(item_import.normalized_path(LUCK_ICON_SOURCE))
+	if entry is None:
+		raise ValueError(f"the v1.696 client has no icon {LUCK_ICON_SOURCE}")
+	raw = sro_pk2.payload(data, entry)
+	path = item_import.normalized_path("icon/" + LUCK_ICON.replace("\\", "/"))
+	write_atomically(safe_target(output / item_import.FOLDERS["Media"], path), raw)
+	return {"archive": "Media", "path": path, "source": "later", "sha256": sro_pk2.digest(raw)}
+
+
+# ================
+# param_word
+#
+# A skill parameter's four-letter code as the table's decimal word
+# ("cbuf" is 1667396966).
+# ================
+def param_word(code):
+	return int.from_bytes(code.encode("ascii"), "big")
+
+
+# ================
 # add_winter_items
 #
 # The snow flake's row under a marker-kept identity no published item or
@@ -267,16 +411,10 @@ def replace_text_rows(raw, symbols, rows):
 # name rows, and So-ok's talk rows. A missing row or text refuses: a
 # half import would hand out an item the client cannot name.
 # ================
-def add_winter_items(native, output, read, archives, prior):
+def add_winter_items(native, output, read, archives, prior, later_items, authored_items=(), authored_texts=()):
 	text_root = output / later_world_import.TEXT_ROOT
 	native_text = Path(native) / later_world_import.TEXT_ROOT
-	later_items = {row[2]: row for row in read.rows("itemdata.txt", width=3) if len(row) > 2 and row[0] == "1"}
-	rows = []
-	for code in ITEMS:
-		row = later_items.get(code)
-		if row is None or len(row) != ITEM_COLUMNS:
-			raise ValueError(f"the v1.696 client has no item row {code}")
-		rows.append(list(row))
+	rows = select_item_rows(later_items) + [list(row) for row in authored_items]
 	# Items and characters share one identity space (_RefObjCommon): the
 	# flake takes one no row of either table holds, this import's own
 	# monsters included.
@@ -289,14 +427,22 @@ def add_winter_items(native, output, read, archives, prior):
 	current = manifest.read_bytes() if manifest.exists() else (native_text / "itemdata.txt").read_bytes()
 	names = [r[0] for r in tables.table_rows(current) if r and r[0].lower() != ITEM_SHARD]
 	write_atomically(manifest, cap110.encode_rows([[name] for name in names + [ITEM_SHARD]]))
-	resources = item_import.copy_asset_closure(rows, Path(native), output, archives, worn=False)
+	# An authored row's icon is no file of either client: its closure is
+	# its template's (native files), and its own icon is copied apart.
+	authored = {row[2] for row in authored_items}
+	closure_rows = [later_items[LUCK_TEMPLATE_ITEM] if row[2] in authored else row for row in rows]
+	resources = item_import.copy_asset_closure(closure_rows, Path(native), output, archives, worn=False)
+	if LUCK_POTION in authored:
+		resources.append(copy_luck_icon(output, archives))
 	name_symbols = [symbol for row in rows for symbol in (row[5], row[6])]
 	later_names = {row[1]: row for row in later_text_table(read, "textdata_object.txt") if len(row) >= 10}
+	later_names.update({row[1]: row for row in authored_texts})
 	missing = [symbol for symbol in name_symbols if symbol not in later_names]
 	if missing:
 		raise ValueError(f"missing winter item texts: {missing}")
 	name_path = text_root / "textdataname.txt"
-	write_atomically(name_path, replace_text_rows(name_path.read_bytes(), name_symbols,
+	# A previous build's symbols leave too, so a renamed item leaves no row.
+	write_atomically(name_path, replace_text_rows(name_path.read_bytes(), name_symbols + prior.get("itemSymbols", []),
 		[native_text_layout(later_names[symbol]) for symbol in name_symbols]))
 	later_talk = {row[1]: row for row in later_text_table(read, "textevent.txt") if len(row) >= 10}
 	missing = [symbol for symbol in TALK_SYMBOLS if symbol not in later_talk]

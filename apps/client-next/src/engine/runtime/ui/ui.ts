@@ -19,6 +19,10 @@ const ACTION_EXCHANGE = 1006;
 const JOB_ALIAS_MODIFY_GOLD_PER_LEVEL = 50000;
 // The native trade table holds a u32 of gold (0x706D move 0x0D).
 const NATIVE_TRADE_GOLD_MAX = 0xffffffffn;
+// The native ceiling on the gold one item move carries (0x5f5e100): a
+// ground drop past it lands at the ceiling whatever the draft says, and
+// no raised-cap setting widens a drop the way it widens a deposit.
+const NATIVE_GOLD_DROP_MAX = 100000000n;
 // GDR_COS_INFO_NAME_BTN in ifcosinfo.txt: the pet's Name button.
 const COS_INFO_NAME_BUTTON = 26;
 // The Friends list (iffriend.txt id 30, 328 x 256): eleven 23-pixel
@@ -335,6 +339,14 @@ import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-hon
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
+import { createCollectionBookHud } from "./hud/collection-book-hud";
+import {
+	collectionBookPictures,
+	collectionBookStorySize,
+	collectionBookView,
+	collectionBookWindowSize,
+	type CollectionBookOp
+} from "./hud/collection-book-view";
 import {
 	type BattleArenaOp,
 	battleArenaConfirmLine,
@@ -463,6 +475,8 @@ import {
 	NAME_CHANGE_MAX_LENGTH
 } from "@/engine/foundation/gameplay/name-change";
 import { crestDeleteKeys, crestDeleteKind, type CrestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
+import { isCollectionBookTalisman } from "@/engine/foundation/gameplay/collection-book";
+import { collectionBookImagePath } from "@/engine/foundation/ui/collection-book";
 import {
 	CREST_IMAGE_MAX_BYTES,
 	crestRegisterKeys,
@@ -563,8 +577,7 @@ import {
 import {
 	createSroMacroHud,
 	MACRO_GUIDE_ICON_PATH,
-	MACRO_GUIDE_ICON_X_INSET,
-	MACRO_GUIDE_ICON_Y,
+	macroGuideIconRect,
 	MACRO_ID,
 	macroAcquiredSkills
 } from "./hud/sro-macro-hud";
@@ -1100,6 +1113,9 @@ import {
 	PARTY_SUMMON_POSSIBLE
 } from "@/engine/foundation/ui/party-summon";
 import { createPartySummonHud } from "./hud/party-summon-hud";
+import { partyRecallWindowLayout } from "@/engine/foundation/ui/party-recall";
+import { createPartyRecallHud } from "./hud/party-recall-hud";
+import { attendantTalkRows, godRecallStatusLabel, RECALL_POSSIBLE } from "@/engine/foundation/gameplay/party-recall";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import {
 	systemMenu,
@@ -1109,7 +1125,8 @@ import {
 	MARKET_MENU_ID,
 	UNIQUE_STATUS_MENU_ID,
 	JOB_HONOR_MENU_ID,
-	ATTENDANCE_CALENDAR_MENU_ID
+	ATTENDANCE_CALENDAR_MENU_ID,
+	COLLECTION_BOOK_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1606,6 +1623,9 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (#3910, the shard's SRO_BATTLE_ARENA): the
 	// arena windows' state.
 	const battleArena = createBattleArenaHud();
+	// The v1.188 Collection Book (#4898, the shard's SRO_CAP110_TEMPLE):
+	// the window's state, its selected theme and the story slot.
+	const collectionBook = createCollectionBookHud();
 	let styriaConversationWasOpen = false;
 	// The System menu's extra rows: one menu id per Experimental row
 	// that adds an entry, in the order the entries stack (#3532's
@@ -1620,7 +1640,13 @@ export function createUi( ports: UiPorts ) {
 		[UNIQUE_STATUS_MENU_ID]: { label: "Unique Status", action: "open-window:Unique Status" },
 		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
 		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
-		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" }
+		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" },
+		// The v1.188 Collection Book (#4898): offered only on a shard that
+		// runs the book, so it is no Experimental row (see systemMenuExtras).
+		// Every port row here carries a literal English label - the native
+		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
+		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
+		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" }
 	};
 
 	/*
@@ -1635,6 +1661,10 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
+		// The shard's own switch, not an Experimental row: the book's
+		// snapshot arrived, its catalogue is published and both windows'
+		// layouts decoded (#4898), so the row never opens an empty frame.
+		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
 		return extras;
 	}
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -2045,6 +2075,8 @@ export function createUi( ports: UiPorts ) {
 	// The party summon window and its invitation box (#3918).
 	const partySummonPrompt = createPartySummonPrompt();
 	const partySummonHud = createPartySummonHud();
+	// The Forgotten World recall roster and its status labels (#4896).
+	const partyRecallHud = createPartyRecallHud();
 	const itemMall = createItemMall();
 	// CIFMallNotifyWnd (mall-notify.ts): "pending" until the session's first
 	// world entry decides it, as 683B40's +0x6FC latch; then shown or closed.
@@ -3224,6 +3256,11 @@ export function createUi( ports: UiPorts ) {
 			if ( source && target ) command = companionItemTargetCommand( source, target ) ?? command;
 		}
 		if ( command.kind === "item-use" ) {
+			// The Collection Book's confirm (#4898) is modal: until it
+			// answers, no other item use replaces the stored ask or goes
+			// out. The box's block covers clicks only, so a hotbar key or
+			// quickslot is stopped here.
+			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
 			// 572858 dispatches hotbar items through the same cursor arming as
 			// an inventory activation. A confirmed use already has its target.
@@ -3272,6 +3309,18 @@ export function createUi( ports: UiPorts ) {
 			const crestKind = item ? crestDeleteKind( item.refObjId ) : undefined;
 			if ( item && crestKind && command.crestDelete === undefined ) {
 				crestDeleteAsk = { slot: command.slot, refObjId: item.refObjId, kind: crestKind };
+				dirty = true;
+				return;
+			}
+			// The v1.188 Collection Book (#4898, port choice 2): a talisman's
+			// use asks first (UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM); the
+			// box's Yes sends the ordinary use, which registers it. The
+			// server finds the theme and slot from the codename.
+			if (
+				item && isCollectionBookTalisman( item.typeFlags ) && hud.data()?.collectionBook &&
+				command.collectionBook === undefined
+			) {
+				collectionBook.askUse( command.slot, item.refObjId );
 				dirty = true;
 				return;
 			}
@@ -4703,6 +4752,22 @@ export function createUi( ports: UiPorts ) {
 			}
 			return;
 		}
+		// The Forgotten World attendants (finding claim 4): the exit row sends
+		// 0x751D, the recall row opens the roster with 0x7519. Both close the
+		// talk window, as the native click does.
+		if ( id === "npc-instance-exit" || id === "npc-party-recall" ) {
+			const conversation = view.gameplay?.npcConversation;
+			if ( conversation && conversation.phase === "menu" ) {
+				if ( id === "npc-instance-exit" ) {
+					sendGameplay( { kind: "temple-exit", gid: conversation.gid } );
+				} else {
+					partyRecallHud.request();
+					sendGameplay( { kind: "party-recall-roster", gid: conversation.gid } );
+				}
+				sendGameplay( { kind: "npc-close" } );
+			}
+			return;
+		}
 		if ( id.startsWith( "npc-reverse-return:" ) ) {
 			const conversation = view.gameplay?.npcConversation;
 			if ( conversation && conversation.phase === "menu" ) {
@@ -5325,6 +5390,12 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "party-summon" } );
 		} else if ( id === "party-summon-close" ) {
 			partySummonHud.close();
+		} else if ( id === "party-recall-accept" || id === "party-recall-refuse" ) {
+			sendGameplay( { kind: "party-recall-answer", accept: id === "party-recall-accept" } );
+		} else if ( id.startsWith( "party-recall-pick:" ) ) {
+			sendGameplay( { kind: "party-recall-pick", gid: Number( id.slice( 18 ) ) } );
+		} else if ( id === "party-recall-close" ) {
+			partyRecallHud.close();
 		} else if ( id === "party-invite" && view.gameplay?.target ) {
 			sendGameplay( {
 				kind: "party-invite",
@@ -5404,6 +5475,23 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "crest-delete-no" ) {
 			crestDeleteAsk = null;
+		} else if ( id === "collection-book-yes" ) {
+			// The book's confirm (#4898, port choice 2): the bag row is still
+			// the asked one, so the ordinary use goes out; the server finds
+			// the theme and slot from the talisman's codename.
+			const ask = collectionBook.takeAsk();
+			const item = ask && view?.gameplay?.inventory.find( row => row.slot === ask.slot );
+			if ( ask && item && item.refObjId === ask.refObjId && item.quantity > 0 ) {
+				sendGameplay( { kind: "item-use", slot: ask.slot, collectionBook: true } );
+			}
+		} else if ( id === "collection-book-no" ) {
+			collectionBook.dropAsk();
+		} else if ( id.startsWith( "collection-book-theme:" ) ) {
+			collectionBook.selectTheme( Number( id.slice( "collection-book-theme:".length ) ) );
+		} else if ( id.startsWith( "collection-book-slot:" ) ) {
+			collectionBook.openStory( Number( id.slice( "collection-book-slot:".length ) ) );
+		} else if ( id === "collection-book-story-close" ) {
+			collectionBook.closeStory();
 		} else if ( id === "crest-register-yes" ) {
 			// 6971B0's OK arm (#2282): with a crest already standing it
 			// prints the OVERLAP line and composes nothing; with none it
@@ -7287,6 +7375,13 @@ export function createUi( ports: UiPorts ) {
 				// blur) never reaches drag-end, so its travel would otherwise carry
 				// into the next press and swallow that row's click.
 				if ( panel === "Experimental" ) experimental.endDrag();
+				dirty = true;
+				return;
+			}
+			// The Collection Book's confirm (#4898) is modal: Escape cancels
+			// the ask alone, never the window under it.
+			if ( collectionBook.state().ask && event.kind === "key" && event.code === "Escape" ) {
+				collectionBook.dropAsk();
 				dirty = true;
 				return;
 			}
@@ -10757,7 +10852,10 @@ export function createUi( ports: UiPorts ) {
 					// A withdrawal rides the same native u32 (only deposits widen),
 					// so its draft clamps to that width too: a draft no confirm
 					// could send left the button dead on a room past the range
-					// (BR-261129-1959-9E49).
+					// (BR-261129-1959-9E49). A ground drop clamps to the item
+					// move's native ceiling over the bag's gold: an oversized
+					// draft confirmed fine and the drop silently landed at the
+					// ceiling instead of the typed amount (#4901).
 					const raw = event.value.replace( /[^0-9]/g, "" ).slice( 0, 20 ),
 						carried = BigInt( view?.gameplay?.progression?.gold ?? 0 ),
 						depositCap = storageGoldDepositLimit( view?.gameplay?.storageGoldDepositLimit ),
@@ -10766,6 +10864,8 @@ export function createUi( ports: UiPorts ) {
 							(room > NATIVE_TRADE_GOLD_MAX ? NATIVE_TRADE_GOLD_MAX : room) :
 							goldDialog === "deposit" && carried > depositCap ?
 							depositCap :
+							goldDialog === "drop" && carried > NATIVE_GOLD_DROP_MAX ?
+							NATIVE_GOLD_DROP_MAX :
 							goldDialog === "exchange" && view?.gameplay?.wideTradeGold !== true &&
 								carried > NATIVE_TRADE_GOLD_MAX ?
 							NATIVE_TRADE_GOLD_MAX :
@@ -11016,6 +11116,18 @@ export function createUi( ports: UiPorts ) {
 					))
 			) {
 				crestRegisterAsk = null;
+				dirty = true;
+			}
+			// The Collection Book's use box dies with its bag row or the world.
+			const bookAsk = collectionBook.state().ask;
+			if (
+				bookAsk &&
+				(next.session?.phase !== "world" || next.travel ||
+					!next.gameplay?.inventory.some(
+						row => row.slot === bookAsk.slot && row.refObjId === bookAsk.refObjId
+					))
+			) {
+				collectionBook.dropAsk();
 				dirty = true;
 			}
 			quickslotTime = next.simulationTimeMs ?? now;
@@ -11425,7 +11537,7 @@ export function createUi( ports: UiPorts ) {
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
 			if ( next.session?.phase === "world" ) {
-				if ( resLayoutResources.step( true ) ) dirty = true;
+				if ( resLayoutResources.step( true, collectionBook.on() ) ) dirty = true;
 				if ( !questList && resLayoutResources.data() ) {
 					const layouts = resLayoutResources.data()!;
 					questList = createQuestList( layouts.questList, layouts.questMiniList );
@@ -11851,6 +11963,9 @@ export function createUi( ports: UiPorts ) {
 			if ( partySummonHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
 				dirty = true;
 			}
+			if ( partyRecallHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
+				dirty = true;
+			}
 			if ( phase !== "disconnected" ) disconnectPosition = null;
 			const gachaVisible = phase === "world" && !!next.gameplay?.gacha?.visible;
 			if ( gachaVisible && !gachaWasVisible ) {
@@ -11958,6 +12073,15 @@ export function createUi( ports: UiPorts ) {
 				experimental.state().saved.jobHonor,
 				Date.now()
 			);
+			// The v1.188 Collection Book (#4898): the shard's snapshot and the
+			// published catalogue. With either missing the window is not
+			// offered and what it held is dropped.
+			if (
+				collectionBook.reconcile(
+					phase === "world" ? next.gameplay?.collectionBook : null,
+					hud.data()?.collectionBook ?? null
+				)
+			) dirty = true;
 			// Port-only (#3255): the attendance window reads the worker's
 			// feed while the row is on; off, the feed is dropped.
 			attendance.reconcile(
@@ -12082,6 +12206,7 @@ export function createUi( ports: UiPorts ) {
 					attendance.reset();
 					styria.reset();
 					battleArena.reset();
+					collectionBook.reset();
 					styriaConversationWasOpen = false;
 					sroMacroHud.reset();
 					windowPlacement.reset();
@@ -15686,6 +15811,21 @@ export function createUi( ports: UiPorts ) {
 								entry.label :
 								hudCopy( node.text )
 						);
+						// The Collection Book's row (#4898): the later client's
+						// own underbar marker (ub_new_icon_collection) before
+						// the collected label.
+						if ( node.id === COLLECTION_BOOK_MENU_ID && hudData.collectionBook ) {
+							const icon = collectionBookImagePath(
+								hudData.collectionBook,
+								hudData.collectionBook.underbarIcon
+							);
+							image( [
+								sx + node.rect[0] + 4,
+								sy + node.rect[1] + (node.rect[3] - 20) / 2,
+								20,
+								20
+							], icon );
+						}
 					}
 					endWindow( admission );
 				}
@@ -15866,15 +16006,34 @@ export function createUi( ports: UiPorts ) {
 				}
 				/*
 				================
-				paintBattleArenaOps
+				paintArenaOps
+				paintCollectionOps
 
-				Port-only, not native (#3910): hud/battle-arena-view.ts's ops
-				onto the frame (pictures, msgbox2 and black-square rings,
-				text, buttons).
+				Each later window's own picture admission, then the shared
+				op loop.
 				================
 				*/
-				function paintBattleArenaOps( ops: readonly BattleArenaOp[] ) {
+				function paintArenaOps( ops: readonly BattleArenaOp[] ) {
 					paths.push( ...battleArenaPictures( ops ) );
+					paintWindowOps( ops );
+				}
+				function paintCollectionOps( ops: readonly CollectionBookOp[] ) {
+					paths.push( ...collectionBookPictures( ops ) );
+					paintWindowOps( ops );
+				}
+				/*
+				================
+				paintWindowOps
+
+				The later client's window ops onto the frame: the Battle
+				Arena's (#3910, hud/battle-arena-view.ts) and the Collection
+				Book's (#4898, hud/collection-book-view.ts) share the shapes,
+				which the arena's op union names (pictures, msgbox2 and
+				black-square rings, text, buttons). The caller admits its
+				window's own pictures first.
+				================
+				*/
+				function paintWindowOps( ops: readonly BattleArenaOp[] ) {
 					for ( const op of ops ) {
 						if ( op.kind === "tile" ) {
 							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
@@ -15922,7 +16081,7 @@ export function createUi( ports: UiPorts ) {
 					const [ww, wh] = battleArenaWindowSize( state.page );
 					const [ax, ay] = battleArenaWindowOrigin( state.page, w, h );
 					const [px, py] = windowOrigin( "Battle Arena:" + (state.page ?? "rule"), [ ax, ay, ww, wh ] );
-					paintBattleArenaOps( battleArenaView( {
+					paintArenaOps( battleArenaView( {
 						origin: [ px, py ],
 						state,
 						copy: hudCopy,
@@ -15950,7 +16109,45 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3910): the score window, and the rank window
 				// unless the rule is Flag, while an arena match stands.
 				if ( hudData && phase === "world" ) {
-					paintBattleArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+					paintArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+				}
+				if ( panel === "Collection Book" && hudData ) {
+					const admission = beginWindow();
+					// The v1.188 Collection Book (#4898): the later client's own
+					// nifcollectionwnd window (hud/collection-book-view.ts) in
+					// the HUD's window chrome, with the story window beside it
+					// while a registered slot is open. A build whose import never
+					// ran has no layout; the chrome still opens and closes.
+					const layouts = resLayoutResources.collection();
+					const [ww, wh] = collectionBookWindowSize( layouts?.window ?? null );
+					const [px, py] = windowOrigin( "Collection Book", [ (w - ww) / 2, (h - wh) / 2, ww, wh ] );
+					windowBox( hudCopy( "UIIT_PAG_COLLECTION_WINDOW" ), px, py, ww, wh );
+					closeButton( px + ww - 26, py + 10, panelCloseId( "Collection Book" ) );
+					if ( layouts ) {
+						const state = collectionBook.state();
+						let storyOrigin: readonly [number, number] | null = null;
+						if ( state.story !== null ) {
+							const [sw, sh] = collectionBookStorySize( layouts.story );
+							const [sx, sy] = windowOrigin( "Collection Book: story", [
+								Math.max( 0, (w - sw) / 2 ),
+								Math.max( 0, (h - sh) / 2 ),
+								sw,
+								sh
+							] );
+							storyOrigin = [ sx, sy ];
+							windowBox( hudCopy( "UIIT_PAG_COLLECTION_SCENARIO_BOOK" ), sx, sy, sw, sh );
+						}
+						paintCollectionOps( collectionBookView( {
+							origin: [ px, py ],
+							state,
+							copy: hudCopy,
+							measure: value => text.run( value, 0 ).width,
+							window: layouts.window,
+							story: layouts.story,
+							storyOrigin
+						} ) );
+					}
+					endWindow( admission );
 				}
 				// Port-only (#3648 slice 5): the score strip over the
 				// world while a Styria match runs.
@@ -20126,6 +20323,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								label: copy( row.label )
 							}) ) :
 							null,
+						// The two Forgotten World attendant codenames add their
+						// later-client rows (finding claim 4); every other NPC
+						// gets none.
+						attendantRows: attendantTalkRows( target?.codename, copy ),
 						canMagicOption: !!(capabilities & AVATAR_MAGIC_OPTION_FUNCTION),
 						canGacha: !!(capabilities & GACHA_FUNCTION),
 						canGachaOperator: !!(capabilities & GACHA_OPERATOR_FUNCTION),
@@ -27717,6 +27918,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					no: "crest-delete-no"
 				} );
 			}
+			if ( worldVisible && collectionBook.state().ask ) {
+				// The v1.188 Collection Book (#4898, port choice 2): the native
+				// confirm box's title and its one-line question before the
+				// talisman's ordinary use registers it.
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				simpleMessageBox( {
+					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					lines: [ hudCopy( "UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM" ) ],
+					yes: "collection-book-yes",
+					no: "collection-book-no"
+				} );
+			}
 			if ( worldVisible && crestRegisterAsk ) {
 				// 52F460 types 0x15/0x18 (#2282): the register box's own
 				// title and its USER_CREST/FILE/FOLDER instruction lines.
@@ -29896,6 +30110,131 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				button( "party-summon", hudCopy( "UIIT_CTL_PARTY_SUMMON" ), layout.summon[0], layout.summon[1], 96 );
 				button( "party-summon-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
+			}
+			// The Forgotten World recall prompt (S->C 0x751A, #4896): the
+			// member's 20 s confirm box with the leader's name (finding
+			// claim 3.4), in the shared proposal geometry.
+			if ( game?.social?.partyRecallPrompt && worldVisible ) {
+				const kept = ( id: string | null ) =>
+					!!id &&
+					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
+						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ) ||
+						id.startsWith( "party-recall-" ));
+				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
+				blocks = drawFrame.blocks = [ full ];
+				if ( !kept( focus ) ) {
+					focus = drawFrame.focus = null;
+					composing = false;
+				}
+				paths.push( ...partyProposalAssets() );
+				const layout = partySummonBoxLayout( w, h, null ),
+					name = game.social.partyRecallPrompt.name;
+				controls.push( {
+					id: "party-recall-body",
+					label: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+					kind: "region",
+					rect: layout.frame
+				} );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...frameRing(
+						layout.frame,
+						MESSAGE_FRAME,
+						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} ),
+					...text.quads(
+						hudCopy( "UIIT_STT_GNGWC_PARTY_MEMBER_CALL" ).replace( "%s", name ),
+						layout.question,
+						full,
+						white,
+						{ vAlign: 0 }
+					)
+				);
+				button( "party-recall-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
+				button( "party-recall-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+			}
+			// The Forgotten World recall roster (0xB519, #4896): the later
+			// client's window drawn programmatically, one row per member
+			// with the native status cell. A status-2 row is the pick.
+			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
+				const recall = game.social.partyRecall,
+					layout = partyRecallWindowLayout( w, h, recall.rows.length, null );
+				paths.push( ...partyProposalAssets() );
+				controls.push( {
+					id: "party-recall-window-body",
+					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
+					kind: "region",
+					rect: layout.frame
+				} );
+				quads.push(
+					...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...frameRing(
+						layout.frame,
+						MESSAGE_FRAME,
+						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} ),
+					...text.quads(
+						hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ),
+						layout.columns[0],
+						full,
+						white,
+						{ vAlign: 0 }
+					),
+					...text.quads( "", layout.columns[1], full, white, { vAlign: 0 } ),
+					...text.quads(
+						hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ),
+						layout.columns[2],
+						full,
+						white,
+						{ vAlign: 0 }
+					)
+				);
+				for ( let i = 0; i < recall.rows.length; i++ ) {
+					const row = recall.rows[i]!,
+						name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
+						possible = row.status === RECALL_POSSIBLE,
+						color: readonly [number, number, number, number] = row.status === 1 ?
+							[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
+							possible ?
+							[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
+							white,
+						cells = layout.rows[i]!;
+					quads.push(
+						...text.quads( name, cells.name, full, white, { vAlign: 0 } ),
+						...text.quads( String( row.level ), cells.level, full, white, { vAlign: 0 } ),
+						...text.quads(
+							godRecallStatusLabel( row.status, row.cooldownMinutes, hudCopy ),
+							cells.state,
+							full,
+							color,
+							{ vAlign: 0 }
+						)
+					);
+					if ( possible ) {
+						controls.push( {
+							id: "party-recall-pick:" + row.gid,
+							label: name,
+							kind: "button",
+							rect: [
+								cells.name[0],
+								cells.name[1],
+								cells.state[0] + cells.state[2] - cells.name[0],
+								cells.name[3]
+							]
+						} );
+					}
+				}
+				button( "party-recall-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
 			}
 			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
 				guideResources.error() ??
@@ -32304,12 +32643,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( MACRO_GUIDE_ICON_PATH );
 				const macroIconSize = resources.size( MACRO_GUIDE_ICON_PATH );
 				if ( macroIconSize ) {
-					const macroIconRect: UiRect = [
-						w - MACRO_GUIDE_ICON_X_INSET,
-						MACRO_GUIDE_ICON_Y,
-						macroIconSize[0],
-						macroIconSize[1]
-					];
+					// Under the Server Mission gauge's slot, shown or not, so the
+					// two never overlap (owner, 2026-11-28).
+					const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
+					const macroIconRect = macroGuideIconRect(
+						w,
+						macroIconSize,
+						gaugeSlot && gaugeSlot[1] + gaugeSlot[3]
+					);
 					rect( macroIconRect, white, MACRO_GUIDE_ICON_PATH );
 					controls.push( {
 						id: "sro-macro-icon",

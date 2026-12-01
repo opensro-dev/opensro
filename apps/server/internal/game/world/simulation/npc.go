@@ -1,3 +1,10 @@
+/*
+===========================================================================
+
+npc.go - NPC roster definitions and their spawn wire
+
+===========================================================================
+*/
 package simulation
 
 import (
@@ -8,15 +15,29 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
-// NpcDef is one roster NPC. TidWord is the RE-pinned RefObj typeflag word the
-// client's GIDObject_SelectRuntimeClassAndSpawn cascade classifies as NPC (0x0146 for the probe row).
+/*
+================
+TeleportGateBounds
+
+NpcDef is one roster NPC. TidWord is the RE-pinned RefObj typeflag word the
+client's GIDObject_SelectRuntimeClassAndSpawn cascade classifies as NPC (0x0146 for the probe row).
+================
+*/
 type TeleportGateBounds struct {
 	FortressID uint32  `json:"fortressId,omitempty"`
 	Radius     float64 `json:"radius"`
 	Height     float64 `json:"height"`
 }
 
+/*
+================
+NpcDef
+================
+*/
 type NpcDef struct {
+	// Owner decision (port choice): a Dimension Hole gate is published
+	// only to its creator. Zero retains shared NPC publication.
+	OnlyCharacterID int64 `json:"-"`
 	// Static gate rows share world interest/liveness, but never the NPC wire schema.
 	Teleport *TeleportGateBounds
 
@@ -80,9 +101,15 @@ type NpcDef struct {
 	NpcTalkStoreGroups []NpcTalkStoreGroup
 }
 
-// ValidateNpcRoster enforces the static-world identity contract at composition
-// time. The NPC band is exclusive at both ends: its base is not an entity and
-// the ground-item base belongs to a different authority.
+/*
+================
+ValidateNpcRoster
+
+ValidateNpcRoster enforces the static-world identity contract at composition
+time. The NPC band is exclusive at both ends: its base is not an entity and
+the ground-item base belongs to a different authority.
+================
+*/
 func ValidateNpcRoster(roster []NpcDef) error {
 	seen := make(map[uint32]struct{}, len(roster))
 	for index, npc := range roster {
@@ -100,6 +127,11 @@ func ValidateNpcRoster(roster []NpcDef) error {
 	return nil
 }
 
+/*
+================
+NpcTalkStoreTab
+================
+*/
 type NpcTalkStoreTab struct {
 	TabID            int32
 	LabelSymbol      string
@@ -107,6 +139,11 @@ type NpcTalkStoreTab struct {
 	GroupLabelSymbol string `json:",omitempty"`
 }
 
+/*
+================
+NpcTalkStoreGroup
+================
+*/
 type NpcTalkStoreGroup struct {
 	// StoreGroupID is the NPC's reference ID, a DWORD.
 	StoreGroupID uint32
@@ -164,7 +201,13 @@ var defaultNpcRoster = [...]NpcDef{
 	},
 }
 
-// DefaultNpcRoster returns an independently owned roster.
+/*
+================
+DefaultNpcRoster
+
+DefaultNpcRoster returns an independently owned roster.
+================
+*/
 func DefaultNpcRoster() []NpcDef {
 	roster := append([]NpcDef(nil), defaultNpcRoster[:]...)
 	for index := range roster {
@@ -187,8 +230,14 @@ func DefaultNpcRoster() []NpcDef {
 
 var npcShopSpawn = Spawn{RegionID: 25511, X: 941.5, Y: 7.2, Z: 1417.2}
 
-// NpcShopSpawn returns the fixed Constantinople shop anchor used when NPCs
-// are not spawned at the player.
+/*
+================
+NpcShopSpawn
+
+NpcShopSpawn returns the fixed Constantinople shop anchor used when NPCs
+are not spawned at the player.
+================
+*/
 func NpcShopSpawn() Spawn {
 	return npcShopSpawn
 }
@@ -202,46 +251,58 @@ const (
 	NpcPatrolStepPerTick = 5.0
 )
 
-// PatrolState is one NPC's authoritative pose for a tick index.
+/*
+================
+PatrolState
+
+PatrolState is one NPC's authoritative pose for a tick index.
+================
+*/
 type PatrolState struct {
 	RegionID    uint16
 	X, Y, Z     float64
 	HeadingWord uint16
 }
 
-// ComputeNpcPatrolState is a pure function of the tick index (no hidden timer
-// state), server.mjs computeNpcPatrolState: a triangle wave over
-// [0, 2*legTicks) - 0..legTicks is A->B, then B->A - with the heading facing
-// the direction of travel.
-//
-// THE HEADING WAS MIRRORED UNTIL NOW, AND THE PARITY FIXTURE PINNED THE MIRROR.
-// This function used to document and emit "+z -> 0, -z -> pi". Native is the
-// opposite: yaw 0 faces -Z (Math_YawToDirVec client Vec3_FromYaw = {sin(yaw), 0,
-// -cos(yaw)}, cos negation at client 0x8788f0; Math_DirVecToYaw Vec3_NormalizeAndCalculateYaw inverts as
-// acos(-z/len) mirrored for x<0, negation at client 0x8791f7 - REV's binary pin, board
-// seq742). This patrol is pure +/-Z travel, and +/-Z is exactly where the
-// mirror is a FULL pi rather than a partial error, so NPC_EU_SMITH faced
-// exactly backwards on both legs, always - the same defect class as BUG-11 on
-// the monster plane (coordinator seq734).
-//
-// PROVENANCE OF THE FIXTURE CHANGE (board seq752, G-SRV co-signed seq763; the
-// fixture rows for patrol and npcWire move/correction payloads were
-// regenerated). The old Node reference CONTRADICTED ITSELF, so this is not
-// "native beats our reference", it is "the reference disagreed with the
-// reference": testdata/gen_parity_vectors.mjs:232 computes
-// missionHeadingFromMovement as atan2(dx, -dz) - already native-correct - while
-// its computeNpcPatrolState did not call that helper and hardcoded
-// `yaw = movingToB ? 0 : Math.PI` instead. Feeding this patrol's real +z leg
-// (dx=0, dz=+20) through the reference's OWN helper yields pi, the opposite of
-// its own literal. The fixture was therefore pinning a bypassed-helper literal,
-// not a wire contract, and server.mjs was our own prototype rather than a
-// captured retail stream - so it never outranked the client binary.
-//
-// The heading is now DERIVED from the leg's actual delta through the one shared
-// encoder (headingWordFromDelta, geometry.go) instead of being written as a
-// literal. Re-hardcoding the corrected constant would have repeated the exact
-// root cause with a better value; deriving it makes this agree with the player
-// plane's HeadingFromMovement by construction rather than by coincidence.
+/*
+================
+ComputeNpcPatrolState
+
+ComputeNpcPatrolState is a pure function of the tick index (no hidden timer
+state), server.mjs computeNpcPatrolState: a triangle wave over
+[0, 2*legTicks) - 0..legTicks is A->B, then B->A - with the heading facing
+the direction of travel.
+
+THE HEADING WAS MIRRORED UNTIL NOW, AND THE PARITY FIXTURE PINNED THE MIRROR.
+This function used to document and emit "+z -> 0, -z -> pi". Native is the
+opposite: yaw 0 faces -Z (Math_YawToDirVec client Vec3_FromYaw = {sin(yaw), 0,
+-cos(yaw)}, cos negation at client 0x8788f0; Math_DirVecToYaw Vec3_NormalizeAndCalculateYaw inverts as
+acos(-z/len) mirrored for x<0, negation at client 0x8791f7 - REV's binary pin, board
+seq742). This patrol is pure +/-Z travel, and +/-Z is exactly where the
+mirror is a FULL pi rather than a partial error, so NPC_EU_SMITH faced
+exactly backwards on both legs, always - the same defect class as BUG-11 on
+the monster plane (coordinator seq734).
+
+PROVENANCE OF THE FIXTURE CHANGE (board seq752, G-SRV co-signed seq763; the
+fixture rows for patrol and npcWire move/correction payloads were
+regenerated). The old Node reference CONTRADICTED ITSELF, so this is not
+"native beats our reference", it is "the reference disagreed with the
+reference": testdata/gen_parity_vectors.mjs:232 computes
+missionHeadingFromMovement as atan2(dx, -dz) - already native-correct - while
+its computeNpcPatrolState did not call that helper and hardcoded
+`yaw = movingToB ? 0 : Math.PI` instead. Feeding this patrol's real +z leg
+(dx=0, dz=+20) through the reference's OWN helper yields pi, the opposite of
+its own literal. The fixture was therefore pinning a bypassed-helper literal,
+not a wire contract, and server.mjs was our own prototype rather than a
+captured retail stream - so it never outranked the client binary.
+
+The heading is now DERIVED from the leg's actual delta through the one shared
+encoder (headingWordFromDelta, geometry.go) instead of being written as a
+literal. Re-hardcoding the corrected constant would have repeated the exact
+root cause with a better value; deriving it makes this agree with the player
+plane's HeadingFromMovement by construction rather than by coincidence.
+================
+*/
 func ComputeNpcPatrolState(anchor Spawn, tick int64) PatrolState {
 	ax := clampFloat(anchor.X+8, 0, 0xffff)
 	ay := anchor.Y
@@ -300,12 +361,18 @@ func NpcStation(npc NpcDef, anchor Spawn) Spawn {
 	}
 }
 
-// BuildNpcCreateRow encodes one object-list create row (client CPSMission_DeserializeObjectSpawn ->
-// CICNPC CICNPC_InitializeAppearanceAndSpawn), byte-for-byte the reference buildV150NpcCreateRow:
-// RefObjID, the shared client CICharactor_DeserializeSpawnData object block (object id, region, xyz,
-// heading, packed movement, speeds, ref count), then the client CICharactor_DeserializeTalkOrShopOptions name
-// mask + name. Rides the 0x3417 object-list chunk (bootstrap) - the
-// consumer wraps it.
+/*
+================
+BuildNpcCreateRow
+
+BuildNpcCreateRow encodes one object-list create row (client CPSMission_DeserializeObjectSpawn ->
+CICNPC CICNPC_InitializeAppearanceAndSpawn), byte-for-byte the reference buildV150NpcCreateRow:
+RefObjID, the shared client CICharactor_DeserializeSpawnData object block (object id, region, xyz,
+heading, packed movement, speeds, ref count), then the client CICharactor_DeserializeTalkOrShopOptions name
+mask + name. Rides the 0x3417 object-list chunk (bootstrap) - the
+consumer wraps it.
+================
+*/
 func BuildNpcCreateRow(npc NpcDef, anchor Spawn) []byte {
 	station := NpcStation(npc, anchor)
 	anchor.RegionID = station.RegionID
@@ -379,7 +446,13 @@ func npcPatrolCount(roster []NpcDef) int {
 	return count
 }
 
-// npcPatrolPose converts a PatrolState into the shared wire position.
+/*
+================
+npcPatrolPose
+
+npcPatrolPose converts a PatrolState into the shared wire position.
+================
+*/
 func npcPatrolPose(state PatrolState) wire.Position {
 	return wire.Position{
 		RegionID: state.RegionID,
@@ -403,10 +476,16 @@ func npcPatrolFrame(opcode uint16, payload []byte, size int) Frame {
 	return Frame{Opcode: opcode, Payload: payload[len(payload)-size : len(payload) : len(payload)]}
 }
 
-// NpcMoveFrames is one 0x30E3 source move per roster NPC for the given tick
-// (the entity-tick payload the reference npc-tick pull seam served). Every
-// payload is encoded into one backing buffer (#2033); each frame keeps its
-// own capped window of it (npcPatrolFrame).
+/*
+================
+NpcMoveFrames
+
+NpcMoveFrames is one 0x30E3 source move per roster NPC for the given tick
+(the entity-tick payload the reference npc-tick pull seam served). Every
+payload is encoded into one backing buffer (#2033); each frame keeps its
+own capped window of it (npcPatrolFrame).
+================
+*/
 func NpcMoveFrames(roster []NpcDef, anchor Spawn, tick int64) []Frame {
 	patrols := npcPatrolCount(roster)
 	if patrols == 0 {
@@ -432,10 +511,16 @@ func NpcMoveFrames(roster []NpcDef, anchor Spawn, tick int64) []Frame {
 	return frames
 }
 
-// NpcCorrectionFrames is one 0xB2F5 source-position correction per roster NPC
-// for the given tick: the same authoritative patrol state, so a correction
-// snaps the remote entity onto the server's canonical track (the lenient
-// PathCtl re-seed the native runs).
+/*
+================
+NpcCorrectionFrames
+
+NpcCorrectionFrames is one 0xB2F5 source-position correction per roster NPC
+for the given tick: the same authoritative patrol state, so a correction
+snaps the remote entity onto the server's canonical track (the lenient
+PathCtl re-seed the native runs).
+================
+*/
 func NpcCorrectionFrames(roster []NpcDef, anchor Spawn, tick int64) []Frame {
 	patrols := npcPatrolCount(roster)
 	if patrols == 0 {
@@ -461,10 +546,16 @@ func NpcCorrectionFrames(roster []NpcDef, anchor Spawn, tick int64) []Frame {
 	return frames
 }
 
-// NpcMoveStateFrames is one 0x3122 run/walk refresh per roster NPC: run on
-// odd ticks, walk on even ticks (client CICharactor_ApplyMovementMode mode 3 = run, 2 = walk), so the
-// packet is a real state CHANGE. On-demand exercise seam in the reference
-// (npc-state pull), not part of the periodic entity tick.
+/*
+================
+NpcMoveStateFrames
+
+NpcMoveStateFrames is one 0x3122 run/walk refresh per roster NPC: run on
+odd ticks, walk on even ticks (client CICharactor_ApplyMovementMode mode 3 = run, 2 = walk), so the
+packet is a real state CHANGE. On-demand exercise seam in the reference
+(npc-state pull), not part of the periodic entity tick.
+================
+*/
 func NpcMoveStateFrames(roster []NpcDef, tick int64) []Frame {
 	value := wire.MoveStateWalk
 	if tick&1 == 1 {
@@ -473,6 +564,11 @@ func NpcMoveStateFrames(roster []NpcDef, tick int64) []Frame {
 	return npcMoveStateFrames(roster, wire.StateChannelMove, value)
 }
 
+/*
+================
+npcMoveStateFrames
+================
+*/
 func npcMoveStateFrames(roster []NpcDef, channel, value uint8) []Frame {
 	patrols := npcPatrolCount(roster)
 	if patrols == 0 {
@@ -495,10 +591,16 @@ func npcMoveStateFrames(roster []NpcDef, channel, value uint8) []Frame {
 	return frames
 }
 
-// NpcLifeStateFrames is one 0x3122 life refresh per roster NPC: revive on odd
-// ticks, kill on even ticks (client CPSMission_OnEntityStateUpdate0x3122 life value 1/2), exercising both real
-// timer paths (death arms client CIObject_ScheduleStateTimer, revive clears via CIObject_ClearStateTimer).
-// On-demand exercise seam like NpcMoveStateFrames.
+/*
+================
+NpcLifeStateFrames
+
+NpcLifeStateFrames is one 0x3122 life refresh per roster NPC: revive on odd
+ticks, kill on even ticks (client CPSMission_OnEntityStateUpdate0x3122 life value 1/2), exercising both real
+timer paths (death arms client CIObject_ScheduleStateTimer, revive clears via CIObject_ClearStateTimer).
+On-demand exercise seam like NpcMoveStateFrames.
+================
+*/
 func NpcLifeStateFrames(roster []NpcDef, tick int64) []Frame {
 	value := wire.LifeStateDead
 	if tick&1 == 1 {
@@ -507,6 +609,11 @@ func NpcLifeStateFrames(roster []NpcDef, tick int64) []Frame {
 	return npcStateFrames(roster, wire.StateChannelLife, value)
 }
 
+/*
+================
+npcStateFrames
+================
+*/
 func npcStateFrames(roster []NpcDef, channel, value uint8) []Frame {
 	patrols := npcPatrolCount(roster)
 	frames := make([]Frame, 0, patrols)
@@ -526,9 +633,15 @@ func npcStateFrames(roster []NpcDef, channel, value uint8) []Frame {
 	return frames
 }
 
-// NpcDespawnFrames is one 0x36AB despawn per roster NPC (the same 4-byte gid
-// wire the pickup path sends; client CPSMission_OnEntityDespawn36AB -> vt+0x4c). The trigger seam is the
-// caller's - session exit or out-of-range removal.
+/*
+================
+NpcDespawnFrames
+
+NpcDespawnFrames is one 0x36AB despawn per roster NPC (the same 4-byte gid
+wire the pickup path sends; client CPSMission_OnEntityDespawn36AB -> vt+0x4c). The trigger seam is the
+caller's - session exit or out-of-range removal.
+================
+*/
 func NpcDespawnFrames(roster []NpcDef) []Frame {
 	frames := make([]Frame, 0, len(roster))
 	payload := make([]byte, 0, len(roster)*wire.ObjectDespawnSize)

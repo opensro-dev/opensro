@@ -278,6 +278,7 @@ const AFTER_FAMILIES = [
 	"importLaterResLayouts",
 	"importLaterWorldMapGuide",
 	"importLaterMacroGuide",
+	"importLaterCollectionBook",
 	"importLaterCentreBanner",
 	"importLaterOptionalTeleport",
 	"importLaterTombMinimap",

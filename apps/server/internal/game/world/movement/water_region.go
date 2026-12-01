@@ -46,3 +46,35 @@ func jsonInt(number json.Number) (int, bool) {
 	}
 	return int(value), true
 }
+
+/*
+================
+jsonU16
+
+A non-negative integral JSON number no wider than a u16, else 0. The
+placement identity fields (event_zone_gate.go) degrade to 0, which matches
+no objectstring row.
+================
+*/
+func jsonU16(number json.Number) uint16 {
+	value, ok := jsonInt(number)
+	if !ok || value < 0 || value > 0xffff {
+		return 0
+	}
+	return uint16(value)
+}
+
+/*
+================
+jsonU32
+
+jsonU16 for the placement's local object id.
+================
+*/
+func jsonU32(number json.Number) uint32 {
+	value, ok := jsonInt(number)
+	if !ok || value < 0 {
+		return 0
+	}
+	return uint32(value)
+}

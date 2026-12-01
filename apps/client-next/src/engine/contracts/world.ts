@@ -96,6 +96,9 @@ export interface EntityState {
 	readonly gid: number;
 	readonly refObjId: number;
 	readonly kind: string;
+	// The catalogue row's codename (a later-client talk row or a port rule
+	// may decide by it; absent when the bootstrap never named the ref).
+	readonly codename?: string;
 	readonly regionId: number;
 	// Port-only, not native: the dungeon room the navmesh puts this entity in (navigation.block),
 	// read by the Experimental dungeon room culling. Absent outdoors or before ownership resolves.
@@ -129,6 +132,10 @@ export interface EntityState {
 	readonly structureHp?: number;
 	readonly eventStructId?: number;
 	readonly structureState?: number;
+	// 0x351E kind 0x10: a Forgotten World gate zone's enabled flag. True is
+	// open; a gate the client was told to open is hidden, as the native
+	// zone object's enabled model is.
+	readonly zoneEnabled?: boolean;
 	readonly spawnSkills?: readonly SpawnSkill[];
 	readonly titleText?: string;
 	readonly titleId?: number;

@@ -231,7 +231,7 @@ Inside the window, on the winter event's snowfall timetable
 ================
 */
 func (e SoOkChristmas) SnowingAt(now time.Time) bool {
-	return ChristmasEvent{e.SeasonalEvent}.SnowingAt(now)
+	return ChristmasEvent{SeasonalEvent: e.SeasonalEvent}.SnowingAt(now)
 }
 
 /*

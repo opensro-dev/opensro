@@ -28,7 +28,8 @@ func TestLevelCapConfiguration(t *testing.T) {
 		want  int64
 	}{
 		{"", LevelCap}, {"off", LevelCap}, {"false", LevelCap},
-		{"0", LevelCap}, {"90", LevelCap}, {" 110 ", ExpansionLevelCap},
+		{"0", LevelCap}, {"90", LevelCap}, {" 100 ", Degree10LevelCap},
+		{" 110 ", ExpansionLevelCap},
 		{"on", 0}, {"120", 0}, {"-1", 0}, {"garbage", 0},
 	} {
 		t.Run(test.value, func(t *testing.T) {
@@ -56,6 +57,8 @@ func TestExpansionCapTransitionsAndAppliedDelta(t *testing.T) {
 		wantDelta int64
 	}{
 		{"native", 0, 90, 90, 99, 99},
+		{"crossDegree10Boundary", Degree10LevelCap, 99, 100, 50, 150},
+		{"freezeDegree10", Degree10LevelCap, 100, 100, 99, 99},
 		{"crossNativeBoundary", ExpansionLevelCap, 90, 91, 50, 150},
 		{"crossExpansionBoundary", ExpansionLevelCap, 109, 110, 50, 150},
 		{"freezeExpansion", ExpansionLevelCap, 110, 110, 99, 99},
@@ -68,7 +71,7 @@ func TestExpansionCapTransitionsAndAppliedDelta(t *testing.T) {
 			rt := newTestRuntime(character)
 			rt.LevelLimit = test.cap
 			rt.deps.(*enterworld.Deps).Levels = staticLevels{exp: map[int64]int64{
-				90: 100, 91: 100, 109: 100, 110: 100,
+				90: 100, 91: 100, 99: 100, 100: 100, 109: 100, 110: 100,
 			}}
 			result := rt.GrantExperience(character, 150, 0, 0)
 			if *character.Level != test.wantLevel || *character.Experience != test.wantExp {
@@ -116,7 +119,7 @@ func TestEnterworldExpansionRuntimeFollowsTheLevelCap(t *testing.T) {
 	if enterworld.EnvLevelCap != EnvLevelCap {
 		t.Fatalf("enterworld names the flag %q, progression %q", enterworld.EnvLevelCap, EnvLevelCap)
 	}
-	for _, value := range []string{"", "off", "false", "0", "90", "110"} {
+	for _, value := range []string{"", "off", "false", "0", "90", "100", "110"} {
 		t.Setenv(EnvLevelCap, value)
 		limit, err := LevelCapFromEnv()
 		if err != nil {

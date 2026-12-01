@@ -132,7 +132,7 @@ func templeFiniteCrossing(t *testing.T, v *WaterValidator, pair [2]simulation.Sp
 	now := int64(1000)
 	store := simulation.NewWorldStore()
 	store.ConfigureGroundWalk(simulation.GroundWalkConfig{Now: func() int64 { return now }, Step: func(from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
-		accepted, next, blocked := rt.groundStep(from, owner, to)
+		accepted, next, blocked := rt.groundStep("temple:walker", from, owner, to)
 		return accepted, next, blocked
 	}})
 	seed := func() simulation.WorldState { return simulation.DefaultWorldState(pair[0]) }

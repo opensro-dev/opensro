@@ -3,13 +3,30 @@ package quest
 import (
 	"fmt"
 
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
 
+/*
+================
+objectiveRequired
+
+The count that completes the objective: a kill target, a collect count, or
+a Collection Book theme's CompleteNum.
+================
+*/
 func objectiveRequired(def *Definition) uint32 {
-	if def.Objective == ObjectiveKill {
+	switch def.Objective {
+	case ObjectiveKill:
 		return def.KillCount
+	case ObjectiveCollectionTheme:
+		// The loader refuses a theme the book does not name, so the unknown
+		// arm cannot stand for a loaded quest.
+		if theme, ok := collectionTheme(def); ok {
+			return uint32(theme.CompleteNum)
+		}
+		return uint32(collectionbook.SlotsPerTheme)
 	}
 	return def.CollectCount
 }

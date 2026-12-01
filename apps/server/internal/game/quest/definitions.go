@@ -25,6 +25,7 @@ import (
 	"fmt"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -52,6 +53,12 @@ const (
 	// Delivery items are granted on acceptance and surrendered at the NPC.
 	// Possession alone does not complete the displayed conversation objective.
 	ObjectiveDelivery
+	// ObjectiveCollectionTheme is the v1.188 talisman mission
+	// (LuaSetTalismanMissionData, mission type 13): it is done when the named
+	// Collection Book theme's registered count reaches its CompleteNum.
+	// Appended, never inserted: these values are persisted in quest records
+	// and authored in JSON specs.
+	ObjectiveCollectionTheme
 )
 
 /*
@@ -232,6 +239,11 @@ type QuestSpec struct {
 	// CollectItemCodename/CollectCount apply to ObjectiveCollect only.
 	CollectItemCodename string
 	CollectCount        uint32
+	// CollectionThemeCodename is the Collection Book theme an
+	// ObjectiveCollectionTheme quest completes: the v1.188 talisman
+	// mission's theme argument, a collectionbook_theme.txt ThemeCodeName
+	// the loader resolves before any character can accept the quest.
+	CollectionThemeCodename string
 	// Kill targets are codenames: v1.188 numeric RefObj IDs are not portable.
 	KillMonsterCodenames []string
 	KillRanks            []uint8
@@ -597,7 +609,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)
@@ -662,6 +674,16 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 				return nil, fmt.Errorf("quest definitions: codename %s collect item %s does not resolve in the shipped itemdata", spec.Codename, spec.CollectItemCodename)
 			}
 			def.CollectItemRefID = ref.RefObjID
+		}
+		if spec.Objective == ObjectiveCollectionTheme {
+			// The native quest loader resolves the theme codename against its
+			// reference table before it admits the quest (claim 1.4).
+			if spec.CollectionThemeCodename == "" {
+				return nil, fmt.Errorf("quest definitions: codename %s declares a Collection Book objective without its theme", spec.Codename)
+			}
+			if _, ok := collectionbook.ThemeByCodeName(spec.CollectionThemeCodename); !ok {
+				return nil, fmt.Errorf("quest definitions: codename %s names the unknown Collection Book theme %q", spec.Codename, spec.CollectionThemeCodename)
+			}
 		}
 		if spec.StartNpcCodename != "" {
 			if def.TitleSymbol == "" || spec.OfferPromptSymbol == "" || spec.EndNpcCodename == "" || spec.CompletePromptSymbol == "" {

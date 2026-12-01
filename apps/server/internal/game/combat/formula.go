@@ -196,6 +196,9 @@ func ResolveCalculation(attacker, defender Stats, calculation AttackCalculation,
 	if attack.Atca && defender.AbnormalMask&attack.AtcaMask != 0 {
 		total = uint64(fistpLow(float64(uint32(total)) * (1 + float64(attack.AtcaPercent)/100)))
 	}
+	// The Spirit stone's extra damage on a unique scales the summed dword
+	// as the atca step does; the lane split stays the formula's.
+	total = uint64(UniqueDamage(attacker, defender, uint32(total)))
 	if total > uint64(wire.MaxSkillActionDamage) {
 		total = uint64(wire.MaxSkillActionDamage)
 	}
@@ -219,6 +222,37 @@ func ResolveCalculation(attacker, defender Stats, calculation AttackCalculation,
 
 /*
 ================
+UniqueDamage
+
+The Devil's Spirit stone's extra damage (port-only, not native; owner
+2026-11-27, enterworld/nasrunoption.go): a hit on a unique grows by the
+attacker's UniqueDamagePercent, rounded down. Inferred: the later
+client's tooltip says only "extra damage on unique monsters"; it scales
+the summed lanes after their own factors, as the atca step does, and
+before the action's damage cap. Any other target, or no option, keeps
+the damage.
+================
+*/
+func UniqueDamage(attacker, defender Stats, damage uint32) uint32 {
+	if !defender.Unique || attacker.UniqueDamagePercent == 0 {
+		return damage
+	}
+	return scaleLane(damage, attacker.UniqueDamagePercent)
+}
+
+/*
+================
+scaleLane
+
+damage * (100 + percent) / 100, rounded down, saturating at the dword.
+================
+*/
+func scaleLane(damage, percent uint32) uint32 {
+	return uint32(min(uint64(damage)*uint64(100+percent)/100, uint64(^uint32(0))))
+}
+
+/*
+================
 OneDamageCap
 
 A defender marked OneDamageHits (the winter Snow Slave,
@@ -229,8 +263,9 @@ MOB_EV_WINTER_SNOWMAN there with damage 1; a hit on a listed monster,
 direct or periodic, takes that word in place of the formula's. Every
 damage formula a monster defender meets ends here: the att lanes
 (ResolveCalculation), the fixed pdmg hit, the life steal and the hawk's
-periodic hit (HawkDamage). The row exists only where the winter import
-ran (SRO_CHRISTMAS_EVENT), so a native root never meets it.
+periodic hit (HawkDamage). The row exists only in a root the winter
+import built from the v1.696 client, and only SRO_CHRISTMAS_EVENT spawns
+it (#4925), so a native game never meets it.
 ================
 */
 func OneDamageCap(defender Stats, damage uint32) uint32 {

@@ -169,6 +169,9 @@ func (rt *Runtime) ConfigureGacha(textdataDir string) error {
 			if err := rt.validateGachaSpecs(catalog); err != nil {
 				return err
 			}
+			if err := rt.applyMagicPopSealChances(catalog); err != nil {
+				return err
+			}
 			// The v1.696 table retires pool v2, whatever its flag says.
 			rt.GachaPoolV2 = false
 			rt.GachaCatalog = catalog
@@ -188,6 +191,9 @@ func (rt *Runtime) ConfigureGacha(textdataDir string) error {
 			return err
 		}
 		log.Infof("gacha: port-only prize pool v2 active (%s); the shipped gachaitemset.txt is untouched", EnvGachaPoolV2)
+	}
+	if err := rt.applyMagicPopSealChances(catalog); err != nil {
+		return err
 	}
 	rt.GachaCatalog = catalog
 	return nil

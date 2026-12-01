@@ -192,6 +192,14 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		// Port-only (#3648): the Styria Clash treasure boxes stand in
 		// the arena world while SRO_STYRIA_CLASH is on.
 		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, simulation.StyriaArenaBoxes(arenaKinds)...)
+		// Port-only (#4891): the v1.188 Forgotten World attendants stand in
+		// every layer of their own world (63-84) while
+		// SRO_FORGOTTEN_WORLD_ENTRY is on.
+		attendants, err := simulation.LoadTempleAttendants(textdataDir, monster.ForgottenWorldEntryEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, attendants...)
 	}
 	if npcSpawns.Enabled {
 		if err := simulation.ValidateNpcRoster(npcSpawns.Roster); err != nil {

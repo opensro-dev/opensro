@@ -32,11 +32,15 @@ operator's own and never committed:
 
 The export's NPC rows (the worlds' instance and field attendants) stay
 out of every population: roster content for the NPC slice, not
-monsters. No authored drops: the monsters keep the native loot posture
-until their drop tables are imported. The switch off removes exactly
-the rows and files the marker records, monster and region-merge
-alike. Entry and the bands' driving rules are the admission slice's
-(#1800 step 3 slice 4), scoped in docs/features/GOD.md.
+monsters. The bosses' and treasure boxes' authored drops join the items
+the variant installs, as god-rewards.txt (#4892, god_rewards.py); the 32
+talisman members are a kind v1.150 never had, and the talisman layer
+(temple_talisman_import.py, #4898) stages them before this layer's
+rewards join. The
+switch off removes exactly the rows and files the marker records,
+monster and region-merge alike, and the rewards file. Entry and the
+bands' driving rules are the admission slice's (#1800 step 3 slice 4),
+scoped in docs/features/GOD.md.
 
 The machinery is later_world_import's; this module is the GOD spec
 (its flags, shards and worlds) and the shape functions that are truly
@@ -50,6 +54,7 @@ import os
 from pathlib import Path
 
 import cap110_monsters as cap110
+import god_rewards
 import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
@@ -57,6 +62,13 @@ import later_world_population
 ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_GOD_DATABASE"
 TEMPLE_FLAG = "SRO_CAP110_TEMPLE"
+# The Forgotten World's entry switch (temple_entry_import.py and
+# temple_trigger_import.py, both of which read this module).
+ENTRY_FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
+# The trigger evidence temple_trigger_import.py stages: its LOAD_MONSTER
+# actions summon kinds no nest of the export places.
+TRIGGER_SOURCE = Path(__file__).with_name("data") / "temple-trigger-source.json"
+TRIGGER_SUMMON = "LOAD_MONSTER"
 POPULATION_FILE = "cap110-temple.txt"
 MARKER = ".opensro-god.json"
 # The 190000 identity band: 120000 is the cap-110 family's, 130000 the
@@ -113,6 +125,11 @@ later_text_row = later_world_import.later_text_row
 def temple_enabled(env=os.environ):
 	"""True only when SRO_CAP110_TEMPLE names an on value."""
 	return env.get(TEMPLE_FLAG, "").strip().lower() in tables.FLAG_ON
+
+
+def entry_enabled(env=os.environ):
+	"""True only when SRO_FORGOTTEN_WORLD_ENTRY names an on value."""
+	return env.get(ENTRY_FLAG, "").strip().lower() in tables.FLAG_ON
 
 
 def monsters_enabled(env=os.environ):
@@ -174,10 +191,38 @@ def population_regions(export):
 # summarize_populations reports per area.
 # ================
 def _claim_groups(rows, sub_enabled):
-	return {
+	claimed = {
 		name: {row["Codename"] for row in rows if row["WorldID"] in AREAS[name]["worlds"]}
 		for name in AREAS
 	}
+	if sub_enabled:
+		for name, codes in summoned_claims().items():
+			claimed[name] |= codes
+	return claimed
+
+
+# ================
+# summoned_claims
+#
+# The kinds the Forgotten World's triggers summon (the Shipwreck's eight
+# curse ghosts, one per world 77-84) stand in no nest, so the export's
+# rows never claim them; without their rows the server refuses the
+# trigger file at boot. With the entry switch on (GOD's sub flag) each
+# joins the family of the world whose trigger summons it, under the same
+# admission window as the placed kinds.
+# ================
+def summoned_claims(source=None):
+	source = source or json.loads(TRIGGER_SOURCE.read_text(encoding="utf-8"))
+	claims = {}
+	for world, triggers in source["worlds"].items():
+		family = next((name for name, area in AREAS.items() if int(world) in area["worlds"]), None)
+		if family is None:
+			raise ValueError(f"trigger world {world} is not a GOD world")
+		for trigger in triggers:
+			for action in trigger["actions"]:
+				if action["kind"] == TRIGGER_SUMMON:
+					claims.setdefault(family, set()).add(action["codeName"])
+	return claims
 
 
 def _admit(code, row, families):
@@ -267,7 +312,7 @@ def project_population(rows, worlds):
 # add_monsters
 # ================
 def add_monsters(v1696_root, native, output, source_root=None):
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), False, archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), entry_enabled(), archive_pins)
 
 
 # ================
@@ -290,13 +335,16 @@ def add_god(native, out, v1696_root=None, source_root=None):
 	lacks, the regions' minimap tiles and names, and the monster
 	population. Port-only, not native; the temple switch off, the
 	monster and region-merge outputs a previous build enrolled are
-	reaped and no archive is read. The pairing refusal comes first,
-	before any archive.
+	reaped, the rewards file goes, and no archive is read. The pairing
+	refusal comes first, before any archive.
 	"""
 	if not temple_enabled():
+		god_rewards.remove_rewards(Path(out) / TEXT_ROOT)
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, False, archive_pins)
+	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, entry_enabled(), archive_pins)
+	summary["rewards"] = god_rewards.add_rewards(Path(out) / TEXT_ROOT)
+	return summary
 
 
 # ================

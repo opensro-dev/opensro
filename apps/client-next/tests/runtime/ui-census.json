@@ -11,7 +11,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -495,7 +495,7 @@
 					"reads": 5,
 					"writes": 1
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -539,7 +539,7 @@
 					"reads": 4,
 					"writes": 1
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -881,17 +881,13 @@
 				},
 				"step": {
 					"reads": 54,
-					"writes": 50
+					"writes": 52
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 4,
 					"writes": 0
 				},
-				"step#anon42": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon55": {
+				"step#anon43": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -899,7 +895,11 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon63": {
+				"step#anon57": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon64": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -953,7 +953,7 @@
 					"reads": 3,
 					"writes": 1
 				},
-				"step#anon20": {
+				"step#anon21": {
 					"reads": 2,
 					"writes": 0
 				}
@@ -1029,7 +1029,7 @@
 					"reads": 6,
 					"writes": 3
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1153,7 +1153,7 @@
 		},
 		{
 			"buckets": {
-				"step#anon42": {
+				"step#anon43": {
 					"reads": 3,
 					"writes": 0
 				}
@@ -1209,7 +1209,7 @@
 					"reads": 1,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1245,7 +1245,7 @@
 					"reads": 3,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1263,7 +1263,7 @@
 					"reads": 1,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1327,7 +1327,7 @@
 					"reads": 1,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1455,9 +1455,9 @@
 				},
 				"step": {
 					"reads": 1,
-					"writes": 8
+					"writes": 9
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1813,7 +1813,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"paintBattleArenaOps": {
+				"paintWindowOps": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1974,50 +1974,46 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 98,
-					"writes": 63
+					"reads": 102,
+					"writes": 65
 				},
-				"step#anon144": {
+				"step#anon145": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon305": {
+				"step#anon306": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon344": {
+				"step#anon345": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon349": {
+				"step#anon350": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon36": {
+				"step#anon362": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon37": {
 					"reads": 3,
 					"writes": 0
 				},
-				"step#anon361": {
+				"step#anon408": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon403": {
+				"step#anon411": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon406": {
+				"step#anon412": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon407": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon448": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon61": {
+				"step#anon453": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2026,6 +2022,10 @@
 					"writes": 0
 				},
 				"step#anon63": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon64": {
 					"reads": 4,
 					"writes": 0
 				},
@@ -2473,7 +2473,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 83
+					"writes": 84
 				},
 				"executeAction": {
 					"reads": 0,
@@ -2721,7 +2721,7 @@
 				},
 				"sendGameplay": {
 					"reads": 0,
-					"writes": 10
+					"writes": 11
 				},
 				"shop": {
 					"reads": 0,
@@ -2753,7 +2753,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 93
+					"writes": 96
 				},
 				"structure": {
 					"reads": 0,
@@ -3281,7 +3281,7 @@
 					"reads": 1,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -3646,7 +3646,7 @@
 					"writes": 2
 				},
 				"gold": {
-					"reads": 3,
+					"reads": 4,
 					"writes": 1
 				},
 				"inventory": {
@@ -4083,7 +4083,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon55": {
+				"step#anon56": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -4133,7 +4133,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"paintBattleArenaOps": {
+				"paintWindowOps": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4189,15 +4189,15 @@
 					"reads": 19,
 					"writes": 2
 				},
-				"step#anon433": {
+				"step#anon438": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon48": {
+				"step#anon49": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4863,15 +4863,15 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon246": {
+				"step#anon247": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 2,
 					"writes": 0
 				},
-				"step#anon48": {
+				"step#anon49": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5025,6 +5025,10 @@
 					"reads": 4,
 					"writes": 0
 				},
+				"panel:Collection Book": {
+					"reads": 1,
+					"writes": 0
+				},
 				"panel:Event Calendar": {
 					"reads": 2,
 					"writes": 0
@@ -5155,7 +5159,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon305": {
+				"step#anon306": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5533,8 +5537,16 @@
 					"reads": 2,
 					"writes": 0
 				},
-				"paintBattleArenaOps": {
-					"reads": 2,
+				"paintArenaOps": {
+					"reads": 1,
+					"writes": 0
+				},
+				"paintCollectionOps": {
+					"reads": 1,
+					"writes": 0
+				},
+				"paintWindowOps": {
+					"reads": 1,
 					"writes": 0
 				},
 				"panel:Academy Matching": {
@@ -5650,30 +5662,30 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 114,
+					"reads": 116,
 					"writes": 2
 				},
-				"step#anon144": {
+				"step#anon145": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon36": {
+				"step#anon37": {
 					"reads": 4,
 					"writes": 0
 				},
-				"step#anon42": {
+				"step#anon43": {
 					"reads": 3,
-					"writes": 0
-				},
-				"step#anon55": {
-					"reads": 2,
 					"writes": 0
 				},
 				"step#anon56": {
 					"reads": 2,
 					"writes": 0
 				},
-				"step#anon62": {
+				"step#anon57": {
+					"reads": 2,
+					"writes": 0
+				},
+				"step#anon63": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5733,7 +5745,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon42": {
+				"step#anon43": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -6013,7 +6025,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"paintBattleArenaOps": {
+				"paintWindowOps": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -6069,11 +6081,11 @@
 					"reads": 17,
 					"writes": 1
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon48": {
+				"step#anon49": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -6151,7 +6163,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon144": {
+				"step#anon145": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6275,7 +6287,7 @@
 					"reads": 6,
 					"writes": 1
 				},
-				"step#anon11": {
+				"step#anon12": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6361,7 +6373,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon144": {
+				"step#anon145": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6439,7 +6451,7 @@
 					"reads": 2,
 					"writes": 2
 				},
-				"step#anon25": {
+				"step#anon26": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6475,7 +6487,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon142": {
+				"step#anon143": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6505,7 +6517,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon23": {
+				"step#anon24": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6597,7 +6609,7 @@
 					"reads": 6,
 					"writes": 0
 				},
-				"step#anon46": {
+				"step#anon47": {
 					"reads": 2,
 					"writes": 0
 				},
@@ -6619,7 +6631,7 @@
 					"reads": 2,
 					"writes": 0
 				},
-				"step#anon9": {
+				"step#anon10": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -7327,7 +7339,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon48": {
+				"step#anon49": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -7345,7 +7357,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon48": {
+				"step#anon49": {
 					"reads": 2,
 					"writes": 0
 				}
@@ -7471,7 +7483,7 @@
 					"reads": 6,
 					"writes": 4
 				},
-				"step#anon12": {
+				"step#anon13": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -7693,6 +7705,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"collection": {
+					"reads": 1,
+					"writes": 0
+				},
 				"confirmSpecialtyDeal": {
 					"reads": 1,
 					"writes": 0
@@ -7886,7 +7902,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 28,
+					"reads": 29,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -8612,6 +8628,24 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "clear-target"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "collection-book-no"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "collection-book-story-close"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "collection-book-yes"
 		},
 		{
 			"fn": "activate",
@@ -9901,6 +9935,24 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
+			"pattern": "npc-instance-exit"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 2,
+			"pattern": "npc-instance-exit"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "npc-party-recall"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
 			"pattern": "npc-recall-designate"
 		},
 		{
@@ -10124,6 +10176,24 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "party-match:purpose"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-accept"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-close"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 1,
+			"pattern": "party-recall-refuse"
 		},
 		{
 			"fn": "activate",
@@ -11287,6 +11357,18 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "collection-book-slot:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "collection-book-theme:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "compact-"
 		},
 		{
@@ -11888,6 +11970,12 @@
 			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "party-purpose:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
+			"pattern": "party-recall-pick:"
 		},
 		{
 			"fn": "activate",
@@ -13543,7 +13631,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 309,
-		"routes": 893,
+		"routes": 905,
 		"sharedFields": 252
 	}
 }

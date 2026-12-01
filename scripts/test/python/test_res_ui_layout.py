@@ -106,6 +106,48 @@ class ReadLayoutTest(unittest.TestCase):
 			"interface/quest/qst_list_close_button.ddj",
 		], []))
 
+	def test_a_short_ancestor_path_completes_from_its_parent(self):
+		root = record([173], 18, [0, 0, 1, 1])
+		slot = record([115, 173], 8, [0, 0, 1, 1])
+		# A control nested below the slot whose own path stops at the slot:
+		# the five-cell field has no room for the root, as the Collection
+		# Book's item slots lay theirs out.
+		deep = record([900, 115], 4, [0, 0, 1, 1])
+		controls = {control["key"]: control for control in layout.read_layout("short", file_of(root, slot, deep))["controls"]}
+		self.assertEqual(list(controls), ["173", "115", "115/900"])
+		self.assertEqual(controls["115/900"]["parent"], "115")
+		self.assertEqual(controls["115"]["children"], ["115/900"])
+
+	def test_a_deep_control_completes_a_nested_ancestor(self):
+		# Six levels under a slot: the record's five-cell path stops at 56,
+		# whose own key is "115/56" (not a root child), so the ancestor is
+		# resolved by its key's last segment.
+		parts = [
+			record([173], 18, [0, 0, 1, 1]),
+			record([115, 173], 8, [0, 0, 1, 1]),
+			record([56, 115, 173], 8, [0, 0, 1, 1]),
+			record([57, 56, 115, 173], 8, [0, 0, 1, 1]),
+			record([58, 57, 56, 115], 8, [0, 0, 1, 1]),
+			record([59, 58, 57, 56], 8, [0, 0, 1, 1]),
+		]
+		controls = {control["key"]: control for control in layout.read_layout("deep", file_of(*parts))["controls"]}
+		self.assertEqual(controls["115/56/57/58/59"]["parent"], "115/56/57/58")
+		self.assertEqual(controls["115/56/57/58"]["parent"], "115/56/57")
+
+	def test_an_ambiguous_ancestor_id_refuses(self):
+		# The same control id 56 under two slots: a path that stops at 56
+		# cannot say which one, so it refuses instead of guessing.
+		parts = [
+			record([173], 18, [0, 0, 1, 1]),
+			record([115, 173], 8, [0, 0, 1, 1]),
+			record([116, 173], 8, [0, 0, 1, 1]),
+			record([56, 115, 173], 8, [0, 0, 1, 1]),
+			record([56, 116, 173], 8, [0, 0, 1, 1]),
+			record([59, 56], 8, [0, 0, 1, 1]),
+		]
+		with self.assertRaisesRegex(ValueError, "ambiguous"):
+			layout.read_layout("ambiguous", file_of(*parts))
+
 
 class ArtEntriesTest(unittest.TestCase):
 	NAMES = {
@@ -143,6 +185,15 @@ class ArtEntriesTest(unittest.TestCase):
 			importer.public_image("interface/quest/qst_sub_window.ddj"),
 			"assets/images/Media_extracted/interface/quest/qst_sub_window.png",
 		)
+
+	def test_the_collection_book_windows_and_their_code_art_are_listed(self):
+		for name in ("nifcollectionwnd", "nifcollectionitemstory", "nifcollectionmsgbox"):
+			self.assertIn(name, importer.LAYOUTS)
+		for path in (
+			"interface/ifcommon/com_collection_deco_window.ddj",
+			"interface/ifcommon/com_collection_effect.ddj",
+		):
+			self.assertIn(path, importer.SWAPPED_ART)
 
 
 if __name__ == "__main__":

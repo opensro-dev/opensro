@@ -60,21 +60,23 @@ type TextdataItems struct {
 	sharedRows bool
 }
 
-// NewTextdataItems returns a lazy loader over dir (itemdata*.txt +
-// textdataname.txt).
 /*
 ================
 NewTextdataItems
+
+NewTextdataItems returns a lazy loader over dir (itemdata*.txt +
+textdataname.txt).
 ================
 */
 func NewTextdataItems(dir string) *TextdataItems {
 	return &TextdataItems{dir: dir}
 }
 
-// ItemRefByCodename implements ItemRefSource.
 /*
 ================
 ItemRefByCodename
+
+ItemRefByCodename implements ItemRefSource.
 ================
 */
 func (t *TextdataItems) ItemRefByCodename(codename string) (*ItemRef, bool) {
@@ -108,10 +110,11 @@ func (t *TextdataItems) ItemRefByID(id uint32) (*ItemRef, bool) {
 	return row, ok
 }
 
-// Public immutable item identity/type data used by the native GM composer.
 /*
 ================
 ItemCommandReference
+
+Public immutable item identity/type data used by the native GM composer.
 ================
 */
 type ItemCommandReference struct {
@@ -146,10 +149,11 @@ func (t *TextdataItems) ItemCommandReferences() []ItemCommandReference {
 	return rows
 }
 
-// CharacterRefByCodename implements CharacterRefSource.
 /*
 ================
 CharacterRefByCodename
+
+CharacterRefByCodename implements CharacterRefSource.
 ================
 */
 func (t *TextdataItems) CharacterRefByCodename(codename string) (*CharacterRef, bool) {
@@ -158,11 +162,12 @@ func (t *TextdataItems) CharacterRefByCodename(codename string) (*CharacterRef, 
 	return row, ok
 }
 
-// SummonableCharacterRefs implements CharacterRefSource. The returned slice
-// is detached so callers cannot mutate the shared media cache.
 /*
 ================
 SummonableCharacterRefs
+
+SummonableCharacterRefs implements CharacterRefSource. The returned slice
+is detached so callers cannot mutate the shared media cache.
 ================
 */
 func (t *TextdataItems) SummonableCharacterRefs() []CharacterRef {
@@ -170,10 +175,11 @@ func (t *TextdataItems) SummonableCharacterRefs() []CharacterRef {
 	return append([]CharacterRef(nil), t.summonableCharacters...)
 }
 
-// Len reports how many itemdata rows loaded (0 = textdata absent).
 /*
 ================
 Len
+
+Len reports how many itemdata rows loaded (0 = textdata absent).
 ================
 */
 func (t *TextdataItems) Len() int {
@@ -225,7 +231,7 @@ func (t *TextdataItems) parse() {
 		}
 		for _, fields := range readTextdataFile(filepath.Join(t.dir, entry.Name())) {
 			ref := buildItemRef(fields, names)
-			if ref != nil {
+			if ref != nil && (monster.ForgottenWorldEntryEnabled() || !strings.HasPrefix(ref.Codename, "ITEM_ETC_TELEPORT_HOLE_")) {
 				t.byCodename[ref.Codename] = ref
 				rows++
 			}
@@ -240,6 +246,9 @@ func (t *TextdataItems) parse() {
 			continue
 		}
 		for _, fields := range readTextdataFile(filepath.Join(t.dir, entry.Name())) {
+			if !monster.ForgottenWorldEntryEnabled() && len(fields) > 2 && strings.HasPrefix(fields[2], "MOB_GOD_PILLAR_") {
+				continue
+			}
 			t.indexCharacterID(fields, names)
 			ref := buildCharacterRef(fields, names)
 			if ref == nil {
@@ -791,11 +800,12 @@ func buildItemCombatRef(fields []string) *ItemCombatRef {
 	}
 }
 
-// buildItemNativeFields renders the finite numeric RefItemData projection.
-// Non-finite or absent source cells stay absent instead of fabricating PK2 data.
 /*
 ================
 buildItemNativeFields
+
+buildItemNativeFields renders the finite numeric RefItemData projection.
+Non-finite or absent source cells stay absent instead of fabricating PK2 data.
 ================
 */
 func buildItemNativeFields(fields []string) NativeFields {
@@ -852,10 +862,11 @@ func buildItemNativeFields(fields []string) NativeFields {
 	return NewNativeFields(values)
 }
 
-// textdataInt ports referenceData's toInt: Number(value) must be an integer.
 /*
 ================
 textdataInt
+
+textdataInt ports referenceData's toInt: Number(value) must be an integer.
 ================
 */
 func textdataInt(value string) (int64, bool) {
@@ -872,11 +883,12 @@ func textdataInt(value string) (int64, bool) {
 	return int64(f), true
 }
 
-// plainDecimal accepts [+-]digits with no surrounding space and a magnitude
-// of at most 2^53, the range where float64 represents every integer.
 /*
 ================
 plainDecimal
+
+plainDecimal accepts [+-]digits with no surrounding space and a magnitude
+of at most 2^53, the range where float64 represents every integer.
 ================
 */
 func plainDecimal(value string) (int64, bool) {
@@ -906,11 +918,12 @@ func plainDecimal(value string) (int64, bool) {
 	return v, true
 }
 
-// textdataFloat ports the Number(value)/isFinite reads ("42.0" is a legal
-// integer cell in the media text).
 /*
 ================
 textdataFloat
+
+textdataFloat ports the Number(value)/isFinite reads ("42.0" is a legal
+integer cell in the media text).
 ================
 */
 func textdataFloat(value string) (float64, bool) {

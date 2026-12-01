@@ -4,7 +4,8 @@
 alchemy-selection.ts - CIFAlchemy slot admission and reagent mode selection
 
 Owns the client-side slot-selection rules for CIFAlchemyReinforce (0x0062B6D0),
-CIFEquipReinforce (0x00621100) and CIFEquipAlchemy (0x006245A0).
+CIFEquipReinforce (0x00621100) and the Material processing page
+CIFAlchemyProcess (bind 0x006245A0, seed name CIFEquipAlchemy_BindItemSlot).
 
 ===========================================================================
 */
@@ -17,10 +18,31 @@ import {
 	reinforcePageNotice
 } from "@/engine/foundation/gameplay/alchemy-notices";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
+import { repairOptionsAllow } from "@/engine/foundation/gameplay/repair";
+import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
+
+// The Devil's Spirit magic stone's type (3/3/11/7), the one stone a
+// Spirit takes (port-only; the server's alchemy/nasrun.go spiritStone).
+const SPIRIT_STONE_FLAGS = 0x3dec;
 
 // 0x005504C0: the fortress hammer (TypeID 3/1/6/16), equipment the
 // Reinforce page names as unreinforceable rather than as missing.
 const FORTRESS_HAMMER_FLAGS = 0x832c;
+
+// The Material processing page's items: the rondos (3/3/11/6, 621AE0), the
+// magic tablet (3/3/11/3, 550770), alchemy materials (3/3/11/4, 5507B0) and
+// elements (3/3/11/5, 5507F0). The rondos differ only by codename.
+const ALCHEMY_RONDO_FLAGS = 0x35ec;
+const MAGIC_TABLET_FLAGS = 0x1dec;
+const ALCHEMY_MATERIAL_FLAGS = 0x25ec;
+const ALCHEMY_ELEMENT_FLAGS = 0x2dec;
+const VOID_RONDO = "ITEM_ETC_ARCHEMY_RONDO_01";
+const DESTROYER_RONDO = "ITEM_ETC_ARCHEMY_RONDO_02";
+
+// TypeID3 families the Destroyer Rondo refuses: job suits (550410) and
+// avatar items (550940), as (flags & 0x780).
+const JOB_SUIT_FAMILY = 0x380;
+const AVATAR_FAMILY = 0x680;
 
 /*
 ================
@@ -95,6 +117,11 @@ local and never sends a packet.
 ================
 */
 export function alchemyStoneRefusal( target: InventoryItem, stone: InventoryItem ): string | null {
+	// Port-only, not native: a Devil's Spirit has no stone degree or family;
+	// it takes its own magic stone and no other.
+	if ( isSpiritItem( target.typeFlags ) ) {
+		return (stone.typeFlags & 0xfffe) === SPIRIT_STONE_FLAGS ? null : "UIIT_STRGERR_CANNOT_BE_USED_TO_TARGET";
+	}
 	const targetFields = target.tooltip?.fields,
 		stoneFields = stone.tooltip?.fields;
 	if ( !targetFields || !stoneFields ) return null;
@@ -148,6 +175,75 @@ function emptyReinforceRefusal( flags: number ): string {
 
 /*
 ================
+processSelection
+
+The Material processing page (CIFAlchemyProcess, resinfo\ifalchemyprocess.txt),
+whose bind is 6245A0. Slot 0 holds a rondo or a magic tablet and decides
+what the other slots take. Both rondos are TypeID 3/3/11/6, so the page
+tells them apart by codename (624968, 624BD4, 624CE7):
+
+- Destroyer Rondo: one equipment item in slot 1 (dissolve);
+- Void Rondo: alchemy materials in slots 1-8 (compound);
+- magic tablet: elements in slots 1-4 (advanced).
+
+Equipment or a material dropped before its rondo is refused with the
+"place the rondo first" line (62483D, 624893). A refusal binds nothing.
+================
+*/
+function processSelection(
+	mode: AlchemyMode,
+	slots: readonly number[],
+	item: InventoryItem,
+	main: InventoryItem | undefined
+): { mode: AlchemyMode; slots: number[]; refusal?: string; } | null {
+	const flags = item.typeFlags & 0xfffe,
+		refuse = ( refusal: string ) => ({ mode, slots: [ ...slots ], refusal });
+	// 6248F1 (621AE0) and 624A6B (550770), and the same tests on an empty
+	// page at 624673 and 62477B: a rondo or a tablet clears every slot and
+	// starts a new selection in slot 0.
+	if ( flags === ALCHEMY_RONDO_FLAGS ) {
+		return { mode: item.codename === DESTROYER_RONDO ? "dissolve" : "compound", slots: [ item.slot ] };
+	}
+	if ( flags === MAGIC_TABLET_FLAGS ) return { mode: "advanced", slots: [ item.slot ] };
+	// A slot-0 item that left the bag leaves nothing to bind against, so
+	// the page reads as empty, as it does once the item is gone natively.
+	if ( !slots.length || !main ) {
+		if ( (flags & 0x7e) === 0x2c ) return refuse( "UIIT_MSG_ENCHANT_LOAD_RONDO2_FIRST" );
+		if ( flags === ALCHEMY_MATERIAL_FLAGS ) return refuse( "UIIT_MSG_ENCHANT_LOAD_RONDO1_FIRST" );
+		return null;
+	}
+	if ( main.codename === VOID_RONDO ) {
+		if ( flags !== ALCHEMY_MATERIAL_FLAGS ) return refuse( "UIIT_MSG_ENCHANTERR_RONDO1_DISSOLVE_MATERIAL" );
+		// 624C10..624C45: the first free slot of 1-8; a full page takes nothing.
+		return slots.length >= alchemySlotCapacity( "compound" ) ?
+			null :
+			{ mode: "compound", slots: [ ...slots, item.slot ] };
+	}
+	if ( main.codename === DESTROYER_RONDO ) {
+		// 624CFD..624D1C: equipment that is neither a job suit nor an avatar
+		// item; the fortress hammer is not excluded here.
+		const family = flags & 0x780;
+		if ( (flags & 0x7e) !== 0x2c || family === JOB_SUIT_FAMILY || family === AVATAR_FAMILY ) {
+			return refuse( "UIIT_MSG_ENCHANTERR_RONDO2_DISSOLVE_EQUIPITEM" );
+		}
+		// 624D26 -> 78B4A0, notice 0x17/0x13.
+		if ( !repairOptionsAllow( item ) ) return refuse( "UIIT_MSG_ENCHANTERR_RONDO2_UNREPAIRABLE_ITEM" );
+		// 624D47: the equipment always lands in slot 1, replacing what it held.
+		return { mode: "dissolve", slots: [ slots[0]!, item.slot ] };
+	}
+	if ( (main.typeFlags & 0xfffe) === MAGIC_TABLET_FLAGS ) {
+		if ( flags !== ALCHEMY_ELEMENT_FLAGS ) return null;
+		return slots.length >= alchemySlotCapacity( "advanced" ) ?
+			null :
+			{ mode: "advanced", slots: [ ...slots, item.slot ] };
+	}
+	// 624CE0 -> 624D8E: a 3/3/11/6 item that is neither rondo (a later-data
+	// codename) holds slot 0 but takes nothing.
+	return null;
+}
+
+/*
+================
 alchemySelection
 
 62B6D0 -> 6252B0/550600/550730/550660: the reagent selects the
@@ -164,34 +260,15 @@ export function alchemySelection(
 	if ( index >= 0 ) return { mode, slots: index === 0 ? [] : slots.filter( s => s !== item.slot ) };
 	if ( item.slot < 13 ) return null;
 	const flags = item.typeFlags & 0xfffe,
-		equipment = isAlchemyEquipment( flags ),
-		process = [ "compound", "advanced", "dissolve" ].includes( mode ),
-		rondoResets = flags === 0x35ec && (mode === "advanced" || slots.length >= alchemySlotCapacity( mode ));
+		equipment = isAlchemyEquipment( flags );
+	if ( [ "compound", "advanced", "dissolve" ].includes( mode ) ) return processSelection( mode, slots, item, target );
 	if ( !slots.length ) {
-		if ( process ) {
-			if ( equipment ) mode = "dissolve";
-			else if ( flags === 0x1dec ) mode = "advanced";
-			else if ( flags === 0x25ec || flags === 0x35ec ) mode = "compound";
-			else return null;
-		} else if ( !equipment ) return { mode, slots: [], refusal: emptyReinforceRefusal( flags ) };
-	} else if ( !process && equipment ) {
+		if ( !equipment ) return { mode, slots: [], refusal: emptyReinforceRefusal( flags ) };
+	} else if ( equipment ) {
 		// 62B80B..62B8E9: equipment bound while a target is slotted clears
 		// reagent slots 1 and 2 and rebinds slot 0, replacing the target.
 		return { mode, slots: [ item.slot ] };
-	} else if ( mode === "dissolve" && equipment ) {
-		// 624CFD..624D5A: the dissolve page binds equipment straight into its
-		// single equipment slot, overwriting whatever it held.
-		return { mode, slots: [ item.slot, ...slots.slice( 1 ) ] };
-	} else if ( process && (flags === 0x1dec || rondoResets) ) {
-		// 6248F1 (621AE0, the 3/3/11/6 rondo 0x35ec) and 624A6B (550770,
-		// 0x1dec): a main item bound while slot 0 is held (551420) resets all
-		// nine slots and rebinds slot 0, so it starts a fresh selection rather
-		// than being refused. The port also takes the rondo as a compound
-		// filler and as the dissolve pill, so there it resets only once no
-		// slot is left for it; advanced never takes it, so there it always
-		// resets, as natively.
-		return alchemySelection( mode, [], item );
-	} else if ( !process ) {
+	} else {
 		// 62B6D0: magic stones (3/3/11/1 0x0dec, 3/3/11/7 0x3dec) take the magic-option
 		// branch, attribute stones (3/3/11/2 0x15ec) the attribute one. A stone
 		// bound onto the slotted target passes the degree and family gates
@@ -211,11 +288,7 @@ export function alchemySelection(
 			mode = "reinforce";
 		} else if ( flags !== 0x156c || mode !== "reinforce" ) return null;
 		if ( slots.length > 1 && flags !== 0x156c ) return { mode, slots: [ slots[0]!, item.slot ] };
-	} else if (
-		mode === "compound" && flags !== 0x25ec && flags !== 0x35ec ||
-		mode === "advanced" && flags !== 0x2dec ||
-		mode === "dissolve" && flags !== 0x35ec
-	) return null;
+	}
 	const capacity = alchemySlotCapacity( mode );
 	return slots.length >= capacity ? null : { mode, slots: [ ...slots, item.slot ] };
 }

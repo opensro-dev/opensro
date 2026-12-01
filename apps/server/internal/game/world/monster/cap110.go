@@ -283,7 +283,7 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 			worldCode = code
 		}
 		nest := NestRow{
-			WorldCode: worldCode, PolicyPinned: true,
+			NestID: row.NestID, WorldCode: worldCode, PolicyPinned: true,
 			SpawnPoint: SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
 			Radius:     row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
 			RespawnDelayMinSec: row.RespawnDelayMinSec, RespawnDelayMaxSec: row.RespawnDelayMaxSec,

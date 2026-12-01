@@ -38,6 +38,9 @@ import skytemple_import
 import styria_import
 import styria_items_import
 import switch_scroll_import
+import temple_entry_import
+import temple_talisman_import
+import temple_trigger_import
 import tomb_box_import
 import winter_event_import
 
@@ -51,9 +54,18 @@ LATER_LAYERS = (
 	# and catalogue merges it follows.
 	("arabia", arabia_import.add_arabia),
 	("jupiter", jupiter_import.add_jupiter),
+	# The Forgotten World's talismans (#4898) ride SRO_CAP110_TEMPLE and
+	# stage before the GOD layer, whose rewards join reads the installed
+	# items: without them their four drop groups keep no member.
+	("templeTalismans", temple_talisman_import.add_temple_talismans),
 	# The GOD temple worlds ride SRO_CAP110_TEMPLE (with its cap-110
 	# pairing), on the later-world engine Jupiter shares.
 	("god", god_import.add_god),
+	("templeEntry", temple_entry_import.add_temple_entry),
+	# The Forgotten World's in-world triggers, gates and notices (#4889):
+	# the same SRO_FORGOTTEN_WORLD_ENTRY switch, after the entry content
+	# it dresses.
+	("templeTriggers", temple_trigger_import.add_temple_triggers),
 	("muhan", muhan_import.add_muhan),
 	("hunting2", hunting2_import.add_hunting2),
 	# The Styria Clash arena map (#3272): its own switch, on the
@@ -107,8 +119,10 @@ LATER_LAYERS = (
 	# SRO_ARMOR_ and SRO_ACCESSORY_SWITCH_SCROLL): each on stages its
 	# item beside the mall listing the server authors.
 	("switchScrolls", switch_scroll_import.add_switch_scrolls),
-	# The winter event's monsters ride the Christmas event's switch
-	# (SRO_CHRISTMAS_EVENT): their own identity band, no placement.
+	# The winter event's monsters: later-native rows, staged
+	# whenever the later client root is there (#4925);
+	# SRO_CHRISTMAS_EVENT decides at boot what spawns, in their
+	# own identity band, no placement.
 	("winterEvent", winter_event_import.add_winter_monsters),
 	# The Rigid L2 summon scrolls (#3785): later-native content with
 	# no switch of their own - on whenever the later client root is
@@ -131,7 +145,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes"})
+VSRO_LAYERS = frozenset({"tombBoxes", "templeEntry", "templeTriggers"})
 
 
 # ================

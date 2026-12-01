@@ -84,6 +84,7 @@ import {
 	importLaterRenewalMallStep,
 	importLaterTombMinimapStep,
 	importLaterMacroGuideStep,
+	importLaterCollectionBookStep,
 	importLaterCentreBannerStep,
 	importLaterWorldMapButtonsStep,
 	importLaterResLayoutsStep,
@@ -97,6 +98,8 @@ export {
 	laterDungeonMapPublicPaths,
 	laterMacroGuideImportPlan,
 	laterMacroGuidePublicPaths,
+	laterCollectionBookImportPlan,
+	laterCollectionBookPublicPaths,
 	laterCentreBannerImportPlan,
 	laterCentreBannerPublicPaths,
 	laterOptionalTeleportImportPlan,
@@ -242,6 +245,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterResLayouts: importLaterResLayoutsStep,
 	importLaterWorldMapGuide: importLaterWorldMapGuideStep,
 	importLaterMacroGuide: importLaterMacroGuideStep,
+	importLaterCollectionBook: importLaterCollectionBookStep,
 	importLaterCentreBanner: importLaterCentreBannerStep,
 	importLaterOptionalTeleport: importLaterOptionalTeleportStep,
 	importLaterTombMinimap: importLaterTombMinimapStep,
@@ -642,6 +646,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// archive under the same rule, claimed before the pack tail.
 	const laterWorldMapGuide = await timed( "laterWorldMapGuide", () => steps.importLaterWorldMapGuide() );
 	const laterMacroGuide = await timed( "laterMacroGuide", () => steps.importLaterMacroGuide() );
+	// The Collection Book's data and art (#4898) ride the v1.696 archive
+	// under the same rule and the temple switch, claimed before the pack tail.
+	const laterCollectionBook = await timed( "laterCollectionBook", () => steps.importLaterCollectionBook() );
 	// The centre banner's plate art (#3260) rides the v1.696 archive
 	// under the same rule, claimed before the pack tail.
 	const laterCentreBanner = await timed( "laterCentreBanner", () => steps.importLaterCentreBanner() );
@@ -732,6 +739,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		laterResLayouts,
 		laterWorldMapGuide,
 		laterMacroGuide,
+		laterCollectionBook,
 		laterCentreBanner,
 		laterOptionalTeleport,
 		laterTombMinimap,

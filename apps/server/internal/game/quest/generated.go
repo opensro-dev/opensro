@@ -112,6 +112,8 @@ func authoredQuestSpecs() ([]QuestSpec, []QuestSpec, error) {
 	additional = append(additional, hwanChainQuestSpecs...)
 	additional = append(additional, arabiaQuestSpecs...)
 	additional = append(additional, generated...)
+	// Appended last so no authored quest's one-byte NPC choice order moves.
+	additional = append(additional, forgottenWorldCollectionQuestSpecs()...)
 	return specs, additional, nil
 }
 

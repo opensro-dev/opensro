@@ -51,6 +51,31 @@ func grocerTabs(npc NpcDef) []NpcTalkStoreTab {
 
 /*
 ================
+TestJanganAlchemyShopGoodsOffHidesTheDegree10Tab
+
+SRO_ABOVE_DEGREE9_GOODS_OFF on (the shipped posture, owner 2026-11-30):
+the grocer shows the three degree 9 tabs alone, as the catalogue stocks
+them (commerce pins the same answer).
+================
+*/
+func TestJanganAlchemyShopGoodsOffHidesTheDegree10Tab(t *testing.T) {
+	t.Setenv(envJanganAlchemyShop, "on")
+	t.Setenv(envShopExtraGoods, "on")
+	t.Setenv(envAboveDegree9GoodsOff, "on")
+	byCode := janganRoster(t)
+	tabs := grocerTabs(byCode[janganGrocerCodename])
+	if len(tabs) != 5 {
+		t.Fatalf("grocer has %d tabs, want 5", len(tabs))
+	}
+	for _, tab := range tabs {
+		if tab.LabelSymbol == janganD10StonesLabel {
+			t.Fatal("goods off still shows the degree 10 tab")
+		}
+	}
+}
+
+/*
+================
 TestJanganAlchemyShopRenamesAndRegroupsTheGrocer
 ================
 */

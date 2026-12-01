@@ -6,6 +6,7 @@ device.ts - WebGPU generation and resource lifecycle
 ===========================================================================
 */
 import {
+	adapterHangsOnIndirectDraws,
 	adapterRoutesBitmapsViaPixels,
 	type GpuFacts,
 	isGpuToken,
@@ -505,7 +506,10 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				particles,
 				retirement.retire,
 				pipelines.lightmapSampling,
-				work
+				work,
+				// Intel gen-12lp hangs on indirect draws (gpu-facts.ts), so
+				// there the geometry culls choose on the CPU instead.
+				!facts || !adapterHangsOnIndirectDraws( facts )
 			);
 			ui = createUiResources(
 				created,

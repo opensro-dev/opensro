@@ -94,7 +94,7 @@ AvatarV188OptionCollisionError
 ================
 */
 func AvatarV188OptionCollisionError(paramID uint32) error {
-	return fmt.Errorf("magicoption: v1.188 avatar param id %d already exists in base table", paramID)
+	return fmt.Errorf("magicoption: port-added param id %d already exists in base table", paramID)
 }
 
 /*

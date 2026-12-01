@@ -16,11 +16,13 @@ second-currency copy).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import json
 import unittest
 from pathlib import Path
 import tempfile
 
 import later_mall_goods as goods  # noqa: E402
+import shard_switch  # noqa: E402
 
 NONE = ["-1", "xxx"] * 4
 
@@ -53,9 +55,9 @@ TREE_DRESS_ID = "29411"
 # A built tree holding items: a mapping names each one's identity,
 # any other collection numbers them from 9000.
 # ================
-def tree_of(items, creatures=(), tabs=("MALL_ARCHEMY_ATHANASIA", "MALL_PET_B_SILK", "MALL_AVATAR_DRESS"), current=None, carry=()):
+def tree_of(items, creatures=(), tabs=("MALL_ARCHEMY_ATHANASIA", "MALL_PET_B_SILK", "MALL_AVATAR_DRESS"), current=None, carry=(), degrees=None, goods_off=False):
 	ids = dict(items) if isinstance(items, dict) else {code: str(9000 + n) for n, code in enumerate(sorted(items))}
-	return goods.TreeView(ids, set(creatures), current or empty(), set(tabs), set(carry))
+	return goods.TreeView(ids, set(creatures), current or empty(), set(tabs), set(carry), degrees or {}, goods_off)
 
 
 # ================
@@ -77,7 +79,8 @@ class LaterMallGoodsTest(unittest.TestCase):
 	#
 	# The D10 Immortal stone: v1.150 lists D1..D9 in slots 0..8, v1.696
 	# adds D10 at 57 silk. It takes slot 9 and keeps its price; the
-	# second-currency payment row (2048) does not travel.
+	# second-currency payment row (2048) does not travel. (The goods
+	# switch off, its native posture; the next test holds it on.)
 	# ================
 	def test_a_later_degree_lists_after_the_native_ones_at_its_later_price(self):
 		current = empty()
@@ -91,6 +94,76 @@ class LaterMallGoodsTest(unittest.TestCase):
 		self.assertEqual(rows["refshopgoods.txt"][0][2:5], ["MALL_ARCHEMY_ATHANASIA", package, "9"])
 		self.assertEqual([(row[3], row[4]) for row in rows["refpricepolicyofitem.txt"]], [("2", "57"), ("4", "0")])
 		self.assertEqual(rows["refpackageitem.txt"][0][2], "20113")
+
+	# ================
+	# test_a_degree_10_or_above_good_stays_out_while_the_goods_switch_is_on
+	#
+	# The same D10 stone and its D11 twin, with the goods switch on
+	# (the shipped posture, owner 2026-11-30): both stay out on their
+	# degree and nothing of them is written; the native D9 row the tree
+	# already lists is not this step's to touch.
+	# ================
+	def test_a_degree_10_or_above_good_stays_out_while_the_goods_switch_is_on(self):
+		current = empty()
+		later_good(current, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", 8, "51", 20112)
+		later = empty()
+		later_good(later, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10", 9, "57", 20113,
+			payments=("2", "4", "2048"))
+		later_good(later, "MALL_ARCHEMY_ATHANASIA", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_11", 10, "64", 20114)
+		degrees = {"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10": 10, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_11": 11}
+		rows, summary = goods.goods_rows(later, tree_of(set(degrees), current=current, degrees=degrees, goods_off=True))
+		self.assertEqual(summary["listed"], 0)
+		self.assertEqual(summary["packages"], [])
+		self.assertTrue(all(not table for table in rows.values()))
+		self.assertEqual(summary["unlisted"], {"degree 10+ good withheld by the goods switch": 2})
+
+	# ================
+	# test_item_degree_follows_the_server_rule
+	#
+	# Any 3/1 row is equipment to the server (COS gear included, its
+	# class 28 a degree 10 piece), the alchemy families carry their
+	# class as degree, and everything else carries none - the withheld
+	# set must be the drop rule's set, not the import gate's.
+	# ================
+	def test_item_degree_follows_the_server_rule(self):
+		def row(types, klass, code="ITEM_COS_PET_GEAR"):
+			r = ["0"] * 62
+			r[goods.items.SERVICE] = "1"
+			r[goods.items.CODENAME] = code
+			r[goods.items.TYPE_FIRST:goods.items.TYPE_THIRD + 1] = types
+			r[goods.items.CLASS] = str(klass)
+			return r
+
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 28)), 10)
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 27)), 9)
+		self.assertEqual(goods.item_degree(row(["3", "3", "11"], 11)), 11)
+		self.assertEqual(goods.item_degree(row(["3", "3", "13"], 11)), 0)
+		self.assertEqual(goods.item_degree(row(["3", "1", "7"], 0)), 0)
+
+	# ================
+	# test_the_goods_switch_reads_the_deployed_posture
+	#
+	# Unset in the build env, the switch takes the shard profile's
+	# word (the registry default when the profile is silent); an
+	# explicit env word wins either way. A build whose shell never
+	# exported the profile takes this repo's own profile: since
+	# #4924 (cap 100) that profile lists the degree 10+ goods, so
+	# the unset read lists them too.
+	# ================
+	def test_the_goods_switch_reads_the_deployed_posture(self):
+		registry = '{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true}'
+		with tempfile.TemporaryDirectory() as root:
+			base = Path(root)
+			(base / "config").mkdir(parents=True)
+			(base / shard_switch.SHARD_REGISTRY).parent.mkdir(parents=True)
+			(base / shard_switch.SHARD_REGISTRY).write_text(registry, encoding="utf-8")
+			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}), encoding="utf-8")
+			self.assertTrue(goods.goods_off({}, base))
+			self.assertFalse(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "off"}, base))
+			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({}), encoding="utf-8")
+			self.assertFalse(goods.goods_off({}, base))
+			self.assertTrue(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}, base))
+		self.assertFalse(goods.goods_off({}))
 
 	# ================
 	# test_a_gold_shop_package_joins_the_mall_on_its_own_package

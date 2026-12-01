@@ -1,22 +1,43 @@
+/*
+===========================================================================
+
+world_admission_test.go - population lifetime admission tests
+
+===========================================================================
+*/
 package action
 
 import (
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+/*
+================
+TestPopulationAdmissionRequiresAllocatedLifetime
+================
+*/
 func TestPopulationAdmissionRequiresAllocatedLifetime(t *testing.T) {
 	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{})
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	packed := uint32(instance.Pack(10, 1))
 	c.World = &enterworld.CharacterWorld{PackedInstance: &packed}
-	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err == nil {
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := rt.Monsters.PopulationLease(testDivision, instance.ID(packed)); exists {
 		t.Fatal("persisted ID manufactured an allocation")
 	}
+	if domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+		t.Fatal("closed-layer admission did not return to rebirth")
+	}
+	rt.ForgetCharacterSession(testDivision, c.Name, 1)
+	c.World.PackedInstance = &packed
 	lease, status := rt.Monsters.AllocatePopulation(testDivision, instance.ID(packed))
 	if status != instance.Success {
 		t.Fatal(status)

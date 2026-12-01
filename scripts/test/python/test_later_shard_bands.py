@@ -43,6 +43,7 @@ import skytemple_import as skytemple  # noqa: E402
 import styria_import as styria  # noqa: E402
 import styria_items_import as styria_items  # noqa: E402
 import switch_scroll_import as switch_scrolls  # noqa: E402
+import temple_talisman_import as temple_talismans  # noqa: E402
 import winter_event_import as winter  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -102,7 +103,7 @@ class TestShardBands(unittest.TestCase):
 		# The discovery itself: the importers the band rule was written for.
 		for module in (arabia, battle_arena, cap110, colosseum, constantinople, export_world, gears, god, honor,
 			hunting2, jupiter, magic_cubes, magic_pop, muhan, pets, pharaoh_temple, reset_scrolls, roc, skytemple,
-			styria, styria_items, switch_scrolls, winter):
+			styria, styria_items, switch_scrolls, temple_talismans, winter):
 			self.assertIn(module, SHARD_OWNERS)
 
 	def test_every_shard_has_one_owner(self):

@@ -534,6 +534,7 @@ func (ops *MonsterMoverOps) runLegPlanBin(bin *legPlanBin, plans []legPlan, work
 		plan := &plans[pos]
 		owned := binOps
 		owned.plan = plan
+		owned.actorWorld = work.key.lease.ID
 		owned.Rand = newLegRand(work.nowMs, plan.actor.instance.Gid).Float64
 		if canAttack {
 			owned.BasicAttack = legPlanDeferredAttack
@@ -560,7 +561,8 @@ func planLegActor(owned *MonsterMoverOps, plan *legPlan, work legBatchWork) {
 		}
 	}()
 	actor := plan.actor
-	if actor.instance.Ref.TrainingDummy {
+	// Owner decision (port choice): same passive rule as the serial leg.
+	if actor.instance.Ref.TrainingDummy || actor.instance.Ref.TemplePillar() {
 		return
 	}
 	plan.frames, plan.targeted = owned.advanceInstanceStep(
@@ -640,11 +642,7 @@ func (ops *MonsterMoverOps) commitLegPlan(work legBatchWork, plan *legPlan, stat
 		plan.targeted = append(plan.targeted, targeted...)
 	}
 	frames := armed.resolveStuck(work.division, gid, work.players, work.nowMs, plan.frames)
-	for _, session := range ops.divisionSessions(work.division, work.sessions) {
-		if len(frames) > 0 && ops.scopeShown(session.SessionID)[gid] {
-			work.push.PushToSession(session.SessionID, frames)
-		}
-	}
+	ops.publishMonsterFrames(work.division, gid, frames, work.sessions, work.push, false)
 	deliverMonsterTargetFrames(work.division, plan.targeted, work.sessions, work.push)
 	ops.vanishInSafeZone(work.division, &actor, work.nowMs)
 }

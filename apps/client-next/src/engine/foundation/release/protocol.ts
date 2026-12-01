@@ -37,6 +37,9 @@ checks) reads the same numbers the client ships.
 // The port-only 0x3FD2 / 0x7FD2 attendance calendar snapshot and request
 // (attendance.ts, #3255) ride protocol 20 unbumped like Styria's 0x3FC8: a
 // tab that predates them drops the snapshot and never sends the request.
+// The port-only 0x3FD4 Collection Book snapshot (#4898) rides the current
+// protocol unbumped the same way: only a shard with SRO_CAP110_TEMPLE
+// sends it, and a tab that predates it drops the frame and shows no book.
 // The port-only 0x3FD3 staff nameplates off (staff-roster.ts, #4851) rides
 // the current protocol unbumped the same way: a tab that predates it drops
 // the frame and draws every rostered name plain, and only a client that

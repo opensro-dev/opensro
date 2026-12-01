@@ -111,7 +111,7 @@ test("the dissolve estimate is the native 4 + attr + magic shape (621D00)", () =
 	assert.equal( dissolveNeededSlots( 100, 37, 0 ), null );
 });
 
-test("a target-only compound or advanced staging prints the no-dissolvable line and sends nothing", () => {
+test("a target-only compound, advanced or dissolve staging prints the no-dissolvable line and sends nothing", () => {
 	const compound = world();
 	const compoundFrame = compound.game.command(
 		{ kind: "alchemy-start", mode: "compound", slots: [ 13 ] },
@@ -128,6 +128,12 @@ test("a target-only compound or advanced staging prints the no-dissolvable line 
 	assert.equal( advancedFrame, null );
 	assert.deepEqual( noticeKeys( advanced.game ), [ NO_DISSOLVABLE ] );
 	assert.deepEqual( advanced.sent, [] );
+	// 6220BB..6220EE judge every page alike: a Destroyer Rondo alone, with
+	// no equipment in slot 1, prints the same line (#4911).
+	const dissolve = world();
+	assert.equal( dissolve.game.command( { kind: "alchemy-start", mode: "dissolve", slots: [ 14 ] }, 1 ), null );
+	assert.deepEqual( noticeKeys( dissolve.game ), [ NO_DISSOLVABLE ] );
+	assert.deepEqual( dissolve.sent, [] );
 	// A reagent staged sends as before and prints nothing.
 	const staged = world();
 	const frame = staged.game.command( { kind: "alchemy-start", mode: "compound", slots: [ 13, 15 ] }, 1 );

@@ -7,7 +7,11 @@ Pins which later character rows the winter import admits (the winter
 kinds and So-Ok's Pandora's Box monster, under the level cap) and the
 presentation half it shares with the rigid scrolls: the kinds'
 characterinfo rows join the native section, their sound rules join the
-native table, and the switch off takes the rules away again.
+native table, and a build without the later client takes the rules away
+again. The event switch never decides what the build stages (#4925). The item
+half admits the flake, the four Edenp balloons (each naming the buff
+skill staged for it) and the Devil's Spirit magic stone, and authors the
+Alchemy luck scroll from the Hit Scroll.
 
 ===========================================================================
 """
@@ -16,6 +20,7 @@ import later_tables  # noqa: E402
 import alexandria_npcs as characters  # noqa: E402
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import cap110_monsters as cap110
@@ -57,31 +62,65 @@ def sound_rule(code, kind, wav):
 	return "\t".join(["1", code, kind, "-", "-", "-", "-", "0", "Common\\", wav, "80"])
 
 
+# ================
+# item_row
+#
+# A later item row: its codename, and for a balloon the skill its Desc1
+# names.
+# ================
+def item_row(code, skill="xxx"):
+	row = ["0"] * winter.ITEM_COLUMNS
+	row[0], row[2], row[winter.ITEM_PARAM_DESCRIPTION] = "1", code, skill
+	return row
+
+
 NATIVE_SOUND = "\tMOB_CH_TIGER\tSND_STAND\t-\t-\t-\t-\t0\tCommon\\\ttiger.wav\t80\r\n"
+
+
+# ================
+# Staged
+#
+# The sentinel a patched pin check raises: reaching it proves the build
+# went on to stage the rows from the later client.
+# ================
+class Staged(Exception):
+	pass
 
 
 # ================
 # WinterSwitchTest
 #
-# The kinds import only in a mode that spawns them: the decoration mode
-# (#4676) and an unknown mode leave them out, and such a build reaps a
-# previous import before it reads any archive.
+# The event's rows are game data, built in whenever the pinned v1.696
+# client is there (#4925): the switch and its mode decide at boot what
+# the server spawns and hands out, never what the build stages, so a
+# character still holding a balloon after the event resolves it.
 # ================
 class WinterSwitchTest(unittest.TestCase):
-	def test_the_kinds_follow_the_modes_that_spawn_them(self):
-		for mode, on in (("", True), ("winter", True), (" So_Ok_2006 ", True), ("decoration", False), ("snow", False)):
-			with self.subTest(mode=mode):
-				self.assertEqual(winter.flag_enabled({winter.FLAG: "on", winter.MODE_ENV: mode}), on)
-		self.assertFalse(winter.flag_enabled({winter.FLAG: "off", winter.MODE_ENV: "winter"}))
+	def test_the_switch_does_not_decide_the_build(self):
+		for env in ({}, {winter.FLAG: "off"}, {winter.FLAG: "on", "SRO_CHRISTMAS_EVENT_MODE": "decoration"}, {winter.FLAG: "on"}):
+			with self.subTest(env=env), tempfile.TemporaryDirectory() as folder:
+				root = Path(folder)
+				native, out = root / "native", root / "out"
+				native.mkdir()
+				out.mkdir()
 
-	def test_the_decoration_mode_reaps_without_reading_an_archive(self):
+				# ================
+				# staged
+				# ================
+				def staged(*_args, **_kwargs):
+					raise Staged()
+
+				with mock.patch.object(later_world_import, "require_pin", staged), self.assertRaises(Staged):
+					winter.add_winter_monsters(native, out, {**env, winter.ROOT_ENV: str(root / "client")})
+
+	def test_without_the_later_client_a_build_reaps_without_reading_an_archive(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			native, out = root / "native", root / "out"
 			native.mkdir()
 			out.mkdir()
-			env = {winter.FLAG: "on", winter.MODE_ENV: "decoration", winter.ROOT_ENV: str(root / "no-such-client")}
-			self.assertEqual(winter.add_winter_monsters(native, out, env), {"enabled": False, "reason": "off"})
+			summary = winter.add_winter_monsters(native, out, {winter.FLAG: "on"})
+			self.assertEqual(summary, {"enabled": False, "reason": f"{winter.ROOT_ENV} is not set"})
 
 
 # ================
@@ -146,6 +185,80 @@ class WinterPresentationTest(unittest.TestCase):
 			sounds = (text_root / winter.SOUND_TABLE).read_bytes().decode(winter.SOUND_ENCODING)
 			self.assertIn("MOB_CH_TIGER", sounds)
 			self.assertNotIn(winter.PANDORA_BOX, sounds)
+
+
+# ================
+# WinterItemRowsTest
+#
+# The flake and the balloons stage in ITEMS order; a missing row, or a
+# balloon naming another skill than its own, refuses.
+# ================
+class WinterItemRowsTest(unittest.TestCase):
+	def later_items(self):
+		items = {code: item_row(code) for code in winter.ITEMS}
+		items.update({code: item_row(code, skill) for code, skill in winter.BALLOON_SKILLS.items()})
+		return items
+
+	def test_the_flake_and_the_balloons_stage_in_order(self):
+		rows = winter.select_item_rows(self.later_items())
+		self.assertEqual([row[2] for row in rows], list(winter.ITEMS))
+		self.assertEqual(len(winter.BALLOON_SKILLS), 4)
+
+	def test_a_missing_balloon_refuses(self):
+		items = self.later_items()
+		del items["ITEM_EVENT_BALLOON_B_EDENP_INT"]
+		with self.assertRaisesRegex(ValueError, "no item row ITEM_EVENT_BALLOON_B_EDENP_INT"):
+			winter.select_item_rows(items)
+
+	def test_a_balloon_naming_another_skill_refuses(self):
+		items = self.later_items()
+		items["ITEM_EVENT_BALLOON_A_EDENP_DMG_UP"][winter.ITEM_PARAM_DESCRIPTION] = "SKILL_MALL_BALLOON_A_ROC_DMG_UP_01"
+		with self.assertRaisesRegex(ValueError, "names skill"):
+			winter.select_item_rows(items)
+
+
+
+# ================
+# skill_row
+#
+# A later skill row: its identity, group and codename, the rest zero.
+# ================
+def skill_row(identity, group, code):
+	row = ["0"] * winter.SKILL_COLUMNS
+	row[0], row[1], row[winter.SKILL_GROUP], row[winter.SKILL_CODENAME] = "1", str(identity), str(group), code
+	return row
+
+
+# ================
+# WinterLuckPotionTest
+#
+# The luck potion is the Hit Scroll's rows under its own names: the item
+# names the authored skill and its own icon, sealed (the SoX
+# shine); the skill runs
+# "luck 5" for 30 minutes in a replacement group above every later one,
+# with no overlap word; a missing template refuses.
+# ================
+class WinterLuckPotionTest(unittest.TestCase):
+	def test_the_potion_is_the_hit_scroll_with_a_luck_program(self):
+		items = {winter.LUCK_TEMPLATE_ITEM: item_row(winter.LUCK_TEMPLATE_ITEM, "SKILL_ETC_E051123_HIT_SCROLL_01")}
+		hit = skill_row(3965, 362, winter.LUCK_TEMPLATE_SKILL)
+		hit[winter.SKILL_OVERLAP] = "14"
+		item, skill, texts = winter.author_luck_potion(items, [hit, skill_row(31172, 903, "SKILL_OTHER")])
+		self.assertEqual((item[2], item[winter.ITEM_ICON], item[winter.ITEM_PARAM_DESCRIPTION], item[winter.ITEM_RARITY], item[winter.ITEM_CLASS]),
+			(winter.LUCK_POTION, winter.LUCK_ICON, winter.LUCK_SKILL, winter.ITEM_RARITY_SEALED, winter.ITEM_CLASS_NONE))
+		self.assertEqual((skill[winter.SKILL_CODENAME], skill[winter.SKILL_GROUP], skill[winter.SKILL_OVERLAP]), (winter.LUCK_SKILL, "904", "0"))
+		self.assertEqual(skill[winter.SKILL_PARAMS_FIRST:winter.SKILL_PARAMS_FIRST + 5],
+			["1667396966", "1685418593", "1800000", str(winter.param_word("luck")), "5"])
+		self.assertEqual(len(skill), winter.SKILL_COLUMNS)
+		self.assertEqual([row[1] for row in texts], [winter.LUCK_NAME, winter.LUCK_DESCRIPTION])
+		self.assertEqual(hit[winter.SKILL_OVERLAP], "14")
+
+	def test_a_missing_template_refuses(self):
+		with self.assertRaisesRegex(ValueError, "no item row"):
+			winter.author_luck_potion({}, [skill_row(3965, 362, winter.LUCK_TEMPLATE_SKILL)])
+		items = {winter.LUCK_TEMPLATE_ITEM: item_row(winter.LUCK_TEMPLATE_ITEM)}
+		with self.assertRaisesRegex(ValueError, "no skill row"):
+			winter.author_luck_potion(items, [skill_row(1, 1, "SKILL_OTHER")])
 
 
 if __name__ == "__main__":

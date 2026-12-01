@@ -114,9 +114,10 @@ var Settings = []Setting{
 	// before the native totals went live keep the beta's 5,000 budget; new
 	// characters train under the native totals. "off" is native for all.
 	{Env: "SRO_BETA_MASTERY_EARLY", NomadVar: "beta_mastery_early", Default: "off", Validation: ValueSwitch},
-	// Port-only, not native: the 110 cap. Owner, 2026-10-27: the default is
-	// the native 90 (the non-native rule: the off value is native); the
-	// cap-110 expansion names 110 when it ships (#1751).
+	// Port-only, not native: the raised caps. Owner, 2026-10-27: the default
+	// is the native 90 (the non-native rule: the off value is native); the
+	// cap-110 expansion names 110 when it ships (#1751), and the degree-10
+	// stop names 100 (owner, 2026-11-30).
 	{Env: "SRO_LEVEL_CAP", NomadVar: "level_cap", Default: "90", Catalogue: true},
 	// Port-only, not native: database-authored Alexandria field population.
 	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true},
@@ -185,11 +186,17 @@ var Settings = []Setting{
 	// (#1800). Needs SRO_CAP110_MONSTERS (its drops ride the shared
 	// cap-110 loot catalogue).
 	{Env: "SRO_CAP110_QINSHI", NomadVar: "cap110_qinshi", Default: "off", Catalogue: true},
-	// Port-only, not native: the temple band population and its 22
-	// instanced worlds (#1800 step 3). Needs SRO_CAP110_MONSTERS (the
+	// Port-only, not native: Forgotten World (the GOD temple worlds:
+	// Togui Village, Flame Mountain, the Shipwreck), its population and its
+	// 22 instanced worlds (#1800 step 3). It loads the worlds; entering
+	// them is SRO_FORGOTTEN_WORLD_ENTRY. Needs SRO_CAP110_MONSTERS (the
 	// importer writes cap110-temple.txt only on that pairing, and the
 	// consumer refuses the same pairing at load). "off" is native.
 	{Env: "SRO_CAP110_TEMPLE", NomadVar: "cap110_temple", Default: "off", Catalogue: true},
+	// Port-only, not native: the v1.188 way into Forgotten World (pillars,
+	// Dimension Holes, the owner's gate, the re-entry keeper). Requires
+	// SRO_CAP110_TEMPLE; the loader refuses it alone. "off" is native.
+	{Env: "SRO_FORGOTTEN_WORLD_ENTRY", NomadVar: "forgotten_world_entry", Default: "off", Catalogue: true},
 	// Port-only, not native: the Sky Temple fields A-D population from the
 	// v1.696 client (monster/skytemple.go). The fields ride the Alexandria
 	// variant build; the switch admits their kinds here. "off" is native.
@@ -310,6 +317,9 @@ var Settings = []Setting{
 	{Env: "SRO_CHRISTMAS_EVENT_MODE", NomadVar: "christmas_event_mode", Default: "winter"},
 	{Env: "SRO_CHRISTMAS_SOOK_BOX_CHANCE", NomadVar: "christmas_sook_box_chance", Default: "1.5"},
 	{Env: "SRO_CHRISTMAS_SOOK_GIFTS", NomadVar: "christmas_sook_gifts", Default: ""},
+	// Port-only, not native: the winter event's gift of the week
+	// (progression/christmas_weekly.go); off, So-ok rolls her table alone.
+	{Env: "SRO_CHRISTMAS_WEEKLY_GIFTS", NomadVar: "christmas_weekly_gifts", Default: "off"},
 	// The reference shard's climate weather (world/climate): every
 	// region's rain, snow and clear cycle. On by default, as natively; off
 	// sends no weather and every client stays clear.
@@ -486,6 +496,9 @@ var Settings = []Setting{
 	// v1.150 machine. Server and browser: the pool rides the public
 	// references, not the catalogue.
 	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
+	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
 	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
 	// only: the catalogue publishes no Magic Pop pool, so nothing it
 	// publishes changes; a pool export is its own change (#2542).
@@ -652,9 +665,9 @@ var Settings = []Setting{
 	// the gears stone import stages its shard behind it, and off is
 	// the shipped mall exactly (commerce/mallcategories.go).
 	{Env: "SRO_MALL_CATEGORIES", NomadVar: "mall_categories", Default: "off"},
-	// Owner, 2026-11-28: the damage, resurrection and instant return
-	// scrolls leave the Item Mall (port-only, not native; "off" is the
-	// shipped mall; commerce/mallp2wscrolls.go). Owned scrolls keep their use.
+	// Owner, 2026-11-28: the damage and resurrection scrolls leave
+	// the Item Mall (port-only, not native; "off" is the shipped mall;
+	// commerce/mallp2wscrolls.go). Owned scrolls keep their use.
 	{Env: "SRO_MALL_P2W_SCROLLS_OFF", NomadVar: "mall_p2w_scrolls_off", Default: "off"},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},
 	// Owner, 2026-10-14: 8 per ambush (was 16), thieves and hunters alike.
@@ -697,6 +710,10 @@ var Settings = []Setting{
 	// polls run. The registry default keeps today's drops; the release
 	// controls switch it on.
 	{Env: "SRO_ABOVE_DEGREE9_DROPS_OFF", NomadVar: "above_degree9_drops_off", Default: "off", Catalogue: true},
+	// Owner, 2026-11-30: the drops rule's sibling for shops - no degree
+	// 10+ item is sold anywhere while the level cap is 90. The registry
+	// default keeps the authored stock; the release controls switch it on.
+	{Env: "SRO_ABOVE_DEGREE9_GOODS_OFF", NomadVar: "above_degree9_goods_off", Default: "off", Catalogue: true},
 	{Env: "SRO_BETA_DROP_CAP", NomadVar: "beta_drop_cap", Default: "0", Catalogue: true, Validation: ValueBetaGrowth},
 	// Owner, 2026-10-19: gold falls at 100 times retail (was 250).
 	{Env: "SRO_BETA_GOLD_RATE", NomadVar: "beta_gold_rate", Default: "1", Catalogue: true, Validation: ValueBetaGrowth},
@@ -715,18 +732,23 @@ var Settings = []Setting{
 	// is capped at the Moon class's width, so a Sun expects about twice
 	// a Moon's kills; the cap supersedes the eleven-a-week calibration.
 	{Env: "SRO_SUN_DROP_RATE", NomadVar: "sun_drop_rate", Default: "2", Catalogue: true},
+	// Owner, 2026-12-01: the degree-8 Sun class widens to the degree-9
+	// class's effective width, so no degree's field Sun is the harder one
+	// (progression/suncurve.go); the shipped shard names it explicitly
+	// because the rate above defaults on.
+	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
 	// always leave exactly one Magic Pop ticket; "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},
 	{Env: "SRO_UNIQUE_POP_TICKET", NomadVar: "unique_pop_ticket", Default: "on", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): a unique in the top loot
-	// band (own level within ten of the highest installed level: degree 9
-	// at cap 90, degree 11 at cap 110) rolls its equipment at that level;
-	// every other unique keeps its own level. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (redefined 2026-11-30): every unique's equipment
+	// rolls at the level cap's degree (degree 9 at cap 90, 10 at cap 100,
+	// 11 at cap 110), whatever the unique's own level; its ordinary pieces
+	// take the top strength tier. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_MAX_LEVEL_LOOT", NomadVar: "unique_max_level_loot", Default: "off", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): every unique kill leaves one
-	// Seal of Star of the top degree and a Moon one in ten; no guaranteed
-	// Sun. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (rates 2026-11-30): every unique kill leaves one
+	// Seal of Star of the top degree and a Moon one in five; the Sun drops
+	// at the unique's own chance. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_SEAL_DROPS", NomadVar: "unique_seal_drops", Default: "off", Catalogue: true},
 	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
 	// as build-locked STR and INT copies, each admitting only a character

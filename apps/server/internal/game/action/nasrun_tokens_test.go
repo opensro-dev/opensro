@@ -63,11 +63,15 @@ native (both off) and system-only kills without replacing production hooks.
 ================
 */
 type nasrunKillOptions struct {
-	socket bool
-	tokens bool
-	roll   uint32
-	prizes map[string]*enterworld.ItemRef
-	shape  func(today int64, actor, partner *enterworld.Character)
+	// codename and grade name the killed unique; empty is a grade-3
+	// Tiger Girl.
+	codename string
+	grade    uint8
+	socket   bool
+	tokens   bool
+	roll     uint32
+	prizes   map[string]*enterworld.ItemRef
+	shape    func(today int64, actor, partner *enterworld.Character)
 }
 
 /*
@@ -84,6 +88,9 @@ func tokenKillWithOptions(t *testing.T, options nasrunKillOptions) (*enterworld.
 	rt.NasrunTokens = options.tokens
 	ref := target.Ref
 	ref.Codename, ref.MonsterType = "MOB_CH_TIGERWOMAN", 3
+	if options.codename != "" {
+		ref.Codename, ref.MonsterType = options.codename, options.grade
+	}
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref}, []monster.NestRow{{SpawnPoint: target.Spawn, RetailEvidence: true, MaxCount: 1}}))
 	rt.Monsters.SetTimeSource(rt.Now)
 	rt.Monsters.StartDivision(testDivision)
@@ -272,5 +279,30 @@ func TestNasrunTokensBothOffNative(t *testing.T) {
 	}
 	if tokenNotices(result.Frames) != 0 || tokenNotices(partnerFrames(result, partner.ID)) != 0 {
 		t.Fatal("native kill sent a token award")
+	}
+}
+
+/*
+================
+TestNasrunTokensFollowTheTableNotTheGrade
+
+The owner's codename table alone names the paying uniques (#4921):
+Black Snake, a grade-8 boss on the hard list, pays the hard award, and
+a grade-8 Tomb General outside the table pays nothing.
+================
+*/
+func TestNasrunTokensFollowTheTableNotTheGrade(t *testing.T) {
+	cases := []struct {
+		codename string
+		want     int64
+	}{
+		{"MOB_TQ_BLACKSNAKE", nasrun.TokensHard},
+		{"MOB_TQ_TOMBGENERAL_CLON", 0},
+	}
+	for _, tc := range cases {
+		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{codename: tc.codename, grade: 8, socket: true, tokens: true, roll: dropRollWinsNone})
+		if actor.NasrunTokens != tc.want || partner.NasrunTokens != tc.want {
+			t.Fatalf("%s: actor %d and partner %d tokens, want %d each", tc.codename, actor.NasrunTokens, partner.NasrunTokens, tc.want)
+		}
 	}
 }

@@ -396,6 +396,21 @@ def fill_layer_english(texts, english):
 
 
 # ================
+# allocation_codes
+#
+# The order characters allocate in: the codes in first, in that order,
+# then the rest as given. A caller's priority list keeps the ids an
+# earlier family had before a second family joined its import, on a
+# clean tree and on a rebuild alike.
+# ================
+def allocation_codes(codes, first=()):
+	codes = list(codes)
+	present = set(codes)
+	lead = list(dict.fromkeys(code for code in first if code in present))
+	return lead + [code for code in codes if code not in set(lead)]
+
+
+# ================
 # stage_kinds
 #
 # Stage converted later kinds into the variant: allocate their
@@ -404,11 +419,14 @@ def fill_layer_english(texts, english):
 # the skill manifest, add their names, and merge their skill effects
 # and characterinfo rows. refs maps codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
-# import claims; extra_skills names skills to stage that no kind's
-# skill columns reach. unnamed names kinds the later client authors
-# with a name symbol it gives no text row (Muhan's change forms, all
-# SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged without one, as
-# the client ships them; every other name without a row refuses, by
+# import claims; allocation_order names codes that allocate before the
+# rest (allocation_codes); extra_skills names skills to stage that no
+# kind's skill columns reach, and authored_skills are whole skill rows the
+# import writes itself (port-only content no client carries), staged the
+# same way under identities above the later client's. unnamed names kinds
+# the later client authors with a name symbol it gives no text row (Muhan's
+# change forms, all SN_MOB_MUHAN_SOLO_A_75 in v1.696): they are staged
+# without one, as the client ships them; every other name without a row refuses, by
 # symbol. english maps a name symbol to the English the layer authors
 # for it (fill_layer_english). A kind the tree already holds (native,
 # or an earlier layer's) refuses by name: one codename stands in one
@@ -423,13 +441,14 @@ def fill_layer_english(texts, english):
 # exactly what this build owned.
 # ================
 def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shard, info_owned, extra_skills=(),
-		unnamed=frozenset(), english=None, extra_effect_bases=()):
+		unnamed=frozenset(), english=None, allocation_order=(), extra_effect_bases=(), authored_skills=()):
 	native_chars = cap110.tree_characters(text_root, character_shard)
 	standing = sorted(set(refs) & {r[2] for r in native_chars if len(r) > 2})
 	if standing:
 		raise ValueError(f"{label} kinds {standing}: each already stands in the character tables")
 	occupied = published_ids.occupied_objects(text_root, (character_shard,))
-	allocated = cap110.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
+	allocated = cap110.allocate_characters(occupied,
+		allocation_codes(sorted(refs), allocation_order), prior.get("characters", {}))
 	for code, row in refs.items():
 		row[1] = str(allocated[code])
 	native_skills = cap110.tree_skills(text_root, skill_shard)
@@ -441,6 +460,15 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	if set(extra_skills) - set(extra):
 		raise ValueError(f"{label} skills absent from the later client: {sorted(set(extra_skills) - set(extra))}")
 	needed |= set(extra.values())
+	if authored_skills:
+		later_codes = {r[3] for r in client_skills}
+		clashing = sorted(r[3] for r in authored_skills if r[3] in later_codes)
+		if clashing:
+			raise ValueError(f"{label} authored skills the later client already has: {clashing}")
+		top = max(int(r[1]) for r in client_skills)
+		authored = [[row[0], str(top + i + 1), *row[2:]] for i, row in enumerate(authored_skills)]
+		client_skills = client_skills + authored
+		needed |= {int(row[1]) for row in authored}
 	added, skill_map = cap110.merge_skills(native_skills, client_skills, needed, prior.get("skills", {}))
 	for row in refs.values():
 		row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
@@ -812,6 +840,28 @@ def availability(variant, path):
 
 
 # ================
+# on_disk_path
+#
+# The overlay path as the file system spells it: the marker enrols
+# folded, overlay-relative paths while the overlay keeps the authored
+# case (`Data_extracted/`), and a case-sensitive file system would
+# otherwise miss the file. Each component falls back to its directory's
+# entry that folds to it; a component with no entry keeps its folded
+# spelling, so the caller's unlink still means what it says.
+# ================
+def on_disk_path(root, relative):
+	current = Path(root)
+	for part in Path(relative).parts:
+		direct = current / part
+		if direct.exists() or not current.is_dir():
+			current = direct
+			continue
+		match = next((entry.name for entry in current.iterdir() if entry.name.casefold() == part.casefold()), None)
+		current = current / match if match else direct
+	return current
+
+
+# ================
 # reap_regions
 #
 # The region half of a switch off, from the marker's regionMerge
@@ -831,7 +881,7 @@ def reap_regions(spec, native, out, record):
 		# still checked: a reap never deletes outside the overlay.
 		if out not in target.parents:
 			raise ValueError(f"{spec.label} enrolled file {relative!r} is outside the overlay")
-		target.unlink(missing_ok=True)
+		on_disk_path(out, relative).unlink(missing_ok=True)
 	sectors = [tuple(sector) for sector in record.get("sectors", [])]
 	if sectors:
 		import variant_files as variant

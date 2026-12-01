@@ -47,6 +47,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { macroGearAdmits, scrubMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
+import type { UiRect } from "@/engine/contracts/ui";
 
 export const MACRO_ID = "sro-macro:";
 // CIFMacroSystemGuide click (0xab9080) owns toggleMenu; the control id is
@@ -54,11 +55,19 @@ export const MACRO_ID = "sro-macro:";
 export const MACRO_GUIDE_ID = "sro-macro-icon";
 // OnCreate (0xab8fe0) loads icon\etc\mecro_0.ddj; Media.pk2 has no mecro_1.
 export const MACRO_GUIDE_ICON_PATH = "/assets/images/Media_extracted/icon/etc/mecro_0.png";
-// INFERENCE: the ginterface child's screen rect is not read. Place with
-// the other under-minimap guide icons (CIFQuestInfoGuide 69CCA0:
-// x = width - 0x57, y = 0xB3); the texture is 32x32.
+// INFERENCE: the ginterface child's screen rect is not read. Without a
+// minimap it keeps the other under-minimap guide icons' spot
+// (CIFQuestInfoGuide 69CCA0: x = width - 0x57, y = 0xB3); the texture is
+// 32x32.
 export const MACRO_GUIDE_ICON_X_INSET = 0x57;
 export const MACRO_GUIDE_ICON_Y = 0xb3;
+// Port-only placement (the owner's ask, 2026-11-28): with the minimap
+// drawn, the icon sits this far from the screen's right edge (the gauge's
+// margin, server-event-hud.ts SERVER_EVENT_EDGE_INSET), under the Server
+// Mission gauge's slot, this far below it, so the two never overlap
+// whether the gauge shows or not.
+export const MACRO_GUIDE_ICON_EDGE_INSET = 8;
+export const MACRO_GUIDE_ICON_GAUGE_GAP = 4;
 
 // The gauge rows' percent stepper. No native step is read; 5 matches the
 // v1.150 auto-potion window's slider granularity in practice.
@@ -75,6 +84,21 @@ export type MacroPotionPage = "character" | "pet";
 // Attack / Buff sub-tabs of CNIFMacroAutoSkillWnd (Party Buffs is not
 // on the v1.150 / our wire skill section).
 export type MacroSkillPage = "attack" | "buff";
+
+/*
+================
+macroGuideIconRect
+
+The SRO Macro icon's rect: MACRO_GUIDE_ICON_EDGE_INSET from the right edge, MACRO_GUIDE_ICON_GAUGE_GAP
+under the Server Mission gauge's slot when the minimap is drawn (below is
+that slot's bottom, server-event-hud.ts serverEventLayout, composed by the
+UI), else the guide icons' spot.
+================
+*/
+export function macroGuideIconRect( width: number, size: readonly [number, number], below?: number ): UiRect {
+	if ( below === undefined ) return [ width - MACRO_GUIDE_ICON_X_INSET, MACRO_GUIDE_ICON_Y, size[0], size[1] ];
+	return [ width - MACRO_GUIDE_ICON_EDGE_INSET - size[0], below + MACRO_GUIDE_ICON_GAUGE_GAP, size[0], size[1] ];
+}
 
 /*
 ================

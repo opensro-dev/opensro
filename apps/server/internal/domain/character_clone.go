@@ -325,6 +325,8 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.PremiumClock = stagedChild(source.PremiumClock, previousChild.PremiumClock, clonePointer)
 	clone.LevelReachedAt = stagedChild(source.LevelReachedAt, previousChild.LevelReachedAt, cloneMapValue)
 	clone.ItemGroupCooldowns = stagedChild(source.ItemGroupCooldowns, previousChild.ItemGroupCooldowns, cloneMapValue)
+	clone.InstanceGroupCooldowns = stagedChild(source.InstanceGroupCooldowns, previousChild.InstanceGroupCooldowns, cloneMapValue)
+	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil
@@ -770,6 +772,11 @@ func cloneWorldPoint(source *WorldPoint) *WorldPoint {
 	return &clone
 }
 
+/*
+================
+cloneWorldSpawn
+================
+*/
 func cloneWorldSpawn(source *WorldSpawn) *WorldSpawn {
 	if source == nil {
 		return nil

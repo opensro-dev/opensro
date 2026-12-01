@@ -377,6 +377,13 @@ type Character struct {
 	// unpacks it back onto the owning InventoryRow on load.
 	CubeStorages []CharacterCubeStorage `json:"cubeStorages,omitempty"`
 	World        *CharacterWorld        `json:"world,omitempty"`
+	// Top-level so a previous schema keeps the optional keeper on a rewrite.
+	InstanceGroupCooldowns map[string]InstanceGroupCooldown `json:"instanceGroupCooldowns,omitempty"`
+	// CollectionBook is the Forgotten World Collection Book (#4898), a v1.188
+	// port behind SRO_CAP110_TEMPLE: theme ID -> registered-slot bitmask, bit
+	// slot-1 (findings/forgotten-world-collection-book-v1188.md, section 3).
+	// Top-level for the same reason as the instance keeper; schema 63.
+	CollectionBook map[uint32]uint32 `json:"collectionBook,omitempty"`
 
 	// ActiveCOS is the server-authoritative summoned companion/transport.
 	// The item use that creates it consumes the ITEM_COS_* row and persists
@@ -1003,6 +1010,9 @@ type SpiritEffect struct {
 	Slot, Plus                  int64
 	Skills                      []uint32
 	HPPercent, MPPercent, Block uint32
+	// UniqueDamagePercent is the Spirit stone's option (MATTR_NASRUN_UMDU,
+	// port-only): the extra damage its wearer deals to a unique.
+	UniqueDamagePercent uint32
 }
 
 /*
@@ -1016,4 +1026,17 @@ type TimedSkillJob struct {
 	SkillID     uint32 `json:"skillId"`
 	Token       uint32 `json:"token"`
 	RemainingMs uint32 `json:"remainingMs"`
+}
+
+/*
+================
+InstanceGroupCooldown
+
+forgotten-world-entry-v1188.md claim 6: timed-job persistence (inferred).
+================
+*/
+type InstanceGroupCooldown struct {
+	Layer        uint32 `json:"layer"`
+	Allocation   uint64 `json:"allocation"`
+	ExpiryUnixMs int64  `json:"expiryUnixMs"`
 }

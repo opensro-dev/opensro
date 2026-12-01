@@ -39,7 +39,8 @@ measurable slice of the leg (#2150).
 ==================
 */
 func (ops *MonsterMoverOps) advanceInstanceSnapshot(divisionID string, instance *monster.Instance, snapshot *monster.MoverState, divisionPlayers []playerPose, nowMs int64) ([]Frame, []MonsterPrivateFrames) {
-	if instance.Ref.TrainingDummy {
+	// Owner decision (port choice): pillars never plan movement or combat.
+	if instance.Ref.TrainingDummy || instance.Ref.TemplePillar() {
 		return nil, nil
 	}
 	frames, targeted := ops.advanceInstanceStep(divisionID, instance, snapshot, divisionPlayers, nowMs)

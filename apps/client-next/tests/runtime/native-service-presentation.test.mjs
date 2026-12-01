@@ -26,12 +26,17 @@ test("reagents preserve every existing alchemy operation without a synthetic mod
 	const item = ( slot, typeFlags ) => ({ slot, typeFlags });
 	assert.equal( defined( alchemySelection( "reinforce", [], item( 13, 0x8ec ) ) ).slots.length, 0 );
 	assert.deepEqual( alchemySelection( "reinforce", [], item( 13, 0x32c ) ), { mode: "reinforce", slots: [ 13 ] } );
-	// 62B6D0 / 6245A0: job suits (3/1/7/* 0x03ac, 550410), avatar items
-	// (3/1/13/* 0x06ac, 550940) and fortress hammers (3/1/6/16 0x832c, 5504C0)
-	// are rejected from both reinforcement and dissolution slots.
+	// 62B6D0: job suits (3/1/7/* 0x03ac, 550410), avatar items (3/1/13/*
+	// 0x06ac, 550940) and fortress hammers (3/1/6/16 0x832c, 5504C0) are
+	// rejected from the reinforcement slots. An empty Material processing
+	// page (62483D) tests only TypeID 1 and 2, so it asks for the Destroyer
+	// Rondo first for them as for any equipment.
 	for ( const excluded of [ 0x03ac, 0x0bac, 0x06ac, 0x0eac, 0x16ac, 0x1eac, 0x832c ] ) {
 		assert.equal( defined( alchemySelection( "reinforce", [], item( 13, excluded ) ) ).slots.length, 0 );
-		assert.equal( alchemySelection( "compound", [], item( 13, excluded ) ), null );
+		assert.equal(
+			defined( alchemySelection( "compound", [], item( 13, excluded ) ) ).refusal,
+			"UIIT_MSG_ENCHANT_LOAD_RONDO2_FIRST"
+		);
 	}
 	assert.deepEqual( alchemySelection( "reinforce", [], item( 13, 0x0bac ^ 0x0800 ^ 0x0080 ) ), {
 		mode: "reinforce",
@@ -48,9 +53,7 @@ test("reagents preserve every existing alchemy operation without a synthetic mod
 	) {
 		assert.deepEqual( alchemySelection( "reinforce", [ 13 ], item( 14, flags ) ), { mode, slots: [ 13, 14 ] } );
 	}
-	for ( const [flags, mode] of [ [ 0x32c, "dissolve" ], [ 0x1dec, "advanced" ], [ 0x25ec, "compound" ] ] ) {
-		assert.equal( defined( alchemySelection( "compound", [], item( 13, flags ) ) ).mode, mode );
-	}
+	assert.equal( defined( alchemySelection( "compound", [], item( 13, 0x1dec ) ) ).mode, "advanced" );
 	assert.equal( alchemySelection( "advanced", [ 13 ], item( 14, 0x8ec ) ), null );
 	assert.deepEqual( defined( alchemySelection( "magic", [ 13, 14 ], item( 13, 0x32c ) ) ).slots, [] );
 	assert.equal( alchemySelection( "reinforce", [], item( 6, 0x32c ) ), null );
@@ -89,35 +92,78 @@ test("a new main item replaces the slotted one instead of being refused", () => 
 		mode: "reinforce",
 		slots: [ 15 ]
 	} );
-	// 624CFD..624D5A: dissolve overwrites its equipment slot and keeps the pill.
-	assert.deepEqual( alchemySelection( "dissolve", [ 13, 14 ], item( 15, 0x32c ) ), {
-		mode: "dissolve",
-		slots: [ 15, 14 ]
-	} );
-	// 6248F1 / 624A6B: a main pill on a holding window starts a fresh selection.
+	// 624A6B: a tablet on a holding Material processing page starts a fresh selection.
 	assert.deepEqual( alchemySelection( "advanced", [ 13, 14 ], item( 15, 0x1dec ) ), {
 		mode: "advanced",
 		slots: [ 15 ]
 	} );
 	assert.deepEqual( alchemySelection( "compound", [ 13 ], item( 15, 0x1dec ) ), { mode: "advanced", slots: [ 15 ] } );
-	assert.deepEqual( alchemySelection( "dissolve", [ 13, 14 ], item( 15, 0x35ec ) ), {
-		mode: "compound",
-		slots: [ 15 ]
+});
+test("Material processing binds the rondo first and each rondo takes only its own items (#4911)", () => {
+	// 6245A0: both rondos are 3/3/11/6 (0x35ec) and differ only by codename.
+	const VOID = "ITEM_ETC_ARCHEMY_RONDO_01", DESTROYER = "ITEM_ETC_ARCHEMY_RONDO_02";
+	const item = ( slot, typeFlags, extra = {} ) => ({ slot, typeFlags, magic: [], ...extra });
+	const voidRondo = item( 13, 0x35ec, { codename: VOID } ),
+		destroyer = item( 14, 0x35ec, { codename: DESTROYER } ),
+		tablet = item( 15, 0x1dec ),
+		weapon = item( 16, 0x32c ),
+		material = item( 17, 0x25ec ),
+		element = item( 18, 0x2dec );
+	const refusal = ( mode, slots, dropped, main, key ) =>
+		assert.deepEqual( alchemySelection( mode, slots, dropped, main ), { mode, slots, refusal: key } );
+
+	// 62483D / 624893: an empty page refuses equipment and materials and
+	// asks for their rondo first.
+	refusal( "compound", [], weapon, undefined, "UIIT_MSG_ENCHANT_LOAD_RONDO2_FIRST" );
+	refusal( "compound", [], material, undefined, "UIIT_MSG_ENCHANT_LOAD_RONDO1_FIRST" );
+	assert.equal( alchemySelection( "compound", [], element ), null );
+
+	// 624968: a Destroyer Rondo opens the equipment page; equipment lands in
+	// slot 1 and a second piece replaces it (624D47).
+	assert.deepEqual( alchemySelection( "compound", [], destroyer ), { mode: "dissolve", slots: [ 14 ] } );
+	assert.deepEqual( alchemySelection( "dissolve", [ 14 ], weapon, destroyer ), {
+		mode: "dissolve",
+		slots: [ 14, 16 ]
 	} );
-	// 6248F1: advanced never takes the rondo as a filler, so a rondo on a
-	// holding advanced window resets it even with a slot free.
-	assert.deepEqual( alchemySelection( "advanced", [ 13, 14 ], item( 15, 0x35ec ) ), {
-		mode: "compound",
-		slots: [ 15 ]
+	assert.deepEqual( alchemySelection( "dissolve", [ 14, 16 ], item( 19, 0x32c ), destroyer ), {
+		mode: "dissolve",
+		slots: [ 14, 19 ]
 	} );
-	// A compound pill still fills an open compound slot; equipment stays
-	// refused outside dissolve and a full compound refuses its filler.
-	assert.deepEqual( alchemySelection( "compound", [ 13 ], item( 15, 0x35ec ) ), {
-		mode: "compound",
-		slots: [ 13, 15 ]
+	// 624D5F: materials, job suits (3/1/7) and avatar items (3/1/13) are refused.
+	for ( const dropped of [ material, item( 19, 0x3ac ), item( 19, 0x6ac ) ] ) {
+		refusal( "dissolve", [ 14 ], dropped, destroyer, "UIIT_MSG_ENCHANTERR_RONDO2_DISSOLVE_EQUIPITEM" );
+	}
+	// 78B4A0: equipment whose repair is spent cannot be broken down.
+	const spent = item( 19, 0x32c, {
+		magic: [ String( (1n << 32n) | 7n ) ],
+		magicReferences: [ { paramId: 7, optionName: "MATTR_REPAIR", paramName: "", degree: 0 } ]
 	} );
-	assert.equal( alchemySelection( "compound", [ 13 ], item( 15, 0x32c ) ), null );
-	assert.equal( alchemySelection( "compound", [ 13, 14, 15, 16, 17, 18, 19, 20, 21 ], item( 22, 0x25ec ) ), null );
+	refusal( "dissolve", [ 14 ], spent, destroyer, "UIIT_MSG_ENCHANTERR_RONDO2_UNREPAIRABLE_ITEM" );
+
+	// 624A1C: a Void Rondo opens the material page; materials fill slots 1-8
+	// and a full page takes nothing more (624C45).
+	assert.deepEqual( alchemySelection( "dissolve", [ 14, 16 ], voidRondo, destroyer ), {
+		mode: "compound",
+		slots: [ 13 ]
+	} );
+	assert.deepEqual( alchemySelection( "compound", [ 13 ], material, voidRondo ), {
+		mode: "compound",
+		slots: [ 13, 17 ]
+	} );
+	refusal( "compound", [ 13 ], weapon, voidRondo, "UIIT_MSG_ENCHANTERR_RONDO1_DISSOLVE_MATERIAL" );
+	const full = [ 13, 20, 21, 22, 23, 24, 25, 26, 27 ];
+	assert.equal( alchemySelection( "compound", full, material, voidRondo ), null );
+
+	// 624D8E: a tablet takes elements only; a rondo of neither codename
+	// holds slot 0 and takes nothing.
+	assert.deepEqual( alchemySelection( "advanced", [ 15 ], element, tablet ), {
+		mode: "advanced",
+		slots: [ 15, 18 ]
+	} );
+	assert.equal( alchemySelection( "advanced", [ 15 ], material, tablet ), null );
+	const other = item( 28, 0x35ec, { codename: "ITEM_ETC_ARCHEMY_RONDO_03" } );
+	assert.deepEqual( alchemySelection( "compound", [], other ), { mode: "compound", slots: [ 28 ] } );
+	assert.equal( alchemySelection( "compound", [ 28 ], material, other ), null );
 });
 test("stone placement refuses degree first, then family, and binds without published data", () => {
 	const B = STONE_FAMILY_BITS;
@@ -229,4 +275,16 @@ test("shop projection retains original tab identity and rejects ambiguous labels
 		() => shopCatalog( encode( { ...base, tabs: [ ...base.tabs, ...base.tabs ] } ) ),
 		/Duplicate shop tab/
 	);
+});
+
+test("a Devil's Spirit takes its own magic stone and no other (port-only)", () => {
+	const spirit = { slot: 13, typeFlags: 0x2c | (14 << 7) | (1 << 11), tooltip: { fields: { itemClass: 14 } } };
+	const spiritStone = { slot: 14, typeFlags: 0x3dec, tooltip: { fields: { itemParam1_29c: 1 } } };
+	const magicStone = {
+		slot: 14,
+		typeFlags: 0x0dec,
+		tooltip: { fields: { itemParam1_29c: 1, stoneFamilyMask: 0xffff } }
+	};
+	assert.equal( alchemyStoneRefusal( spirit, spiritStone ), null );
+	assert.equal( alchemyStoneRefusal( spirit, magicStone ), "UIIT_STRGERR_CANNOT_BE_USED_TO_TARGET" );
 });

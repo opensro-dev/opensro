@@ -1,11 +1,14 @@
 package enterworld
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
@@ -86,5 +89,140 @@ func TestDefaultSiegeFortressRowsMatchShippedTextdata(t *testing.T) {
 	}
 	if enabled != len(defaults) {
 		t.Fatalf("%d shipped rows, %d bootstrap rows", enabled, len(defaults))
+	}
+}
+
+/*
+================
+forgottenWorldGateFixture
+
+The real-shaped eventzonedata and placement file: a god zone whose world
+column is "xxx", and a fortress zone with its own world.
+================
+*/
+func forgottenWorldGateFixture(t *testing.T) (monster.Template, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeSetTable(t, dir, "eventzonedata.txt", [][]string{
+		{"1", "236", "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "OBJECT", "4", "2", "0", "0", "0",
+			"STRUCTURE_GOD_BIG_GATE_TOGUI_1", "xxx"},
+		{"1", "84", "STRUCTURE_POS_JA_FORT_STONE_01", "FORT_STONE", "1", "0", "0", "0", "0",
+			"STRUCTURE_FORT_STONE_JA_01", "INS_FORT_JA"},
+	})
+	zones := map[string]any{
+		"format": "sro-server-structure-zones", "version": 1,
+		"zones": []any{
+			map[string]any{"name": "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "regionId": 32484, "x": 1, "y": 2, "z": 3},
+			map[string]any{"name": "STRUCTURE_POS_JA_FORT_STONE_01", "regionId": 17991, "x": 4, "y": 5, "z": 6},
+		},
+	}
+	zonesPath := filepath.Join(dir, "structure-zones.json")
+	data, _ := json.Marshal(zones)
+	if err := os.WriteFile(zonesPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: "STRUCTURE_GOD_BIG_GATE_TOGUI_1", MaxHP: 100, Structure: true, TypeID4: 4},
+		2: {RefObjID: 2, Codename: "STRUCTURE_FORT_STONE_JA_01", MaxHP: 100, Structure: true, TypeID4: 1},
+	}, nil), dir, zonesPath
+}
+
+/*
+================
+triggerWorldsFixture
+
+Worlds 63-84, each with a notice; worlds 63 and 64 also switch the gate.
+================
+*/
+func triggerWorldsFixture(t *testing.T, dir string) *temple.Definitions {
+	t.Helper()
+	worlds := map[string]any{}
+	for world := 63; world <= 84; world++ {
+		actions := []any{map[string]any{"kind": "MESSAGE_SYSTEM_WINDOW", "delayMs": 0,
+			"text": "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR", "target": "ALL"}}
+		if world == 63 || world == 64 {
+			actions = append(actions, map[string]any{"kind": "SWITCH_EVENTZONE", "delayMs": 0,
+				"zone": "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "open": true})
+		}
+		worlds[strconv.Itoa(world)] = []any{map[string]any{"id": world, "codeName": "TRI_GATE",
+			"repeat": false, "event": "MONSTER_KILL", "actions": actions}}
+	}
+	defsDocument := map[string]any{
+		"format": "opensro-temple-trigger-source-v1", "sourceSHA256": "test", "worlds": worlds,
+		"hives": map[string]any{}, "zones": map[string]any{"POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1": map[string]any{
+			"id": 236, "structure": "STRUCTURE_GOD_BIG_GATE_TOGUI_1", "param1": 4, "param2": 2}},
+		"activeNests": []any{}, "notices": []any{"UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR"},
+	}
+	raw, _ := json.Marshal(defsDocument)
+	defsPath := filepath.Join(dir, "temple-triggers.json")
+	if err := os.WriteFile(defsPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defs, err := temple.LoadDefinitions(defsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return defs
+}
+
+/*
+================
+TestForgottenWorldGatesUseTriggerWorlds
+
+The pinned VSRO rows put "xxx" in the world column: a god zone's worlds come
+from the triggers that switch it, so one zone lands in both tier worlds, and
+the fortress rows keep their own world column.
+================
+*/
+func TestForgottenWorldGatesUseTriggerWorlds(t *testing.T) {
+	template, dir, zonesPath := forgottenWorldGateFixture(t)
+	template.TempleTriggers = triggerWorldsFixture(t, dir)
+	got, err := appendFortressStructures(template, dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gates, fort := []string{}, ""
+	for _, nest := range got.Nests {
+		switch nest.EventStructID {
+		case 236:
+			gates = append(gates, nest.WorldCode)
+		case 84:
+			fort = nest.WorldCode
+		}
+	}
+	if len(gates) != 2 || gates[0] != "INS_GOD_TOGUI_35_50_LEVEL_1" || gates[1] != "INS_GOD_TOGUI_35_50_LEVEL_2" {
+		t.Fatalf("god gate worlds = %v", gates)
+	}
+	if fort != "INS_FORT_JA" {
+		t.Fatalf("fortress world = %q", fort)
+	}
+}
+
+/*
+================
+TestForgottenWorldGatesStayOffWithTheSwitch
+
+With SRO_FORGOTTEN_WORLD_ENTRY off there is no trigger data, so no god gate
+zone is placed; the fortress zones still land.
+================
+*/
+func TestForgottenWorldGatesStayOffWithTheSwitch(t *testing.T) {
+	t.Setenv(monster.EnvForgottenWorldEntry, "off")
+	template, dir, zonesPath := forgottenWorldGateFixture(t)
+	got, err := appendFortressStructures(template, dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fort := ""
+	for _, nest := range got.Nests {
+		if nest.EventStructID == 236 {
+			t.Fatalf("god gate placed with the switch off: %+v", nest)
+		}
+		if nest.EventStructID == 84 {
+			fort = nest.WorldCode
+		}
+	}
+	if fort != "INS_FORT_JA" {
+		t.Fatalf("fortress world = %q", fort)
 	}
 }

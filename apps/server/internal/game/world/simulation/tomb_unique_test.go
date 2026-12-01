@@ -1,14 +1,15 @@
 /*
 ===========================================================================
 
-tomb_unique_test.go - a tomb floor unique counts as a unique
+tomb_unique_test.go - a grade-8 tomb boss is a unique nobody is told of
 
-Regression coverage for #4235: a Ch'in Tomb second-floor unique kill
-counted on neither the unique leaderboard nor the website. The floor's
-Tomb General clones are authored at rarity grade 8, and the counting
-gates once read grade 3 only. This test runs the shipped tomb
-population: the clone is listed by the unique tracker, its spawn and
-death are announced, and its kill is recorded.
+#4921: the Ch'in Tomb's Tomb General family is authored at rarity grade
+8. The v1.188 server announces grade 3 alone, so the boss spawns and
+dies unannounced, and the port neither records its kill nor lists it
+on the unique tracker (#4235 was a false report). It
+stays a unique for every boss rule: its nest keeps the unique respawn
+window and never takes the cave's fast window. These tests run the
+shipped tomb population.
 
 ===========================================================================
 */
@@ -22,6 +23,9 @@ import (
 
 	"opensro.online/server/internal/game/world/monster"
 )
+
+// A grade-3 tomb unique the tracker keeps listing: the Floor 5 boss.
+const tombAnnouncedUnique = "MOB_TQ_FLAMEMASTER"
 
 /*
 ================
@@ -42,14 +46,15 @@ func uniqueNoticeFor(frames []Frame, kind uint8, ref uint32) bool {
 
 /*
 ================
-TestTombFloor2UniqueKillIsRecorded
+tombFloor2Fixture
 
-The B2 unique spawns from its shipped nest at grade 8; the tracker
-lists it, the division hears of its spawn and death, and
-RecordUniqueKiller records the kill the leaderboard counts.
+The shipped tomb population on a fixed clock, with the B2 unique's nest
+brought due and ticked once: the state, the nest index, the spawned
+unique and the clock's base.
 ================
 */
-func TestTombFloor2UniqueKillIsRecorded(t *testing.T) {
+func tombFloor2Fixture(t *testing.T) (*MonsterState, int, monster.Instance, time.Time) {
+	t.Helper()
 	base := monster.TemplateFromParts(map[uint32]monster.MonsterRef{
 		1933: {RefObjID: 1933, Codename: "MOB_CH_MANGNYANG", Level: 1, MaxHP: 59},
 	}, nil)
@@ -67,10 +72,9 @@ func TestTombFloor2UniqueKillIsRecorded(t *testing.T) {
 		t.Fatal("no division state")
 	}
 	index := -1
-	var cloneRef uint32
 	for i, nest := range withTomb.Nests {
 		if nest.RegionID == tombFloor2Region && withTomb.Refs[nest.RefObjID].Codename == tombFloor2Unique {
-			index, cloneRef = i, nest.RefObjID
+			index = i
 		}
 	}
 	if index < 0 {
@@ -80,50 +84,100 @@ func TestTombFloor2UniqueKillIsRecorded(t *testing.T) {
 	n.lastMs = 0
 	n.intervalMs = 1
 	s.AdvancePopulation(base0.Add(2 * time.Second).UnixMilli())
-	var clone monster.Instance
-	found := false
 	for _, in := range s.InstancesInRegions("division", []uint16{tombFloor2Region}) {
 		if in.Ref.Codename == tombFloor2Unique {
-			clone, found = in, true
+			return s, index, in, base0
 		}
 	}
-	if !found {
-		t.Fatal("the B2 unique did not spawn")
-	}
+	t.Fatal("the B2 unique did not spawn")
+	return nil, 0, monster.Instance{}, base0
+}
+
+/*
+================
+TestTombFloor2UniqueIsNotAnnounced
+
+The B2 unique spawns at grade 8 as a unique, but the division hears of
+neither its spawn nor its death, RecordUniqueKiller records no kill,
+and the tracker lists it at no point; the grade-3 Flame Master stays
+listed.
+================
+*/
+func TestTombFloor2UniqueIsNotAnnounced(t *testing.T) {
+	s, _, clone, base0 := tombFloor2Fixture(t)
 	if grade := clone.Rarity() & 15; grade != 8 {
 		t.Fatalf("the B2 unique's authored grade is %d, want 8", grade)
 	}
-	if !clone.IsUnique() {
-		t.Fatal("the B2 unique is not a unique under the one rule")
+	if !clone.IsUnique() || clone.Announces() {
+		t.Fatalf("the B2 unique must be a unique (%v) and unannounced (%v)", clone.IsUnique(), clone.Announces())
 	}
-	listed := false
+	flameListed := false
 	for _, entry := range s.UniqueStates("division") {
 		if entry.Codename == tombFloor2Unique {
-			listed = entry.Alive
+			t.Fatal("the unique tracker lists the B2 unique")
+		}
+		if entry.Codename == tombAnnouncedUnique {
+			flameListed = true
 		}
 	}
-	if !listed {
-		t.Fatal("the unique tracker does not list the living B2 unique")
+	if !flameListed {
+		t.Fatalf("the unique tracker dropped the grade-3 %s", tombAnnouncedUnique)
 	}
-	if !uniqueNoticeFor(s.DrainUniqueNotices("division"), uniqueNoticeAppear, cloneRef) {
-		t.Fatal("the B2 unique's spawn was not announced")
+	if uniqueNoticeFor(s.DrainUniqueNotices("division"), uniqueNoticeAppear, clone.Ref.RefObjID) {
+		t.Fatal("the B2 unique's spawn was announced")
 	}
 	if hit, ok := s.ApplyDamage("division", clone.Gid, clone.CurrentHP); !ok || !hit.Fatal {
 		t.Fatal("the B2 unique could not be killed")
 	}
-	ref, recorded := s.RecordUniqueKiller("division", clone.Gid, "tester")
-	if !recorded || ref != cloneRef {
-		t.Fatalf("the B2 unique's kill was not recorded (ref %d, recorded %v)", ref, recorded)
-	}
-	if !uniqueNoticeFor(s.DrainUniqueNotices("division"), uniqueNoticeDeath, cloneRef) {
-		t.Fatal("the B2 unique's death was not announced")
+	if _, recorded := s.RecordUniqueKiller("division", clone.Gid, "tester"); recorded {
+		t.Fatal("the B2 unique's kill was recorded")
 	}
 	if !s.Defeat("division", clone.Gid, base0.Add(3*time.Second)) {
 		t.Fatal("the B2 unique's defeat was refused")
 	}
-	for _, entry := range s.UniqueStates("division") {
-		if entry.Codename == tombFloor2Unique && entry.Alive {
-			t.Fatal("the unique tracker still lists the dead B2 unique as alive")
-		}
+	if uniqueNoticeFor(s.DrainUniqueNotices("division"), uniqueNoticeDeath, clone.Ref.RefObjID) {
+		t.Fatal("the B2 unique's death was announced")
+	}
+}
+
+/*
+================
+TestTombFloor2UniqueKeepsTheUniqueRespawn
+
+With the shard's cave window on (SRO_JANGAN_CAVE_RESPAWN, 1-3 s for
+ordinary cave nests), the B2 unique's next spawn still waits out a
+unique window: its authored row with the beta window off, the beta
+window with it on. Between #2786 and #4252 the cave window read grade
+8 as ordinary and brought the boss back within seconds.
+================
+*/
+func TestTombFloor2UniqueKeepsTheUniqueRespawn(t *testing.T) {
+	cases := []struct {
+		beta             string
+		minSec, maxSec   int64
+		windowName       string
+		useAuthoredRange bool
+	}{
+		{beta: "", windowName: "authored", useAuthoredRange: true},
+		{beta: "on", minSec: betaUniqueRespawnMinSec, maxSec: betaUniqueRespawnMaxSec, windowName: "beta"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.windowName, func(t *testing.T) {
+			t.Setenv(EnvJanganCaveRespawn, "on")
+			t.Setenv(EnvBetaUniqueRespawn, tc.beta)
+			s, index, clone, base0 := tombFloor2Fixture(t)
+			if !s.Defeat("division", clone.Gid, base0.Add(3*time.Second)) {
+				t.Fatal("the B2 unique's defeat was refused")
+			}
+			minSec, maxSec := tc.minSec, tc.maxSec
+			if tc.useAuthoredRange {
+				nest := s.template.Nests[index]
+				minSec, maxSec = int64(nest.RespawnDelayMinSec), int64(nest.RespawnDelayMaxSec)
+			}
+			got := int64(s.divs["division"].nests[index].intervalMs)
+			if got < minSec*1000 || got > maxSec*1000 {
+				t.Fatalf("respawn delay %d ms outside the %s window %d..%d s", got, tc.windowName, minSec, maxSec)
+			}
+		})
 	}
 }

@@ -78,6 +78,8 @@ const preTitleVersion = 48
 const prePlusFailOptOutVersion = 50
 const preRentalVersion = 51
 const preUserReversePointVersion = 54
+const preInstanceGroupCooldownVersion = 61
+const preCollectionBookVersion = 62
 
 /*
 ================

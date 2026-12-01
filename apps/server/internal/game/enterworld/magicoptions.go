@@ -256,7 +256,8 @@ func (t *TextdataMagicOptions) load() {
 	// refusing any id collision with the loaded table. A collision leaves the
 	// table empty, so a caller that skips Load() fails closed instead of
 	// serving a half-applied table.
-	overlays := AvatarV188MagicOptions()
+	// The Devil's Spirit stone's row rides with them (nasrunoption.go).
+	overlays := PortMagicOptions()
 	for _, overlay := range overlays {
 		if _, exists := t.byParamID[overlay.ParamID]; exists {
 			t.loadErr = AvatarV188OptionCollisionError(overlay.ParamID)

@@ -223,7 +223,13 @@ func isVersionMismatch(err error) bool {
 // array gains a key, keeping the step additive inside schema 60's read
 // window (#3090). Records saved earlier carry none and are not cubes with
 // contents; the offline upgrade rewrites no record.
-const CurrentVersion = 61
+// Version 62 adds optional top-level instanceGroupCooldowns (v1.188 Forgotten
+// World entry): the offline upgrade preserves every existing record.
+// Version 63 adds optional top-level collectionBook (the v1.188 Collection
+// Book, #4898: theme ID -> registered-slot bitmask, a v1.188 port behind
+// SRO_CAP110_TEMPLE; research/findings/forgotten-world-collection-book-v1188.md);
+// the offline upgrade preserves every existing record.
+const CurrentVersion = 63
 
 /*
 ================
@@ -294,10 +300,10 @@ var storeSteps = map[int]storeStep{
 	41: {true, "optional account gourdCount", 12, 17},
 	42: {true, "optional arena entry markers and reward chest", 12, 17},
 	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 17},
-	// 44 to 60 are no longer the current schema: each low end is the
+	// 44 to 61 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (61) takes the wide low end so role repair can run on a
+	// schema (62) takes the wide low end so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
 	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 17},
 	45: {true, "no record change; layout 13 adds trade_history", 13, 17},
@@ -312,23 +318,27 @@ var storeSteps = map[int]storeStep{
 	58: {false, "optional per-character inventoryAdditionUsed and account expansionUses (later capacity addition items, #4240); the warehouse count nests in the guild record", 15, 17},
 	59: {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 17},
 	60: {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 17},
-	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 5, 17},
+	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 17},
+	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 17},
+	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 5, 17},
 }
 
-// SkillSeedFunc resolves the current racial base-skill set while preserving
-// any already learned skill identifiers.
 /*
 ================
 SkillSeedFunc
+
+SkillSeedFunc resolves the current racial base-skill set while preserving
+any already learned skill identifiers.
 ================
 */
 type SkillSeedFunc func(raceKey string, learned []uint32) ([]uint32, error)
 
-// Meta carries persisted counters that are not owned by an individual
-// gameplay record.
 /*
 ================
 Meta
+
+Meta carries persisted counters that are not owned by an individual
+gameplay record.
 ================
 */
 type Meta struct {

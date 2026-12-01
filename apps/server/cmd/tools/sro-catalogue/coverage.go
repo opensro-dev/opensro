@@ -30,7 +30,8 @@ var catalogueReaders = map[string]string{
 	"SRO_CAP110_LEVEL100":                    "the cap-110 population's admission reads it (monster.Cap110Level100Enabled) while shardPopulation appends",
 	"SRO_PHARAOH_TOMB":                       "shardPopulation reads it (monster.PharaohTombEnabled) to append the tomb population",
 	"SRO_CAP110_QINSHI":                      "shardPopulation reads it (monster.QinshiEnabled) to append the tomb's upper floors",
-	"SRO_CAP110_TEMPLE":                      "shardPopulation reads it (monster.TempleEnabled) to append the temple population",
+	"SRO_FORGOTTEN_WORLD_ENTRY":              "monster.ForgottenWorldEntryEnabled gates the Forgotten World pillar sources, Holes, entry rules and the in-world trigger engine",
+	"SRO_CAP110_TEMPLE":                      "shardPopulation reads it (monster.TempleEnabled) to append the Forgotten World (GOD temple) population, and main joins the bosses' authored rewards (loot.InitGod); the item-use door admits the talismans into the Collection Book",
 	"SRO_SKYTEMPLE":                          "shardPopulation reads it (monster.SkytempleEnabled) to append the skytemple population",
 	"SRO_ROC":                                "shardPopulation reads it (monster.RocEnabled) to append the roc population",
 	"SRO_ARABIA":                             "shardPopulation reads it (monster.ArabiaEnabled) to append the arabia population",
@@ -67,6 +68,7 @@ var catalogueReaders = map[string]string{
 	"SRO_ABOVE_DEGREE9_DROPS_OFF":            "BuildDropTables publishes it at the top level (aboveDegree9DropsOff)",
 	"SRO_SUN_EVENT_ONLY":                     "BuildDropTables and run read it (progression.SunEventOnlyFromEnv): the Sun rows leave the drop tables and the shops",
 	"SRO_SUN_DROP_RATE":                      "BuildDropTables reads it (progression.SunRateFromEnv) for beta.sunDropRate and the widened rare tables",
+	"SRO_SUN_CURVE_FIX":                      "BuildDropTables reads it (progression.SunCurveFixFromEnv) for beta.sunCurveFix and the widened rare tables",
 	"SRO_UNIQUE_GAP_EXEMPT":                  "BuildDropTables publishes it in the unique object (unique.gapExempt, progression.UniqueRulesFromEnv)",
 	"SRO_UNIQUE_POP_TICKET":                  "BuildDropTables publishes it in the unique object (unique.popTicket and popTicketItem, progression.UniqueRulesFromEnv)",
 	"SRO_UNIQUE_MAX_LEVEL_LOOT":              "BuildDropTables publishes it in the unique object (unique.maxLevelLoot, progression.UniqueRulesFromEnv)",
@@ -78,6 +80,7 @@ var catalogueReaders = map[string]string{
 	"SRO_STACK_SIZES":                        "shardItems reads it (enterworld.StackSizesFromEnv) into items.json's stack caps",
 	"SRO_ALEXANDRIA":                         "BuildNpcs' roster reads it (simulation.LoadNpcWorldRoster hides the city while off, alexandria.Hidden)",
 	"SRO_ALEXANDRIA_HIDE_D11_GOODS":          "shardShops reads it (commerce.AlexandriaHideD11GoodsFromEnv) to withhold Alexandria's degree-11 goods from the shops",
+	"SRO_ABOVE_DEGREE9_GOODS_OFF":            "shardShops reads it (commerce.AboveDegree9GoodsOffFromEnv) to withhold degree 10+ goods from the shops; the mall's build step reads the same switch",
 }
 
 // catalogueExempt lists every other shard setting with the reason it
@@ -101,6 +104,7 @@ var catalogueExempt = map[string]string{
 	"SRO_BETA_SILK":                            "an hourly silk grant to accounts; the catalogue publishes no account state",
 	"SRO_MALL_STARTER_SILK":                    "the silk a new account's wallet starts with; the catalogue publishes no account state",
 	"SRO_BETA_SILK_ACTIVE_ONLY":                "which hours count for the silk grant; the catalogue publishes no account state",
+	"SRO_MAGIC_POP_SEAL_CHANCES":               "the Magic Pop seal prizes' win chances at runtime; the catalogue publishes no prize odds",
 	"SRO_MAINTENANCE_MESSAGE":                  "the refusal shown during a release window; no catalogue file carries it",
 	"SRO_COMING_SOON_SHARDS":                   "announced-but-unopened shards on the title server list; no catalogue file carries it",
 	"SRO_PET_PACING":                           "pet movement speed at runtime; the catalogue publishes no movement speeds",
@@ -161,6 +165,7 @@ var catalogueExempt = map[string]string{
 	"SRO_CHRISTMAS_EVENT_MODE":                 "which Christmas event the switch runs; no catalogue file carries it",
 	"SRO_CHRISTMAS_SOOK_BOX_CHANCE":            "So-Ok's Christmas Gift box chance; no catalogue file carries it",
 	"SRO_CHRISTMAS_SOOK_GIFTS":                 "So-Ok's Christmas Gift table; no catalogue file carries it",
+	"SRO_CHRISTMAS_WEEKLY_GIFTS":               "the winter event's gift of the week; no catalogue file carries it",
 	"SRO_WEATHER":                              "the region weather sent at runtime; no catalogue file carries it",
 	"SRO_MOONLIT_THIEF_SUIT":                   "a worn suit's look; the catalogue publishes no rendering",
 	"SRO_DEN_NO_TRANSPORT_SUMMON":              "a summon refusal during a countdown; no catalogue file carries it",

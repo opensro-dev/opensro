@@ -21,6 +21,8 @@ from pathlib import Path
 from unittest import mock
 
 import god_import as god  # noqa: E402
+import god_rewards  # noqa: E402
+import later_world_import as later  # noqa: E402
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,
@@ -317,6 +319,47 @@ class GodImportTest(unittest.TestCase):
 			self.assertNotIn("MOB_GOD_TOGUI_KIND", effects_text)
 
 	# ================
+	# test_on_joins_the_installed_rewards
+	#
+	# add_god is where the GOD layer is staged, so the rewards overlay is
+	# written there too: the committed evidence joined to the items this
+	# variant installs. With one degree-11 shield installed, the four
+	# Shipwreck shield rules join and 48 wait.
+	# ================
+	def test_on_joins_the_installed_rewards(self):
+		with tempfile.TemporaryDirectory() as root:
+			native, output = Path(root) / "native", Path(root) / "output"
+			native.mkdir()
+			text_root = output / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			piece = ["0"] * 13
+			piece[0], piece[1], piece[2], piece[9:13] = "1", "8", "ITEM_CH_SHIELD_11_SET_A_RARE", ["3", "1", "4", "1"]
+			later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [piece]})
+			with mock.patch.dict(os.environ, ON), \
+				mock.patch.object(god.later_world_import, "add_world", return_value={"enabled": True}):
+				summary = god.add_god(native, output)
+			self.assertEqual(summary["rewards"]["random"], 4)
+			self.assertEqual(len(summary["rewards"]["waiting"]), 48)
+			written = json.loads((text_root / god_rewards.REWARDS_FILE).read_text(encoding="utf-8"))
+			self.assertEqual({rule["Monster"] for rule in written["Random"]},
+				{f"MOB_GOD_GHOST_UNDINE_B{n}" for n in range(1, 5)})
+			self.assertEqual(list(written["Groups"]), ["3000010"])
+
+	# ================
+	# test_off_rebuild_removes_the_rewards_file
+	# ================
+	def test_off_rebuild_removes_the_rewards_file(self):
+		with tempfile.TemporaryDirectory() as root:
+			native, output = Path(root) / "native", Path(root) / "output"
+			native.mkdir()
+			text_root = output / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			(text_root / god_rewards.REWARDS_FILE).write_text("{}", encoding="utf-8")
+			with mock.patch.dict(os.environ, OFF):
+				self.assertEqual(god.add_god(native, output), {"enabled": False})
+			self.assertFalse((text_root / god_rewards.REWARDS_FILE).exists())
+
+	# ================
 	# test_npcs_stay_out
 	#
 	# The real export places the worlds' NPC attendants beside the
@@ -349,6 +392,217 @@ class GodImportTest(unittest.TestCase):
 				with mock.patch.dict(os.environ, ON):
 					with self.assertRaises(ValueError):
 						god.add_monsters(v1696, native, output, source)
+
+	# ================
+	# test_trigger_summons_stage_with_the_entry_switch
+	#
+	# A kind only a trigger summons stands in no nest. With the entry
+	# switch on it joins its world's family and its row is staged (the
+	# server refuses the trigger file without it); off, it stays out.
+	# ================
+	def test_trigger_summons_stage_with_the_entry_switch(self):
+		rows = [nest(1, "MOB_GOD_GHOST_KIND", 77)]
+		summoned = later_row("MOB_GOD_GHOST_SUMMONED", "UIO_OBJ_MOB_GOD_GHOST_SUMMONED", 95)
+		source = {"worlds": {"77": [{"actions": [
+			{"kind": "NOTICE"}, {"kind": god.TRIGGER_SUMMON, "codeName": "MOB_GOD_GHOST_SUMMONED"}]}]}}
+		for entry, staged in (("on", True), ("", False)):
+			with self.subTest(entry=entry), tempfile.TemporaryDirectory() as root:
+				base = Path(root)
+				v1696, native, output, export, text_root, pins = self.fixture(base, rows, [summoned])
+				trigger_source = base / "triggers.json"
+				trigger_source.write_text(json.dumps(source), encoding="utf-8")
+				with mock.patch.object(god, "archive_pins", return_value=pins), \
+						mock.patch.object(god, "TRIGGER_SOURCE", trigger_source), \
+						mock.patch.dict(os.environ, {**ON, god.ENTRY_FLAG: entry}):
+					god.add_monsters(v1696, native, output, export)
+				shard = (text_root / god.CHARACTER_SHARD).read_bytes().decode("utf-16")
+				self.assertEqual("MOB_GOD_GHOST_SUMMONED" in shard, staged)
+				self.assertIn("MOB_GOD_GHOST_KIND", shard)
+
+	# ================
+	# test_summoned_claims_read_the_shipped_triggers
+	#
+	# The shipped trigger evidence summons the Shipwreck's eight curse
+	# ghosts, one per world 77-84; a trigger in a world outside the GOD
+	# bands is refused.
+	# ================
+	def test_summoned_claims_read_the_shipped_triggers(self):
+		self.assertEqual(god.summoned_claims(), {"wreck": {
+			f"MOB_GOD_GHOST_CURSE_{tier}{step}" for tier in "AB" for step in "1234"}})
+		stray = {"worlds": {"1": [{"actions": [{"kind": god.TRIGGER_SUMMON, "codeName": "MOB_X"}]}]}}
+		with self.assertRaisesRegex(ValueError, "not a GOD world"):
+			god.summoned_claims(stray)
+
+
+# ================
+# RegionNameMergeTest
+#
+# The GOD regions' names already ship. The pinned v1.696 client keeps
+# textzonename.txt as an index of TextZoneName_<n>.txt shards whose rows
+# carry a text id after the service cell, and every GOD region has one:
+# Togui Village, Flame Mountain, Inside and Outside of the Shipwreck. The
+# merge joins them by region id. The later client codes all 497 regions
+# xxx, so the regioncode merge replaces no code (#4893).
+# ================
+class RegionNameMergeTest(unittest.TestCase):
+	# ================
+	# later_row
+	#
+	# One v1.696 zone-name row: service, text id, key, Korean, then the
+	# translations, with English in its own cell.
+	# ================
+	def later_row(self, serial, key, english):
+		return ["1", serial, key, "Korean", "0", "0", "0", "0", "0", english, "0", "0", "0",
+			english, english, english, english]
+
+	# ================
+	# test_the_god_regions_take_their_names_from_the_zone_shards
+	# ================
+	def test_the_god_regions_take_their_names_from_the_zone_shards(self):
+		native = {
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "32786", "xxx", "0"]]),
+			"textzonename.txt": utf16([["1", "NATIVE_ZONE"] + ["x"] * 9]),
+		}
+		later_tables = {
+			**later_fixtures.sharded("textzonename.txt", {"TextZoneName_3000.txt": [
+				self.later_row("2150", "31201", "Togui Village"),
+				self.later_row("2606", "32786", "Flame Mountain"),
+			]}),
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "32786", "xxx", "0"]]),
+		}
+		merged, summary = god.merge_god_region_tables(native, later_tables, {31201, 32786})
+		# The names take the native layout's English cell, the column
+		# native_text_row writes (row 8), under each region's own id - not
+		# the text id the later row carries after its service cell.
+		zones = {row[1]: row for row in later.tables.table_rows(merged["textzonename.txt"]) if len(row) > 8}
+		self.assertEqual(zones["31201"][8], "Togui Village")
+		self.assertEqual(zones["32786"][8], "Flame Mountain")
+		self.assertNotIn("2150", zones)
+		self.assertNotIn("2606", zones)
+		self.assertEqual(summary["zoneNames"], 2)
+		# The later client's xxx placeholders replace no code and add no row.
+		self.assertEqual(summary["regionCodes"], 0)
+		self.assertEqual(merged["regioncode.txt"], native["regioncode.txt"])
+
+	# ================
+	# test_the_production_region_set_names_both_areas
+	#
+	# add_world merges exactly the regions SPEC.regions_of returns, so the
+	# union over every GOD world is what the name merge sees. A Togui
+	# world and a Shipwreck world carry distinct regions here; the name of
+	# each must land, and a region no world names must not.
+	# ================
+	def test_the_production_region_set_names_both_areas(self):
+		export = {"worlds": {str(world): {"Regions": [24929]} for world in god.ALL_WORLDS}}
+		export["worlds"]["63"]["Regions"] = [31201]
+		export["worlds"]["77"]["Regions"] = [26861]
+		regions = god.SPEC.regions_of(export, False)
+		union = sorted({region for world in god.ALL_WORLDS
+			for region in export["worlds"][str(world)]["Regions"]})
+		self.assertEqual(regions, union)
+		self.assertEqual(regions, [24929, 26861, 31201])
+
+		native = {
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "26861", "xxx", "0"]]),
+			"textzonename.txt": utf16([["1", "NATIVE_ZONE"] + ["x"] * 9]),
+		}
+		later_tables = {
+			**later_fixtures.sharded("textzonename.txt", {"TextZoneName_3000.txt": [
+				self.later_row("2150", "31201", "Togui Village"),
+				self.later_row("2606", "26861", "Inside of the Shipwreck"),
+			]}),
+			"regioncode.txt": utf16([["1", "31201", "xxx", "0"], ["1", "26861", "xxx", "0"]]),
+		}
+		merged, summary = god.merge_god_region_tables(native, later_tables, regions)
+		zones = {row[1]: row for row in later.tables.table_rows(merged["textzonename.txt"]) if len(row) > 8}
+		self.assertEqual(zones["31201"][8], "Togui Village")
+		self.assertEqual(zones["26861"][8], "Inside of the Shipwreck")
+		self.assertNotIn("2150", zones)
+		self.assertNotIn("2606", zones)
+		self.assertNotIn("24929", zones)
+		self.assertEqual(summary["zoneNames"], 2)
+# FlameInteriorDataPassTest
+#
+# The Flame Mountain interior is the later clients' dungeon 18, region
+# 0x8012. The GOD import's Data pass is what puts flame.dof and the
+# files it references into the variant, and the dungeon catalogue
+# publishes the region from that tree (#4890). The fixture feeds the
+# v1.696 archive's own shapes - the DOF, a room BSR, its BMS, a
+# material, a lightmap and an animation - through the real merge, so a
+# file the pass filters out fails here rather than in the asset build.
+# ================
+class FlameInteriorDataPassTest(unittest.TestCase):
+	INTERIOR = {
+		"dungeon/property/flame/flame.dof": b"JMXVDOF 0101",
+		"res/dun/property/flame/com/flame_lroom_door.bsr": b"JMXVBSR 0109",
+		"prim/mesh/dun/property/flame/com/flame_lroom_door.bms": b"JMXVBMS 0110",
+		"prim/mtrl/dun/property/flame/event/flame_block_obj01.ddj": b"JMXVDJD 0102",
+		"prim/lightmap/dun/property/flame/com/flame_lroom_doorlightingmap.ddj": b"JMXVDJD 0102",
+		"prim/ani/dun/property/flame/lroom/flame_lroom_mid.ban": b"JMXVBAN 0101",
+	}
+	FLAME_REGION = 32786
+	NAV = "navmesh/ainavdata_32786.dat"
+
+	def test_the_data_pass_copies_the_interior_and_enrols_it(self):
+		from test_later_world_import import pk2  # the suite's archive builder
+		import skytemple_import
+		textdata = later.tables.TEXTDATA
+		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
+		with tempfile.TemporaryDirectory() as temp:
+			base = Path(temp)
+			v1696, native, out = base / "v1696", base / "native", (base / "out").resolve()
+			v1696.mkdir()
+			(v1696 / "Map.pk2").write_bytes(pk2({"tile2d.ifo": catalog, "object.ifo": catalog}))
+			(v1696 / "Data.pk2").write_bytes(pk2({**self.INTERIOR, self.NAV: b"JMXVNVM 0101"}))
+			(v1696 / "Media.pk2").write_bytes(pk2({
+				textdata + "regioncode.txt": utf16([]), textdata + "textzonename.txt": utf16([])}))
+			(v1696 / "Particles.pk2").write_bytes(pk2({"system/noop.efp": b"JMXVEFF"}))
+			for folder in ("Data_extracted", "Media_extracted", "Particles_extracted"):
+				(native / folder).mkdir(parents=True)
+			for name in ("tile2d.ifo", "object.ifo"):
+				target = out / "Map_extracted" / name
+				target.parent.mkdir(parents=True, exist_ok=True)
+				target.write_bytes(catalog)
+			mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
+			mapinfo.parent.mkdir(parents=True)
+			mapinfo.write_bytes(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
+			text_root = out / god.TEXT_ROOT
+			text_root.mkdir(parents=True)
+			# The region and zone tables the merge reads, plus the two tables
+			# the switch-off reap of the monster pass edits.
+			for name in ("regioncode.txt", "textzonename.txt", "textdataname.txt", "skilleffect.txt"):
+				(text_root / name).write_bytes(utf16([]))
+
+			# The particle walk is not this test's subject: the Data pass and
+			# the enrolment are real, the effect closure is stood in for.
+			def walk(*_args, **_kwargs):
+				return {"files": [], "missingEffects": [], "missingFiles": [], "unparsedFiles": []}
+
+			def monsters():
+				(out / god.MARKER).write_text("{}", encoding="utf-8")
+				return {"enabled": True}
+
+			with mock.patch.object(skytemple_import, "copy_resource_closure", walk):
+				result = later.merge_world(god.SPEC, native, out, v1696, [self.FLAME_REGION], monsters)
+
+			for file_path, raw in self.INTERIOR.items():
+				self.assertEqual((out / "Data_extracted" / file_path).read_bytes(), raw, file_path)
+			self.assertTrue((out / "Data_extracted" / self.NAV).exists())
+			self.assertEqual(result["localRegions"], 1)
+			self.assertEqual(result["dataFilesAdded"], len(self.INTERIOR))
+			self.assertEqual(result["navmeshAdded"], 1)
+			# The marker enrols them, so the switch off reaps them.
+			enrolled = json.loads((out / god.MARKER).read_text(encoding="utf-8"))["regionMerge"]["files"]
+			for file_path in [*self.INTERIOR, self.NAV]:
+				self.assertIn("data_extracted/" + file_path, enrolled)
+
+			# The GOD import again with its switch off reaps every byte it
+			# staged, the interior's own files and nav data included (#4890).
+			with mock.patch.dict(os.environ, {"SRO_CAP110_TEMPLE": "", "SRO_CAP110_MONSTERS": ""}):
+				self.assertEqual(god.add_god(native, out, v1696), {"enabled": False})
+			for file_path in [*self.INTERIOR, self.NAV]:
+				self.assertFalse((out / "Data_extracted" / file_path).exists(), file_path)
+			self.assertFalse((out / god.MARKER).exists())
 
 
 if __name__ == "__main__":

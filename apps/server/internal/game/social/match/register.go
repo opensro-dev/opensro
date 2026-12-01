@@ -587,14 +587,15 @@ const minPartyCreatorLevel = 5
 levelCap
 
 The highest level a listing window may name: the running cap, read the
-progression runtime's own way (zero keeps the native cap, only the
-expansion value lifts it). Natively the era's 90 sat in both validators;
+progression runtime's own way (zero keeps the native cap, a configured
+cap above it lifts it). Natively the era's 90 sat in both validators;
 the port keys it to the configured cap instead (#1749).
 ================
 */
 func (r *Runtime) levelCap() int64 {
-	if r.LevelLimit == progression.ExpansionLevelCap {
-		return progression.ExpansionLevelCap
+	switch r.LevelLimit {
+	case progression.Degree10LevelCap, progression.ExpansionLevelCap:
+		return r.LevelLimit
 	}
 	return progression.LevelCap
 }

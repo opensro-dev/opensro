@@ -30,6 +30,8 @@ ResLayoutControl
 
 One authored control of a window. `key` is its id path below the
 root, `parent` the same path of its container (the root's is null).
+`textKey` is the caption's text key (a UIIT_ or UIIS_ symbol) the layout
+names, when it names one ('' for a control without a caption key).
 ================
 */
 export interface ResLayoutControl {
@@ -43,6 +45,7 @@ export interface ResLayoutControl {
 	readonly frame: string;
 	readonly texture: string;
 	readonly text: string;
+	readonly textKey: string;
 	readonly color: number;
 	readonly flags: number;
 	readonly rootWord: number;
@@ -111,6 +114,9 @@ export function decodeResLayout( value: unknown ): ResLayout {
 			frame: string( raw.frame ),
 			texture: string( raw.texture ),
 			text: string( raw.text ),
+			// The caption's text key (res_ui_layout.py's TEXT_KEY field): a
+			// layout older than the key's export simply has none.
+			textKey: typeof raw.textKey === "string" ? raw.textKey : "",
 			color: number( raw.color ),
 			flags: number( raw.flags ),
 			rootWord: number( raw.rootWord )

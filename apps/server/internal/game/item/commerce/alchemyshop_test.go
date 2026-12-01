@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/testsupport/clientdata"
 )
 
@@ -195,6 +196,49 @@ func checkJanganD10Tab(t *testing.T, offers []Offer) {
 			offer.Currency != PaymentGold {
 			t.Fatalf("degree 10 offer %d = %s at %d (slot %d), want %s at %d",
 				i, offer.Ref.Codename, offer.Price, offer.Slot, good.codename, good.price)
+		}
+	}
+}
+
+/*
+================
+TestJanganAlchemyShopGoodsOffWithholdsDegree10
+
+SRO_ABOVE_DEGREE9_GOODS_OFF on (the shipped posture, owner 2026-11-30):
+the regrouped list stops at degree 9 - the elixirs tab's powder is
+degree 9 alone and no degree 10 tab goods ride - and the catalogue
+registers three synthesized tabs holding no degree 10+ offer. The
+switch unset keeps today's shop (the test above).
+================
+*/
+func TestJanganAlchemyShopGoodsOffWithholdsDegree10(t *testing.T) {
+	t.Setenv(EnvShopExtraGoods, "on")
+	t.Setenv(EnvJanganAlchemyShop, "on")
+	t.Setenv(EnvAboveDegree9GoodsOff, "on")
+	goods, err := ExtraGoodsFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(goods) != 66 {
+		t.Fatalf("regrouped list = %d goods, want the default 66", len(goods))
+	}
+	counts := map[string]int{}
+	for _, good := range goods {
+		counts[good.Tab]++
+	}
+	if counts[janganElixirsTab] != 5 || counts[janganAttrStonesTab] != 14 || counts[janganMagicStonesTab] != 19 ||
+		counts[janganD10StonesTab] != 0 {
+		t.Fatalf("tab goods = %v", counts)
+	}
+	c := janganCatalog(t)
+	if _, ok := c.tabIDs[janganD10StonesTab]; ok {
+		t.Fatal("goods off registered the degree 10 tab")
+	}
+	for _, name := range []string{janganElixirsTab, janganAttrStonesTab, janganMagicStonesTab} {
+		for _, offer := range c.Tabs[c.tabIDs[name]] {
+			if degree := enterworld.ItemDegree(offer.Ref); degree >= 10 && progression.CarriesDegree(offer.Ref.TypeIDs) {
+				t.Fatalf("tab %s sells %s, degree %d", name, offer.Ref.Codename, degree)
+			}
 		}
 	}
 }

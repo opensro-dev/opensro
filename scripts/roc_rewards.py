@@ -80,9 +80,9 @@ def installed_items(text_root):
 # ================
 # checked_rule
 # ================
-def checked_rule(low, high, chance, what):
+def checked_rule(low, high, chance, what, label="Roc"):
 	if not 0 <= low <= high <= 255 or not 0 < chance <= 1:
-		raise ValueError(f"Roc reward out of range: {what}")
+		raise ValueError(f"{label} reward out of range: {what}")
 
 
 # ================
@@ -92,19 +92,19 @@ def checked_rule(low, high, chance, what):
 # the server cannot represent (a rent code, options on anything but an
 # ETC item) refuses rather than ship another reward.
 # ================
-def project_fixed(rows, installed, waiting):
+def project_fixed(rows, installed, waiting, label="Roc"):
 	kept = []
 	for row in rows:
 		what = f"{row['monster']}/{row['item']}"
-		checked_rule(row["min"], row["max"], row["probability"], what)
+		checked_rule(row["min"], row["max"], row["probability"], what, label)
 		if row["rent"] not in NO_RENT:
-			raise ValueError(f"Roc reward carries a rent code: {what}")
+			raise ValueError(f"{label} reward carries a rent code: {what}")
 		item = installed.get(row["item"])
 		if item is None:
 			waiting.append(what)
 			continue
 		if row.get("options") and tuple(item[TYPE_FIRST:TYPE_SECOND + 1]) != ETC_TYPE:
-			raise ValueError(f"Roc reward options name equipment: {what}")
+			raise ValueError(f"{label} reward options name equipment: {what}")
 		kept.append({"Monster": row["monster"], "Item": row["item"], "Plus": row["plus"],
 			"Min": row["min"], "Max": row["max"], "Probability": row["probability"]})
 	return kept

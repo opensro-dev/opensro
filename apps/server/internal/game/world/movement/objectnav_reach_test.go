@@ -53,7 +53,7 @@ func reachScans(v *WaterValidator, from, to simulation.Spawn) string {
 	fromGrid := worldgeom.ExpandGrid(worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z})
 	toGrid := worldgeom.ExpandGrid(worldgeom.RegionXZ{RegionID: to.RegionID, X: to.X, Z: to.Z})
 	walk := v.ownerWalk(from, simulation.NavOwner{}, to)
-	t, key, found, point := v.objectChordFirstContact(fromGrid.X, fromGrid.Z, from.Y, toGrid.X, toGrid.Z, to.Y, walk)
+	t, key, found, point := v.objectChordFirstContact(fromGrid.X, fromGrid.Z, from.Y, toGrid.X, toGrid.Z, to.Y, walk, simulation.GateRule{})
 	contact := fmt.Sprintf("%v %v %v %+v", t, key, found, point)
 	entry := "none"
 	if stand, at, visit := v.terrainOutlineEntry(fromGrid.X, fromGrid.Z, toGrid.X, toGrid.Z, 0); stand != nil {

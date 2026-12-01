@@ -38,8 +38,8 @@ import (
 // (MOB_EV_WINTER_SNOWMAN, the v1.696 row the Christmas import adds,
 // scripts/winter_event_import.py) as a special target whose fixed damage
 // is 1 (combat.OneDamageCap); its MaxHP 5 at level 1 makes five hits.
-// The row exists only in a game root the winter import ran on, so a
-// native root never meets it.
+// The row exists only in a game root the winter import built, and only
+// SRO_CHRISTMAS_EVENT spawns it (#4925), so a native game never meets it.
 var oneDamageHitCodenames = map[string]bool{
 	"MOB_EV_WINTER_SNOWMAN": true,
 }
@@ -60,6 +60,13 @@ type MonsterRef struct {
 	// OneDamageHits: every hit on the monster lands for exactly 1
 	// (oneDamageHitCodenames).
 	OneDamageHits bool
+	// DimensionPillar marks one of the seven base Dimension Pillars
+	// (forgotten-world-entry-v1188.md claim 2). The pillars' tactics rows
+	// ride the template's PillarControls side map, not this struct: every
+	// Instance copies its Ref, so a per-pillar pointer here would tax
+	// every monster's per-tick snapshot. Set at load only while
+	// SRO_FORGOTTEN_WORLD_ENTRY is on (AppendTemple).
+	DimensionPillar bool
 	// TidWord is the packed RefObj TypeID word the client's GIDObject_SelectRuntimeClassAndSpawn
 	// cascade classifies on. ARBITER-CLOSED (RZ seq42 gate + seq234
 	// column ruling): the binary selects CLASS_CICMONSTER iff
@@ -312,6 +319,21 @@ func structureTidGate(w uint16) bool {
 
 /*
 ==================
+godEventZoneStructure
+
+The Forgotten World gate rows are OBJECT event zones, not the fortress
+structures' CICATStruct band: they pack as monsters but stand as immutable
+zone objects (forgotten-world-triggers-v1188.md claim 5). The port decodes
+them with the structure create row so a switch can open and close them, so
+the prefix marks them here. Only the staged STRUCTURE_GOD_* kinds carry it.
+==================
+*/
+func godEventZoneStructure(codename string) bool {
+	return strings.HasPrefix(codename, "STRUCTURE_GOD_")
+}
+
+/*
+==================
 LoadMonsterRefs
 
 LoadMonsterRefs scans every characterdata*.txt under textdataDir and
@@ -338,8 +360,16 @@ func LoadMonsterRefs(textdataDir string) map[uint32]MonsterRef {
 		refs := parseMonsterRefTables(textdataDir, tables)
 		return &refs
 	})
-	// MonsterRef is a flat value, so a copied map is the caller's own.
-	return maps.Clone(*parsed)
+	// Parsed references are immutable values; the caller owns its copied map.
+	refs := maps.Clone(*parsed)
+	if !ForgottenWorldEntryEnabled() {
+		for id, ref := range refs {
+			if strings.HasPrefix(ref.Codename, "MOB_GOD_PILLAR_") {
+				delete(refs, id)
+			}
+		}
+	}
+	return refs
 }
 
 // monsterRefParses shares one parse of the same characterdata tables per
@@ -395,7 +425,8 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				continue
 			}
 			word := tidWordFromColumns(charBit, tid1, tid2, tid3)
-			structure := structureTidGate(word)
+			codename := strings.TrimSpace(cols[colCodename])
+			structure := structureTidGate(word) || godEventZoneStructure(codename)
 			if !monsterTidGate(word) && !structure {
 				continue
 			}
@@ -452,7 +483,6 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				// preserves packet alignment; it is not the normal UI source.
 				displayName = strings.TrimSpace(cols[colCodename])
 			}
-			codename := strings.TrimSpace(cols[colCodename])
 			var recoveryHP uint32
 			if len(cols) > colRecoveryHP {
 				recoveryHP, _ = columnUint32(cols, colRecoveryHP)
@@ -723,6 +753,20 @@ func textdataSection(cols []string) (string, bool) {
 }
 
 /*
+================
+TemplePillar
+
+One of the seven base Dimension Pillars (forgotten-world-entry-v1188.md
+claim 2). Their tactics rows are attached at load only while
+SRO_FORGOTTEN_WORLD_ENTRY is on, so this is a field read for the AI hot
+paths, never an environment or codename lookup.
+================
+*/
+func (ref MonsterRef) TemplePillar() bool {
+	return ref.DimensionPillar
+}
+
+/*
 ==================
 BaseCodename
 
@@ -909,11 +953,12 @@ func decodeUTF16LE(buffer []byte) string {
 	return string(utf16.Decode(units))
 }
 
-// elementResist returns the roll-ordered element resists. Columns are
-// frozen, frostbite, burn, shock, poison, zombie; burn and shock swap.
 /*
 ================
 elementResist
+
+elementResist returns the roll-ordered element resists. Columns are
+frozen, frostbite, burn, shock, poison, zombie; burn and shock swap.
 ================
 */
 func elementResist(cols []string) [6]uint8 {

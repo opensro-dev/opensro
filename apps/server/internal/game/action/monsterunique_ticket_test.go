@@ -5,7 +5,7 @@ monsterunique_ticket_test.go - the unique reward switches on real kill plans
 
 Port-only, not native (owner 2026-10-20): SRO_UNIQUE_GAP_EXEMPT admits a
 unique's drops past the native level gap, SRO_UNIQUE_POP_TICKET leaves
-exactly one Magic Pop ticket per unique kill. Both off is byte-native:
+exactly two Magic Pop tickets per unique kill. Both off is byte-native:
 a level-90 hunter loots nothing from level-20 Tiger Girl, and the Bone
 Lord's native two probability-1.0 cards stay two.
 
@@ -79,22 +79,22 @@ func countDrops(drops []grounditem.Item, codename string) (items, total int) {
 
 /*
 ================
-TestUniqueGapExemptAdmitsFullKillAndOneTicket
+TestUniqueGapExemptAdmitsFullKillAndTwoTickets
 
 Level 90 against level-20 Tiger Girl: the native admission threshold is -180
 and admits nothing. With both switches on the whole kill is admitted
 (the prepass scrolls land) and the native probability-1.0 card is
-replaced by the one guaranteed ticket. One plan is one kill
+replaced by the two guaranteed tickets. One plan is one kill
 (reward_group.go plans once per kill), so a party kill leaves the same
 single ticket.
 ================
 */
-func TestUniqueGapExemptAdmitsFullKillAndOneTicket(t *testing.T) {
+func TestUniqueGapExemptAdmitsFullKillAndTwoTickets(t *testing.T) {
 	rt, c, target := uniqueKillFixture(t, "MOB_CH_TIGERWOMAN", 20, 3, 90)
 	rt.UniqueRules = progression.UniqueRules{GapExempt: true, PopTicket: true}
 	drops := planUniqueKill(rt, c, target)
-	if items, total := countDrops(drops, gacha.CardCodename); items != 1 || total != 1 {
-		t.Fatalf("unique kill left %d tickets (total %d), want exactly 1", items, total)
+	if items, total := countDrops(drops, gacha.CardCodename); items != 2 || total != 2 {
+		t.Fatalf("unique kill left %d tickets (total %d), want exactly 2", items, total)
 	}
 	if scrolls, _ := countDrops(drops, "ITEM_ETC_SCROLL_RETURN_02"); scrolls == 0 {
 		t.Fatal("gap exemption admitted nothing: the unique prepass scrolls are missing")
@@ -129,8 +129,8 @@ func TestUniquePopTicketWithoutGapExemptLeavesOnlyTicket(t *testing.T) {
 	rt, c, target := uniqueKillFixture(t, "MOB_CH_TIGERWOMAN", 20, 3, 90)
 	rt.UniqueRules = progression.UniqueRules{PopTicket: true}
 	drops := planUniqueKill(rt, c, target)
-	if len(drops) != 1 || drops[0].Codename != gacha.CardCodename {
-		t.Fatalf("ticket-only kill left %+v, want the single guaranteed ticket", drops)
+	if items, total := countDrops(drops, gacha.CardCodename); len(drops) != 2 || items != 2 || total != 2 {
+		t.Fatalf("ticket-only kill left %+v, want the two guaranteed tickets", drops)
 	}
 }
 
@@ -140,7 +140,7 @@ TestBoneLordTicketCountTogether
 
 The Bone Lord's native assigned row is two probability-1.0 cards. At an
 even level both are admitted natively (ticket switch off: two cards);
-with the ticket switch on they are retired into exactly one.
+with the ticket switch on they are retired into the guaranteed two.
 ================
 */
 func TestBoneLordTicketCountTogether(t *testing.T) {
@@ -151,8 +151,8 @@ func TestBoneLordTicketCountTogether(t *testing.T) {
 	}
 	rt.UniqueRules = progression.UniqueRules{PopTicket: true}
 	drops := planUniqueKill(rt, c, target)
-	if items, total := countDrops(drops, gacha.CardCodename); items != 1 || total != 1 {
-		t.Fatalf("ticket-rule Bone Lord kill left %d cards (total %d), want exactly 1", items, total)
+	if items, total := countDrops(drops, gacha.CardCodename); items != 2 || total != 2 {
+		t.Fatalf("ticket-rule Bone Lord kill left %d cards (total %d), want exactly 2", items, total)
 	}
 	if scrolls, _ := countDrops(drops, "ITEM_ETC_SCROLL_RETURN_02"); scrolls == 0 {
 		t.Fatal("ticket rule disturbed the rest of the even-level kill")
@@ -166,7 +166,7 @@ TestDemonSameLevelKillUnchanged
 Regression: a same-level unique (the Demon Shaitan shape, level 90
 against 90) already admitted everything natively, which is why only
 Demon dropped before the hunting patch. Both-off leaves that kill
-exactly as native, and the ticket switch only adds its one card.
+exactly as native, and the ticket switch only adds its two cards.
 ================
 */
 func TestDemonSameLevelKillUnchanged(t *testing.T) {
@@ -180,8 +180,8 @@ func TestDemonSameLevelKillUnchanged(t *testing.T) {
 		t.Fatalf("native same-level kill left %d cards, want 0 (no native row, no ticket)", items)
 	}
 	rt.UniqueRules = progression.UniqueRules{PopTicket: true}
-	if items, total := countDrops(planUniqueKill(rt, c, target), gacha.CardCodename); items != 1 || total != 1 {
-		t.Fatalf("ticket-rule same-level kill left %d cards (total %d), want exactly 1", items, total)
+	if items, total := countDrops(planUniqueKill(rt, c, target), gacha.CardCodename); items != 2 || total != 2 {
+		t.Fatalf("ticket-rule same-level kill left %d cards (total %d), want exactly 2", items, total)
 	}
 }
 

@@ -116,14 +116,22 @@ type QuestMonsterSpawn struct {
 	RadiusMin     float64
 	RadiusSpan    float64
 	// Ring is a native three-band landing ring (see the banner).
-	Ring         SpawnRing
-	BodyStatus   uint8
-	LifetimeMs   int64
-	TacticsFrom  *monster.NestRow
-	Rarity       uint8
-	HasRarity    bool
-	Aggressive   bool
-	TacticsGrade uint8
+	Ring SpawnRing
+	// LoadMonsterPlacement applies the v1.188 trigger action's spawn rule
+	// to a ring landing (SpawnLoadMonster): both the anchor and the
+	// sampled point must resolve, a blocked line between them keeps a
+	// monster whose rarity or reference class falls back on the anchor,
+	// and everything else is not spawned. Other ring callers leave it
+	// false and land every rarity on the centre
+	// (trigger-load-monster-v1188.md).
+	LoadMonsterPlacement bool
+	BodyStatus           uint8
+	LifetimeMs           int64
+	TacticsFrom          *monster.NestRow
+	Rarity               uint8
+	HasRarity            bool
+	Aggressive           bool
+	TacticsGrade         uint8
 	// AvoidClosedObjects redraws the landing point (up to questSpawnAttempts times) while it is
 	// inside a closed object, so the monster can be hit (port-only, not native: the retail
 	// scripts take their first draw). Ignored until SetSpawnClosedObjectCheck is wired.
@@ -204,13 +212,30 @@ func (ring SpawnRing) distance(band, fraction uint32) float64 {
 SpawnQuestMonsterGID
 
 SpawnQuestMonster, answering the landed monster's gid for an owner that
-follows it (action/pandorabox.go's waves).
+follows it (action/pandorabox.go's waves). A plane whose table refuses
+the outdoor radius sample refuses the spawn too, except at a named point
+(QuestMonsterSpawn.atNamedPoint).
 ================
 */
 func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, bool) {
 	if !FeaturesAt(request.Position.RegionID).QuestMonsterSpawns && !request.atNamedPoint() {
 		return 0, false
 	}
+	return s.spawnQuestMonsterGID(request)
+}
+
+/*
+================
+spawnQuestMonsterGID
+
+The spawn itself, once the caller's plane admission has passed. The
+trigger action's LOAD_MONSTER placement (SpawnLoadMonster) skips the
+outdoor-only feature test because its ring sample is not a quest
+guardian's radius sample: the native resolution runs on the anchor's own
+plane.
+================
+*/
+func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, bool) {
 	ref, exists := s.ReferenceByCodename(request.Codename)
 	if !exists || ref.MaxHP == 0 {
 		return 0, false
@@ -223,12 +248,21 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	}
 	center := request.Position
 	var (
-		angle float64
-		spawn monster.SpawnPoint
+		angle  float64
+		facing uint16
+		spawn  monster.SpawnPoint
 	)
 	for attempt := 1; ; attempt++ {
-		angleFraction := float32(float64(s.randomWord()) / nativeRandomMaximum)
-		angle = float64(float32(float64(angleFraction) * nativeCircleRadians))
+		if request.LoadMonsterPlacement {
+			// The trigger action rolls its facing before the offset
+			// sampler, and the sampler draws band, fraction, then its
+			// own landing angle (below).
+			facingFraction := float32(float64(s.randomWord()) / nativeRandomMaximum)
+			facing = HeadingWordFromRadians(float64(float32(facingFraction * nativeCircleRadians)))
+		} else {
+			angleFraction := float32(float64(s.randomWord()) / nativeRandomMaximum)
+			angle = float64(float32(float64(angleFraction) * nativeCircleRadians))
+		}
 		var radius float64
 		if request.Ring.Radius > 0 {
 			radius = request.Ring.distance(s.randomWord(), s.randomWord())
@@ -236,17 +270,31 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 			radiusFraction := float32(float64(s.randomWord()) / nativeRandomMaximum)
 			radius = float64(float32(float64(radiusFraction)*request.RadiusSpan + request.RadiusMin))
 		}
+		if request.LoadMonsterPlacement {
+			angleFraction := float32(float64(s.randomWord()) / nativeRandomMaximum)
+			angle = float64(float32(float64(angleFraction) * nativeCircleRadians))
+		}
 		spawn = normalizeGeneratedMonsterSpawn(monster.SpawnPoint{
 			RefObjID: ref.RefObjID, RegionID: center.RegionID,
 			X: center.X + math.Cos(angle)*radius, Y: center.Y, Z: center.Z + math.Sin(angle)*radius,
 		})
-		grounded, valid := s.resolveSpawnGround(spawn, center.Y)
-		if !valid && request.Ring.Radius > 0 {
-			// A ring lands a refused point on its centre.
-			spawn = normalizeGeneratedMonsterSpawn(monster.SpawnPoint{
+		var (
+			grounded monster.SpawnPoint
+			valid    bool
+		)
+		if request.LoadMonsterPlacement {
+			grounded, valid = s.loadMonsterLanding(monster.SpawnPoint{
 				RefObjID: ref.RefObjID, RegionID: center.RegionID, X: center.X, Y: center.Y, Z: center.Z,
-			})
+			}, spawn, ref, request.Rarity)
+		} else {
 			grounded, valid = s.resolveSpawnGround(spawn, center.Y)
+			if !valid && request.Ring.Radius > 0 {
+				// A ring lands a refused point on its centre.
+				spawn = normalizeGeneratedMonsterSpawn(monster.SpawnPoint{
+					RefObjID: ref.RefObjID, RegionID: center.RegionID, X: center.X, Y: center.Y, Z: center.Z,
+				})
+				grounded, valid = s.resolveSpawnGround(spawn, center.Y)
+			}
 		}
 		if !valid {
 			return 0, false
@@ -257,10 +305,14 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 			break
 		}
 	}
+	heading := uint16(angle)
+	if request.LoadMonsterPlacement {
+		heading = facing
+	}
 	s.counter++
 	actor := monster.Instance{
 		Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true,
-		SpawnHeading: uint16(angle), Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
+		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
 		BodyStatus: request.BodyStatus,
 	}
 	if tactics, found := monster.ResolveSummonTactics(ref, request.TacticsGrade, s.random); found {
@@ -314,7 +366,7 @@ func (s *MonsterState) SpawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	state.listRegionGid(spawn.RegionID, actor.Gid)
 	armLifetimeLocked(state, actor, request.NowMs)
 	armQuestLifetimeLocked(state, actor.Gid, request.NowMs+request.LifetimeMs, request.LifetimeMs > 0)
-	if request.AnnounceUnique && actor.IsUnique() {
+	if request.AnnounceUnique && actor.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeAppear, ref.RefObjID, ""))
 		state.markUniqueSpawn(ref.RefObjID, actor.Gid, spawn.RegionID, request.NowMs)
 	}

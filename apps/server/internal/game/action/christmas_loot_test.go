@@ -10,10 +10,12 @@ package action
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/social/chat"
@@ -49,6 +51,10 @@ func christmasLootRuntime(t *testing.T, c *enterworld.Character, on bool) *Runti
 	items[testSockCodename] = etc(23463, testSockCodename, [4]int64{3, 3, 9, 0}, 50)
 	items["ITEM_MALL_DAMAGE_ABS_20P_SCROLL"] = etc(5001, "ITEM_MALL_DAMAGE_ABS_20P_SCROLL", [4]int64{3, 3, 13, 1}, 50)
 	items["ITEM_COS_C_RUDOLPH"] = etc(5002, "ITEM_COS_C_RUDOLPH", [4]int64{3, 3, 1, 2}, 1)
+	// The balloons the winter import stages from the later client.
+	for i, codename := range progression.ChristmasLaterGifts {
+		items[codename] = etc(5100+uint32(i), codename, [4]int64{3, 3, 13, 1}, 50)
+	}
 	rt, _ := newTestRuntime(c, items)
 	setting := "off"
 	if on {
@@ -146,7 +152,7 @@ func TestChristmasExchangeAtSoOk(t *testing.T) {
 			t.Fatal("a banner went out; the talk line alone answers")
 		}
 	}
-	if bagCount(c, progression.ChristmasSnowflakeCodename) != 5 || bagCount(c, "ITEM_MALL_DAMAGE_ABS_20P_SCROLL") != 2 {
+	if bagCount(c, progression.ChristmasSnowflakeCodename) != 5 || bagCount(c, progression.ChristmasGifts()[0].Codename) != 2 {
 		t.Fatal("one click, a gift per ten flakes", c.MissionInventory)
 	}
 }
@@ -156,13 +162,17 @@ func TestChristmasExchangeAtSoOk(t *testing.T) {
 TestEveryChristmasGiftIsInShippedData
 
 Every gift by codename: a typo would roll a gift the grant then refuses.
-The flake itself is imported from the later client, so it is not here.
+The flake and the balloons are imported from the later client
+(progression.ChristmasLaterGifts), so they are not here.
 ================
 */
 func TestEveryChristmasGiftIsInShippedData(t *testing.T) {
 	clientdata.RequireGameData(t)
 	items := enterworld.NewTextdataItems(clientdata.RetailTextdataDir(t))
 	for _, gift := range progression.ChristmasGifts() {
+		if slices.Contains(progression.ChristmasLaterGifts, gift.Codename) {
+			continue
+		}
 		if ref, ok := items.ItemRefByCodename(gift.Codename); !ok || ref == nil {
 			t.Fatalf("%s is not in shipped data", gift.Codename)
 		}
@@ -207,4 +217,53 @@ func TestChristmasTokensLeaveAtEntry(t *testing.T) {
 	if christmasLootRuntime(t, off, false).RemoveExpiredEventItems(off) {
 		t.Fatal("a second entry reported a removal")
 	}
+}
+
+/*
+================
+TestChristmasGiftOfTheWeekGrantsTheFlagWithItsStats
+
+Week one with the gift of the week on: a roll at the top of the range
+lands on the Gold Dragon Flag, a woman gets the female row, and the flag
+carries STR +3 and INT +3 (MATTR_STR_AVATAR, MATTR_INT_AVATAR).
+================
+*/
+func TestChristmasGiftOfTheWeekGrantsTheFlagWithItsStats(t *testing.T) {
+	const strOption, intOption = 232, 233
+	c := testCharacter()
+	female := int64(enterworld.GenderFemale)
+	c.Gender = &female
+	c.ModelCodename = "CHAR_CH_WOMAN_ADVENTURER"
+	t.Setenv(progression.EnvChristmasWeeklyGifts, "on")
+	rt := christmasLootRuntime(t, c, true)
+	week := progression.ChristmasWeeklyGifts()[0].Gift
+	flag := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 13, 4}}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	for i, codename := range []string{week.Codename, week.FemaleCodename} {
+		refs[codename] = &enterworld.ItemRef{RefObjID: 10144 + uint32(i), Codename: codename, TypeIDs: flag.TypeIDs,
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": 1})}
+	}
+	rt.Alchemy = &alchemy.Catalog{Magic: map[uint16]alchemy.Magic{
+		strOption: {ID: strOption, Name: "MATTR_STR_AVATAR", Degree: 1},
+		intOption: {ID: intOption, Name: "MATTR_INT_AVATAR", Degree: 1},
+	}}
+	if got := rt.Christmas.WeekAt(rt.Now()); got != 1 {
+		t.Fatalf("fixture clock in week %d, want 1", got)
+	}
+	c.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 10)}
+	rt.DropRoll = func() (uint32, error) { return 32767, nil }
+	frames, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename)
+	if err != nil || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer(christmasTalkGranted)) {
+		t.Fatal("granted exchange", frames, err)
+	}
+	want := []uint64{enterworld.EncodeMagicOption(strOption, 3), enterworld.EncodeMagicOption(intOption, 3)}
+	for _, row := range c.MissionInventory {
+		if row.Codename == week.FemaleCodename {
+			if !slices.Equal(row.MagicOptions, want) {
+				t.Fatalf("flag options %v, want %v", row.MagicOptions, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no female flag in the bag", c.MissionInventory)
 }

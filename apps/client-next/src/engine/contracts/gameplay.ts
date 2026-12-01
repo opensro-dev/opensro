@@ -537,6 +537,10 @@ export type GameplayCommand =
 		// The crest delete's confirmed use (#2282): the confirm box
 		// (0x16/0x19) already asked, so the use goes out as composed.
 		readonly crestDelete?: boolean;
+		// The v1.188 Collection Book's confirmed use (#4898): the confirm box
+		// (UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM) already asked, so the
+		// ordinary use goes out and registers the talisman.
+		readonly collectionBook?: boolean;
 		// The weapon switch box's kind (port-only, weapon-switch.ts): the
 		// target weapon's new fourth TypeID; targetSlot names the weapon.
 		readonly weaponKind?: number;
@@ -586,6 +590,13 @@ export type GameplayCommand =
 	| { readonly kind: "npc-event-exchange"; }
 	| { readonly kind: "npc-choice"; readonly choice: number; }
 	| { readonly kind: "npc-close"; }
+	// The Forgotten World attendants (party-recall.ts): the exit row's
+	// 0x751D, the recall roster's 0x7519, a row's 0x751B and the member's
+	// 0x751C answer.
+	| { readonly kind: "temple-exit"; readonly gid: number; }
+	| { readonly kind: "party-recall-roster"; readonly gid: number; }
+	| { readonly kind: "party-recall-pick"; readonly gid: number; }
+	| { readonly kind: "party-recall-answer"; readonly accept: boolean; }
 	| import("@/engine/foundation/gameplay/withdrawal").WithdrawalCommand
 	| import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 	| import("@/engine/foundation/gameplay/stall").StallCommand;
@@ -941,6 +952,11 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#3910): the Battle Arena feed (battle-arena.ts), null
 	// while the Experimental row is off.
 	readonly battleArena?: import("./battle-arena").BattleArenaFeed | null;
+	// The v1.188 Collection Book (#4898): the character's registered slots,
+	// published as the port's own snapshot (0x3FD4) at enter-world and after
+	// each registration. Absent means the shard does not run the book
+	// (SRO_CAP110_TEMPLE off), and no window is offered.
+	readonly collectionBook?: import("./collection-book").CollectionBookFeed;
 	// Port-only (#3530): the tier titles' roster (job-honor-tiers.ts) -
 	// the held tier (1 Silver, 2 Gold, 3 King) by character name, under
 	// SRO_JOB_HONOR.

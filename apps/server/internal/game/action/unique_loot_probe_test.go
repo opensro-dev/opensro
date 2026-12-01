@@ -39,10 +39,9 @@ const (
 uniqueLootMeasurement
 
 Counts actual ground-item plans, not notices. Per-tier counts include any
-extra seals from ordinary rare rolls; under the ratified shapes every Sun
-comes from those ordinary rolls, as no Sun is guaranteed. Batch histograms
-show how many Sun items a group of 100 kills generated before any
-announcement suppression.
+extra seals from ordinary rare rolls as well as the guaranteed seal reward.
+Batch histograms show how many Sun items a group of 100 kills generated
+before any announcement suppression.
 ================
 */
 type uniqueLootMeasurement struct {
@@ -109,8 +108,8 @@ func TestUniqueLootDistributionProbe(t *testing.T) {
 				t.Fatal(err)
 			}
 			// No seal of this unique, guaranteed or ordinary, may pass the
-			// degree its drop-table level offers: the top degree for a
-			// top-band unique, its own degree below the band. The
+			// degree its drop-table level offers: the cap's degree under the
+			// max-level rule, the unique's own degree otherwise. The
 			// guaranteed Star carries that degree; ordinary rare rolls may
 			// land below it, as their native class rows do.
 			tableLevel := rt.uniqueDropTableLevel(target)
@@ -241,6 +240,11 @@ func uniqueProbeConfigure(t *testing.T, rt *Runtime) {
 		rt.DropMix = mix
 	}
 	rt.UniqueRules = progression.UniqueRulesFromEnv()
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.LevelCap = levelCap
 	rt.SealRates = progression.BetaSealRatesFromEnv()
 	rt.SunRate = progression.SunRateFromEnv()
 	rt.SunEventOnly = progression.SunEventOnlyFromEnv()

@@ -35,6 +35,11 @@ type divisionMonsterState struct {
 	behavior        behaviorQueue
 	lease           instance.Lease
 	lastDensityMs   int64
+	// structureZones indexes each standing structure's event zone to its
+	// gid, so the doorway rule's per-crossing lookup is O(1) rather than a
+	// scan of every hot and cold actor (StructureByZone). nil until the
+	// first query builds it; spawn and removal keep it current.
+	structureZones map[uint32]uint32
 	// Boot fill bookkeeping (PopulationSettled). spawns counts placed nest
 	// spawns; fillPending holds every materialized nest outside a hive and
 	// every hive until its first callback visit that places nothing.
@@ -763,7 +768,7 @@ func normalizeGeneratedMonsterSpawn(spawn monster.SpawnPoint) monster.SpawnPoint
 ================
 UniqueReturnAnchors
 
-The field nests of unique monsters (monster type 3), from the static
+The field nests of unique monsters (grade 3 or 8), from the static
 template rather than live spawn timing. Port-only, not native: they are
 the reverse return scroll's map destinations (action/reversemap.go).
 ================

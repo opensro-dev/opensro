@@ -71,6 +71,12 @@ type ClipPathValidator interface {
 	ClipMovementPath(from, to simulation.Spawn) ClipReport
 }
 
+// gateClipValidator is the validator's gated chord seam: the same clip with
+// the event-zone doorway rule (event_zone_gate.go).
+type gateClipValidator interface {
+	ClipMovementPathFromGated(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) ClipReport
+}
+
 /*
 ================
 ClientClipStats
@@ -171,7 +177,18 @@ returns anything but `to`.
 ================
 */
 func (c *ClientClip) ProcessMoveFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) simulation.Spawn {
-	pose, _ := c.ProcessStepFrom(characterName, from, fromOwner, to)
+	return c.ProcessMoveFromGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ProcessMoveFromGate
+
+ProcessMoveFrom with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) ProcessMoveFromGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) simulation.Spawn {
+	pose, _ := c.ProcessStepFromGate(characterName, from, fromOwner, to, gate)
 	return pose
 }
 
@@ -184,7 +201,18 @@ retail can accept the requested point and still return the native stop bit.
 ================
 */
 func (c *ClientClip) ProcessStepFrom(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, bool) {
-	pose, _, blocked := c.processOwnedStep(characterName, from, fromOwner, to)
+	return c.ProcessStepFromGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+ProcessStepFromGate
+
+ProcessStepFrom with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) ProcessStepFromGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (simulation.Spawn, bool) {
+	pose, _, blocked := c.processOwnedStepGate(characterName, from, fromOwner, to, gate)
 	return pose, blocked
 }
 
@@ -198,12 +226,25 @@ the repaired point or treating every displacement as a stop.
 ================
 */
 func (c *ClientClip) processOwnedStep(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+	return c.processOwnedStepGate(characterName, from, fromOwner, to, simulation.GateRule{})
+}
+
+/*
+================
+processOwnedStepGate
+
+processOwnedStep with the event-zone doorway rule (event_zone_gate.go).
+================
+*/
+func (c *ClientClip) processOwnedStepGate(characterName string, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn, gate simulation.GateRule) (simulation.Spawn, simulation.NavOwner, bool) {
 	if c == nil || c.Validator == nil || c.Mode == ClipOff {
 		return to, simulation.NavOwner{}, false
 	}
 
 	var report ClipReport
-	if owned, ok := c.Validator.(ownerClipValidator); ok {
+	if gated, ok := c.Validator.(gateClipValidator); ok {
+		report = gated.ClipMovementPathFromGated(from, fromOwner, to, gate)
+	} else if owned, ok := c.Validator.(ownerClipValidator); ok {
 		report = owned.ClipMovementPathFrom(from, fromOwner, to)
 	} else {
 		report = c.Validator.ClipMovementPath(from, to)

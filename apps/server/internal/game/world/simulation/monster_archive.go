@@ -58,7 +58,11 @@ type archivedMonster struct {
 	gmSpawned bool
 	arena     bool
 	inert     bool
-	hp, maxHP uint32
+	// The pillar death latch rides the cold record: the resident row
+	// owns it (Instance no longer carries it), and freeze must not
+	// clear it, or a sleeping pillar corpse could summon twice.
+	templeDeathSummoned bool
+	hp, maxHP           uint32
 }
 
 /*
@@ -95,7 +99,7 @@ func (s *MonsterState) Close() error {
 put
 
 The cold form of row, or false when it would lose anything: a unique
-(rarity 3) never sleeps, and neither does a monster with state beyond its
+(grade 3 or 8) never sleeps, and neither does a monster with state beyond its
 reference, nest, spawn, heading and HP.
 ================
 */

@@ -92,6 +92,23 @@ type HalloweenGift struct {
 	FemaleCodename string
 	Count          uint32
 	Weight         float64
+	// MagicOptions are fixed options the gift is granted with (the winter
+	// event's Gold Dragon Flag); none for the other gifts.
+	MagicOptions []GiftMagicOption
+}
+
+/*
+================
+GiftMagicOption
+
+One fixed magic option on a granted gift: the magicoption.txt codename
+and degree that name its row, and the value it carries.
+================
+*/
+type GiftMagicOption struct {
+	Option string
+	Degree int64
+	Value  uint32
 }
 
 // The owner's table (#2131), weights out of 100: buff and 500 scrolls

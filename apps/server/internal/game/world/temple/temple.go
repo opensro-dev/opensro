@@ -135,6 +135,23 @@ func IsRegion(region uint16) bool {
 
 /*
 ================
+IsWorldCode
+
+Whether code names one of the port-only temple band worlds. The simulation
+uses it to keep dormant-nest arming inside these worlds.
+================
+*/
+func IsWorldCode(code string) bool {
+	for _, world := range worlds {
+		if world.CodeName == code {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 Band
 
 The level band (inclusive) a temple world admits, from its source
