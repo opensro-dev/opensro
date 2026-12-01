@@ -212,6 +212,10 @@ claim without bytes is hashed at commit, unless the file was kept as
 current (claimKeptOutput).
 ================
 */
+/**
+ * @param {string} absolutePath
+ * @param {Buffer | undefined} [bytes]
+ */
 export function claimPublicFile( absolutePath, bytes = undefined ) {
 	if ( !current ) return;
 	const publicPath = toPublicPath( absolutePath );
@@ -440,7 +444,9 @@ owners whose last run did not finish.
 ================
 */
 export async function verifyRecordedDigests() {
+	/** @type {{ checked: number, mismatched: string[], missing: string[], conflicting: string[], dirty: string[] }} */
 	const result = { checked: 0, mismatched: [], missing: [], conflicting: [], dirty: [] };
+	/** @type {string[]} */
 	let names = [];
 	try {
 		names = await readdir( ledgerRoot() );

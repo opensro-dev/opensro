@@ -429,7 +429,7 @@ export async function readRegionRecords( recordsRoot ) {
 	const records = new Map();
 	for ( const row of db.prepare( "SELECT * FROM regions" ).all() ) {
 		const record = recordFromRow( row );
-		records.set( record.id, record );
+		if ( record ) records.set( record.id, record );
 	}
 	return records;
 }
@@ -1248,6 +1248,14 @@ so a caller computing input signatures reuses the same single read
 generation instead of hashing the .o2 again.
 ================
 */
+/**
+ * @param {string} recordsRoot
+ * @param {string} extractedRootPath
+ * @param {string} [publicRootPath]
+ * @param {any[]} [sectors]
+ * @param {string | null} [parserIdentity]
+ * @param {Map<string, string | { contentHash: string, ids?: any[] }> | null} [preparedUsage]
+ */
 export async function prepareRegionSharedContext(
 	recordsRoot,
 	extractedRootPath,

@@ -876,6 +876,12 @@ function selectRequestedSectors( sectors, requestedIds ) {
 findMissingBundlePaths
 ================
 */
+/**
+ * @param {any[]} regions
+ * @param {number} jobs
+ * @param {string} [outputPublicRoot]
+ * @param {{ recordsRoot: string, builderHash: string } | null} [verifyRecords]
+ */
 async function findMissingBundlePaths( regions, jobs, outputPublicRoot = publicRoot, verifyRecords = null ) {
 	const missing = [];
 	await mapWithConcurrency( regions, jobs, async ( region ) => {
