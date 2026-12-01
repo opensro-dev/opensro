@@ -142,6 +142,38 @@ class PublishedIdsTest(unittest.TestCase):
 				self.assertNotIn("top", {kind for _, kind, _ in asked}, (pinned, codes, occupied, previous))
 
 	# ================
+	# test_the_gate_band_keys_by_the_ids_under_its_limit
+	#
+	# The gate imports test building ids only, all under the server's
+	# limit, so they ask the pin for the ids under it: a release that pins
+	# an item above the band leaves their key, one inside it moves it
+	# (#4337). Taken whole, every release reran four steps.
+	# ================
+	def test_the_gate_band_keys_by_the_ids_under_its_limit(self):
+		with tempfile.TemporaryDirectory() as folder:
+			path = Path(folder) / "pin.json"
+			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
+			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
+
+			def write(items):
+				path.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "items": items}), encoding="utf-8")
+
+			try:
+				write({"AVATAR": 27751, "LATER": 60000})
+				published_ids.start_recording()
+				taken = published_ids.taken_objects(Path(folder) / "none", below=50000)
+				asked = published_ids.stop_recording()
+				self.assertEqual(taken, {27751})
+				self.assertEqual({kind for _, kind, _ in asked}, {"below"})
+				key = published_ids.observation_key(asked)
+				write({"AVATAR": 27751, "LATER": 60000, "NEXT": 60001})
+				self.assertEqual(published_ids.observation_key(asked), key)
+				write({"AVATAR": 27751, "LATER": 60000, "GATE": 27760})
+				self.assertNotEqual(published_ids.observation_key(asked), key)
+			finally:
+				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+
+	# ================
 	def test_occupied_objects_reads_every_object_table(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)

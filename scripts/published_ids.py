@@ -143,7 +143,7 @@ def observation_key(rows) -> str | None:
 	for space, kind, argument in rows:
 		view = PinView(merged_pin(tuple(space.split(","))), None)
 		answer = {"code": lambda: view.get(argument), "holder": lambda: view.holder(argument),
-			"top": view.top, "any": lambda: bool(view)}[kind]()
+			"top": view.top, "any": lambda: bool(view), "below": lambda: view.below(argument)}[kind]()
 		digest.update(json.dumps([space, kind, argument, answer]).encode("utf-8") + b"\n")
 	return digest.hexdigest()
 
@@ -210,6 +210,17 @@ class PinView(Mapping):
 	def top(self):
 		self.ask("top")
 		return max(self.ids.values(), default=0)
+
+	# ================
+	# below
+	#
+	# The pinned ids under limit, sorted: a band (the gate buildings',
+	# variant_gates.BUILDING_ID_LIMIT) a release seldom adds to, where the
+	# top id moves every release.
+	# ================
+	def below(self, limit):
+		self.ask("below", limit)
+		return sorted(identity for identity in self.ids.values() if identity < limit)
 
 
 # ================
@@ -486,9 +497,14 @@ def occupied_objects(text_root, own=()):
 # Sky Temple gate on a fox pet's id, and the gate buildings sat on the
 # released Halloween avatars' ids (#4004). A gate import that rewrites its
 # buildings passes "teleportbuilding.txt" in own and adds its own set.
+# below limits the pin's ids to those under it, for a caller that only
+# tests ids in that band (the gate buildings), so its step keys by the
+# band, not by every id a release adds above it (#4337).
 # ================
-def taken_objects(text_root, own=()):
-	return occupied_objects(text_root, own) | set(published(OBJECTS).values())
+def taken_objects(text_root, own=(), below=None):
+	pinned = published(OBJECTS)
+	released = pinned.values() if below is None else pinned.below(below)
+	return occupied_objects(text_root, own) | set(released)
 
 
 # ================

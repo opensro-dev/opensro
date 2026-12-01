@@ -280,9 +280,12 @@ def add_gates(read, text_root):
 	# The buildings keep the source's ids, so a released object id another
 	# code holds is a refusal too, even while that code's import is off
 	# (published_ids, #3815).
-	released = {str(identity): code for code, identity in published_ids.published(published_ids.OBJECTS).items()
-		if code not in building_codes}
-	clash = sorted(f"{identity} ({released[identity]})" for identity in building_ids if identity in released)
+	# Asked id by id, so the step keys by these ids' holders, not by every
+	# id a release pins (#4337).
+	pinned = published_ids.published(published_ids.OBJECTS)
+	holders = {identity: pinned.holder(int(identity)) for identity in building_ids if identity.isdigit()}
+	clash = sorted(f"{identity} ({code})" for identity, code in holders.items()
+		if code is not None and code not in building_codes)
 	if clash:
 		raise ValueError(f"Roc gate buildings would take identities a release published: {clash}")
 
