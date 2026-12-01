@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { getTask } from "./registry.mjs";
 import { resolveProcessCommand } from "./processCommand.mjs";
 import { runPython } from "../build/shared/pythonRun.mjs";
+import { openRunTemp } from "../lib/runTemp.mjs";
 import { runSuite } from "../test/runSuite.mjs";
 import { assertRealNodeModules } from "./workspaceGuard.mjs";
 
@@ -30,8 +31,13 @@ runTask
 ================
 */
 export async function runTask( name, forwardedArgs = [], stack = [] ) {
-	// Once, before the outermost task: never let pnpm work through a link.
-	if ( stack.length === 0 ) assertRealNodeModules();
+	// Once, before the outermost task: never let pnpm work through a link,
+	// and give the run its own temp folder, removed when it ends, so no
+	// test or tool leaves scratch in the system temp (runTemp.mjs).
+	if ( stack.length === 0 ) {
+		assertRealNodeModules();
+		openRunTemp( { log: ( line ) => console.error( line ) } );
+	}
 	const task = getTask( name );
 	if ( !task ) {
 		throw new Error( `Unknown task "${name}"` );
