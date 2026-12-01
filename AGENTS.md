@@ -247,9 +247,11 @@ drive roots. The built game is under 5 GB.
 - Build output goes where the resolvers put it (the Worktrees rules
   above). Never copy a `.generated`, a staging or a build cache to get a
   second one: point the tool at the one that exists.
-- A release or a rehearsal builds in the workstation's one kept staging,
-  and the release tool refuses a second. A benchmark that must not touch
-  it asks that tool for a throwaway copy, which carries an expiry.
+- A release or a rehearsal builds in the one staging the release tool
+  names, and the tool refuses a second. Between releases, what the build
+  keeps stays under 5 GB: its packages and step manifests, never a whole
+  staging kept for the next release (#4337). A benchmark that must not
+  touch it asks that tool for a throwaway copy, which carries an expiry.
 - Scratch goes in the session's temp directory or the worktree's ignored
   `temp/`. Never create a folder at a drive root or beside the checkout:
   nothing measures those and nothing removes them.
