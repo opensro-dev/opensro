@@ -356,9 +356,11 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	// Forgotten World attendant rows and refusals (#4896): the v1.188
 	// client's textuisystem row 5271 (UIIT_STT_DUNGEON_EXIT) and rows
 	// 5290-5301 (the GOD 0x1Cxx router's lines), byte-for-byte. The recall
-	// window reuses the party summon title and status cells above.
+	// window reuses the party summon title and status cells above. The
+	// Dimension Hole's level refusal (#4949) joins them.
 	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon",
 	UIIT_MGS_ERR_GOD_LIMIT_TIME: "Unable to enter instance dungeon, because re-entering time limit is not over.",
+	UIIT_MGS_ERR_GOD_LEVEL: "Required level is not reached for entering.",
 	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY: "Dimensions Holes can only be used in a party.",
 	UIIT_MSG_PARTYMATCH_RECORD_ERROR_PARTYLEADER: "Only party leader has this option.",
 	UIIT_MGS_ERR_GOD_INS_WORLD: "You already belong to another instance dungeon and cannot enter.",

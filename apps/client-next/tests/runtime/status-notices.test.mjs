@@ -455,12 +455,14 @@ test("inventory refusal family routes native text, country split and conditional
 			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
 	}
-	// 159 v1.150 rows plus the three later-client rows (native-notice.ts
-	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E and storage limit 0xFE.
-	assert.equal( count, 159 + 3 );
+	// 159 v1.150 rows plus the four later-client rows (native-notice.ts
+	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E, storage limit 0xFE,
+	// and the VSRO 1.188 Dimension Hole level row 0x51.
+	assert.equal( count, 159 + 4 );
 	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
 	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
 	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
+	assert.equal( defined( notice( 0x51 ) ).key, "UIIT_MGS_ERR_GOD_LEVEL" );
 	assert.equal( notice( 0xff ), null );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 1, 0 ) ), null );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );
