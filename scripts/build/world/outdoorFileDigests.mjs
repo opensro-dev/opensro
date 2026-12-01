@@ -66,7 +66,12 @@ A file's SHA-256. fileStat, when the caller already has it, saves a
 stat. A missing file throws ENOENT, as readFile does.
 ================
 */
-export async function outdoorFileDigest( filePath, fileStat = undefined ) {
+/**
+ * @param {string} filePath
+ * @param {import("node:fs").Stats} [fileStat]
+ * @returns {Promise<string>}
+ */
+export async function outdoorFileDigest( filePath, fileStat ) {
 	if ( !digestCache ) return sha256Hex( await readFile( filePath ) );
 	return digestCache.hashFile( filePath, fileStat ?? (await stat( filePath )) );
 }
