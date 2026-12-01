@@ -231,6 +231,7 @@ def record_run(run, variant_root: Path | None = None):
 			functions.setdefault(resolved, set()).update(names)
 	if tree is not None:
 		tree.ran_code(ran)
+	_last_run["readsUnknown"] = None if tree is None else tree.opaque
 	functions_ran = {path: sorted(names) for path, names in functions.items()}
 	return value, reads, sorted(code), sorted(modules), functions_ran, None if tree is None else tree.reads()
 
@@ -993,7 +994,9 @@ class Runner:
 		print(
 			f"step {step['name']}: importer {ran - viewed:.1f} s, effect {time.perf_counter() - ran:.1f} s "
 			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'})"
-			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > 0.05 else ""),
+			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > 0.05 else "")
+			# Why the step stays chained to every earlier one (#4337).
+			+ (f", reads unknown: {_last_run['readsUnknown']}" if _last_run.get("readsUnknown") else ""),
 			flush=True,
 		)
 		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}

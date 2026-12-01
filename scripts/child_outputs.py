@@ -31,6 +31,18 @@ Each such call now has one of three classes, named where it is made:
   unknown          anything else: the log goes opaque and the tree is
                    scanned in full, as before.
 
+A read-only declaration may also say what the child reads of the variant
+tree (variant_tree_reads.py, the step's read key): reads= names the tree
+paths it opens, () for a child whose whole input arrives on its stdin.
+Without reads= the child's reads are unknown and the step keeps the
+chain key, so any earlier change reruns it (r-3e603747c: 20 of 52 steps,
+about 700 s, opensro #4337):
+                     with child_outputs.read_only(reads=()):
+                         subprocess.run(..., input=request)
+The child's own code is already in the step's code key: the closure of
+the step's Python takes the reach of every Node script it names
+(codeStamp.mjs moduleClosureKeys, scriptReach.mjs).
+
 A declaration is a claim, and SRO_VERIFY_VARIANT_TREE=1 checks it: the
 runner then rescans after every declared step as well and refuses the
 build when the tree moved anywhere the log did not name
@@ -66,22 +78,27 @@ _declared: list["Declaration"] = []
 #
 # One block's class: "read-only", or "writer" with the paths its manifest
 # named once the block ended (None until then, or when it named nothing
-# readable).
+# readable). reads is the tree paths the child reads, or None when they
+# are unknown.
 # ================
 class Declaration:
-	def __init__(self, kind: str):
+	def __init__(self, kind: str, reads=None):
 		self.kind = kind
 		self.writes: list[str] | None = [] if kind == "read-only" else None
 		self.manifest: str | None = None
 		self.env: dict[str, str] = {}
+		self.reads: tuple | None = None if reads is None else tuple(reads)
 
 
 # ================
 # read_only
+#
+# reads: the tree paths the child reads (the module header); left out,
+# its reads are unknown.
 # ================
 @contextlib.contextmanager
-def read_only():
-	declaration = Declaration("read-only")
+def read_only(reads=None):
+	declaration = Declaration("read-only", reads)
 	_declared.append(declaration)
 	try:
 		yield declaration

@@ -55,8 +55,9 @@ import re
 import subprocess
 from pathlib import Path
 
-import digest_cache
 import build_progress
+import child_outputs
+import digest_cache
 import state_document
 import tree_scan
 import variant_settle
@@ -142,7 +143,10 @@ class StampWorker:
 	def ask(self, export: str, args: list):
 		with build_progress.measure("code-stamp"):
 			if self.process is None or self.process.poll() is not None:
-				with build_progress.measure("start", files=1):
+				# Started inside whichever step asks first: it writes nothing
+				# and reads only the checkout's code, never the variant tree,
+				# and its answers are code identities the asker keys on.
+				with build_progress.measure("start", files=1), child_outputs.read_only(reads=()):
 					self.process = subprocess.Popen(
 						["node", str(CODE_STAMP_WORKER)], cwd=REPO_ROOT, stdin=subprocess.PIPE,
 						stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,

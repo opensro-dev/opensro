@@ -145,8 +145,11 @@ def keep_outcome(key, outcome):
 # One audit process over requests: an outcome per request, in order.
 # ================
 def run_audit(requests):
-	# The audit answers on stdout and writes no file.
-	with child_outputs.read_only():
+	# The audit answers on stdout and writes no file, and reads nothing
+	# but the requests on its stdin (cap110_asset_dependencies.mjs reads
+	# fd 0 only), which the step composed from reads already recorded.
+	# Its code is in the step's code key: this module names the script.
+	with child_outputs.read_only(reads=()):
 		result = subprocess.run(
 			["node", str(AUDIT_SCRIPT)],
 			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
