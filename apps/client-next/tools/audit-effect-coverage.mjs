@@ -1,11 +1,11 @@
 // Whole published-catalog inventory. Admission is not a visual parity claim.
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { readEffectCatalogSync, readEffectProgramSync } from "../../../scripts/lib/effectCatalog.mjs";
+import { publishedAssetExistsSync, readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
 import { effectRecordAlias } from "../src/engine/foundation/animation/effect-record-alias.ts";
 const root = path.resolve( import.meta.dirname, ".." ), out = path.join( root, "temp/artifacts/effect-coverage" );
 fs.mkdirSync( out, { recursive: true } );
@@ -13,7 +13,8 @@ const source = path.join( root, "src/engine/runtime/assets/worker/effects/effect
 	modulePath = path.join( out, "decoder.mjs" );
 await build( { entryPoints: [ source ], outfile: modulePath, bundle: true, platform: "node", format: "esm" } );
 const { createEffectDecoder } = await import( pathToFileURL( modulePath ) );
-const assetRoot = CLIENT_PUBLIC_ROOT, read = p => fs.readFileSync( path.join( assetRoot, "assets", p ) );
+// Published files by public path, loose or packed (the reader owns where).
+const read = p => readPublishedAssetBytesSync( "/assets/" + p );
 const recordBytes = read( "skill/effectRecords.json" ),
 	manifest = JSON.parse( read( "skillfx/manifest.json" ) ),
 	models = manifest.models;
@@ -25,7 +26,7 @@ const report = {
 	inputs: {
 		records: hash( recordBytes ),
 		// Every effect, mesh and texture of the closure, not only its index.
-		programs: hash( JSON.stringify( readEffectCatalogSync( assetRoot ) ) ),
+		programs: hash( JSON.stringify( readEffectCatalogSync() ) ),
 		decoder: hash( fs.readFileSync( modulePath ) )
 	},
 	records: Object.keys( records ).length,
@@ -108,13 +109,13 @@ for ( const resource of [ ...paths ].sort() ) {
 			if ( !Object.keys( manifest.weapons ?? {} ).length ) throw Error( "No equipped weapon resource mappings" );
 			row.admission = { kind: "equipped-weapon", references: Object.keys( manifest.weapons ).length };
 		} else if ( resource.endsWith( ".efp" ) ) {
-			const { bytes, meshes } = readEffectProgramSync( resource, assetRoot );
+			const { bytes, meshes } = readEffectProgramSync( resource );
 			const { model, imagePaths } = decoder.model( decoder.program( bytes ), meshes, resource );
-			const missing = imagePaths.filter( p => !fs.existsSync( path.join( assetRoot, p ) ) );
+			const missing = imagePaths.filter( p => !publishedAssetExistsSync( p ) );
 			if ( missing.length ) throw Error( "Missing textures: " + missing.join( "," ) );
 			row.admission = { kind: "efp", primitives: model.primitives.length, images: imagePaths.length };
 		} else if ( models[resource] ) {
-			if ( !fs.existsSync( path.join( assetRoot, models[resource].glb ) ) ) {
+			if ( !publishedAssetExistsSync( models[resource].glb ) ) {
 				throw Error( "Published model file missing" );
 			}
 			row.admission = { kind: "model-manifest", path: models[resource].glb };
