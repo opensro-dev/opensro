@@ -61,7 +61,7 @@ func TestHonorSourceOffKeepsTheNativeHooks(t *testing.T) {
 			t.Fatalf("SRO_ACTIVITY_HONOR=%q opened an engine (%v, %v)", value, engine, err)
 		}
 		game.installHonorSource()
-		if game.items.HonorWallet != nil || game.items.HonorBuffRank != nil {
+		if game.items.HonorWallet != nil || game.items.HonorBuffRank != nil || game.items.HonorAwards != nil {
 			t.Fatalf("SRO_ACTIVITY_HONOR=%q set an activity shop or arrival hook", value)
 		}
 		if game.mentorInvites.HonorRankRows != nil || game.mentorInvites.HonorRankPointsColumn {
@@ -90,7 +90,7 @@ func TestHonorSourceOnReadsTheEngine(t *testing.T) {
 	}
 	game.honorEngine = engine
 	game.installHonorSource()
-	if game.items.HonorWallet == nil || game.items.HonorBuffRank == nil {
+	if game.items.HonorWallet == nil || game.items.HonorBuffRank == nil || game.items.HonorAwards == nil {
 		t.Fatal("the activity shop or arrival hook is unset")
 	}
 	if game.mentorInvites.HonorRankRows == nil || !game.mentorInvites.HonorRankPointsColumn {

@@ -14,6 +14,7 @@ package action
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
@@ -485,22 +487,99 @@ func TestJobWarPayCapsGold(t *testing.T) {
 
 /*
 ================
-TestJobWarPayLeavesHonorUnpaid
+fakeHonorAwards
 
-This build has no honor system for the Job War: a reward's honor part
-is not paid, the row is still settled, and the notice names only the
-gold and job EXP it credited.
+An Activity Honor engine as the payment sees it: it keeps every award,
+refuses a duplicate (source, reference, character) and answers behind
+while behind is set.
 ================
 */
-func TestJobWarPayLeavesHonorUnpaid(t *testing.T) {
-	rt, c, hooks := jobWarPayFixture(t)
-	reward := jobwar.Reward{Gold: 100, JobExp: 5, Honor: 7}
-	texts := jobWarNoticeTexts(t, rt.PayJobWar(testDivision, c, jobWarPayout(c, jobwar.PayoutHunterBase, 1, reward)))
-	if goldOf(c) != 5100 || c.Job.Exp != 5 || len(hooks.paid) != 1 {
-		t.Fatalf("gold %d exp %d paid %+v", goldOf(c), c.Job.Exp, hooks.paid)
+type fakeHonorAwards struct {
+	awards []honor.Award
+	seen   map[string]bool
+	behind bool
+}
+
+/*
+================
+fakeHonorAwards.Award
+================
+*/
+func (f *fakeHonorAwards) Award(a honor.Award) (honor.AwardResult, error) {
+	if f.behind {
+		return honor.AwardResult{}, honor.ErrScheduleBehind
 	}
-	if want := []string{"Caravan reward: 100 gold, 5 job EXP."}; !reflect.DeepEqual(texts, want) {
-		t.Fatalf("notice %q, want %q", texts, want)
+	key := fmt.Sprintf("%s|%s|%d", a.Source, a.Ref, a.CharacterID)
+	if f.seen[key] {
+		return honor.AwardResult{Duplicate: true}, nil
+	}
+	if f.seen == nil {
+		f.seen = map[string]bool{}
+	}
+	f.seen[key] = true
+	f.awards = append(f.awards, a)
+	return honor.AwardResult{Granted: a.Points}, nil
+}
+
+/*
+================
+TestJobWarPayHonorThroughActivityHonor
+
+With Activity Honor off the reward is the classic one: gold and job EXP,
+no honor, and a notice that names none; with it on, the points go to
+the payout's character under the payout's key, once, however often the
+payment runs, and the notice names them.
+================
+*/
+func TestJobWarPayHonorThroughActivityHonor(t *testing.T) {
+	rt, c, _ := jobWarPayFixture(t)
+	reward := jobwar.Reward{Gold: 100, JobExp: 5, Honor: 7}
+	off := jobWarNoticeTexts(t, rt.PayJobWar(testDivision, c, jobWarPayout(c, jobwar.PayoutHunterBase, 1, reward)))
+	if goldOf(c) != 5100 || c.Job.Exp != 5 {
+		t.Fatalf("honor off: gold %d exp %d", goldOf(c), c.Job.Exp)
+	}
+	if want := []string{"Caravan reward: 100 gold, 5 job EXP."}; !reflect.DeepEqual(off, want) {
+		t.Fatalf("honor off: notice %q, want %q", off, want)
+	}
+	awards := &fakeHonorAwards{}
+	rt.HonorAwards = awards
+	p := jobWarPayout(c, jobwar.PayoutHunterBonus, 1, reward)
+	on := jobWarNoticeTexts(t, rt.PayJobWar(testDivision, c, p))
+	if want := []string{"Caravan reward: 100 gold, 5 job EXP, 7 honor."}; !reflect.DeepEqual(on, want) {
+		t.Fatalf("honor on: notice %q, want %q", on, want)
+	}
+	rt.PayJobWar(testDivision, c, p)
+	want := []honor.Award{{CharacterID: c.ID, Source: jobWarHonorSource, Ref: jobWarPayoutKey(p), Points: 7}}
+	if !reflect.DeepEqual(awards.awards, want) {
+		t.Fatalf("honor awards %+v, want %+v", awards.awards, want)
+	}
+}
+
+/*
+================
+TestJobWarPayHonorBehindRetries
+
+An honor award the engine delays leaves the row unpaid while the gold
+and job EXP stand; the retry credits nothing again, awards the honor
+and only then marks the row paid.
+================
+*/
+func TestJobWarPayHonorBehindRetries(t *testing.T) {
+	rt, c, hooks := jobWarPayFixture(t)
+	awards := &fakeHonorAwards{behind: true}
+	rt.HonorAwards = awards
+	p := jobWarPayout(c, jobwar.PayoutHunterBase, 1, jobwar.Reward{Gold: 100, JobExp: 5, Honor: 7})
+	rt.PayJobWar(testDivision, c, p)
+	if goldOf(c) != 5100 || c.Job.Exp != 5 || len(hooks.paid) != 0 || len(awards.awards) != 0 {
+		t.Fatalf("delayed honor: gold %d exp %d paid %+v awards %+v", goldOf(c), c.Job.Exp, hooks.paid, awards.awards)
+	}
+	awards.behind = false
+	rt.PayJobWar(testDivision, c, p)
+	if goldOf(c) != 5100 || c.Job.Exp != 5 {
+		t.Fatalf("the retry credited again: gold %d exp %d", goldOf(c), c.Job.Exp)
+	}
+	if len(awards.awards) != 1 || awards.awards[0].Points != 7 || len(hooks.paid) != 1 {
+		t.Fatalf("after the retry: awards %+v, paid %+v", awards.awards, hooks.paid)
 	}
 }
 
@@ -597,20 +676,21 @@ func TestJobWarPayoutNoticeIsForPlayers(t *testing.T) {
 TestJobWarRewardNoticeNamesOnlyWhatItPays
 
 The payment line leaves out every part at zero: a kill's gold-only row,
-a thief sale's gold (no job EXP), a full row.
+a thief sale's gold and honor (no job EXP), a full row.
 ================
 */
 func TestJobWarRewardNoticeNamesOnlyWhatItPays(t *testing.T) {
 	for _, c := range []struct {
-		gold, exp int64
-		want      string
+		gold, exp, honor int64
+		want             string
 	}{
-		{10_000_000, 0, "Caravan reward: 10000000 gold."},
-		{100, 5, "Caravan reward: 100 gold, 5 job EXP."},
+		{10_000_000, 0, 0, "Caravan reward: 10000000 gold."},
+		{24_000_000, 0, 4, "Caravan reward: 24000000 gold, 4 honor."},
+		{100, 5, 7, "Caravan reward: 100 gold, 5 job EXP, 7 honor."},
 	} {
-		got := jobWarNoticeTexts(t, []wire.Frame{jobWarRewardFrame(c.gold, c.exp)})
+		got := jobWarNoticeTexts(t, []wire.Frame{jobWarRewardFrame(c.gold, c.exp, c.honor)})
 		if len(got) != 1 || got[0] != c.want {
-			t.Fatalf("reward %d/%d: %q, want %q", c.gold, c.exp, got, c.want)
+			t.Fatalf("reward %d/%d/%d: %q, want %q", c.gold, c.exp, c.honor, got, c.want)
 		}
 	}
 }

@@ -1233,6 +1233,12 @@ type Runtime struct {
 	// (the native default) adds no reconcile.
 	HonorBuffRank func(division string, charID int64) uint8
 
+	// HonorAwards is the Activity Honor engine's award door (port-only,
+	// SRO_ACTIVITY_HONOR; game/honor): an activity's honor reward is
+	// credited through it, once per (source, reference, character). Nil
+	// (the switch off, the native default) credits no activity honor.
+	HonorAwards HonorAwarder
+
 	// jobWarGoodsLifetime is the ground life of the Job War caravan's
 	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).
 	jobWarGoodsLifetime atomic.Int64
@@ -1433,4 +1439,17 @@ func NewRuntime(deps Dependencies, monsters *simulation.MonsterState) *Runtime {
 	rt.FlagWarMatchStart = rt.startFlagWarMatch
 
 	return rt
+}
+
+/*
+================
+HonorAwarder
+
+What an activity needs of the Activity Honor engine (honor.Engine): one
+award, refused as a duplicate when its (source, reference, character)
+was already credited.
+================
+*/
+type HonorAwarder interface {
+	Award(a honor.Award) (honor.AwardResult, error)
 }

@@ -26374,9 +26374,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							a => ({ id: a.id, title: a.title, depth: 1 })
 						) :
 						guideTab === "general" ?
-						withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).filter( a =>
-							a.depth === 0 || guideGroups.has( a.parent )
-						) :
+						withJobWarGuide( guideData.general, guideData.jobWar, {
+							jobWar: game?.jobWarGuide === true,
+							honor: game?.activityHonor === true
+						} ).filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
 						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
 					guideIndexScroll = Math.min( guideIndexScroll, Math.max( 0, rows.length - 11 ) );
 					rows.slice( Math.round( guideIndexScroll ), Math.round( guideIndexScroll ) + 11 ).forEach(
@@ -26455,9 +26456,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const article = guideTab === "events" ?
 					guideData.articles.find( a => a.id === guideEvent ) :
 					guideTab === "general" ?
-					withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).find( a =>
-						a.id === guideEvent
-					) :
+					withJobWarGuide( guideData.general, guideData.jobWar, {
+						jobWar: game?.jobWarGuide === true,
+						honor: game?.activityHonor === true
+					} ).find( a => a.id === guideEvent ) :
 					questRows.find( a => a.id === guideEvent );
 				if ( guideEvent === 0 ) {
 					authoredImage( nodes.GDR_GUIDE_STARTPGDECO!, gx, gy );

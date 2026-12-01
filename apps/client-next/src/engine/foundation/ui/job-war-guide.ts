@@ -8,8 +8,10 @@ native help index has no row for it. Its articles are written here in the
 native article markup (SML2, strong, BR) and join the general guide's
 articles only when the shard publishes the switch at world entry
 (GameplayState.jobWarGuide). The amounts mirror the shipped
-apps/server/config/jobwar/jobwar.json; change both together. The event
-pays no honor points in this build, so the guide names none.
+apps/server/config/jobwar/jobwar.json; change both together. The honor
+points are named only when the shard also runs Activity Honor
+(SRO_ACTIVITY_HONOR, GameplayState.activityHonor): without it the Job War
+pays no honor.
 
 ===========================================================================
 */
@@ -26,12 +28,26 @@ JobWarArticle
 
 An article's title and its lines; an empty line is a blank line and a
 line in square brackets is a section heading, as the native articles
-write them.
+write them. A line naming honor points has a plain twin for a shard
+without Activity Honor.
 ================
 */
+type JobWarLine = string | { readonly honor: string; readonly plain: string; };
 interface JobWarArticle {
 	readonly title: string;
-	readonly lines: readonly string[];
+	readonly lines: readonly JobWarLine[];
+}
+
+/*
+================
+JobWarGuides
+
+The category in both shapes: with the honor points, and without them.
+================
+*/
+export interface JobWarGuides {
+	readonly honor: readonly GuideArticle[];
+	readonly plain: readonly GuideArticle[];
 }
 
 const ARTICLES = [
@@ -124,12 +140,19 @@ const ARTICLES = [
 		title: "Rewards",
 		lines: [
 			"[Hunters]",
-			"- Escort (11 min): 100,000,000 gold, 4,000 job EXP",
+			{
+				honor: "- Escort (11 min): 100,000,000 gold, 4,000 job EXP, 20 honor points",
+				plain: "- Escort (11 min): 100,000,000 gold, 4,000 job EXP"
+			},
 			"- Escort bonus (14 min): 2,000 job EXP",
 			"- Per thief killed: 10,000,000 gold",
 			"",
 			"[Thieves]",
-			"- Per star of goods sold: 12,000,000 gold, at most 160,000,000 gold a run",
+			{
+				honor:
+					"- Per star of goods sold: 12,000,000 gold and 2 honor points, at most 160,000,000 gold and 20 honor points a run",
+				plain: "- Per star of goods sold: 12,000,000 gold, at most 160,000,000 gold a run"
+			},
 			"- Per hunter killed: 10,000,000 gold",
 			"- The merchant also pays the usual price and job EXP for the goods.",
 			"",
@@ -145,11 +168,15 @@ const ARTICLES = [
 articleMarkup
 
 The native article shape: a numbered strong title, a blank line, then
-the lines separated by BR, section headings in strong.
+the lines separated by BR, section headings in strong; honor picks the
+honor twin of a line that has one.
 ================
 */
-function articleMarkup( index: number, article: JobWarArticle ): string {
-	const lines = article.lines.map( line => line.startsWith( "[" ) ? "<strong>" + line + "</strong>" : line );
+function articleMarkup( index: number, article: JobWarArticle, honor: boolean ): string {
+	const lines = article.lines.map( line => {
+		const text = typeof line === "string" ? line : honor ? line.honor : line.plain;
+		return text.startsWith( "[" ) ? "<strong>" + text + "</strong>" : text;
+	} );
 	return "<sml2><strong>" + (index + 1) + ". " + article.title + "</strong><br><br>" + lines.join( "<br>" ) +
 		"</sml2>";
 }
@@ -162,7 +189,7 @@ The category row, then its articles (ids 14001 on), in the shape
 generalGuideArticles gives the native rows.
 ================
 */
-export function jobWarGuideArticles(): readonly GuideArticle[] {
+function jobWarGuideArticles( honor: boolean ): readonly GuideArticle[] {
 	return [
 		{
 			id: JOB_WAR_GUIDE_CATEGORY,
@@ -174,7 +201,7 @@ export function jobWarGuideArticles(): readonly GuideArticle[] {
 		...ARTICLES.map( ( article, i ) => ({
 			id: JOB_WAR_GUIDE_CATEGORY + i + 1,
 			title: article.title,
-			tokens: guideTokens( articleMarkup( i, article ) ),
+			tokens: guideTokens( articleMarkup( i, article, honor ) ),
 			parent: JOB_WAR_GUIDE_CATEGORY,
 			depth: 1 as const
 		}) )
@@ -183,18 +210,29 @@ export function jobWarGuideArticles(): readonly GuideArticle[] {
 
 /*
 ================
+jobWarGuides
+================
+*/
+export function jobWarGuides(): JobWarGuides {
+	return { honor: jobWarGuideArticles( true ), plain: jobWarGuideArticles( false ) };
+}
+
+/*
+================
 withJobWarGuide
 
 The general guide's rows for this shard: the native ones, followed by the
-Job War category when the shard runs it.
+Job War category when the shard runs it, naming honor points only when
+it runs Activity Honor too.
 ================
 */
 export function withJobWarGuide(
 	general: readonly GuideArticle[],
-	jobWar: readonly GuideArticle[],
-	on: boolean
+	guides: JobWarGuides,
+	shard: { readonly jobWar: boolean; readonly honor: boolean; }
 ): readonly GuideArticle[] {
-	if ( !on ) return general;
+	if ( !shard.jobWar ) return general;
+	const jobWar = shard.honor ? guides.honor : guides.plain;
 	if ( general.some( a => jobWar.some( j => j.id === a.id ) ) ) throw Error( "Job War guide id taken" );
 	return [ ...general, ...jobWar ];
 }
