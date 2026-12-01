@@ -134,9 +134,13 @@ class TempleEntryImportTest(unittest.TestCase):
 				mock.patch.object(entry.avatars, "open_archives", return_value=({"Media": (None, None)}, {})), \
 				mock.patch.object(entry.later_tables.Archive, "media", return_value=read), \
 				mock.patch.object(entry.shared, "copy_asset_closure", return_value=[]), \
-				mock.patch.object(entry.shared, "copy_resource_closure", return_value=[]):
+				mock.patch.object(entry.shared, "copy_resource_closure", return_value=[]) as closure:
 				first = entry.add_temple_entry(base, native, output, on)
 				second = entry.add_temple_entry(base, native, output, on)
+			# The pillars' models are seeded under Data's res/ folder, where the
+			# archive keeps them; a bare model column path misses.
+			self.assertIn({("Data", "res/quest/red_ins_quest_teleport.bsr")},
+				[call.args[0] for call in closure.call_args_list])
 			self.assertEqual(first["characters"], second["characters"])
 			self.assertEqual(first["items"], second["items"])
 			self.assertEqual(len(first["characters"]), 21)

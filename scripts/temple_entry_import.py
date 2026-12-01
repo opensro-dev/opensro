@@ -205,7 +205,7 @@ def add_temple_entry(vsro_root, native, output, env=os.environ):
 		holes = stage_holes(read, archives, native, output, prior)
 		# Models join the same resource closure as ordinary later monsters.
 		model_assets = shared.copy_resource_closure(
-			{("Data", shared.normalized_path(row[characters.MODEL_COLUMN])) for row in refs.values()},
+			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
 			native, output, archives, posture=shared.WALK_EVERYTHING)
 
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))
