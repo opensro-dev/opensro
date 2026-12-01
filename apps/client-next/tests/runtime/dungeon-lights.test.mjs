@@ -85,9 +85,10 @@ test("channels follow RenderLight_ApplyLight1: ambient over 1.67, the rest raw",
 	assert.equal( light.range, 120 );
 });
 
-test("an entry without a quadratic term binds the native 0", () => {
-	// A tab or archive that predates the field: absent reads as the D3D
-	// Attenuation2 default the original leaves at 0.
+test("an entry without a quadratic term binds a zero quadratic term", () => {
+	// Region JSON built before the field existed omits it: the binding
+	// falls back to 0. Not native - the builder (0xAD19F0) always copies
+	// the DOF's third scalar - only a tolerance for stale assets.
 	const light = dungeonPointLight(
 		[ [ {
 			name: "legacy",

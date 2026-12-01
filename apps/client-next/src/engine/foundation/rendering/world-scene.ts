@@ -39,7 +39,8 @@ worldSceneBytes
 Validate before copying. Count owned arrays, selection scratch and retained
 interleaved vertices; caller-owned metadata is never retained by admission.
 A dungeon block light's optional quadratic attenuation term, when present,
-must be finite (absent reads as 0, the native default).
+must be finite (absent reads as 0: a fallback for region JSON built before
+the field existed, not a native default).
 ================
 */
 export function worldSceneBytes( scene: WorldScene | null ): number {
