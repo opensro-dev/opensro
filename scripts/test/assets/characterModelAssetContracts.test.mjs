@@ -703,12 +703,22 @@ test("Qin-Shi Emperor Tomb .cpd compound models and skillaniset2 overlay bake cl
 
 		process.env.SRO_QINSHI_TOMB = "1";
 		const onEffectTable = buildEffectRecordTable( textdataDir, skillEffectPath );
-		for ( const cols of tombSkillRows ) {
-			assert.ok(
-				onEffectTable.table[Number( cols[1] )] !== undefined,
-				`SRO_QINSHI_TOMB=1 missing effect record for ${cols[1]} (${cols[3]})`
-			);
-		}
+		// The generals' fourth skill (#2960) has no animation set in v1.150; a
+		// variant stages the eight from the later client
+		// (tomb_general_skills_import.py, #5009). A plain v1.150 tree keeps the
+		// skills without a swing; any other tomb skill without one fails here.
+		const laterOnly = /^MSKILL_TQ_(?:TOMB|SNAKE)GENERAL[1-4]_ATTACK07$/;
+		const unpresented = tombSkillRows.filter( ( cols ) => onEffectTable.table[Number( cols[1] )] === undefined );
+		assert.deepEqual(
+			unpresented.filter( ( cols ) => !laterOnly.test( cols[3] ) ).map( ( cols ) => `${cols[1]} (${cols[3]})` ),
+			[],
+			"SRO_QINSHI_TOMB=1 tomb skills without an effect record"
+		);
+		const laterOnlyRows = tombSkillRows.filter( ( cols ) => laterOnly.test( cols[3] ) );
+		assert.ok(
+			unpresented.length === 0 || unpresented.length === laterOnlyRows.length,
+			`the later-only summons stage together or not at all: ${unpresented.length} of ${laterOnlyRows.length} lack a set`
+		);
 
 		const thiefOut = resourceGlbOutput( "res/mob/qinshi/thief_01.cpd", {
 			namespace: "npc",
