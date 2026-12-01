@@ -27,6 +27,7 @@
 		"mall-avatars": "cache",
 		"named-paths-hash-cache.json": "cache",
 		"native-character-texture-hash-cache.json": "cache",
+		"outdoor-file-digests.json": "cache",
 		"outdoorPayloadVerdicts.json": "cache",
 		"pack-member-gzip": "cache",
 		"pets": "cache",
