@@ -128,6 +128,11 @@ test("the later client's party summon lines complete the v1.150 table", () => {
 	assert.match( entries.UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE, /^Inventory .* 32 rooms/ );
 	assert.match( entries.UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE, /^Personal Storage .* 30 rooms/ );
 	assert.equal( entries.UIIT_STT_STORAGE_EXPANSION_USE_ERORR, "Limit is reached, unable to use it." );
+	// The v1.188 client's Dimension Hole use question.
+	assert.equal(
+		entries.UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE,
+		"Will you create the gate to the Forgotten World?"
+	);
 	// Fill-if-blank only: a shipped row would win over the completion.
 	const shipped = { UIIT_PAG_PARTY_SUMMON: "Shipped" };
 	completeUiText( shipped );
