@@ -185,7 +185,7 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 		}
 	}
 
-	result := TemplateFromParts(refs, nests)
+	result := TemplateFromParts(refs, nests).withTempleEntry(template)
 	result.EvidenceMatches = template.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	return result, nil

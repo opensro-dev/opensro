@@ -16,10 +16,14 @@ this file pins the switch contract the boot sees.
 package monster
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/world/temple"
 )
 
 /*
@@ -123,6 +127,128 @@ func TestTempleOnLoadsInstalledPopulation(t *testing.T) {
 	}
 	if got.Nests[1].WorldCode != "INS_GOD_FLAME_71_80_LEVEL_2" {
 		t.Fatalf("installed nest joined %q, want INS_GOD_FLAME_71_80_LEVEL_2", got.Nests[1].WorldCode)
+	}
+}
+
+/*
+================
+templeEntryEnvyTemplate
+
+The entry template both Envy boot tests stage: the seven pillar references
+and one ENVY_DROP kind whose original reference is MOB_GOD_GHOST_ENVY_A1,
+plus one tactics row per pillar codename.
+================
+*/
+func templeEntryEnvyTemplate() (Template, map[string]TacticsControls) {
+	template := tombTemplate("MOB_GOD_SOLDIER", 70, 0)
+	codenames := temple.PillarCodenames()
+	controls := make(map[string]TacticsControls, len(codenames)+1)
+	for index, code := range codenames {
+		id := uint32(index + 1)
+		template.Refs[id] = MonsterRef{RefObjID: id, Codename: code, Level: 70, MaxHP: 100}
+		controls[code] = TacticsControls{ID: uint32(43000 + index), ObjectID: id, SightRange: 100}
+	}
+	template.Refs[templeEntryEnvyID] = MonsterRef{RefObjID: templeEntryEnvyID,
+		Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", OriginalCodename: "MOB_GOD_GHOST_ENVY_A1", Level: 70, MaxHP: 100}
+	return template, controls
+}
+
+// The staged ENVY_DROP reference both Envy boot tests name, and the object
+// and tactics row its original reference's default tactics resolve to.
+const (
+	templeEntryEnvyID        = 100
+	templeEntryEnvyTacticsID = 43420
+	templeEntryEnvyObjectID  = 36305
+)
+
+/*
+================
+TestTempleEntryRefusesEnvyWithoutTactics
+
+forgotten-world-envy-aggression-v1188.md claim 2: a staged Envy kind with
+neither its own tactics row nor its original reference's would spawn
+passive, so the entry refuses boot by name before the triggers load.
+================
+*/
+func TestTempleEntryRefusesEnvyWithoutTactics(t *testing.T) {
+	template, controls := templeEntryEnvyTemplate()
+	data, err := json.Marshal(controls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, templePopulationFile), templeSource(t, "MOB_GOD_SOLDIER", 70, 0), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "temple-entry-tactics.txt"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvCap110Monsters, "on")
+	t.Setenv(EnvForgottenWorldEntry, "on")
+	_, err = AppendTemple(template, dir, true)
+	if err == nil || !strings.Contains(err.Error(), "missing tactics for MOB_GOD_PILLAR_ENVY_DROP_35_50") {
+		t.Fatalf("an Envy kind without tactics booted: %v", err)
+	}
+}
+
+/*
+================
+TestTempleEntryAttachesEnvyTactics
+
+The other half of claim 2: with every kind's tactics staged, boot attaches
+the Envy's original reference row to the staged child, and a later
+population append keeps it.
+================
+*/
+func TestTempleEntryAttachesEnvyTactics(t *testing.T) {
+	template, controls := templeEntryEnvyTemplate()
+	controls["MOB_GOD_GHOST_ENVY_A1"] = TacticsControls{ID: templeEntryEnvyTacticsID,
+		ObjectID: templeEntryEnvyObjectID, SightRange: 400, AggressType: 0}
+	tactics, err := json.Marshal(controls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worlds := make(map[string]any, temple.LastWorldID-temple.FirstWorldID+1)
+	for world := temple.FirstWorldID; world <= temple.LastWorldID; world++ {
+		worlds[strconv.Itoa(world)] = []any{map[string]any{
+			"id": 370 + world - temple.FirstWorldID, "codeName": "TRI_NOTICE", "repeat": true,
+			"event": "WORLD_ENTRANCE",
+			"actions": []any{map[string]any{
+				"kind": "MESSAGE_SYSTEM_WINDOW", "delayMs": 0,
+				"text": "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR", "target": "EVENT_USER",
+			}},
+		}}
+	}
+	triggers, err := json.Marshal(map[string]any{
+		"format": "opensro-temple-trigger-source-v1", "sourceSHA256": "test",
+		"worlds":  worlds,
+		"notices": []any{"UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{
+		templePopulationFile:       templeSource(t, "MOB_GOD_SOLDIER", 70, 0),
+		"temple-entry-tactics.txt": tactics,
+		"temple-triggers.json":     triggers,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(EnvCap110Monsters, "on")
+	t.Setenv(EnvForgottenWorldEntry, "on")
+	got, err := AppendTemple(template, dir, true)
+	if err != nil {
+		t.Fatalf("staged entry refused: %v", err)
+	}
+	if row := got.TempleSummonControls[templeEntryEnvyID]; row.ID != templeEntryEnvyTacticsID {
+		t.Fatalf("Envy tactics = %+v, want row %d", row, templeEntryEnvyTacticsID)
+	}
+	rebuilt := got.WithAdditionalNests([]NestRow{{MaxCount: 1}})
+	if row := rebuilt.TempleSummonControls[templeEntryEnvyID]; row.ID != templeEntryEnvyTacticsID || row.SightRange != 400 {
+		t.Fatalf("a rebuild dropped the Envy tactics: %+v", row)
 	}
 }
 
