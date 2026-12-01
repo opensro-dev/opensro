@@ -92,6 +92,21 @@ export async function trackReads( step, { complete = false } = {} ) {
 
 /*
 ================
+untracked
+
+Runs step() outside every read scope, so nothing it reads is an input of
+the step that called it. Only for state that speeds a build up and
+never decides its bytes: a hash cache whose every answer is checked
+against the file's size and mtime. Recorded as an input, such a file
+staled its reader whenever the build itself rewrote it.
+================
+*/
+export function untracked( step ) {
+	return scope.exit( step );
+}
+
+/*
+================
 noteRead
 
 Called by a reader with a file it opened or probed: a read of every
