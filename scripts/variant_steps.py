@@ -441,8 +441,12 @@ class Runner:
 		self.steps: list[dict] = []
 		self.journal: list[dict] | None = None
 		# How many of the journal's steps are this build's steps, in
-		# order (load): only those can be judged; the rest are undone.
+		# order (load): those keep their files where they lie. The rest
+		# are undone, and each that is still a step of this build keeps
+		# its record by name (behind): it is laid back from the store,
+		# not run, when what it read is what it read then.
 		self.matched = 0
+		self.behind: dict[str, dict] = {}
 		# The journal's arguments as it keys them (a path inside the
 		# staging relative to it, variant_stamp.portable_path) and as
 		# the driver gave them (located): load sets both.
@@ -547,7 +551,12 @@ class Runner:
 		matched = 0
 		while matched < min(len(entries), len(names)) and entries[matched].get("name") == names[matched]:
 			matched += 1
-		if matched == 0:
+		# A step of this build behind the first change in the list: its
+		# record no longer sits where the step does, and is found by name.
+		registered = {step["name"]: step for step in self.steps[matched:]}
+		behind = {entry.get("name"): self.modern_entry(registered[entry.get("name")], entry)
+			for entry in entries[matched:] if entry.get("name") in registered}
+		if matched == 0 and not behind:
 			return False
 		if body.get("partial") and matched == len(entries):
 			# A build that stopped part way (a failed step, a kill) left its
@@ -556,11 +565,17 @@ class Runner:
 			print(f"variant steps: resuming after {names[matched - 1]}: "
 				  f"{matched} of {len(names)} steps settled by the last build", flush=True)
 		elif matched < len(names) or matched < len(entries):
-			print(f"variant steps: the step list changed after {names[matched - 1]}: "
-				  f"{matched} of {len(names)} steps keep their record", flush=True)
+			# Inserting, removing or splitting a step used to end what could
+			# be kept at that step: every step behind it ran again, whatever
+			# it read. r-3e603747c's checkpoint met two new steps in place 20
+			# of 54 and had 35 importers to run for them (#4337).
+			print(f"variant steps: the step list changed after {names[matched - 1] if matched else 'nothing'}: "
+				  f"{matched} of {len(names)} steps keep their place, {len(behind)} behind it keep their record by name",
+				  flush=True)
 		kept = [self.modern_entry(step, entry) for step, entry in zip(self.steps[:matched], entries[:matched])]
 		self.journal = kept + entries[matched:]
 		self.matched = matched
+		self.behind = behind
 		return True
 
 	# ================
@@ -856,7 +871,18 @@ class Runner:
 				lines.append((step["name"], "stale: " + ", ".join(moved)))
 			state = chain(state, entry["effect"])
 			tree.apply(entry["effect"])
-		lines += [(step["name"], "new in the step list: runs") for step in self.steps[self.matched:]]
+		for step in self.steps[self.matched:]:
+			entry = self.behind.get(step["name"])
+			if entry is None:
+				lines.append((step["name"], "new in the step list: runs"))
+				continue
+			# What the steps in front of it will leave is not known until they
+			# settle, so only the parts that do not depend on the tree are judged.
+			now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), None)
+			was = entry.get("parts") or {}
+			moved = [name for name in now if name != "state" and was.get(name) != now[name]] if was else ["result not journaled"]
+			lines.append((step["name"], "stale: " + ", ".join(moved) if moved
+				else "moved in the step list: laid back from the store if what it read is unchanged"))
 		return lines
 
 	# ================
@@ -1099,7 +1125,14 @@ class Runner:
 	# ================
 	def settle_step(self, index: int):
 		step = self.steps[index]
-		entry = None if self.fresh or index >= self.matched else self.journal[index]
+		if self.fresh:
+			entry = None
+		elif index < self.matched:
+			entry = self.journal[index]
+		else:
+			# Behind a change in the step list: judged below by its own key,
+			# against the tree the steps in front of it really left.
+			entry = self.behind.get(step["name"])
 		if entry is not None and index < self.first:
 			if self.legacy_staging is not None and step["later"]:
 				entry = self.modern_entry(step, entry, tuple(step["later"]()))

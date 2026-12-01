@@ -127,9 +127,10 @@ class VariantSteps(unittest.TestCase):
 	# #4598 split one step into several, and the journal, required to
 	# name the same steps whole, was thrown away: r204n laid the whole
 	# variant down again (#4337). The steps in front of the change
-	# replay; the split step's old files are undone and the new steps
-	# and everything after them run. Removing the new steps again keeps
-	# the front too.
+	# keep their place; the split step's old files are undone and the
+	# new steps run. The step behind them read nothing they wrote, so
+	# it is laid back from the store, not run. Removing the new steps
+	# again keeps the front too.
 	# ================
 	def test_a_split_step_keeps_the_steps_in_front(self):
 		counters: dict = {}
@@ -145,18 +146,67 @@ class VariantSteps(unittest.TestCase):
 		output = io.StringIO()
 		with contextlib.redirect_stdout(output):
 			run_build(self.variant, [front, left, right, after])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 		self.assertFalse((tree / "whole.txt").exists())
 		self.assertEqual(sorted(p.name for p in tree.iterdir()), ["after.txt", "front.txt", "left.txt", "right.txt"])
-		self.assertIn("the step list changed after front: 1 of 4 steps keep their record", output.getvalue())
+		self.assertEqual((tree / "after.txt").read_bytes(), b"a")
+		self.assertIn("the step list changed after front: 1 of 4 steps keep their place, 1 behind it keep their record by name",
+			output.getvalue())
+		self.assertIn("step after: replayed", output.getvalue())
 
 		run_build(self.variant, [front, left, right, after])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 
 		with contextlib.redirect_stdout(io.StringIO()):
 			run_build(self.variant, [front, left])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 		self.assertEqual(sorted(p.name for p in tree.iterdir()), ["front.txt", "left.txt"])
+
+	# ================
+	# test_a_step_behind_an_inserted_one_runs_only_when_it_read_what_changed
+	#
+	# Inserting a step must not end what the steps behind it keep
+	# (#4337): each is judged by what it read of the tree. One that
+	# read a file the new step wrote runs; one that read a file nobody
+	# touched is laid back from the store.
+	# ================
+	def test_a_step_behind_an_inserted_one_runs_only_when_it_read_what_changed(self):
+		counters: dict = {}
+		tree = self.variant / "extracted"
+		front = self.write_step(counters, "front", "table.txt", b"1", {"n": 1})
+
+		def reader(name, source):
+			def body():
+				counters[name] = counters.get(name, 0) + 1
+				(tree / f"{name}.txt").write_bytes((tree / source).read_bytes() + b"!")
+				return {"read": source}
+			return (name, body, ())
+
+		def inserted():
+			counters["inserted"] = counters.get("inserted", 0) + 1
+			(tree / "added.txt").write_bytes(b"new")
+			(tree / "table.txt").write_bytes(b"12")
+			return {"n": 2}
+
+		other = self.write_step(counters, "other", "other.txt", b"o", {"n": 3})
+		steps = [front, other, reader("reads-table", "table.txt"), reader("reads-other", "other.txt")]
+		run_build(self.variant, steps)
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			run_build(self.variant, [steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters, {"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1})
+		self.assertEqual((tree / "reads-table.txt").read_bytes(), b"12!")
+		self.assertEqual((tree / "reads-other.txt").read_bytes(), b"o!")
+		self.assertIn("step reads-table: stale: state", output.getvalue())
+		# The same list again: nothing runs, and a step put first keeps the rest too.
+		run_build(self.variant, [steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters, {"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1})
+		lead = self.write_step(counters, "lead", "lead.txt", b"l", {"n": 0})
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, [lead, steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters,
+			{"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1, "lead": 1})
+		self.assertEqual((tree / "reads-table.txt").read_bytes(), b"12!")
 
 	# ================
 	# test_source_change_reruns_the_reader_and_changed_downstream_only
