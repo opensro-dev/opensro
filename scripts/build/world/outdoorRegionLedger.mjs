@@ -44,7 +44,8 @@ provenance, so it cannot validate a region under any builder.
 ===========================================================================
 */
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -112,7 +113,7 @@ export async function withOutdoorPublicationLock( options, action ) {
 		throw new Error( "Nested outdoor action requested different publication roots" );
 	}
 	const locks = [];
-	const context = { paths: lockPaths, active: true };
+	const context = { paths: lockPaths, active: true, token: randomUUID() };
 	try {
 		for ( const name of lockPaths ) {
 			const db = new DatabaseSync( name );
@@ -141,8 +142,90 @@ so the Python producers of an extracted tree exclude this builder.
 export function outdoorRootLockPath( root ) {
 	mkdirSync( root, { recursive: true } );
 	const canonical = realpathSync( root );
-	const named = process.platform === "win32" ? canonical.toLowerCase() : canonical;
-	return path.join( path.dirname( canonical ), `.outdoor-lock-${sha256Hex( named ).slice( 0, 24 )}.sqlite` );
+	return path.join(
+		path.dirname( canonical ),
+		`.outdoor-lock-${sha256Hex( canonicalRootName( root ) ).slice( 0, 24 )}.sqlite`
+	);
+}
+
+/*
+================
+canonicalRootName
+
+A root's canonical path, folded to lower case on Windows, where two
+spellings name one folder.
+================
+*/
+function canonicalRootName( root ) {
+	const canonical = realpathSync( root );
+	return process.platform === "win32" ? canonical.toLowerCase() : canonical;
+}
+
+/*
+================
+producerGeneration
+
+What the producers of an extracted tree say they last wrote: the
+client extraction's record (extracted/.opensro-preparation.json) and,
+for a variant, the variant build's stamp (<variant>/.state/
+variant-stamp.json). A producer that rewrote the tree rewrote these,
+so identities established before it ran no longer bind.
+================
+*/
+function producerGeneration( extractedRootPath ) {
+	const records = [
+		path.join( extractedRootPath, ".opensro-preparation.json" ),
+		path.join( path.dirname( extractedRootPath ), ".state", "variant-stamp.json" )
+	];
+	return records.map( ( file ) => {
+		try {
+			return sha256Hex( readFileSync( file ) );
+		} catch ( error ) {
+			if ( error?.code === "ENOENT" ) return "absent";
+			throw error;
+		}
+	} ).join( "+" );
+}
+
+/*
+================
+preparedContextBinding
+
+What a prepared context is valid for: the action that established it
+(the publication lock's token, or "unlocked" for a standalone reader),
+the three roots, the parser identity that keyed its usage rows and the
+producer generation of the extracted tree. It is part of the context's
+generation stamp, so a context carried into another action, root,
+parser or producer generation fails its check.
+================
+*/
+function preparedContextBinding( options ) {
+	const action = writerContext.getStore();
+	return [
+		`action=${action?.active ? action.token : "unlocked"}`,
+		`records=${canonicalRootName( outdoorRecordsRoot( options.recordsRoot ) )}`,
+		`extracted=${canonicalRootName( options.extractedRoot )}`,
+		`public=${canonicalRootName( options.publicRoot )}`,
+		`parser=${options.parserIdentity ?? ""}`,
+		`producer=${producerGeneration( options.extractedRoot )}`
+	].join( "\n" );
+}
+
+/*
+================
+preparedContextGeneration
+
+The generation stamp of a prepared context: its binding, the two
+producer manifests' digests, the tile catalogue and every prepared
+sector's .o2 content hash.
+================
+*/
+function preparedContextGeneration( binding, context ) {
+	return sha256Hex(
+		`${binding}\n${context.renderDigest}:${context.tileDigest}:${context.indexDigest}:` +
+			[ ...context.o2HashById ].sort( ( [a], [b] ) => compareText( a, b ) )
+				.map( ( [id, hash] ) => `${id}=${hash}` ).join( "\n" )
+	);
 }
 
 /*
@@ -1288,11 +1371,13 @@ export async function prepareRegionSharedContext(
 	// context re-derives the stamp from the context's own fields
 	// before trusting it (findStaleOutdoorRegions), so a context
 	// assembled from mixed generations has no standing.
-	const generation = sha256Hex(
-		`${renderDigest}:${tileDigest}:${indexDigest}:` +
-			[ ...o2HashById ].sort( ( [a], [b] ) => compareText( a, b ) )
-				.map( ( [id, hash] ) => `${id}=${hash}` ).join( "\n" )
-	);
+	const binding = preparedContextBinding( {
+		recordsRoot,
+		extractedRoot: extractedRootPath,
+		publicRoot: publicRootPath,
+		parserIdentity
+	} );
+	const generation = preparedContextGeneration( binding, { renderDigest, tileDigest, indexDigest, o2HashById } );
 	return {
 		recordsRoot,
 		index,
@@ -1494,13 +1579,17 @@ export async function findStaleOutdoorRegions( options = {} ) {
 		}
 		const prepared = options.preparedSharedContext;
 		if ( prepared ) {
-			const expected = sha256Hex(
-				`${prepared.renderDigest}:${prepared.tileDigest}:${prepared.indexDigest}:` +
-					[ ...prepared.o2HashById ].sort( ( [a], [b] ) => compareText( a, b ) )
-						.map( ( [id, hash] ) => `${id}=${hash}` ).join( "\n" )
-			);
-			if ( expected !== prepared.generation ) {
-				throw new Error( "prepared outdoor shared context is not one verified generation" );
+			const binding = preparedContextBinding( {
+				recordsRoot: options.recordsRoot,
+				extractedRoot: sourceExtractedRoot,
+				publicRoot: outputPublicRoot,
+				parserIdentity: builderHash
+			} );
+			if ( preparedContextGeneration( binding, prepared ) !== prepared.generation ) {
+				throw new Error(
+					"prepared outdoor shared context is not this action's verified generation " +
+						"(another action, root, parser or producer generation)"
+				);
 			}
 		}
 	}

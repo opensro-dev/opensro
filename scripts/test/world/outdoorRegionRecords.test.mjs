@@ -27,10 +27,12 @@ import {
 	commitRegionRecord,
 	commitSectorUsage,
 	commitSharedRecord,
+	findStaleOutdoorRegions,
 	fingerprintRegionReferences,
 	lookupRegionAction,
 	materializeBundle,
 	openOutdoorActionStore,
+	prepareRegionSharedContext,
 	readRegionRecords,
 	readSectorUsage,
 	readSharedRecord,
@@ -740,5 +742,47 @@ test("a region record with no shared dependency identity is never committed", as
 		assert.equal( (await readRegionRecords( world.recordsRoot )).size, 0 );
 	} finally {
 		await cleanup( world );
+	}
+});
+
+test("a prepared context binds to its action and to the producer generation of the tree", async () => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-prepared-binding-" ) );
+	const roots = {
+		recordsRoot: path.join( root, "records" ),
+		publicRoot: path.join( root, "public" ),
+		extractedRoot: path.join( root, "variant", "extracted" )
+	};
+	await mkdir( path.join( roots.extractedRoot, "Map_extracted" ), { recursive: true } );
+	const consume = ( preparedSharedContext ) =>
+		findStaleOutdoorRegions( {
+			...roots,
+			sectors: [],
+			builderHash: "parser-a",
+			preparedSharedContext
+		} );
+	const prepare = () =>
+		prepareRegionSharedContext( roots.recordsRoot, roots.extractedRoot, roots.publicRoot, [], "parser-a" );
+	try {
+		// Established and consumed in one action: accepted.
+		let carried = null;
+		await withOutdoorPublicationLock( roots, async () => {
+			carried = await prepare();
+			await consume( carried );
+		} );
+
+		// Carried into a later action over the same, unchanged tree: refused.
+		await withOutdoorPublicationLock( roots, async () => {
+			await assert.rejects( consume( carried ), /not this action's verified generation/ );
+		} );
+
+		// The producer rewrote the tree inside the action: refused.
+		await withOutdoorPublicationLock( roots, async () => {
+			const context = await prepare();
+			await writeFile( path.join( roots.extractedRoot, ".opensro-preparation.json" ), "{}" );
+			await assert.rejects( consume( context ), /not this action's verified generation/ );
+		} );
+	} finally {
+		closeOutdoorActionStore( roots.recordsRoot );
+		await rm( root, { recursive: true, force: true } );
 	}
 });
