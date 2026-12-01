@@ -62,14 +62,23 @@ class DungeonMapRowTests(unittest.TestCase):
 			map_line(1999, 1, 32775),
 			map_line(2001, 1, 32775),
 			map_line(2011, 1, 32775),
+			map_line(2018, 1, 32775),
+			map_line(2019, 1, 32786),
+			map_line(2020, 1, 32787),
 		]
 		rows = importer.map_rows(lines)
-		self.assertEqual([row["id"] for row in rows], [2001])
+		self.assertEqual([row["id"] for row in rows], [2001, 2019])
 		row = rows[0]
 		self.assertEqual(row["regionId"], 32775)
 		self.assertEqual(row["columns"], 2)
 		self.assertEqual(row["prefix"], "qt_a01_")
 		self.assertEqual(row["floorLabel"], "UIIT_STT_JANGAN")
+
+	def test_flame_mountain_is_one_floor_of_its_region(self):
+		rows = importer.map_rows(["#section\tDungeonmap", map_line(2019, 1, 32786)])
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["regionId"], 32786)
+		self.assertEqual(rows[0]["floorIndex"], 0)
 
 	def test_floors_of_one_region_number_from_its_first_layer(self):
 		lines = [
