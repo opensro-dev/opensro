@@ -521,6 +521,14 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/gameplay/party-recall.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"copy",
+				"hudCopy"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/npc-talk.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

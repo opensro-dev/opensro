@@ -393,6 +393,46 @@ class GodImportTest(unittest.TestCase):
 					with self.assertRaises(ValueError):
 						god.add_monsters(v1696, native, output, source)
 
+	# ================
+	# test_trigger_summons_stage_with_the_entry_switch
+	#
+	# A kind only a trigger summons stands in no nest. With the entry
+	# switch on it joins its world's family and its row is staged (the
+	# server refuses the trigger file without it); off, it stays out.
+	# ================
+	def test_trigger_summons_stage_with_the_entry_switch(self):
+		rows = [nest(1, "MOB_GOD_GHOST_KIND", 77)]
+		summoned = later_row("MOB_GOD_GHOST_SUMMONED", "UIO_OBJ_MOB_GOD_GHOST_SUMMONED", 95)
+		source = {"worlds": {"77": [{"actions": [
+			{"kind": "NOTICE"}, {"kind": god.TRIGGER_SUMMON, "codeName": "MOB_GOD_GHOST_SUMMONED"}]}]}}
+		for entry, staged in (("on", True), ("", False)):
+			with self.subTest(entry=entry), tempfile.TemporaryDirectory() as root:
+				base = Path(root)
+				v1696, native, output, export, text_root, pins = self.fixture(base, rows, [summoned])
+				trigger_source = base / "triggers.json"
+				trigger_source.write_text(json.dumps(source), encoding="utf-8")
+				with mock.patch.object(god, "archive_pins", return_value=pins), \
+						mock.patch.object(god, "TRIGGER_SOURCE", trigger_source), \
+						mock.patch.dict(os.environ, {**ON, god.ENTRY_FLAG: entry}):
+					god.add_monsters(v1696, native, output, export)
+				shard = (text_root / god.CHARACTER_SHARD).read_bytes().decode("utf-16")
+				self.assertEqual("MOB_GOD_GHOST_SUMMONED" in shard, staged)
+				self.assertIn("MOB_GOD_GHOST_KIND", shard)
+
+	# ================
+	# test_summoned_claims_read_the_shipped_triggers
+	#
+	# The shipped trigger evidence summons the Shipwreck's eight curse
+	# ghosts, one per world 77-84; a trigger in a world outside the GOD
+	# bands is refused.
+	# ================
+	def test_summoned_claims_read_the_shipped_triggers(self):
+		self.assertEqual(god.summoned_claims(), {"wreck": {
+			f"MOB_GOD_GHOST_CURSE_{tier}{step}" for tier in "AB" for step in "1234"}})
+		stray = {"worlds": {"1": [{"actions": [{"kind": god.TRIGGER_SUMMON, "codeName": "MOB_X"}]}]}}
+		with self.assertRaisesRegex(ValueError, "not a GOD world"):
+			god.summoned_claims(stray)
+
 
 # ================
 # RegionNameMergeTest

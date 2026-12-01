@@ -322,11 +322,19 @@ import {
 	socialPacket,
 	socialRequest,
 	withoutInstance,
+	withoutPartyRecallPrompt,
 	withoutResurrection,
 	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
 import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
+import {
+	attendantExitRequest,
+	godRecallRefusalKey,
+	recallAnswerRequest,
+	recallPickRequest,
+	recallRosterRequest
+} from "@/engine/foundation/gameplay/party-recall";
 import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
@@ -3237,6 +3245,23 @@ state here before a command can claim a native wire conversation.
 				storage.close();
 				return frame;
 			}
+			// The Forgotten World attendants (party-recall.ts). The exit and
+			// roster rows carry the conversation's NPC gid; the pick a roster
+			// gid; the answer the prompt's leader gid and the local player's.
+			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
+			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
+			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
+			if ( command.kind === "party-recall-answer" ) {
+				if ( !social.partyRecallPrompt || !localGid ) return null;
+				const request = recallAnswerRequest(
+					social.partyRecallPrompt.gid,
+					localGid,
+					command.accept
+				);
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+				return sendFrame( request );
+			}
 			if ( command.kind === "job-join" || command.kind === "job-withdraw" || command.kind === "job-alias" ) {
 				// The job menu exists only on the selected guild NPC (5D79E0).
 				if ( !localGid || targeting.state().target !== command.gid ) throw Error( "Select a job guild NPC" );
@@ -5999,17 +6024,31 @@ Packet handling must not depend on which HUD panel is currently open.
 							} ];
 						}
 					}
+					// The attendants' refusals print through the GOD router
+					// (party-recall.ts): the 0x1Cxx lines the later client maps.
+					if ( nextSocial.partyRecallNotice ) {
+						const key = godRecallRefusalKey( nextSocial.partyRecallNotice.code );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
 					social = withMemberCountries(
-						nextSocial.notice || nextSocial.notices || nextSocial.degradation || nextSocial.summonNotice ?
+						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
+							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
 							{
 								...nextSocial,
 								notice: undefined,
 								notices: undefined,
 								degradation: undefined,
-								summonNotice: undefined
+								summonNotice: undefined,
+								partyRecallNotice: undefined
 							} :
 							nextSocial
 					);
@@ -7263,6 +7302,12 @@ before take assembles the presentation snapshot.
 				}
 			}
 			if ( npcConversation.step( now ) ) dirty = true;
+			// The member's recall box lives 20 seconds: at the deadline it
+			// closes and nothing is sent (finding claim 3.4).
+			if ( social.partyRecallPrompt && now >= social.partyRecallPrompt.expiresAt ) {
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+			}
 			const conversation = npcConversation.state();
 			if ( conversation.phase !== "closed" && targeting.state().target !== conversation.gid ) {
 				npcConversation.clear();

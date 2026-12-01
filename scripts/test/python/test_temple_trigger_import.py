@@ -144,6 +144,18 @@ class TempleTriggerImportTest(unittest.TestCase):
 		self.assertEqual(source["worlds"]["63"][0]["region"], 32484)
 
 	# ================
+	# test_model_seeds_sit_under_res
+	#
+	# The attendants' and gates' model column names a path relative to the
+	# archive's res/ folder; the closure seed must carry the prefix, or the
+	# walk misses every model.
+	# ================
+	def test_model_seeds_sit_under_res(self):
+		rows = [vsro_character_row(36032, "NPC_INS_EXIT_TELEPORT")]
+		self.assertEqual(triggers.shared.character_model_seeds(rows, triggers.characters.MODEL_COLUMN),
+			{("Data", "res/npc/attendant.bsr")})
+
+	# ================
 	# test_attendant_refs_select_the_two_kinds
 	# ================
 	def test_attendant_refs_select_the_two_kinds(self):

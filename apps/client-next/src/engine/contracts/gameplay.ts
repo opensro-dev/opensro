@@ -590,6 +590,13 @@ export type GameplayCommand =
 	| { readonly kind: "npc-event-exchange"; }
 	| { readonly kind: "npc-choice"; readonly choice: number; }
 	| { readonly kind: "npc-close"; }
+	// The Forgotten World attendants (party-recall.ts): the exit row's
+	// 0x751D, the recall roster's 0x7519, a row's 0x751B and the member's
+	// 0x751C answer.
+	| { readonly kind: "temple-exit"; readonly gid: number; }
+	| { readonly kind: "party-recall-roster"; readonly gid: number; }
+	| { readonly kind: "party-recall-pick"; readonly gid: number; }
+	| { readonly kind: "party-recall-answer"; readonly accept: boolean; }
 	| import("@/engine/foundation/gameplay/withdrawal").WithdrawalCommand
 	| import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 	| import("@/engine/foundation/gameplay/stall").StallCommand;

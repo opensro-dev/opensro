@@ -23,6 +23,7 @@ import { socialGuildUnionPacket } from "./social-guild-union";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 export type { SocialState, PartyMember, GuildMember, GuildVote, Guild, GuildWar } from "./social-roster";
 import { readPartyMember, unknownPartyMember } from "./party-member";
+import { RECALL_PROMPT_MS } from "./party-recall";
 // The 0x3393 type a resurrection skill proposes to a dead player.
 export const RESURRECTION_PROPOSAL = 4;
 // The 0x3393 type a revival with an rmut skill proposes (7644E0 case 7).
@@ -95,6 +96,22 @@ export function withoutSummonPrompt( state: SocialState ): SocialState {
 
 /*
 ================
+withoutPartyRecallPrompt
+
+The state with the Forgotten World recall prompt closed; the slot is
+dropped rather than nulled, as withoutSummonPrompt.
+================
+*/
+export function withoutPartyRecallPrompt( state: SocialState ): SocialState {
+	if ( !state.partyRecallPrompt ) {
+		return state;
+	}
+	const { partyRecallPrompt: _closed, ...rest } = state;
+	return rest;
+}
+
+/*
+================
 socialPacket
 
 Decode a complete frame before publishing any state. Only evidenced
@@ -136,6 +153,16 @@ export function socialPacket(
 			0xb795,
 			0xb680,
 			0xb44e,
+			// The Forgotten World attendants' recall family
+			// (temple_attendant.go): the roster, the pick answer, the
+			// member's answer and the instance exit. 0x751A is the
+			// member's prompt, a server push on an opcode the v1.150
+			// client sends its party invite on.
+			0x751a,
+			0xb519,
+			0xb51b,
+			0xb51c,
+			0xb51d,
 			0x341e,
 			0x32bb,
 			0x34f3,
@@ -457,6 +484,77 @@ export function socialPacket(
 			next = { ...next, summonNotice: { key: str() } };
 		} else {
 			throw Error( "Invalid party summon answer" );
+		}
+	} else if ( op === 0x751a ) {
+		// The member's recall prompt (temple_attendant.go): the native
+		// shape {u32 leaderGid, u32 layerId, u32, string leaderName}.
+		// The box lives 20 s; the worker drops it at the deadline
+		// without sending.
+		const gid = u32();
+		u32();
+		u32();
+		const name = str();
+		if ( !gid ) {
+			throw Error( "Invalid party recall prompt" );
+		}
+		next = {
+			...next,
+			partyRecallPrompt: { gid, name, expiresAt: (noticeContext.now ?? 0) + RECALL_PROMPT_MS }
+		};
+	} else if ( op === 0xb519 ) {
+		// The leader's recall roster: {u8 1, u8 n, n x {u32 gid,
+		// u8 status, u8 level, u16 cooldownMinutes}}, or {u8 2, u16}.
+		const result = u8();
+		if ( result === 2 ) {
+			next = { ...next, partyRecallNotice: { code: u16() } };
+			const { partyRecall: _closed, ...rest } = next;
+			next = rest;
+		} else if ( result === 1 ) {
+			const count = u8();
+			if ( count > 8 ) {
+				throw Error( "Party recall roster budget" );
+			}
+			const rows = Array.from( { length: count }, () => {
+				const gid = u32(), status = u8(), level = u8(), cooldownMinutes = u16();
+				if ( status < 1 || status > 3 ) {
+					throw Error( "Invalid party recall status" );
+				}
+				return { gid, status, level, cooldownMinutes };
+			} );
+			next = { ...next, partyRecall: { rows } };
+		} else {
+			throw Error( "Invalid party recall roster result" );
+		}
+	} else if ( op === 0xb51b || op === 0xb51c || op === 0xb51d ) {
+		// The pick answer, the member's answer and the instance exit:
+		// {u8 1} does nothing, {u8 2, u16 code} prints through the GOD
+		// router. The member's box closes on its own answer either way.
+		const result = u8();
+		if ( result === 2 ) {
+			next = { ...next, partyRecallNotice: { code: u16() } };
+		} else if ( result !== 1 ) {
+			throw Error( "Invalid attendant result" );
+		}
+		if ( op === 0xb51c ) {
+			const { partyRecallPrompt: _closed, ...rest } = next;
+			next = rest;
+		}
+	}
+	// The roster belongs to the party leader: a disband, a leave or a
+	// delegation drops it, so a stale window cannot outlive the party.
+	if ( next.partyRecall && (!next.leader || next.self !== next.leader) ) {
+		const { partyRecall: _stale, ...rest } = next;
+		next = rest;
+	}
+	// A member who leaves while the leader keeps the window open must not
+	// stay clickable: a row whose gid the roster no longer holds is dropped.
+	if ( next.partyRecall ) {
+		const rows = next.partyRecall.rows.filter( row => next.members.some( m => m.id === row.gid ) );
+		if ( rows.length === 0 ) {
+			const { partyRecall: _stale, ...rest } = next;
+			next = rest;
+		} else if ( rows.length !== next.partyRecall.rows.length ) {
+			next = { ...next, partyRecall: { rows } };
 		}
 	}
 	if ( o !== p.length ) {

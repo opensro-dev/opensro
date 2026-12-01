@@ -518,6 +518,7 @@ func (rt *Runtime) partySummonGate(division string, member *enterworld.Character
 		return partySummonImpossible, partySummonCodePending
 	}
 	if rt.instanceInvites.pending(division, member.Name, nowMs) ||
+		rt.templeRecalls.pending(division, member.Name, nowMs) ||
 		rt.ProposalPending != nil && rt.ProposalPending(division, member.Name) {
 		return partySummonImpossible, partySummonCodeBusy // another lane's prompt is up
 	}

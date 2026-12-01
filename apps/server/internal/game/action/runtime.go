@@ -854,6 +854,16 @@ type Runtime struct {
 	HalloweenHelmetSeal progression.HalloweenHelmetSeal
 	// UniqueRules: the unique reward switches (progression/uniquerules.go; port-only, not native). Zero is native.
 	UniqueRules progression.UniqueRules
+	// LevelCap is the shard's SRO_LEVEL_CAP (90, 100 or 110) as read by
+	// progression.LevelCapFromEnv. With SRO_UNIQUE_MAX_LEVEL_LOOT on, it
+	// decides the degree a unique's equipment rolls at (monsterloot.go,
+	// uniqueDropTableLevel). The zero value is the native 90.
+	LevelCap int64
+	// UniqueCapDropLevel resolves the installed catalogue's level-cap drop
+	// level (loot.UniqueCapDropLevel). nil means that function. Production
+	// never sets it; a test injects a stub when the process carries no
+	// cap-110 class row, so no package state is swapped.
+	UniqueCapDropLevel func(levelCap uint8) uint8
 
 	// PetExpPace is the closed-beta growth multiplier for an attack pet's
 	// EXP gain, read at the owner's level (progression GrowthRates.ExpPace,
@@ -1314,6 +1324,9 @@ type Runtime struct {
 	// partySummons holds the unanswered party summon invitations, one
 	// per summoned party member (party_summon.go).
 	partySummons partySummonBook
+	// templeRecalls holds the unanswered Forgotten World recall prompts,
+	// one per invited party member (temple_attendant.go).
+	templeRecalls templeRecallBook
 	// InstanceEventSink receives instanced-world lifecycle events for
 	// the quest handler registry (instance_events.go); the composition
 	// root points it at the quest runtime's dispatch.

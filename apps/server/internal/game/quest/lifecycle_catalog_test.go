@@ -22,6 +22,7 @@ import (
 
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/progression"
@@ -293,6 +294,22 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 						}
 						character.MissionInventory = rows
 						rt.InventoryUpdater()(character)
+					case ObjectiveCollectionTheme:
+						// One talisman at a time through the book's own
+						// registration, then the quest lane's updater: the
+						// count is derived from the book, never stored.
+						theme, ok := collectionTheme(def)
+						if !ok {
+							t.Fatalf("quest %s names the unknown theme %s", def.Codename, def.CollectionThemeCodename)
+						}
+						for registered := collectionThemeRegistered(character, def); registered < count; registered++ {
+							book, added := collectionbook.Register(character.CollectionBook, uint8(theme.ID), uint8(registered+1))
+							if !added {
+								t.Fatalf("theme %s slot %d did not register", theme.CodeName, registered+1)
+							}
+							character.CollectionBook = book
+							rt.InventoryUpdater()(character)
+						}
 					default:
 						t.Fatalf("unhandled objective kind %d", def.Objective)
 					}
@@ -402,6 +419,24 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 				} else {
 					progress(required)
 				}
+				restart()
+			case ObjectiveCollectionTheme:
+				// The native talisman mission: nothing completes at the NPC
+				// until the theme holds its CompleteNum, and a partial theme
+				// never does. The reward is a selection, which complete()
+				// settles through the reward window.
+				if _, err := complete(); err == nil {
+					t.Fatal("completed before any talisman was registered")
+				}
+				required := objectiveRequired(def)
+				if required > 1 {
+					progress(1)
+					restart()
+					if _, err := complete(); err == nil {
+						t.Fatal("a partially registered Collection Book theme completed")
+					}
+				}
+				progress(required)
 				restart()
 			default:
 				t.Fatalf("new objective %d needs lifecycle acceptance", def.Objective)

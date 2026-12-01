@@ -126,8 +126,13 @@ type UniqueRules struct {
 	GapExempt     bool   `json:"gapExempt,omitempty" doc:"Port-only: a unique's drops ignore the killer's level gap (SRO_UNIQUE_GAP_EXEMPT); without it the native gap admission decides."`
 	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly two Magic Pop cards after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
 	PopTicketItem uint32 `json:"popTicketItem,omitempty" doc:"The item id of the guaranteed Magic Pop card (popTicketItem); present only while popTicket runs."`
-	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: a top-band unique's equipment tables roll at the shard's highest installed level instead of the unique's own (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
+	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: every unique's equipment tables roll at the level cap's degree (9 at cap 90, 10 at cap 100, 11 at cap 110) instead of the unique's own level, and its ordinary pieces take the top strength tier (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
 	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill rolls its own percent at one Seal of Sun of the top degree, the Roc two (SRO_UNIQUE_SEAL_DROPS)."`
+	// SunChances maps a base unique codename to its Seal of Sun chance
+	// per 10000 kills. A build-locked STR/INT copy shares its base's
+	// chance; a unique absent from the map rolls the level ladder
+	// instead (1/5/8/10/15 percent by level band).
+	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the Seal of Sun chance of each owner-named unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map rolls the level ladder (1, 5, 8, 10 then 15 percent by level band). Present only while sealDrops runs."`
 }
 
 /*
@@ -243,6 +248,9 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
 		if rules.PopTicket {
 			unique.PopTicketItem = itemID(gacha.CardCodename)
+		}
+		if rules.SealDrops {
+			unique.SunChances = action.UniqueSunChances()
 		}
 		file.Unique = unique
 	}

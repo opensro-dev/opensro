@@ -656,11 +656,11 @@ func TestFlagWarHostilityAndDeathKind(t *testing.T) {
 	if code := rt.playerAttackRefusal(testDivision, players[0], players[1], rig.clock.now.UnixMilli(), 0); code != 0 {
 		t.Fatalf("an arena attack was refused with %#x", code)
 	}
-	if kind := rt.deathKind(testDivision, players[1], deathKiller{player: players[0]}); kind != pk.DeathSpecialWorld {
-		t.Fatalf("an arena kill settled as %v, want the special-world kind", kind)
+	if kind := rt.deathKind(testDivision, players[1], deathKiller{player: players[0]}); kind != pk.DeathTeam {
+		t.Fatalf("an arena kill settled as %v, want the team kind", kind)
 	}
-	if kind := rt.deathKind(testDivision, players[2], deathKiller{player: players[0]}); kind == pk.DeathSpecialWorld {
-		t.Fatal("a same-team kill settled as a special-world death")
+	if kind := rt.deathKind(testDivision, players[2], deathKiller{player: players[0]}); kind != pk.DeathPlayer {
+		t.Fatalf("a same-team kill settled as %v, want the open-field murder kind", kind)
 	}
 }
 

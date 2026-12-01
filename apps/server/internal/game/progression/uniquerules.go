@@ -20,14 +20,14 @@ ticket rules default ON; the new equipment-level and seal rules are opt-in:
     at probability 1.0 (vSRO _RefMonster_AssignedItemDrop; two for the
     Bone Lord and the Roc), so the rule retires every admitted native
     card and appends the guaranteed two instead: never one, never three.
-  - SRO_UNIQUE_MAX_LEVEL_LOOT: a unique in the installed catalog's top
-    loot band (own level within ten of the highest installed level,
-    item/loot.UniqueDropLevel: 90 native, 110 with the cap-110 catalog)
-    rolls its equipment tables at that level instead of its own, so a
-    top-band unique drops degree-9 gear at the native cap and degree-11
-    gear once the cap moves to 110. Its ordinary (non-seal) picks also
-    take the level's highest strength tier. Every other unique keeps its
-    own level's table, as native. Default OFF.
+  - SRO_UNIQUE_MAX_LEVEL_LOOT: every unique (RollsUniqueDrops grades 3
+    and 8) rolls all its equipment - the prepass special gear, the
+    ordinary and rare equipment kinds, and the guaranteed seals - at the
+    level cap's degree (item/loot.UniqueCapDropLevel: degree 9 at cap 90,
+    10 at cap 100, 11 at cap 110), whatever the unique's own level, even
+    when the unique's own level is higher. Its ordinary (non-seal) picks
+    also take the level's highest strength tier. Off keeps the native
+    unique-level table. Default OFF.
   - SRO_UNIQUE_SEAL_DROPS: every unique kill rolls its own percent at
     one Seal of Sun of the installed catalog's top degree (degree 9 at
     the 90 cap), never the unique's own degree and with no Star or Moon
@@ -56,7 +56,7 @@ const EnvUniqueGapExempt = "SRO_UNIQUE_GAP_EXEMPT"
 // EnvUniquePopTicket guarantees two Magic Pop tickets per unique kill.
 const EnvUniquePopTicket = "SRO_UNIQUE_POP_TICKET"
 
-// EnvUniqueMaxLevelLoot rolls unique equipment at the shard's highest level.
+// EnvUniqueMaxLevelLoot rolls unique equipment at the level cap's degree.
 const EnvUniqueMaxLevelLoot = "SRO_UNIQUE_MAX_LEVEL_LOOT"
 
 // EnvUniqueSealDrops rolls the Sun reward of every unique kill.
@@ -72,13 +72,13 @@ The unique-reward switches. The zero value is native (all off).
 type UniqueRules struct {
 	GapExempt bool
 	PopTicket bool
-	// MaxLevelLoot rolls a top-band unique's equipment tables at the
-	// shard's highest installed level instead of the unique's own level
+	// MaxLevelLoot rolls every unique's equipment tables at the level
+	// cap's degree instead of the unique's own level
 	// (action/uniqueDropTableLevel). Off is the native table.
 	MaxLevelLoot bool
 	// SealDrops rolls one top-degree Seal of Sun per unique kill on
-	// the unique's own percent (action/prepareUniqueSeals). Off is
-	// native.
+	// the unique's own percent (action/prepareUniqueSeals); the Roc
+	// leaves two. Off is native.
 	SealDrops bool
 }
 
