@@ -288,12 +288,15 @@ func (ops *MonsterMoverOps) runScopeVisibility(nowMs int64, sessions []SessionSn
 			// terrain (BUG-8 second injection path, board seq735/seq779) so
 			// the spawn single never ships a chord height.
 			pose := mover.LivePoseAt(nowMs, ops.GroundHeight)
+			at := Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
+			payload := BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, at)
+			if instance.Ref.EventActor {
+				// Job war (jobwar_actor.go): the Behemoth is first seen as a transport.
+				payload = jobWarSpawnPayload(instance, at)
+			}
 			frames := []Frame{{
 				ScopeGID: instance.Gid, ScopeVisible: true,
-				Opcode: wire.OpSingleObjectSpawn,
-				Payload: BuildMonsterSpawnSingle(monsterWireDefFromInstance(instance, nowMs), instance.Gid, Spawn{
-					RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading,
-				}),
+				Opcode: wire.OpSingleObjectSpawn, Payload: payload,
 			}}
 			if instance.AbnormalMask() != 0 {
 				frames = append(frames, Frame{Opcode: OpVitalsUpdate, Payload: MonsterAbnormalPayload(instance)})

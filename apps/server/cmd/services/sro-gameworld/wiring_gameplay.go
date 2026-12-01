@@ -81,6 +81,9 @@ type gameplayPlane struct {
 	items      *action.Runtime
 	// jobHonor is the job honor ledger the public board reads; nil off.
 	jobHonor *jobhonor.Service
+	// jobWar is the Job War controller (jobwar.go); nil when SRO_JOB_WAR
+	// is off.
+	jobWar *jobWar
 	// honorFeed is the Job Honor ranking feed (nil when SRO_JOB_HONOR
 	// is off; wiring_jobhonor.go).
 	honorFeed *honorfeed.Service

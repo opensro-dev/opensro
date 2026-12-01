@@ -76,12 +76,18 @@ func (rt *Runtime) hasExpired(now time.Time) bool {
 ================
 groundLifetime
 
-How long a drop of one item kind lies on the ground: its itemdata
-DecayTime (3 minutes for almost every item, 30 for the trade goods), or
+How long a drop lies on the ground: its itemdata DecayTime (3 minutes
+for almost every item, 30 for the trade goods), or
 grounditem.FixtureLifetime when the kind has no ref or no DecayTime.
+Port-only, not native (SRO_JOB_WAR): the goods a Job War caravan sheds
+(marked by tradeOwner) live JobWarGoodsLifetime instead, when one is
+set; every other trade good keeps its native life.
 ================
 */
-func (rt *Runtime) groundLifetime(refObjID uint32) time.Duration {
+func (rt *Runtime) groundLifetime(refObjID uint32, tradeOwner string) time.Duration {
+	if life := rt.jobWarGoodsLifetime.Load(); life > 0 && jobWarMarked(tradeOwner) {
+		return time.Duration(life)
+	}
 	if rt.deps != nil {
 		if refs := rt.deps.ItemReferences(); refs != nil {
 			if ref, ok := refs.ItemRefByID(refObjID); ok && ref != nil && ref.DecayTimeMs > 0 {
@@ -90,4 +96,17 @@ func (rt *Runtime) groundLifetime(refObjID uint32) time.Duration {
 		}
 	}
 	return grounditem.FixtureLifetime
+}
+
+/*
+================
+SetJobWarGoodsLifetime
+
+How long the Job War caravan's goods lie on the ground (the controller,
+from load.goodsLifetimeS; 0 keeps their native life). Read by the sweep
+on its own goroutine.
+================
+*/
+func (rt *Runtime) SetJobWarGoodsLifetime(life time.Duration) {
+	rt.jobWarGoodsLifetime.Store(int64(max(life, 0)))
 }

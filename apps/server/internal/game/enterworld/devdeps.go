@@ -232,6 +232,10 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
+		template, err = monster.AppendJobWarActor(template, monster.JobWarEnabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
 		template, err = monster.AppendCap110(template, textdataDir, monster.Cap110Enabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)

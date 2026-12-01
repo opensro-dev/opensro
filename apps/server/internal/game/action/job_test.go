@@ -420,3 +420,127 @@ func TestJobAliasRefusesACharacterName(t *testing.T) {
 		t.Fatalf("a free alias refused: %x alias %q", out.Frames[0].Payload, c.Job.Alias)
 	}
 }
+
+/*
+================
+withdrawnAt
+
+The record of a thief or hunter who withdrew at ms (the native
+seven-day wait, as HandleJobWithdraw writes it).
+================
+*/
+func withdrawnAt(ms int64) domain.CharacterJob {
+	return domain.CharacterJob{RejoinAtMs: ms + jobRejoinWaitMs}
+}
+
+/*
+================
+TestJobWarRejoinWaitIsThirtyMinutes
+
+Natively a thief or hunter who withdrew waits seven days (0x24). With
+the Job War on (port-only, owner 2026-11-30) the wait is 30 minutes
+from the withdrawal, so players change sides between caravans; a wait
+already on the record is read the same way. SRO_JOB_CHANGE_COOLDOWN
+off lifts it for tests.
+================
+*/
+func TestJobWarRejoinWaitIsThirtyMinutes(t *testing.T) {
+	join := wire.NewWriter(5).U32(jobTestNpc).U8(domain.JobTrader).Payload()
+	setup := func(sinceWithdraw time.Duration) (*Runtime, *enterworld.Character) {
+		rt, clock, c := jobFixture(t)
+		level := int64(20)
+		c.Level = &level
+		c.Job = withdrawnAt(clock.Now().Add(-sinceWithdraw).UnixMilli())
+		return rt, c
+	}
+	rt, c := setup(30 * time.Minute)
+	if out := rt.HandleJobJoin(testDivision, c, join); !bytes.Equal(out.Frames[0].Payload, []byte{2, jobErrRejoinWait}) {
+		t.Fatalf("native: joined 30 min after withdrawing: %x", out.Frames[0].Payload)
+	}
+	rt, c = setup(29 * time.Minute)
+	rt.JobWar = newFakeJobWarHooks()
+	if out := rt.HandleJobJoin(testDivision, c, join); !bytes.Equal(out.Frames[0].Payload, []byte{2, jobErrRejoinWait}) {
+		t.Fatalf("job war: joined 29 min after withdrawing: %x", out.Frames[0].Payload)
+	}
+	rt, c = setup(30 * time.Minute)
+	rt.JobWar = newFakeJobWarHooks()
+	if out := rt.HandleJobJoin(testDivision, c, join); out.Frames[0].Payload[0] != 1 || c.Job.Type != domain.JobTrader {
+		t.Fatalf("job war: refused 30 min after withdrawing: %x", out.Frames[0].Payload)
+	}
+	rt, c = setup(time.Minute)
+	rt.JobWar = newFakeJobWarHooks()
+	rt.JobChangeCooldownOff = true
+	if out := rt.HandleJobJoin(testDivision, c, join); out.Frames[0].Payload[0] != 1 || c.Job.Type != domain.JobTrader {
+		t.Fatalf("cooldown off: refused a minute after withdrawing: %x", out.Frames[0].Payload)
+	}
+}
+
+/*
+================
+TestJobWarKeepsExpAndAliasAcrossAChange
+
+With the Job War on, withdrawing keeps the job's grade, experience and
+alias; joining the same league again gives them back (the join answer
+carries the grade and experience, and an alias answer the alias).
+Natively a withdrawal forgets them.
+================
+*/
+func TestJobWarKeepsExpAndAliasAcrossAChange(t *testing.T) {
+	join := wire.NewWriter(5).U32(jobTestNpc).U8(domain.JobTrader).Payload()
+	withdraw := wire.NewWriter(4).U32(jobTestNpc).Payload()
+	held := domain.CharacterJob{Type: domain.JobTrader, Grade: 3, Exp: 500, Alias: "Merchant"}
+
+	rt, _, c := jobFixture(t)
+	level := int64(20)
+	c.Level = &level
+	c.Job = held
+	rt.HandleJobWithdraw(testDivision, c, withdraw)
+	rt.HandleJobJoin(testDivision, c, join)
+	if c.Job.Grade != jobStartGrade || c.Job.Exp != 0 || c.Job.Alias != "" {
+		t.Fatalf("native: rejoined with %+v, want a fresh member", c.Job)
+	}
+
+	rt, _, c = jobFixture(t)
+	c.Level = &level
+	c.Job = held
+	rt.JobWar = newFakeJobWarHooks()
+	rt.HandleJobWithdraw(testDivision, c, withdraw)
+	if c.Job.Type != domain.JobNone || len(c.KeptJobs()) != 1 {
+		t.Fatalf("job war: after withdrawing job %+v kept %+v", c.Job, c.KeptJobs())
+	}
+	out := rt.HandleJobJoin(testDivision, c, join)
+	if c.Job.Type != domain.JobTrader || c.Job.Grade != 3 || c.Job.Exp != 500 || c.Job.Alias != "Merchant" {
+		t.Fatalf("job war: rejoined with %+v, want grade 3, 500 exp, Merchant", c.Job)
+	}
+	if !bytes.Equal(out.Frames[0].Payload, []byte{1, domain.JobTrader, 3, 0xf4, 0x01, 0, 0}) {
+		t.Fatalf("join answer = %x, want grade 3 and 500 exp", out.Frames[0].Payload)
+	}
+	if len(out.Frames) != 2 || out.Frames[1].Opcode != opJobAliasResponse ||
+		!bytes.Equal(out.Frames[1].Payload, wire.NewWriter(12).U8(1).U8(jobAliasModeCreate).Str("Merchant").Payload()) {
+		t.Fatalf("join frames = %+v, want the alias answer after the join", out.Frames)
+	}
+	if len(c.KeptJobs()) != 0 {
+		t.Fatalf("the kept job stayed after the return: %+v", c.KeptJobs())
+	}
+}
+
+/*
+================
+TestJobWarKeptAliasStaysTaken
+
+An alias waiting for its owner's return is still taken: another
+character may not claim it meanwhile.
+================
+*/
+func TestJobWarKeptAliasStaysTaken(t *testing.T) {
+	rt, _, c := jobFixture(t)
+	c.Job = domain.CharacterJob{Type: domain.JobTrader, Grade: 1}
+	away := testCharacter()
+	away.ID, away.Name = 44, "Berk"
+	away.KeepJob(domain.KeptJob{Type: domain.JobHunter, Grade: 2, Alias: "Shadow"})
+	rt.deps.(*enterworld.Deps).Characters = enterworld.StaticCharacterSource{testDivision: {c, away}}
+	out := rt.HandleJobAlias(testDivision, c, wire.NewWriter(11).U32(jobTestNpc).U8(jobAliasModeCreate).Str("shadow").Payload())
+	if !bytes.Equal(out.Frames[0].Payload[:2], []byte{2, jobErrAliasTaken}) || c.Job.Alias != "" {
+		t.Fatalf("a kept alias was taken: %x alias %q", out.Frames[0].Payload, c.Job.Alias)
+	}
+}

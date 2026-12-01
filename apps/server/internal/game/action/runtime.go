@@ -156,6 +156,9 @@ type Runtime struct {
 	// instead of tethering it (port-only, SRO_TRANSPORT_FOLLOW; false is
 	// native, transportfollow.go).
 	TransportFollow bool
+	// JobChangeCooldownOff lifts the Job War's 30-minute rejoin wait
+	// (SRO_JOB_CHANGE_COOLDOWN=off, test worlds; jobwar_jobchange.go).
+	JobChangeCooldownOff bool
 	// TransportFollowTether keeps the 100 m tether on a following
 	// transport (port-only, SRO_TRANSPORT_FOLLOW_TETHER; acts only with
 	// TransportFollow on, transportfollow.go).
@@ -705,6 +708,12 @@ type Runtime struct {
 	// are the native bandits' and fall where they fall natively.
 	JobHonorRoll combat.Roll32767
 
+	// JobWar is the Job War event's hooks (jobwar.go; port-only, not
+	// native, SRO_JOB_WAR). Nil, the default, is the event off: every
+	// seam is a no-op and native behaviour is byte-identical. The
+	// composition root installs the event's hooks only when it is on.
+	JobWar JobWarHooks
+
 	// SunDrops counts Sun drops for the #2538 measurement cycle
 	// (sundrops.go; port-only, not native, count-only). Nil, the
 	// default, counts nothing; the composition root installs the
@@ -1205,6 +1214,10 @@ type Runtime struct {
 	// 0x3AC5 status 5 flag 3 (as the reference server's shop payment commit does).
 	// Nil refuses honor deductions.
 	SpendHonorPoints func(divisionID string, c *enterworld.Character, cost uint32) bool
+
+	// jobWarGoodsLifetime is the ground life of the Job War caravan's
+	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).
+	jobWarGoodsLifetime atomic.Int64
 
 	// honorMu serializes shop purchases against HonorPoints + SettleTrade +
 	// SpendHonorPoints so concurrent 0x7034 requests cannot double-spend a

@@ -37,6 +37,8 @@ export interface MapTeleportTarget {
 	readonly z: number;
 	readonly name?: string;
 	readonly reversePoint?: number;
+	// Job war: Yes asks the server to teleport onto the Behemoth.
+	readonly jobWar?: boolean;
 }
 
 /*

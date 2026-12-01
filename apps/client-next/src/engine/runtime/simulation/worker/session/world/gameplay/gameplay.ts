@@ -391,7 +391,7 @@ import { createInventory } from "./inventory/inventory";
 import { createCombat } from "./combat/combat";
 import { createTargeting } from "./targeting/targeting";
 import { createMoveReservation, type GroundCommand } from "./reservation/reservation";
-import { createBetaPlayerMap } from "./beta-map/beta-map";
+import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta-map/beta-map";
 import { createCaravanStars } from "./caravan-stars/caravan-stars";
 import { createContributorTitles } from "./contributor-titles/contributor-titles";
 import { createSroMacro } from "./sro-macro/sro-macro";
@@ -811,6 +811,7 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	// The port-only reverse return map table (reverse-return-map.ts).
 	let reverseMapPoints: readonly ReverseMapPoint[] = [];
 	let warnings = [ false, false ];
@@ -881,6 +882,8 @@ export function createGameplay(
 		targeting = createTargeting( send, readEntity ),
 		moveReservation = createMoveReservation(),
 		betaMap = createBetaPlayerMap(),
+		// Job war (port-only, not native): the Behemoth's map marker.
+		jobWarMap = createBetaPlayerMap( OP_JOB_WAR_MAP ),
 		caravanStars = createCaravanStars(),
 		contributorTitles = createContributorTitles(),
 		sroMacro = createSroMacro(),
@@ -2319,6 +2322,7 @@ clears it when another character enters.
 		walkHeld = false;
 		moveReservation.clear();
 		betaMap.clear();
+		jobWarMap.clear();
 		caravanStars.clear();
 		contributorTitles.clear();
 		sroMacro.clear();
@@ -2610,6 +2614,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			reverseMapPoints = decodeReverseMapPoints(
 				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
 			);
@@ -3523,6 +3528,12 @@ state here before a command can claim a native wire conversation.
 				) return null;
 				npcConversation.exchange( now );
 				return null;
+			}
+
+			if ( command.kind === "jobwar-teleport" ) {
+				return localGid ?
+					sendFrame( { opcode: OP_JOB_WAR_TELEPORT, payload: new Uint8Array( 0 ) } ) :
+					null;
 			}
 
 			if ( command.kind === "gm-command" ) {
@@ -5259,7 +5270,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true )
 					);
 				}
-				if ( betaMap.receive( frame ) ) {
+				if ( betaMap.receive( frame ) || jobWarMap.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -7570,6 +7581,7 @@ The published plane when something changed since the last take, else null.
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
@@ -7636,6 +7648,7 @@ The published plane when something changed since the last take, else null.
 				flagWar: { timerEndsAt: flagWarTimerEndsAt, carrierGid: flagWarCarrierGid },
 				...skillPress.state(),
 				betaPlayers: betaMap.players(),
+				jobWar: jobWarMap.players(),
 				caravanStars: caravanStars.gids(),
 				// Port-only (#3358): the shown Contributor roster
 				// (contributor-titles.ts), under SRO_CONTRIBUTOR_TITLES.

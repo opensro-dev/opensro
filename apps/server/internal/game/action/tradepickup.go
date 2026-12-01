@@ -167,7 +167,9 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		// Job honor (jobhonor.go): a thief's haul opens a new run under
 		// the victim's decay. A trader's run opens only with a purchase,
 		// so dropping and picking up one's own goods never resets the cap.
-		if enterworld.DressedJob(c) == domain.JobThief {
+		// Port-only (D7, jobwar_goods.go): marked event goods open no run
+		// and never spoil one.
+		if enterworld.DressedJob(c) == domain.JobThief && !jobWarMarked(item.TradeOwner) {
 			rt.openStealRun(c, rt.goodsVictim(division, item.TradeOwner), item.LostTo, rt.Now())
 		}
 	}

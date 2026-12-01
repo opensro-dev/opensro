@@ -82,6 +82,12 @@ const MAP_FOOT_DEPTH = MAP_WINDOW_EXTENT - MAP_WINDOW_HEIGHT;
 // the whole window, labels included, at a fraction of their size.
 const COMPACT_MAP_MARGIN = 4;
 const ROOT = "/assets/images/Media_extracted/";
+// Job war: the dungeon pages' blue teleporter sign marks the
+// Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).
+const JOB_WAR_SIGN = ROOT + "interface/worldmap/dungeon/map_world_iconwf.png";
+export const JOB_WAR_MAP_ID = "jobwar-map:";
+// The sign is drawn larger than the map's other signs, centred on its point.
+const JOB_WAR_SIGN_SIZE = 28;
 // 57CE80's roster passes (apprenticeship 57D2FC, party 57D7D8) test the
 // pointer the map stores on every move (57FB9E, +0x7C8/+0x7CC) against each
 // sign inset by 2.0 (C46208), then draw that member's name above the
@@ -1033,6 +1039,36 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					)
 				);
 				mapHits.push( ...buttons.hits );
+			}
+			// Job war (port-only, not native): the caravan Behemoth, the dungeon
+			// pages' blue teleporter sign; a click asks to teleport onto it.
+			if ( mapOpen && pose && !caveMap ) {
+				for (
+					const { point, rect } of worldMapPointMarkers( {
+						page: mapPage,
+						clip: mapClip,
+						pan: mapPan,
+						center: mapCenter ?? mapViewPose( pose ),
+						points: game?.jobWar ?? [],
+						layout: mapLayout
+					} )
+				) {
+					const half = JOB_WAR_SIGN_SIZE / 2, x = rect[0] + rect[2] / 2, y = rect[1] + rect[3] / 2;
+					const sign: UiRect = [ x - half, y - half, JOB_WAR_SIGN_SIZE, JOB_WAR_SIGN_SIZE ];
+					mapImages.push( {
+						rect: sign,
+						texture: JOB_WAR_SIGN,
+						uv: [ 0, 0, 1, 1 ],
+						color: [ 1, 1, 1, 1 ],
+						clip: mapClip
+					} );
+					mapHits.push( {
+						id: JOB_WAR_MAP_ID + point.gid,
+						label: "Caravan",
+						rect: sign,
+						kind: "button"
+					} );
+				}
 			}
 			if ( mapOpen ) {
 				paths.push(

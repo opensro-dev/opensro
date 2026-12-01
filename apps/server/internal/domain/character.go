@@ -254,13 +254,22 @@ Pointers distinguish absent legacy values from meaningful zero values.
 */
 type Character struct {
 	// RuntimeOnly marks server-owned actors (port-only AI caravans); never serialized.
-	RuntimeOnly         bool   `json:"-"`
-	RuntimeTransportGID uint32 `json:"-"`
-	CaravanCommandAtMs  int64  `json:"-"`
+	RuntimeOnly bool `json:"-"`
 	// Actor-only teleport state. Character-store snapshots carry it; reconnect
 	// never resurrects a timer belonging to the previous native actor lifetime.
-	NativeTeleportMode uint8     `json:"-"`
-	PK                 *PKRecord `json:"pk,omitempty"`
+	// Packed beside RuntimeOnly: the hole it left kept Character over the
+	// tick's allocation budget once JobKept was added.
+	NativeTeleportMode uint8 `json:"-"`
+	// DeathKind is the player object's +0x1CB4, the last death's kind
+	// (pk.DeathKind): the server's death routine records it, the 0x37CE
+	// notice carries it, and the rebirth revives a team death where it
+	// fell. Every revival clears it (as the server's town teleport does).
+	// Runtime-only, as natively. Packed here too: its own 8-byte slot
+	// pushed Character to 2048 bytes once the Job War records were added.
+	DeathKind           uint8     `json:"-"`
+	RuntimeTransportGID uint32    `json:"-"`
+	CaravanCommandAtMs  int64     `json:"-"`
+	PK                  *PKRecord `json:"pk,omitempty"`
 	// Online is the port-only time-online record (public boards); nil
 	// until the character first enters the world. character_online.go
 	// owns its crediting rules.
@@ -282,12 +291,6 @@ type Character struct {
 	// negative EXP change (recorded by the server's EXP delta routine).
 	// Resurrection returns a percent of it; every revival clears it.
 	LastExpLoss int64 `json:"-"`
-	// DeathKind is the player object's +0x1CB4, the last death's kind
-	// (pk.DeathKind): the server's death routine records it, the 0x37CE
-	// notice carries it, and the rebirth revives a team death where it
-	// fell. Every revival clears it (as the server's town teleport does).
-	// Runtime-only, as natively.
-	DeathKind uint8 `json:"-"`
 	// SiegeDeathAtMs is the player object's +0x1CD4 kept as the death
 	// instant: the server's player death handler sets the counter to 180
 	// ticks on every death, the player tick decays it one a tick while a
@@ -482,6 +485,17 @@ type Character struct {
 	NasrunTokens        int64 `json:"nasrunTokens,omitempty"`
 	NasrunTokenDay      int64 `json:"nasrunTokenDay,omitempty"`
 	NasrunTokenDayCount int64 `json:"nasrunTokenDayCount,omitempty"`
+	// JobWarPaid holds the keys ("<key>@<credit day>") of the Job War
+	// payouts already credited to this character (port-only, not native:
+	// SRO_JOB_WAR, game/action/jobwar.go; schema 64). A payout's credit
+	// and its key are written in the same door, so they persist or are
+	// lost together and a retried payment credits nothing. Keys are pruned
+	// 30 days after their credit date, which bounds the list. A pointer
+	// keeps the record in its allocation class (character_jobwar.go).
+	JobWarPaid *JobWarPaidKeys `json:"jobWarPaid,omitempty"`
+	// JobKept holds the jobs withdrawn from under the Job War, kept for
+	// the return to their league (port-only; character_jobwar.go).
+	JobKept *KeptJobs `json:"jobKept,omitempty"`
 	// LevelReachedAt is when the character first reached each milestone level
 	// (PublicLevelMilestones), in Unix milliseconds, for the site's
 	// world-firsts (port-only, not native).
