@@ -325,6 +325,8 @@ func noteParameterIndex(fields []string, row *SkillRow) {
 					row.RatioDamage = SkillRatioDamage{Present: true, Percent: percent}
 				}
 			}
+		case 0x66697470: // fitp +0x578: the cast snapshots its target's position
+			row.FixTargetPosition = true
 		case 0x6f6e6666: // onff
 			period, periodOK := word(i + 1)
 			cost, costOK := word(i + 2)

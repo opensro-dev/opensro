@@ -72,7 +72,7 @@ func TestWhiteSnakeCurseRowCarriesStone(t *testing.T) {
 	if !ok {
 		t.Fatal("tomb skill 10712 missing")
 	}
-	want := abnormal.StoneCurse{Present: true, DelayMs: 5000, Percent: 12, PeriodMs: 5000, DurationMs: 20000}
+	want := abnormal.StoneCurse{Present: true, DelayMs: 5000, Percent: 12, PeriodMs: 5000, DurationMs: 20000, SkillID: 10712}
 	if row.Abnormal.Stone != want || row.EffectDurationMs != 20000 {
 		t.Fatalf("curse row stone %+v effect duration %d", row.Abnormal.Stone, row.EffectDurationMs)
 	}

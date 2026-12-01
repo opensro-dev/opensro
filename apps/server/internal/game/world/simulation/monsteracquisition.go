@@ -226,6 +226,7 @@ func ordinaryPlayerHostility(actor *monster.Instance, player playerPose) bool {
 	}
 	return monster.AllowsHostility(observer, player.Guard.Protect(monster.HostilityTarget{
 		GID: player.Gid, BodyStatus: player.NativeBodyStatus, Player: true,
+		RestrictionC44: player.StoneCursed,
 	}))
 }
 

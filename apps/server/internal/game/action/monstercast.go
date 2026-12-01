@@ -45,7 +45,12 @@ type pendingMonsterCast struct {
 	cosRefID      uint32
 	cosSlot       uint8
 	cosGeneration uint64
-	cancelled     bool
+	// fixed and fixedAt are the fitp cast's snapshot: the target's position
+	// when preparation began. The shape-3 release takes its direction from
+	// this point, not from the target's live pose.
+	fixed     bool
+	fixedAt   simulation.Spawn
+	cancelled bool
 }
 
 /*
@@ -83,6 +88,18 @@ func (rt *Runtime) prepareMonsterCast(division string, instance monster.Instance
 		p.cosRefID, p.cosSlot = pet.RefObjID, pet.InventorySlot
 		p.cosGeneration = pet.SummonGeneration
 	}
+	// fitp: the cast stores its target's live position now, and a shape-3
+	// release takes its direction from that point rather than the target's
+	// pose at release (the skill execution entry turns the target bit into the
+	// position bit; the shape-3 selector reads the stored point).
+	if skill.FixTargetPosition {
+		p.fixed = true
+		if p.cosTarget {
+			p.fixedAt = rt.companionLiveSpawn(division, target, target.CompanionByGID(recipient.gid), now)
+		} else {
+			p.fixedAt = rt.liveSpawn(simulation.WorldKey(division, target.Name), target, now)
+		}
+	}
 	rt.pendingMonsterCasts = append(rt.pendingMonsterCasts, p)
 	frame := wire.SkillCastUntargetedFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: instance.Gid, InstanceToken: p.token, OwnerOrTargetGid: p.target})
 	if p.selfEffect {
@@ -117,7 +134,9 @@ world-instance facts as values under the read door (the #1820 part C
 contract): the copy's only normalizations feed none of them, so a tick
 that only waits - or retires an invalid cast - never detaches the
 record. Nothing in this lane needs the copy at all: the release stages
-through monsterAttackStage, which re-reads what it commits.
+through monsterAttackStage, which re-reads what it commits. A fitp cast is
+exempt: it is a ground cast, so only the caster's life and
+motion decide its release.
 ================
 */
 func (rt *Runtime) advanceMonsterCastInDivision(p pendingMonsterCast, now int64) []simulation.DivisionFrames {
@@ -146,7 +165,15 @@ func (rt *Runtime) advanceMonsterCastInDivision(p pendingMonsterCast, now int64)
 	if p.selfEffect {
 		valid = exists && attacker.CurrentHP > 0 && attacker.Motion.StateAt(now) == 0
 	}
-	if valid && !p.selfEffect {
+	// fitp makes the prepared cast a ground cast (the skill execution entry clears the target
+	// bit and stores the position), so its release no longer depends on the
+	// original target: the caster's life and motion alone decide, as for a
+	// self effect. A dead, departed or relocated target - a companion's
+	// owner included - no longer cancels the cast.
+	if p.fixed {
+		valid = !p.cancelled && exists && attacker.CurrentHP > 0 && attacker.Motion.StateAt(now) == 0
+	}
+	if valid && !p.selfEffect && !p.fixed {
 		_, valid = rt.characterMonsterFor(p.division, target.Name, targetWorld, attacker.Gid)
 	}
 	if valid && now < p.releaseAtMs {
@@ -225,7 +252,7 @@ func (rt *Runtime) cancelCompanionCasts(division string, c *enterworld.Character
 	rt.pendingSkillFinalizesMu.Lock()
 	for i := range rt.pendingMonsterCasts {
 		pending := &rt.pendingMonsterCasts[i]
-		if pending.division == division && pending.characterID == c.ID && pending.cosTarget && pending.target == gid && !pending.selfEffect {
+		if pending.division == division && pending.characterID == c.ID && pending.cosTarget && pending.target == gid && !pending.selfEffect && !pending.fixed {
 			pending.cancelled = true
 		}
 	}
