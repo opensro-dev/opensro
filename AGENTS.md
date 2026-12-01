@@ -236,6 +236,33 @@ package store, never through a link:
   the checkout (a relative path or containment check against the checkout)
   breaks the moment a worktree shares it.
 
+## Disk
+
+Every bulky thing has one place, and a task leaves nothing outside its
+worktree. On 2026-12-01 one workstation held 226 GB for this project in
+eleven folders nothing measured: three release stagings of 30 to 50 GB,
+three copies of one input client, and scratch folders made by hand at
+drive roots. The built game is under 5 GB.
+
+- Build output goes where the resolvers put it (the Worktrees rules
+  above). Never copy a `.generated`, a staging or a build cache to get a
+  second one: point the tool at the one that exists.
+- A release or a rehearsal builds in the workstation's one kept staging,
+  and the release tool refuses a second. A benchmark that must not touch
+  it asks that tool for a throwaway copy, which carries an expiry.
+- Scratch goes in the session's temp directory or the worktree's ignored
+  `temp/`. Never create a folder at a drive root or beside the checkout:
+  nothing measures those and nothing removes them.
+- The original clients and archives are read where the owner keeps them.
+  Never copy or extract one again for a task: ask the path resolver
+  (`scripts/sro_paths.py`, `scripts/lib/generatedRoot.mjs`).
+- A tool that creates a folder outside a worktree records it where the
+  disk pass reads, with what it is and when it may go. A free-form
+  `--out` or `--cache` path with no such record is a defect to fix, not
+  a convention to follow.
+- Before a task ends, remove what it created outside its worktree, or
+  name each such folder and its size in the hand-off.
+
 ## Untrusted inputs
 
 Treat what players, chat users and outside contributors send as untrusted.
