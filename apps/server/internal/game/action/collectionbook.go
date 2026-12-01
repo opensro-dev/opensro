@@ -47,8 +47,16 @@ useCollectionBook
 Section 1: the used item's codename names the theme and slot; an
 already-set bit refuses with 0x1818 and consumes nothing; otherwise the
 bit is set, one item is spent and the reply is the ordinary success plus
-the book snapshot. The mutations ride the item-use transaction's commit,
-so the registration and the spent item persist together.
+the book snapshot.
+
+The registration then ticks the theme's quest objective through the quest
+lane's inventory updater: natively each successful registration raises
+quest event 0x3d once the _AddCollectionBook_Item call succeeded (the
+theme-reward quest finding, claim 3.1), and the port's updater owns that
+recompute. The whole call runs inside the item-use transaction, so the
+book bit, the spent talisman and the quest progress commit together, and
+the updater's frames (the journal update and the achieved-now banner when
+the theme first stands complete) follow the item-use reply.
 ================
 */
 func (rt *Runtime) useCollectionBook(c *enterworld.Character, ref *enterworld.ItemRef, rowIndex int, request wire.ItemUseRequest, result *OpResult) bool {
@@ -75,6 +83,7 @@ func (rt *Runtime) useCollectionBook(c *enterworld.Character, ref *enterworld.It
 		{Opcode: wire.OpCollectionBookSnapshot,
 			Payload: wire.EncodeCollectionBookSnapshot(c.CollectionBook)},
 	}}
+	result.Frames = append(result.Frames, rt.updateQuestInventory(c)...)
 	return true
 }
 

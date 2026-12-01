@@ -54,6 +54,44 @@ var talismanCodenames = []string{
 
 /*
 ================
+TestThemeByCodeNameAndRegisteredCount
+
+The quest scripts name a theme by codename (LuaSetTalismanMissionData), and
+the theme-reward quests read its registered count as their progress. An
+unknown codename or theme resolves nothing.
+================
+*/
+func TestThemeByCodeNameAndRegisteredCount(t *testing.T) {
+	t.Parallel()
+
+	theme, ok := ThemeByCodeName("THEME_GOD_WRECK_GREEN_DEEP_SEE")
+	if !ok || theme.ID != ThemeWreckGreenDeepSea || theme.CompleteNum != SlotsPerTheme {
+		t.Fatalf("theme = %+v, %v", theme, ok)
+	}
+	if _, ok := ThemeByCodeName("THEME_GOD_NOT_IN_THE_BOOK"); ok {
+		t.Fatal("an unknown theme codename resolved")
+	}
+	if got := RegisteredCount(nil, ThemeWreckGreenDeepSea); got != 0 {
+		t.Fatalf("empty book count = %d, want 0", got)
+	}
+	book, _ := Register(nil, uint8(ThemeWreckGreenDeepSea), 3)
+	book, _ = Register(book, uint8(ThemeWreckGreenDeepSea), 6)
+	if got := RegisteredCount(book, ThemeWreckGreenDeepSea); got != 2 {
+		t.Fatalf("count = %d, want 2", got)
+	}
+	if got := RegisteredCount(book, ThemeToguiRedBlood); got != 0 {
+		t.Fatalf("unregistered theme count = %d, want 0", got)
+	}
+	if got := RegisteredCount(book, 99); got != 0 {
+		t.Fatalf("unknown theme count = %d, want 0", got)
+	}
+	if ThemeAccomplished(book, ThemeWreckGreenDeepSea) {
+		t.Fatal("two of eight reads accomplished")
+	}
+}
+
+/*
+================
 TestTableShape
 
 Four themes, eight slots each, every pair once, and the codenames equal
