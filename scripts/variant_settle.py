@@ -48,8 +48,9 @@ instead of walking the tree (treeIdentity.mjs).
 
 quick_difference compares the directory stats and top-level names only:
 a file added, removed or renamed moves its directory. ledger_difference
-is the full verification (every file's size and time), run when
-SRO_VERIFY_VARIANT_TREE=1 or when the quick check fails.
+is the full verification (every file read and hashed), run when
+SRO_VERIFY_VARIANT_TREE=1. When the quick check fails, moved_difference
+holds every file against the ledger by size and time, reading the rest.
 
 ===========================================================================
 """
@@ -439,11 +440,15 @@ def quick_difference(variant_root: Path) -> str | None:
 # its SHA-256, read and hashed (VERIFY_THREADS at once), not by size and
 # time. A file the ledger lacks, one it names that is gone, one whose
 # bytes differ is named; None when all match.
+#
+# trust_stat is the settle rule instead (trusted_digest): a file with its
+# recorded size and time is left unread, any other is read. Names are
+# held against the ledger either way.
 # ================
 VERIFY_THREADS = 16
 
 
-def ledger_difference(variant_root: Path) -> str | None:
+def ledger_difference(variant_root: Path, trust_stat: bool = False) -> str | None:
 	ledger = load_ledger(ledger_path(variant_root))
 	if not ledger:
 		return "no content ledger"
@@ -456,6 +461,8 @@ def ledger_difference(variant_root: Path) -> str | None:
 			return f"{relative} is new"
 		if known[0] != stat.st_size:
 			return f"{relative} changed"
+		if trust_stat and trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns):
+			continue
 		files.append((relative, absolute, known[2]))
 	for relative in ledger:
 		if relative not in seen:
@@ -470,16 +477,56 @@ def ledger_difference(variant_root: Path) -> str | None:
 # ================
 # tree_difference
 #
-# What the variant stamp asks: the quick check, then the full
-# verification when it is asked for (VERIFY_ENV) or the quick check
-# found something (it then names the file).
+# What the variant stamp asks: the quick check; when it found something,
+# the check of a moved tree (moved_difference), which names the file or
+# finds the tree whole; and the full verification when it is asked for
+# (VERIFY_ENV).
 # ================
 def tree_difference(variant_root: Path, environ=None) -> str | None:
 	environ = os.environ if environ is None else environ
 	quick = quick_difference(variant_root)
-	if quick is None and environ.get(VERIFY_ENV) != "1":
-		return None
-	return ledger_difference(variant_root) or quick
+	if environ.get(VERIFY_ENV) == "1":
+		return ledger_difference(variant_root) or quick
+	return None if quick is None else moved_difference(variant_root, quick)
+
+
+# ================
+# moved_difference
+#
+# The check for a tree whose directory times moved though nothing in it
+# may have: a staging copied or restored to another folder has new
+# folders around files that kept their size and time. Every file is held
+# against the ledger by the settle rule; a tree that passes with the
+# recorded folders is the one the build left, and its folders' new times
+# are recorded so the next check is the quick one again. `quick` is what
+# quick_difference found, returned when the tree cannot be vouched for.
+#
+#
+# A tree settled before the sharded ledger has no index at all, only the
+# one-document ledger (load_ledger reads it). It is vouched for the same
+# way, as the code that settled it did on every build, and recorded in
+# the form this code keeps.
+#
+# Before, the quick check's finding stood whatever the files said: the
+# moved r-3e603747c staging read all 98,634 files (over the 5 s limit)
+# and was rebuilt with every byte in place (#4337).
+# ================
+def moved_difference(variant_root: Path, quick: str) -> str | None:
+	index = load_index(variant_root)
+	stats, top = directory_stats(variant_root)
+	if index is not None:
+		if pending_path(variant_root).exists():
+			return quick
+		if top != index.get("top") or set(stats) != set(index["directories"]):
+			return quick
+	difference = ledger_difference(variant_root, trust_stat=True)
+	if difference:
+		return difference
+	if index is None:
+		write_ledger(ledger_path(variant_root), load_ledger(ledger_path(variant_root)))
+	else:
+		state_document.write_document(ledger_path(variant_root), INDEX_FORMAT, "index", {**index, "directories": stats}, LEDGER_VERSION)
+	return None
 
 
 # ================

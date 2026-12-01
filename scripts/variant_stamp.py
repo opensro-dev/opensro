@@ -53,6 +53,7 @@ import json
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import build_progress
@@ -350,13 +351,22 @@ def env_text(value: str, variant: Path) -> str:
 #
 # Everything the stamp covers, as one JSON-able record. The code digest is
 # computed unless given (it runs node; a caller that already holds it
-# passes it).
+# passes it). It waits on node for about 0.7 s while the sources are stat
+# calls, so the two run side by side: that 0.7 s was a quarter of the
+# time an unchanged variant took to say so (#4337).
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
 	environ = os.environ if environ is None else environ
 	cache = digest_cache.DigestCache(source_digests_path(variant))
+	with ThreadPoolExecutor(max_workers=1) as pool:
+		pending = pool.submit(code_hash) if code is None else None
+		sources = {
+			portable_path(root, variant): source_fingerprint(root, native, imported, cache)
+			for root in source_roots(native, imported, vsro_root, variant, environ)
+		}
+		code = code if pending is None else pending.result()
 	inputs = {
-		"code": code_hash() if code is None else code,
+		"code": code,
 		"env": {
 			key: hashlib.sha256(env_text(environ[key], variant).encode("utf-8")).hexdigest()
 			for key in sorted(environ) if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV
@@ -367,10 +377,7 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 			"vsro": portable_path(vsro_root, variant),
 			"variant": portable_path(variant, variant)
 		},
-		"sources": {
-			portable_path(root, variant): source_fingerprint(root, native, imported, cache)
-			for root in source_roots(native, imported, vsro_root, variant, environ)
-		}
+		"sources": sources
 	}
 	cache.save()
 	return inputs
