@@ -511,7 +511,6 @@ export function createWorldStream(
 				stats.pendingGroups === 0
 			) {
 				displayedRegion = transaction.region;
-				jumped = false;
 				transaction = { phase: "ready", region: transaction.region };
 			}
 		}
@@ -525,8 +524,8 @@ export function createWorldStream(
 		previous = { ...pose };
 		const from = prior?.regionId ?? displayedRegion;
 		if ( from !== null && from !== pose.regionId && !continuous( from, pose.regionId ) ) jumped = true;
-		// Back on the displayed scene: nothing is left to catch up with.
-		if ( pose.regionId === displayedRegion ) jumped = false;
+		// Back within the displayed scene's reach: nothing is left to catch up with.
+		if ( displayedRegion !== null && continuous( displayedRegion, pose.regionId ) ) jumped = false;
 		if (
 			transaction.phase === "ready" && transaction.region === pose.regionId && catalog &&
 			featuresAt( pose.regionId ).sectorFrames

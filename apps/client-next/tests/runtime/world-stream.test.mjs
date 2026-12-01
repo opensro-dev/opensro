@@ -50,10 +50,11 @@ fixture
 function fixture( options = {} ) {
 	let id = 0;
 	const ready = new Map(), requests = [], cancelled = [], textures = [], admissions = [];
+	let slotsHeld = false;
 	const world = createWorldRenderer();
 	let camera;
 	const assets = {
-		available: () => 4 - ready.size,
+		available: () => slotsHeld ? 0 : 4 - ready.size,
 		/*
 		================
 		request
@@ -208,7 +209,17 @@ function fixture( options = {} ) {
 		}, 1 );
 		assert.equal( stream.error(), null );
 	}
-	return { stream, world, step, requests, cancelled, ready, textures, admissions, camera: () => camera };
+	/*
+	================
+	holdSlots
+
+	While held, no asset slot is free: the stream starts no work.
+	================
+	*/
+	function holdSlots( value ) {
+		slotsHeld = value;
+	}
+	return { stream, world, step, holdSlots, requests, cancelled, ready, textures, admissions, camera: () => camera };
 }
 test("stream revisits an evicted region and finishes its texture transaction", () => {
 	const f = fixture();
@@ -574,6 +585,31 @@ test("a pose that jumps past the neighbours still asks for a loading screen", ()
 	f.step( 3 );
 	assert.equal( f.stream.loadingRegion(), 3 );
 	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
+test("a jump keeps its loading screen while the stream waits for an asset slot", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// A jump cannot start its scene while every slot is busy.
+	f.holdSlots( true );
+	for ( let i = 0; i < 3; i++ ) f.step( 3 );
+	f.holdSlots( false );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	f.stream.dispose();
+});
+
+test("a jump abandoned for the displayed scene's neighbour does not latch", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 0x8001 );
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	f.step( 3 );
 	assert.equal( f.stream.loadingRegion(), undefined );
 	f.stream.dispose();
 });
