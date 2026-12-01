@@ -165,6 +165,11 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if gateErr != nil {
 			return nil, gateErr
 		}
+		gateKinds, kindsErr := simulation.LoadRuntimeGateKinds(textdataDir)
+		if kindsErr != nil {
+			return nil, kindsErr
+		}
+		npcSpawns.GateKinds = gateKinds
 		if len(npcSpawns.Roster) == 0 && npcSpawns.Enabled {
 			return nil, fmt.Errorf(
 				"bootstrap: NPC spawning is enabled but the shipped npcpos/characterdata roster is empty under %s",
