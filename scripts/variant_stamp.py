@@ -95,6 +95,8 @@ SOURCE_VARIABLE = re.compile(r"SRO_\w+_(?:ROOT|ZIP|DATABASE|NESTS)")
 # The roots that name the asset build's trees and caches, not the variant's sources.
 OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", SHARED_CACHE_ROOT_ENV))
 # A single source file up to this size is hashed by content, not stat.
+# The key prefix of a root inside the variant's staging (portable_path).
+STAGING_PREFIX = "@staging/"
 SMALL_FILE = 64 << 20
 # Calls one export of codeStamp.mjs and prints its result. Its arguments
 # (the entry - a file, or the files a step ran - and any after the
@@ -310,6 +312,40 @@ def source_fingerprint(root: Path, native=None, imported=None, cache=None) -> st
 
 
 # ================
+# portable_path
+#
+# A root's key text in the stamp. A root inside the staging that holds
+# the variant (its stage 1 import, the variant itself) keys relative to
+# that staging, so a staging copied or restored under another folder
+# keeps its stamp: the content keys say whether anything moved. A root
+# outside it (the checkout's native tree, the VSRO client) keys by its
+# absolute path, as before. Keyed absolute, a staging copy rebuilt every
+# step (#4337 bench: "rebuilding: arguments, sources:F:\...").
+# ================
+def portable_path(path: Path, variant: Path) -> str:
+	resolved = Path(path).resolve()
+	staging = Path(variant).resolve().parent
+	try:
+		return STAGING_PREFIX + resolved.relative_to(staging).as_posix()
+	except ValueError:
+		return str(resolved)
+
+
+# ================
+# env_text
+#
+# A variable's keyed text: an absolute path keys as portable_path does,
+# so SRO_GAME_ROOT naming the staging's variant keys the same wherever
+# that staging is; any other value keys as written.
+# ================
+def env_text(value: str, variant: Path) -> str:
+	stripped = value.strip()
+	if stripped and Path(stripped).is_absolute():
+		return portable_path(Path(stripped), variant)
+	return value
+
+
+# ================
 # read_inputs
 #
 # Everything the stamp covers, as one JSON-able record. The code digest is
@@ -322,17 +358,17 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 	inputs = {
 		"code": code_hash() if code is None else code,
 		"env": {
-			key: hashlib.sha256(environ[key].encode("utf-8")).hexdigest()
+			key: hashlib.sha256(env_text(environ[key], variant).encode("utf-8")).hexdigest()
 			for key in sorted(environ) if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV
 		},
 		"arguments": {
-			"native": str(Path(native).resolve()),
-			"imported": str(Path(imported).resolve()),
-			"vsro": str(Path(vsro_root).resolve()),
-			"variant": str(Path(variant).resolve())
+			"native": portable_path(native, variant),
+			"imported": portable_path(imported, variant),
+			"vsro": portable_path(vsro_root, variant),
+			"variant": portable_path(variant, variant)
 		},
 		"sources": {
-			str(root): source_fingerprint(root, native, imported, cache)
+			portable_path(root, variant): source_fingerprint(root, native, imported, cache)
 			for root in source_roots(native, imported, vsro_root, variant, environ)
 		}
 	}
