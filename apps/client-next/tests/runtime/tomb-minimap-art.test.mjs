@@ -129,10 +129,8 @@ test("Flame Mountain's empty floor takes the later client's art", () => {
 	const pose = { regionId: FLAME, x: 10, y: 0, z: 10, angle: 0 };
 	const flameFloor = minimap.dungeons()?.get( FLAME )?.[0];
 	assert.equal( flameFloor?.directory, "flame_dungeon" );
-	assert.deepEqual(
-		minimapTiles( pose, 256, flameFloor, minimap.art() ).map( tile => tile.path ),
-		[ FLAME_TILE ]
-	);
+	const tiles = minimapTiles( pose, 256, flameFloor, minimap.art() );
+	assert.deepEqual( tiles.map( tile => tile.path ), [ FLAME_TILE ] );
 });
 
 test("a later floor never replaces retail art", () => {
