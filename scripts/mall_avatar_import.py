@@ -209,7 +209,7 @@ def select_avatars(native_rows, later_rows, reserved_ids=(), previous=None, miss
 		raise ValueError("no mall avatar rows to import")
 	if pinned:
 		held, previous = published_ids.overlay(pinned, [row[items.CODENAME] for row in chosen], taken, previous)
-		taken |= held
+		taken = published_ids.Taken(taken, held)
 	targets = {}
 	for row in chosen:
 		code = row[items.CODENAME]
@@ -222,10 +222,13 @@ def select_avatars(native_rows, later_rows, reserved_ids=(), previous=None, miss
 		if code not in targets and source not in taken:
 			targets[code] = source
 			taken.add(source)
-	fresh = max(FRESH_ID_BASE, max(taken) + 1)
+	# Asked only when a code takes a fresh id (published_ids.allocate_identities).
+	fresh = None
 	for row in chosen:
 		code = row[items.CODENAME]
 		if code not in targets:
+			if fresh is None:
+				fresh = max(FRESH_ID_BASE, published_ids.top(taken) + 1)
 			while fresh in taken:
 				fresh += 1
 			targets[code] = fresh

@@ -270,7 +270,7 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 		staged = [row[characters.CODENAME_COLUMN] for _, _, rows, _ in chosen for row in rows]
 		staged += [row[items.CODENAME] for _, _, _, linked in chosen for row in linked]
 		held, previous = published_ids.overlay(pinned, staged, taken_ids, previous)
-		taken_ids |= held
+		taken_ids = published_ids.Taken(taken_ids, held)
 	targets = {}
 
 	def claim(code, source_id):
@@ -280,7 +280,7 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 		elif source_id not in taken_ids:
 			targets[code] = source_id
 		else:
-			fresh = max(taken_ids) + 1 if taken_ids else 1
+			fresh = published_ids.top(taken_ids) + 1
 			while fresh in taken_ids:
 				fresh += 1
 			targets[code] = fresh

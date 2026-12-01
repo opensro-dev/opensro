@@ -21,6 +21,7 @@ import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.p
 import contextlib
 import importlib
 import io
+import json
 import hashlib
 import os
 import sys
@@ -29,6 +30,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import published_ids
 import variant_blobs
 from prepare_client_resources import write_atomically
 import variant_codec
@@ -762,6 +764,60 @@ class VariantSteps(unittest.TestCase):
 		finally:
 			for name in ("stepmod", "shared", "table"):
 				sys.modules.pop(name, None)
+
+	# ================
+	# test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved
+	#
+	# Every release refreshes the published-identity pin with the ids it
+	# shipped; keyed by the pin's bytes, that reran 27 of 52 variant
+	# steps on every release (#4337). A step keys by the answers it used:
+	# one that keeps its ids stays current when another code is pinned,
+	# one that hands out a fresh id reruns when the top id moves, one
+	# that iterated the whole pin reruns on any change, and pinning a
+	# code a step stages reruns that step.
+	# ================
+	def test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved(self):
+		pin = Path(self.temp.name) / "pin.json"
+		counters: dict = {}
+
+		def write_pin(items):
+			pin.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "items": items}), encoding="utf-8")
+
+		def step(name, compute):
+			def body():
+				counters[name] = counters.get(name, 0) + 1
+				out = self.variant / "extracted" / f"{name}.txt"
+				out.parent.mkdir(parents=True, exist_ok=True)
+				out.write_text(json.dumps(compute(), sort_keys=True), encoding="utf-8")
+				return {"n": 1}
+
+			return (name, body, ())
+
+		steps = [
+			step("kept", lambda: published_ids.allocate(published_ids.OBJECTS, set(), ["A", "C"], {"C": 50})),
+			step("fresh", lambda: published_ids.allocate(published_ids.OBJECTS, {1}, ["E"], {})),
+			step("whole", lambda: len(published_ids.published(published_ids.OBJECTS))),
+		]
+
+		def build(items):
+			write_pin(items)
+			run_build(self.variant, steps)
+			return counters["kept"], counters["fresh"], counters["whole"]
+
+		def written(name):
+			return json.loads((self.variant / "extracted" / f"{name}.txt").read_text(encoding="utf-8"))
+
+		with mock.patch.dict(os.environ, {published_ids.PIN_VARIABLE: str(pin)}):
+			self.assertEqual(build({"A": 100, "B": 101}), (1, 1, 1))
+			self.assertEqual(written("fresh"), {"E": 102})
+			# A release shipped D under the top id: only the whole reader reruns.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90}), (1, 1, 2))
+			# One above it moves the top id the fresh step numbered from.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90, "F": 300}), (1, 2, 3))
+			self.assertEqual(written("fresh"), {"E": 301})
+			# C, which the kept step stages, is now pinned at another id.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90, "F": 300, "C": 60}), (2, 2, 4))
+			self.assertEqual(written("kept"), {"A": 100, "C": 60})
 
 	# ================
 	# test_a_node_declaration_the_step_never_reaches_is_not_code

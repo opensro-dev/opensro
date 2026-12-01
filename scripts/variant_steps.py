@@ -72,6 +72,7 @@ import variant_snapshot
 import action_deadline
 import child_outputs
 import variant_code
+import published_ids
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from sro_paths import REPO_ROOT, tree_state_root
 
@@ -204,9 +205,13 @@ def record_run(run, variant_root: Path | None = None):
 	builtins.__import__ = recording_import
 	if tree is not None:
 		tree.start()
+	published_ids.start_recording()
 	try:
 		value = run()
 	finally:
+		# What the step asked of the published-identity pin, keyed by its
+		# answers rather than the pin's bytes (classify_reads).
+		_last_run["pin"] = published_ids.stop_recording()
 		if tree is not None:
 			tree.stop()
 		builtins.__import__ = original_import
@@ -301,6 +306,10 @@ def chain(state: str, rows: list[list]) -> str:
 # ================
 def parts_key(name: str, parts: dict) -> str:
 	ordered = [name] + [parts[part] for part in ("arguments", "later", "code", "sources", "state")]
+	# Only a step that asked the published-identity pin has the part
+	# (key_parts), so every other step keeps the key it had.
+	if "pin" in parts:
+		ordered.append("pin:" + parts["pin"])
 	return hashlib.sha256("\0".join(ordered).encode("utf-8")).hexdigest()
 
 
@@ -639,6 +648,35 @@ class Runner:
 		}
 
 	# ================
+	# classify_pin
+	#
+	# The published-identity pin as a step's read. Every release refreshes
+	# it, and keyed by its bytes it reran 27 of 52 steps on every release
+	# (#4337); a step that only asked questions of it (a code's id, an id's
+	# holder, the top id) keys by their answers ("pin"). One that read the
+	# whole pin keys by the file, named here even when the process read it
+	# once for an earlier step and this one never opened it.
+	# ================
+	def classify_pin(self, recorded: dict, pin: list[list]) -> dict:
+		path = published_ids.pin_path()
+		if not pin or path is None:
+			return recorded
+		checkout = self.code_root.resolve()
+		resolved = path.resolve()
+		inside = checkout == resolved or checkout in resolved.parents
+		location = code_location(resolved, checkout) if inside else str(resolved)
+		code, files = set(recorded["code"]), dict(recorded["files"])
+		if published_ids.observation_key(pin) is None:
+			if inside:
+				code.add(location)
+			elif resolved.is_file():
+				files[location] = variant_stamp.file_key(resolved, True)
+			return {**recorded, "code": sorted(code), "files": files}
+		code.discard(location)
+		files.pop(location, None)
+		return {**recorded, "code": sorted(code), "files": files, "pin": pin}
+
+	# ================
 	# key_parts
 	#
 	# What a step's key is made of, by name, so a stale step can say which
@@ -661,10 +699,15 @@ class Runner:
 		read = None if tree is None or recorded_reads is None else variant_tree_reads.tree_key(
 			tree, recorded_reads.get("tree")
 		)
-		return {
+		parts = {
 			"arguments": step["argumentsKey"], "later": later_key, "code": code,
 			"sources": self.sources_key(recorded_reads), "state": state if read is None else read,
 		}
+		# Only a step that asked the pin questions has the part, so no other
+		# step's key moves with it.
+		if recorded_reads is not None and recorded_reads.get("pin"):
+			parts["pin"] = published_ids.observation_key(recorded_reads["pin"]) or "whole"
+		return parts
 
 	# ================
 	# key_of
@@ -999,7 +1042,8 @@ class Runner:
 			+ (f", reads unknown: {_last_run['readsUnknown']}" if _last_run.get("readsUnknown") else ""),
 			flush=True,
 		)
-		classified = {**self.classify_reads(reads, code, imported, functions), "tree": tree_reads}
+		classified = self.classify_pin(self.classify_reads(reads, code, imported, functions), _last_run.get("pin", ()))
+		classified["tree"] = tree_reads
 		try:
 			encoded = variant_codec.encode_result(value, self.variant)
 			parts = self.key_parts(step, classified, self.state, later_key, self.tree)

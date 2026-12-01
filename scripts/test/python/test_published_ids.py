@@ -11,6 +11,7 @@ published_ids owns and the refresh tool that writes its pin.
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
 import json
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,6 +99,48 @@ class PublishedIdsTest(unittest.TestCase):
 	# #3994: the gears stones read the item tables alone and took the fox
 	# pets' character ids. Every object table counts; the asker's own
 	# shard and the manifests do not.
+	# ================
+	# test_allocate_asks_the_pin_and_numbers_as_the_whole_set_did
+	#
+	# allocate asks the pin one id at a time (published_ids.Taken) so a
+	# variant step keys by the answers it used, not the pin's bytes
+	# (#4337). Over random pins, stagings, tree ids and previous maps it
+	# numbers exactly as the whole released set did, and a step that
+	# hands out no fresh id never asks for the top id.
+	# ================
+	def test_allocate_asks_the_pin_and_numbers_as_the_whole_set_did(self):
+		def whole_set(pinned, occupied, codes, previous):
+			staged = set(codes)
+			own = {code: pinned[code] for code in codes if code in pinned}
+			held = {identity for code, identity in pinned.items() if code not in staged} - set(occupied) - set(own.values())
+			owned = held | set(own.values())
+			merged = {code: identity for code, identity in previous.items() if code not in own and identity not in owned}
+			merged.update(own)
+			return published_ids.allocate_identities(set(occupied) | held, codes, merged)
+
+		generator = random.Random(4337)
+		for _ in range(400):
+			names = [f"C{index}" for index in range(12)]
+			pinned = {code: generator.randint(1, 40) for code in generator.sample(names, generator.randint(0, 8))}
+			pinned = {code: identity for identity, code in {identity: code for code, identity in pinned.items()}.items()}
+			codes = generator.sample(names, generator.randint(0, 6))
+			occupied = set(generator.sample(range(1, 60), generator.randint(0, 6)))
+			previous = {code: generator.randint(41, 80) for code in codes if generator.random() < 0.5}
+			try:
+				expected = whole_set(pinned, occupied, codes, previous)
+			except ValueError:
+				expected = ValueError
+			published_ids.start_recording()
+			try:
+				view = published_ids.PinView(pinned, "objects")
+				got = published_ids.allocate(published_ids.OBJECTS, occupied, codes, previous, view)
+			except ValueError:
+				got = ValueError
+			asked = published_ids.stop_recording()
+			self.assertEqual(got, expected, (pinned, codes, occupied, previous))
+			if got is not ValueError and set(got.items()) <= set(previous.items()) | set(pinned.items()):
+				self.assertNotIn("top", {kind for _, kind, _ in asked}, (pinned, codes, occupied, previous))
+
 	# ================
 	def test_occupied_objects_reads_every_object_table(self):
 		with tempfile.TemporaryDirectory() as folder:

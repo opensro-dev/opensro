@@ -207,7 +207,7 @@ def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None,
 		adding = [code for code, row in later.items() if code not in native and equipment_degree(row, roc) in DEGREES]
 		targets = {code: int(entry["target"]) for code, entry in previous_ids.items()}
 		held, targets = published_ids.overlay(pinned, adding, occupied, targets)
-		occupied |= held
+		occupied = published_ids.Taken(occupied, held)
 		previous_ids = {code: previous_ids[code] if code in previous_ids and int(previous_ids[code]["target"]) == identity
 			else {"source": int(later[code][IDENTITY]), "target": identity} for code, identity in targets.items()}
 	retained = {int(entry["target"]) for entry in previous_ids.values()}
@@ -218,7 +218,8 @@ def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None,
 		if row is None or int(entry["source"]) != int(row[IDENTITY]) or code in native:
 			raise ValueError(f"previous imported identity changed: {code}")
 	occupied |= retained
-	next_id = max(occupied, default=0) + 1
+	# Asked only when a code takes a fresh id (published_ids.allocate_identities).
+	next_id = None
 	added, existing, trimmed = [], [], []
 	# Weapons precede the new families, preserving v1 import IDs even in a
 	# fresh overlay. A prior marker additionally preserves every published ID.
@@ -228,6 +229,8 @@ def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None,
 		if code in native:
 			existing.append(code)
 			continue
+		if code not in previous_ids and next_id is None:
+			next_id = published_ids.top(occupied) + 1
 		identity = int(previous_ids[code]["target"]) if code in previous_ids else next_id
 		converted, removed = convert_equipment(row, identity, later, roc)
 		added.append(converted)
