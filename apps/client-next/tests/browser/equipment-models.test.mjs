@@ -1,16 +1,15 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 test( "real 9th-degree equipment resources render on all four body rigs", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/equipment-models";
 	await mkdir( out, { recursive: true } );
-	const roster = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json", "utf8" ) );
-	const items = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/missionPresentation.json", "utf8" ) )
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
+	const items = readPublishedAssetJsonSync( "/assets/data/missionPresentation.json" )
 		.itemsByRefObjId;
 	const byCode = new Map( Object.entries( items ).map( ( [id, r] ) => [ r.codename, Number( id ) ] ) );
 	const { browser, page } = await launchProbeBrowser();

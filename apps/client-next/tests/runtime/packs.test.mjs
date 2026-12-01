@@ -13,7 +13,6 @@ tests/helpers/packs-fixture.mjs.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -24,15 +23,14 @@ import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { disk, fixture, sha } from "../helpers/packs-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, file ) ).href );
 }
 const { createPackIndex } = await load( "src/engine/runtime/assets/worker/packs/index/index.ts" );
 const { createPacks } = await load( "src/engine/runtime/assets/worker/packs/packs.ts" );
 test("published manifest is admitted without importing the old runtime", () => {
-	const manifest = JSON.parse(
-		fs.readFileSync( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" )
-	);
+	const manifest = readPublishedAssetJsonSync( "/assets/packs/manifest.json" );
 	const index = createPackIndex().manifest( manifest );
 	assert.equal( index.assets.size, manifest.assets.length );
 	assert.equal( index.packs.size, manifest.groups.reduce( ( count, g ) => count + g.packs.length, 0 ) );

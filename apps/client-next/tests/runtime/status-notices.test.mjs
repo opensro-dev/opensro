@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { inventoryNotice } = await import( "../../src/engine/foundation/gameplay/inventory-notices.ts" );
 const { partyNotice } = await import( "../../src/engine/foundation/gameplay/party-notices.ts" );
 const { targetNotice } = await import( "../../src/engine/foundation/gameplay/target-notices.ts" );
@@ -30,7 +29,7 @@ const { createGameplay } = await import(
 );
 const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { MAGIC_CUBE_COPY } = await import( "../../src/engine/foundation/gameplay/magic-cube.ts" );
-const copy = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 
 test("invitee acknowledgement reports refusals and timeout retires only a party prompt", () => {
 	const g = createGameplay( () => {} );
@@ -533,7 +532,7 @@ test("native textbox keeps spaces, escape grammar and post-wrap continuation ind
 
 test("short status histories align to bottom and resizing preserves last row", () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifsystemmessage.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifsystemmessage.json" )
 	);
 	const draw = ( groups, lines, offset = 0 ) => {
 		const painted = [];

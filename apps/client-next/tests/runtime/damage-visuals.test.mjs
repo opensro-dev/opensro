@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -187,8 +186,7 @@ const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/w
 test("published basic melee lights both participants; incoming Mobia and Mangyang hits do not invent a light", () => {
 	const catalog = createEffectDecoder().decode(
 		readPublishedAssetBytesSync(
-			"/assets/skill/effectRecords.json",
-			CLIENT_PUBLIC_ROOT
+			"/assets/skill/effectRecords.json"
 		)
 	);
 	let serial = 0;

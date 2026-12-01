@@ -6,7 +6,6 @@ penguin-effects.test.mjs - original frost geometry and admitted ice flights.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const {
 	createPenguinBolts,
@@ -52,7 +51,7 @@ test("all frost signals use original bounded crystal effects and published sound
 			);
 		}
 		assert.deepEqual( penguinEffectActors( action, storm ? 5 : .55, pose, ids ), [] );
-		assert.ok( readPublishedAssetBytesSync( PENGUIN_EFFECT_SOUND[action].path, CLIENT_PUBLIC_ROOT ).length > 44 );
+		assert.ok( readPublishedAssetBytesSync( PENGUIN_EFFECT_SOUND[action].path ).length > 44 );
 	}
 	assert.deepEqual( penguinEffectActors( 0xcf, .2, pose, ids ), [] );
 	assert.deepEqual( penguinEffectActors( 0xd7, .2, pose, ids ), [] );

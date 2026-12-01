@@ -18,7 +18,6 @@ lit, not black.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +38,7 @@ const { fillRowPointLights } = await import(
 	"../../src/engine/runtime/renderer/characters/characters.ts"
 );
 
-const bytes = p => assetBytes( p, CLIENT_PUBLIC_ROOT );
+const bytes = p => assetBytes( p );
 const DUNGEON_REGIONS = [ 32769, 32770, 32771, 32772, 32773, 32774, 32775, 32777 ];
 
 function decodeRegion( regionId ) {

@@ -15,8 +15,7 @@ and stay inside a 300-pixel box (52E720's message width).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { guideTokens, guideContent, hasSml2Markup, groupedNumber, markupArg, fillMarkup } = await import(
 	"../../src/engine/foundation/ui/guide-content.ts"
 );
@@ -78,9 +77,9 @@ test("center, left and right scope whole lines and must balance", () => {
 });
 
 const atlas = decodeUiFont(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf-8" ) )
+	readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" )
 );
-const strings = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf-8" ) );
+const strings = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const table = strings.entries ?? strings;
 
 /*

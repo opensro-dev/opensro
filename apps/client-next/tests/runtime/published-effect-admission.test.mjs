@@ -14,7 +14,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -64,16 +63,16 @@ test("every published effect file fits the actual character-resource request and
 		assert.equal( requests.length, 1 );
 		const request = requests[0];
 		assert.equal( request.decode, "effect" );
-		const index = readEffectIndexSync( CLIENT_PUBLIC_ROOT );
+		const index = readEffectIndexSync();
 		assert.ok( index.effects.length > 1000, "the native closure holds over a thousand effects" );
 		for ( const file of effectProgramIndexFiles( index ) ) {
-			const size = readPublishedAssetBytesSync( file, CLIENT_PUBLIC_ROOT ).length;
+			const size = readPublishedAssetBytesSync( file ).length;
 			assert.ok(
 				size <= request.limit,
 				`Published ${file} (${size}) exceeds runtime admission ${request.limit}`
 			);
 		}
-		const bytes = readPublishedAssetBytesSync( effectProgramFile( HIT ), CLIENT_PUBLIC_ROOT );
+		const bytes = readPublishedAssetBytesSync( effectProgramFile( HIT ) );
 		const admitted = await readBytes( new Response( bytes ).body, request.limit );
 		const result = decoder.model( decoder.program( admitted ), readEffectProgramSync( HIT ).meshes, HIT );
 		assert.ok( result.model.primitives.length > 0 );

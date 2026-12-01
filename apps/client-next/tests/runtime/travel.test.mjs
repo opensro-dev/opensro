@@ -10,13 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { travelMode, resetTravelRegion, gateRequest, isReturnScroll, isStallChangeItem } = await import(
 	"../../src/engine/foundation/gameplay/travel.ts"
 );
@@ -45,7 +44,7 @@ test("the 755E40 answer switch splits group 3 by subtype: scrolls cast, subtype 
 	assert.equal( isReturnScroll( word( 4 ) ), false );
 });
 test( "primary portal menu resolves selected reference and authored destination IDs", NATIVE_ONLY, () => {
-	const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/teleportData.json", "utf8" ) ),
+	const raw = readPublishedAssetJsonSync( "/assets/data/teleportData.json" ),
 		catalog = decodePortalCatalog( raw );
 	// 85 retail links plus the 5 between the Qin-Shi tomb floors' gates
 	// (GATE_JINSI_*, baked since #2043).
@@ -533,7 +532,7 @@ test("an NPC is selected inside 240 units and approached to 240 from farther awa
 });
 test("native I64 fee strings resolve the full integer format and shared tax calculation", () => {
 	const catalog = decodePortalCatalog(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/teleportData.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/data/teleportData.json" )
 	);
 	const rows = portalMenu( catalog, 2011, key => key === "UIIT_CTL_TELEPORT_RESULT" ? "%s %I64d" : key, {
 		taxRate: 10

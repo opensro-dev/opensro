@@ -13,14 +13,13 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { createReferenceUiText } from "../helpers/ui-text-placement-reference.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts" );
 const { resolveTextOverlaps } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
 const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );
 const FRAME_COUNT = 120, MAX_LAYOUTS = 4096, PEER_COUNT = 32;
-const atlas = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json" );
+const atlas = readPublishedAssetBytesSync( "/assets/fonts/native-ui-font-atlas.json" );
 
 /*
 ================

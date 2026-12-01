@@ -9,11 +9,9 @@ body clips and has a node past every animated one.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { writeFile, mkdir } from "node:fs/promises";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
@@ -23,8 +21,7 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 	timeout: 90000
 }, async () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/npc/mob/china/mangnyang.glb",
-		CLIENT_PUBLIC_ROOT
+		"/assets/npc/mob/china/mangnyang.glb"
 	);
 	const { browser, page } = await launchProbeBrowser();
 	try {
@@ -194,8 +191,7 @@ test(
 	{ timeout: 90000 },
 	async () => {
 		const bytes = readPublishedAssetBytesSync(
-			"/assets/npc/mob/china/mangnyang.glb",
-			CLIENT_PUBLIC_ROOT
+			"/assets/npc/mob/china/mangnyang.glb"
 		);
 		const { browser, page } = await launchProbeBrowser();
 		try {

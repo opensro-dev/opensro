@@ -10,7 +10,6 @@ world the same way, and produce a recognisably softer but structurally
 similar image - while the canvas itself never shrinks.
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -74,8 +73,7 @@ test(
 	"a 50% render scale presents an upscaled scene on the full-size canvas",
 	{ timeout: 300000 },
 	async () => {
-		const publicRoot = CLIENT_PUBLIC_ROOT + "/";
-		const bundle = read( "/assets/world/constantinople/region-694e.json", publicRoot );
+		const bundle = read( "/assets/world/constantinople/region-694e.json" );
 		const resources = bundle.objects.resources;
 		const refs = resources.bsr.filter( r => r.objectId === 1630 );
 		bundle.objects.placements = bundle.objects.placements.filter( p => p.objectId === 1630 );
@@ -91,7 +89,7 @@ test(
 				return x >= 12 && x <= 19 && z >= -1 && z <= 5;
 			} );
 		}
-		const camera = read( "/assets/title/constantinople/manifest.json", publicRoot ).camera;
+		const camera = read( "/assets/title/constantinople/manifest.json" ).camera;
 		const { browser, page } = await launchProbeBrowser();
 		const consoles = [];
 		page.on( "console", m => consoles.push( m.type() + ": " + m.text() ) );
@@ -101,7 +99,7 @@ test(
 				const path = new URL( route.request().url() ).pathname;
 				if ( !path.startsWith( "/assets/" ) ) return route.continue();
 				try {
-					return route.fulfill( { body: Buffer.from( bytes( path, publicRoot ) ) } );
+					return route.fulfill( { body: Buffer.from( bytes( path ) ) } );
 				} catch {
 					return route.abort();
 				}

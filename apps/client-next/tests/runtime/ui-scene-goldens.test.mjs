@@ -18,9 +18,7 @@ with no production change beside it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import test from "node:test";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import {
 	checkSceneGolden,
 	canonicalSceneText,
@@ -29,8 +27,9 @@ import {
 } from "../helpers/scene-golden.mjs";
 import { SCENE_SCRIPTS } from "../helpers/scene-scripts.mjs";
 import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
-const ASSETS_HERE = existsSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json" );
+const ASSETS_HERE = publishedAssetExistsSync( "/assets/fonts/native-ui-font-atlas.json" );
 
 // The goldens record the native build. An expanded build (Alexandria and
 // cap 110) draws more in these scenes: the world map shows Alexandria's

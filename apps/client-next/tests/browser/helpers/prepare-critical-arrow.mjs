@@ -1,16 +1,15 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../../scripts/lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs";
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { bootPlayableSession } from "./playable-session.mjs";
+import { readPublishedAssetJsonSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 
 // Scratch provisioning uses normal merchant, equipment and learning commands.
 // Only relocation uses the existing gated offline development fixture route.
 export async function prepareCriticalArrow( name = "asd3" ) {
 	const out = "temp/artifacts/critical-arrow";
 	await mkdir( out, { recursive: true } );
-	const position = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/npcpos.json", "utf8" ) ).rows.map(
+	const position = readPublishedAssetJsonSync( "/assets/data/npcpos.json" ).rows.map(
 		r => r.split( "\t" ).map( Number )
 	).find( r => r[0] === 2003 );
 	assert.ok( position, "authored Jangan smith position" );

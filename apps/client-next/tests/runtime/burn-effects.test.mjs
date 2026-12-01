@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { createCombat } = await import(
@@ -33,8 +32,8 @@ const packet = ( gid, hp, abnormal ) => {
 };
 test("real burn vitals drive named EFP, native tint, cold admission, death and scope retirement", () => {
 	const decode = createEffectDecoder(),
-		named = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/namedEffectRecords.json" ) ),
-		catalog = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ) );
+		named = decode.decode( readPublishedAssetBytesSync( "/assets/skill/namedEffectRecords.json" ) ),
+		catalog = decode.decode( readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ) );
 	let serial = 0;
 	const jobs = new Map();
 	const owner = createCharacterEffects(
@@ -100,8 +99,8 @@ test("real burn vitals drive named EFP, native tint, cold admission, death and s
 });
 test("freeze, sleep and stun start from the abnormal mask and a cleared mask removes them", () => {
 	const decode = createEffectDecoder(),
-		named = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/namedEffectRecords.json" ) ),
-		catalog = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ) );
+		named = decode.decode( readPublishedAssetBytesSync( "/assets/skill/namedEffectRecords.json" ) ),
+		catalog = decode.decode( readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ) );
 	let serial = 0;
 	const jobs = new Map();
 	const owner = createCharacterEffects(
@@ -208,8 +207,8 @@ test("freeze, sleep and stun start from the abnormal mask and a cleared mask rem
 });
 test("a cleared tint resets the material while the other status decoration stays", () => {
 	const decode = createEffectDecoder(),
-		named = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/namedEffectRecords.json" ) ),
-		catalog = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ) );
+		named = decode.decode( readPublishedAssetBytesSync( "/assets/skill/namedEffectRecords.json" ) ),
+		catalog = decode.decode( readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ) );
 	let serial = 0;
 	const jobs = new Map();
 	const owner = createCharacterEffects(

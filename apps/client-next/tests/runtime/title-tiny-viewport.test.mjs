@@ -9,10 +9,9 @@ resources. A viewport smaller than the panel margins must not invert quads.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createTitleUi } = await import( "../../src/engine/runtime/ui/title/title.ts" );
 const { initialCreation } = await import( "../../src/engine/foundation/ui/character-create.ts" );
 const { expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
@@ -30,7 +29,7 @@ function titleFixture() {
 	return createTitleUi( {
 		available: () => 8,
 		request: url => {
-			const bytes = readFileSync( CLIENT_PUBLIC_ROOT + new URL( url ).pathname );
+			const bytes = readPublishedAssetBytesSync( new URL( url ).pathname );
 			jobs.set( ++serial, bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
 			return serial;
 		},

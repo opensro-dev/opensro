@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -12,7 +11,7 @@ test(
 	{ timeout: 30000 },
 	async () => {
 		const logical = "/assets/fonts/native-ui-font-atlas.png";
-		const expected = createHash( "sha256" ).update( readPublishedAssetBytesSync( logical, CLIENT_PUBLIC_ROOT ) )
+		const expected = createHash( "sha256" ).update( readPublishedAssetBytesSync( logical ) )
 			.digest( "hex" );
 		const { browser, page } = await launchProbeBrowser();
 		try {

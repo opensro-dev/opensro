@@ -9,16 +9,16 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
 import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
+import { readPublishedAssetBytes } from "../../../../scripts/lib/publishedAsset.mjs";
 await mkdir( "temp/artifacts/helper-tests", { recursive: true } );
 async function load( file, name ) {
 	return import( sourceFileUrl( file ).href );
@@ -27,9 +27,9 @@ const { createEffectDecoder } = await load( "src/engine/runtime/assets/worker/ef
 const { createCharacterEffects } = await load( "src/engine/runtime/characters/effects/effects.ts", "owner" );
 const { createPresentationRandom } = await load( "src/engine/runtime/random/random.ts", "random" );
 const encode = v => new TextEncoder().encode( JSON.stringify( v ) );
-const programs = readEffectCatalogSync( CLIENT_PUBLIC_ROOT );
-const records = await readFile( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" );
-const manifest = await readFile( CLIENT_PUBLIC_ROOT + "/assets/skillfx/manifest.json" );
+const programs = readEffectCatalogSync();
+const records = await readPublishedAssetBytes( "/assets/skill/effectRecords.json" );
+const manifest = await readPublishedAssetBytes( "/assets/skillfx/manifest.json" );
 
 test("retail helper EFP compiles all three plates and its rotation without a substitute icon", () => {
 	const { model, imagePaths } = createCatalogEffects().decode( programs, "system/system_helpermark.efp" );

@@ -9,14 +9,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createChat } = await import( "../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts" ),
 	{ CHAT_TAB_LINES } = await import( "../../src/engine/foundation/gameplay/chat-tabs.ts" ),
 	{ createQuests, MAX_QUESTS } = await import(
@@ -25,7 +24,7 @@ const { createChat } = await import( "../../src/engine/runtime/simulation/worker
 	{ decodeQuest } = await import( "../../src/engine/foundation/gameplay/quest.ts" );
 
 test("login quest owner preserves every published reference and resets stale requests without a supported-ID list", async () => {
-	const catalog = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" ) );
+	const catalog = await readPublishedAssetJson( "/assets/data/questData.json" );
 	const ids = [ ...new Set( catalog.rows.map( line => Number( line.split( "\t" )[0] ) ) ) ];
 	assert.ok( ids.length > 200, "exercise the full published catalog, not starter fixtures" );
 	// One login holds at most MAX_QUESTS active quests; an expanded build
