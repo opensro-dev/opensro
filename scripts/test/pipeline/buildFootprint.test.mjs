@@ -17,6 +17,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { findDuplicates, measureFootprint, verdict, walkFiles } from "../../checks/check_build_footprint.mjs";
 import { checkCommand, findCommands } from "../../checks/check_doc_commands.mjs";
+import { isWriter, namesPublishedRoot } from "../../checks/check_published_reads.mjs";
 
 const KB = 1024;
 
@@ -106,4 +107,15 @@ test("only code names a command: inline spans and fenced blocks, not prose", () 
 			"\n"
 		);
 	assert.deepEqual( findCommands( text ).map( found => found.args.trim() ), [ "assets check served", "task list" ] );
+});
+
+test("a reader of the published tree by path is seen; comments and the writers are not", () => {
+	// Built from parts so this file does not name the root itself.
+	const root = [ "CLIENT", "PUBLIC", "ROOT" ].join( "_" );
+	assert.equal( namesPublishedRoot( `const a = readFileSync( path.join( ${root}, "assets", "x.json" ) );` ), true );
+	assert.equal( namesPublishedRoot( `// reads ${root} through the owner` ), false );
+	assert.equal( namesPublishedRoot( 'const a = readPublishedAssetJsonSync( "/assets/x.json" );' ), false );
+	assert.equal( isWriter( "scripts/build/world/buildOutdoorWorldRegionResources.mjs" ), true );
+	assert.equal( isWriter( "scripts/lib/publishedAsset.mjs" ), true );
+	assert.equal( isWriter( "apps/client-next/tests/runtime/asset-delivery.test.mjs" ), false );
 });
