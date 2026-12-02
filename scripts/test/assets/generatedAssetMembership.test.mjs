@@ -32,6 +32,7 @@ import {
 } from "../../build/webManifest.mjs";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
 import { validateAssetPackIndex } from "../../build/assetPacks.mjs";
+import { resolveIndexRows } from "../../build/assetPackAliases.mjs";
 import { collectPackGarbage } from "../../build/assetPackGarbage.mjs";
 import {
 	collectDedicatedModelGroups,
@@ -396,9 +397,11 @@ async function loadGeneratedAssetMembership() {
 		left.localeCompare( right )
 	);
 	const webPathSet = new Set( webPaths.map( ( publicPath ) => publicPath.toLowerCase() ) );
-	const packAssetsByPath = new Map(
-		packIndex.assets.map( ( asset ) => [ normalizePublicPath( asset.path ).toLowerCase(), asset ] )
-	);
+	// Every path the index serves, an alias under its member's row
+	// (assetPackAliases.mjs): a path whose bytes another path of its group
+	// already stores is published all the same. Read from index.assets
+	// alone, 5,254 alias paths counted as unpacked (#5040).
+	const packAssetsByPath = resolveIndexRows( packIndex );
 	const uiPreloadImages = new Set(
 		uiPreloadManifest.images.map( ( image ) => normalizePublicPath( image.path ).toLowerCase() )
 	);
