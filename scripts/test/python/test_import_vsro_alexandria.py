@@ -20,9 +20,9 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-import import_vsro_alexandria as alex  # noqa: E402
-import pin_file  # noqa: E402
-import prepare_client_resources  # noqa: E402
+from vsro import import_vsro_alexandria as alex  # noqa: E402
+from core import pin_file  # noqa: E402
+from core import prepare_client_resources  # noqa: E402
 
 
 def utf16_table(rows):

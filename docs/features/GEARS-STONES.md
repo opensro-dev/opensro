@@ -10,7 +10,7 @@ stones already bought stay valid and work in alchemy. No refund or inventory cha
 v1.696's carried Others tab when `SRO_NASRUN` is on, plus Awakening Item while
 `SRO_NASRUN_UNIQUE_DROPS` is off. Without the carried tabs, the layout adds only Others for summon scrolls.
 It adds no Gears tab. Empty layout tabs and new shops with no remaining tabs are omitted (#4846).
-The v1.696 goods import (`scripts/later_mall_goods.py`) refuses any package holding a gears stone,
+The v1.696 goods import (`scripts/content/later_mall_goods.py`) refuses any package holding a gears stone,
 so a later client that listed one still could not sell it for silk.
 
 ## Switch
@@ -19,11 +19,11 @@ so a later client that listed one still could not sell it for silk.
 | --- | --- | --- |
 | `SRO_MALL_CATEGORIES` | Build and server | The mall's category layout and the 112 imported gears stone item rows; no stone listings |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`).
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/gears_stone_import.py` after the second-hunting-grounds
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/gears_stone_import.py` after the second-hunting-grounds
 pass. Behind the switch: exactly the 112 rows `ITEM_ETC_ARCHEMY_LEVEL_MAGICSTONE_<kind>_<degree>` (16 kinds,
 degrees 1-7) staged in `itemdata_190000.txt`, under fresh identities above every published row of the merged
 item tables, remembered in `.opensro-gears-stones.json` so a rebuild never moves an item. The mall layout

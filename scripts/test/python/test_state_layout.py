@@ -17,8 +17,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import sro_paths  # noqa: E402
-from state_layout import STATE_ENTRIES, STATE_ROLES, state_path  # noqa: E402
+from core import sro_paths  # noqa: E402
+from core.state_layout import STATE_ENTRIES, STATE_ROLES, state_path  # noqa: E402
 
 
 class StateLayoutTests(unittest.TestCase):

@@ -6,7 +6,7 @@ jupiter.go - optional Jupiter field and temple population (port-only).
 Port-only, not native. SRO_JUPITER is off by default; SRO_JUPITER_TEMPLE
 adds the two Mirror Dimension temple sets beside the field and refuses
 to start without the field, the same pairing the importer writes
-(scripts/jupiter_import.py). Off never reads either population file;
+(scripts/content/jupiter_import.py). Off never reads either population file;
 the native game has no Jupiter, so off is the native state.
 
 The later client's Jupiter worlds (internal/game/world/jupiter) are

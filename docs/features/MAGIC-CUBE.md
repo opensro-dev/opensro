@@ -35,7 +35,7 @@ Later-client content, off by default, same shape as Nasrun / gears stones:
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_MAGIC_CUBE` | Build (`scripts/magic_cube_import.py`) and server (`game/magiccube`, `Runtime.MagicCube`) | Import the sixteen cube rows + icons; list them on the normal Silk Mall; admit deposit/withdraw and the sell / consignment refusals |
+| `SRO_MAGIC_CUBE` | Build (`scripts/content/magic_cube_import.py`) and server (`game/magiccube`, `Runtime.MagicCube`) | Import the sixteen cube rows + icons; list them on the normal Silk Mall; admit deposit/withdraw and the sell / consignment refusals |
 
 ## Work slices
 

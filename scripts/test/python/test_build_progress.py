@@ -18,7 +18,7 @@ import tempfile
 import threading
 import unittest
 
-import build_progress
+from core import build_progress
 
 
 class BuildProgressTest(unittest.TestCase):
@@ -85,7 +85,7 @@ class BuildProgressTest(unittest.TestCase):
 	# heartbeat after a failure never names a step that is not running.
 	# ================
 	def test_runner_marks_a_step_that_raises(self):
-		import variant_steps
+		from variant import variant_steps
 
 		seen = []
 

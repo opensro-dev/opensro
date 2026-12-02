@@ -58,7 +58,7 @@ test("a configured archive: the plan runs the importer against its folder", () =
 	const plan = laterDungeonMapImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true );
 	assert.equal( plan.run, true );
 	assert.equal( plan.root, "D:/later-client" );
-	assert.deepEqual( plan.args, [ "scripts/import_vsro_dungeon_maps.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_dungeon_maps.py", "--vsro-root", "D:/later-client" ] );
 });
 
 test("the step fails on a named folder without the archive, and skips in one line with none", async ( t ) => {

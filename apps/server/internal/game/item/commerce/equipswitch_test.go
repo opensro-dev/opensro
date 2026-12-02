@@ -78,7 +78,7 @@ func TestWeaponSwitchScrollListsInTheMall(t *testing.T) {
 	shipped := enterworld.NewTextdataItems(dir)
 	// The native test data carries no variant rows: the scroll's item is
 	// its donor's row under its own codename, as the variant import
-	// stages it (scripts/switch_scroll_import.py).
+	// stages it (scripts/content/switch_scroll_import.py).
 	donor, ok := shipped.ItemRefByCodename("ITEM_MALL_REINFORCE_WEAPON_INC_2_SCROLL")
 	if !ok {
 		t.Fatal("shipped donor missing")

@@ -5,7 +5,7 @@ arabia_quests_collect.go - the Baghdad collects and deliveries
 
 Port-only, not native; the companion table to arabia_quests.go, from
 the same later-client evidence plus the quest items the items import
-(scripts/arabia_quest_items.py, #4134) brings into the build:
+(scripts/content/arabia_quest_items.py, #4134) brings into the build:
 
   - the collects are one SN_CON line each ("Collect N <goods>(%d)"),
     one ITEM_QNO_AR_* item each and the quest.txt target kinds the

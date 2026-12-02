@@ -41,9 +41,9 @@ const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\
 const PYTHON_LITERAL = /["'`]([\w./-]*\w\.py)["'`]/g;
 // A Python file's string literal naming a Node script it runs.
 const SCRIPT_LITERAL = /["'`]([\w./-]*\w\.mjs)["'`]/g;
-// A Python file's string literal naming a JSON file beside it
-// (Path(__file__).with_name( "vsro_archive_pins.json" )): the pins and
-// tables a module reads are part of what it does.
+// A Python file's string literal naming a JSON file beside it or in
+// scripts/data (sro_paths VSRO_ARCHIVE_PINS): the pins and tables a module
+// reads are part of what it does.
 const DATA_LITERAL = /["']([\w.-]+\.json)["']/g;
 // A Python whole-line comment, removed before those scans.
 const PYTHON_COMMENT = /^\s*#.*$/gm;
@@ -53,12 +53,20 @@ const SOURCE_ROOTS = [ "scripts", path.join( "apps", "client-next", "tools" ) ];
 // Block comments and whole-line comments, removed before scanning so an
 // example in prose is never taken for a dependency.
 const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
-// A Python import of a top-level name; it is followed when the repository
-// holds a module of that name (scripts/sro_paths.py), else it is a package.
-const PYTHON_IMPORT = /^\s*(?:from\s+([A-Za-z_]\w*)[\w.]*\s+import|import\s+([A-Za-z_]\w*))/gm;
+// A Python import: `from <module> import <names>` (the names may be
+// submodules, `from core import sro_paths`) or `import <modules>`. It is
+// followed when the repository holds the module (pythonModules), else it is
+// a library.
+const PYTHON_IMPORT =
+	/^[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)|import[ \t]+([^\n#]+))/gm;
 // The same import at module level only (column 0): what loading the module
 // runs, without the imports its functions make when they are called.
-const PYTHON_MODULE_IMPORT = /^(?:from\s+([A-Za-z_]\w*)[\w.]*\s+import|import\s+([A-Za-z_]\w*))/gm;
+const PYTHON_MODULE_IMPORT =
+	/^(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)|import[ \t]+([^\n#]+))/gm;
+// The root the scripts tree's Python imports from (#5038), and the folder of
+// its data files (sro_paths SCRIPTS_DATA).
+const PYTHON_ROOT = "scripts";
+const SCRIPTS_DATA = path.join( "scripts", "data" );
 
 /*
 ================
@@ -201,7 +209,7 @@ async function walkClosure(
 		if ( file.endsWith( ".py" ) ) {
 			const text = await sourceText( file );
 			for ( const match of text.matchAll( pythonImport ) ) {
-				for ( const module of python.get( `${match[1] ?? match[2]}.py` ) ?? [] ) {
+				for ( const module of pythonModules( match, directory, repositoryRoot ) ) {
 					pending.push( [ module, importsRun ] );
 				}
 			}
@@ -214,10 +222,13 @@ async function walkClosure(
 				}
 			}
 			for ( const match of code.matchAll( DATA_LITERAL ) ) {
-				// Only beside the module: any other JSON a module names is
-				// build input or output, which the caller fingerprints itself.
-				const data = path.join( directory, match[1] );
-				if ( existsSync( data ) ) seen.set( data, true );
+				// Only beside the module or in scripts/data: any other JSON a
+				// module names is build input or output, which the caller
+				// fingerprints itself.
+				for ( const folder of [ directory, path.join( repositoryRoot, SCRIPTS_DATA ) ] ) {
+					const data = path.join( folder, match[1] );
+					if ( existsSync( data ) ) seen.set( data, true );
+				}
 			}
 			continue;
 		}
@@ -232,6 +243,45 @@ async function walkClosure(
 		}
 	}
 	return [ ...seen.keys() ].sort();
+}
+
+/*
+================
+pythonModules
+
+The repository files one import statement loads. A dotted module resolves
+under scripts/ (the import root) or beside the importing file (a tool run
+from its own folder), as a module file or a package's __init__.py, with
+every enclosing package's __init__.py; each imported name may itself be a
+submodule (`from core import sro_paths`). A name the repository does not
+hold is a library and loads nothing here.
+================
+*/
+function pythonModules( match, directory, repositoryRoot ) {
+	const found = new Set();
+	const statements = match[1] !== undefined ?
+		[ { module: match[1], names: match[2].replace( /[()]/g, "" ).split( "," ) } ] :
+		match[3].split( "," ).map( ( part ) => ({ module: part.trim().split( /\s+/ )[0], names: [] }) );
+	for ( const root of [ path.join( repositoryRoot, PYTHON_ROOT ), directory ] ) {
+		for ( const { module, names } of statements ) {
+			if ( !/^[A-Za-z_][\w.]*$/.test( module ) ) continue;
+			const parts = module.split( "." );
+			for ( let depth = 1; depth <= parts.length; depth++ ) {
+				const base = path.join( root, ...parts.slice( 0, depth ) );
+				for ( const file of [ `${base}.py`, path.join( base, "__init__.py" ) ] ) {
+					if ( existsSync( file ) ) found.add( file );
+				}
+			}
+			const base = path.join( root, ...parts );
+			for ( const name of names ) {
+				const submodule = name.trim().split( /\s+/ )[0];
+				if ( !/^[A-Za-z_]\w*$/.test( submodule ) ) continue;
+				const file = path.join( base, `${submodule}.py` );
+				if ( existsSync( file ) ) found.add( file );
+			}
+		}
+	}
+	return [ ...found ];
 }
 
 /*

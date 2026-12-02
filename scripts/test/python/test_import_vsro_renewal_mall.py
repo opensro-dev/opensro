@@ -12,7 +12,7 @@ English column and only the keys asked for.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-from import_vsro_renewal_mall import (
+from vsro.import_vsro_renewal_mall import (
 	layout_strings,
 	parse_sections,
 	picture_names,

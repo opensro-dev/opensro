@@ -61,11 +61,11 @@ MEETROC or ARCHEMY row, and the server admits a compiled spec only for a quest t
 catalog lists. The Roc variant build (`SRO_ROC`) stages those rows.
 
 ```text
-node scripts/task.mjs python scripts/build/import_compiled_quest_evidence.py --hlil compiled_hlil.json --methods compiled_methods.json --hlil meetroc_hlil.json --methods meetroc_methods.json --hlil archemy_hlil.json --methods archemy_methods.json
-node scripts/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata> --sql <SR_GameRefData>
-node scripts/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata>   # the text snapshot alone
-node scripts/task.mjs python scripts/build/generate_compiled_quests.py
-node scripts/task.mjs python scripts/build/generate_compiled_quests.py --check
+node scripts/tasks/task.mjs python scripts/build/import_compiled_quest_evidence.py --hlil compiled_hlil.json --methods compiled_methods.json --hlil meetroc_hlil.json --methods meetroc_methods.json --hlil archemy_hlil.json --methods archemy_methods.json
+node scripts/tasks/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata> --sql <SR_GameRefData>
+node scripts/tasks/task.mjs python scripts/build/import_quest_text_evidence.py --textdata <v1.150-textdata>   # the text snapshot alone
+node scripts/tasks/task.mjs python scripts/build/generate_compiled_quests.py
+node scripts/tasks/task.mjs python scripts/build/generate_compiled_quests.py --check
 ```
 
 ## What each source decides

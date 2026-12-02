@@ -9,9 +9,9 @@ switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import hashlib
 import json
 import os
@@ -21,9 +21,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import god_import as god  # noqa: E402
-import god_rewards  # noqa: E402
-import later_world_import as later  # noqa: E402
+from content import god_import as god  # noqa: E402
+from content import god_rewards  # noqa: E402
+from content import later_world_import as later  # noqa: E402
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,
@@ -546,7 +546,7 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 
 	def test_the_data_pass_copies_the_interior_and_enrols_it(self):
 		from test_later_world_import import pk2  # the suite's archive builder
-		import skytemple_import
+		from content import skytemple_import
 		textdata = later.tables.TEXTDATA
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
 		with tempfile.TemporaryDirectory() as temp:

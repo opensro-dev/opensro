@@ -17,8 +17,8 @@ from pathlib import Path
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
-from alexandria_npcs import translation_rows  # noqa: E402
+from content import later_tables  # noqa: E402
+from content.alexandria_npcs import translation_rows  # noqa: E402
 
 
 # ================

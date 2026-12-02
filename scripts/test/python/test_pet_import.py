@@ -12,7 +12,7 @@ refusal and removal, all without a real client tree.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import hashlib
 import json
 import os
@@ -22,13 +22,13 @@ import tempfile
 import unittest
 import unittest.mock
 
-import alexandria_npcs as characters  # noqa: E402
-import avatar_archive  # noqa: E402
-import cap110_items as items  # noqa: E402
-import pet_import as importer  # noqa: E402
-import pet_rows  # noqa: E402
-import build_env  # noqa: E402
-import pin_file  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
+from avatars import avatar_archive  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from content import pet_import as importer  # noqa: E402
+from content import pet_rows  # noqa: E402
+from core import build_env  # noqa: E402
+from core import pin_file  # noqa: E402
 
 # A later client's characterdata width (VSRO and v1.696 alike).
 CHAR_COLUMNS = characters.VSRO_CHARACTER_COLUMNS

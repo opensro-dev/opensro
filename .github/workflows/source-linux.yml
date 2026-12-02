@@ -129,51 +129,51 @@ jobs:
       # One step per gate (the task runner takes one task), each run even
       # after an earlier one fails so a pull request sees every problem.
       - name: Source size
-        run: node scripts/task.mjs check:source-size
+        run: node scripts/tasks/task.mjs check:source-size
       - name: Source encoding
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:source-encoding
+        run: node scripts/tasks/task.mjs check:source-encoding
       - name: Doc links
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:doc-links
+        run: node scripts/tasks/task.mjs check:doc-links
       - name: Generated root
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:generated-root
+        run: node scripts/tasks/task.mjs check:generated-root
       - name: Python imports
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:python-imports
+        run: node scripts/tasks/task.mjs check:python-imports
       - name: Shared fixtures
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:shared-fixtures
+        run: node scripts/tasks/task.mjs check:shared-fixtures
       # The whole-tree citation ledger: a server-only change that moves a
       # ledgered line into another file must fail here, since source-check
       # skips server-only pull requests.
       - name: Server citations
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:server-citations
+        run: node scripts/tasks/task.mjs check:server-citations
       # The plane owner (#1646): on the server only simulation and movement
       # plane.go may read the dungeon region bit; #1906 slipped one past.
       - name: Plane branches
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:plane-branches
+        run: node scripts/tasks/task.mjs check:plane-branches
       # Both check generated server outputs against their sources: the
       # compiled quest package (internal/game/quest) and the loot catalogs
       # (internal/game/item/loot/.generated). Standard-library Python only.
       - name: Compiled quests
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:compiled-quests
+        run: node scripts/tasks/task.mjs check:compiled-quests
       - name: Loot catalog
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:loot-catalog
+        run: node scripts/tasks/task.mjs check:loot-catalog
       # The client's pet design module against the server's design JSON.
       - name: Pet design
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:pet-design
+        run: node scripts/tasks/task.mjs check:pet-design
       # The client protocol against config/compatibility.json, the release
       # declaration the server ships.
       - name: Release
         if: ${{ !cancelled() }}
-        run: node scripts/task.mjs check:release
+        run: node scripts/tasks/task.mjs check:release
 
   server-source:
     needs: changes

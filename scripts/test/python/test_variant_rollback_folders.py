@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import variant_reuse
+from variant import variant_reuse
 
 
 class StashFoldersTest(unittest.TestCase):

@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 
-from import_vsro_event_interface import parse_event_layout
+from vsro.import_vsro_event_interface import parse_event_layout
 
 FIXTURE = (
 	'Open = "1"\n'

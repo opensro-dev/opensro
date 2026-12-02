@@ -6,7 +6,7 @@ renewal-mall.ts - the later client's renewal Item Mall: data and geometry
 Not in v1.150. The pinned VSRO client ships a second mall window,
 CIFNewItemMall, beside the classic CIFItemMall; it is the desktop Item
 Mall whenever its import is published (owner 2026-11-20).
-scripts/import_vsro_renewal_mall.py publishes its layouts
+scripts/vsro/import_vsro_renewal_mall.py publishes its layouts
 (resinfo/ifnewitemmall*.txt) as assets/data/renewal-mall.json and its
 art under Media_extracted/later/; the catalogue is absent when the later
 client was never imported, and the classic mall stands then.

@@ -7,7 +7,7 @@ Port-only, not native. SRO_HUNTING2 is off by default. The second
 hunting ground set (the later client's RN_NEW_HUNTING_SECOND_FIELD
 regions) postdates the later shard backup, so its population is the
 client's own npcpos placements turned into nests at build time
-(scripts/hunting2_import.py): one nest of one monster per placement
+(scripts/content/hunting2_import.py): one nest of one monster per placement
 point, on the default world like the cap-110 field. Off never reads
 the population file; the native game has no such set, so off is the
 native state.

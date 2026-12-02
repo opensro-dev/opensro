@@ -4,7 +4,7 @@
 arabia.go - optional Arabia continent population (port-only).
 
 Port-only, not native. SRO_ARABIA is off by default. The importer
-(scripts/arabia_import.py) writes arabia-monsters.txt in the field
+(scripts/content/arabia_import.py) writes arabia-monsters.txt in the field
 population's row schema (cap110.go); this is the consumer side, joining
 each nest's codename against the installed monster references. The town
 and the three fields are outdoor regions of the default world; the

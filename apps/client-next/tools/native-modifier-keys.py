@@ -3,14 +3,14 @@
 
 native-modifier-keys.py - Execute original AE0380/ADF890 with a bounded authored key tree
 
-SRO_Client.exe is read from the game root (scripts/sro_paths.py).
+SRO_Client.exe is read from the game root (scripts/core/sro_paths.py).
 
 ===========================================================================
 """
 import hashlib,json,struct,sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
-from sro_paths import GAME_ROOT  # noqa: E402  (SRO_GAME_ROOT or beside the main checkout)
+from core.sro_paths import GAME_ROOT  # noqa: E402  (SRO_GAME_ROOT or beside the main checkout)
 import pefile
 from unicorn import Uc,UC_ARCH_X86,UC_MODE_32,UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP,UC_X86_REG_ECX,UC_X86_REG_EIP

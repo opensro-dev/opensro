@@ -34,21 +34,28 @@ RELEASE_MANIFEST
 Repository-relative, forward slashes. `paths` are files ops reads or runs;
 `inputs` are the git pathspecs whose change supersedes a component's
 tested candidate (ops plan.py require_current). The variant's tools are
-named by pattern, so a new alexandria_*, cap110_* or import_vsro_* tool is
-an input the day it lands. Two of ops' old client inputs matched nothing
+named by package, so a new importer is an input the day it lands; the old
+name patterns (alexandria_*, cap110_*, import_vsro_*) missed every other
+importer the variant runs. Two of ops' old client inputs matched nothing
 and are gone: .npmrc was never tracked here, and apps/server/ops/release
 left the tree in #2492.
+
+`pythonPath` is the folder a Python run puts first on PYTHONPATH: the
+scripts tree imports by package from there (#5038), so a script run by
+its path (python scripts/vsro/import_vsro_alexandria.py) finds its
+packages only with it set.
 ================
 */
 export const RELEASE_MANIFEST = Object.freeze( {
 	format: RELEASE_MANIFEST_FORMAT,
 	version: RELEASE_MANIFEST_VERSION,
+	pythonPath: "scripts",
 	paths: Object.freeze( {
-		variantImport: "scripts/import_vsro_alexandria.py",
-		variantBuild: "scripts/build_alexandria_variant.py",
-		archivePins: "scripts/vsro_archive_pins.json",
+		variantImport: "scripts/vsro/import_vsro_alexandria.py",
+		variantBuild: "scripts/variant/build_alexandria_variant.py",
+		archivePins: "scripts/data/vsro_archive_pins.json",
 		codeStamp: "scripts/build/shared/codeStamp.mjs",
-		pinIdentities: "scripts/pin_published_identities.py",
+		pinIdentities: "scripts/core/pin_published_identities.py",
 		publishedIdentities: "scripts/data/published-identities.json",
 		inputSets: "scripts/data/input-sets.json",
 		serverGameDataBundle: "scripts/build/server/buildServerGameDataBundle.mjs"
@@ -61,11 +68,13 @@ export const RELEASE_MANIFEST = Object.freeze( {
 			"package.json",
 			"pnpm-lock.yaml",
 			"pnpm-workspace.yaml",
-			"scripts/build_alexandria_variant.py",
-			"scripts/vsro_archive_pins.json",
-			"scripts/alexandria_*.py",
-			"scripts/cap110_*.py",
-			"scripts/import_vsro_*.py"
+			"scripts/core",
+			"scripts/variant",
+			"scripts/vsro",
+			"scripts/cap110",
+			"scripts/content",
+			"scripts/avatars",
+			"scripts/data"
 		] ),
 		server: Object.freeze( [ "apps/server" ] )
 	} )
@@ -73,7 +82,7 @@ export const RELEASE_MANIFEST = Object.freeze( {
 
 // sro_paths is the one owner of the native extraction's location; a
 // warning it raises goes to stderr, so stdout carries the path alone.
-const EXTRACTED_ROOT_QUERY = "from sro_paths import EXTRACTED_ROOT; print(EXTRACTED_ROOT)";
+const EXTRACTED_ROOT_QUERY = "from core.sro_paths import EXTRACTED_ROOT; print(EXTRACTED_ROOT)";
 
 export const RELEASE_TASKS = [
 	commandTask( {

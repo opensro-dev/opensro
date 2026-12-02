@@ -70,7 +70,7 @@ in the GameWorld. A build without the item removes it from the data while player
 
 ## How it is built
 
-- **Data** (`scripts/reset_scroll_import.py`, a variant later layer after the gears stones). Each enabled
+- **Data** (`scripts/content/reset_scroll_import.py`, a variant later layer after the gears stones). Each enabled
   scroll is its pinned v1.696 row, identical except for:
   - its identity, allocated by `published_ids` above every object row of the tree. Once a release ships
     the scroll, its id is pinned in `data/published-identities.json`, and every later build keeps it for

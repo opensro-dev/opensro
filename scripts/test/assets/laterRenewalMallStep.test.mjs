@@ -43,7 +43,7 @@ test("a configured folder without the archive fails the build, naming it", () =>
 test("a configured archive: the plan runs the importer against its folder", () => {
 	const plan = laterRenewalMallImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true );
 	assert.equal( plan.run, true );
-	assert.deepEqual( plan.args, [ "scripts/import_vsro_renewal_mall.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_renewal_mall.py", "--vsro-root", "D:/later-client" ] );
 	// The variant stamp's later client stands in for an unset root.
 	assert.equal( laterRenewalMallImportPlan( {}, true, "E:/stamped-client" ).root, "E:/stamped-client" );
 });

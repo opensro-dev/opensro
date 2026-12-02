@@ -12,8 +12,8 @@ into the Alexandria import.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import cap110_quest_arenas as arenas  # noqa: E402
-import import_vsro_alexandria as stage1  # noqa: E402
+from cap110 import cap110_quest_arenas as arenas  # noqa: E402
+from vsro import import_vsro_alexandria as stage1  # noqa: E402
 
 
 # ================

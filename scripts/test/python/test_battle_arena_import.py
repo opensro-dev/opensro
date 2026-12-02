@@ -19,8 +19,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import battle_arena_import as arena  # noqa: E402
-import later_world_import  # noqa: E402
+from content import battle_arena_import as arena  # noqa: E402
+from content import later_world_import  # noqa: E402
 
 
 # ================

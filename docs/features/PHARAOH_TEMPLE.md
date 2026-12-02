@@ -13,8 +13,8 @@ one for the thief job. With the switch on, the dungeons, their gates and their m
 The live shard profile (`apps/server/config/shard-settings.json`) turns it on. The code default stays off.
 
 The build reads:
-- the VSRO client (`--vsro-root`) for the dungeons and gates (`scripts/pharaoh_temple.py`);
-- the later client from `SRO_V1696_ROOT`, checked against `scripts/v1696_archive_pins.json`, for the kinds;
+- the VSRO client (`--vsro-root`) for the dungeons and gates (`scripts/content/pharaoh_temple.py`);
+- the later client from `SRO_V1696_ROOT`, checked against `scripts/data/v1696_archive_pins.json`, for the kinds;
 - the population export from the folder `SRO_PHARAOH_TEMPLE_DATABASE` names (`temple-population.json`, from the
   pinned ISRO-R shard backup).
 
@@ -22,7 +22,7 @@ An export made from another backup is refused before anything is staged.
 
 ## What is imported
 
-`scripts/pharaoh_temple_import.py` runs with the later-world layers (`variant_later_layers.py`). It is the shared
+`scripts/content/pharaoh_temple_import.py` runs with the later-world layers (`variant_later_layers.py`). It is the shared
 monster pass alone (`later_world_import.add_monsters`): the dungeons themselves are VSRO Data the variant build already
 stages.
 

@@ -7,7 +7,7 @@ what So-ok gives for them
 The v1.188 server's WINTER_EVENT_2009, ported (SRO_CHRISTMAS_EVENT in
 mode winter). A Snow Slave's death drops one Snow flake
 (ITEM_ETC_E091216_SNOWFLAKE, imported from the v1.696 client by
-scripts/winter_event_import.py) from the quest's own drop hook,
+scripts/content/winter_event_import.py) from the quest's own drop hook,
 outside the loot tables: natively half the time (rate 50.0), here every
 time (owner, 2026-11-16). So-ok
 (NPC_CH_EVENT_KISAENG1, talk SN_TALK_QEV_SERVER_EVENT_QUEST_A..E) trades
@@ -24,7 +24,7 @@ Port-only, owner decisions 2026-11-16:
     ITEM_EVENT_ copies are the MALL_ and COS_ rows); the four Edenp
     balloons (5% each) keep their own ITEM_EVENT_ rows, imported from
     the v1.696 client with their buff skills by the same switch as the
-    flake (scripts/winter_event_import.py); the 2010 Halloween avatars
+    flake (scripts/content/winter_event_import.py); the 2010 Halloween avatars
     and the degree 11 weapons (0.905% together) are left out, their
     weight spread over the rest by the roll's normalisation;
   - owner addition (2026-11-27), not in the native table: the 2005

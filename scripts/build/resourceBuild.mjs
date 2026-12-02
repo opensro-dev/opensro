@@ -9,7 +9,7 @@ come first; independent lanes then run concurrently; dependency packs feed
 the families' production viewer before the final pack tail publishes their
 output (packPublicTree.mjs). Every producer belongs to one plain steps
 struct, so tests run this exact orchestration
-with recording stubs. scripts/build_sro_resources.mjs is the CLI: the
+with recording stubs. scripts/build/build_sro_resources.mjs is the CLI: the
 generated-assets lock, the fingerprint gate, the Python preflight and the
 summary it prints from formatResourceBuildSummary.
 
@@ -83,12 +83,8 @@ import {
 	importLaterOptionalTeleportStep,
 	importLaterRenewalMallStep,
 	importLaterTombMinimapStep,
-	importLaterMacroGuideStep,
-	importLaterCollectionBookStep,
-	importLaterCentreBannerStep,
 	importLaterWorldMapButtonsStep,
-	importLaterResLayoutsStep,
-	importLaterWorldMapGuideStep
+	importLaterResLayoutsStep
 } from "./laterClientImports.mjs";
 
 export {
@@ -96,12 +92,6 @@ export {
 	laterArenaMapPublicPaths,
 	laterDungeonMapImportPlan,
 	laterDungeonMapPublicPaths,
-	laterMacroGuideImportPlan,
-	laterMacroGuidePublicPaths,
-	laterCollectionBookImportPlan,
-	laterCollectionBookPublicPaths,
-	laterCentreBannerImportPlan,
-	laterCentreBannerPublicPaths,
 	laterOptionalTeleportImportPlan,
 	laterRenewalMallImportPlan,
 	laterRenewalMallPublicPaths,
@@ -110,10 +100,25 @@ export {
 	laterWorldMapButtonsImportPlan,
 	laterWorldMapButtonPublicPaths,
 	laterResLayoutsImportPlan,
-	laterResLayoutPublicPaths,
+	laterResLayoutPublicPaths
+} from "./laterClientImports.mjs";
+import {
+	importLaterCentreBannerStep,
+	importLaterCollectionBookStep,
+	importLaterMacroGuideStep,
+	importLaterWorldMapGuideStep
+} from "./laterV1696Imports.mjs";
+
+export {
+	laterCentreBannerImportPlan,
+	laterCentreBannerPublicPaths,
+	laterCollectionBookImportPlan,
+	laterCollectionBookPublicPaths,
+	laterMacroGuideImportPlan,
+	laterMacroGuidePublicPaths,
 	laterWorldMapGuideImportPlan,
 	laterWorldMapGuidePublicPaths
-} from "./laterClientImports.mjs";
+} from "./laterV1696Imports.mjs";
 import { createLaneMemo, outputSignatures, signatureHash } from "./shared/laneMemo.mjs";
 import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";

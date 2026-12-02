@@ -3,7 +3,7 @@
 
 skytemple.mjs - whether the Sky Temple fields are open on this shard
 
-Port-only, not native: the Sky Temple import (scripts/skytemple_gates.py)
+Port-only, not native: the Sky Temple import (scripts/content/skytemple_gates.py)
 lists the four fields (GATE_OTHER_SKYTEMPLE_A..D) on Jangan's own gate.
 The server keeps them closed, with every link to them, while
 SRO_SKYTEMPLE is off (monster.SkytempleHidesGate); the teleport bake

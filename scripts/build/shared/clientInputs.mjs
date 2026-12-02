@@ -5,7 +5,7 @@ clientInputs.mjs - the client inputs the asset build reads
 
 One definition of what a prepared game root holds, shared by the build's
 preflight (build_sro_resources.mjs) and `pnpm assets doctor`. The folders
-are produced by scripts/prepare_client_resources.py, whose archive list is
+are produced by scripts/core/prepare_client_resources.py, whose archive list is
 the Python side of this table.
 
 ===========================================================================
@@ -42,7 +42,7 @@ export function preparationRecordPath( root = extractedRoot ) {
 	return path.join( root, PREPARATION_RECORD );
 }
 export const PREPARATION_MANIFEST = preparationRecordPath();
-// The Python modules of scripts/requirements-build.txt: import name, pip name, and
+// The Python modules of scripts/config/requirements-build.txt: import name, pip name, and
 // whether the resource build itself imports it (Crypto serves only prepare).
 export const PYTHON_BUILD_MODULES = [
 	{ module: "PIL", pip: "Pillow", build: true },
@@ -52,8 +52,8 @@ export const PYTHON_BUILD_MODULES = [
 ];
 // Windows uses the py launcher; elsewhere a venv selected through SRO_PYTHON.
 export const PYTHON_INSTALL_HINT = process.platform === "win32" ?
-	"py -3 -m pip install -r scripts/requirements-build.txt" :
-	"python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements-build.txt && export SRO_PYTHON=$PWD/.venv/bin/python";
+	"py -3 -m pip install -r scripts/config/requirements-build.txt" :
+	"python3 -m venv .venv && .venv/bin/pip install -r scripts/config/requirements-build.txt && export SRO_PYTHON=$PWD/.venv/bin/python";
 const PREPARE_HINT = "run `pnpm assets prepare` (see docs/guides/GETTING_STARTED.md)";
 
 /*
@@ -114,7 +114,7 @@ export function assertClientInputs( build ) {
 ================
 readPreparationManifest
 
-The record scripts/prepare_client_resources.py writes, or null for an
+The record scripts/core/prepare_client_resources.py writes, or null for an
 extraction made some other way.
 ================
 */

@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import roc_rewards as rewards  # noqa: E402
+from content import roc_rewards as rewards  # noqa: E402
 from test_hunting2_import import utf16  # noqa: E402
 
 BLADE, BOW = "ITEM_CH_BLADE_11_A", "ITEM_CH_BOW_11_A"

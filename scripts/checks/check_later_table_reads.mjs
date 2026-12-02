@@ -8,7 +8,7 @@ index of the old name (v1.696 23 of them, VSRO textdataname, textquest
 and skilldataenc). An index read as a table is one-cell rows of file
 names, and the importers' width filters drop them without a word: the
 shape of #4730, where Karkadann lost its presentation and the fortresses
-their VSRO names. scripts/later_tables.py owns the read: Archive follows
+their VSRO names. scripts/content/later_tables.py owns the read: Archive follows
 an index in rows, rows_of and text, and its one-file read refuses an
 index.
 
@@ -47,7 +47,7 @@ const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url )
 
 // The owner, and the stage-1 module that defines TEXTDATA (its one line
 // spells the path the constant names).
-const OWNER = "scripts/later_tables.py";
+const OWNER = "scripts/content/later_tables.py";
 const TEXTDATA_DEFINITION = /^TEXTDATA\s*=\s*["']server_dep\/silkroad\/textdata\/["']\s*$/;
 
 const TEXTDATA = "\\b(?:\\w+\\.)?TEXTDATA\\b";
@@ -80,7 +80,7 @@ const RULES = [
 // the one characterdata shard of another server's export folder, which
 // is not a client tree and ships no index (#4770).
 const EXCEPTIONS = {
-	"scripts/pack_content.py": [ "a glob of an index table's shards" ]
+	"scripts/variant/pack_content.py": [ "a glob of an index table's shards" ]
 };
 
 /*
@@ -164,7 +164,7 @@ function main() {
 		}
 	}
 	if ( violations.length ) {
-		console.error( "later-table-reads: these read later textdata around scripts/later_tables.py." );
+		console.error( "later-table-reads: these read later textdata around scripts/content/later_tables.py." );
 		console.error(
 			"Read through later_tables.Archive (rows, rows_of, text, files, file; tree and overlay for a built tree):"
 		);

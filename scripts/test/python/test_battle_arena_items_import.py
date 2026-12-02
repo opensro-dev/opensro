@@ -20,13 +20,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import battle_arena_items_import as arena_items  # noqa: E402
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import later_items_import  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import sro_pk2  # noqa: E402
+from content import battle_arena_items_import as arena_items  # noqa: E402
+from cap110 import cap110_item_import as shared  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
+from content import later_items_import  # noqa: E402
+from avatars import mall_avatar_import as avatars  # noqa: E402
+from core import sro_pk2  # noqa: E402
 from test_nasrun_import import archive_bytes, utf16  # noqa: E402
 from test_styria_items_import import later_row, text_row  # noqa: E402
 

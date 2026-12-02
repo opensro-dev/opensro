@@ -11,7 +11,7 @@ source carries), and the item shard's stage/reap round trip.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import alexandria_npcs as characters  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
 import later_fixtures  # noqa: E402
 import json
 import tempfile
@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import rigid_import as rigid
+from content import rigid_import as rigid
 
 
 # ================
@@ -173,7 +173,7 @@ class RigidKindNamesTest(unittest.TestCase):
 
 	def test_every_name_is_a_staged_kind_and_none_is_in_the_retail_catalog(self):
 		self.assertEqual(set(rigid.KIND_NAMES), {"SN_" + code for code in rigid.KINDS} - {"SN_MOB_TQ_BLACKSNAKE_L3"})
-		catalog = json.loads((Path(rigid.__file__).parent / "build" / "shared" / "englishCompletions" / "textdataname.json")
+		catalog = json.loads((Path(rigid.__file__).parents[1] / "build" / "shared" / "englishCompletions" / "textdataname.json")
 			.read_text(encoding="utf-8"))
 		self.assertEqual(set(rigid.KIND_NAMES) & set(catalog), set())
 		for name in rigid.KIND_NAMES.values():

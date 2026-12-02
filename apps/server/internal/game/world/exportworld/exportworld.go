@@ -4,7 +4,7 @@
 exportworld.go - the export-world admission index (port-only).
 
 Port-only, not native; the areas exist only while SRO_EXPORT_WORLD
-is on (#3329). The build (scripts/export_world_import.py) writes
+is on (#3329). The build (scripts/content/export_world_import.py) writes
 export-world.json beside the character tables: the areas the pinned
 content archive packed, the regions each admits and the character
 kinds its spawns and standings may name. This leaf owns only that

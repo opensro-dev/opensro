@@ -17,7 +17,7 @@ lane then ticks on registration instead of at the NPC.
 	QNO_FW_RS1_001  THEME_GOD_WRECK_BLAME_SEE      NPC_SD_M_AREA_SENMUTE  101  _11_SET_A_RARE
 
 They ride SRO_CAP110_TEMPLE through the build, not a switch of their own: the
-rows come from scripts/temple_quest_tables.py, so a build without the switch
+rows come from scripts/content/temple_quest_tables.py, so a build without the switch
 imports no row (catalogSpecs admits an authored spec only when its questdata
 row stands) and the server admits no quest. A quest whose giver or rewards the
 build does not carry is left out whole: RS1 needs SRO_ALEXANDRIA, and GS1 and

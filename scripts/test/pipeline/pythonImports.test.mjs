@@ -13,7 +13,7 @@ edit.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findPathEdits } from "../../checks/check_python_imports.mjs";
+import { findPathEdits, rootPython } from "../../checks/check_python_imports.mjs";
 
 test("every shape of sys.path edit is found, with its line", () => {
 	const source = [
@@ -36,4 +36,14 @@ test("reading or comparing sys.path is not an edit", () => {
 		"found = str(root) in sys.path"
 	].join( "\n" );
 	assert.deepEqual( findPathEdits( source ), [] );
+});
+
+test("a Python file directly in scripts/ is refused; one in a package is not", () => {
+	const files = [
+		"scripts/sro_paths.py",
+		"scripts/core/sro_paths.py",
+		"scripts/build/data/loot.py",
+		"scripts/README.md"
+	];
+	assert.deepEqual( rootPython( files ), [ "scripts/sro_paths.py" ] );
 });

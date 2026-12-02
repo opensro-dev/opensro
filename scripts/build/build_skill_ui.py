@@ -23,7 +23,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from sro_paths import PUBLIC_ROOT
+from core.sro_paths import PUBLIC_ROOT
 
 DATA_ROOT = PUBLIC_ROOT / "assets" / "data"
 SKILL_DATA = DATA_ROOT / "skillData.json"

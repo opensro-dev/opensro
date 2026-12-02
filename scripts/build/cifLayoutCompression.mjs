@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { formatOptimizationSummary, optimizeJsonAssets } from "./jsonAssetCompression.mjs";
-import { withGeneratedAssetsLock } from "../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );

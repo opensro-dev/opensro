@@ -18,11 +18,11 @@ import sys
 import unittest
 from pathlib import Path
 
-import alexandria_npcs as npcs  # noqa: E402
-import cap110_item_import  # noqa: E402
-from content_imports import require_native_tree  # noqa: E402
-import later_tables  # noqa: E402
-from sro_paths import EXTRACTED_ROOT  # noqa: E402
+from content import alexandria_npcs as npcs  # noqa: E402
+from cap110 import cap110_item_import  # noqa: E402
+from variant.content_imports import require_native_tree  # noqa: E402
+from content import later_tables  # noqa: E402
+from core.sro_paths import EXTRACTED_ROOT  # noqa: E402
 
 CENSUS_ROOT = EXTRACTED_ROOT / cap110_item_import.TEXT_ROOT
 CENSUS_UNIQUE_ROWS = 27
@@ -237,7 +237,7 @@ def merge(native, vsro):
 # rows_of
 # ================
 def rows_of(merged, name):
-	from import_vsro_alexandria import table_rows
+	from vsro.import_vsro_alexandria import table_rows
 	return table_rows(merged[name])
 
 

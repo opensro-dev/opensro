@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cap110_item_import as walk  # noqa: E402
+from cap110 import cap110_item_import as walk  # noqa: E402
 
 STRICT = walk.closure_policy()
 SKY = walk.closure_policy(walk.WALK_EVERYTHING, walk.CLOSURE_KEEP, walk.CLOSURE_GAPS_MEDIA)

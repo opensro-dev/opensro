@@ -16,10 +16,10 @@ template family on a new model, levels and scrolls included.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import alexandria_npcs as characters  # noqa: E402
-import cap110_items as items  # noqa: E402
-import pet_inference as inference  # noqa: E402
-import pet_rows  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from content import pet_inference as inference  # noqa: E402
+from content import pet_rows  # noqa: E402
 
 CHAR_COLUMNS = characters.VSRO_CHARACTER_COLUMNS
 

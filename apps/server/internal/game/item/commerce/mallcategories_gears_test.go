@@ -131,7 +131,7 @@ func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
 }
 
 // nasrunStubRefs stages the Devil's Spirit rows as
-// scripts/nasrun_import.py writes them: the six A grade Spirits,
+// scripts/content/nasrun_import.py writes them: the six A grade Spirits,
 // the extension gear and Sabakun's jewel over a real item table.
 /*
 ================

@@ -6,7 +6,7 @@ hwan_alexandria.go - the Alexandria Blue Berserk quests (QNO_SD_HW_001 to 024)
 Port-only, not native. The levels 105 and 110 steps of the Blue Berserk line:
 Governor Senmute, Doctor Renenutet and the Generals of Jangan and
 Constantinople. The quest rows, texts and items come from the later client
-(scripts/cap110_quest_tables.py, cap110_quest_items.py); these specs are the
+(scripts/cap110/cap110_quest_tables.py, cap110_quest_items.py); these specs are the
 mechanics, from the 1.188-era game data:
 
 	017 / 021  level 105, the General (Chinese / European) sends you to

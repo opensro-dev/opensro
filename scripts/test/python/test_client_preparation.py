@@ -4,8 +4,8 @@
 test_client_preparation.py - the PK2 reader and the client preparation tool
 
 Builds small synthetic PK2 archives with the client's directory cipher, so
-the reader (scripts/sro_pk2.py) and the extractor
-(scripts/prepare_client_resources.py) are tested without game data:
+the reader (scripts/core/sro_pk2.py) and the extractor
+(scripts/core/prepare_client_resources.py) are tested without game data:
 nested folders, CP949 names with ASCII-only case folding, directory guards,
 path containment, and repair of a damaged extraction. The doctor runs as a
 process against scratch game roots.
@@ -25,8 +25,8 @@ from pathlib import Path
 from unittest import mock
 
 
-import prepare_client_resources as prepare  # noqa: E402
-import sro_pk2  # noqa: E402
+from core import prepare_client_resources as prepare  # noqa: E402
+from core import sro_pk2  # noqa: E402
 
 HEADER_BYTES = 256
 
@@ -240,7 +240,7 @@ PORTABLE_MIPS = "SRO_PORTABLE_MIPS"
 def run_doctor(game_root, **later):
 	env = {k: v for k, v in os.environ.items() if k not in LATER_SOURCES and k != PORTABLE_MIPS}
 	env.update(later, SRO_GAME_ROOT=str(game_root))
-	return subprocess.run(["node", "scripts/assets_doctor.mjs"], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+	return subprocess.run(["node", "scripts/build/assets_doctor.mjs"], cwd=REPO_ROOT, env=env, capture_output=True, text=True)
 
 
 def complete_root(root):

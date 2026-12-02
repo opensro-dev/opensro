@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import switch_scroll_import as switch  # noqa: E402
+from content import switch_scroll_import as switch  # noqa: E402
 
 ALL_ON = {flag: "on" for flag, *_ in switch.SCROLLS}
 ALL_OFF = {flag: "" for flag, *_ in switch.SCROLLS}

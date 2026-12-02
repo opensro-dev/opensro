@@ -15,7 +15,7 @@ So every `pnpm ...` in a tracked Markdown file must resolve:
   pnpm <script> <words>        a script of the doc's package (the root, or
                                the workspace package whose folder holds
                                the doc); when the script is the task runner
-                               (node scripts/task.mjs [prefix]), prefix +
+                               (node scripts/tasks/task.mjs [prefix]), prefix +
                                words must name a task
   pnpm task <words>            words name a task (list, explain, run and
                                help are the runner's own)
@@ -66,7 +66,7 @@ const PNPM_BUILTINS = new Set( [
 ] );
 // `pnpm -w <script>` runs the root's script from any folder.
 const WORKSPACE_ROOT = new Set( [ "-w", "--workspace-root" ] );
-const TASK_RUNNER = /^node scripts\/task\.mjs(?:\s+(\S+))?$/;
+const TASK_RUNNER = /^node scripts\/tasks\/task\.mjs(?:\s+(\S+))?$/;
 // A word of a task selector: lowercase name characters only.
 const WORD = /^[a-z][a-z0-9:-]*$/;
 const PNPM = /\bpnpm\s+([^`\n|;&)]+)/g;

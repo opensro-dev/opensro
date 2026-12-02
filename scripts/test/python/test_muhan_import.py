@@ -8,7 +8,7 @@ the wave file, and a switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib
 import json
@@ -19,8 +19,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import jupiter_import as jupiter  # noqa: E402
-import muhan_import as muhan  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
+from content import muhan_import as muhan  # noqa: E402
 
 WORLDS = {
 	"103": {"CodeName": "GROUP_MUHAN_SOLO_75", "Type": 0, "Regions": [27091, 27092]},

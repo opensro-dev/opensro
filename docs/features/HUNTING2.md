@@ -10,14 +10,14 @@ tables, joined by codename. Native rows, IDs and names never change.
 | --- | --- | --- |
 | `SRO_HUNTING2` | Build and server | The set's 104 regions, their terrain, navmesh and monster population, `hunting2-field.txt` |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`).
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 There is no database export for this set: it postdates the later shard backup, so its population evidence is
 the client's own `npcpos` placements standing in its regions, joined to `characterdata` by codename
 (research/investigations/later-sources-3247).
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/hunting2_import.py` after the Jupiter merge. Behind the
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/hunting2_import.py` after the Jupiter merge. Behind the
 switch: the 104 regions' terrain remapped onto the merged tile catalog, their object catalog, navmesh and
 minimap tiles, the region code and zone name rows, every Data file the native tree lacks (the monsters'
 models among them), and the monster population.

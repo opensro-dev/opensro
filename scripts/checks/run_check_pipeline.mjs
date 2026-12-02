@@ -35,7 +35,7 @@ import { getPipeline, getTask } from "../tasks/registry.mjs";
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );
 const progressLogPath = checkoutStatePath( rebuildRoot, "check-pipeline.log" );
-const taskCliPath = path.join( rebuildRoot, "scripts", "task.mjs" );
+const taskCliPath = path.join( rebuildRoot, "scripts", "tasks", "task.mjs" );
 
 /*
 Every task the gate runs. `task` names a first-party registry task and `after`
@@ -131,7 +131,7 @@ function main( pipelineName = "full" ) {
 			definition.id,
 			/** @type {PipelineTask} */ ({
 				...definition,
-				commandLine: `node scripts/task.mjs run ${definition.task}`,
+				commandLine: `node scripts/tasks/task.mjs run ${definition.task}`,
 				state: "pending",
 				output: "",
 				elapsedMs: 0,

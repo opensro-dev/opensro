@@ -23,14 +23,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import alexandria_npcs as characters  # noqa: E402
-import battle_arena_import as arena  # noqa: E402
-import cap110_monsters as cap110  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
-import later_npc_kinds  # noqa: E402
-import later_tables  # noqa: E402
-import later_world_import  # noqa: E402
-import styria_import as styria  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
+from content import battle_arena_import as arena  # noqa: E402
+from cap110 import cap110_monsters as cap110  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import later_npc_kinds  # noqa: E402
+from content import later_tables  # noqa: E402
+from content import later_world_import  # noqa: E402
+from content import styria_import as styria  # noqa: E402
 from test_hunting2_import import archive_bytes, utf16  # noqa: E402
 
 # The carrier buff's v1.696 skilldata row (31201) and the native event

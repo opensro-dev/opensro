@@ -35,7 +35,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isMainScript } from "../lib/fsUtils.mjs";
-import { withGeneratedAssetsLock } from "../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { reconcileAssetPackGroupFromLooseAuthority } from "./assetPackGroupAuthority.mjs";

@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import build_env
+from core import build_env
 
 REGISTRY = '''var Registry = []Setting{
 	{Env: "SRO_TOMB", NomadVar: "tomb", Default: "on", Catalogue: true},
@@ -81,7 +81,7 @@ class Switch(unittest.TestCase):
 	def test_build_env_names_no_switch(self):
 		# The variant code key keys every step on each flag name this
 		# module spells; it must spell none but the import roots.
-		import variant_code
+		from variant import variant_code
 		names = set(variant_code.FLAG_LITERAL.findall(Path(build_env.__file__).read_text(encoding="utf-8")))
 		self.assertEqual(names, {build_env.V1696_ROOT_ENV, build_env.VSRO_ROOT_ENV, build_env.AVATARS_ZIP_ENV})
 
@@ -122,7 +122,7 @@ class Paths(unittest.TestCase):
 
 class CodeKey(unittest.TestCase):
 	def test_an_unset_flag_keys_on_its_registry_default(self):
-		import variant_code
+		from variant import variant_code
 		unset = variant_code.flag_key("SRO_QINSHI_TOMB", {})
 		self.assertNotEqual(unset, "")
 		self.assertEqual(variant_code.flag_key("SRO_QINSHI_TOMB", {"SRO_QINSHI_TOMB": " "}), unset)
@@ -130,7 +130,7 @@ class CodeKey(unittest.TestCase):
 		self.assertEqual(variant_code.flag_key("SRO_NO_SUCH_SETTING", {}), "")
 
 	def test_a_flag_name_starts_at_a_word_boundary(self):
-		import variant_code
+		from variant import variant_code
 		self.assertEqual(variant_code.FLAG_LITERAL.findall("build_env.VSRO_ROOT_ENV SRO_PETS"), ["SRO_PETS"])
 
 

@@ -7,7 +7,7 @@ Port-only, not native: SRO_WEAPON_SWITCH_SCROLL, SRO_ARMOR_SWITCH_SCROLL
 and SRO_ACCESSORY_SWITCH_SCROLL (commerce/equipswitch.go), one flag per
 scroll. The action runtime serves a scroll's use and the Item Mall lists
 it only while its own flag is on and the build staged its item
-(scripts/switch_scroll_import.py); unset keeps the native game.
+(scripts/content/switch_scroll_import.py); unset keeps the native game.
 
 ===========================================================================
 */

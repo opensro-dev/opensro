@@ -35,8 +35,8 @@ const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
 pythonEnvironment
 
 The environment every Python the build starts runs in: the caller's, with
-scripts/ first on PYTHONPATH, so a script in a subfolder imports the tree
-the way a root script does (its own folder is all Python adds by itself).
+scripts/ first on PYTHONPATH, so a script in any folder imports the tree
+by package (its own folder is all Python adds by itself).
 A launcher that spawns Python without runPython passes this as its env.
 ================
 */
@@ -374,7 +374,7 @@ function formatEnvironmentFailure( task, context, failures ) {
 		lines.push(
 			"A Python 3 interpreter is present but a required module is not importable from it - " +
 				"do NOT reinstall Python; install the build dependencies instead:",
-			"  py -3 -m pip install -r scripts/requirements.txt"
+			"  py -3 -m pip install -r scripts/config/requirements.txt"
 		);
 	} else {
 		lines.push(

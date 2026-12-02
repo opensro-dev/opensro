@@ -9,7 +9,7 @@ and exchanger in town, the treasure box in world 107, the Flag worlds'
 poles and dropped flag. The client draws an object only from a
 characterdata row it holds (it binds the spawn's RefObjID to the row and
 loads the row's .bsr), so the variant build stages each kind as a row
-(scripts/styria_import.py, scripts/battle_arena_import.py, through
+(scripts/content/styria_import.py, scripts/content/battle_arena_import.py, through
 later_npc_kinds), at identities of its own allocation; a codename the
 tree already holds keeps its row (the VSRO import authors
 NPC_BATTLE_ARENA_MANAGER at its own identity). Nothing here hard-codes
@@ -33,8 +33,8 @@ import (
 
 // The build layers that stage the arena kinds, named in a boot refusal.
 const (
-	styriaKindsLayer = "scripts/styria_import.py (SRO_STYRIA_CLASH)"
-	arenaKindsLayer  = "scripts/battle_arena_import.py (SRO_BATTLE_ARENA)"
+	styriaKindsLayer = "scripts/content/styria_import.py (SRO_STYRIA_CLASH)"
+	arenaKindsLayer  = "scripts/content/battle_arena_import.py (SRO_BATTLE_ARENA)"
 )
 
 /*

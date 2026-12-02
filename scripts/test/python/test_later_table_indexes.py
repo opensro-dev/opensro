@@ -17,10 +17,10 @@ import json
 import unittest
 from pathlib import Path
 
-import import_vsro_alexandria as tables
-from content_imports import require_native_tree
-import later_tables
-import build_env  # noqa: E402
+from vsro import import_vsro_alexandria as tables
+from variant.content_imports import require_native_tree
+from content import later_tables
+from core import build_env  # noqa: E402
 
 CENSUS = Path(__file__).resolve().parents[2] / "data" / "later-table-indexes.json"
 CLIENTS = ("v1.150", "v1.696", "vsro")

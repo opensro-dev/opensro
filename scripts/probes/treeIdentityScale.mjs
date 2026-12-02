@@ -107,7 +107,8 @@ function settle( root, changed, dieBeforeIndex = false ) {
 import sys, json, os, time
 sys.path.insert(0, ${JSON.stringify( SCRIPTS_ROOT )})
 from pathlib import Path
-import state_document, variant_settle
+from core import state_document
+from variant import variant_settle
 counts = {"stats": 0, "filesRead": 0, "bytesRead": 0, "bytesWritten": 0, "hashes": 0}
 real_stat, real_digest, real_write = os.stat, variant_settle.file_digest, state_document.write_atomically
 def counted_stat(*a, **k):

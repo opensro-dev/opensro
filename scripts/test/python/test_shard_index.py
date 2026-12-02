@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_monsters as monsters
+from cap110 import cap110_monsters as monsters
 
 
 # ================

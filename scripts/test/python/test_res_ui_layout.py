@@ -15,8 +15,8 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import struct
 import unittest
 
-import import_vsro_res_layouts as importer  # noqa: E402
-import res_ui_layout as layout  # noqa: E402
+from vsro import import_vsro_res_layouts as importer  # noqa: E402
+from vsro import res_ui_layout as layout  # noqa: E402
 
 
 """

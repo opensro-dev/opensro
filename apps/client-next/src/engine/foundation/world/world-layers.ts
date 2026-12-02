@@ -5,7 +5,7 @@ world-layers.ts - which seasonal world layers the world draws
 
 The later client's seasonal decoration (the Halloween towns, Christmas,
 the Lunar New Year, the festival and OBT arches) is built into the region
-bundles as placements tagged with a layer id (scripts/world_layer_import.py,
+bundles as placements tagged with a layer id (scripts/content/world_layer_import.py,
 layerobjdef.txt). The v1.150 client has no outdoor object layers: no
 layer table is read, and its only layer type, CLayerEntity (a 0x30-byte
 pool at f118a0), is a dungeon's named layer read by Dof_Load (a8b880 via

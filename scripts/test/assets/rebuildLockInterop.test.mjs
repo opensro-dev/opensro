@@ -5,7 +5,7 @@ import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { withRebuildLock } from "../../rebuildLock.mjs";
+import { withRebuildLock } from "../../lib/rebuildLock.mjs";
 
 // Contract tests for the two generated-assets lock implementations: rebuildLock.mjs
 // (Node) and rebuild_lock.py (Python, used by convert_images.py). Both manage the same
@@ -78,7 +78,7 @@ const spawnedChildren = new Set();
 const NODE_HOLDER_DRIVER = [
   "import path from 'node:path';",
   "import { pathToFileURL } from 'node:url';",
-  "const modulePath = path.join(process.env.SRO_INTEROP_SCRIPTS_DIR, 'rebuildLock.mjs');",
+  "const modulePath = path.join(process.env.SRO_INTEROP_SCRIPTS_DIR, 'lib', 'rebuildLock.mjs');",
   "const { withRebuildLock } = await import(pathToFileURL(modulePath).href);",
   "await withRebuildLock({ name: process.env.SRO_INTEROP_LOCK_NAME, label: 'interop-node-holder', timeoutMs: 5000 }, async () => {",
   "  console.log('HELD');",
@@ -92,7 +92,7 @@ const NODE_HOLDER_DRIVER = [
 const PYTHON_CONTENDER_DRIVER = [
   "import json, os, sys, time",
   "sys.path.insert(0, os.environ['SRO_INTEROP_SCRIPTS_DIR'])",
-  "import rebuild_lock as rl",
+  "from core import rebuild_lock as rl",
   "name = os.environ['SRO_INTEROP_LOCK_NAME']",
   "owner_path = os.path.join(str(rl.LOCKS_ROOT), name + '.lock', 'owner.json')",
   "with open(owner_path, encoding='utf-8') as handle:",
@@ -109,7 +109,7 @@ const PYTHON_CONTENDER_DRIVER = [
 const PYTHON_HOLDER_DRIVER = [
   "import os, sys",
   "sys.path.insert(0, os.environ['SRO_INTEROP_SCRIPTS_DIR'])",
-  "import rebuild_lock as rl",
+  "from core import rebuild_lock as rl",
   "with rl.rebuild_lock(os.environ['SRO_INTEROP_LOCK_NAME'], 'interop-holder'):",
   "    print('HELD', flush=True)",
   "    sys.stdin.readline()",

@@ -13,7 +13,7 @@ browser's cursor: the image follows pointer events a frame behind it, and
 on hover that lag is all a player gets (owner 2026-11-20, the renewal
 mall's search bar). The cursor files
 are browser-loaded PNGs decoded from the native DIBs
-(scripts/extract_client_cursors.py): every browser draws a PNG cursor, and
+(scripts/core/extract_client_cursors.py): every browser draws a PNG cursor, and
 Safari drew no .cur at all (BUG-068). CCursorManager_SetVisible (A15A70)
 owns whether any cursor stands at all - SetCursor(handle) or SetCursor(NULL);
 the /ms console command (690C40 case 0x1E) is its only caller.

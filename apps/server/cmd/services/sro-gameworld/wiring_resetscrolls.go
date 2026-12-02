@@ -39,7 +39,7 @@ func applyResetScrolls(items *action.Runtime, refs enterworld.ItemRefSource) []c
 			continue
 		}
 		if _, found := refs.ItemRefByCodename(scroll.Codename); !found {
-			log.Warnf("mall: %s is on but the build staged no %s (scripts/reset_scroll_import.py); not listed", scroll.Env, scroll.Codename)
+			log.Warnf("mall: %s is on but the build staged no %s (scripts/content/reset_scroll_import.py); not listed", scroll.Env, scroll.Codename)
 			continue
 		}
 		enabled[scroll.Kind] = true

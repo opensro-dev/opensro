@@ -5,11 +5,11 @@ verify_particle_archive.py - certify Particles.pk2 against the extraction
 
 Read-only v1.150 PK2 directory and extracted-EFP verification. No basename
 guessing: a complete chained directory walk with range, cycle and duplicate
-guards (scripts/sro_pk2.py), archive and entry hashes, and a byte comparison
+guards (scripts/core/sro_pk2.py), archive and entry hashes, and a byte comparison
 with every extracted EFP. The certificate it prints must equal the committed
 scripts/build/reference/particle-archive.json; --write re-freezes it. It never
 executes the original client or modifies its PK2. Paths come from
-scripts/sro_paths.py.
+scripts/core/sro_paths.py.
 
 ===========================================================================
 """
@@ -17,8 +17,8 @@ import argparse
 import json
 from pathlib import Path
 
-import sro_pk2  # noqa: E402
-from sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT  # noqa: E402
+from core import sro_pk2  # noqa: E402
+from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT  # noqa: E402
 
 # ================
 # inventory

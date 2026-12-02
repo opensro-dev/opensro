@@ -17,7 +17,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { VARIANT_MANIFEST, contentImportsIn } from "../../lib/expandedBuild.mjs";
 import {
@@ -57,12 +57,12 @@ const OBJECT_STRING_ROOT = path.join( dataExtractedRoot, "navmesh" );
 const AINAV_SOURCE_ROOT = path.join( dataExtractedRoot, "navmesh" );
 // Read by apps/server/internal/game/world/alexandria (OverlayFile).
 const ALEXANDRIA_OVERLAY_FILE = path.join( "textdata", "alexandria-overlay.json" );
-// Written by scripts/import_vsro_optional_teleport.py; read by
+// Written by scripts/vsro/import_vsro_optional_teleport.py; read by
 // apps/server/internal/game/world/optionalteleport (File).
 const OPTIONAL_TELEPORT_NAME = "vsro-optional-teleport.json";
 const OPTIONAL_TELEPORT_SOURCE = path.join( extractedRoot, "VsroOptionalTeleport_extracted", OPTIONAL_TELEPORT_NAME );
 const OPTIONAL_TELEPORT_FORMAT = "opensro-vsro-optional-teleport-v1";
-// Written by scripts/temple_trigger_import.py under SRO_FORGOTTEN_WORLD_ENTRY;
+// Written by scripts/content/temple_trigger_import.py under SRO_FORGOTTEN_WORLD_ENTRY;
 // read by apps/server/internal/game/world/monster (temple.go) and
 // internal/game/world/simulation (temple_attendants.go).
 const TEMPLE_STAGED_FILES = [ "temple-triggers.json", "temple-attendants.json" ];

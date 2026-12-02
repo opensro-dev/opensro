@@ -420,7 +420,7 @@ func RetailTextdataDir(t testing.TB) string {
 resolveGameRoot
 
 The directory holding extracted/, by the rule of scripts/build/world/paths.mjs
-and scripts/sro_paths.py: SRO_GAME_ROOT when set, else the parent of the main
+and scripts/core/sro_paths.py: SRO_GAME_ROOT when set, else the parent of the main
 checkout (config.MainCheckoutRoot).
 ==================
 */

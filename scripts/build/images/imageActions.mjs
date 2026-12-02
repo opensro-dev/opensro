@@ -33,7 +33,7 @@ import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../grap
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { extractedRoot, imageSourceRoot, rebuildRoot } from "../world/paths.mjs";
 
-export const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "convert_images.py" );
+export const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "core", "convert_images.py" );
 const PLAN_FORMAT = "sro-image-plan";
 // Keys, store reads and stores are file work, not CPU: a wide fan-out.
 const KEY_CONCURRENCY = 64;

@@ -21,34 +21,35 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import arabia_import as arabia  # noqa: E402
-import battle_arena_import as battle_arena  # noqa: E402
-import cap110_monsters as cap110  # noqa: E402
-import colosseum_import as colosseum  # noqa: E402
-from content_imports import require_native_tree  # noqa: E402
-import constantinople_import as constantinople  # noqa: E402
-import export_world_import as export_world  # noqa: E402
-import gears_stone_import as gears  # noqa: E402
-import god_import as god  # noqa: E402
-import honor_items as honor  # noqa: E402
-import hunting2_import as hunting2  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import magic_cube_import as magic_cubes  # noqa: E402
-import magic_pop_import as magic_pop  # noqa: E402
-import muhan_import as muhan  # noqa: E402
-import pet_import as pets  # noqa: E402
-import pharaoh_temple_import as pharaoh_temple  # noqa: E402
-import reset_scroll_import as reset_scrolls  # noqa: E402
-import roc_import as roc  # noqa: E402
-import skytemple_import as skytemple  # noqa: E402
-import styria_import as styria  # noqa: E402
-import styria_items_import as styria_items  # noqa: E402
-import switch_scroll_import as switch_scrolls  # noqa: E402
-import temple_talisman_import as temple_talismans  # noqa: E402
-import winter_event_import as winter  # noqa: E402
-import build_env  # noqa: E402
+from content import arabia_import as arabia  # noqa: E402
+from content import battle_arena_import as battle_arena  # noqa: E402
+from cap110 import cap110_monsters as cap110  # noqa: E402
+from content import colosseum_import as colosseum  # noqa: E402
+from variant.content_imports import require_native_tree  # noqa: E402
+from content import constantinople_import as constantinople  # noqa: E402
+from content import export_world_import as export_world  # noqa: E402
+from content import gears_stone_import as gears  # noqa: E402
+from content import god_import as god  # noqa: E402
+from content import honor_items as honor  # noqa: E402
+from content import hunting2_import as hunting2  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
+from content import magic_cube_import as magic_cubes  # noqa: E402
+from content import magic_pop_import as magic_pop  # noqa: E402
+from content import muhan_import as muhan  # noqa: E402
+from content import pet_import as pets  # noqa: E402
+from content import pharaoh_temple_import as pharaoh_temple  # noqa: E402
+from content import reset_scroll_import as reset_scrolls  # noqa: E402
+from content import roc_import as roc  # noqa: E402
+from content import skytemple_import as skytemple  # noqa: E402
+from content import styria_import as styria  # noqa: E402
+from content import styria_items_import as styria_items  # noqa: E402
+from content import switch_scroll_import as switch_scrolls  # noqa: E402
+from content import temple_talisman_import as temple_talismans  # noqa: E402
+from content import winter_event_import as winter  # noqa: E402
+from core import build_env  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parents[2]
+CONTENT_PACKAGES = ("core", "variant", "vsro", "cap110", "content", "avatars")
 # A module-level shard assignment, the shape most importers' headers use.
 SHARD_ASSIGNMENT = re.compile(r"^(CHARACTER|SKILL|ITEM)_SHARD = ", re.MULTILINE)
 # A source profile's shard entries (pet_import's per-source dicts): the
@@ -67,11 +68,12 @@ PROFILE_ASSIGNMENT = re.compile(r'"(?:char_shard|skill_shard|item_shard)"\s*:')
 # ================
 def shard_owners():
 	owners = []
-	for path in sorted(SCRIPTS.glob("*.py")):
+	# The packages the content Python lives in (#5038).
+	for path in sorted(p for package in CONTENT_PACKAGES for p in (SCRIPTS / package).glob("*.py")):
 		source = path.read_text(encoding="utf-8")
 		if not SHARD_ASSIGNMENT.search(source) and not PROFILE_ASSIGNMENT.search(source):
 			continue
-		module = importlib.import_module(path.stem)
+		module = importlib.import_module(f"{path.parent.name}.{path.stem}")
 		if shard_names(module):
 			owners.append(module)
 	return tuple(owners)

@@ -34,7 +34,7 @@ import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot } from "../world/paths.mjs";
 import { listFiles, isMainScript } from "../../lib/fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
-import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
 import {
 	candidateGenerators,

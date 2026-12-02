@@ -9,9 +9,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import cap110_items as items
-import cap110_monsters as monsters
-import cap110_rewards as rewards
+from cap110 import cap110_items as items
+from cap110 import cap110_monsters as monsters
+from cap110 import cap110_rewards as rewards
 
 
 # ================

@@ -25,7 +25,7 @@ two lists, and their trophies' drops join the rewards file's fixed rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib
 import json
@@ -35,8 +35,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import import_vsro_alexandria as tables  # noqa: E402
-import roc_import as roc  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import roc_import as roc  # noqa: E402
 from test_hunting2_import import archive_bytes, later_row, skill_row, utf16  # noqa: E402
 
 NATIVE_TAHOMET_SYMBOL = "SN_MOB_RM_TAHOMET"

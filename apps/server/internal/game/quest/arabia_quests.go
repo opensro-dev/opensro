@@ -6,7 +6,7 @@ arabia_quests.go - the Baghdad quests with complete later-client evidence
 Port-only, not native. The mechanics of the Arabia quests (QNO_AR_*) were
 never in the v1.150 client or its quest scripts; they are authored here
 from the later client's own tables, the same evidence the quest-table
-import (scripts/arabia_quest_tables.py, #4134) brings into the build:
+import (scripts/content/arabia_quest_tables.py, #4134) brings into the build:
 
   - questdata.txt: id and level (the row also gates admission:
     generated.go admits a spec only while its row is in the build,
@@ -31,7 +31,7 @@ NPC's completion line, _06 the achieved-now banner (hunts only; a talk
 quest completes at the same conversation). A quest whose _01 or _05
 line the later client shipped without English is authored only once
 that line is recovered or translated under the quest-table import's
-QUEST_ENGLISH contract (scripts/arabia_quest_tables.py): the
+QUEST_ENGLISH contract (scripts/content/arabia_quest_tables.py): the
 QNO_AR_001 to 004 chain, QNO_AR_019, QNO_AR_026 and the hunts
 QNO_AR_010 and QNO_AR_027 waited for that call (owner, 2026-11-26,
 #4134) and are in. The collects and deliveries (ITEM_QNO_AR_* quest items)

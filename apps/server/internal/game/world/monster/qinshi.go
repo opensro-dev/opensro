@@ -4,7 +4,7 @@
 qinshi.go - optional Qin-Shi tomb upper-floor population (#1800 step 2).
 
 Port-only, not native. SRO_CAP110_QINSHI is off by default. The importer
-(scripts/cap110_monsters.py, QINSHI_FILE) writes cap110-qinshi.txt in the
+(scripts/cap110/cap110_monsters.py, QINSHI_FILE) writes cap110-qinshi.txt in the
 field population's row schema (cap110.go); this is the consumer side of
 the family table's qinshi row, joining each nest's codename against the
 installed monster references. The family's nests stand in world 1, so
@@ -37,7 +37,7 @@ const qinshiPopulationFile = "cap110-qinshi.txt"
 const qinshiFirstLevel = 81
 
 // The source grades the importer's qinshi row admits (QINSHI_FAMILY in
-// scripts/cap110_monsters.py): ordinary, grade 3, the elite and the
+// scripts/cap110/cap110_monsters.py): ordinary, grade 3, the elite and the
 // unique. Grade 3 is the row's mid grade; neither code base names a role
 // for it, so it keeps its number's name here.
 const (

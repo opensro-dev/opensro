@@ -85,7 +85,10 @@ test("a rise past the ledger fails; the same or less holds", () => {
 test("a documented command must name a script or task that exists", () => {
 	const packages = {
 		byName: new Map( [ [ "@sro/client-next", { "dev:https": "vite" } ] ] ),
-		byFolder: new Map( [ [ "", { assets: "node scripts/task.mjs assets", task: "node scripts/task.mjs" } ] ] )
+		byFolder: new Map( [ [ "", {
+			assets: "node scripts/tasks/task.mjs assets",
+			task: "node scripts/tasks/task.mjs"
+		} ] ] )
 	};
 	const tasks = new Set( [ "assets:check:served", "assets:refresh:fonts" ] );
 	const lookup = ( name, open ) =>

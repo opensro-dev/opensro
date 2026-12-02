@@ -28,7 +28,7 @@ test("no archive configured: the plan is the one skip line", () => {
 test("a configured archive runs the importer against its folder", () => {
 	const plan = laterResLayoutsImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true, "" );
 	assert.equal( plan.run, true );
-	assert.deepEqual( plan.args, [ "scripts/import_vsro_res_layouts.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_res_layouts.py", "--vsro-root", "D:/later-client" ] );
 	assert.throws(
 		() => laterResLayoutsImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, false, "" ),
 		/^Error: Later quest window layouts: SRO_VSRO_ROOT names the later client D:\/later-client, but it holds no Media\.pk2/

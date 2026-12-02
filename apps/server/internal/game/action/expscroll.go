@@ -15,7 +15,7 @@ param-job upsert does.
 
 The scrolls are later-native (#4240 part 3): no v1.150 row carries the
 type, and the build stages the rows from the v1.696 mall data
-(scripts/later_mall_items.py). Kind 3 (both keepers at once) occurs in
+(scripts/content/later_mall_items.py). Kind 3 (both keepers at once) occurs in
 no staged row and stays refused rather than guessed.
 
 ===========================================================================

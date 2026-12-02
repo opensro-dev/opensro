@@ -18,8 +18,8 @@ import sys
 import unittest
 from pathlib import Path
 
-import later_tables  # noqa: E402
-import skilldata_enc as enc  # noqa: E402
+from content import later_tables  # noqa: E402
+from core import skilldata_enc as enc  # noqa: E402
 
 # The pinned VSRO Media.pk2's SkillData_5000ENC.txt opens with these bytes;
 # they decode to the BOM and "1\t1\t172" of SKILL_PUNCH_01's row.

@@ -23,7 +23,7 @@ The release coordinator must:
 3. For a shard opting in, build assets with `SRO_SOOK_SURVIVAL_ARENA=on`. The
    variant build then merges the Colosseum (region 25580) from the pinned
    v1.696 client (`SRO_V1696_ROOT`) as a later layer
-   (`scripts/colosseum_import.py`); without it every entry refuses
+   (`scripts/content/colosseum_import.py`); without it every entry refuses
    with "the public arena navigation is unavailable". Then enable the GameWorld's
    `SRO_SOOK_SURVIVAL_ARENA` (ops Nomad var `sook_survival_arena`). Production
    activation is an ops change, not something this PR enables automatically.
@@ -199,6 +199,6 @@ navigation data refuses admission.
 
 The baseline v1.150 client does not include the event's Colosseum sector. The
 Alexandria variant build imports it from the pinned v1.696 client whenever
-`SRO_SOOK_SURVIVAL_ARENA` is on (`scripts/colosseum_import.py`). No retail
+`SRO_SOOK_SURVIVAL_ARENA` is on (`scripts/content/colosseum_import.py`). No retail
 arena files are committed or downloaded by this project. See
 [the map guide](SURVIVAL-ARENA-MAP.md).

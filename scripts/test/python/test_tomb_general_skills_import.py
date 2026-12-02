@@ -14,8 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import import_vsro_alexandria as tables  # noqa: E402
-import tomb_general_skills_import as tomb  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import tomb_general_skills_import as tomb  # noqa: E402
 from test_hunting2_import import archive_bytes, utf16  # noqa: E402
 
 NATIVE_SET = "MSKILL_TQ_TOMBGENERAL1_ATTACK03"

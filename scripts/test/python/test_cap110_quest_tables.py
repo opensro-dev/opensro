@@ -11,7 +11,7 @@ They are the quests themselves, so they follow the quest switch.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import cap110_quest_tables as quest_tables  # noqa: E402
+from cap110 import cap110_quest_tables as quest_tables  # noqa: E402
 
 
 # ================

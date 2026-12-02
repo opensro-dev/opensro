@@ -25,7 +25,7 @@ Output:
 .generated/client-public/assets/itemdrop/manifest.json
 (models keyed by "item/etc/drop_ch_bag.bsr"-style normalized paths)
 
-Textures: .ddj under res/item are converted by scripts/convert_images.py;
+Textures: .ddj under res/item are converted by scripts/core/convert_images.py;
 reuse --skip-textures when they're in.
 
 ===========================================================================

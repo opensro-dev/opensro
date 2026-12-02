@@ -140,7 +140,7 @@ test("layout decode: keyed path records refused when structurally damaged", () =
 		format: "res-ui-layout",
 		version: 1,
 		name: "questlist",
-		// The producer's contract: scripts/res_ui_layout.py writes the root key.
+		// The producer's contract: scripts/vsro/res_ui_layout.py writes the root key.
 		root: "76",
 		controls: [
 			{

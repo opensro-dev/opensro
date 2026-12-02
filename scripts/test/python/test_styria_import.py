@@ -17,8 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import later_world_import  # noqa: E402
-import styria_import as styria  # noqa: E402
+from content import later_world_import  # noqa: E402
+from content import styria_import as styria  # noqa: E402
 
 
 # ================

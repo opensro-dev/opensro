@@ -159,7 +159,7 @@ styriaGrantableItems
 
 The grants whose codename the tree's item data already knows.
 The reward items arrive with their own data import
-(scripts/styria_items_import.py, behind the same switch); a tree
+(scripts/content/styria_items_import.py, behind the same switch); a tree
 built without it reports them missing here, never granted into a
 refused batch that would also sink the stones beside them once
 some rows land.

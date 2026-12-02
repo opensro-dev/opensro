@@ -3,7 +3,7 @@
 
 portal_skytemple_test.go - the Sky Temple fields open with SRO_SKYTEMPLE
 
-Port-only, not native. The Sky Temple import (scripts/skytemple_gates.py)
+Port-only, not native. The Sky Temple import (scripts/content/skytemple_gates.py)
 lists the four fields on Jangan's own gate. A variant built with them
 keeps them closed while the switch is off: the catalogue is the native
 one, and the Jangan gate offers none of them.

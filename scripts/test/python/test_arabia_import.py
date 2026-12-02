@@ -5,7 +5,7 @@ test_arabia_import.py - the Arabia import's admission and build rules.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import json
 import os
 import tempfile
@@ -13,17 +13,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import arabia_gates
-import arabia_gates as gates
-import arabia_import as arabia
-import arabia_quest_items as quest_items
-import arabia_quest_tables as quest_tables
-import cap110_item_import
-import cap110_items
-import import_vsro_alexandria as tables
-import skytemple_import
-import sro_pk2
-import variant_files
+from content import arabia_gates
+from content import arabia_gates as gates
+from content import arabia_import as arabia
+from content import arabia_quest_items as quest_items
+from content import arabia_quest_tables as quest_tables
+from cap110 import cap110_item_import
+from cap110 import cap110_items
+from vsro import import_vsro_alexandria as tables
+from content import skytemple_import
+from core import sro_pk2
+from variant import variant_files
 from test_arabia_gates import ENTRY_ANCHOR_ROWS, NATIVE_GATE_DATA, gate_tables
 from test_skytemple_import import (
 	FakeClosure,

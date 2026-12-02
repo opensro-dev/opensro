@@ -102,7 +102,7 @@ type MallCatalog struct {
 	Offers []MallPackage
 
 	// rents is the built tree's refrentitem (the listed goods' terms,
-	// written by scripts/later_mall_goods.py): how long a delivered
+	// written by scripts/content/later_mall_goods.py): how long a delivered
 	// rental lasts. No table in the tree: no rentals.
 	rents rentTerms
 }

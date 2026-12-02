@@ -5,7 +5,7 @@ import { availableParallelism } from "node:os";
 import { buildJobs } from "./shared/buildParallelism.mjs";
 import path from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { withGeneratedAssetsLock } from "../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { compressionAvailable, PRECOMPRESSED_ASSET_SUFFIXES, publishedGzipJson } from "./shared/compressionUtils.mjs";
 import { fileHashCacheDisabled } from "./shared/fileHashCache.mjs";

@@ -18,7 +18,7 @@ state-layout.json under one of five role folders:
 statePath( stateRoot, name, ...rest ) is the one way to name an entry. An
 unlisted name throws with the fix ("add it to state-layout.json"), so a new
 tool cannot put a 42nd entry at the top; check:generated-root refuses a path
-built by hand. The Python twin is scripts/state_layout.py, reading the same
+built by hand. The Python twin is scripts/core/state_layout.py, reading the same
 table.
 
 An entry still at its old flat place is used there until it is moved:

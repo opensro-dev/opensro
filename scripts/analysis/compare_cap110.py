@@ -20,11 +20,11 @@ import re
 import subprocess
 import sys
 
-import import_vsro_alexandria as archive  # noqa: E402
-import later_tables  # noqa: E402
-import sro_pk2  # noqa: E402
-from prepare_client_resources import write_atomically  # noqa: E402
-from sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path  # noqa: E402
+from vsro import import_vsro_alexandria as archive  # noqa: E402
+from content import later_tables  # noqa: E402
+from core import sro_pk2  # noqa: E402
+from core.prepare_client_resources import write_atomically  # noqa: E402
+from core.sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path  # noqa: E402
 
 TABLE_KEYS = {"itemdata": 2, "characterdata": 2, "skilldata": 3}
 SERVICE_COLUMN = 0

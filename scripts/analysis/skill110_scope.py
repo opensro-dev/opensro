@@ -19,10 +19,10 @@ import json
 from pathlib import Path
 
 from analysis import compare_cap110 as comparison  # noqa: E402
-import import_vsro_alexandria as archive  # noqa: E402
-import sro_pk2  # noqa: E402
-from prepare_client_resources import write_atomically  # noqa: E402
-from sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path  # noqa: E402
+from vsro import import_vsro_alexandria as archive  # noqa: E402
+from core import sro_pk2  # noqa: E402
+from core.prepare_client_resources import write_atomically  # noqa: E402
+from core.sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path  # noqa: E402
 
 SERVICE_COLUMN = 0
 ID_COLUMN = 1

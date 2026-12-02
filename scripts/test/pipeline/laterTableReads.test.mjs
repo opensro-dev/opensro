@@ -3,7 +3,7 @@
 
 laterTableReads.test.mjs - the later textdata gate and what it refuses
 
-Each read that went around scripts/later_tables.py before #4761, as the
+Each read that went around scripts/content/later_tables.py before #4761, as the
 importers spelled it, is refused; the reads through the owner, archive
 writes and prose are not.
 
@@ -60,10 +60,10 @@ test("a glob of a tree's index table shards is refused (#4770)", () => {
 
 test("a named exception lifts only its own rule in its own file", () => {
 	const text = '\tshards = sorted(export_root.glob("characterdata_*.txt"))\n';
-	assert.deepEqual( findLaterTableReads( text, "scripts/pack_content.py" ), [] );
+	assert.deepEqual( findLaterTableReads( text, "scripts/variant/pack_content.py" ), [] );
 	assert.equal( findLaterTableReads( text, "scripts/other.py" ).length, 1 );
 	const payload = "\treturn sro_pk2.payload(media, media_index[TEXTDATA + LOCALINFO])\n";
-	assert.equal( findLaterTableReads( payload, "scripts/pack_content.py" ).length, 1 );
+	assert.equal( findLaterTableReads( payload, "scripts/variant/pack_content.py" ).length, 1 );
 });
 
 test("reads through the owner, writes and the row serializer pass", () => {

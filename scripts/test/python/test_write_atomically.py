@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import prepare_client_resources
+from core import prepare_client_resources
 
 
 class WriteAtomically(unittest.TestCase):

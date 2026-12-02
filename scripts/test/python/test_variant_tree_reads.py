@@ -22,10 +22,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import child_outputs
-import state_document
-import variant_steps
-import variant_tree_reads
+from core import child_outputs
+from core import state_document
+from variant import variant_steps
+from variant import variant_tree_reads
 from test_variant_steps import run_build
 
 

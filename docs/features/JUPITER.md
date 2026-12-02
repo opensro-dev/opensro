@@ -13,13 +13,13 @@ The temple switch needs the field switch; the importer and the server loader bot
 | `SRO_JUPITER` | Build and server | The Jupiter field (world 90), its terrain, navmesh and monster population, `jupiter-field.txt` |
 | `SRO_JUPITER_TEMPLE` | Build and server | The two Mirror Dimension temple sets (worlds 86-89, 93, 94) beside the field, `jupiter-temple.txt`. Needs `SRO_JUPITER` |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and the
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`) and the
 monster population from the export folder `SRO_JUPITER_DATABASE` names. The export records the shard backup it was
 extracted from; an export made from another backup is refused before anything is staged.
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/jupiter_import.py` after the cap-110 populations. Behind the
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/jupiter_import.py` after the cap-110 populations. Behind the
 field switch: the field's 127 regions' terrain remapped onto the merged tile catalog, their object catalog, navmesh
 and minimap tiles, the region code and zone name rows, every Data file the native tree lacks (the monsters' models
 among them), and the monster population. Behind the temple switch, the same for the temple worlds' outdoor regions.

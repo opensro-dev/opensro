@@ -67,6 +67,6 @@ export const BUILD_TASKS = [
 		requires: [ "release-workspace" ],
 		timeoutClass: "long",
 		command: "node",
-		args: [ "scripts/clean_release_workspace.mjs" ]
+		args: [ "scripts/build/clean_release_workspace.mjs" ]
 	} )
 ];

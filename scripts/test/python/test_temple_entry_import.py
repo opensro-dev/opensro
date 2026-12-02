@@ -13,11 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 import later_fixtures
-import later_tables
-import cap110_monsters as cap110
+from content import later_tables
+from cap110 import cap110_monsters as cap110
 from test_hunting2_import import later_row, skill_row
 
-import temple_entry_import as entry
+from content import temple_entry_import as entry
 from build.import_temple_entry_evidence import FW_DROP_PAIRS, forgotten_world_drop
 
 

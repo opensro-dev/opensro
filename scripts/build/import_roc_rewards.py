@@ -26,7 +26,7 @@ from pathlib import Path
 from build.import_loot_evidence import write_json
 from build.loot_sql_pages import Backup, variable_fields
 
-from roc_import import KINDS  # noqa: E402
+from content.roc_import import KINDS  # noqa: E402
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "roc" / "rewards-source.json"
 FORMAT = "opensro-roc-rewards-source-v1"

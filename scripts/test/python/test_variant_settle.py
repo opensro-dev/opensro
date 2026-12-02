@@ -17,8 +17,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import state_document
-import variant_settle
+from core import state_document
+from variant import variant_settle
 
 # A later time than any file in the scratch tree, in nanoseconds.
 LATER_NS = 4_000_000_000_000_000_000

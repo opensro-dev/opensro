@@ -3,7 +3,7 @@
 
 test_checkout_root.py - the shared worktree rule
 
-resolve_main_checkout has one owner (scripts/checkout_root.py) since
+resolve_main_checkout has one owner (scripts/core/checkout_root.py) since
 #4033: sro_paths and revtool resolve the main checkout through it. These
 tests pin the rule on fake trees; the revtool side's wiring is pinned in
 tools/re/revtool/test_revtool_paths.py.
@@ -18,8 +18,8 @@ from pathlib import Path
 
 import script_paths  # noqa: F401  (one import-path owner)
 
-import checkout_root
-import sro_paths
+from core import checkout_root
+from core import sro_paths
 
 
 # ================

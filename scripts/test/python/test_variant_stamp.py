@@ -20,9 +20,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import arabia_import
-import variant_settle
-import variant_stamp
+from content import arabia_import
+from variant import variant_settle
+from variant import variant_stamp
 
 MANIFEST = ".opensro-alexandria-variant.json"
 # A later time than any file in the scratch tree, in nanoseconds.

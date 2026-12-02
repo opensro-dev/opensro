@@ -10,7 +10,7 @@ other race, its plus and blue options kept. The armor scroll takes armor
 (robe <-> garment, light <-> protector, heavy <-> armor) and shields, the
 accessory scroll earrings, necklaces and rings. They are items of
 the variant build stages as items of their own (ITEM_MALL_ARMOR_SWITCH_
-SCROLL, ITEM_MALL_ACCESSORY_SWITCH_SCROLL, scripts/switch_scroll_import.py)
+SCROLL, ITEM_MALL_ACCESSORY_SWITCH_SCROLL, scripts/content/switch_scroll_import.py)
 under build-assigned RefObjIDs, so the client knows them by codename
 alone: their type word (3/3/13/11) is shared with the reinforce,
 name-change and weapon switch scrolls.

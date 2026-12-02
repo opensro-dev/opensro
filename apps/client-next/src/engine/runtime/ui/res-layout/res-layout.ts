@@ -229,7 +229,7 @@ export function createResLayoutWindow( layout: ResLayout ): ResLayoutWindow {
 			}
 		} else if ( control.type === RES_LAYOUT_TYPE_TILE ) {
 			// A tile's art is authored in the record's frame slot (the
-			// importer reads the two slots apart, scripts/res_ui_layout.py);
+			// importer reads the two slots apart, scripts/vsro/res_ui_layout.py);
 			// the texture slot is the fallback. A tile with no art in
 			// either draws nothing. Naming "" for loading would hold
 			// the whole window unadmitted: an empty path never becomes

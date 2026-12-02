@@ -9,7 +9,7 @@ its text limits it to one time per character; ITEM_MALL_WAREHOUSE_
 ADDITION carries Param2 = 1, adds Param1 (30) warehouse slots and is
 limited to two times per account. Neither type stands in v1.150; the
 build stages the rows from the v1.696 mall data (#4240 part 3,
-scripts/later_mall_items.py).
+scripts/content/later_mall_items.py).
 
 The bag grows through the same live rule the quest expansions use
 (GrantInventoryExpansion, announced with 0x3092); the port's

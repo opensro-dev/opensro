@@ -7,7 +7,7 @@ Port-only, not native; the worlds exist only while SRO_MUHAN is on
 (#3273). The later server's world table carries twelve MUHAN worlds,
 all native type 0; four (99-102) bind no region and author no waves -
 unbuilt shells that stay unregistered - and the eight banded worlds
-below each run twenty authored waves (scripts/muhan_import.py). A
+below each run twenty authored waves (scripts/content/muhan_import.py). A
 world's band rides its codename: GROUP_MUHAN_SOLO_75 spawns kinds at
 levels 72-80 (the wave rows' offsets around 75). Whether a world is
 solo or party also rides the codename alone until the entry slice

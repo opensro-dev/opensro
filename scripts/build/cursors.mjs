@@ -32,7 +32,7 @@ export const RETAIL_CURSOR_IDS = Object.freeze( [
 	"0xa3",
 	"0xa6"
 ] );
-const CURSOR_SCRIPT = path.join( rebuildRoot, "scripts", "extract_client_cursors.py" );
+const CURSOR_SCRIPT = path.join( rebuildRoot, "scripts", "core", "extract_client_cursors.py" );
 // The script reads the client from the game root (sro_paths.GAME_ROOT).
 const CLIENT_EXE = "SRO_Client.exe";
 
