@@ -17,8 +17,11 @@ record holds what it read:
   file hash cache, a listing's names, MISSING_DIGEST for an absent one),
   taken after the build so they describe the tree the next build finds;
 - roots: the roots only it reads (the NPC lane's server roster sources);
-- code: the closure (JS imports and the Python they run, codeStamp.mjs) of
-  each module that holds one of its steps, and resourceBuild.mjs (entry);
+- code: what the lane's function can reach (codeStamp.mjs exportsCodeHash
+  over its seeds, resourceLanes.mjs): its steps and what they call, and
+  nothing else of the build. Until 2026-12-03 it was the whole module of
+  each listed step plus the whole text of resourceBuild.mjs, so any edit
+  to the orchestration reran every lane;
 - environment: the SRO_* variables, less the knobs that only change speed.
 A change to one data table then reruns only the lanes that read it: a
 whole-root key reran all three lanes for any variant import (r204n,
@@ -53,12 +56,11 @@ used to rerun every lane (publicationInterrupted, #4337).
 import { createHash } from "node:crypto";
 import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import { MISSING_DIGEST } from "../graph/action.mjs";
 import { LISTED, trackReads } from "../graph/reads.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
-import { codeHash } from "./codeStamp.mjs";
+import { codeHash, exportsCodeHash } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
@@ -69,10 +71,17 @@ import { rebuildRoot } from "../world/paths.mjs";
 const MEMO_VERSION = 4;
 const MEMO_ROOT = buildStatePath( "lane-memo" );
 const STAT_CONCURRENCY = 64;
-const KEY_PARTS = [ "startup", "environment", "entry", "roots" ];
+const KEY_PARTS = [ "startup", "environment", "roots" ];
 // The parts a read-keyed record compares: its reads stand in for the
 // data roots and the start-up outputs.
-const READ_KEY_PARTS = [ "environment", "entry", "roots" ];
+const READ_KEY_PARTS = [ "environment", "roots" ];
+// The one code key of a lane: what its seeds reach.
+const LANE_CODE = "lane";
+// The part only a record from before the reach keys holds: the whole
+// text of resourceBuild.mjs (underReachKeys).
+const LEGACY_ENTRY = "entry";
+// A claimed output that is not there, in its signature.
+const MISSING_SIZE = -1;
 // A read path that names a directory rather than a file.
 const DIRECTORY_DIGEST = "dir";
 const HASH_CACHE_NAME = "file-hash-cache.json";
@@ -104,15 +113,29 @@ is recorded as size -1 so its later appearance misses.
 */
 export async function outputSignatures( publicPaths, publicRoot = CLIENT_PUBLIC_ROOT ) {
 	const sorted = [ ...publicPaths ].sort();
-	return mapWithConcurrency( sorted, STAT_CONCURRENCY, async ( publicPath ) => {
-		try {
-			const info = await stat( path.join( publicRoot, publicPath.replace( /^\/+/, "" ) ) );
-			return [ publicPath, info.size, info.mtimeMs ];
-		} catch ( error ) {
-			if ( error?.code !== "ENOENT" ) throw error;
-			return [ publicPath, -1, 0 ];
-		}
-	} );
+	return mapWithConcurrency( sorted, STAT_CONCURRENCY, ( publicPath ) => outputSignature( publicPath, publicRoot ) );
+}
+
+/*
+================
+outputSignature
+================
+*/
+async function outputSignature( publicPath, publicRoot ) {
+	const info = await stat( path.join( publicRoot, publicPath.replace( /^\/+/, "" ) ) ).catch( absentAsNull );
+	return info ? [ publicPath, info.size, info.mtimeMs ] : [ publicPath, MISSING_SIZE, 0 ];
+}
+
+/*
+================
+absentAsNull
+
+A file that is not there is an answer; any other fault is thrown on.
+================
+*/
+function absentAsNull( error ) {
+	if ( error?.code !== "ENOENT" ) throw error;
+	return null;
 }
 
 /*
@@ -175,14 +198,22 @@ decodeResult
 ================
 */
 export function decodeResult( text ) {
-	return JSON.parse( text, ( key, value ) => {
-		if ( value && typeof value === "object" && !Array.isArray( value ) ) {
-			if ( "$map" in value ) return new Map( value.$map );
-			if ( "$set" in value ) return new Set( value.$set );
-			if ( "$bytes" in value ) return Buffer.from( value.$bytes, "base64" );
-		}
-		return value;
-	} );
+	return JSON.parse( text, revived );
+}
+
+/*
+================
+revived
+
+A decoded value with its tagged Map, Set or bytes restored.
+================
+*/
+function revived( _key, value ) {
+	if ( !value || typeof value !== "object" || Array.isArray( value ) ) return value;
+	if ( "$map" in value ) return new Map( value.$map );
+	if ( "$set" in value ) return new Set( value.$set );
+	if ( "$bytes" in value ) return Buffer.from( value.$bytes, "base64" );
+	return value;
 }
 
 /*
@@ -266,33 +297,76 @@ that runs says why.
 async function changedParts( recorded, current, hashCache ) {
 	if ( !recorded ) return [ "record format" ];
 	if ( Array.isArray( recorded.reads ) ) {
-		const changed = READ_KEY_PARTS.filter( name => recorded[name] !== current[name] );
-		for ( const file of new Set( [ ...Object.keys( recorded.code ?? {} ), ...Object.keys( current.code ) ] ) ) {
-			if ( recorded.code?.[file] !== current.code[file] ) changed.push( `code ${file}` );
-		}
+		const changed = [
+			...READ_KEY_PARTS.filter( name => recorded[name] !== current[name] ),
+			...changedCode( recorded.code ?? {}, current.code )
+		];
 		if ( changed.length > 0 ) return changed;
 		const moved = await movedRead( recorded.reads, hashCache );
 		return moved === undefined ? [] : [ `read ${moved}` ];
 	}
-	const changed = KEY_PARTS.filter( name => recorded[name] !== current[name] );
-	const recordedData = recorded.data ?? {};
-	// Keys the record holds still name every move and deletion.
-	for ( const root of Object.keys( current.data ) ) {
-		if (
-			root in recordedData ?
-				recordedData[root] !== current.data[root] :
-				!coveredFolderKey( root, recordedData )
-		) {
-			changed.push( `data ${root}` );
-		}
+	return [
+		...KEY_PARTS.filter( name => recorded[name] !== current[name] ),
+		...changedData( recorded.data ?? {}, current.data ),
+		...changedCode( recorded.code ?? {}, current.code )
+	];
+}
+
+/*
+================
+changedData
+
+The data roots that differ, as "data <root>". Keys the record holds
+still name every move and deletion; a key it lacks is a change unless
+its root hash covers it (coveredFolderKey).
+================
+*/
+function changedData( recordedData, currentData ) {
+	const moved = ( root ) =>
+		root in recordedData ? recordedData[root] !== currentData[root] : !coveredFolderKey( root, recordedData );
+	return [
+		...Object.keys( currentData ).filter( moved ),
+		...Object.keys( recordedData ).filter( root => !(root in currentData) )
+	].map( root => `data ${root}` );
+}
+
+/*
+================
+changedCode
+
+The code keys that differ, as "code <key>".
+================
+*/
+function changedCode( recordedCode, currentCode ) {
+	return [ ...new Set( [ ...Object.keys( recordedCode ), ...Object.keys( currentCode ) ] ) ]
+		.filter( key => recordedCode[key] !== currentCode[key] )
+		.map( key => `code ${key}` );
+}
+
+/*
+================
+underReachKeys
+
+A record's parts as this build keys a lane, and the code that moved
+under the keys it was written with. A record from before the reach keys
+holds the whole text of resourceBuild.mjs (entry) and one whole-module
+hash for each module listed for its lane. Those modules, hashed again
+the old way, say whether the lane's code moved since; when none did, the
+record takes today's code key and loses its entry, and the lane replays.
+The entry is not asked: it is the over-broad part this replaces, and the
+change that removed it moved its text. Without this the first build
+under the reach keys would rerun every lane for a change of format.
+================
+*/
+async function underReachKeys( recorded, current ) {
+	if ( !recorded || !(LEGACY_ENTRY in recorded) ) return { parts: recorded, moved: [] };
+	const moved = [];
+	for ( const [file, hash] of Object.entries( recorded.code ?? {} ) ) {
+		const now = await codeHash( path.join( rebuildRoot, file ) ).catch( () => null );
+		if ( now !== hash ) moved.push( `code ${file}` );
 	}
-	for ( const root of Object.keys( recordedData ) ) {
-		if ( !(root in current.data) ) changed.push( `data ${root}` );
-	}
-	for ( const file of new Set( [ ...Object.keys( recorded.code ?? {} ), ...Object.keys( current.code ) ] ) ) {
-		if ( recorded.code?.[file] !== current.code[file] ) changed.push( `code ${file}` );
-	}
-	return changed;
+	const { [LEGACY_ENTRY]: _entry, ...kept } = recorded;
+	return { parts: { ...kept, code: current.code }, moved };
 }
 
 /*
@@ -315,194 +389,228 @@ async function rootsPart( roots, key ) {
 createLaneMemo
 
 options: upstream ({ data, startup } hashes of everything before the
-lanes), force (run every lane), entry (resourceBuild.mjs, whose own text
-joins every record), log, and for tests publicRoot and memoRoot.
+lanes), force (run every lane), log, and for tests publicRoot and
+memoRoot. The memo's state is one plain object the functions below take.
 ================
 */
 export function createLaneMemo( {
 	upstream,
 	force = false,
-	entry,
 	log = console.log,
 	publicRoot = CLIENT_PUBLIC_ROOT,
 	memoRoot = MEMO_ROOT
 } ) {
-	const pending = new Map();
-	// Every lane that ran in this build: its running marker goes at commit.
-	const ran = new Set();
-	const environment = environmentHash();
-	let entryHash, hashCache;
-
-	/*
-	================
-	fileHashes
-
-	The memo's own file hash cache: a cache saves whole, so it shares no
-	file with another owner (store.mjs openStore).
-	================
-	*/
-	async function fileHashes() {
-		hashCache ??= await openFileHashCache( path.join( memoRoot, HASH_CACHE_NAME ) );
-		return hashCache;
-	}
-
-	/*
-	================
-	laneParts
-	================
-	*/
-	async function laneParts( { modules, roots = [], key } ) {
-		entryHash ??= createHash( "sha256" ).update( await readFile( entry ) ).digest( "hex" );
-		const code = {};
-		for ( const module of modules ) {
-			const file = String( module ).startsWith( "file:" ) ? fileURLToPath( module ) : module;
-			code[path.relative( rebuildRoot, file ).split( path.sep ).join( "/" )] = await codeHash( file );
-		}
-		return {
-			data: upstream.data,
-			startup: upstream.startup,
-			environment,
-			entry: entryHash,
-			roots: await rootsPart( roots, key ),
-			code
-		};
-	}
-
-	/*
-	================
-	replay
-
-	The recorded result when the record's parts match and its outputs are
-	untouched, else undefined. interrupted: the lane ran in a build that
-	did not finish (its running marker), so even a matching record is not
-	replayed.
-	================
-	*/
-	async function replay( name, parts, interrupted ) {
-		let record;
-		try {
-			record = JSON.parse( await readFile( path.join( memoRoot, `${name}.json` ), "utf8" ) );
-		} catch {
-			return undefined;
-		}
-		if ( record?.version !== MEMO_VERSION ) return undefined;
-		const changed = await changedParts( record.parts, parts, await fileHashes() );
-		if ( changed.length > 0 ) {
-			log( `[resource-build] lane ${name}: runs (${changed.join( ", " )} changed)` );
-			return undefined;
-		}
-		const claims = record.outputs.map( row => row[0] );
-		const now = await outputSignatures( claims, publicRoot );
-		const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
-		if ( moved ) {
-			log( `[resource-build] lane ${name}: runs (output ${moved[0]} changed)` );
-			return undefined;
-		}
-		if ( interrupted ) {
-			log( `[resource-build] lane ${name}: runs (its last run did not finish)` );
-			return undefined;
-		}
-		// Data keys the record predates (the per-folder keys #4337 added
-		// beside each root hash) are instrumentation, not a change:
-		// changedParts already proved every shared key equal, so the
-		// record learns the new keys here, on the replay it earned.
-		// Without this the first build carrying folder keys reruns every
-		// lane and names folders that never moved.
-		const dataKeyed = !Array.isArray( record.parts.reads );
-		if ( dataKeyed && Object.keys( parts.data ?? {} ).some( key => !(key in (record.parts.data ?? {})) ) ) {
-			record.parts.data = parts.data;
-			try {
-				await writeStateJson( path.join( memoRoot, `${name}.json` ), record );
-			} catch {
-				// Bookkeeping only: a later build learns the keys instead.
-			}
-		}
-		claimPublicPaths( claims );
-		return decodeResult( record.result );
-	}
-
-	/*
-	================
-	writeRecord
-
-	One lane's record as the tree now stands: its reads' digests (a
-	read-keyed record drops the coarse parts its reads replace), its
-	claimed outputs' signatures and its result.
-	================
-	*/
-	async function writeRecord( name, record ) {
-		const { data, startup, ...rest } = record.parts;
-		const parts = record.reads ?
-			{ ...rest, reads: await readDigests( record.reads, await fileHashes() ) } :
-			record.parts;
-		await writeStateJson( path.join( memoRoot, `${name}.json` ), {
-			version: MEMO_VERSION,
-			parts,
-			outputs: await outputSignatures( record.claims, publicRoot ),
-			result: record.result
-		} );
-	}
-
-	return {
-		/*
-		================
-		lane
-
-		Runs the lane, or replays its record. inputs.modules are the files (URL
-		or path) that hold the lane's steps; inputs.roots are fingerprint roots
-		the lane alone reads beyond the shared upstream; inputs.key, when set,
-		digests an input that is no file tree (the npc lane's server rosters).
-		================
-		*/
-		async lane( name, inputs, run ) {
-			const parts = await laneParts( inputs );
-			const marker = path.join( memoRoot, `${name}${RUNNING_SUFFIX}` );
-			const interrupted = await stat( marker ).then( () => true, () => false );
-			if ( !force ) {
-				const replayed = await replay( name, parts, interrupted );
-				if ( replayed !== undefined ) {
-					log( `[resource-build] lane ${name}: unchanged, replayed` );
-					return replayed;
-				}
-			}
-			// Written before the lane writes anything; removed by the commit
-			// that records it.
-			await writeStateJson( marker, { lane: name, started: new Date().toISOString() } );
-			ran.add( name );
-			const claims = new Set();
-			const { result, reads, opaque } = await trackReads( () => recordClaims( claims, run ), { complete: true } );
-			const encoded = encodeResult( result );
-			if ( encoded === undefined ) {
-				log( `[resource-build] lane ${name}: result is not plain data; not recorded` );
-			} else {
-				if ( opaque ) log( `[resource-build] lane ${name}: keyed on the data roots (it started a ${opaque})` );
-				const record = { parts, claims, result: encoded, reads: opaque ? undefined : reads };
-				pending.set( name, record );
-				// Committed the moment the lane finishes: a build that dies in a
-				// later lane leaves this one's result, claims and outputs on
-				// record, and the restart replays it. commit() writes it again
-				// after the pack tail, with the signatures the next build finds.
-				await writeRecord( name, record );
-				await hashCache?.save();
-			}
-			await rm( marker, { force: true } );
-			return result;
-		},
-
-		/*
-		================
-		commit
-
-		Writes the records of the lanes that ran, once the build succeeded.
-		The output signatures are taken now, after the pack tail, so they
-		describe the files as the next build will find them.
-		================
-		*/
-		async commit() {
-			for ( const [name, record] of pending ) await writeRecord( name, record );
-			pending.clear();
-			await hashCache?.save();
-			ran.clear();
-		}
+	const memo = {
+		upstream,
+		force,
+		log,
+		publicRoot,
+		memoRoot,
+		environment: environmentHash(),
+		// The records of the lanes that ran, until commit writes them again.
+		pending: new Map(),
+		hashCache: null
 	};
+	return {
+		lane: ( name, inputs, run ) => memoizedLane( memo, name, inputs, run ),
+		commit: () => commitLanes( memo )
+	};
+}
+
+/*
+================
+fileHashes
+
+The memo's own file hash cache: a cache saves whole, so it shares no
+file with another owner (store.mjs openStore).
+================
+*/
+async function fileHashes( memo ) {
+	memo.hashCache ??= await openFileHashCache( path.join( memo.memoRoot, HASH_CACHE_NAME ) );
+	return memo.hashCache;
+}
+
+/*
+================
+laneParts
+================
+*/
+async function laneParts( memo, { seeds, roots = [], key } ) {
+	return {
+		data: memo.upstream.data,
+		startup: memo.upstream.startup,
+		environment: memo.environment,
+		roots: await rootsPart( roots, key ),
+		code: { [LANE_CODE]: await exportsCodeHash( seeds ) }
+	};
+}
+
+/*
+================
+readRecord
+
+A lane's record, or undefined when there is none to read.
+================
+*/
+async function readRecord( memo, name ) {
+	const text = await readFile( path.join( memo.memoRoot, `${name}.json` ), "utf8" ).catch( () => null );
+	if ( text === null ) return undefined;
+	try {
+		return JSON.parse( text );
+	} catch {
+		return undefined;
+	}
+}
+
+/*
+================
+runs
+
+Says why a lane runs instead of replaying.
+================
+*/
+function runs( memo, name, why ) {
+	memo.log( `[resource-build] lane ${name}: runs (${why})` );
+	return undefined;
+}
+
+/*
+================
+replay
+
+The recorded result when the record's parts match and its outputs are
+untouched, else undefined. interrupted: the lane ran in a build that
+did not finish (its running marker), so even a matching record is not
+replayed.
+================
+*/
+async function replay( memo, name, parts, interrupted ) {
+	const record = await readRecord( memo, name );
+	if ( record?.version !== MEMO_VERSION ) return undefined;
+	const recorded = await underReachKeys( record.parts, parts );
+	const changed = recorded.moved.length > 0 ?
+		recorded.moved :
+		await changedParts( recorded.parts, parts, await fileHashes( memo ) );
+	if ( changed.length > 0 ) return runs( memo, name, `${changed.join( ", " )} changed` );
+	const claims = record.outputs.map( row => row[0] );
+	const now = await outputSignatures( claims, memo.publicRoot );
+	const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
+	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
+	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
+	await learnKeys( memo, name, { record, recorded: recorded.parts, parts } );
+	claimPublicPaths( claims );
+	return decodeResult( record.result );
+}
+
+/*
+================
+learnKeys
+
+A record that replayed learns the keys it predates, on the replay it
+earned: the reach keys (underReachKeys), and the per-folder data keys
+#4337 added beside each root hash, which are instrumentation, not a
+change (changedParts already proved every shared key equal). Without
+this the first build carrying new keys reruns every lane and names
+folders that never moved. replayed is { record, recorded, parts }:
+recorded are the record's parts as this build keys them.
+================
+*/
+async function learnKeys( memo, name, replayed ) {
+	const { record, recorded, parts } = replayed;
+	const dataKeyed = !Array.isArray( recorded.reads );
+	const newFolders = dataKeyed && Object.keys( parts.data ?? {} ).some( key => !(key in (recorded.data ?? {})) );
+	if ( recorded === record.parts && !newFolders ) return;
+	const learned = newFolders ? { ...recorded, data: parts.data } : recorded;
+	// Bookkeeping only: when the write fails, a later build learns the keys instead.
+	await writeStateJson( path.join( memo.memoRoot, `${name}.json` ), { ...record, parts: learned } ).catch( () => {} );
+}
+
+/*
+================
+writeRecord
+
+One lane's record as the tree now stands: its reads' digests (a
+read-keyed record drops the coarse parts its reads replace), its
+claimed outputs' signatures and its result.
+================
+*/
+async function writeRecord( memo, name, record ) {
+	const { data, startup, ...rest } = record.parts;
+	const parts = record.reads ?
+		{ ...rest, reads: await readDigests( record.reads, await fileHashes( memo ) ) } :
+		record.parts;
+	await writeStateJson( path.join( memo.memoRoot, `${name}.json` ), {
+		version: MEMO_VERSION,
+		parts,
+		outputs: await outputSignatures( record.claims, memo.publicRoot ),
+		result: record.result
+	} );
+}
+
+/*
+================
+memoizedLane
+
+Runs the lane, or replays its record. inputs.seeds are the lane's code
+({ file, names }, codeStamp.mjs exportsCodeHash); inputs.roots are
+fingerprint roots the lane alone reads beyond the shared upstream;
+inputs.key, when set, digests an input that is no file tree (the npc
+lane's server rosters).
+================
+*/
+async function memoizedLane( memo, name, inputs, run ) {
+	const parts = await laneParts( memo, inputs );
+	const marker = path.join( memo.memoRoot, `${name}${RUNNING_SUFFIX}` );
+	const interrupted = await stat( marker ).then( () => true, () => false );
+	const replayed = memo.force ? undefined : await replay( memo, name, parts, interrupted );
+	if ( replayed !== undefined ) {
+		memo.log( `[resource-build] lane ${name}: unchanged, replayed` );
+		return replayed;
+	}
+	// Written before the lane writes anything; removed once it is recorded.
+	await writeStateJson( marker, { lane: name, started: new Date().toISOString() } );
+	const claims = new Set();
+	const { result, reads, opaque } = await trackReads( () => recordClaims( claims, run ), { complete: true } );
+	await recordLane( memo, name, { parts, claims, result, reads, opaque } );
+	await rm( marker, { force: true } );
+	return result;
+}
+
+/*
+================
+recordLane
+
+Committed the moment the lane finishes: a build that dies in a later
+lane leaves this one's result, claims and outputs on record, and the
+restart replays it. commit() writes it again after the pack tail, with
+the signatures the next build finds. ran is { parts, claims, result,
+reads, opaque }.
+================
+*/
+async function recordLane( memo, name, ran ) {
+	const encoded = encodeResult( ran.result );
+	if ( encoded === undefined ) {
+		memo.log( `[resource-build] lane ${name}: result is not plain data; not recorded` );
+		return;
+	}
+	if ( ran.opaque ) memo.log( `[resource-build] lane ${name}: keyed on the data roots (it started a ${ran.opaque})` );
+	const record = { parts: ran.parts, claims: ran.claims, result: encoded, reads: ran.opaque ? undefined : ran.reads };
+	memo.pending.set( name, record );
+	await writeRecord( memo, name, record );
+	await memo.hashCache?.save();
+}
+
+/*
+================
+commitLanes
+
+Writes the records of the lanes that ran, once the build succeeded. The
+output signatures are taken now, after the pack tail, so they describe
+the files as the next build will find them.
+================
+*/
+async function commitLanes( memo ) {
+	for ( const [name, record] of memo.pending ) await writeRecord( memo, name, record );
+	memo.pending.clear();
+	await memo.hashCache?.save();
 }

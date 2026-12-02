@@ -65,7 +65,6 @@ const posture = resourceBuildPosture( process.env, ledger.ownerUnfinished( "lane
 console.log( "POSTURE " + JSON.stringify( posture ) );
 const memo = createLaneMemo( {
 	upstream: { data: { extracted: "a" }, startup: "s" },
-	entry: path.join( root, "entry.mjs" ),
 	publicRoot: CLIENT_PUBLIC_ROOT,
 	memoRoot: path.join( root, "memo" ),
 	force: posture.laneMemo.force,
@@ -82,7 +81,7 @@ const ran = name => appendFileSync( path.join( root, "runs.txt" ), name + "\\n" 
 const hang = () => { console.log( "READY" ); return new Promise( () => {} ); };
 const results = {};
 for ( const name of [ "a", "b", "c" ] ) {
-	results[name] = await memo.lane( name, { modules: [ path.join( root, name + ".mjs" ) ] }, async () => {
+	results[name] = await memo.lane( name, { seeds: [ { file: path.join( root, name + ".mjs" ), names: [ name ] } ] }, async () => {
 		ran( name );
 		if ( name === "c" && mode === "die-in-c" ) {
 			write( name, "partial" );
@@ -125,7 +124,7 @@ function build( root, mode, kill ) {
 ================
 withFixture
 
-Runs the case over a fresh build root (an entry and one module per lane),
+Runs the case over a fresh build root (one module per lane),
 removed afterwards whatever the case did.
 ================
 */
@@ -133,7 +132,6 @@ async function withFixture( run ) {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-lane-kill-" ) );
 	try {
 		await mkdir( path.join( root, "generated" ), { recursive: true } );
-		await writeFile( path.join( root, "entry.mjs" ), "// entry\n" );
 		await Promise.all(
 			LANES.map( name => writeFile( path.join( root, `${name}.mjs` ), `export const ${name} = 1;\n` ) )
 		);
