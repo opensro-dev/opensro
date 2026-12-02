@@ -677,7 +677,6 @@ test("a source with its full mip chain is remapped without a cache entry", async
 	}
 });
 
-
 /*
 ================
 Encoder generations live apart and old ones are pruned
