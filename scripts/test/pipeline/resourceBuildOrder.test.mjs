@@ -282,6 +282,8 @@ const AFTER_FAMILIES = [
 	"importLaterMacroGuide",
 	"importLaterCollectionBook",
 	"importLaterCentreBanner",
+	"importLaterV1696ResLayouts",
+	"importLaterV1696Resinfo",
 	"importLaterOptionalTeleport",
 	"importLaterTombMinimap",
 	"importLaterRenewalMall"

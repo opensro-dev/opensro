@@ -105,6 +105,8 @@ import {
 	importLaterCentreBannerStep,
 	importLaterCollectionBookStep,
 	importLaterMacroGuideStep,
+	importLaterV1696ResLayoutsStep,
+	importLaterV1696ResinfoStep,
 	importLaterWorldMapGuideStep
 } from "./laterV1696Imports.mjs";
 
@@ -115,6 +117,9 @@ export {
 	laterCollectionBookPublicPaths,
 	laterMacroGuideImportPlan,
 	laterMacroGuidePublicPaths,
+	laterV1696ResLayoutsImportPlan,
+	laterV1696ResLayoutPublicPaths,
+	laterV1696ResinfoImportPlan,
 	laterWorldMapGuideImportPlan,
 	laterWorldMapGuidePublicPaths
 } from "./laterV1696Imports.mjs";
@@ -298,6 +303,8 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterMacroGuide: importLaterMacroGuideStep,
 	importLaterCollectionBook: importLaterCollectionBookStep,
 	importLaterCentreBanner: importLaterCentreBannerStep,
+	importLaterV1696ResLayouts: importLaterV1696ResLayoutsStep,
+	importLaterV1696Resinfo: importLaterV1696ResinfoStep,
 	importLaterOptionalTeleport: importLaterOptionalTeleportStep,
 	importLaterTombMinimap: importLaterTombMinimapStep,
 	importLaterRenewalMall: importLaterRenewalMallStep,
@@ -703,6 +710,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// The centre banner's plate art (#3260) rides the v1.696 archive
 	// under the same rule, claimed before the pack tail.
 	const laterCentreBanner = await timed( "laterCentreBanner", () => steps.importLaterCentreBanner() );
+	// The optional v1.696 interface data (#5118) is unused with the option off.
+	const laterV1696ResLayouts = await timed( "laterV1696ResLayouts", () => steps.importLaterV1696ResLayouts() );
+	const laterV1696Resinfo = await timed( "laterV1696Resinfo", () => steps.importLaterV1696Resinfo() );
 	// The reverse return map's destination table rides the v1.188 archive
 	// too, but lands in the game root for the server game-data build.
 	const laterOptionalTeleport = await timed( "laterOptionalTeleport", () => steps.importLaterOptionalTeleport() );
@@ -796,6 +806,8 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		laterMacroGuide,
 		laterCollectionBook,
 		laterCentreBanner,
+		laterV1696ResLayouts,
+		laterV1696Resinfo,
 		laterOptionalTeleport,
 		laterTombMinimap,
 		laterRenewalMall,
