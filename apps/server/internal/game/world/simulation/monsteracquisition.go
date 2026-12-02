@@ -30,14 +30,10 @@ ordinaryPlayerAcquisition
 ================
 */
 func ordinaryPlayerAcquisition(actor *monster.Instance, from monster.Pose, players []playerPose, sightRange float64) (playerPose, bool) {
-	if len(players) == 0 {
+	sight, ok := acquisitionSight(sightRange)
+	if len(players) == 0 || !ok {
 		return playerPose{}, false
 	}
-	sightFloat := float32(sightRange) // tactics+15C, then truncating conversion
-	if math.IsNaN(float64(sightFloat)) || sightFloat < 0 || sightFloat > 1920 {
-		return playerPose{}, false // outside the native query's admitted range
-	}
-	sight := uint32(sightFloat)
 	blocks := acquisitionBlocks(from, sight)
 	// Candidates name their player by index into players: copying whole
 	// poses into a slice sized to the division cost every leg an
@@ -80,6 +76,41 @@ func ordinaryPlayerAcquisition(actor *monster.Instance, from monster.Pose, playe
 		return playerPose{}, false
 	}
 	return mountedOwnerRedirect(best, players), true
+}
+
+/*
+================
+acquisitionSight
+
+The tactics sight (+15C) as the native query takes it: a truncating
+conversion, refused outside the range the query admits.
+================
+*/
+func acquisitionSight(sightRange float64) (uint32, bool) {
+	sightFloat := float32(sightRange)
+	if math.IsNaN(float64(sightFloat)) || sightFloat < 0 || sightFloat > 1920 {
+		return 0, false
+	}
+	return uint32(sightFloat), true
+}
+
+/*
+================
+hostilityObserver
+
+The actor's hostility observer with its live Fear slot projected: the
+native judge checks detection before Fear's source exclusion.
+================
+*/
+func hostilityObserver(actor *monster.Instance) monster.HostilityObserver {
+	observer := actor.Observer()
+	if actor.Abnormal != nil {
+		fear := actor.Abnormal.Slots[abnormal.Fear]
+		observer.RestrictionD34 = actor.Abnormal.Mask
+		observer.Restriction118C = fear.Active
+		observer.ExcludedGID = fear.SourceGID
+	}
+	return observer
 }
 
 // acquisitionCandidateStack is how many in-sight candidates the
@@ -190,14 +221,7 @@ func ordinaryCompanionHostility(actor *monster.Instance, companion playerPose) b
 	if companion.Band == domain.PickupPetBand {
 		return false
 	}
-	observer := actor.Observer()
-	if actor.Abnormal != nil {
-		fear := actor.Abnormal.Slots[abnormal.Fear]
-		observer.RestrictionD34 = actor.Abnormal.Mask
-		observer.Restriction118C = fear.Active
-		observer.ExcludedGID = fear.SourceGID
-	}
-	return monster.AllowsHostility(observer, companion.Guard.Protect(monster.HostilityTarget{
+	return monster.AllowsHostility(hostilityObserver(actor), companion.Guard.Protect(monster.HostilityTarget{
 		GID: companion.Gid, BodyStatus: companion.NativeBodyStatus, RejectedType3C: companion.Band == fellowCOSBand,
 	}))
 }
@@ -217,14 +241,7 @@ the client TID alone, which never matched that branch's test value.
 ================
 */
 func ordinaryPlayerHostility(actor *monster.Instance, player playerPose) bool {
-	observer := actor.Observer()
-	if actor.Abnormal != nil {
-		fear := actor.Abnormal.Slots[abnormal.Fear]
-		observer.RestrictionD34 = actor.Abnormal.Mask
-		observer.Restriction118C = fear.Active
-		observer.ExcludedGID = fear.SourceGID
-	}
-	return monster.AllowsHostility(observer, player.Guard.Protect(monster.HostilityTarget{
+	return monster.AllowsHostility(hostilityObserver(actor), player.Guard.Protect(monster.HostilityTarget{
 		GID: player.Gid, BodyStatus: player.NativeBodyStatus, Player: true,
 		RestrictionC44: player.StoneCursed,
 	}))
@@ -330,7 +347,7 @@ nearestPlayerWithin
 */
 func nearestPlayerWithin(from monster.Pose, divisionPlayers []playerPose, sightRange float64) (playerPose, bool) {
 	var nobody monster.Instance
-	return nearestEligiblePlayer(&nobody, from, divisionPlayers, sightRange)
+	return nearestEligiblePlayer(&nobody, from, divisionPlayers, sightRange, nil)
 }
 
 /*
@@ -338,7 +355,7 @@ func nearestPlayerWithin(from monster.Pose, divisionPlayers []playerPose, sightR
 nearestEligiblePlayer
 ================
 */
-func nearestEligiblePlayer(actor *monster.Instance, from monster.Pose, divisionPlayers []playerPose, sightRange float64) (playerPose, bool) {
+func nearestEligiblePlayer(actor *monster.Instance, from monster.Pose, divisionPlayers []playerPose, sightRange float64, siege siegeObjectJudge) (playerPose, bool) {
 	flags := actor.Nest.NativeTacticsFlags
 	// The native acquire routines pick the selector by flags in both
 	// outdoor and dungeon regions: 4 first, then 0x80, then 0x100.
@@ -350,25 +367,91 @@ func nearestEligiblePlayer(actor *monster.Instance, from monster.Pose, divisionP
 	case flags&0x100 == 0:
 		return ordinaryPlayerAcquisition(actor, from, divisionPlayers, sightRange)
 	}
-	// Selector 5 (flag 0x100) queries fortress gates, towers and
-	// camps beside players; keep this player projection until the fortress
-	// war structure query lands.
-	best := playerPose{}
-	bestDistance := sightRange
-	found := false
-	for _, player := range divisionPlayers {
-		if player.OwnerGid != 0 || !monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, player.NativeBodyStatus) {
+	return siegeObjectAcquisition(actor, from, divisionPlayers, sightRange, siege)
+}
+
+//============================================================================
+
+/*
+================
+siegeObjectJudge
+
+The owner-guild half of a siege object's hostility toward one player,
+bound to the actor's division and guild (MonsterMoverOps.siegeJudge).
+bodyAdmits is the body-status test, which only the war branch reads.
+================
+*/
+type siegeObjectJudge func(playerGID uint32, bodyAdmits bool) bool
+
+/*
+================
+siegeObjectAcquisition
+
+Selector 5 (flag 0x100), the siege-object query. The native tactics
+query passes it type mask 0x11: players, and the siege objects of TID
+1/2/4 with TID4 1, 3 or 4 (the fortress guards and tablet monsters).
+Companions (mask bit 4) are never candidates. Each player passes the
+siege-object hostility rule (siegeObjectJudge) and the nearest by the
+native actor distance within sight wins, ranked like selector 2.
+
+Shortcut: the siege-object half of the mask is not queried. The port
+spawns no guard or tablet monster yet and no monster can target
+another; it lands with those summons (#4972, #4971).
+================
+*/
+func siegeObjectAcquisition(actor *monster.Instance, from monster.Pose, players []playerPose, sightRange float64, hostile siegeObjectJudge) (playerPose, bool) {
+	sight, ok := acquisitionSight(sightRange)
+	if !ok || hostile == nil {
+		return playerPose{}, false // no owner guild judge: hostile to nobody
+	}
+	blocks := acquisitionBlocks(from, sight)
+	observer := hostilityObserver(actor)
+	var stack [acquisitionCandidateStack]acquisitionCandidate
+	ordered := stack[:0]
+	for index, player := range players {
+		if player.OwnerGid != 0 || player.Gid == 0 {
 			continue
 		}
-		if !ordinaryPlayerHostility(actor, player) {
+		block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{
+			RegionID: player.Pose.RegionID, X: float64(float32(player.Pose.X)), Z: float64(float32(player.Pose.Z)),
+		})
+		order, exists := blocks.order(block)
+		if !exists {
 			continue
 		}
-		d := planarDistanceSpawn(player.Pose, poseToSpawn(from))
-		if d <= bestDistance {
-			best, bestDistance, found = player, d, true
+		body := monster.AllowsBodyStatus(observer, monster.HostilityTarget{GID: player.Gid, BodyStatus: player.NativeBodyStatus, Player: true})
+		if hostile(player.Gid, body) {
+			ordered = append(ordered, acquisitionCandidate{index: int32(index), gid: player.Gid, block: int32(order)})
 		}
 	}
-	return best, found
+	slices.SortFunc(ordered, compareAcquisitionCandidates)
+	var best playerPose
+	var bestDistance uint32
+	for _, candidate := range ordered {
+		distance := acquisitionDistance(from, players[candidate.index].Pose)
+		if acquisitionRankAccepts(best.Gid, bestDistance, distance, sight) {
+			best, bestDistance = players[candidate.index], uint32(distance)
+		}
+	}
+	return best, best.Gid != 0
+}
+
+/*
+================
+siegeJudge
+
+Binds the action owner's siege-object rule to one actor; nil when the
+hook is not installed.
+================
+*/
+func (ops *MonsterMoverOps) siegeJudge(divisionID string, actor *monster.Instance) siegeObjectJudge {
+	if ops.SiegeObjectHostile == nil {
+		return nil
+	}
+	guild := actor.SiegeGuildID
+	return func(playerGID uint32, bodyAdmits bool) bool {
+		return ops.SiegeObjectHostile(divisionID, guild, playerGID, bodyAdmits)
+	}
 }
 
 /*

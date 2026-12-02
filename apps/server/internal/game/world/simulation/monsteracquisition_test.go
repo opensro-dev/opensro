@@ -37,7 +37,7 @@ func TestOrdinaryAcquisitionRankingAndOrder(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			before := append([]playerPose(nil), c.players...)
-			got, ok := nearestEligiblePlayer(&monster.Instance{}, from, c.players, c.sight)
+			got, ok := nearestEligiblePlayer(&monster.Instance{}, from, c.players, c.sight, nil)
 			if got.Gid != c.want || ok != (c.want != 0) {
 				t.Fatalf("target=%d found=%v want=%d", got.Gid, ok, c.want)
 			}
@@ -47,7 +47,7 @@ func TestOrdinaryAcquisitionRankingAndOrder(t *testing.T) {
 			for left, right := 0, len(c.players)-1; left < right; left, right = left+1, right-1 {
 				c.players[left], c.players[right] = c.players[right], c.players[left]
 			}
-			got, _ = nearestEligiblePlayer(&monster.Instance{}, from, c.players, c.sight)
+			got, _ = nearestEligiblePlayer(&monster.Instance{}, from, c.players, c.sight, nil)
 			if got.Gid != c.want {
 				t.Fatal("session enumeration order changed result")
 			}
@@ -62,14 +62,15 @@ TestAcquisitionOrdinarySelectorScope
 The flag rows leave selector 2: flag 4 runs selector 3 and flag 0x80
 selector 4, both measuring the retail server's 3D actor distance, so a player 200 above
 the monster is out of sight; selector 4 takes thieves only. Flag 0x100
-(selector 5) keeps the planar projection.
+(selector 5) without its owner-guild rule takes nobody
+(monsteracquisition_siege_test.go).
 ================
 */
 func TestAcquisitionOrdinarySelectorScope(t *testing.T) {
 	for _, tc := range []struct {
 		flags, want uint32
 		thief       bool
-	}{{4, 2, false}, {0x80, 0, false}, {0x80, 2, true}, {0x100, 1, false}} {
+	}{{4, 2, false}, {0x80, 0, false}, {0x80, 2, true}, {0x100, 0, false}} {
 		actor := monster.Instance{}
 		actor.Nest.NativeTacticsFlags = tc.flags
 		from := monster.Pose{RegionID: monsterTestRegion, X: 1000, Z: 1000}
@@ -80,7 +81,7 @@ func TestAcquisitionOrdinarySelectorScope(t *testing.T) {
 		if tc.thief {
 			players[0].JobState, players[1].JobState = jobStateThief, jobStateThief
 		}
-		got, _ := nearestEligiblePlayer(&actor, from, players, 115)
+		got, _ := nearestEligiblePlayer(&actor, from, players, 115, nil)
 		if got.Gid != tc.want {
 			t.Fatalf("flags %x took %d, want %d", tc.flags, got.Gid, tc.want)
 		}
@@ -121,7 +122,7 @@ func TestAcquisitionBlockOrderPrecedesGID(t *testing.T) {
 		{{RegionID: monsterTestRegion, X: 321, Z: 319}, {RegionID: monsterTestRegion, X: 319, Z: 321}},
 	} {
 		players := []playerPose{{Gid: 1, Pose: poses[1]}, {Gid: 9, Pose: poses[0]}}
-		got, ok := nearestEligiblePlayer(&monster.Instance{}, from, players, 10)
+		got, ok := nearestEligiblePlayer(&monster.Instance{}, from, players, 10, nil)
 		if !ok || got.Gid != 9 {
 			t.Fatalf("block row/column order lost: %+v", got)
 		}

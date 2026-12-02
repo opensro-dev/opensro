@@ -46,7 +46,7 @@ The one candidate the idle acquisition offers the target set.
 ==================
 */
 func (ops *MonsterMoverOps) summonedCandidate(divisionID string, instance *monster.Instance, mover monster.MoverState, players []playerPose, nowMs int64) (playerPose, bool) {
-	if target, ok := nearestEligiblePlayer(instance, mover.LivePoseAt(nowMs, nil), players, instance.SummonSightRange); instance.SummonSightRange > 0 && ok {
+	if target, ok := nearestEligiblePlayer(instance, mover.LivePoseAt(nowMs, nil), players, instance.SummonSightRange, ops.siegeJudge(divisionID, instance)); instance.SummonSightRange > 0 && ok {
 		return target, true
 	}
 	parent, ok := ops.Monsters.Get(divisionID, mover.ControllerGID())

@@ -213,6 +213,12 @@ type MonsterMoverOps struct {
 	// PlayerStoneCursed reports a standing stone curse (abnormal slot 12,
 	// native char+0xC44). nil curses nobody.
 	PlayerStoneCursed func(divisionID string, playerGID uint32) bool
+	// SiegeObjectHostile is the siege-object hostility rule toward a
+	// player (the fortress war, guild and union, murderer and guild-war
+	// tests) for a guard or tablet monster of ownerGuildID; bodyAdmits is
+	// the body-status test the war branch reads. nil makes every siege
+	// object hostile to nobody.
+	SiegeObjectHostile func(divisionID string, ownerGuildID, playerGID uint32, bodyAdmits bool) bool
 	// Companions lists a player's summoned, living, unmounted companions in
 	// its owner's container order.
 	// nil means no companion is ever a target.
