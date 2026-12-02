@@ -35,6 +35,7 @@ import {
 	resLayoutImagePath,
 	RES_LAYOUT_V1696_IMAGE_ROOT,
 	type ResLayout,
+	type ResLayoutImages,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
 import type { UiFrame } from "./../frame/frame-contract";
@@ -78,6 +79,8 @@ export const RES_LAYOUT_TYPE_PICTURE_CLIP = 24; // CNIFStaticWithPictureClip
 // A framed root window's flat body, the colour frame.ts windowChrome
 // lays under every authored window's ring.
 export const RES_LAYOUT_WINDOW_BODY: readonly [number, number, number, number] = [ .06, .075, .065, .96 ];
+// The extension every published layout image carries.
+const PNG_SUFFIX = ".png";
 
 // The layout's own image step (the frame contract's plain image rule,
 // inline so this owner does not import frame internals: name the path
@@ -113,7 +116,7 @@ interface LayoutImageDraw {
 	readonly frame: UiFrame;
 	readonly rect: UiRect;
 	readonly stem: string;
-	readonly root: string;
+	readonly images: ResLayoutImages | null;
 	readonly tint: readonly [number, number, number, number] | null | undefined;
 	readonly uv: readonly [number, number, number, number] | null;
 }
@@ -125,7 +128,7 @@ Port-only, not native (v1.696 interface, #5118): draw an unframed root texture.
 ================
 */
 function drawRootTexture( draw: LayoutImageDraw ) {
-	layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, draw.uv );
+	layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
 }
 /*
 ================
@@ -137,7 +140,7 @@ Clip the art to the owner's ratio; the direction is inferred.
 function drawGauge( draw: LayoutImageDraw, ratio: number ) {
 	const quad = resLayoutGaugeQuad( draw.rect, ratio, draw.uv );
 	if ( !quad ) return;
-	layoutImage( draw.frame, quad.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, quad.uv );
+	layoutImage( draw.frame, quad.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, quad.uv );
 }
 /*
 ================
@@ -147,9 +150,9 @@ CNIFBarWnd 0x538330 resolves the left, middle and right pieces.
 ================
 */
 function drawBar( draw: LayoutImageDraw ) {
-	const parts = resLayoutBarParts( draw.stem, draw.root );
+	const parts = resLayoutBarParts( draw.stem, draw.images );
 	if ( !parts ) {
-		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, draw.uv );
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
 		return;
 	}
 	const rects = resLayoutBarRects(
@@ -170,7 +173,7 @@ function drawFace( draw: LayoutImageDraw, checked: boolean ) {
 	layoutImage(
 		draw.frame,
 		draw.rect,
-		resLayoutImagePath( resLayoutFaceStem( draw.stem, checked ), draw.root ),
+		resLayoutImagePath( resLayoutFaceStem( draw.stem, checked ), draw.images ),
 		draw.tint,
 		draw.uv
 	);
@@ -186,7 +189,7 @@ function drawAnimation( draw: LayoutImageDraw, frame: number ) {
 	layoutImage(
 		draw.frame,
 		draw.rect,
-		resLayoutAnimationFramePath( draw.stem, frame, draw.root ),
+		resLayoutAnimationFramePath( draw.stem, frame, draw.images ),
 		draw.tint,
 		draw.uv
 	);
@@ -198,14 +201,14 @@ drawWndFrame
 A child CNIFWnd draws its ring without the root's body or caption.
 ================
 */
-function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, root: string ) {
-	const prefix = resLayoutFramePrefix( stem, root );
-	frame.paths.push( ...resLayoutFrameParts( stem, root ) );
+function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, images: ResLayoutImages | null ) {
+	const prefix = resLayoutFramePrefix( stem, images );
+	frame.paths.push( ...resLayoutFrameParts( stem, images ) );
 	frame.quads.push(
 		...frameRing(
 			rect,
 			prefix,
-			frameParts().map( part => frame.resources.size( prefix + part + ".png" ) ),
+			frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) ),
 			frame.full
 		)
 	);
@@ -328,9 +331,9 @@ export function createResLayoutWindow(
 		) {
 			// resLayoutFramePrefix drops the closing ".png"; with it kept, the
 			// ring's quads named "mframe_wnd_.pngleft_up.png" (#4417).
-			const prefix = resLayoutFramePrefix( control.frame, layout.imageRoot );
+			const prefix = resLayoutFramePrefix( control.frame, layout.images );
 			if ( prefix ) {
-				paths.push( ...resLayoutFrameParts( control.frame, layout.imageRoot ) );
+				paths.push( ...resLayoutFrameParts( control.frame, layout.images ) );
 				// The ring never fills its interior: a framed root window
 				// lays the same flat body the authored windows do
 				// (frame.ts windowChrome) under it.
@@ -347,13 +350,13 @@ export function createResLayoutWindow(
 					...frameRing(
 						r,
 						prefix,
-						frameParts().map( part => resources.size( prefix + part + ".png" ) ),
+						frameParts().map( part => resources.size( prefix + part + PNG_SUFFIX ) ),
 						full
 					)
 				);
 			}
 			if ( !prefix && control.texture ) {
-				drawRootTexture( { frame, rect: r, stem: control.texture, root: layout.imageRoot, tint, uv } );
+				drawRootTexture( { frame, rect: r, stem: control.texture, images: layout.images, tint, uv } );
 			}
 			// The authored caption is the Korean archive text; the owner
 			// replaces it with its copy (setText on the window's key).
@@ -399,7 +402,7 @@ export function createResLayoutWindow(
 			// either draws nothing. Naming "" for loading would hold
 			// the whole window unadmitted: an empty path never becomes
 			// resident (frameDraw.unloadedImages).
-			const path = resLayoutImagePath( control.frame || control.texture, layout.imageRoot );
+			const path = resLayoutImagePath( control.frame || control.texture, layout.images );
 			if ( path ) {
 				paths.push( path );
 				frame.quads.push( ...normalTile( r, path, resources.size( path ), full ) );
@@ -410,7 +413,7 @@ export function createResLayoutWindow(
 			const focused = overlay?.focus ?? (!!id && frame.hover === id);
 			const override = images.get( control.key );
 			const stem = override ? override : control.texture;
-			const path = buttonFacePath( stem, pressed ? "_press" : focused ? "_focus" : "", layout.imageRoot );
+			const path = buttonFacePath( stem, pressed ? "_press" : focused ? "_focus" : "", layout.images );
 			layoutImage( frame, r, path, tint, uv );
 			if ( id ) controls.push( hitControl( control, id, r ) );
 		} else if ( control.type === RES_LAYOUT_TYPE_CHECKBOX ) {
@@ -418,10 +421,10 @@ export function createResLayoutWindow(
 			const swappedStem = images.get( control.key );
 			const stem = swappedStem ? swappedStem : control.texture;
 			if ( checked ) {
-				const onPath = resLayoutImagePath( stem.replace( "_off", "_on" ), layout.imageRoot );
+				const onPath = resLayoutImagePath( stem.replace( "_off", "_on" ), layout.images );
 				layoutImage( frame, r, onPath, tint, uv );
 			} else if ( stem ) {
-				layoutImage( frame, r, resLayoutImagePath( stem, layout.imageRoot ), tint, uv );
+				layoutImage( frame, r, resLayoutImagePath( stem, layout.images ), tint, uv );
 			}
 			if ( id ) {
 				controls.push( hitControl( control, id, r, checked ) );
@@ -431,7 +434,7 @@ export function createResLayoutWindow(
 				frame,
 				rect: r,
 				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
+				images: layout.images,
 				tint,
 				uv
 			}, gauges.get( control.key ) ?? 0 );
@@ -441,7 +444,7 @@ export function createResLayoutWindow(
 				frame,
 				rect: r,
 				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
+				images: layout.images,
 				tint,
 				uv
 			} );
@@ -452,7 +455,7 @@ export function createResLayoutWindow(
 				frame,
 				rect: r,
 				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
+				images: layout.images,
 				tint,
 				uv
 			}, checked );
@@ -462,20 +465,20 @@ export function createResLayoutWindow(
 				frame,
 				rect: r,
 				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
+				images: layout.images,
 				tint,
 				uv
 			}, frames.get( control.key ) ?? 1 );
 			if ( id ) controls.push( hitControl( control, id, r ) );
 		} else if ( control.type === RES_LAYOUT_TYPE_WND && control.frame ) {
-			drawWndFrame( frame, r, control.frame, layout.imageRoot );
+			drawWndFrame( frame, r, control.frame, layout.images );
 			if ( id ) controls.push( hitControl( control, id, r ) );
 		} else {
 			// Slot, scrollbar and unrecognised controls: their own art
 			// (a slot's children draw immediately after their parent
 			// in the window's control order).
 			const stem = images.get( control.key ) ?? control.texture;
-			if ( stem ) layoutImage( frame, r, resLayoutImagePath( stem, layout.imageRoot ), tint, uv );
+			if ( stem ) layoutImage( frame, r, resLayoutImagePath( stem, layout.images ), tint, uv );
 			if ( id ) controls.push( hitControl( control, id, r ) );
 		}
 	};
@@ -569,9 +572,9 @@ A button's art with the requested face, or its authored base when no
 face exists (one face is the base art itself).
 ================
 */
-function buttonFacePath( stem: string, face: "" | "_focus" | "_press", root: string ): string {
+function buttonFacePath( stem: string, face: "" | "_focus" | "_press", images: ResLayoutImages | null ): string {
 	if ( !stem ) return "";
-	if ( !face ) return resLayoutImagePath( stem, root );
+	if ( !face ) return resLayoutImagePath( stem, images );
 	const cleaned = stem.toLowerCase().replace( /\.ddj$/, "" ).replace( /\.png$/, "" );
-	return resLayoutImagePath( cleaned + face + ".png", root );
+	return resLayoutImagePath( cleaned + face + PNG_SUFFIX, images );
 }

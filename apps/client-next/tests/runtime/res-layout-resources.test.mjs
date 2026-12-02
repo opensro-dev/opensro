@@ -41,7 +41,7 @@ test("admission preserves seed order and isolates optional failures", () => {
 	assert.equal( requested[4], "/assets/data/res-ui-v1696/nifundermenubar_title.json" );
 	pending.set( 5, { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( fixture ) ) } );
 	owner.step( false );
-	assert.equal( owner.take( "res-ui-v1696", "nifundermenubar_title" )?.imageRoot, RES_LAYOUT_V1696_IMAGE_ROOT );
+	assert.equal( owner.take( "res-ui-v1696", "nifundermenubar_title" )?.images?.root, RES_LAYOUT_V1696_IMAGE_ROOT );
 	owner.request( "res-ui-v1696", "missing" );
 	owner.step( false );
 	pending.set( 6, { kind: "error" } );
@@ -78,6 +78,6 @@ test("duplicate named requests and seeded quest requests reuse their entries", (
 	assert.equal( requested.filter( path => path === "/assets/data/res-ui/questlist.json" ).length, 1 );
 	pending.set( 1, { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( fixture ) ) } );
 	owner.step();
-	assert.equal( owner.take( "res-ui", "questlist" )?.imageRoot, "/assets/images/Media_extracted/" );
+	assert.equal( owner.take( "res-ui", "questlist" )?.images, null );
 	assert.equal( requested.filter( path => path === "/assets/data/res-ui/questlist.json" ).length, 1 );
 });

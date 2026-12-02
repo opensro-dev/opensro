@@ -9,26 +9,22 @@ so nothing reads these assets while it is off. The executable's UTF-16LE
 strings and research/findings/v1696-interface/data/assets/listing.md name
 the layouts. The build runs this importer only with SRO_V1696_ROOT set.
 
-Art has its own root because 126 v1.696 textures changed at v1.150 paths,
-including interface/ifcommon/window_all.ddj. A source hash cache avoids
-decoding unchanged images on subsequent builds.
+Where art lands, the twins it shares with v1.150, the decode cache and
+pruning are v1696_interface_art.py's (#5148); the index names the shared
+stems once, for every layout of the set.
 
 ===========================================================================
 """
 
 import argparse
 import fnmatch
-import hashlib
-import json
 from pathlib import Path
 
-from core import build_env
+from core import build_env, sro_pk2
 from core.sro_paths import PUBLIC_ROOT
-from core.convert_images import save_image_payload
 from vsro import res_ui_layout
-from vsro.import_v1696_worldmap_guide import Archive, publish_if_changed, verify_media
-from vsro.import_vsro_tomb_minimap import ddj_payload
-from core import sro_pk2
+from vsro import v1696_interface_art as art
+from vsro.v1696_media import Archive, verify_media
 
 # research/findings/v1696-interface/data/assets/listing.md, executable loads
 # column, UTF-16LE strings in sro_client.exe, 2026-12-02.
@@ -79,8 +75,6 @@ CODE_PLACED_ART = (
 	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
 	+ PET_ART + TITLE_ART + MACRO_ART + ATTENDANCE_ART
 )
-# Version-specific image and layout publication roots.
-IMAGE_ROOT = "assets/images/v1696"  # Public image root.
 LAYOUT_ROOT = "assets/data/res-ui-v1696"  # Public .2dt layout root.
 # Archive suffix and broad-selection exclusions; exact chrome is allowed.
 DDJ_SUFFIX = ".ddj"  # Archive image suffix.
@@ -88,11 +82,8 @@ EXCLUDED_ART_PREFIXES = ("interface/worldmap/", "interface/loading")  # Excluded
 # Layout archive paths and published filename suffixes.
 RES_UI_ROOT = "res_ui"  # Archive layout folder.
 LAYOUT_SUFFIX = ".2dt"  # Archive layout suffix.
-PNG_SUFFIX = ".png"  # Published image suffix.
 JSON_SUFFIX = ".json"  # Published layout suffix.
-INDEX_FILE = "index.json"  # Publication and source-hash index.
-# Bump when DDJ decoding changes so existing PNGs are decoded again.
-DECODER_VERSION = 1
+INDEX_FILE = "index.json"  # Publication index.
 
 
 # ================
@@ -176,60 +167,6 @@ def _named_art_matches(names, item):
 
 
 # ================
-# public_image
-#
-# Place the archive path in the version-specific PNG tree.
-# ================
-def public_image(entry):
-	return f"/{IMAGE_ROOT}/{entry[:-len(DDJ_SUFFIX)]}{PNG_SUFFIX}"
-
-
-# ================
-# decode_image
-#
-# Keep the existing PNG and its mtime when decoding yields identical bytes.
-# ================
-def decode_image(data, target):
-	payload = ddj_payload(data)
-	publish_if_changed(target, lambda staged: save_image_payload(payload, staged, staged))
-
-
-# ================
-# publish_art
-#
-# Hash raw DDJs with a decoder version and skip decoding when the cached
-# value and PNG match. Bumping the version invalidates old decoded images.
-# Decoding is injectable so cache behavior can be checked without image tools.
-# ================
-def publish_art(read_entry, entries, cache, decode=decode_image, public_root=None):
-	root = PUBLIC_ROOT if public_root is None else public_root
-	published, sources, decoded = [], {}, 0
-	for entry in sorted(entries):
-		path = public_image(entry)
-		target = root / path.lstrip("/")
-		data = bytes(read_entry(entry))
-		digest = f"{DECODER_VERSION}:{hashlib.sha256(data).hexdigest()}"
-		if not target.is_file() or cache.get(path) != digest:
-			decode(data, target)
-			decoded += 1
-		published.append(path)
-		sources[path] = digest
-	return published, sources, decoded
-
-
-# ================
-# write_json
-#
-# Preserve the file and its mtime when its serialized content is unchanged.
-# ================
-def write_json(target, value):
-	text = json.dumps(value, ensure_ascii=False, indent="\t") + "\n"
-	if not target.is_file() or target.read_text(encoding="utf-8") != text:
-		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_text(text, encoding="utf-8")
-
-
-# ================
 # read_layouts
 #
 # Read every executable-loaded layout, keeping misplaced controls via v2.
@@ -245,9 +182,28 @@ def read_layouts(archive):
 
 
 # ================
+# publish_layouts
+#
+# Write each layout and the index: the layouts, what this step published,
+# the art the archive lacks, and the stems the set shares with v1.150.
+# ================
+def publish_layouts(layouts, images, missing, shared, public_root=None):
+	root = PUBLIC_ROOT if public_root is None else public_root
+	paths = []
+	for layout in layouts:
+		path = f"/{LAYOUT_ROOT}/{layout['name']}{JSON_SUFFIX}"
+		art.publish_json(root / path.lstrip("/"), layout)
+		paths.append(path)
+	art.publish_json(root / LAYOUT_ROOT / INDEX_FILE, {
+		"layouts": list(LAYOUTS), "published": sorted(paths) + images, "missing": missing, "shared": shared,
+	})
+
+
+# ================
 # main
 #
-# Verify the archive and publish the layouts, art and source-hash index.
+# Verify the archive, publish the art v1.696 changed or added, then the
+# layouts and their index.
 # ================
 def main(argv=None):
 	parser = argparse.ArgumentParser(description=__doc__)
@@ -255,9 +211,7 @@ def main(argv=None):
 	args = parser.parse_args(argv)
 	if not args.v1696_root:
 		raise SystemExit("Pass --v1696-root or set SRO_V1696_ROOT")
-	media = verify_media(args.v1696_root)
-	data = sro_pk2.map_archive(Path(media))
-	archive = Archive(data)
+	archive = Archive(sro_pk2.map_archive(Path(verify_media(args.v1696_root))))
 	layouts = read_layouts(archive)
 	textures, frames = set(), set()
 	for layout in layouts:
@@ -265,20 +219,12 @@ def main(argv=None):
 		textures.update(named)
 		frames.update(framed)
 	entries, missing = art_entries(archive.index, textures, frames)
-	index_path = PUBLIC_ROOT / LAYOUT_ROOT / INDEX_FILE
-	cache = (
-		json.loads(index_path.read_text(encoding="utf-8")).get("sources", {}) if index_path.is_file() else {}
-	)
-	images, sources, decoded = publish_art(archive.read, entries, cache)
-	paths = []
-	for layout in layouts:
-		path = f"/{LAYOUT_ROOT}/{layout['name']}{JSON_SUFFIX}"
-		write_json(PUBLIC_ROOT / path.lstrip("/"), layout)
-		paths.append(path)
-	write_json(index_path, {
-		"layouts": list(LAYOUTS), "published": sorted(paths) + images, "missing": missing, "sources": sources,
-	})
+	decode, shared = art.split_twins(archive.read, entries, art.frame_groups(entries, frames))
+	cache = art.load_cache()
+	images, decoded = art.publish_art(archive.read, decode, cache)
+	art.save_cache(cache)
+	publish_layouts(layouts, images, missing, shared)
 	print(
 		f"v1.696 interface layouts: {len(layouts)} layout(s), {len(images)} image(s) "
-		f"({decoded} decoded), {len(missing)} missing"
+		f"({decoded} decoded), {len(shared)} shared with v1.150, {len(missing)} missing"
 	)

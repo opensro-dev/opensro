@@ -40,6 +40,7 @@
 		"source-hash-cache.json": "cache",
 		"sro-evidence": "cache",
 		"tsc": "cache",
+		"v1696-interface-decode-cache.json": "cache",
 		"vsro-import": "cache",
 		"collection-book-public.json": "ledgers",
 		"crowd-host": "ledgers",
