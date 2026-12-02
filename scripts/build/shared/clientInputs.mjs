@@ -27,6 +27,10 @@ export const EXTRACTED_FOLDERS = [
 	"Particles_extracted",
 	"Music_mp3"
 ];
+// The v1.150 client's known identities: each file's retail sha256 (the
+// GlobalOfficial installer) and the local variants with what they change.
+const CLIENT_PINS = new URL( "../../data/v1150_client_pins.json", import.meta.url );
+const CLIENT_PIN_FORMAT = "opensro-v1150-client-pins-v1";
 // prepare_client_resources.py MANIFEST_NAME: the extraction's own record.
 const PREPARATION_RECORD = ".opensro-preparation.json";
 
@@ -121,4 +125,38 @@ extraction made some other way.
 export function readPreparationManifest() {
 	if ( !existsSync( PREPARATION_MANIFEST ) ) return null;
 	return JSON.parse( readFileSync( PREPARATION_MANIFEST, "utf8" ) );
+}
+
+/*
+================
+readClientPins
+
+The files table of scripts/data/v1150_client_pins.json.
+================
+*/
+export function readClientPins() {
+	const pins = JSON.parse( readFileSync( CLIENT_PINS, "utf8" ) );
+	if ( pins?.format !== CLIENT_PIN_FORMAT || typeof pins.files !== "object" ) {
+		throw new Error( `v1150_client_pins.json is not a ${CLIENT_PIN_FORMAT} file` );
+	}
+	return pins.files;
+}
+
+/*
+================
+clientIdentity
+
+Which known v1.150 build a client file is: "retail", a recorded variant
+(with what it changes), or "unknown". Unknown is not an error: a
+contributor's client may carry other local patches; the build reads the
+archives the extraction records, whatever their identity.
+================
+*/
+export function clientIdentity( files, name, sha256 ) {
+	const pin = files[name];
+	if ( !pin ) return { kind: "unknown", detail: `${name} is not pinned` };
+	if ( sha256 === pin.retail ) return { kind: "retail", detail: "retail v1.150" };
+	const variant = (pin.variants ?? []).find( row => row.sha256 === sha256 );
+	if ( variant ) return { kind: "variant", detail: `local variant: ${variant.differs}` };
+	return { kind: "unknown", detail: `sha256 ${sha256.slice( 0, 12 )} matches no pinned v1.150 build` };
 }

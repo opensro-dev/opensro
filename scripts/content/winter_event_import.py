@@ -80,7 +80,6 @@ from cap110 import cap110_monsters as cap110
 from cap110 import cap110_skill_effects as effects
 from core import published_ids
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
@@ -212,7 +211,7 @@ def add_winter_monsters(native, out, env=None):
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	reap_sounds(output, prior)
-	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
+	later_world_import.require_pin(SPEC, root, ARCHIVES)
 	with ExitStack() as stack:
 		archives = {}
 		for name in ARCHIVES:

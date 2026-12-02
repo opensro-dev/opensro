@@ -25,9 +25,11 @@ import { extractedRoot, gameRoot, gameRootSource, rebuildRoot } from "./world/pa
 import {
 	BUILD_CLIENT_FILES,
 	CLIENT_ARCHIVES,
+	clientIdentity,
 	missingClientInputs,
 	PYTHON_BUILD_MODULES,
 	PYTHON_INSTALL_HINT,
+	readClientPins,
 	readPreparationManifest
 } from "./shared/clientInputs.mjs";
 import { sha256File } from "./shared/hash.mjs";
@@ -96,6 +98,40 @@ async function checkPreparation( report ) {
 					`${recorded[name].files} files` :
 					`${Object.keys( recorded[name].tracks ?? {} ).length} tracks`
 			);}
+	}
+}
+
+/*
+================
+checkClientIdentity
+
+Name each client file's known identity (scripts/data/v1150_client_pins.json):
+retail, a recorded local variant, or unknown (a warning). An archive's
+sha256 comes from the extraction record checkPreparation just verified;
+without a record, and for the executable, the file is hashed here.
+================
+*/
+async function checkClientIdentity( report ) {
+	const files = readClientPins();
+	let recorded = {};
+	try {
+		const manifest = readPreparationManifest();
+		recorded = { ...manifest?.archives, ...(manifest?.music ? { Music: manifest.music } : {}) };
+	} catch {
+		// checkPreparation has already reported an unreadable record.
+	}
+	const hashes = {};
+	for ( const archive of CLIENT_ARCHIVES ) {
+		const sha256 = recorded[archive.replace( /.pk2$/, "" )]?.sha256, file = path.join( gameRoot, archive );
+		if ( sha256 ) hashes[archive] = sha256;
+		else if ( existsSync( file ) ) hashes[archive] = await sha256File( file );
+	}
+	const client = path.join( gameRoot, "SRO_Client.exe" );
+	if ( existsSync( client ) ) hashes["SRO_Client.exe"] = await sha256File( client );
+	for ( const [name, sha256] of Object.entries( hashes ) ) {
+		const identity = clientIdentity( files, name, sha256 );
+		if ( identity.kind === "unknown" ) report.warn( `identity ${name}`, identity.detail );
+		else report.pass( `identity ${name}`, identity.detail );
 	}
 }
 
@@ -210,6 +246,7 @@ async function main() {
 	for ( const problem of missing ) report.fail( "build input", problem );
 	if ( !missing.length ) report.pass( "build inputs", `${extractedRoot} is complete` );
 	await checkPreparation( report );
+	await checkClientIdentity( report );
 	await checkPython( report );
 	checkTools( report );
 	checkLaterSources( report );

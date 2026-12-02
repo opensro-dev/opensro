@@ -20,7 +20,7 @@ from pathlib import Path
 from core import pin_file  # noqa: E402
 from core.prepare_client_resources import file_digest  # noqa: E402
 
-FORMAT = "opensro-vsro-archive-pins-v1"
+FORMAT = pin_file.ARCHIVE_PIN_FORMAT
 
 
 class ReadPinField(unittest.TestCase):
@@ -80,7 +80,7 @@ class RequirePinnedArchive(unittest.TestCase):
 	# test_a_matching_archive_is_returned
 	# ================
 	def test_a_matching_archive_is_returned(self):
-		path = pin_file.require_pinned_archive(self.pins({"Media": self.digest}), FORMAT, self.root, "Media", "x")
+		path = pin_file.require_pinned_archive(self.pins({"Media": self.digest}), self.root, "Media", "x")
 		self.assertEqual(path, self.root / "Media.pk2")
 
 	# ================
@@ -97,8 +97,29 @@ class RequirePinnedArchive(unittest.TestCase):
 		}
 		for label, (archives, name, message) in cases.items():
 			with self.subTest(label), self.assertRaisesRegex(SystemExit, message):
-				pin_file.require_pinned_archive(self.pins(archives), FORMAT, self.root, name, "name the folder")
+				pin_file.require_pinned_archive(self.pins(archives), self.root, name, "name the folder")
 
+
+	# ================
+	# test_a_stand_in_answers_for_its_pin_file_inside_the_block
+	#
+	# The one test hook (stand_in_pins): the verifier a build uses checks
+	# against the stood-in table, the file's own table returns after the
+	# block, and another pin file is never answered for.
+	# ================
+	def test_a_stand_in_answers_for_its_pin_file_inside_the_block(self):
+		path = self.pins({"Media": "0" * 64})
+		other = self.root / "other.json"
+		other.write_text(json.dumps({"format": FORMAT, "archives": {"Data": "1" * 64}}), encoding="utf-8")
+		client = pin_file.PinnedClient(path, "name the folder")
+		with pin_file.stand_in_pins(path, {"Media": self.digest}):
+			self.assertEqual(pin_file.archive_pins(path), {"Media": self.digest})
+			self.assertEqual(pin_file.archive_pins(other), {"Data": "1" * 64})
+			pin_file.require_pinned_archives(client, self.root, ("Media",))
+		pin_file.forget_verified_archives()
+		self.assertEqual(pin_file.archive_pins(path), {"Media": "0" * 64})
+		with self.assertRaisesRegex(SystemExit, "does not match its pin"):
+			pin_file.require_pinned_archives(client, self.root, ("Media",))
 
 	# ================
 	# test_a_record_is_trusted_only_under_the_pin_it_matched

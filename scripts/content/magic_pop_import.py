@@ -70,7 +70,6 @@ from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
 from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_mall_goods as goods
 from content import later_tables
 from content import later_world_import
@@ -81,6 +80,7 @@ from core import sro_pk2
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env  # noqa: E402
+from core import pin_file
 from content import later_items_import
 
 FLAG = "SRO_MAGIC_POP_V1696"
@@ -486,7 +486,7 @@ def add_magic_pop(native, output, v1696_root=None, env=None):
 		reason = f"{FLAG} is off" if not flag_enabled(env) else f"{build_env.V1696_ROOT_ENV} is not set"
 		return {"enabled": False, "reason": reason}
 	root = Path(named)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	read = goods.tree_reader(native, output)
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
