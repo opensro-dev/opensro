@@ -71,7 +71,7 @@ import later_tables  # noqa: E402
 from alexandria_map_tables import later_zone_rows, native_text_row  # noqa: E402
 from prepare_client_resources import safe_target, write_atomically  # noqa: E402
 from skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates  # noqa: E402
-from sro_paths import MAIN_CHECKOUT_ROOT, trees_overlap  # noqa: E402
+from sro_paths import trees_overlap  # noqa: E402
 import build_env  # noqa: E402
 
 FLAG = "SRO_SKYTEMPLE"
@@ -125,20 +125,6 @@ NVM_LINK_EDGE_BYTES = 6
 # ================
 def enabled(env=None):
 	return build_env.switch(FLAG, env)
-
-
-# ================
-# source_root
-#
-# The v1.696 client folder: SRO_V1696_ROOT, else inputs/sro_1696 beside
-# the game root (the parent of the main checkout, so a variant build
-# whose SRO_GAME_ROOT names the variant still finds the one input).
-# ================
-def source_root(env=None):
-	configured = build_env.setting(build_env.V1696_ROOT_ENV, env)
-	if configured:
-		return Path(configured)
-	return MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"
 
 
 # ================
@@ -585,7 +571,7 @@ def add_skytemple(native, output, source=None, closure=copy_resource_closure):
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
 	if not enabled():
 		return remove_owned(output, prior)
-	root = Path(source) if source else source_root()
+	root = Path(source) if source else build_env.v1696_input_root()
 	verify_archives(root)
 	text_root = output / TEXT_ROOT
 

@@ -24,6 +24,7 @@ import alexandria_npcs as text_tables
 import content_archive
 import export_world_import as exporter
 import pack_content
+import pin_file  # noqa: E402
 
 MAPINFO_SIZE = 8192
 
@@ -179,7 +180,7 @@ class ExportWorldImportTest(unittest.TestCase):
 			"areas/alpha/96/182.m": b"mesh only",
 		}
 		broken = self.base / "broken.zip"
-		content_archive.write_archive(broken, entries)
+		pin_file.write_archive(broken, entries)
 		self.pin.write_text(json.dumps({
 			"format": content_archive.PIN_FORMAT, "sha256": content_archive.file_digest(broken),
 		}), encoding="utf-8")

@@ -16,6 +16,7 @@ import pathlib
 import struct
 
 from loot_sql_pages import Backup
+from import_region_combat import region_ranges
 
 
 # The _RefClimate fixed part: the 4-byte row header, then ID, the initial
@@ -71,19 +72,6 @@ def read_regions(backup):
 	if not regions:
 		raise ValueError("Empty region climate catalog")
 	return regions
-
-
-# ================
-# region_ranges
-# ================
-def region_ranges(regions):
-	ranges = []
-	for region, climate in sorted(regions.items()):
-		if ranges and ranges[-1][1] + 1 == region and ranges[-1][2] == climate:
-			ranges[-1][1] = region
-		else:
-			ranges.append([region, region, climate])
-	return ranges
 
 
 # ================

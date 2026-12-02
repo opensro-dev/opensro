@@ -30,6 +30,7 @@ import variant_gates  # noqa: E402
 import import_vsro_alexandria as stage1  # noqa: E402
 from test_import_vsro_alexandria import terrain  # noqa: E402
 from alexandria_map_tables import overview_tiles  # noqa: E402
+import alexandria_npcs  # noqa: E402
 
 NATIVE_TILES = (
 	b'JMXV2DTI1001\r\n4\r\n'
@@ -114,7 +115,7 @@ class AvailabilityTests(unittest.TestCase):
 
 
 def table(rows):
-	return b"\xff\xfe" + alexandria_map_tables.table_text(rows).encode("utf-16-le")
+	return b"\xff\xfe" + alexandria_npcs.table_text(rows).encode("utf-16-le")
 
 
 def link(source, target, fee, level_min="0", scheduling="0"):
@@ -452,7 +453,7 @@ class MapTests(unittest.TestCase):
 	def test_texts_already_in_the_base_table_survive_the_map_step(self):
 		native, vsro = self.tables()
 		gate_texts = [["1", "SN_ZONE_21836_15", "k", "", "", "s", "t", "j", "Alexandria (South)", "v", ""]]
-		native["textdataname.txt"] = alexandria_map_tables.append_rows(native["textdataname.txt"], gate_texts)
+		native["textdataname.txt"] = alexandria_npcs.append_rows(native["textdataname.txt"], gate_texts)
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		keys = {row[1] for row in stage1.table_rows(merged["textdataname.txt"])}
 		self.assertTrue({"SN_ZONE_21836_15", "SN_ZONE_23501"} <= keys)
@@ -471,9 +472,9 @@ class MapTests(unittest.TestCase):
 		zero_size[0], zero_size[13] = "91523", "0"
 		other_page = list(npc)
 		other_page[0], other_page[7] = "91599", "13"
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [shop, npc, unplaced, zero_size, other_page]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"],
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"],
 			[text("SN_ZONE_11050", "k", "t", "s", "j", "Blacksmith")])
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		rows = {r[0]: r for r in stage1.table_rows(merged["worldmap_localinfo.txt"])}
@@ -493,9 +494,9 @@ class MapTests(unittest.TestCase):
 		native, vsro = self.tables()
 		shop = pin("11050", "SN_ZONE_11050")
 		npc = pin("99010", "SN_NPC_SD_M_AREA_POTION")
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [shop, npc]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"], [
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"], [
 			text("SN_ZONE_11050", "k", "t", "s", "j", "Blacksmith"),
 			text("SN_NPC_SD_M_AREA_POTION", "k", "t", "s", "j", "Potion Merchant Titi")
 		])
@@ -517,9 +518,9 @@ class MapTests(unittest.TestCase):
 		other[0], other[8] = "26399", "99"
 		untranslated = list(field)
 		untranslated[0], untranslated[2] = "15200", "SN_ZONE_15200"
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [field, other, untranslated]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"],
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"],
 			[text("SN_ZONE_CHAOS", "k", "t", "s", "j", "Chaos Maze")])
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		rows = {r[0]: r for r in stage1.table_rows(merged["worldmap_localinfo.txt"])}

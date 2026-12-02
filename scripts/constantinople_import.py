@@ -60,6 +60,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import later_fortress_import as fortress  # noqa: E402
 import skytemple_import as sky  # noqa: E402
+import build_env
 
 FLAG = "SRO_FORT_CONSTANTINOPLE"
 MARKER = ".opensro-constantinople.json"
@@ -89,7 +90,7 @@ SPEC = fortress.FortressSpec(
 	expected_zones=EXPECTED_ZONES,
 	open_archive=lambda root, name: sky.open_archive(root, name),
 	verify_archives=lambda root: sky.verify_archives(root),
-	default_root=lambda: sky.source_root(),
+	default_root=lambda: build_env.v1696_input_root(),
 )
 
 

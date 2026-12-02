@@ -28,6 +28,7 @@ import cap110_items as items  # noqa: E402
 import pet_import as importer  # noqa: E402
 import pet_rows  # noqa: E402
 import build_env  # noqa: E402
+import pin_file  # noqa: E402
 
 # A later client's characterdata width (VSRO and v1.696 alike).
 CHAR_COLUMNS = characters.VSRO_CHARACTER_COLUMNS
@@ -224,7 +225,7 @@ class ArchiveTests(unittest.TestCase):
 	# Returns (zip path, pin file); the pin names the zip's real hash.
 	def _archive(self, folder, entries):
 		zip_path = Path(folder) / "opensro_avatars.zip"
-		avatar_archive.write_archive(zip_path, entries)
+		pin_file.write_archive(zip_path, entries)
 		pin_path = Path(folder) / "avatars_archive_pins.json"
 		pin_path.write_text(json.dumps({
 			"format": avatar_archive.PIN_FORMAT,

@@ -23,7 +23,8 @@ from pathlib import Path
 from variant_files import TEXTDATA, log, log_omitted_links, replace_file
 import pharaoh_temple as temple
 import published_ids
-from alexandria_map_tables import append_rows, native_text_row
+from alexandria_map_tables import native_text_row
+from alexandria_npcs import append_rows
 import build_env  # noqa: E402
 
 # Port-only, not native: the city's gates and ferry, plus the two authored

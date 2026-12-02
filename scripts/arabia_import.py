@@ -123,13 +123,13 @@ from skytemple_import import (  # noqa: E402
 	open_archive,
 	patch_o2_objects,
 	remove_owned as shared_remove_owned,
-	source_root,
 	verify_archives,
 )
 from isror_nest_table import require_native_nest_table  # noqa: E402
 from later_world_import import missing_export  # noqa: E402
 from sro_paths import trees_overlap  # noqa: E402
 import build_env  # noqa: E402
+from skytemple_gates import format_coord  # noqa: E402
 
 FLAG = "SRO_ARABIA"
 NESTS_ENV = "SRO_ARABIA_NESTS"
@@ -412,19 +412,6 @@ def select_kinds(later, codes, window):
 
 
 
-# ================
-# format_coord
-#
-# An npcpos coordinate: integers stay integers (the table's own
-# spelling for whole values), the rest keep full precision.
-# ================
-def format_coord(value):
-	number = float(value)
-	if number == int(number):
-		return str(int(number))
-	return repr(number)
-
-
 #============================================================================
 # The import
 #============================================================================
@@ -499,7 +486,7 @@ def add_arabia(native, output, source=None, nests=None, closure=arabia_resource_
 	# Resolved before any archive is read: a missing extraction refuses
 	# here, by name, not after the continent's tables are loaded.
 	nests = Path(nests) if nests else nests_path()
-	root = Path(source) if source else source_root()
+	root = Path(source) if source else build_env.v1696_input_root()
 	verify_archives(root)
 	text_root = output / TEXT_ROOT
 

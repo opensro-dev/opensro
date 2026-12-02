@@ -41,7 +41,6 @@ import import_vsro_alexandria as tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
-import build_env  # noqa: E402
 
 MARKER = ".opensro-cap110-quest-items.json"
 OUTPUT_SHARD = "itemdata_110002.txt"

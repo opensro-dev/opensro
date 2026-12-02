@@ -40,7 +40,6 @@ import sys
 import tempfile
 
 import alexandria_npcs as text_tables
-import avatar_archive
 import cap110_monsters
 import cap110_item_import as shared
 import cap110_items as items
@@ -53,6 +52,7 @@ import skilldata_enc as skill_tables
 import sro_pk2
 import later_tables
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT
+import pin_file
 
 SHARD_NAME = importer.AVATARS_SOURCE["shard"]
 TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
@@ -581,7 +581,7 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 		entries["media/" + tables.TEXTDATA + name] = table_bytes(per_table[name])
 	output = Path(output)
 	output.parent.mkdir(parents=True, exist_ok=True)
-	avatar_archive.write_archive(output, entries)
+	pin_file.write_archive(output, entries)
 	return {
 		"format": "opensro-avatars-pack-v1", "portOnly": True,
 		"rows": len(final), "excluded": sorted(excluded, key=lambda entry: entry["code"]),
