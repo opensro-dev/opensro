@@ -1,16 +1,18 @@
 /*
 ===========================================================================
 
-siege-tablet.ts - the fortress tablets and guard scrolls: a ground pick
+siege-tablet.ts - the fortress tablets, guard scrolls and flags: a ground pick
 
-The fortress war's ground items (ITEM_FORT_TABLET_*, TID 3/3/3/6, and the
-guard scrolls ITEM_COS_GUARD_*, TID 3/3/3/7) are thrown at a picked ground
-point. The v1.150 client (CIFInventory_OnItemLeftClickOrDrag, jump table
-56181C: TID4 6 -> 560C66, 7 -> 560A72) first judges the use locally,
+The fortress war's ground items (ITEM_FORT_TABLET_*, TID 3/3/3/6, the
+guard scrolls ITEM_COS_GUARD_*, TID 3/3/3/7, and the flags
+ITEM_FORT_*_FLAG, TID 3/3/3/9) are thrown at a picked ground point. The
+v1.150 client (CIFInventory_OnItemLeftClickOrDrag, jump table 56181C:
+TID4 6 -> 560C66, 7 -> 560A72, 9 -> 5613D3) first judges the use locally,
 refusing it through a 0xB5BD answer it dispatches to itself, then arms
-ground targeting with the item's slot; the ground click (51A150 for
-guards, 51A5DA for tablets) sends the use (CIFInventory_ExecuteItemAction
-6961B0: TID4 6 -> 696EE8, 7 -> 696E46) with {u32 fortress, u16 region,
+ground targeting with the item's slot and no confirm box; the ground
+click (51A150 for guards and flags, 51A5DA for tablets) sends the use
+(CIFInventory_ExecuteItemAction 6961B0, jump table 697198: TID4 6 ->
+696EE8, 7 and 9 -> 696E46) with {u32 fortress, u16 region,
 f32 x, y, z} behind {u8 slot, u16 type}: the war participation record's
 fortress (8645E0) and the picked point. With no guild, or with the item
 on cooldown, nothing happens at all (the send's cooldown check is
@@ -38,7 +40,7 @@ import { nativeDistanceSquared } from "@/engine/foundation/world/world-space";
 // The local refusals' low bytes (0x18xx, item notice category 1).
 export const SIEGE_GROUND_REFUSAL_POSITION = 0xe0; // 5529E0 fails
 export const SIEGE_GROUND_REFUSAL_NOT_IN_FORTRESS = 0xe1; // no war participation record
-export const SIEGE_GROUND_REFUSAL_NO_WAR = 0xe2; // a tablet while no fortress war runs
+export const SIEGE_GROUND_REFUSAL_NO_WAR = 0xe2; // a tablet or flag while no fortress war runs
 export const SIEGE_GROUND_REFUSAL_NOT_HOLDER = 0xe5; // a guard scroll, the guild not occupying
 export const SIEGE_GROUND_REFUSAL_WAR_RUNNING = 0xee; // a guard scroll while the war runs
 export const SIEGE_GROUND_REFUSAL_OUT_OF_RANGE = 0xd8; // the click past Range less 5.0
@@ -51,7 +53,7 @@ export const SIEGE_GROUND_REFUSAL_NO_GROUND = 0xd9; // the click hits no ground,
 const CLICK_RANGE_MARGIN = 5;
 const CLICK_MIN_DISTANCE_SQUARED = 0.25;
 
-export type SiegeGroundKind = "tablet" | "guard";
+export type SiegeGroundKind = "tablet" | "guard" | "flag";
 
 /*
 ================
@@ -72,8 +74,8 @@ export interface SiegeGroundPoint {
 ================
 siegeGroundKind
 
-56181C tells the two ground items apart by the item's fourth TypeID:
-6 a fortress tablet, 7 a guard scroll (TID 3/3/3 in both).
+56181C tells the ground items apart by the item's fourth TypeID: 6 a
+fortress tablet, 7 a guard scroll, 9 a flag (TID 3/3/3 in all).
 ================
 */
 export function siegeGroundKind( flags: number ): SiegeGroundKind | undefined {
@@ -82,6 +84,7 @@ export function siegeGroundKind( flags: number ): SiegeGroundKind | undefined {
 	if ( group !== 3 ) return undefined;
 	if ( subtype === 6 ) return "tablet";
 	if ( subtype === 7 ) return "guard";
+	if ( subtype === 9 ) return "flag";
 	return undefined;
 }
 
@@ -119,8 +122,9 @@ export interface SiegeGroundInput {
 ================
 siegeGroundPlan
 
-560C66 / 560A72's judgement in its order: no war participation record
-(0xE1); a tablet with no fortress war running (0xE2), a guard scroll
+560C66 / 560A72 / 5613D3's judgement in its order: no war participation
+record (0xE1); a tablet or flag with no fortress war running (0xE2; the
+flag's 5613E4 makes the tablet's test), a guard scroll
 with one running (0xEE); a guard scroll whose guild is not the
 fortress's occupying guild (0xE5); the position predicate (0xE0).
 ================
@@ -129,7 +133,7 @@ export function siegeGroundPlan( input: SiegeGroundInput ): SiegeGroundPlan {
 	const here = localFortress( input.fortress );
 	if ( !here ) return { refusal: SIEGE_GROUND_REFUSAL_NOT_IN_FORTRESS };
 	const war = fortressActive( input.fortress );
-	if ( input.kind === "tablet" && !war ) return { refusal: SIEGE_GROUND_REFUSAL_NO_WAR };
+	if ( input.kind !== "guard" && !war ) return { refusal: SIEGE_GROUND_REFUSAL_NO_WAR };
 	if ( input.kind === "guard" && war ) return { refusal: SIEGE_GROUND_REFUSAL_WAR_RUNNING };
 	if ( input.kind === "guard" ) {
 		const holder = input.fortress.wars.find( row => row.id === here.id )?.name;

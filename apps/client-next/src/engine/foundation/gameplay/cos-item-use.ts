@@ -181,10 +181,10 @@ export function cosItemUseTail(
 		if ( !context?.siegeTarget ) throw Error( "Pick a site for the siege manual" );
 		return siegeManualTail( context.siegeTarget.fortress, context.siegeTarget.zone );
 	}
-	// 696EE8 / 696E46, TID4 6 and 7: a fortress tablet or guard scroll
-	// carries its clicked ground point (siege-tablet.ts); without a pick
-	// it never sends.
-	if ( group === 3 && (subtype === 6 || subtype === 7) ) {
+	// 696EE8 / 696E46, TID4 6, 7 and 9: a fortress tablet, guard scroll or
+	// flag carries its clicked ground point (siege-tablet.ts); without a
+	// pick it never sends.
+	if ( group === 3 && (subtype === 6 || subtype === 7 || subtype === 9) ) {
 		if ( !context?.siegePoint ) throw Error( "Pick a point for the fortress item" );
 		const point = context.siegePoint;
 		return siegeGroundTail( point.fortress, point.region, point.x, point.y, point.z );
