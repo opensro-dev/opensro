@@ -7,9 +7,14 @@ monsterPortraitAssets.test.mjs - reference aliases and ordinary native materials
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
+	monsterPortraitCacheKey,
 	monsterPortraitReferences,
-	monsterPortraitRendererFingerprint
+	monsterPortraitRendererFingerprint,
+	prunePortraitCache
 } from "../../build/char/buildMonsterPortraitAssets.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
@@ -39,6 +44,24 @@ test("native reference joins preserve aliases, material variants and missing mod
 		{ refObjId: 6, glb: "/assets/npc/wolf.glb" },
 		{ refObjId: 7, glb: "/assets/npc/wolf.glb" }
 	] );
+});
+
+test("the portrait prune keeps producible stills and drops foreign idle ones", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-portrait-prune-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	const keepName = monsterPortraitCacheKey( "fingerprint", 7 ) + ".png";
+	for ( const name of [ keepName, "foreign-old.png", "foreign-new.png", "renderer-closure.json" ] ) {
+		await writeFile( path.join( root, name ), "still" );
+	}
+	await utimes( path.join( root, keepName ), old, old );
+	await utimes( path.join( root, "foreign-old.png" ), old, old );
+	await utimes( path.join( root, "renderer-closure.json" ), old, old );
+	assert.deepEqual( await prunePortraitCache( new Set( [ keepName ] ), root ), [ "foreign-old.png" ] );
+	assert.ok( (await stat( path.join( root, keepName ) )).mtimeMs > old.getTime(), "a kept still is marked used" );
+	await stat( path.join( root, "foreign-new.png" ) );
+	await stat( path.join( root, "renderer-closure.json" ) );
+	await assert.rejects( stat( path.join( root, "foreign-old.png" ) ) );
 });
 
 test("effect-only program and texture changes invalidate a monster still's cache fingerprint", async () => {

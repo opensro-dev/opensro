@@ -79,6 +79,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { retailTextdataRoot, serverGameDataRoot } from "../build/world/paths.mjs";
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { packManifestFile } from "../lib/publishedAsset.mjs";
 import { sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
 import { findPass, fingerprintOf, recordPass, snapshotAsync } from "./checkStamps.mjs";
@@ -132,7 +133,7 @@ const VULNERABILITY_DATABASE_INDEX = "https://vuln.go.dev/index/db.json";
 // A database update is noticed within this long; govulncheck itself always
 // scans against the live database. The key is kept under .state.
 const VULNERABILITY_DATABASE_KEY_MS = 15 * 60 * 1000;
-const vulnerabilityDatabaseKeyPath = path.join( rebuildRoot, ".state", "check-stamps", "vulndb-index.json" );
+const vulnerabilityDatabaseKeyPath = checkoutStatePath( rebuildRoot, "check-stamps", "vulndb-index.json" );
 // Built on first use by goEnvironment().
 let goEnvironmentValue;
 const racePackages = [
@@ -613,7 +614,7 @@ async function wave( name, steps ) {
 	if ( failed.length > 0 ) {
 		// Persisted before anything can lose them: a captured log that
 		// truncates keeps no step name to attribute, the artifact does.
-		const artifactDir = path.join( rebuildRoot, ".state", "gate-failures", name );
+		const artifactDir = checkoutStatePath( rebuildRoot, "gate-failures", name );
 		const written = await persistFailureReports( failed, artifactDir );
 		// Drained before the throw, or a pipe keeps only the report's head.
 		await printFailureReports( failed );

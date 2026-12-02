@@ -13,21 +13,27 @@ state are deliberately outside this allow-list.
 import { rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUILD_STATE_ROOT } from "./lib/generatedRoot.mjs";
+import { BUILD_STATE_ROOT, checkoutStatePath, stateRootOf } from "./lib/generatedRoot.mjs";
 
 const scriptDirectory = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDirectory, ".." );
+const stateRoot = stateRootOf( rebuildRoot );
+// Flat .state names no tool writes any more; they predate the layout
+// (scripts/lib/state-layout.json) and are removed where they still sit.
+const retiredStateEntries = [
+	"archive-dogfood-cache",
+	"probe-gm.log",
+	"chat-probe-085806432.err.log",
+	"chat-probe-085806432.out.log",
+	"check-dogfood",
+	"codex-validation"
+];
 const alwaysRemovable = [
-	".state/archive-dogfood-cache",
-	".state/probe-gm.log",
-	".state/chat-probe-085806432.err.log",
-	".state/chat-probe-085806432.out.log",
-	".state/check-pipeline.log",
-	".state/check-dogfood",
-	".state/codex-validation",
-	"temp/runlogs",
-	"temp/callgraph-out",
-	"scripts/__pycache__"
+	...retiredStateEntries.map( name => path.join( stateRoot, name ) ),
+	checkoutStatePath( rebuildRoot, "check-pipeline.log" ),
+	path.join( rebuildRoot, "temp", "runlogs" ),
+	path.join( rebuildRoot, "temp", "callgraph-out" ),
+	path.join( rebuildRoot, "scripts", "__pycache__" )
 ];
 // The build's reuse caches live in the build state beside the shared
 // generated tree (generatedRoot.mjs buildStatePath). A worktree's own
@@ -37,25 +43,25 @@ const alwaysRemovable = [
 // are the shared generated-assets lock other worktrees' builds hold, so
 // there neither group is touched.
 const supersededCaches = [
-	".state/file-hash-cache.json",
-	".state/json-minify-cache.json",
-	".state/outdoorPayloadVerdicts.json",
-	".state/asset-integrity-hash-cache.json",
-	".state/resource-build-fingerprint.json",
-	".state/lane-memo",
-	".state/pack-member-gzip",
-	".state/catalogue-webp-cache"
-];
-const checkoutLocks = [ ".state/locks" ];
-const holdsBuildState = path.relative( path.resolve( rebuildRoot, ".state" ), path.resolve( BUILD_STATE_ROOT ) ) === "";
+	"file-hash-cache.json",
+	"json-minify-cache.json",
+	"outdoorPayloadVerdicts.json",
+	"asset-integrity-hash-cache.json",
+	"resource-build-fingerprint.json",
+	"lane-memo",
+	"pack-member-gzip",
+	"catalogue-webp-cache"
+].map( name => checkoutStatePath( rebuildRoot, name ) );
+const checkoutLocks = [ checkoutStatePath( rebuildRoot, "locks" ) ];
+const holdsBuildState = path.relative( stateRoot, path.resolve( BUILD_STATE_ROOT ) ) === "";
 const removablePaths = holdsBuildState ?
 	alwaysRemovable :
 	[ ...alwaysRemovable, ...supersededCaches, ...checkoutLocks ];
 
 let removedBytes = 0;
 let removedTargets = 0;
-for ( const relativePath of removablePaths ) {
-	const targetPath = path.resolve( rebuildRoot, relativePath );
+for ( const targetPath of removablePaths ) {
+	const relativePath = path.relative( rebuildRoot, targetPath );
 	assertInsideRebuild( targetPath );
 	const targetStats = await stat( targetPath ).catch( () => undefined );
 	if ( !targetStats ) {

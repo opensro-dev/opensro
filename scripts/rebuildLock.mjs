@@ -39,13 +39,13 @@ import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { GENERATED_ROOT, resolveBuildStateRoot } from "./lib/generatedRoot.mjs";
+import { checkoutStatePath, GENERATED_ROOT, resolveBuildStateRoot, statePath } from "./lib/generatedRoot.mjs";
 import { openRunTemp } from "./lib/runTemp.mjs";
 import { runCommandUnderLock } from "./rebuildLockCli.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, ".." );
-const locksRoot = path.join( rebuildRoot, ".state", "locks" );
+const locksRoot = checkoutStatePath( rebuildRoot, "locks" );
 
 const LOCK_NAME_ENV = "SRO_REBUILD_LOCK_NAME";
 const LOCK_TOKEN_ENV = "SRO_REBUILD_LOCK_TOKEN";
@@ -847,7 +847,7 @@ export async function rebuildLockDirectory( name ) {
 		} catch ( error ) {
 			if ( error?.code !== "ENOENT" ) throw error;
 		}
-		root = path.join( resolveBuildStateRoot( generated ), "locks" );
+		root = statePath( resolveBuildStateRoot( generated ), "locks" );
 	}
 	return path.join( root, `${name}.lock` );
 }
