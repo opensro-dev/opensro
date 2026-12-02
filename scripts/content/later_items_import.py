@@ -37,7 +37,6 @@ from cap110 import cap110_items as items
 from content import alexandria_npcs as text_tables
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_mall_goods
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
@@ -48,6 +47,7 @@ from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env  # noqa: E402
+from core import pin_file
 
 TEXT_ROOT = shared.TEXT_ROOT
 NAME_TABLE = "textdataname.txt"
@@ -243,7 +243,7 @@ def add_items(spec, native, output, v1696_root=None, extra_texts=(), extra_asset
 		remove_import(spec, output, prior, marker, shard, manifest)
 		return {"enabled": False}
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	# A rebuild starts from the tables without this import's own rows.
 	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
 	strip_captions(output, prior.get("captions", []))

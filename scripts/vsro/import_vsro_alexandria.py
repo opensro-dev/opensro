@@ -50,7 +50,6 @@ from pathlib import Path
 
 from core import sro_pk2  # noqa: E402
 from core import pin_file  # noqa: E402
-from core.pin_file import read_pin_field  # noqa: E402
 from core import state_document  # noqa: E402
 from core.prepare_client_resources import log, safe_target, write_atomically  # noqa: E402
 from core.sro_paths import EXTRACTED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path  # noqa: E402
@@ -63,7 +62,6 @@ FLAG_ENV = "SRO_ALEXANDRIA"
 # Every one is pinned in vsro_archive_pins.json (require_vsro_pin).
 ARCHIVE_NAMES = ("Map", "Media", "Data", "Music", "Particles")
 STAGE1_ARCHIVES = ("Map", "Media", "Data")
-PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 PIN_FILE = VSRO_ARCHIVE_PINS
 MANIFEST_FORMAT = "opensro-alexandria-import-v1"
 MANIFEST_NAME = ".opensro-alexandria.json"
@@ -432,7 +430,7 @@ VERIFIED_ARCHIVES_FORMAT = "sro-verified-vsro-archives"
 
 def archive_pins():
 	"""The pinned VSRO archive hashes (vsro_archive_pins.json beside this tool)."""
-	return read_pin_field(PIN_FILE, PIN_FORMAT, "archives")
+	return pin_file.archive_pins(PIN_FILE)
 
 
 def verify_vsro_archive(root, name, pins=None):

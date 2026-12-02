@@ -51,7 +51,7 @@ from avatars import avatar_effects
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
-from core.pin_file import read_pin_field
+from core import pin_file
 from core import published_ids
 from core import sro_pk2
 from content import later_tables
@@ -802,7 +802,7 @@ def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 def source_pins(source):
 	if source["pins"] is None:
 		return None
-	return read_pin_field(source["pins"], PIN_FORMAT, "archives")
+	return pin_file.archive_pins(source["pins"])
 
 
 # ================

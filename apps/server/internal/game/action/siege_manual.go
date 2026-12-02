@@ -310,6 +310,10 @@ fortress world gets its roster.
 ================
 */
 func (rt *Runtime) raiseSiegeStructure(division string, plan siegeManualPlan, nowMs int64) {
+	// Named before the spawn, so the camp's first row already carries its guild.
+	if plan.camp {
+		rt.nameCampOwner(division, plan.world, plan.zone, plan.guild)
+	}
 	if !rt.Monsters.SetStructureOccupant(division, plan.world, plan.zone, plan.refObjID, nowMs) {
 		log.Warnf("action: siege manual in %s spent but zone %d took no structure", division, plan.zone)
 		return
@@ -321,6 +325,24 @@ func (rt *Runtime) raiseSiegeStructure(division string, plan siegeManualPlan, no
 		rt.fortressCamps.set(fortressCampKey{division, plan.fortressID, plan.zone}, plan.guild)
 	}
 	rt.pushStructureRoster(division, plan.fortressID, plan.world)
+}
+
+/*
+================
+nameCampOwner
+
+A camp's spawn row names the guild that raised it, id and name, as the
+v1.188 siege object's spawn writer sends them.
+================
+*/
+func (rt *Runtime) nameCampOwner(division string, world instance.ID, zone uint32, guild int64) {
+	var name string
+	if store := rt.guildStore(); store != nil {
+		if record, ok := store.GuildRecord(division, guild); ok {
+			name = record.Name
+		}
+	}
+	rt.Monsters.SetStructureOwner(division, world, zone, uint32(guild), name)
 }
 
 //============================================================================
