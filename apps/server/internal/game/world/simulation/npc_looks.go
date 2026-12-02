@@ -157,23 +157,18 @@ func LoadNpcLookRef(textdataDir, codename string) (NpcDef, bool) {
 
 /*
 ================
-Ticker.sessionRoster
+Ticker.rosterAt
 
-The NPCs one session's scope pass spawns from at a tick instant: the
-static roster, or its seasonal look variant when RosterAt is set
-(port-only; nil means Roster), then the runtime objects standing in the
-session's world instance (WorldNpcs: a quest instance's exit gate).
+The static roster every world's scope pass spawns from at a tick
+instant: Roster, or its seasonal look variant when RosterAt is set
+(port-only; nil means Roster). Always one of a few slices built at boot,
+so its identity tells the scope pass whether the roster changed. A
+world's own NPCs are a second list (npc_world.go), never joined to it.
 ================
 */
-func (t *Ticker) sessionRoster(division string, world uint32, nowMs int64) []NpcDef {
-	roster := t.Roster
+func (t *Ticker) rosterAt(nowMs int64) []NpcDef {
 	if t.RosterAt != nil {
-		roster = t.RosterAt(nowMs)
+		return t.RosterAt(nowMs)
 	}
-	if t.WorldNpcs != nil {
-		if extra := t.WorldNpcs(division, world); len(extra) > 0 {
-			roster = append(append(make([]NpcDef, 0, len(roster)+len(extra)), roster...), extra...)
-		}
-	}
-	return roster
+	return t.Roster
 }
