@@ -25,7 +25,7 @@ dependency-allowlist.json, with the #2534 decision cited.
 
 import fs from "node:fs";
 import path from "node:path";
-import { imports, main, project, root } from "./project.mjs";
+import { imports, main, project, root } from "../project.mjs";
 
 export const ALLOWLIST_PATH = "tools/dependency-allowlist.json";
 export const WINDOW_MODULE_PREFIX = "src/engine/runtime/ui/";

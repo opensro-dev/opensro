@@ -31,6 +31,7 @@ import { FORCE_ENV, resourceBuildPosture } from "./shared/resourceBuildPosture.m
 import { formatResourceBuildSummary } from "./resourceBuildSummary.mjs";
 import { beginPublication, commitPublication, ownerUnfinished } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
+import { timedStep } from "./shared/timedStep.mjs";
 
 // The publication ledger's name for what this build writes.
 const LEDGER_OWNER = "resource-build";
@@ -145,11 +146,15 @@ async function build() {
 	// run only the lanes that ran in it rerun (their running markers): the
 	// rest did not write, and replay checks their outputs.
 	const results = await buildSroResources( undefined, { laneMemo: posture.laneMemo } );
-	await commitPublication();
-	await results.laneMemo?.commit();
+	// The closing phases are timed too: 39 s after the prune said nothing
+	// in staging run 9 (#5204).
+	const timed = timedStep( "resource-build" );
+	await timed( "publicationCommit", () => commitPublication() );
+	await timed( "laneMemoCommit", async () => results.laneMemo?.commit() );
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
 
-	await writeRecordedFingerprint( await computeResourceBuildFingerprint() );
+	const fingerprint = await timed( "fingerprint", () => computeResourceBuildFingerprint() );
+	await writeRecordedFingerprint( fingerprint );
 }
 
 refuseArguments( process.argv.slice( OWN_ARGUMENTS ) );

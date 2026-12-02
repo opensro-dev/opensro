@@ -13,7 +13,7 @@ here, in `rules` and ASYNC_OWNERS; adding one is a reviewed change.
 
 import fs from "node:fs";
 import path from "node:path";
-import { project, root, visit, ts, main } from "./project.mjs";
+import { project, root, visit, ts, main } from "../project.mjs";
 const runtime = "src/engine/runtime/";
 
 // Modules whose job is asynchronous I/O. Everything else runs synchronously

@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-census-reads.mjs - what the action census sees of a published file
+reads.mjs - what the action census sees of a published file
 
 The census fixture (ui-action-census.mjs) hands the UI the bytes of a
 JSON, text or texture file, but of a PNG only its size: the image is

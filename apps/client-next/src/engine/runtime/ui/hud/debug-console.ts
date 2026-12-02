@@ -174,7 +174,7 @@ DebugConsoleExtensions
 
 The renderer and camera hooks the console drives: the members of ui.ts's
 UiExtensions it calls, restated here because a child module never imports
-its owner (tools/verify-ownership.mjs). ui.ts passes its own extensions,
+its owner (tools/check/verify-ownership.mjs). ui.ts passes its own extensions,
 which match this shape structurally.
 ================
 */

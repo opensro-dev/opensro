@@ -115,6 +115,8 @@ export interface BugReportOptions {
 	readonly gpu?: () => import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
 	/** The page's live GPU allocation totals, read by the device owner (#4545). */
 	readonly gpuAllocations?: () => import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals | null;
+	/** The renderer's own state: its device's phase, start leg and age, and how many it has started (#5174). */
+	readonly renderer?: () => import("@/engine/foundation/rendering/device-start").RendererStartState | null;
 	/** Game context at the moment the window opens (character, place…). */
 	readonly context: () => readonly BugReportField[];
 	/** The game's sound for the replay, or null until there is any. */
@@ -696,6 +698,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			replay: { phase: recording.phase(), droppedFrames: recorder.dropped(), lastError: recorder.lastError() },
 			gpu: options.gpu?.() ?? null,
 			gpuAllocations: options.gpuAllocations?.() ?? null,
+			renderer: options.renderer?.() ?? null,
 			previousPage,
 			preferences,
 			resources

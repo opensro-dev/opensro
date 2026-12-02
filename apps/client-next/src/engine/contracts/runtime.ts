@@ -292,6 +292,8 @@ export interface Renderer extends Disposable {
 	gpuAllocations(): import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals;
 	/** The current device's adapter facts for bug reports, null before one. */
 	adapterFacts(): import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
+	/** The renderer's own state for bug reports: the device's phase, start leg, count and age (#5174). */
+	startState(): import("@/engine/foundation/rendering/device-start").RendererStartState;
 	videoOptions( value: import("@/engine/foundation/rendering/video-options").VideoOptions ): void;
 	experimentalVideo( value: import("@/engine/foundation/ui/experimental-options").ExperimentalVideo ): void;
 	// Port-only, not native: whether the Experimental enchant sparks are on.
