@@ -7,6 +7,7 @@ export default {
 			stripTypes: true,
 			files: [
 				"scripts/test/world/worldFormats.test.mjs",
+				"scripts/test/world/animatedObjectBundles.test.mjs",
 				"scripts/test/world/outdoorObjectIndex.test.mjs",
 				"scripts/test/world/dungeonBlockObjects.test.mjs",
 				"scripts/test/world/extractedCase.test.mjs",
