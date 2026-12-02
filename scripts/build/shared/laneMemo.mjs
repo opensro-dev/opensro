@@ -60,7 +60,7 @@ import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs"
 import { MISSING_DIGEST } from "../graph/action.mjs";
 import { LISTED, trackReads } from "../graph/reads.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
-import { codeHash, exportsCodeHash } from "./codeStamp.mjs";
+import { codeClosure, codeHash, exportsCodeHash, exportsReach } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
@@ -353,20 +353,48 @@ holds the whole text of resourceBuild.mjs (entry) and one whole-module
 hash for each module listed for its lane. Those modules, hashed again
 the old way, say whether the lane's code moved since; when none did, the
 record takes today's code key and loses its entry, and the lane replays.
+The listed modules vouch only for what their closures held: a file the
+lane's seeds reach outside them was never keyed (the world lane's list
+left out the animated objects, the lizard and the interface models), so
+it could have moved unseen, and such a record runs instead of upgrading.
 The entry is not asked: it is the over-broad part this replaces, and the
 change that removed it moved its text. Without this the first build
 under the reach keys would rerun every lane for a change of format.
 ================
 */
-async function underReachKeys( recorded, current ) {
+async function underReachKeys( recorded, current, seeds ) {
 	if ( !recorded || !(LEGACY_ENTRY in recorded) ) return { parts: recorded, moved: [] };
 	const moved = [];
+	const listed = Object.keys( recorded.code ?? {} ).map( file => path.resolve( rebuildRoot, file ) );
 	for ( const [file, hash] of Object.entries( recorded.code ?? {} ) ) {
-		const now = await codeHash( path.join( rebuildRoot, file ) ).catch( () => null );
+		const now = await codeHash( path.resolve( rebuildRoot, file ) ).catch( () => null );
 		if ( now !== hash ) moved.push( `code ${file}` );
+	}
+	const keyed = await closureOf( listed );
+	const reached = (await exportsReach( seeds )).map( file => path.resolve( file ) );
+	for ( const file of reached.filter( file => !keyed.has( file ) ) ) {
+		moved.push(
+			`code ${path.relative( rebuildRoot, file ).split( path.sep ).join( "/" )} (not under the old keys)`
+		);
 	}
 	const { [LEGACY_ENTRY]: _entry, ...kept } = recorded;
 	return { parts: { ...kept, code: current.code }, moved };
+}
+
+/*
+================
+closureOf
+
+Every source file the given modules can run (codeClosure), as one set.
+A module that no longer exists reaches nothing.
+================
+*/
+async function closureOf( files ) {
+	const reached = new Set();
+	for ( const file of files ) {
+		for ( const found of await codeClosure( file ).catch( () => [] ) ) reached.add( path.resolve( found ) );
+	}
+	return reached;
 }
 
 /*
@@ -484,10 +512,10 @@ did not finish (its running marker), so even a matching record is not
 replayed.
 ================
 */
-async function replay( memo, name, parts, interrupted ) {
+async function replay( memo, name, { parts, seeds }, interrupted ) {
 	const record = await readRecord( memo, name );
 	if ( record?.version !== MEMO_VERSION ) return undefined;
-	const recorded = await underReachKeys( record.parts, parts );
+	const recorded = await underReachKeys( record.parts, parts, seeds );
 	const changed = recorded.moved.length > 0 ?
 		recorded.moved :
 		await changedParts( recorded.parts, parts, await fileHashes( memo ) );
@@ -562,7 +590,7 @@ async function memoizedLane( memo, name, inputs, run ) {
 	const parts = await laneParts( memo, inputs );
 	const marker = path.join( memo.memoRoot, `${name}${RUNNING_SUFFIX}` );
 	const interrupted = await stat( marker ).then( () => true, () => false );
-	const replayed = memo.force ? undefined : await replay( memo, name, parts, interrupted );
+	const replayed = memo.force ? undefined : await replay( memo, name, { parts, seeds: inputs.seeds }, interrupted );
 	if ( replayed !== undefined ) {
 		memo.log( `[resource-build] lane ${name}: unchanged, replayed` );
 		return replayed;

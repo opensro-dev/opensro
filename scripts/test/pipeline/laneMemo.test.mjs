@@ -389,14 +389,15 @@ test("a read an inner scope notes counts for the lane; the fs hooks feed only co
 writtenUnderOldKeys
 
 Rewrites a lane's record as a build before the reach keys wrote it: the
-entry part, and one whole-module hash for the listed module in place of
-the lane's reach key.
+entry part, and one whole-module hash for the listed module (named as such
+a record names it, relative to the repository) in place of the lane's
+reach key.
 ================
 */
-async function writtenUnderOldKeys( memoRoot, moduleHash ) {
+async function writtenUnderOldKeys( memoRoot, listed, moduleHash ) {
 	const file = path.join( memoRoot, "lane.json" );
 	const record = JSON.parse( await readFile( file, "utf8" ) );
-	record.parts = { ...record.parts, entry: LEGACY_ENTRY_HASH, code: { [LEGACY_MODULE]: moduleHash } };
+	record.parts = { ...record.parts, entry: LEGACY_ENTRY_HASH, code: { [listed]: moduleHash } };
 	await writeFile( file, JSON.stringify( record ) );
 }
 
@@ -406,7 +407,9 @@ test("a record from before the reach keys replays while its modules stand, and l
 	const first = memo();
 	await first.lane( "lane", inputs, produce( counter ) );
 	await first.commit();
-	await writtenUnderOldKeys( memoRoot, await codeHash( path.join( rebuildRoot, LEGACY_MODULE ) ) );
+	// The old key listed the lane's own module: it covered all the lane reaches.
+	const listed = path.relative( rebuildRoot, module ).split( path.sep ).join( "/" );
+	await writtenUnderOldKeys( memoRoot, listed, await codeHash( module ) );
 
 	await memo().lane( "lane", inputs, produce( counter ) );
 	assert.equal( counter.runs, 1, "a change of key format reruns nothing" );
@@ -427,9 +430,24 @@ test("a record from before the reach keys whose module moved since runs, and say
 	const first = memo();
 	await first.lane( "lane", inputs, produce( counter ) );
 	await first.commit();
-	await writtenUnderOldKeys( memoRoot, "a hash the module no longer has" );
+	await writtenUnderOldKeys( memoRoot, LEGACY_MODULE, "a hash the module no longer has" );
 
 	await memo().lane( "lane", inputs, produce( counter ) );
 	assert.equal( counter.runs, 2, "the code moved under the old keys: nothing is upgraded on trust" );
-	assert.match( runLine( logs ), /code scripts\/build\/shared\/textOrder\.mjs changed/ );
+	assert.match( runLine( logs ), /code scripts\/build\/shared\/textOrder\.mjs[,)]/ );
+});
+
+test("a record from before the reach keys runs when its lane reaches code the old keys never listed", async t => {
+	const { memo, module, memoRoot, logs } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produce( counter ) );
+	await first.commit();
+	// The listed module stands, but the lane's step was never under it (the
+	// world lane's list and its animated objects): nothing vouches for it.
+	await writtenUnderOldKeys( memoRoot, LEGACY_MODULE, await codeHash( path.join( rebuildRoot, LEGACY_MODULE ) ) );
+
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "an unkeyed step is not upgraded on trust" );
+	assert.match( runLine( logs ), /step\.mjs \(not under the old keys\)/ );
 });
