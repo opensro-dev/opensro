@@ -10,13 +10,12 @@ same window definitions and localized strings used by the running client.
 ===========================================================================
 */
 
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { readServedBytes } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
 const { expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
@@ -25,9 +24,7 @@ const { emptySocial } = await import( "../../src/engine/foundation/gameplay/soci
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const WARM_FRAMES = 24;
 const FRAME_MS = 100;
-const fontAtlas = JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const fontAtlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
 
 /*
 ================

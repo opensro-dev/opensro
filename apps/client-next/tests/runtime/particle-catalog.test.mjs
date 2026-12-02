@@ -9,14 +9,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
 import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
 
-const published = readEffectCatalogSync( CLIENT_PUBLIC_ROOT );
+const published = readEffectCatalogSync();
 test("stone keeps its native source-colour blend pair and temptation retains loop identity", () => {
 	const decoder = createCatalogEffects(),
 		stone = decoder.decode( published, "battle/status_bad_stone_on.efp" ).model,

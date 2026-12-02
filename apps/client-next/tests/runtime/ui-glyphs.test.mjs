@@ -9,13 +9,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { titleText, titleTextBox, titleColoredText, resolveTextOverlaps } = await import(
 	sourceFileUrl( "src/engine/foundation/rendering/ui-glyphs.ts" ).href
@@ -32,9 +32,7 @@ The glyph quads a laid-out line stands for: its text run expanded.
 */
 const glyphQuads = ( ...args ) => expandTextRuns( titleText( ...args ) );
 
-const atlas = JSON.parse(
-	await readFile( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const atlas = await readPublishedAssetJson( "/assets/fonts/native-ui-font-atlas.json" );
 const rect = [ 10, 20, 100, 41 ], clip = [ 0, 0, 200, 200 ], color = [ 1, 1, 1, 1 ];
 
 test("UI measurement uses the same font slot as painting and isolates cached widths", async () => {

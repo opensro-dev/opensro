@@ -11,12 +11,11 @@ carry the TP explanations, the way the tax window's 19..21 do (664DA0).
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
-const TEXT_FILE = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) );
+const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
 const MANAGER = 23;

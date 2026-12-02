@@ -18,8 +18,7 @@ replacedWindows(), which keeps only the windows this build replaces.
 
 ===========================================================================
 */
-import { existsSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
+import { publishedAssetExistsSync } from "../../../scripts/lib/publishedAsset.mjs";
 import "../tests/helpers/native-source-loader.mjs";
 
 const { RENEWAL_MALL_CATALOG } = await import( "../src/engine/foundation/ui/renewal-mall.ts" );
@@ -37,12 +36,13 @@ export const REPLACED_WINDOWS = Object.freeze( [
 replacedWindows
 
 The windows of REPLACED_WINDOWS whose replacement the asset tree at
-publicRoot publishes. A native build, or one without the later import,
+publicRoot (default: the published tree) publishes, loose or packed.
+A native build, or one without the later import,
 replaces none.
 ================
 */
-export function replacedWindows( publicRoot = CLIENT_PUBLIC_ROOT ) {
-	return REPLACED_WINDOWS.filter( window => existsSync( publicRoot + window.catalog ) );
+export function replacedWindows( publicRoot ) {
+	return REPLACED_WINDOWS.filter( window => publishedAssetExistsSync( window.catalog, publicRoot ) );
 }
 
 /*

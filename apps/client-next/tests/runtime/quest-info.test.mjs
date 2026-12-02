@@ -13,11 +13,11 @@ matches, window on click, notice retired on close.
 */
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const load = relative => import( sourceFileUrl( path.join( root, relative ) ).href );
 const {
@@ -34,7 +34,6 @@ const { decodeQuestPresentation } = await load( "src/engine/foundation/ui/quest-
 const { createQuestInfo } = await load( "src/engine/runtime/ui/hud/quest-info.ts" );
 const { uiFixture, fontAtlas } = await import( "../helpers/ui-fixture.mjs" );
 const { defined } = await import( "../helpers/defined.mjs" );
-const { CLIENT_PUBLIC_ROOT } = await import( "../../../../scripts/lib/generatedRoot.mjs" );
 
 const record = ( level, country, title = "Quest" ) => ({
 	level,
@@ -212,7 +211,7 @@ the quest icon. Returns the fixture, its step and the armed scene.
 ================
 */
 function armedQuestFixture( texts = {} ) {
-	const served = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf-8" ) );
+	const served = readPublishedAssetJsonSync( "/assets/data/questData.json" );
 	served.rows.push( "999001\t11\tSN_Q999\tSN_R999\tSN_B999\tSN_NN999\tSN_NC999" );
 	served.countryBytes.push( 3 );
 	served.giveupWarnBytes.push( 0 );

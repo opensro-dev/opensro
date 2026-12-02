@@ -46,7 +46,7 @@ Source layout: `cmd/` (services, operations, offline tools), `internal/`
 A direct-WebGPU TypeScript client built with Vite. It owns a WebGPU surface plus
 independent simulation and asset workers. Every runtime owner has exactly one
 parent, declared in `src/engine/ownership.json` and enforced by
-`pnpm verify:ownership`:
+`pnpm --filter @sro/client-next verify:ownership`:
 
 - the root owns frame scheduling and shutdown;
 - platform owns browser listeners and the viewport; input owns sequenced command batches;

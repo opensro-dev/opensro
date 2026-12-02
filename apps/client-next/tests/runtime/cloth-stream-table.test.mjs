@@ -17,7 +17,6 @@ kept their pose instead of anchoring the cloth.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -113,7 +112,7 @@ drifts, as a pose moves the bones a dress hangs from.
 ================
 */
 function dressCase( code ) {
-	const read = path => readPublishedAssetBytesSync( path, CLIENT_PUBLIC_ROOT );
+	const read = path => readPublishedAssetBytesSync( path );
 	const roster = JSON.parse( new TextDecoder().decode( read( "/assets/char/roster.json" ) ) );
 	const record = Object.values( roster.dress.equipment ).find( r => r.code === code );
 	const decoder = createModelDecoder();

@@ -31,18 +31,13 @@ Before tagging a release:
    source maps outside the deployable package. A data release is staged
    from this package (`data_release.py`, see
    [docs/architecture/ASSET_DELIVERY.md](../architecture/ASSET_DELIVERY.md)) before step 6.
-6. Only after packaging and staging: `pnpm assets compact` and
-   `pnpm assets check compact`. Compact replaces the loose public files, the
-   outdoor world and the loose server projection with their release copies,
-   and the asset lane inside `build:release` reads all three, so compacting
-   first fails the packager. `pnpm assets build full` followed by
-   `pnpm task build server-game-data` restores a compacted tree; a plain
-   `pnpm assets build` does not restore the outdoor world. The compact check
-   enforces a combined client-plus-server ceiling of 80% of the original PK2
-   payload and verifies the archive is lossless and manifest-consistent.
-7. With the loose server projection absent, `pnpm check server` proves
-   archive-only materialization. Then `pnpm release` removes ignored build and
-   profiling output.
+6. `pnpm assets check served` measures the packs exactly as the host serves
+   them (members are gzip inside, so pack bytes are download bytes) against
+   the ceiling of 80% of the original PK2 payload, and names every group.
+   `pnpm assets check footprint` holds the build side: what the generated
+   tree and build state keep beside those packs may not grow (#5005). The
+   compact profile that used to run here was retired by e4c11c187 (#408).
+7. `pnpm release` removes ignored build and profiling output.
 8. No file selected by `git ls-files` may be 50 MiB or larger.
 9. Review licensing and trademark language for the release.
 

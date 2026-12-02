@@ -10,12 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { stretchRing } = await import( "../../src/engine/foundation/ui/stretch-ring.ts" );
 const { mainPopupPresentation } = await import( "../../src/engine/foundation/ui/main-popup.ts" );
 const { moneyPresentation } = await import( "../../src/engine/foundation/ui/money-presentation.ts" );
@@ -25,7 +25,7 @@ const { decodeAuthoredLayout, authoredPaintOrder } = await import(
 const oracle = JSON.parse( readFileSync( "tests/fixtures/native/native-menu-geometry.json", "utf8" ) );
 
 test("later native section creation paints above earlier frames, preserving each section order", () => {
-	const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifskill.json", "utf8" ) );
+	const raw = readPublishedAssetJsonSync( "/assets/cif/layouts/ifskill.json" );
 	const layout = decodeAuthoredLayout( raw, [ "Create", "MainSkillWnd" ] ),
 		order = authoredPaintOrder( layout ).map( n => n.name );
 	assert.deepEqual(
@@ -36,7 +36,7 @@ test("later native section creation paints above earlier frames, preserving each
 	);
 	assert.ok( order.indexOf( "GDR_SKILL_FRAME" ) < order.indexOf( "GDR_SKILL_BOTTOM_BOX" ) );
 	const guild = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifguild.json", "utf8" ) ),
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifguild.json" ),
 		[ "Create", "GuildInfo", "NotifySubBox", "MemberView", "Command", "SortBtn" ]
 	);
 	const groups = authoredPaintOrder( guild ).map( n => n.creationSection );
@@ -77,9 +77,7 @@ test("every published stretch window matches native texture slots, UVs and bound
 	}
 });
 test("switching pages restores native authored origins and shared backing visibility", () => {
-	const raw = JSON.parse(
-			readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifmainpopup.json", "utf8" )
-		),
+	const raw = readPublishedAssetJsonSync( "/assets/cif/layouts/ifmainpopup.json" ),
 		layout = decodeAuthoredLayout( raw );
 	const rows = [ "Inventory", "Actions", "Skills", "Character", "Party", "Quests", "Inventory" ].map( p =>
 		mainPopupPresentation( p, layout, 100, 200 )

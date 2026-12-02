@@ -175,6 +175,26 @@ export const CHECK_TASKS = [
 		args: [ "scripts/checks/check_doc_links.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:doc-commands",
+		description: "Every pnpm command a tracked Markdown file names exists",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/checks/check_doc_commands.mjs" ]
+	} ),
+	commandTask( {
+		name: "check:published-reads",
+		description: "Code outside the asset build reads the published tree through scripts/lib/publishedAsset.mjs",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/checks/check_published_reads.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:source-encoding",
 		description: "Enforce UTF-8 without BOM and LF line endings on maintained source",
 		kind: "check",
@@ -328,6 +348,8 @@ const sourceTasks = [
 	"check:source-size",
 	"check:source-encoding",
 	"check:doc-links",
+	"check:doc-commands",
+	"check:published-reads",
 	"check:generated-root",
 	"check:later-table-reads",
 	"check:world-space",
@@ -376,6 +398,8 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "source-size", task: "check:source-size", after: [] },
 		{ id: "source-encoding", task: "check:source-encoding", after: [] },
 		{ id: "doc-links", task: "check:doc-links", after: [] },
+		{ id: "doc-commands", task: "check:doc-commands", after: [] },
+		{ id: "published-reads", task: "check:published-reads", after: [] },
 		{ id: "generated-root", task: "check:generated-root", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },
@@ -394,6 +418,13 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "typecheck-packages", task: "workspace:check", after: [ "server-game-data" ] },
 		{ id: "test-assets", task: "test:assets", after: [ "build-resources" ] },
 		{ id: "asset-pack-integrity", task: "assets:check:integrity", after: [ "build-resources" ] },
+		// Measured once everything that writes the generated tree and its
+		// build state has run, so a new copy or cache is seen (#5005).
+		{
+			id: "build-footprint",
+			task: "assets:check:footprint",
+			after: [ "build-resources", "server-game-data", "test-assets" ]
+		},
 		{ id: "test-cif", task: "test:cif", after: [ "build-resources" ] },
 		{ id: "test-world", task: "test:world", after: [ "build-resources" ] },
 		{ id: "test-region", task: "test:region", after: [ "build-resources" ] }

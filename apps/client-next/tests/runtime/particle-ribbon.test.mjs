@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -85,7 +84,7 @@ test("relative cone velocity flags 2 transforms velocity by emitter orientation 
 });
 test("published derived rotation and cone parameters use authored inputs rather than serialized scratch", async () => {
 	const { particleRotation, particleCone } = await load( "animation/particle-rotation.ts" );
-	const catalog = readEffectCatalogSync( CLIENT_PUBLIC_ROOT ),
+	const catalog = readEffectCatalogSync(),
 		counts = { AxisVector4: 0, RotVector: 0, AngleVector1: 0 };
 	function visit( node ) {
 		for ( const op of node.renderProgram ?? [] ) {

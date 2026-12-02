@@ -10,29 +10,31 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { isPlaceholderText, loadEnglishCompletions } from "../../../../scripts/build/shared/englishCompletions.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
 import fc from "fast-check";
 import path from "node:path";
 import { textDataDir } from "../../../../scripts/build/shared/resourceIo.mjs";
 import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { listPublishedAssetPathsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { buttonAccess, buttonTextColor } = await import( "../../src/engine/foundation/ui/button-state.ts" );
 const { titleStatusKey, titleStatusMessage } = await import( "../../src/engine/foundation/ui/title-status.ts" );
 const { titleTextBox } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
 const { createTitleUi } = await import( "../../src/engine/runtime/ui/title/title.ts" );
-const assets = CLIENT_PUBLIC_ROOT + "/assets",
-	read = async path => JSON.parse( await readFile( assets + path, "utf8" ) );
+const read = async path => readPublishedAssetJsonSync( "/assets" + path );
 const atlas = await read( "/fonts/native-ui-font-atlas.json" ),
 	catalog = (await read( "/text/textuisystem.en.json" )).entries;
 
 test("all published authored control colors survive input inhibition; true disabling uses native state 3", async () => {
 	let controls = 0;
-	for ( const file of await readdir( assets + "/cif/layouts" ) ) {
+	// Every published layout, from the pack index (a .json.gz member reads as its .json).
+	const files = new Set(
+		listPublishedAssetPathsSync( "/assets/cif/layouts/" ).map( p => p.replace( /\.gz$/, "" ).split( "/" ).at( -1 ) )
+	);
+	for ( const file of [ ...files ].sort() ) {
 		if ( !file.endsWith( ".json" ) ) continue;
 		const layout = await read( "/cif/layouts/" + file );
 		for ( const node of layout.sections?.flatMap( section => section.nodes ) ?? [] ) {

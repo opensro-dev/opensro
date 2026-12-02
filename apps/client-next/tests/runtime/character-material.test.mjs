@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -96,8 +95,7 @@ test("native baseline alpha bypasses and culling remain independent", () => {
 });
 
 test("all published character parts retain their own native material and modifier contract", async () => {
-	const publicRoot = CLIENT_PUBLIC_ROOT;
-	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json", publicRoot );
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 	const bindings = await characterMaterialBindings( roster );
 	// Collected independently of the binder: every GLB path the roster names.
 	const expectedAssets = new Set();
@@ -113,7 +111,7 @@ test("all published character parts retain their own native material and modifie
 	const seen = new Set();
 	let modified = 0;
 	for ( const [asset, sources] of bindings ) {
-		const bytes = readPublishedAssetBytesSync( asset, publicRoot ),
+		const bytes = readPublishedAssetBytesSync( asset ),
 			json = JSON.parse( bytes.subarray( 20, 20 + bytes.readUInt32LE( 12 ) ) );
 		for ( const mesh of json.meshes ) {
 			for ( const primitive of mesh.primitives ) {

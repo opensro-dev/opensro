@@ -39,29 +39,41 @@ import { parseCharacterBsr, parseSkinnedBms } from "../../build/char/formats.mjs
 import { loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
 import { loadQinShiTombCharacterRows, loadQinShiTombSkillRows } from "../../build/shared/qinshiTomb.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
-import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
-import { gameRoot, publicAssetsRoot, publicRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
+import {
+	listPublishedAssetPathsSync,
+	readPublishedAssetBytesSync,
+	readPublishedAssetJsonSync
+} from "../../lib/publishedAsset.mjs";
+import { gameRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
 import { joinedNpcManifest, NPC_MANIFEST_VERSION } from "../../build/shared/npcManifest.mjs";
 
 const textdataDir = retailTextdataRoot;
-const publicAssets = publicAssetsRoot;
+// resourceGlbOutput only computes paths under the root it is given; a
+// scratch root keeps these path contracts off the published tree.
+const PATH_ONLY_ASSETS_ROOT = path.join( os.tmpdir(), "sro-bsr-output-paths" );
 
 /*
 ================
 readJson
 ================
 */
-function readJson( filePath ) {
-	return readPublishedAssetJsonSync( filePath );
+function readJson( publicPath ) {
+	return readPublishedAssetJsonSync( publicPath );
 }
 
 /*
 ================
-diskPath
+topLevelGlbCount
+
+How many .glb files the published tree holds directly in one asset
+folder (not in its subfolders), from the pack index.
 ================
 */
-function diskPath( publicPath ) {
-	return path.join( publicRoot, ...publicPath.replace( /^\/+/, "" ).split( "/" ) );
+function topLevelGlbCount( directory ) {
+	const prefix = `/assets/${directory}/`;
+	return listPublishedAssetPathsSync( prefix )
+		.filter( ( publicPath ) => !publicPath.slice( prefix.length ).includes( "/" ) )
+		.filter( ( publicPath ) => publicPath.toLowerCase().endsWith( ".glb" ) ).length;
 }
 
 /*
@@ -247,11 +259,11 @@ test( "a death model without deathLoop (36) bakes its death motion (Yuno, #4864)
 test("BSR outputs preserve native hierarchy and reject cross-resource collisions", () => {
 	const europe = resourceGlbOutput( "res/mob/europe/wolf.bsr", {
 		namespace: "npc",
-		publicAssetsRoot: publicAssets
+		publicAssetsRoot: PATH_ONLY_ASSETS_ROOT
 	} );
 	const asia = resourceGlbOutput( "res\\mob\\asiam\\wolf.bsr", {
 		namespace: "npc",
-		publicAssetsRoot: publicAssets
+		publicAssetsRoot: PATH_ONLY_ASSETS_ROOT
 	} );
 	assert.equal( europe.publicPath, "/assets/npc/mob/europe/wolf.glb" );
 	assert.equal( asia.publicPath, "/assets/npc/mob/asiam/wolf.glb" );
@@ -268,7 +280,7 @@ test("BSR outputs preserve native hierarchy and reject cross-resource collisions
 		() =>
 			resourceGlbOutput( "res/mob/../wolf.bsr", {
 				namespace: "npc",
-				publicAssetsRoot: publicAssets
+				publicAssetsRoot: PATH_ONLY_ASSETS_ROOT
 			} ),
 		/Unsafe BSR resource path/
 	);
@@ -425,8 +437,8 @@ test("characterdata identity duplicates fail instead of taking shard order", ( t
 });
 
 test("every characterInfo death model is published with native motions 4 and 36", () => {
-	const manifest = joinedNpcManifest( readJson( path.join( publicAssets, "npc", "manifest.json" ) ) );
-	const catalog = readJson( path.join( publicAssets, "npc", "animation-catalog.json" ) );
+	const manifest = joinedNpcManifest( readJson( "/assets/npc/manifest.json" ) );
+	const catalog = readJson( "/assets/npc/animation-catalog.json" );
 	const entries = Object.values( manifest.models );
 	const owners = entries.filter( ( entry ) => entry.deathModel );
 	const deaths = entries.filter( ( entry ) => entry.kind === "death" );
@@ -462,7 +474,7 @@ test("every characterInfo death model is published with native motions 4 and 36"
 });
 
 test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
-	const manifest = joinedNpcManifest( readJson( path.join( publicAssets, "npc", "manifest.json" ) ) );
+	const manifest = joinedNpcManifest( readJson( "/assets/npc/manifest.json" ) );
 	const rows = loadCharacterDataRows( textdataDir, { codenamePattern: /./, qinshiTombOverlay: true } );
 	const npcRoster = loadSpawnableNpcRoster();
 	const mobRoster = loadModelledMobRoster();
@@ -581,8 +593,8 @@ test("a default build plans every Qin-Shi tomb species (#2024)", () => {
 });
 
 test("NPC model outputs, animation policy, and byte metadata are internally consistent", () => {
-	const manifest = joinedNpcManifest( readJson( path.join( publicAssets, "npc", "manifest.json" ) ) );
-	const catalog = readJson( path.join( publicAssets, "npc", "animation-catalog.json" ) );
+	const manifest = joinedNpcManifest( readJson( "/assets/npc/manifest.json" ) );
+	const catalog = readJson( "/assets/npc/animation-catalog.json" );
 	const entries = Object.values( manifest.models );
 	const successful = entries.filter( ( entry ) => !entry.error && entry.glb );
 	const { entryByResource } = assertManifestOutputsAreResourceUnique( manifest );
@@ -602,8 +614,7 @@ test("NPC model outputs, animation policy, and byte metadata are internally cons
 	const stageSlots = entries.reduce( ( sum, entry ) => sum + Object.keys( entry.structureStages ?? {} ).length, 0 );
 	assert.equal( manifest.reusedCount, successful.length - entryByResource.size + stageSlots - stageOnly.size );
 	assert.equal(
-		(fs.existsSync( path.join( publicAssets, "npc" ) ) ? fs.readdirSync( path.join( publicAssets, "npc" ) ) : [])
-			.filter( ( name ) => name.toLowerCase().endsWith( ".glb" ) ).length,
+		topLevelGlbCount( "npc" ),
 		0
 	);
 
@@ -642,7 +653,7 @@ test("NPC model outputs, animation policy, and byte metadata are internally cons
 	assert.ok( manifest.vat, "animated NPC manifest lost its VAT compiler contract" );
 	for ( const entry of successful.filter( ( value ) => value.allowedClips?.length > 0 ) ) {
 		assert.ok( entry.vat, `${entry.codename} silently fell back from its generated VAT artifact` );
-		const vat = readJson( diskPath( entry.vat.manifest ) );
+		const vat = readJson( entry.vat.manifest );
 		assert.equal( vat.source.sha256, sha256Hex( readPublishedAssetBytesSync( entry.glb ) ), entry.codename );
 		assert.equal( vat.bin.path, entry.vat.bin, entry.codename );
 		assert.equal( readPublishedAssetBytesSync( entry.vat.bin ).length, entry.vat.bytes, entry.codename );
@@ -672,14 +683,11 @@ test("NPC model outputs, animation policy, and byte metadata are internally cons
 
 test("item-drop and skill-stage BSR outputs share the collision-free path contract", () => {
 	for ( const [directory, version] of [ [ "itemdrop", 3 ], [ "skillfx", 2 ] ] ) {
-		const manifest = readJson( path.join( publicAssets, directory, "manifest.json" ) );
+		const manifest = readJson( `/assets/${directory}/manifest.json` );
 		assert.equal( manifest.version, version );
 		assertManifestOutputsAreResourceUnique( manifest );
 		assert.equal(
-			(fs.existsSync( path.join( publicAssets, directory ) ) ?
-				fs.readdirSync( path.join( publicAssets, directory ) ) :
-				[])
-				.filter( ( name ) => name.toLowerCase().endsWith( ".glb" ) ).length,
+			topLevelGlbCount( directory ),
 			0
 		);
 	}

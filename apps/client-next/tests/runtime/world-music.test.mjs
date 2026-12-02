@@ -9,14 +9,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( path ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
 }
@@ -61,7 +60,7 @@ test(
 	NATIVE_ONLY,
 	async () => {
 		const profiles = decodeAmbientProfiles(
-			JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/audio/effectenvsnd.json", "utf8" ) )
+			await readPublishedAssetJson( "/assets/audio/effectenvsnd.json" )
 		);
 		assert.equal( profiles.length, 27 );
 		assert.ok( profiles.every( p => p.music ) );
@@ -71,7 +70,7 @@ test(
 				.map( n => "/assets/audio/music/" + n + ".mp3" )
 		] );
 		for ( const path of paths ) {
-			const bytes = await readFile( CLIENT_PUBLIC_ROOT + path );
+			const bytes = await readPublishedAssetBytes( path );
 			assert.equal( musicSampleRate( bytes ), 44100, path );
 		}
 		assert.equal( musicSampleRate( Uint8Array.of( 255, 251, 148, 0 ) ), 48000 );

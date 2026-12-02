@@ -6,7 +6,6 @@ The same production fixture runs against both reviewed trees. Texture demand
 comes from the renderer and authored native levels reach the native uploader.
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetJsonSync, readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 /*
@@ -15,8 +14,7 @@ prepareEnvironmentFixture
 ================
 */
 export async function prepareEnvironmentFixture( page, origin ) {
-	const root = CLIENT_PUBLIC_ROOT + "/";
-	const bundle = readPublishedAssetJsonSync( "/assets/world/constantinople/region-694e.json", root );
+	const bundle = readPublishedAssetJsonSync( "/assets/world/constantinople/region-694e.json" );
 	const resources = bundle.objects.resources;
 	const refs = resources.bsr.filter( row => row.objectId === 1630 );
 	bundle.objects.placements = bundle.objects.placements.filter( row => row.objectId === 1630 );
@@ -32,7 +30,7 @@ export async function prepareEnvironmentFixture( page, origin ) {
 			return x >= 12 && x <= 19 && z >= -1 && z <= 5;
 		} );
 	}
-	const camera = readPublishedAssetJsonSync( "/assets/title/constantinople/manifest.json", root ).camera;
+	const camera = readPublishedAssetJsonSync( "/assets/title/constantinople/manifest.json" ).camera;
 	await page.route( origin + "/", route =>
 		route.fulfill( {
 			contentType: "text/html",
@@ -41,7 +39,7 @@ export async function prepareEnvironmentFixture( page, origin ) {
 	await page.route( origin + "/assets/**", route => {
 		try {
 			return route.fulfill( {
-				body: Buffer.from( readPublishedAssetBytesSync( new URL( route.request().url() ).pathname, root ) )
+				body: Buffer.from( readPublishedAssetBytesSync( new URL( route.request().url() ).pathname ) )
 			} );
 		} catch {
 			return route.abort();

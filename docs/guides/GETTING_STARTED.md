@@ -198,7 +198,7 @@ Settings for the run live in the checked-in
 line is passed to both server processes as environment (server tuning
 flags such as `SRO_TICK_RATE` go there - see `apps/server/AGENTS.md`).
 
-`pnpm dev:https` serves the same client over TLS for other devices on
+`pnpm --filter @sro/client-next dev:https` serves the same client over TLS for other devices on
 your network, once the stack is up; see
 [HOSTING.md](../../apps/client-next/docs/HOSTING.md).
 

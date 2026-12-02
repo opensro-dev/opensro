@@ -170,6 +170,11 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 
 ## Architecture
 
+- A PR that retires a step, script or profile names every guarantee it
+  provided and the gate that holds each one now. e4c11c187 (#408) retired
+  the compact release profile for its unused zstd copies and silently took
+  its other job, dropping the loose duplicates of the packs, with it; the
+  build then grew to 11 GB beside a 2 GB download (#5005).
 - Fix contracts end to end. No heuristics, dev-only flags, response rewriting
   or header forging to make something appear to work. localhost, LAN/HTTPS
   and cloud run one code path.

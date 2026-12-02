@@ -14,9 +14,7 @@ refuses to correct from their retail text.
 
 ===========================================================================
 */
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { correctedEnglish } from "../../../../scripts/build/shared/englishCorrections.mjs";
 
 export const UI_SYSTEM_CATALOG = "/assets/text/textuisystem.en.json";
@@ -30,8 +28,7 @@ each of keys corrected.
 ================
 */
 export function correctedUiSystemCatalog( keys ) {
-	const file = path.join( CLIENT_PUBLIC_ROOT, ...UI_SYSTEM_CATALOG.split( "/" ).filter( Boolean ) );
-	const catalog = JSON.parse( readFileSync( file, "utf8" ) );
+	const catalog = readPublishedAssetJsonSync( UI_SYSTEM_CATALOG );
 	const entries = { ...catalog.entries };
 	for ( const key of keys ) entries[key] = correctedEnglish( "textuisystem.txt", key, entries[key] );
 	return { [UI_SYSTEM_CATALOG]: Buffer.from( JSON.stringify( { ...catalog, entries } ) ) };

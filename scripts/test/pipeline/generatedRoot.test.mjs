@@ -110,7 +110,8 @@ test("the gate finds every hand-built path to the tree and ignores prose and oth
 		'projection = filepath.Join(repository, "apps", "server", ".generated", "game-data")',
 		'raw, err := os.ReadFile(filepath.Join("..", "item", "loot", ".generated", "equipment.json"))',
 		"index.generatedAt = previous.generatedAt;",
-		'const root = CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json";'
+		// Built from parts so this file does not itself read the published root.
+		`const root = ${[ "CLIENT", "PUBLIC", "ROOT" ].join( "_" )} + "/assets/packs/manifest.json";`
 	];
 	for ( const line of ignored ) {
 		assert.deepEqual( findGeneratedPaths( line ), [], line );

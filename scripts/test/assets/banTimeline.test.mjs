@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileBanTimeline } from "../../build/char/compileBanTimeline.mjs";
@@ -106,8 +105,7 @@ test("published Bugghost conflicting keys match first native BAN samples in ever
 	const source = parseBan( await loadDataAsset( state.animationPath ) );
 	const unique = [ ...new Set( source.frameTimesMs ) ].sort( ( a, b ) => a - b );
 	assert.ok( unique.length < source.frameCount, "fixture must retain its conflicting native timestamps" );
-	const publicRoot = CLIENT_PUBLIC_ROOT + "/";
-	const { json, values } = read( readPublishedAssetBytesSync( "/assets/npc/mob/dunhuang/bugghost.glb", publicRoot ) );
+	const { json, values } = read( readPublishedAssetBytesSync( "/assets/npc/mob/dunhuang/bugghost.glb" ) );
 	const animation = json.animations.find( clip => clip.name === "attack4" );
 	for ( const channel of animation.channels ) {
 		const bone = source.bones.find( bone => bone.name === json.nodes[channel.target.node].name );

@@ -21,13 +21,14 @@ import { assertPackIndexFits, decodeStoredMember, readPackPrefix, storedMemberBy
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
+import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 
 // One publication boundary for complete pack indexes. A valid hash for each
 // file does NOT prove a valid atlas: coordinates and pixels must be a pair.
 // Read candidate PACK bytes, never loose files (which may be a newer build).
 // Discover descriptors in the font namespace; image identity comes from the
 // descriptor, so adding a font does not require another filename allowlist.
-export async function validatePackedFontAtlases( index, publicRoot, { partial = false } = {} ) {
+export async function validatePackedFontAtlases( index, publicRoot = CLIENT_PUBLIC_ROOT, { partial = false } = {} ) {
 	const assets = new Map( index.assets.map( a => [ a.path, a ] ) );
 	const packs = new Map( index.groups.flatMap( g => g.packs ).map( p => [ p.path, p ] ) );
 	const cache = new Map();

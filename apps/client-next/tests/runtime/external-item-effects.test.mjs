@@ -10,21 +10,20 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
 import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { createEntities } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
 );
-const read = p => readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + p );
+const read = p => readPublishedAssetBytesSync( "/assets/" + p );
 const decoder = createEffectDecoder(),
 	named = decoder.decode( read( "skill/namedEffectRecords.json" ) ),
 	catalog = decoder.decode( read( "skill/effectRecords.json" ) );
@@ -82,7 +81,7 @@ function harness( item, typeFlags = 0x36c, recordOverride ) {
 		if ( !durations.has( efp ) ) {
 			durations.set(
 				efp,
-				programs.decode( readEffectCatalogSync( CLIENT_PUBLIC_ROOT ), efp ).model.clips[0].duration
+				programs.decode( readEffectCatalogSync(), efp ).model.clips[0].duration
 			);
 		}
 		return durations.get( efp );

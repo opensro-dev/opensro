@@ -7,7 +7,6 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { createProceduralEffect } = await import(
@@ -64,7 +63,7 @@ for ( const rig of [ "p_penguin01", "p_penguin02" ] ) {
 	test( rig + ": cast pose lifts flippers and keeps both feet planted", () => {
 		const decoder = createModelDecoder(),
 			original = decoder.character(
-				decoder.decode( readPublishedAssetBytesSync( "/assets/npc/cos/" + rig + ".glb", CLIENT_PUBLIC_ROOT ) )
+				decoder.decode( readPublishedAssetBytesSync( "/assets/npc/cos/" + rig + ".glb" ) )
 			);
 		const model = withPenguinBlizzard( { ...original, images: [] } ), pose = createCharacterPose( model );
 		assert.equal( model.nodes, original.nodes );

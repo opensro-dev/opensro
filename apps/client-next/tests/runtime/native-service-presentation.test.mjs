@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { alchemySelection, alchemyStoneRefusal, STONE_FAMILY_BITS } = await import(
 	"../../src/engine/foundation/ui/alchemy-selection.ts"
 );
@@ -253,7 +252,7 @@ test("stone placement refuses degree first, then family, and binds without publi
 test("constructor admission excludes dormant pages and auxiliary Guild dialogs", () => {
 	const read = name =>
 		decodeAuthoredLayout(
-			JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/" + name + ".json", "utf8" ) ),
+			readPublishedAssetJsonSync( "/assets/cif/layouts/" + name + ".json" ),
 			nativeWindowSections( name )
 		);
 	const guild = read( "ifguild" );
