@@ -85,17 +85,29 @@ const STORAGE_EXPANSION_QUESTIONS = {
 
 /*
 ================
+etcTid4
+
+A 3/3/<tid3> item's TID4, or -1 for any other type: bit 1 clear, TID1 3,
+TID2 3 and the given TID3 (already shifted, as TYPE_TID3_MALL).
+================
+*/
+function etcTid4( word: number, tid3: number ): number {
+	if ( (word & TYPE_NOT_ITEM_BIT) !== 0 ) return -1;
+	if ( (word & TYPE_TID1_MASK) !== TYPE_TID1_ETC ) return -1;
+	if ( (word & TYPE_TID2_MASK) !== TYPE_TID2_ETC ) return -1;
+	if ( (word & TYPE_TID3_MASK) !== tid3 ) return -1;
+	return (word >>> TYPE_TID4_SHIFT) & TYPE_TID4_MASK;
+}
+
+/*
+================
 mallTid4
 
 A 3/3/13 item's TID4, or -1 for any other type.
 ================
 */
 function mallTid4( word: number ): number {
-	if ( (word & TYPE_NOT_ITEM_BIT) !== 0 ) return -1;
-	if ( (word & TYPE_TID1_MASK) !== TYPE_TID1_ETC ) return -1;
-	if ( (word & TYPE_TID2_MASK) !== TYPE_TID2_ETC ) return -1;
-	if ( (word & TYPE_TID3_MASK) !== TYPE_TID3_MALL ) return -1;
-	return (word >>> TYPE_TID4_SHIFT) & TYPE_TID4_MASK;
+	return etcTid4( word, TYPE_TID3_MALL );
 }
 
 /*
@@ -125,13 +137,7 @@ not mallTid4's family (that one is TID3 13 only).
 ================
 */
 function holeUseQuestion( item: InventoryItem ): string | null {
-	const word = item.typeFlags;
-	if ( (word & TYPE_NOT_ITEM_BIT) !== 0 ) return null;
-	if ( (word & TYPE_TID1_MASK) !== TYPE_TID1_ETC ) return null;
-	if ( (word & TYPE_TID2_MASK) !== TYPE_TID2_ETC ) return null;
-	if ( (word & TYPE_TID3_MASK) !== TYPE_TID3_HOLE ) return null;
-	if ( ((word >>> TYPE_TID4_SHIFT) & TYPE_TID4_MASK) !== HOLE_TID4 ) return null;
-	return HOLE_USE_QUESTION;
+	return etcTid4( item.typeFlags, TYPE_TID3_HOLE ) === HOLE_TID4 ? HOLE_USE_QUESTION : null;
 }
 
 /*
