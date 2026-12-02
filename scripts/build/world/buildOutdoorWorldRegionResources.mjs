@@ -760,6 +760,7 @@ async function generateRegion( sector, region, run ) {
 		throw new Error( `outdoor ${regionId}: bundle at ${publicPath} does not verify against its blob` );
 	}
 	const info = await stat( outputPath );
+	const fields = outdoorRegionRecordFields( bundle, json );
 	const record = {
 		id: regionId,
 		builderHash: run.builderHash,
@@ -769,13 +770,13 @@ async function generateRegion( sector, region, run ) {
 		outputSha256,
 		outputSize: info.size,
 		outputMtimeMs: info.mtimeMs,
-		...outdoorRegionRecordFields( bundle, json )
+		...fields,
+		referenceDigests: await fingerprintRegionReferences(
+			fields.references,
+			run.outputPublicRoot,
+			run.referenceDigestCache
+		)
 	};
-	record.referenceDigests = await fingerprintRegionReferences(
-		record.references,
-		run.outputPublicRoot,
-		run.referenceDigestCache
-	);
 	// Inputs must not have moved during the build: a fresh
 	// signature, folded the same way, must reproduce the digest
 	// the bundle was built under.
@@ -1135,8 +1136,8 @@ async function bundleStands( region, outputPublicRoot, verifyRecords ) {
 	const bundlePath = publishedFile( region.bundlePublicPath, outputPublicRoot );
 	if ( !verifyRecords ) return exists( bundlePath );
 	const record = readRegionRecord( verifyRecords.recordsRoot, String( region.id ) );
-	return Boolean( record ) && record.builderHash === verifyRecords.builderHash &&
-		regionOutputStands( record, bundlePath );
+	if ( !record || record.builderHash !== verifyRecords.builderHash ) return false;
+	return regionOutputStands( record, bundlePath );
 }
 
 /*
