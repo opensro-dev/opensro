@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runConvertImages, textureConversionSkipped } from "../shared/convertImagesRunner.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
+import { readPublishedJsonBytesSync } from "../shared/compressionUtils.mjs";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
 import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan, parseCharacterBsr } from "../char/formats.mjs";
@@ -119,18 +120,23 @@ async function classifyBsr( bsrGamePath ) {
 /*
 ================
 listAreaRegionBundles
+
+Each area's region bundles, by their .json names. A bundle is published as
+its .json.gz alone (constants.mjs isGzipPrimaryJson), so the listing takes
+either form on disk and names each bundle once.
 ================
 */
-function listAreaRegionBundles() {
+export function listAreaRegionBundles( root = worldAssetsRoot ) {
 	const areas = new Map();
-	if ( !fs.existsSync( worldAssetsRoot ) ) return areas;
-	for ( const entry of fs.readdirSync( worldAssetsRoot, { withFileTypes: true } ) ) {
+	if ( !fs.existsSync( root ) ) return areas;
+	for ( const entry of fs.readdirSync( root, { withFileTypes: true } ) ) {
 		if ( !entry.isDirectory() || entry.name === "animated-objects" ) continue;
-		const areaDir = path.join( worldAssetsRoot, entry.name );
-		const bundles = fs
+		const areaDir = path.join( root, entry.name );
+		const names = fs
 			.readdirSync( areaDir )
-			.filter( ( name ) => /^region-[0-9a-f]+\.json$/i.test( name ) )
-			.map( ( name ) => path.join( areaDir, name ) );
+			.filter( ( name ) => /^region-[0-9a-f]+\.json(?:\.gz)?$/i.test( name ) )
+			.map( ( name ) => name.replace( /\.gz$/i, "" ) );
+		const bundles = [ ...new Set( names ) ].map( ( name ) => path.join( areaDir, name ) );
 		if ( bundles.length > 0 ) areas.set( entry.name, bundles );
 	}
 	return areas;
@@ -142,7 +148,7 @@ collectBundleBsrPaths
 ================
 */
 function collectBundleBsrPaths( bundlePath ) {
-	const bundle = JSON.parse( fs.readFileSync( bundlePath, "utf8" ) );
+	const bundle = JSON.parse( readPublishedJsonBytesSync( bundlePath ).toString( "utf8" ) );
 	const paths = new Set();
 	for ( const resource of bundle.objects?.resources?.bsr ?? [] ) {
 		for ( const branch of resource.branches ?? [ resource ] ) {
