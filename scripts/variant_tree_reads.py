@@ -21,7 +21,8 @@ is current whatever else moved, and replays its recorded effect.
 What the recorder cannot see makes a step opaque, and an opaque step
 keeps the chain key:
 
-  - a process it starts: the child's reads are its own;
+  - a process it starts: the child's reads are its own, unless the call
+    declares them (child_outputs.read_only(reads=));
   - code outside the checkout and the standard library (site-packages):
     an extension may read files without an audit event;
   - an access to the variant outside its content root, which no effect
@@ -37,7 +38,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import sysconfig
+
+import child_outputs
 
 # The audit events after which what a step read cannot be known.
 OPAQUE_EVENTS = frozenset({
@@ -65,6 +69,10 @@ PATH_TESTS = ("exists", "lexists", "isfile", "isdir", "islink", "isjunction")
 # Third-party code: running it makes a step opaque.
 PACKAGE_CODE = tuple(
 	os.path.normcase(path) for path in {sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]}
+)
+# The standard library, skipped when naming the code behind a call.
+STANDARD_LIBRARY = tuple(
+	os.path.normcase(path) for path in {sysconfig.get_paths()["stdlib"], sysconfig.get_paths()["platstdlib"]}
 )
 # How an opaque step is recorded in place of its reads.
 OPAQUE = "opaque"
@@ -152,7 +160,29 @@ class Recorder:
 				if position < len(args):
 					self.note(args[position])
 		elif event in OPAQUE_EVENTS:
-			self.opaque = self.opaque or f"ran {event}"
+			self.child(event, args)
+
+	# ================
+	# child
+	#
+	# A process, library or connection the recorder cannot follow. A
+	# library on the read-only list reads no tree file, and a child under
+	# a declaration that names its reads (child_outputs.read_only(reads=))
+	# reads those paths; its code is in the step's code key already (the
+	# reach of the scripts the step's Python names). Anything else leaves
+	# the reads unknown.
+	# ================
+	def child(self, event, args):
+		if event == "ctypes.dlopen" and args and child_outputs.read_only_library(args[0]):
+			return
+		declaration = child_outputs.active()
+		if declaration is None or declaration.reads is None:
+			# Named with the build code that made the call, so a step's log
+			# line says which call to declare.
+			self.opaque = self.opaque or f"ran {event}{caller_location()}"
+			return
+		for path in declaration.reads:
+			self.note(path)
 
 	# ================
 	# start
@@ -189,9 +219,17 @@ class Recorder:
 	# ================
 	def ran_code(self, files):
 		for path in files:
-			if path and os.path.normcase(path).startswith(PACKAGE_CODE):
-				self.opaque = self.opaque or f"ran installed package code {path}"
-				return
+			if not path:
+				continue
+			folded = os.path.normcase(path)
+			root = next((root for root in PACKAGE_CODE if folded.startswith(root)), None)
+			# A package on child_outputs' read-only list computes in memory
+			# (pycryptodome's pk2 Blowfish): it reads no tree file, as it
+			# writes none, so base keeps its reads.
+			if root is None or child_outputs.read_only_package(folded, root):
+				continue
+			self.opaque = self.opaque or f"ran installed package code {path}"
+			return
 
 	# ================
 	# reads
@@ -202,6 +240,24 @@ class Recorder:
 		if self.opaque is not None:
 			return OPAQUE
 		return {"paths": sorted(self.paths), "lists": sorted(self.lists)}
+
+
+# ================
+# caller_location
+#
+# " at <file>:<line>" for the innermost frame of the build's own code
+# (outside the standard library, installed packages and this module),
+# or "" when there is none.
+# ================
+def caller_location() -> str:
+	own = os.path.normcase(os.path.abspath(__file__))
+	frame = sys._getframe(1)
+	while frame is not None:
+		path = os.path.normcase(os.path.abspath(frame.f_code.co_filename))
+		if path != own and not path.startswith(PACKAGE_CODE + STANDARD_LIBRARY):
+			return f" at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}"
+		frame = frame.f_back
+	return ""
 
 
 #============================================================================

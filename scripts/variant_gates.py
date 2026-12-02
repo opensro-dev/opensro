@@ -23,7 +23,8 @@ from pathlib import Path
 from variant_files import TEXTDATA, log, log_omitted_links, replace_file
 import pharaoh_temple as temple
 import published_ids
-from alexandria_map_tables import append_rows, native_text_row
+from alexandria_map_tables import native_text_row
+from alexandria_npcs import append_rows
 import build_env  # noqa: E402
 
 # Port-only, not native: the city's gates and ferry, plus the two authored
@@ -127,7 +128,7 @@ def free_building_ids(taken, count):
 # gate took the id a fox pet held (#4004).
 # ================
 def gate_building_taken(buildings_raw, text_root, character_shard, allocated):
-	held = published_ids.taken_objects(text_root, (character_shard, "teleportbuilding.txt"))
+	held = published_ids.taken_objects(text_root, (character_shard, "teleportbuilding.txt"), BUILDING_ID_LIMIT)
 	held |= by_ids(buildings_raw) | {int(identity) for identity in allocated.values()}
 	return {str(identity) for identity in held}
 
@@ -371,7 +372,10 @@ def add_gates(vsro_root, native, out):
 		buildings = temple.TELEPORTER_CODES
 	# The ids the buildings must not take: every object row of the trees,
 	# and every released id, whose items later steps add (the pin).
-	taken = published_ids.occupied_objects(native / textdata) | published_ids.taken_objects(out / textdata)
+	# Every consumer tests building ids, all under BUILDING_ID_LIMIT
+	# (building_identities, free_building_ids).
+	taken = published_ids.occupied_objects(native / textdata) | published_ids.taken_objects(
+		out / textdata, below=BUILDING_ID_LIMIT)
 	merged, summary = merge_gate_tables(
 		tables, vsro, codes=codes, level_cap=level_cap, flatten=TEMPLE_GATE_CODES, taken=taken,
 		buildings=buildings

@@ -21,17 +21,11 @@ later art.
 ===========================================================================
 */
 import { readFileSync } from "node:fs";
-import path from "node:path";
 
-import { stateRootOf } from "../../lib/generatedRoot.mjs";
 import { gameRoot } from "../world/paths.mjs";
+import { VARIANT_STAMP_FORMAT, variantStampPath } from "./treeIdentity.mjs";
 
 export const VSRO_ROOT_ENV = "SRO_VSRO_ROOT";
-
-// variant_stamp.py: tree_state_root(variant) / STAMP_NAME, format tag. A
-// variant record the release road reads at its fixed place, not a layout entry.
-const VARIANT_STAMP_NAME = "variant-stamp.json";
-const VARIANT_STAMP_FORMAT = "sro-variant-stamp";
 
 /*
 ================
@@ -45,14 +39,14 @@ there but unreadable throws: guessing would bring the quiet skip back.
 export function stampedVsroRoot( variantRoot = gameRoot ) {
 	let text;
 	try {
-		text = readFileSync( path.join( stateRootOf( variantRoot ), VARIANT_STAMP_NAME ), "utf8" );
+		text = readFileSync( variantStampPath( variantRoot ), "utf8" );
 	} catch ( error ) {
 		if ( error.code === "ENOENT" ) return "";
 		throw error;
 	}
 	const stamp = JSON.parse( text );
 	if ( stamp?.format !== VARIANT_STAMP_FORMAT ) {
-		throw Error( `${path.join( stateRootOf( variantRoot ), VARIANT_STAMP_NAME )} is not a variant stamp` );
+		throw Error( `${variantStampPath( variantRoot )} is not a variant stamp` );
 	}
 	const vsro = stamp.inputs?.arguments?.vsro;
 	return typeof vsro === "string" ? vsro.trim() : "";

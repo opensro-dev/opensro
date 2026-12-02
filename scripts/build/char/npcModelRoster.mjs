@@ -27,6 +27,7 @@ import { resolveOnDiskPathSync } from "../world/io.mjs";
 import { dataExtractedRoot, rebuildRoot as repositoryRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
+import { gitRootLines } from "../shared/treeIdentity.mjs";
 
 const textdataDir = retailTextdataRoot;
 
@@ -51,6 +52,11 @@ const evidenceTools = new Map();
 const rosterExports = new Map();
 const EVIDENCE_TOOL_ROOT = buildStatePath( "sro-evidence" );
 const EVIDENCE_TOOL_STALE_MS = 60 * 60 * 1000;
+// serverExportsKey under the identity of what the exports read
+// (serverExportsInputs), one record per server tree.
+const EXPORTS_KEY_CACHE_VERSION = 1;
+// The environment an export may read: the shard flags and Go's own.
+const EXPORT_ENV_PREFIXES = [ "SRO_", "GO", "CGO_" ];
 
 /*
 ================
@@ -384,4 +390,85 @@ export function enabledCosReferences( rows ) {
 		Number( cols[CHARACTERDATA_TYPE_ID4] ) >= COS_BAND_FIRST &&
 		Number( cols[CHARACTERDATA_TYPE_ID4] ) <= COS_BAND_LAST
 	).map( ( [codename, cols] ) => ({ codename, refObjId: Number( cols[CHARACTERDATA_REF_OBJ_ID] ) }) );
+}
+
+/*
+================
+serverExportsInputs
+
+The identity of everything the exports read: the server tree's sources
+(git), the textdata they parse (each file's size and mtime: 170 files),
+the Go toolchain on PATH, and every SRO_/GO environment variable. null
+when the server tree is outside a git work tree: then the exports run.
+================
+*/
+async function serverExportsInputs( serverRoot ) {
+	const sources = await gitRootLines( { label: "server", absolutePath: serverRoot } );
+	if ( sources === null ) return null;
+	const hash = createHash( "sha256" );
+	for ( const line of sources.sort() ) {
+		hash.update( `${line}
+` );
+	}
+	const names = fs.existsSync( textdataDir ) ? fs.readdirSync( textdataDir ).sort() : [];
+	for ( const name of names ) {
+		const fileStat = fs.statSync( path.join( textdataDir, name ), { bigint: true } );
+		hash.update( `textdata/${name}|${fileStat.size}|${fileStat.mtimeNs}
+` );
+	}
+	hash.update( `textdata|${names.length}
+` );
+	const extension = process.platform === "win32" ? ".exe" : "";
+	for ( const folder of (process.env.PATH ?? "").split( path.delimiter ) ) {
+		const go = path.join( folder, `go${extension}` );
+		if ( !folder || !fs.existsSync( go ) ) continue;
+		const goStat = fs.statSync( go, { bigint: true } );
+		hash.update( `go|${go}|${goStat.size}|${goStat.mtimeNs}
+` );
+		break;
+	}
+	const env = Object.keys( process.env ).filter( name => EXPORT_ENV_PREFIXES.some( p => name.startsWith( p ) ) );
+	for ( const name of env.sort() ) {
+		hash.update( `env|${name}=${process.env[name]}
+` );
+	}
+	hash.update( `tomb|${qinshiTombCombatEnabled() ? "on" : "off"}
+` );
+	return hash.digest( "hex" );
+}
+
+/*
+================
+cachedServerExportsKey
+
+serverExportsKey, kept beside the identity of its inputs: building the
+tool and running four exports cost 3.3 s of every fingerprint (#4337),
+for a key that moves only when the server's sources, the textdata, the
+toolchain or the flags do. A miss runs the exports and records the key.
+================
+*/
+export async function cachedServerExportsKey() {
+	const serverRoot = path.resolve(
+		process.env.SRO_SERVER_SOURCE_ROOT ?? path.join( repositoryRoot, "apps", "server" )
+	);
+	const inputs = await serverExportsInputs( serverRoot );
+	if ( inputs === null ) return serverExportsKey();
+	const tag = createHash( "sha256" ).update( serverRoot ).digest( "hex" ).slice( 0, 12 );
+	const recordPath = buildStatePath( `server-exports-key-${tag}.json` );
+	try {
+		const recorded = JSON.parse( fs.readFileSync( recordPath, "utf8" ) );
+		if ( recorded.version === EXPORTS_KEY_CACHE_VERSION && recorded.inputs === inputs ) return recorded.key;
+	} catch {
+		// No record, or a torn one: run the exports.
+	}
+	const key = serverExportsKey();
+	fs.mkdirSync( path.dirname( recordPath ), { recursive: true } );
+	const temporary = `${recordPath}.${process.pid}.tmp`;
+	fs.writeFileSync(
+		temporary,
+		`${JSON.stringify( { version: EXPORTS_KEY_CACHE_VERSION, inputs, key } )}
+`
+	);
+	fs.renameSync( temporary, recordPath );
+	return key;
 }

@@ -190,19 +190,6 @@ def kind_of(family, rows):
 
 
 # ================
-# previous_targets
-#
-# A marker's identity map, so a rebuilt import keeps the identities it
-# already handed out (the avatar marker's rule).
-# ================
-def previous_targets(prior):
-	result = {}
-	for code, entry in prior.get("idMap", {}).items():
-		result[code] = int(entry["target"]) if isinstance(entry, dict) else int(entry)
-	return result
-
-
-# ================
 # select_pets
 #
 # later_chars / later_items are full row lists from one later source;
@@ -264,7 +251,7 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 		staged = [row[characters.CODENAME_COLUMN] for _, _, rows, _ in chosen for row in rows]
 		staged += [row[items.CODENAME] for _, _, _, linked in chosen for row in linked]
 		held, previous = published_ids.overlay(pinned, staged, taken_ids, previous)
-		taken_ids |= held
+		taken_ids = published_ids.Taken(taken_ids, held)
 	targets = {}
 
 	def claim(code, source_id):
@@ -274,7 +261,7 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 		elif source_id not in taken_ids:
 			targets[code] = source_id
 		else:
-			fresh = max(taken_ids) + 1 if taken_ids else 1
+			fresh = published_ids.top(taken_ids) + 1
 			while fresh in taken_ids:
 				fresh += 1
 			targets[code] = fresh
@@ -757,7 +744,7 @@ def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=Non
 		prior = read_marker(output, source)
 		char_rows, item_rows, report = select_pets(
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
-			previous=previous_targets(prior), missing=missing,
+			previous=mall_authoring.previous_targets(prior), missing=missing,
 			reserved_ids=published_ids.occupied_objects(Path(output) / TEXT_ROOT, (source["char_shard"], source["item_shard"])), pinned=published_ids.published(published_ids.OBJECTS))
 		if char_rows:
 			if client_skills is None:
@@ -813,7 +800,7 @@ def add_archive_pets(native, output, earlier_codes=(), env=None):
 	prior = read_marker(output, ARCHIVE_SOURCE)
 	char_rows, item_rows, report = select_pets(
 		native_chars, native_items, set(earlier_codes), later_chars, later_items,
-		previous=previous_targets(prior), missing=missing,
+		previous=mall_authoring.previous_targets(prior), missing=missing,
 		reserved_ids=published_ids.occupied_objects(Path(output) / TEXT_ROOT, (ARCHIVE_SOURCE["char_shard"], ARCHIVE_SOURCE["item_shard"])), pinned=published_ids.published(published_ids.OBJECTS))
 	if char_rows:
 		# An archive that ships no skilldata cannot feed fighters; merge

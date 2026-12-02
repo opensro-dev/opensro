@@ -27,6 +27,7 @@ import {
 } from "../helpers/scene-golden.mjs";
 import { SCENE_SCRIPTS } from "../helpers/scene-scripts.mjs";
 import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const ASSETS_HERE = publishedAssetExistsSync( "/assets/fonts/native-ui-font-atlas.json" );
@@ -44,6 +45,10 @@ sceneSkip
 */
 function sceneSkip( name ) {
 	if ( !ASSETS_HERE ) return "needs the generated asset tree";
+	// The goldens record native GDI text layout byte for byte; a FreeType
+	// atlas legitimately lays a few strings out differently (#4999).
+	const fontSkip = nativeFontLayoutSkip();
+	if ( fontSkip ) return fontSkip;
 	if ( EXPANDED_BUILD && NATIVE_SCENES.has( name ) ) {
 		return "native scene: this build adds the Alexandria and cap-110 content";
 	}

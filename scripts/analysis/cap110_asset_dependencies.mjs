@@ -3,7 +3,8 @@
 
 cap110_asset_dependencies.mjs - equipment closure through shared parsers
 
-Reads JSON resources from stdin and returns their direct dependencies. Binary
+Reads JSON resources from stdin and returns, in order, each one's direct
+dependencies or the error its parse raised (outcome). Binary
 payloads are base64 data, never code. The importer resolves each dependency
 against native assets first and then the owner's later archives. This checks
 resource framing and existence, not browser rendering or combat behavior.
@@ -104,5 +105,25 @@ function dependencies( resource ) {
 	return [ ...paths ].sort().concat( [ ...particles ].sort().map( path => ({ archive: "Particles", path }) ) );
 }
 
+/*
+================
+outcome
+
+One resource's answer: { dependencies } or { error }, the message of
+the parse that refused it. One refused file no longer fails its batch.
+The importer then needs one run per batch, where it split a failing batch
+in halves (about 170 s of the v1.696 Arabia closure). The message holds
+no stack: stacks name this checkout's paths, and outcomes are kept by
+content (cap110_item_import.audit_outcomes).
+================
+*/
+function outcome( resource ) {
+	try {
+		return { dependencies: dependencies( resource ) };
+	} catch ( error ) {
+		return { error: error instanceof Error ? error.message : String( error ) };
+	}
+}
+
 const resources = JSON.parse( readFileSync( 0, "utf8" ) );
-process.stdout.write( JSON.stringify( resources.map( dependencies ) ) );
+process.stdout.write( JSON.stringify( resources.map( outcome ) ) );

@@ -12,7 +12,6 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import cap110_quest_tables as quest_tables  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
 
 
 # ================
@@ -105,16 +104,6 @@ class QuestTablesTest(unittest.TestCase):
 		got = quest_tables.text_symbols([[row("SN_TALK_QNO_CH_HWAN_1_1_01"), row("SN_TALK_QNO_EU_IVY_1_01"), row("SN_NPC_SD_M_AREA_SENMUTE_QS")],
 			[row("SN_TALK_QNO_CH_HWAN_1_1_01"), row("SN_QNO_SD_HW_002")]])
 		self.assertEqual(got, ("SN_TALK_QNO_CH_HWAN_1_1_01", "SN_NPC_SD_M_AREA_SENMUTE_QS", "SN_QNO_SD_HW_002"))
-
-	# ================
-	# test_dropping_rows_returns_the_original_bytes_with_or_without_a_final_newline
-	# ================
-	def test_dropping_rows_returns_the_original_bytes_with_or_without_a_final_newline(self):
-		for ending in ("", "\r\n"):
-			native = table("1\t1\tA", "1\t2\tB") + ending.encode("utf-16-le")
-			appended = table("1\t1\tA", "1\t2\tB" + (ending or "\r\n"), "1\t9\tNEW")
-			self.assertEqual(quest_tables.drop_rows(appended, 1, {"9"}, bool(ending)), native)
-			self.assertEqual(len(tables.table_rows(quest_tables.drop_rows(appended, 1, {"9"}, bool(ending)))), 2)
 
 
 if __name__ == "__main__":

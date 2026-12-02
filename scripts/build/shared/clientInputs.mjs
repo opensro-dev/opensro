@@ -27,7 +27,21 @@ export const EXTRACTED_FOLDERS = [
 	"Particles_extracted",
 	"Music_mp3"
 ];
-export const PREPARATION_MANIFEST = path.join( extractedRoot, ".opensro-preparation.json" );
+// prepare_client_resources.py MANIFEST_NAME: the extraction's own record.
+const PREPARATION_RECORD = ".opensro-preparation.json";
+
+/*
+================
+preparationRecordPath
+
+The record prepare_client_resources.py writes into an extracted tree: the
+default game root's, or a variant's.
+================
+*/
+export function preparationRecordPath( root = extractedRoot ) {
+	return path.join( root, PREPARATION_RECORD );
+}
+export const PREPARATION_MANIFEST = preparationRecordPath();
 // The Python modules of scripts/requirements-build.txt: import name, pip name, and
 // whether the resource build itself imports it (Crypto serves only prepare).
 export const PYTHON_BUILD_MODULES = [

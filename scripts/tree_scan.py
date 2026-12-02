@@ -30,8 +30,8 @@ from pathlib import Path
 # on a cold cache, and a pool past this gains nothing on one disk.
 MAX_STAT_THREADS = 32
 
-# Paths handed to a thread at a time: per-path dispatch would cost more
-# than the stat it runs.
+# Paths handed to a thread at a time (stat_batch): per-path dispatch
+# would cost more than the stat it runs.
 STAT_CHUNK = 512
 
 
@@ -75,6 +75,18 @@ def scan_files(root: Path, skip: frozenset[str] | tuple[str, ...] = ()) -> list[
 	if not files:
 		return []
 	threads = min(MAX_STAT_THREADS, (os.cpu_count() or 1) * 2)
+	paths = [absolute for _, absolute in files]
+	# One task a batch: ThreadPoolExecutor.map ignores chunksize (it
+	# serves process pools only), so the old map made one future per
+	# file, 58k of them for the native tree.
+	batches = [paths[start:start + STAT_CHUNK] for start in range(0, len(paths), STAT_CHUNK)]
 	with ThreadPoolExecutor(threads) as pool:
-		stats = list(pool.map(os.stat, (absolute for _, absolute in files), chunksize=STAT_CHUNK))
+		stats = [stat for batch in pool.map(stat_batch, batches) for stat in batch]
 	return [(relative, Path(absolute), stat) for (relative, absolute), stat in zip(files, stats)]
+
+
+# ================
+# stat_batch
+# ================
+def stat_batch(paths: list[str]) -> list[os.stat_result]:
+	return [os.stat(path) for path in paths]

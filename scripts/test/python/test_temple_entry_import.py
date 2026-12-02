@@ -6,7 +6,6 @@ test_temple_entry_import.py - bounded import and reference-remap contracts
 ===========================================================================
 """
 import script_paths  # noqa: F401
-import copy
 import json
 import tempfile
 import unittest
@@ -15,6 +14,7 @@ from unittest import mock
 
 import later_fixtures
 import later_tables
+import cap110_monsters as cap110
 from test_hunting2_import import later_row, skill_row
 
 import temple_entry_import as entry
@@ -36,20 +36,6 @@ class TempleEntryImportTest(unittest.TestCase):
 			self.assertTrue(forgotten_world_drop(monster, item))
 			self.assertFalse(forgotten_world_drop(monster + "_OTHER", item))
 			self.assertFalse(forgotten_world_drop(monster, item + "_OTHER"))
-
-	# ================
-	# test_summon_remap
-	# ================
-	def test_summon_remap(self):
-		row = ["0"] * 106
-		row[69] = str(entry.SUMMON_TAG)
-		row[70:78] = ["36048", "1", "4", "6", "36048", "1", "1", "1"]
-		before = copy.deepcopy(row)
-		entry.remap_summons([row], {36048: 99001})
-		self.assertEqual(row[70:78], ["99001", "1", "4", "6", "99001", "1", "1", "1"])
-		self.assertEqual(row[:70], before[:70])
-		with self.assertRaisesRegex(ValueError, "unimported"):
-			entry.remap_summons([before], {})
 
 	# ================
 	# test_off_and_pairing
@@ -107,7 +93,7 @@ class TempleEntryImportTest(unittest.TestCase):
 				if index < 7:
 					row[89] = str(32101 + index)
 					skill = skill_row(32101 + index, "MSKILL_ENTRY_" + str(index))
-					skill[69] = str(entry.SUMMON_TAG)
+					skill[69] = str(cap110.SUMMON_TAG)
 					skill[70:78] = [str(36048 + index), "1", "4", "6", str(36048 + index), "1", "1", "1"]
 					skills.append(skill)
 				kinds.append(row)

@@ -5,7 +5,12 @@ export default {
 	stripTypes: true,
 	setupFiles: [],
 	files: [
+		"scripts/test/world/outdoorEndToEnd.test.mjs",
+		"scripts/test/world/outdoorFileDigests.test.mjs",
 		"scripts/test/world/outdoorInputSetKey.test.mjs",
+		"scripts/test/world/outdoorRegionRecords.test.mjs",
+		"scripts/test/world/outdoorRouting.test.mjs",
+		"scripts/test/world/outdoorSharedStores.test.mjs",
 		"scripts/test/world/outdoorWorldRegionResources.test.mjs"
 	]
 };

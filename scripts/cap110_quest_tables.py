@@ -43,6 +43,7 @@ import cap110_quest_monsters as quest_monsters
 import import_vsro_alexandria as tables
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
+import arabia_quest_tables
 
 MARKER = ".opensro-cap110-quest-tables.json"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
@@ -110,21 +111,6 @@ def text_symbols(later_texts):
 
 
 # ================
-# drop_rows
-#
-# The raw table without the lines whose key column is in owned. The table's
-# own final line ending comes back as it was (a table without one keeps none),
-# so the native bytes return exactly.
-# ================
-def drop_rows(raw, key_column, owned, ended):
-	lines = tables.decode_table(raw).split("\r\n")
-	kept = [line for line in lines if not (len(line.split("\t")) > key_column and line.split("\t")[key_column] in owned)]
-	while kept and kept[-1] == "":
-		kept.pop()
-	return b"\xff\xfe" + ("\r\n".join(kept) + ("\r\n" if ended else "")).encode("utf-16-le")
-
-
-# ================
 # remove_owned
 #
 # What a previous on build left: the appended rows of the three tables, and the
@@ -134,7 +120,7 @@ def remove_owned(text_root, prior):
 	for name, keys in prior.get("rows", {}).items():
 		path = text_root / name
 		if path.exists():
-			write_atomically(path, drop_rows(path.read_bytes(), KEYS[name], set(keys), prior["ended"][name]))
+			write_atomically(path, arabia_quest_tables.drop_rows(path.read_bytes(), KEYS[name], set(keys), prior["ended"][name]))
 	record = prior.get("text")
 	path = text_root / TEXT_FILE
 	if record and path.exists():

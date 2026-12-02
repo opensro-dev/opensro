@@ -37,6 +37,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import child_outputs
 import import_vsro_alexandria as stage1
 import later_tables
 import prepare_client_resources as prepare
@@ -490,10 +491,14 @@ def convert_tracks(vsro_root, tracks, out):
 				source = Path(scratch) / Path(track).name
 				source.write_bytes(sro_pk2.payload(data, entry))
 				partial = Path(scratch) / target.name
-				subprocess.run(
-					[ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), *prepare.MUSIC_ENCODER_ARGS, str(partial)],
-					check=True
-				)
+				# ffmpeg writes only its partial file in the scratch folder,
+				# outside the tree; the tree's copy is written below, in Python.
+				# It reads only the scratch source, also outside the tree.
+				with child_outputs.read_only(reads=()):
+					subprocess.run(
+						[ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), *prepare.MUSIC_ENCODER_ARGS, str(partial)],
+						check=True
+					)
 				write_atomically(target, partial.read_bytes())
 				converted.append(target.name)
 	finally:
