@@ -64,6 +64,11 @@ const cacheRoot = characterTextureRoot;
 const GENERATOR_HASHES = Object.fromEntries( [ D3DX, PORTABLE ].map( kind => [ kind, generatorHash( kind ) ] ) );
 const LEDGER_FORMAT = "sro-native-character-texture-ledger";
 const LEDGER_VERSION = 1;
+// An entry no verdict names is pruned once no build has touched it for this
+// long: trees share the cache folder, so the age keeps a concurrent build
+// of an older branch (another generator, other names) from losing entries
+// it is still using (#5029, the block-texture rule of #5033).
+const PRUNE_MAX_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 const LEDGER_PATH = buildStatePath( "native-character-texture-ledger.json" );
 const HASH_CACHE_PATH = buildStatePath( "native-character-texture-hash-cache.json" );
 // The validation rules live in this file, so its bytes void the ledger.
@@ -348,6 +353,37 @@ export async function saveSweep( { hashCache, ledgerPath, verdicts } ) {
 
 /*
 ================
+pruneUnnamedTextures
+
+Remove the folder's .texture entries that no verdict of the written ledger
+names as its target, once they have been idle for PRUNE_MAX_IDLE_MS. A
+named entry is kept however old it is; the idle guard exists because trees
+share this folder, and a concurrent build under another generator names
+entries this ledger cannot know (#5029: a dead 10-09 generation of 6,267
+files sat here). Entries this sweep is about to generate do not exist yet
+and are confirmed by the next sweep, so they are never at risk. root names
+another cache folder (tests). Returns the removed file names.
+================
+*/
+export async function pruneUnnamedTextures( verdicts, root = cacheRoot, now = Date.now() ) {
+	const named = new Set();
+	for ( const verdict of Object.values( verdicts ) ) {
+		if ( verdict.target ) named.add( verdict.target );
+	}
+	const removed = [];
+	for ( const name of await fs.promises.readdir( root ) ) {
+		if ( !name.endsWith( ".texture" ) || named.has( name ) ) continue;
+		const entry = path.join( root, name );
+		const entryStat = await fs.promises.stat( entry ).catch( () => null );
+		if ( !entryStat?.isFile() || now - entryStat.mtimeMs <= PRUNE_MAX_IDLE_MS ) continue;
+		await fs.promises.rm( entry, { force: true } );
+		removed.push( name );
+	}
+	return removed;
+}
+
+/*
+================
 buildNativeCharacterTextures
 
 Generate missing content-addressed entries in one generator session (D3DX
@@ -406,6 +442,10 @@ export async function buildNativeCharacterTextures( options = {} ) {
 		}
 		const pending = await pendingTextures( entries, process.platform, selectMipGenerator );
 		await saveSweep( { hashCache, ledgerPath, verdicts } );
+		const pruned = await pruneUnnamedTextures( verdicts );
+		if ( pruned.length ) {
+			console.log( "Native character textures: pruned " + pruned.length + " unnamed cache entries" );
+		}
 		if ( !pending ) return;
 		const kind = pending.kind;
 		const jobs = pending.items.map( ( { source, bytes } ) => {
