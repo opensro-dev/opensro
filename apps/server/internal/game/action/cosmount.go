@@ -78,3 +78,20 @@ world poses it from the first frame.
 func rideNewVehicle(pet *enterworld.CharacterCOS) {
 	pet.Mounted = true
 }
+
+/*
+================
+forgetUnrestoredRide
+
+No ride stands in the world for this record (restore found nothing to
+bring back beside its owner), so its claim to be ridden is cleared.
+Returns whether the record changed.
+================
+*/
+func forgetUnrestoredRide(pet *enterworld.CharacterCOS) bool {
+	if pet == nil || !pet.Mounted {
+		return false
+	}
+	pet.Mounted = false
+	return true
+}

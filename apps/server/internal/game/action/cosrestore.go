@@ -121,8 +121,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			// No ride is restored beside the owner, so the record must
 			// not claim one: a mounted claim with no ride in the world
 			// refuses every on-foot ground command (#5167).
-			if pet.Mounted {
-				pet.Mounted = false
+			if forgetUnrestoredRide(pet) {
 				changed = true
 			}
 			return changed
