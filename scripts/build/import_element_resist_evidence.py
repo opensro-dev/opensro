@@ -31,8 +31,8 @@ import sys
 from pathlib import Path
 
 
-from content import alexandria_npcs as npcs  # noqa: E402
-from content import later_tables  # noqa: E402
+from content import alexandria_npcs as npcs
+from content import later_tables
 
 OUTPUT = npcs.CARRIED_RESISTS
 FORMAT = npcs.CARRIED_RESISTS_FORMAT

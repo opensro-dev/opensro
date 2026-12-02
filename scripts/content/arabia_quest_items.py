@@ -39,7 +39,7 @@ from content import later_world_import
 from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 
 MARKER = ".opensro-arabia-quest-items.json"
 OUTPUT_SHARD = "itemdata_200001.txt"

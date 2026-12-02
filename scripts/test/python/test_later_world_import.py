@@ -14,7 +14,7 @@ their public add functions, pinned below.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import dataclasses
 import json
 import os
@@ -24,15 +24,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import hunting2_import as hunting2  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import later_world_import as later  # noqa: E402
-from content import later_world_population as population  # noqa: E402
-from content import muhan_import as muhan  # noqa: E402
-from content import alexandria_npcs as characters  # noqa: E402
-from cap110 import cap110_monsters as cap110  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from content import later_tables  # noqa: E402
+from content import hunting2_import as hunting2
+from content import jupiter_import as jupiter
+from content import later_world_import as later
+from content import later_world_population as population
+from content import muhan_import as muhan
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
+from content import later_tables
 
 
 # ================

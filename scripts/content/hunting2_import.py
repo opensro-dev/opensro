@@ -63,7 +63,7 @@ from core.prepare_client_resources import write_atomically
 from core import shard_switch
 from content import later_tables
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_HUNTING2"
 MARKER = ".opensro-hunting2.json"

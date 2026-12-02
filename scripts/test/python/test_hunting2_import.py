@@ -9,9 +9,9 @@ exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
+from core import pin_file
 from content import later_tables
-import later_fixtures  # noqa: E402
+import later_fixtures
 import hashlib
 import json
 import os
@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import hunting2_import as hunting2  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
+from content import hunting2_import as hunting2
+from content import jupiter_import as jupiter
 
 REGION_A = 25000
 REGION_B = 25001

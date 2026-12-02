@@ -41,7 +41,7 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
 from variant import variant_files
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_PHARAOH_TEMPLE"
 

@@ -52,7 +52,7 @@ from vsro.import_vsro_alexandria import archive_index
 from vsro.import_vsro_tomb_minimap import ddj_payload
 from core.pin_file import require_pinned_archive
 from core.sro_paths import PUBLIC_ROOT, V1696_ARCHIVE_PINS
-from core import build_env  # noqa: E402
+from core import build_env
 
 PIN_FILE = V1696_ARCHIVE_PINS
 CATALOG = PUBLIC_ROOT / "assets" / "data" / "worldmap-guide.json"

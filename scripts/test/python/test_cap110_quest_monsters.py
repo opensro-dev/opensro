@@ -11,8 +11,8 @@ They follow the quest switch and the level cap.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-from cap110 import cap110_quest_monsters as quest_monsters  # noqa: E402
-from cap110 import cap110_skill_effects as effects  # noqa: E402
+from cap110 import cap110_quest_monsters as quest_monsters
+from cap110 import cap110_skill_effects as effects
 
 
 # ================

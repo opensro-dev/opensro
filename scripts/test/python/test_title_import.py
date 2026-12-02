@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from content import title_import as titles  # noqa: E402
+from content import title_import as titles
 
 REF_TEXT = "\n".join([
 	"2\tTITLE_NORMAL_INVESTMENT_TRADE_03\t0\tSN_TITLE_NORMAL_INVESTMENT_TRADE_03\t0\t0\tNULL\tNULL",

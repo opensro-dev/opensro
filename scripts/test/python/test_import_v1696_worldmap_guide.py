@@ -19,8 +19,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from vsro import import_v1696_worldmap_guide as guide  # noqa: E402
-from vsro import import_vsro_worldmap_buttons as buttons  # noqa: E402
+from vsro import import_v1696_worldmap_guide as guide
+from vsro import import_vsro_worldmap_buttons as buttons
 
 MONSTER_MAIN = ["1", "k", "FIELD_CHINA", "field", "main", "10100", "10800", "10100", "0", "0", "0", "0", "0", "0",
 	"xxx", "1", "0"]

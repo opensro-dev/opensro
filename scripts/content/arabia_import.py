@@ -88,30 +88,30 @@ import hashlib
 import json
 from pathlib import Path
 
-from content import alexandria_npcs as characters  # noqa: E402
-from variant import variant_files as variant  # noqa: E402
-from variant import variant_gates  # noqa: E402
-from cap110 import cap110_monsters as monsters  # noqa: E402
-from cap110 import cap110_skill_effects as effects  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from core import published_ids  # noqa: E402
-from core import skilldata_enc as skill_tables  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from content.alexandria_map_tables import later_zone_rows, native_text_row, overview_box  # noqa: E402
-from content.arabia_map_tiles import (  # noqa: E402
+from content import alexandria_npcs as characters
+from variant import variant_files as variant
+from variant import variant_gates
+from cap110 import cap110_monsters as monsters
+from cap110 import cap110_skill_effects as effects
+from vsro import import_vsro_alexandria as tables
+from core import published_ids
+from core import skilldata_enc as skill_tables
+from core import sro_pk2
+from content.alexandria_map_tables import later_zone_rows, native_text_row, overview_box
+from content.arabia_map_tiles import (
 	import_map_labels,
 	import_map_tiles,
 	map_tile_paths,
 	remove_map_labels,
 	restore_map_tiles,
 )
-from content import arabia_quest_items  # noqa: E402
-from content import arabia_quest_tables  # noqa: E402
-from content import later_tables  # noqa: E402
-from content.arabia_gates import building_model_seeds, prepare_gates  # noqa: E402
-from content.arabia_people import SPEECH_ENGLISH, later_speech_texts, npc_placements, speech_english  # noqa: E402
-from core.prepare_client_resources import write_atomically  # noqa: E402
-from content.skytemple_import import (  # noqa: E402
+from content import arabia_quest_items
+from content import arabia_quest_tables
+from content import later_tables
+from content.arabia_gates import building_model_seeds, prepare_gates
+from content.arabia_people import SPEECH_ENGLISH, later_speech_texts, npc_placements, speech_english
+from core.prepare_client_resources import write_atomically
+from content.skytemple_import import (
 	copy_resource_closure,
 	copy_sector_navmesh,
 	later_object_texts,
@@ -122,11 +122,11 @@ from content.skytemple_import import (  # noqa: E402
 	remove_owned as shared_remove_owned,
 	verify_archives,
 )
-from build.isror_nest_table import require_native_nest_table  # noqa: E402
-from content.later_world_import import missing_export  # noqa: E402
-from core.sro_paths import trees_overlap  # noqa: E402
-from core import build_env  # noqa: E402
-from content.skytemple_gates import format_coord  # noqa: E402
+from build.isror_nest_table import require_native_nest_table
+from content.later_world_import import missing_export
+from core.sro_paths import trees_overlap
+from core import build_env
+from content.skytemple_gates import format_coord
 
 FLAG = "SRO_ARABIA"
 NESTS_ENV = "SRO_ARABIA_NESTS"

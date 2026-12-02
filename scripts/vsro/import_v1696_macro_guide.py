@@ -20,7 +20,7 @@ from core.convert_images import extract_ddj_payload, save_image_payload
 from vsro.import_vsro_alexandria import archive_index
 from core.pin_file import require_pinned_archive
 from core.sro_paths import PUBLIC_ROOT, V1696_ARCHIVE_PINS
-from core import build_env  # noqa: E402
+from core import build_env
 
 PIN_FILE = V1696_ARCHIVE_PINS
 # OnCreate at 0xab8fe0 pushes this one path; no mecro_1 exists in Media.pk2.

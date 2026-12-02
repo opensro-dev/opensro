@@ -85,7 +85,7 @@ from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import V1696_ARCHIVE_PINS
 
 # The server's switch for the event these rows serve; it gates spawns and

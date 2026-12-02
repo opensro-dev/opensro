@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 import tempfile
 
-from core import build_env  # noqa: E402
-from content import later_mall_goods as goods  # noqa: E402
+from core import build_env
+from content import later_mall_goods as goods
 
 NONE = ["-1", "xxx"] * 4
 

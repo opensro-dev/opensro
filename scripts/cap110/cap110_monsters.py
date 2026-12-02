@@ -53,7 +53,7 @@ from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_CAP110_MONSTERS"
 SOURCE_ENV = "SRO_CAP110_MONSTER_DATABASE"

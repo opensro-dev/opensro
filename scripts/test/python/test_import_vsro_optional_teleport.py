@@ -11,7 +11,7 @@ a malformed or repeated row, and the sha256 pins.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
+from core import pin_file
 import hashlib
 import sys
 import tempfile
@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vsro import import_vsro_optional_teleport as importer  # noqa: E402
+from vsro import import_vsro_optional_teleport as importer
 
 
 # ================

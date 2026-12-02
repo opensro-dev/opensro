@@ -65,7 +65,7 @@ from content import later_tables
 from core import pin_file
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 # The English cell of a staged textdataname row, in the v1.150 layout

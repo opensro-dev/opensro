@@ -65,7 +65,7 @@ from content import winter_event_import as winter
 from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import SCRIPTS_DATA, V1696_ARCHIVE_PINS
 
 MARKER = ".opensro-rigid-scrolls.json"

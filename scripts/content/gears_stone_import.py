@@ -48,7 +48,7 @@ from content import nasrun_import as nasrun
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 from core import pin_file
 
 FLAG = "SRO_MALL_CATEGORIES"

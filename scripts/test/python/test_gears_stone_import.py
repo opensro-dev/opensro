@@ -11,8 +11,8 @@ refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
-import later_fixtures  # noqa: E402
+from core import pin_file
+import later_fixtures
 import hashlib
 import json
 import os
@@ -22,8 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import gears_stone_import as gears  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
+from content import gears_stone_import as gears
+from content import jupiter_import as jupiter
 
 
 # ================

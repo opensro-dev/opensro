@@ -61,7 +61,7 @@ from content.mall_tables import (  # noqa: F401  (re-exported: the tests and cal
 )
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_MALL_AVATARS"
 REPORT_NAME = ".opensro-mall-avatars.json"

@@ -48,12 +48,12 @@ import struct
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from core import sro_pk2  # noqa: E402
-from core import pin_file  # noqa: E402
-from core import state_document  # noqa: E402
-from core.prepare_client_resources import log, safe_target, write_atomically  # noqa: E402
-from core.sro_paths import EXTRACTED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path  # noqa: E402
-from core import build_env  # noqa: E402
+from core import sro_pk2
+from core import pin_file
+from core import state_document
+from core.prepare_client_resources import log, safe_target, write_atomically
+from core.sro_paths import EXTRACTED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
+from core import build_env
 
 FLAG_ENV = "SRO_ALEXANDRIA"
 # The archives the Alexandria chain opens from a VSRO root (#1745):

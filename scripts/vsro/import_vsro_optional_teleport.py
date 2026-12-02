@@ -34,11 +34,11 @@ import json
 import mmap
 from pathlib import Path
 
-from vsro import import_vsro_alexandria as stage1  # noqa: E402
-from content import later_tables  # noqa: E402
+from vsro import import_vsro_alexandria as stage1
+from content import later_tables
 from content import alexandria_npcs as characters
-from core.prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402
-from core import build_env  # noqa: E402
+from core.prepare_client_resources import file_digest, safe_target, write_atomically
+from core import build_env
 
 OUTPUT_FORMAT = "opensro-vsro-optional-teleport-v1"
 OUTPUT_FOLDER = "VsroOptionalTeleport_extracted"

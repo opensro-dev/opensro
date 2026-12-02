@@ -9,9 +9,9 @@ switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
-import later_fixtures  # noqa: E402
-from content import later_tables  # noqa: E402
+from core import pin_file
+import later_fixtures
+from content import later_tables
 import hashlib
 import json
 import os
@@ -21,9 +21,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import god_import as god  # noqa: E402
-from content import god_rewards  # noqa: E402
-from content import later_world_import as later  # noqa: E402
+from content import god_import as god
+from content import god_rewards
+from content import later_world_import as later
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,

@@ -11,7 +11,7 @@ row the later client lacks refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import json
 import os
 import tempfile
@@ -19,14 +19,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from cap110 import cap110_item_import as shared  # noqa: E402
-from cap110 import cap110_items as items  # noqa: E402
-from core import pin_file  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from avatars import mall_avatar_import as avatars  # noqa: E402
-from content import reset_scroll_import as resets  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from core import pin_file
+from content import jupiter_import as jupiter
+from avatars import mall_avatar_import as avatars
+from content import reset_scroll_import as resets
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
 
 ALL_ON = {flag: "on" for flag, *_ in resets.SCROLLS}
 ALL_OFF = {flag: "" for flag, *_ in resets.SCROLLS}

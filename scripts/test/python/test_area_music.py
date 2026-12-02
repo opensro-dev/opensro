@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from content import area_music as music  # noqa: E402
+from content import area_music as music
 
 
 def cp949(rows):

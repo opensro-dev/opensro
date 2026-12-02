@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import rebuild_lock  # noqa: E402
+from core import rebuild_lock
 
 
 class RelativeLockPathTest(unittest.TestCase):

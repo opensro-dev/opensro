@@ -21,32 +21,32 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import arabia_import as arabia  # noqa: E402
-from content import battle_arena_import as battle_arena  # noqa: E402
-from cap110 import cap110_monsters as cap110  # noqa: E402
-from content import colosseum_import as colosseum  # noqa: E402
-from variant.content_imports import require_native_tree  # noqa: E402
-from content import constantinople_import as constantinople  # noqa: E402
-from content import export_world_import as export_world  # noqa: E402
-from content import gears_stone_import as gears  # noqa: E402
-from content import god_import as god  # noqa: E402
-from content import honor_items as honor  # noqa: E402
-from content import hunting2_import as hunting2  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import magic_cube_import as magic_cubes  # noqa: E402
-from content import magic_pop_import as magic_pop  # noqa: E402
-from content import muhan_import as muhan  # noqa: E402
-from content import pet_import as pets  # noqa: E402
-from content import pharaoh_temple_import as pharaoh_temple  # noqa: E402
-from content import reset_scroll_import as reset_scrolls  # noqa: E402
-from content import roc_import as roc  # noqa: E402
-from content import skytemple_import as skytemple  # noqa: E402
-from content import styria_import as styria  # noqa: E402
-from content import styria_items_import as styria_items  # noqa: E402
-from content import switch_scroll_import as switch_scrolls  # noqa: E402
-from content import temple_talisman_import as temple_talismans  # noqa: E402
-from content import winter_event_import as winter  # noqa: E402
-from core import build_env  # noqa: E402
+from content import arabia_import as arabia
+from content import battle_arena_import as battle_arena
+from cap110 import cap110_monsters as cap110
+from content import colosseum_import as colosseum
+from variant.content_imports import require_native_tree
+from content import constantinople_import as constantinople
+from content import export_world_import as export_world
+from content import gears_stone_import as gears
+from content import god_import as god
+from content import honor_items as honor
+from content import hunting2_import as hunting2
+from content import jupiter_import as jupiter
+from content import magic_cube_import as magic_cubes
+from content import magic_pop_import as magic_pop
+from content import muhan_import as muhan
+from content import pet_import as pets
+from content import pharaoh_temple_import as pharaoh_temple
+from content import reset_scroll_import as reset_scrolls
+from content import roc_import as roc
+from content import skytemple_import as skytemple
+from content import styria_import as styria
+from content import styria_items_import as styria_items
+from content import switch_scroll_import as switch_scrolls
+from content import temple_talisman_import as temple_talismans
+from content import winter_event_import as winter
+from core import build_env
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 CONTENT_PACKAGES = ("core", "variant", "vsro", "cap110", "content", "avatars")
