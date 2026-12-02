@@ -39,6 +39,15 @@ guild.
 While a guild's camp stands, its members revive at it
 (fortress_revival.go). The camps go when the war ends.
 
+A destroyed camp no longer counts. The reference server's headquarters
+destruction looks the fallen camp's codename up in
+siegestructupgradedata and queues its third column on the same zone
+(STRUCTURE_HEADQUARTERS_01 becomes STRUCTURE_HEADQUARTERS_00, the site)
+with owner guild 0, the camp manual's own structure-add queue with the
+guild left empty. The guild's headquarters search (a headquarters type
+test, then the structure record's owner guild) then finds no camp of the
+guild: its members revive at a field gate and 0x18E8 no longer refuses.
+
 INFERENCE: the port does not stand the hit-point-less headquarters site
 as an object (enterworld/fortress_structures.go), so a vacant site zone
 is the native standing site, and a site whose camp the upgrade table
@@ -190,7 +199,11 @@ func (rt *Runtime) judgeSiegeManual(division string, c *enterworld.Character, re
 	if !camp && site.TypeID4 != structureKindBarricade {
 		return none, siegeManualNotSiegeStructure
 	}
-	if code := rt.siegeManualGuildCheck(division, c, ref, camp); code != 0 {
+	side := siegeSideHolder
+	if camp {
+		side = siegeSideAttacker
+	}
+	if code := rt.siegeGuildCheck(division, c, ref, side); code != 0 {
 		return none, code
 	}
 	guild := *c.GuildID
@@ -260,16 +273,25 @@ func (rt *Runtime) withinSiegeManualRange(division string, c *enterworld.Charact
 	return distance <= float32(uint16(ref.NativeFields.Get("actionRange23c")))
 }
 
+// The guild side a siege item's check demands (the side byte the v1.188
+// server passes its guild check): any guild (a tablet), a fortress
+// holder (a barricade, a guard scroll) or a guild holding none (a camp).
+const (
+	siegeSideAny uint8 = iota
+	siegeSideHolder
+	siegeSideAttacker
+)
+
 /*
 ================
-siegeManualGuildCheck
+siegeGuildCheck
 
 The server's guild side check (its published name calls it a cooldown
-timer): a barricade is a fortress holder's, a camp an
-attacker's, and the member's fortress role must be in the item's mask.
+timer): no guild 2, the side byte's holder rule, then the member's
+fortress role must be in the item's mask.
 ================
 */
-func (rt *Runtime) siegeManualGuildCheck(division string, c *enterworld.Character, ref *enterworld.ItemRef, camp bool) uint8 {
+func (rt *Runtime) siegeGuildCheck(division string, c *enterworld.Character, ref *enterworld.ItemRef, side uint8) uint8 {
 	if c.GuildID == nil || *c.GuildID == 0 || rt.Guilds == nil {
 		return wire.ErrCodeInvalidRequest
 	}
@@ -278,10 +300,10 @@ func (rt *Runtime) siegeManualGuildCheck(division string, c *enterworld.Characte
 	for _, record := range rt.Fortresses.Records(division) {
 		holds = holds || record.Holder() == guild
 	}
-	if !camp && !holds {
+	if side == siegeSideHolder && !holds {
 		return siegeManualNoFortress
 	}
-	if camp && holds {
+	if side == siegeSideAttacker && holds {
 		return siegeManualDefenderCamp
 	}
 	_, members, ok := rt.Guilds.Guild(division, guild)
@@ -436,7 +458,8 @@ guildCamp
 
 The guild's standing camp in a fortress world (the native camp search
 walks the fortress's structures for a headquarters the guild owns, as
-the attackers' revival position does).
+the attackers' revival position does). A destroyed camp is skipped: the
+reference server turns it back into the guild-less site (file banner).
 ================
 */
 func (rt *Runtime) guildCamp(division string, fortressID uint32, guild int64) (monster.Instance, bool) {

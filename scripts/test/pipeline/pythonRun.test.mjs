@@ -13,7 +13,13 @@ import test from "node:test";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pythonAttempts, pythonEnvironment, pythonExecutable, runPython } from "../../build/shared/pythonRun.mjs";
+import {
+	pythonAttempts,
+	pythonEnvironment,
+	pythonExecutable,
+	runPython,
+	spawnPythonScript
+} from "../../build/shared/pythonRun.mjs";
 
 const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
 
@@ -101,4 +107,12 @@ test("a Python run imports the scripts packages from scripts/", async () => {
 	const probe = "from core import pin_file; import build; print(build.__file__)";
 	const result = await runPython( [ "-c", probe ], { task: "import model probe", cwd: os.tmpdir() } );
 	assert.equal( path.resolve( result.stdout.trim() ), path.join( SCRIPTS_ROOT, "build", "__init__.py" ) );
+});
+
+test("a scripts/ program started with a caller's env still imports the scripts packages", async () => {
+	// build_skill_ui.py --help parses its arguments and exits before any read
+	// or write; through core/run.py it imports core.sro_paths first.
+	const program = path.join( SCRIPTS_ROOT, "build", "build_skill_ui.py" );
+	const result = await spawnPythonScript( program, [ "--help" ], { ...process.env, PYTHONPATH: "" } );
+	assert.equal( result.status, 0 );
 });

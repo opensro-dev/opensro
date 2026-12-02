@@ -65,6 +65,7 @@ import { decodeNativeTexture } from "../../../apps/client-next/src/engine/founda
 import { textureVariantPath } from "../../../apps/client-next/src/engine/foundation/assets/texture-variants.ts";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
 const VARIANT = "astc";
 const DECODER_DIGEST_CHARS = 16;
@@ -188,6 +189,35 @@ export async function cachedPickAlpha( maskRoot, digest, pick ) {
 
 /*
 ================
+pruneEncoderCache
+
+The encoder cache's retention (cacheRetention.mjs). An entry whose source
+this pass covered stays however old: the action store answers most passes
+without reading it, and it is what spares a re-encode of every texture
+when the encode module's code changes. Any other entry, mask, abandoned
+.scratch- folder, superseded mask folder or another encoder version's
+folder goes once idle. Until 2026-12-02 nothing left this cache (1.18 GB
+on the hub, half of it unused for two weeks, #5087).
+================
+*/
+async function pruneEncoderCache( { cacheRoot, cacheName, maskRoot, usedDigests } ) {
+	const used = name => usedDigests.has( name.slice( 0, name.indexOf( "." ) ) );
+	await removeIdleEntries( cacheRoot, { accept: name => name.endsWith( ".ntx" ), keep: used } );
+	await removeIdleEntries( maskRoot, { accept: name => name.endsWith( ".pka" ), keep: used } );
+	await removeIdleEntries( cacheRoot, {
+		accept: name => name.startsWith( ".scratch-" ) || name.startsWith( "pick-alpha-" ),
+		keep: name => name === path.basename( maskRoot ),
+		touchKept: true
+	} );
+	await removeIdleEntries( path.dirname( cacheRoot ), {
+		accept: name => name.startsWith( "astc-" ),
+		keep: name => name === cacheName,
+		touchKept: true
+	} );
+}
+
+/*
+================
 textureVariantAction
 
 One texture's variant as an action (see the file banner). roots.source is
@@ -199,6 +229,9 @@ alone: a miss goes through the pass's worker, which stores what it wrote.
 function textureVariantAction( publicPath, roots ) {
 	return defineAction( {
 		name: `texture-variant:${publicPath}`,
+		// The pass replaces a variant whole (it removes the target first):
+		// the store and the tree share one copy (graph/store.mjs).
+		link: true,
 		inputRoot: roots.source,
 		inputs: [ publicPath.slice( 1 ) ],
 		outputRoot: roots.output,
@@ -269,6 +302,9 @@ export async function buildTextureVariants( flags = {} ) {
 	// One job per source digest in flight: textures of the same bytes await
 	// it instead of reading a cache file another worker is writing.
 	const inFlight = new Map();
+	// Every source digest this pass covers, stored or produced: the encoder
+	// cache keeps their entries (pruneEncoderCache).
+	const usedDigests = new Set();
 	const startedAt = performance.now();
 	/*
 	================
@@ -313,6 +349,10 @@ export async function buildTextureVariants( flags = {} ) {
 					const target = outputPath( action, action.outputs[0] );
 					if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
 					stored++;
+					// The store's file hash cache holds the source's digest (the
+					// action key hashed it), so this reads nothing.
+					const sourceDigest = await store.hashFile( file );
+					if ( sourceDigest ) usedDigests.add( sourceDigest );
 					// The summary's BC side counts every texture, as the ASTC
 					// side does: a stored variant's source is sized, never read.
 					// Await first, then add (as placed above).
@@ -322,6 +362,7 @@ export async function buildTextureVariants( flags = {} ) {
 					continue;
 				}
 				const source = await readFile( file ), digest = sha256Hex( source );
+				usedDigests.add( digest );
 				const texture = decodeNativeTexture( new Uint8Array( source ) );
 				if ( texture.width % ASTC_BLOCK || texture.height % ASTC_BLOCK ) {
 					unaligned++;
@@ -339,6 +380,8 @@ export async function buildTextureVariants( flags = {} ) {
 				const variant = Buffer.concat( [ levels, mask ] );
 				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
+				// A new file, never a write through the link a stored hit laid.
+				rmSync( target, { force: true } );
 				await writeFile( target, variant );
 				if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
 				if ( store ) await storeOutputs( store, action, key );
@@ -361,6 +404,10 @@ export async function buildTextureVariants( flags = {} ) {
 		await Promise.all( Array.from( { length: flags.jobs }, worker ) );
 	} finally {
 		if ( store && !flags.store ) await store.shutdown();
+	}
+	// Only a pass over every published texture knows which entries are dead.
+	if ( flags.only === "/assets/" && flags.limit === Infinity ) {
+		await pruneEncoderCache( { cacheRoot, cacheName, maskRoot, usedDigests } );
 	}
 	const mb = bytes => (bytes / 1048576).toFixed( 1 );
 	console.log(

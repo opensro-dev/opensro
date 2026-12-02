@@ -188,10 +188,11 @@ for ( const laneCount of [ 1, 8 ] ) {
 			position( events, "end:importLaterWorldMapGuide" ) < tail,
 			"the world map guide import finishes before the final pack tail"
 		);
+		// The cache sweep runs once every pass has read its caches (#5087).
 		assert.deepEqual(
-			events.slice( -2 ),
-			[ "start:packTree", "end:packTree" ],
-			"the final pack tail closes the build"
+			events.slice( -4 ),
+			[ "start:packTree", "end:packTree", "start:pruneBuildCaches", "end:pruneBuildCaches" ],
+			"the final pack tail, then the cache sweep, closes the build"
 		);
 	});
 
@@ -271,6 +272,7 @@ const AFTER_FAMILIES = [
 	"buildUiImagePreloadManifest",
 	"buildBackgroundInstallAsset",
 	"packTree",
+	"pruneBuildCaches",
 	"buildHdTexturePacks",
 	"importLaterDungeonMaps",
 	"importLaterArenaMaps",

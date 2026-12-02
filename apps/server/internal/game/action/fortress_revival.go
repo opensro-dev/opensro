@@ -21,7 +21,9 @@ building's fortress codename, which the v1.150 teleportbuilding rows leave
 empty for STORE_CH_FORT_GATE1..3; this server joins them through the
 teleport link that leads from the gate into the fortress world. An
 attacker's camp is the one its guild's camp manual raised
-(siege_manual.go); a destroyed camp no longer counts.
+(siege_manual.go); a destroyed camp no longer counts, because the
+reference server turns it back into the headquarters site with no owner
+guild (siege_manual.go banner), so the attacker revives at a field gate.
 
 ===========================================================================
 */

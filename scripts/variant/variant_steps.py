@@ -1292,3 +1292,8 @@ class Runner:
 		# settle in main() afterwards finds nothing left to do).
 		variant_settle.settle(self.variant, changed=None if self.fresh else self.touched)
 		variant_reuse.clear(self.variant)
+		# The journal now names every blob a later build can lay; the rest
+		# are unreachable (variant_blobs.prune_unnamed).
+		removed, freed = variant_blobs.prune_unnamed(self.variant, variant_blobs.named_blobs(self.records))
+		if removed:
+			print(f"variant: dropped {removed} blob(s) the journal no longer names ({freed / 1048576:.1f} MB)", flush=True)

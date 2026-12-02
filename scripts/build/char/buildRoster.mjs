@@ -297,6 +297,9 @@ export function rosterModelAction( model, attachedMotionRequests = defaultAttach
 	return {
 		name: rosterActionName( model ),
 		outputRoot: publicAssets,
+		// Written whole inside its run, never rewritten after: the store and
+		// the tree share one copy (graph/store.mjs).
+		link: true,
 		outputs: rosterModelFiles( model ).map( file =>
 			path.relative( publicAssets, file ).split( path.sep ).join( "/" )
 		),

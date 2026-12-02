@@ -144,6 +144,10 @@ type QuestMonsterSpawn struct {
 	// otherwise inherit: the Magic POP summon flowers stand still and never
 	// strike (port-only, not native).
 	Inert bool
+	// SiegeGuildID is the owner guild a siege summon (a fortress tablet's
+	// monster) spawns with: its targets are that guild's enemies
+	// (monster.Instance.SiegeGuildID).
+	SiegeGuildID uint32
 }
 
 // questSpawnAttempts bounds the redraws of an AvoidClosedObjects spawn; the last draw stands.
@@ -313,7 +317,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	actor := monster.Instance{
 		Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true,
 		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
-		BodyStatus: request.BodyStatus,
+		BodyStatus: request.BodyStatus, SiegeGuildID: request.SiegeGuildID,
 	}
 	if tactics, found := monster.ResolveSummonTactics(ref, request.TacticsGrade, s.random); found {
 		actor.Nest.NativeTacticsFlags = tactics.NativeFlags
