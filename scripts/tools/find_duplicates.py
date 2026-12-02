@@ -120,7 +120,8 @@ def identical_groups(files):
 # ================
 # packed_loose
 #
-# (path, size) for each loose file the pack manifest stores in a pack.
+# (path, size) for each loose file the pack manifest stores in a pack,
+# as a member or through an alias of one.
 # Manifest paths are URL paths (/assets/...); the public root is the
 # folder that holds assets/.
 # ================
@@ -129,10 +130,11 @@ def packed_loose(manifest):
 	public_root = manifest.parents[2]
 	document = json.loads(manifest.read_text(encoding="utf-8"))
 	found = []
-	for asset in document.get("assets", []):
-		if not asset.get("packPath"):
-			continue
-		loose = public_root / asset["path"].lstrip("/")
+	# An alias (scripts/build/assetPackAliases.mjs) is packed as its member.
+	served = [asset["path"] for asset in document.get("assets", []) if asset.get("packPath")]
+	served += [alias["path"] for alias in document.get("aliases", [])]
+	for served_path in served:
+		loose = public_root / served_path.lstrip("/")
 		if loose.is_file():
 			found.append((loose, loose.stat().st_size))
 	return found

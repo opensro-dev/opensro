@@ -13,6 +13,7 @@ refused where it is not (a schema the offline upgrader rejects).
 
 ===========================================================================
 */
+import { indexedPaths } from "../build/assetPackAliases.mjs";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -164,11 +165,12 @@ export async function unpublishedStartupAssets( publicRoot ) {
 		return `${publish} (the published pack manifest is unreadable)`;
 	}
 	const published = new Set();
-	for ( const asset of index.assets ?? [] ) {
-		if ( typeof asset?.path !== "string" ) {
+	// Every served path, members and aliases (assetPackAliases.mjs).
+	for ( const servedPath of indexedPaths( index ) ) {
+		if ( typeof servedPath !== "string" ) {
 			continue;
 		}
-		const key = asset.path.toLowerCase();
+		const key = servedPath.toLowerCase();
 		published.add( key );
 		if ( key.endsWith( ".json.gz" ) ) {
 			published.add( key.slice( 0, -".gz".length ) );

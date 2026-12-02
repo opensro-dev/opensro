@@ -923,7 +923,7 @@ export function formatResourceBuildSummary( results ) {
 				backgroundInstall["world-sounds"]
 			} world-sound file(s) for background install, ` +
 			`retired ${sidecarRetirement.retired.length} unowned precompressed sidecar(s), ` +
-			`and packed ${assetPacks.assetCount} assets into ${assetPacks.packCount} browser asset pack(s).`
+			`and packed ${assetPacks.assetCount} assets into ${assetPacks.packCount} browser asset pack(s) (${assetPacks.aliasCount} more paths served as aliases of identical members).`
 	);
 	if ( results.families ) {
 		out.push(

@@ -21,6 +21,12 @@ import { sha256Hex } from "./hash.mjs";
 
 export const ASSET_PACK_MAGIC = "SROPACK2";
 export const ASSET_PACK_VERSION = 2;
+// The pack index (manifest.json) version. 3 may carry an aliases list
+// (assetPackAliases.mjs): paths served by another member row of the same
+// group. The pack binary keeps ASSET_PACK_VERSION. Readers admit both
+// index versions, so a tree built before aliases still reads.
+export const ASSET_PACK_INDEX_VERSION = 3;
+export const ASSET_PACK_INDEX_VERSIONS = Object.freeze( [ 2, 3 ] );
 export const ASSET_PACK_HEADER_FORMAT = "sro-asset-pack";
 export const ASSET_PACK_PREFIX_BYTES = 12;
 // The largest pack index (manifest.json) the browser reads: the client's

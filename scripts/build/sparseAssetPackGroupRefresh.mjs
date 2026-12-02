@@ -13,7 +13,13 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildAssetPacks, validateAssetPackIndex } from "./assetPacks.mjs";
-import { ASSET_PACK_VERSION, decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
+import { expandAliases } from "./assetPackAliases.mjs";
+import {
+	ASSET_PACK_INDEX_VERSION,
+	decodeStoredMember,
+	readPackPrefix,
+	storedMemberBytes
+} from "./shared/packFormat.mjs";
 import { assertInsideRoot, containedPublicFile, normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
@@ -45,6 +51,12 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		.filter( ( asset ) => asset.group === groupName )
 		.map( ( asset ) => structuredClone( asset ) );
 	const previousByPath = new Map( previousAssets.map( ( asset ) => [ asset.path.toLowerCase(), asset ] ) );
+	// The group's aliases (assetPackAliases.mjs): paths served by one of its
+	// members. Each alias's bytes are its member's.
+	const previousAliases = (previous.aliases ?? [])
+		.filter( ( alias ) => alias.group === groupName )
+		.map( ( alias ) => structuredClone( alias ) );
+	const aliasByPath = new Map( previousAliases.map( ( alias ) => [ alias.path.toLowerCase(), alias ] ) );
 	const hashCache = await openFileHashCache( options.hashCachePath );
 	const loosePaths = uniquePublicPaths( options.looseFiles ?? [] );
 	const looseRows = await mapWithConcurrency( loosePaths, HASH_CONCURRENCY, async ( publicPath ) => {
@@ -60,12 +72,22 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 	} );
 	await hashCache.save();
 	const incomingPaths = new Map( looseRows.map( row => [ row.publicPath.toLowerCase(), row.publicPath ] ) );
+	// A loose file at an alias path: the same bytes as its member change
+	// nothing; other bytes end the alias, and the path becomes a member.
+	const endedAliases = new Set();
+	const servedRows = looseRows.filter( ( row ) => {
+		const alias = aliasByPath.get( row.publicPath.toLowerCase() );
+		if ( !alias ) return true;
+		if ( previousByPath.get( alias.of.toLowerCase() )?.sha256 === row.sha256 ) return false;
+		endedAliases.add( alias.path.toLowerCase() );
+		return true;
+	} );
 
-	const changedExisting = looseRows.filter( ( row ) => {
+	const changedExisting = servedRows.filter( ( row ) => {
 		const previousAsset = previousByPath.get( row.publicPath.toLowerCase() );
 		return previousAsset && previousAsset.sha256 !== row.sha256;
 	} );
-	const newPaths = looseRows
+	const newPaths = servedRows
 		.filter( ( row ) => !previousByPath.has( row.publicPath.toLowerCase() ) )
 		.map( ( row ) => row.publicPath );
 	const affectedPackPaths = new Set(
@@ -76,6 +98,7 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		return {
 			groups: [ structuredClone( previousGroup ) ],
 			assets: previousAssets,
+			aliases: previousAliases,
 			builtPackCount: 0,
 			reusedPackCount: previousGroup.packs.length,
 			changedAssetCount: 0,
@@ -85,6 +108,15 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 
 	const nextPacks = previousGroup.packs.map( ( pack ) => [ structuredClone( pack ) ] );
 	const nextAssetsByPath = new Map( previousAssets.map( ( asset ) => [ asset.path.toLowerCase(), asset ] ) );
+	// A rebuilt pack carries its members' aliases as members of its own, so
+	// a changed member cannot leave an alias naming its new bytes; the
+	// rebuild collapses them again. Aliases of untouched packs stay.
+	const { rows: rebuiltRows, keptAliases } = expandAliases(
+		previousAssets,
+		previousAliases.filter( ( alias ) => !endedAliases.has( alias.path.toLowerCase() ) ),
+		affectedPackPaths
+	);
+	const nextAliases = [ ...keptAliases ];
 	let builtPackCount = 0;
 	let reusedPackCount = previousGroup.packs.length - affectedPackPaths.size;
 	let hydratedAssetCount = 0;
@@ -94,7 +126,7 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		if ( !affectedPackPaths.has( previousPack.path ) ) {
 			continue;
 		}
-		const members = previousAssets
+		const members = rebuiltRows
 			.filter( ( asset ) => asset.packPath === previousPack.path )
 			// Incoming spelling names the actual loose file on Linux. Replacing
 			// the folded identity below prevents the old spelling surviving too.
@@ -110,9 +142,13 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 			hashCachePath: options.hashCachePath
 		} );
 		nextPacks[packIndex] = rebuilt.groups[0].packs;
+		// The rebuild decides anew which of these rows are members and which
+		// aliases: drop every row it was handed, then take its answer.
+		for ( const member of members ) nextAssetsByPath.delete( member.path.toLowerCase() );
 		for ( const asset of rebuilt.assets ) {
 			nextAssetsByPath.set( asset.path.toLowerCase(), asset );
 		}
+		nextAliases.push( ...rebuilt.aliases );
 		builtPackCount += rebuilt.builtPackCount;
 		reusedPackCount += rebuilt.reusedPackCount;
 		hydratedAssetCount += rebuilt.hydratedAssetCount;
@@ -124,7 +160,7 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		// reusing slots/new would archive packs still owned by that enclosing
 		// manifest on the next append. Give each delta its own immutable namespace.
 		const deltaHash = sha256Hex( Buffer.from( JSON.stringify(
-			looseRows
+			servedRows
 				.filter( ( row ) => !previousByPath.has( row.publicPath.toLowerCase() ) )
 				.sort( ( a, b ) => compareText( a.publicPath, b.publicPath ) )
 		) ) );
@@ -147,11 +183,13 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		for ( const asset of appended.assets ) {
 			nextAssetsByPath.set( asset.path.toLowerCase(), asset );
 		}
+		nextAliases.push( ...appended.aliases );
 		builtPackCount += appended.builtPackCount;
 		reusedPackCount += appended.reusedPackCount;
 	}
 
 	const nextAssets = [ ...nextAssetsByPath.values() ].sort( ( left, right ) => compareText( left.path, right.path ) );
+	nextAliases.sort( ( left, right ) => compareText( left.path, right.path ) );
 	const nextGroup = {
 		...structuredClone( previousGroup ),
 		packs: nextPacks.flat(),
@@ -160,16 +198,18 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 	};
 	validateAssetPackIndex( {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_VERSION,
+		version: ASSET_PACK_INDEX_VERSION,
 		generatedAt: previous.generatedAt,
 		targetPackBytes: previous.targetPackBytes,
 		groups: [ nextGroup ],
-		assets: nextAssets
+		assets: nextAssets,
+		aliases: nextAliases
 	} );
 
 	return {
 		groups: [ nextGroup ],
 		assets: nextAssets,
+		aliases: nextAliases,
 		builtPackCount,
 		reusedPackCount,
 		changedAssetCount: changedExisting.length + newPaths.length,
@@ -216,9 +256,11 @@ async function rebuildExistingPackSlot( options ) {
 				}
 			]
 		} );
-		if ( rebuilt.packCount < 1 || rebuilt.assetCount !== options.members.length ) {
+		// Members and aliases together serve every row handed in: the
+		// rebuild collapses expanded aliases again (assetPackAliases.mjs).
+		if ( rebuilt.packCount < 1 || rebuilt.assetCount + rebuilt.aliasCount !== options.members.length ) {
 			throw new Error(
-				`Sparse slot rebuild emitted ${rebuilt.packCount} packs/${rebuilt.assetCount} assets; expected nonempty packs/${options.members.length}.`
+				`Sparse slot rebuild emitted ${rebuilt.packCount} packs/${rebuilt.assetCount} assets/${rebuilt.aliasCount} aliases; expected nonempty packs/${options.members.length} rows.`
 			);
 		}
 		return { ...rebuilt, hydratedAssetCount: hydratedPaths.length };

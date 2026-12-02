@@ -17,8 +17,10 @@ import {
 	REQUIRED_RUNTIME_TEXT_ASSETS
 } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { validateAssetPackIndex } from "../../../../scripts/build/assetPackIndexValidation.mjs";
+import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
 import { SOURCE_MAP_ROOT } from "../build-metadata.mjs";
 import {
+	ASSET_PACK_INDEX_VERSIONS,
 	ASSET_PACK_MAGIC,
 	ASSET_PACK_VERSION,
 	decodeStoredMember,
@@ -97,7 +99,7 @@ publicIndex
 */
 export function publicIndex( index ) {
 	if (
-		index?.format !== "sro-asset-pack-index" || index.version !== ASSET_PACK_VERSION ||
+		index?.format !== "sro-asset-pack-index" || !ASSET_PACK_INDEX_VERSIONS.includes( index.version ) ||
 		!Array.isArray( index.groups ) ||
 		!Array.isArray( index.assets )
 	) throw Error( "Invalid publication authority" );
@@ -113,7 +115,16 @@ export function publicIndex( index ) {
 	}
 	const groups = index.groups.filter( g => audiences[g.name] === "public" );
 	const names = new Set( groups.map( g => g.name ) );
-	return { ...index, groups, assets: index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) ) };
+	const assets = index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	// An alias (scripts/build/assetPackAliases.mjs) goes with its group and
+	// its own path's audience. A public alias of a private member would ship
+	// a path without bytes: refuse it instead of dropping it.
+	const kept = new Set( assets.map( a => a.path.toLowerCase() ) );
+	const aliases = (index.aliases ?? []).filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	for ( const a of aliases ) {
+		if ( !kept.has( a.of.toLowerCase() ) ) throw Error( "Public alias of a withheld member: " + a.path );
+	}
+	return { ...index, groups, assets, aliases };
 }
 /*
 ================
@@ -369,7 +380,7 @@ async function verifyRuntimeTextAssets( root, manifest ) {
 	};
 	const index = JSON.parse( (await readRoute( "/assets/packs/manifest.json" )).toString( "utf8" ) );
 	const published = publicIndex( index );
-	requireRuntimeTextAssets( published.assets.map( row => row.path ) );
+	requireRuntimeTextAssets( indexedPaths( published ) );
 	validateAssetPackIndex( index );
 	const packs = new Map();
 	for ( const name of REQUIRED_RUNTIME_TEXT_ASSETS ) {

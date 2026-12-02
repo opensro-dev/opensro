@@ -215,7 +215,9 @@ test("the HD packs sit behind their own index under /hd, never /assets", async (
 			hashCachePath: path.join( root, "hash-cache.json" ),
 			memberCacheRoot: path.join( root, "member-cache" )
 		} );
-		assert.equal( summary.assetCount, 4 );
+		// Every variant is served: a member, or an alias of an identical one
+		// (assetPackAliases.mjs).
+		assert.equal( summary.assetCount + summary.aliasCount, 4 );
 
 		const index = JSON.parse( readFileSync( path.join( hdRoot, "hd", "packs", "manifest.json" ), "utf8" ) );
 		assert.deepEqual(

@@ -64,6 +64,21 @@ test("integrity check hash cache confirms, never masks, and stays escapable", as
 	assert.match( structural.output, /MIME type/ );
 	await writeFile( manifestPath, manifestBackup, "utf8" );
 
+	// An alias is served by its member's bytes, so one naming no member row
+	// would serve nothing: the gate refuses it, warm cache or not (#5038).
+	const aliased = JSON.parse( manifestBackup );
+	const member = aliased.assets[0];
+	aliased.aliases = [ { path: "/assets/images/x.png", of: member.path, group: member.group } ];
+	await writeFile( manifestPath, JSON.stringify( aliased ), "utf8" );
+	const goodAlias = await runIntegrityCheck( manifestPath, cachePath );
+	assert.equal( goodAlias.code, 0, goodAlias.output );
+	aliased.aliases[0].of = "/assets/images/missing.png";
+	await writeFile( manifestPath, JSON.stringify( aliased ), "utf8" );
+	const badAlias = await runIntegrityCheck( manifestPath, cachePath );
+	assert.notEqual( badAlias.code, 0, "an alias of no member must fail" );
+	assert.match( badAlias.output, /no member row/ );
+	await writeFile( manifestPath, manifestBackup, "utf8" );
+
 	// Corruption with a fresh mtime: the stat key misses, bytes are re-hashed, caught.
 	const original = await readFile( packPath );
 	await writeFile( packPath, flipByteInDataRegion( original ) );

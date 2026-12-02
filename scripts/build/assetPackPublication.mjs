@@ -17,8 +17,15 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { validateAssetPackIndex } from "./assetPackIndexValidation.mjs";
-import { assertPackIndexFits, decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
+import {
+	ASSET_PACK_INDEX_VERSION,
+	assertPackIndexFits,
+	decodeStoredMember,
+	readPackPrefix,
+	storedMemberBytes
+} from "./shared/packFormat.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
+import { resolveIndexRows } from "./assetPackAliases.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
@@ -29,7 +36,8 @@ import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 // Discover descriptors in the font namespace; image identity comes from the
 // descriptor, so adding a font does not require another filename allowlist.
 export async function validatePackedFontAtlases( index, publicRoot = CLIENT_PUBLIC_ROOT, { partial = false } = {} ) {
-	const assets = new Map( index.assets.map( a => [ a.path, a ] ) );
+	// Every served path, aliases resolved to their member (assetPackAliases.mjs).
+	const assets = resolveIndexRows( index );
 	const packs = new Map( index.groups.flatMap( g => g.packs ).map( p => [ p.path, p ] ) );
 	const cache = new Map();
 	const resolve = publicPath => {
@@ -60,7 +68,7 @@ export async function validatePackedFontAtlases( index, publicRoot = CLIENT_PUBL
 		const raw = await member( entry ),
 			atlas = JSON.parse( (entry.path.endsWith( ".gz" ) ? gunzipSync( raw ) : raw).toString( "utf8" ) );
 		if ( !atlas.fonts || !atlas.image || !atlas.atlasWidth || !atlas.atlasHeight ) continue;
-		const image = assets.get( atlas.image );
+		const image = assets.get( String( atlas.image ).toLowerCase() );
 		if ( !image ) {
 			if ( partial ) continue;
 			throw Error( "Font atlas image missing from candidate: " + atlas.image );
@@ -134,8 +142,17 @@ export function mergeAssetPackGroupUpdates(
 			}
 		}
 	}
+	// Aliases never cross groups (assetPackAliases.mjs), so a replaced
+	// group's aliases go with it and its update brings its own.
+	const aliases = [
+		...(previous.aliases ?? []).filter( alias => !replaced.has( alias.group ) ),
+		...updates.flatMap( update => update.aliases ?? [] )
+	];
 	const merged = sortedIndex( {
 		...previous,
+		// An index that carries aliases is today's format; one without keeps
+		// its own, so an update that changes nothing changes no byte.
+		...(aliases.length > 0 || previous.aliases ? { version: ASSET_PACK_INDEX_VERSION, aliases } : {}),
 		groups: [
 			...previous.groups.filter( group => !replaced.has( group.name ) ),
 			...updates.flatMap( update => update.groups )
@@ -160,6 +177,7 @@ function sortedIndex( index ) {
 	return {
 		...index,
 		groups: [ ...index.groups ].sort( ( a, b ) => compareText( a.name, b.name ) ),
-		assets: [ ...index.assets ].sort( ( a, b ) => compareText( a.path, b.path ) )
+		assets: [ ...index.assets ].sort( ( a, b ) => compareText( a.path, b.path ) ),
+		...(index.aliases ? { aliases: [ ...index.aliases ].sort( ( a, b ) => compareText( a.path, b.path ) ) } : {})
 	};
 }

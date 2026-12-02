@@ -14,7 +14,8 @@ import "./build/shared/buildParallelism.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { collectOutdoorWorldFiles } from "./build/assetPackGroups.mjs";
-import { ASSET_PACK_VERSION, buildAssetPacks } from "./build/assetPacks.mjs";
+import { buildAssetPacks } from "./build/assetPacks.mjs";
+import { ASSET_PACK_INDEX_VERSION, ASSET_PACK_INDEX_VERSIONS } from "./build/shared/packFormat.mjs";
 import { optimizeJsonAssets } from "./build/jsonAssetCompression.mjs";
 import { buildEffectProgramsAsset } from "./build/effects/buildEffectPrograms.mjs";
 import { LOOSE_FAMILIES } from "./build/families/looseFamilies.mjs";
@@ -98,9 +99,9 @@ members patches only what is present.
 function rebuildOutdoorGroup( previous, outdoorFiles ) {
 	const group = requireGroup( previous, OUTDOOR_GROUP );
 	const present = new Set( outdoorFiles );
-	const complete = previous.assets.filter( asset => asset.group === OUTDOOR_GROUP ).every( asset =>
-		present.has( asset.path )
-	);
+	// Every path the group serves, its aliases' too (assetPackAliases.mjs).
+	const served = [ ...previous.assets, ...(previous.aliases ?? []) ].filter( row => row.group === OUTDOOR_GROUP );
+	const complete = served.every( row => present.has( row.path ) );
 	if ( !complete ) {
 		return patchAssetPackGroupFromLooseFiles( {
 			publicRoot,
@@ -133,18 +134,22 @@ the cache knows which packs it may reuse.
 */
 async function seedOutdoorPackCache( previous ) {
 	const existing = await readFile( OUTDOOR_PACK_CACHE_INDEX, "utf8" ).then( JSON.parse ).catch( () => undefined );
-	if ( existing?.format === "sro-asset-pack-index" && existing.version === ASSET_PACK_VERSION ) return;
+	if ( existing?.format === "sro-asset-pack-index" && ASSET_PACK_INDEX_VERSIONS.includes( existing.version ) ) return;
 	const group = requireGroup( previous, OUTDOOR_GROUP );
 	const seed = {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_VERSION,
+		version: ASSET_PACK_INDEX_VERSION,
 		generatedAt: previous.generatedAt,
 		targetPackBytes: previous.targetPackBytes,
 		groups: [ structuredClone( group ) ],
 		assets: previous.assets
 			.filter( asset => asset.group === OUTDOOR_GROUP )
 			.map( asset => structuredClone( asset ) )
-			.sort( ( left, right ) => compareText( left.path, right.path ) )
+			.sort( ( left, right ) => compareText( left.path, right.path ) ),
+		// The group's aliases travel with it (assetPackAliases.mjs).
+		aliases: (previous.aliases ?? [])
+			.filter( alias => alias.group === OUTDOOR_GROUP )
+			.map( alias => structuredClone( alias ) )
 	};
 	await mkdir( OUTDOOR_PACK_CACHE_ROOT, { recursive: true } );
 	await publishBytesAtomically( OUTDOOR_PACK_CACHE_INDEX, Buffer.from( JSON.stringify( seed ), "utf8" ), {
