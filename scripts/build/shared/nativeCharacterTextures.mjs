@@ -35,6 +35,7 @@ import { characterTextureRoot } from "../world/paths.mjs";
 import { listFiles, isMainScript } from "./fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
+import { removeIdleEntries } from "./cacheRetention.mjs";
 import {
 	candidateGenerators,
 	D3DX,
@@ -68,7 +69,6 @@ const LEDGER_VERSION = 1;
 // long: trees share the cache folder, so the age keeps a concurrent build
 // of an older branch (another generator, other names) from losing entries
 // it is still using (#5029, the block-texture rule of #5033).
-const PRUNE_MAX_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 const LEDGER_PATH = buildStatePath( "native-character-texture-ledger.json" );
 const HASH_CACHE_PATH = buildStatePath( "native-character-texture-hash-cache.json" );
 // The validation rules live in this file, so its bytes void the ledger.
@@ -356,7 +356,7 @@ export async function saveSweep( { hashCache, ledgerPath, verdicts } ) {
 pruneUnnamedTextures
 
 Remove the folder's .texture entries that no verdict of the written ledger
-names as its target, once they have been idle for PRUNE_MAX_IDLE_MS. A
+names as its target, once they have been idle (cacheRetention.mjs). A
 named entry is kept however old it is; the idle guard exists because trees
 share this folder, and a concurrent build under another generator names
 entries this ledger cannot know (#5029: a dead 10-09 generation of 6,267
@@ -370,16 +370,11 @@ export async function pruneUnnamedTextures( verdicts, root = cacheRoot, now = Da
 	for ( const verdict of Object.values( verdicts ) ) {
 		if ( verdict.target ) named.add( verdict.target );
 	}
-	const removed = [];
-	for ( const name of await fs.promises.readdir( root ) ) {
-		if ( !name.endsWith( ".texture" ) || named.has( name ) ) continue;
-		const entry = path.join( root, name );
-		const entryStat = await fs.promises.stat( entry ).catch( () => null );
-		if ( !entryStat?.isFile() || now - entryStat.mtimeMs <= PRUNE_MAX_IDLE_MS ) continue;
-		await fs.promises.rm( entry, { force: true } );
-		removed.push( name );
-	}
-	return removed;
+	return removeIdleEntries( root, {
+		accept: name => name.endsWith( ".texture" ),
+		keep: name => named.has( name ),
+		now
+	} );
 }
 
 /*
