@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import collections
 import contextlib
 import hashlib
 import re
@@ -32,6 +33,49 @@ FLAG_LITERAL = re.compile(r"\bSRO_[A-Z0-9_]+")
 INSTALLED_CODE = tuple(
 	str(Path(path).resolve()) for path in {sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib", "platlib")}
 )
+# How Python names code that is no file's ("<string>", "<frozen os>").
+SYNTHETIC_CODE_PREFIX = "<"
+PYTHON_SUFFIX = ".py"
+# The Node modules a closure may key by reach (script_reach).
+SCRIPT_SUFFIXES = frozenset({".mjs", ".js"})
+# A file the reach has no word on: not a script, or a caller with no reach.
+NOT_REACHED = object()
+# What a code file that is gone keys as.
+GONE_CONTENT = "gone"
+# A flag left unset keys by its registry Default, marked as one.
+DEFAULT_FLAG_PREFIX = "default:"
+# A file keyed with every function that ran, in the memo keys.
+ALL_FUNCTIONS = "*"
+NAME_SEPARATOR = "\0"
+# CONTENT_DIGESTS on disk.
+CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
+CONTENT_DIGESTS_FIELD = "digests"
+# 2: an unseen module-level def keys as nothing (unseen_definitions); a
+# digest of version 1 kept it and would key the same file differently.
+# 3: each entry is [digest, flag names]; version 2 held the digest alone.
+CONTENT_DIGESTS_VERSION = 3
+# What a default or an annotation may hold and still evaluate nothing but
+# plain names and values (simple_expression).
+SIMPLE_EXPRESSIONS = (ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.List, ast.Set,
+	ast.Dict, ast.BinOp, ast.UnaryOp, ast.Load, ast.operator, ast.unaryop)
+FUNCTION_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# Nodes whose insides do not run when the module loads.
+FUNCTION_SCOPES = (*FUNCTION_DEFINITIONS, ast.Lambda)
+# Statements that bind their own name.
+DEFINITIONS = (*FUNCTION_DEFINITIONS, ast.ClassDef)
+# Python calls a dunder on its own.
+DUNDER_PREFIX = "__"
+# A name a function declares global may be rebound when it runs: it
+# counts as bound more than once.
+GLOBAL_BINDINGS = 2
+
+# Path.resolve, once a build for each path (resolved_path).
+_resolved: dict[str, Path] = {}
+# The memo of one batch of step keys, or None outside one (one_reading).
+_batch: dict | None = None
+# (digest, flag names) of each keyed content, by its memo key
+# (content_digest); kept between builds (load_content_digests).
+CONTENT_DIGESTS: dict[str, list] = {}
 
 
 #============================================================================
@@ -46,7 +90,7 @@ INSTALLED_CODE = tuple(
 # toolchain, never a step's own code.
 # ================
 def is_installed_code(path: str) -> bool:
-	return path.startswith("<") or path.startswith(INSTALLED_CODE)
+	return path.startswith(SYNTHETIC_CODE_PREFIX) or path.startswith(INSTALLED_CODE)
 
 
 # ================
@@ -72,9 +116,6 @@ def code_location(path: Path, repository_root: Path) -> str:
 # same shared modules, and r205's explain resolved 5,560 paths for 3.3 s
 # (each a Windows final-path query). A build does not move its checkout.
 # ================
-_resolved: dict[str, Path] = {}
-
-
 def resolved_path(text: str) -> Path:
 	known = _resolved.get(text)
 	if known is None:
@@ -94,6 +135,13 @@ def code_path(location: str, repository_root: Path) -> Path:
 
 
 # ================
+# text_digest
+# ================
+def text_digest(text: str) -> str:
+	return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# ================
 # flag_key
 #
 # A flag's part of the key: its value, else its registry Default. An
@@ -102,12 +150,12 @@ def code_path(location: str, repository_root: Path) -> Path:
 # ================
 def flag_key(name: str, environ) -> str:
 	value = environ.get(name)
-	if value is None or not value.strip():
-		default = build_env.registry_default(name)
-		if default is None:
-			return "" if value is None else hashlib.sha256(value.encode("utf-8")).hexdigest()
-		value = "default:" + default
-	return hashlib.sha256(value.encode("utf-8")).hexdigest()
+	if value is not None and value.strip():
+		return text_digest(value)
+	default = build_env.registry_default(name)
+	if default is not None:
+		return text_digest(DEFAULT_FLAG_PREFIX + default)
+	return "" if value is None else text_digest(value)
 
 
 # ================
@@ -135,33 +183,40 @@ def flag_key(name: str, environ) -> str:
 # ================
 def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[str] = frozenset(),
 		functions: dict[str, tuple] | None = None, scripts: dict | None = None) -> str:
+	reached = script_reach(scripts)
+	located = sorted(((code_location(path, repository_root), path) for path in files), key=lambda pair: pair[0])
+	keyed = [
+		(location, file_key(path, reached, location in ran, None if functions is None else functions.get(location)))
+		for location, path in located
+	]
 	digest = hashlib.sha256()
 	flags: dict[str, str] = {}
-	reached = script_reach(scripts)
-	for path in sorted(files, key=lambda item: code_location(item, repository_root)):
-		location = code_location(path, repository_root)
-		script = reached.get(str(resolved_path(str(path))), NOT_REACHED) if path.suffix in SCRIPT_SUFFIXES else NOT_REACHED
-		if script is None:
-			# A Node module the step reaches none of (scriptReach.mjs):
-			# not part of what it ran.
-			continue
-		digest.update(location.encode("utf-8") + b"\0")
-		if script is not NOT_REACHED:
-			digest.update(script["digest"].encode("ascii") + b"\n")
-			names = script["flags"]
-		else:
-			keep = None if functions is None else functions.get(location)
-			keyed = keyed_file(path, location in ran, keep)
-			if keyed is None:
-				digest.update(b"gone\n")
-				continue
-			digest.update(keyed[0].encode("ascii") + b"\n")
-			names = keyed[1]
-		for name in names:
-			flags[name] = flag_key(name, environ)
+	for location, (content, names) in [(location, key) for location, key in keyed if key is not None]:
+		digest.update(location.encode("utf-8") + b"\0" + content.encode("ascii") + b"\n")
+		flags.update({name: flag_key(name, environ) for name in names})
 	for name in sorted(flags):
 		digest.update(f"flag\0{name}\0{flags[name]}\n".encode("utf-8"))
 	return digest.hexdigest()
+
+
+# ================
+# file_key
+#
+# One code file's part of a step's key: (its keyed content's digest, the
+# flags that content names). A Node module keys by what the step reaches
+# of it (script_reach), and is None when the step reaches none of it
+# (scriptReach.mjs): not part of what it ran. Every other file keys by
+# its own content (keyed_file), or as gone.
+# ================
+def file_key(path: Path, reached: dict, ran: bool, keep) -> tuple[str, list[str]] | None:
+	script = NOT_REACHED
+	if path.suffix in SCRIPT_SUFFIXES:
+		script = reached.get(str(resolved_path(str(path))), NOT_REACHED)
+	if script is None:
+		return None
+	if script is not NOT_REACHED:
+		return script["digest"], script["flags"]
+	return keyed_file(path, ran, keep) or (GONE_CONTENT, [])
 
 
 # ================
@@ -175,9 +230,6 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 # (#4337). The memo lives only for the batch: the next batch reads every
 # file again, so an edit between two builds in one process is seen.
 # ================
-_batch: dict | None = None
-
-
 @contextlib.contextmanager
 def one_reading():
 	global _batch
@@ -190,6 +242,14 @@ def one_reading():
 
 
 # ================
+# kept_marker
+# ================
+def kept_marker(keep) -> str:
+	"""How a memo key names the functions a file is keyed with."""
+	return ALL_FUNCTIONS if keep is None else NAME_SEPARATOR.join(sorted(keep))
+
+
+# ================
 # keyed_file
 #
 # (digest of a code file's keyed content, the SRO_* flags that content
@@ -199,8 +259,7 @@ def one_reading():
 # flag, so the shard profile made all 49 steps stale on "code" (#4337).
 # ================
 def keyed_file(path: Path, ran: bool, keep=None) -> tuple[str, list[str]] | None:
-	kept = "*" if keep is None else "\0".join(sorted(keep))
-	way = (str(path), ran, kept)
+	way = (str(path), ran, kept_marker(keep))
 	if _batch is not None and way in _batch:
 		return _batch[way]
 	try:
@@ -227,13 +286,9 @@ def keyed_file(path: Path, ran: bool, keep=None) -> tuple[str, list[str]] | None
 # only what changed. The flag names are kept beside the digest: taking
 # them again meant parsing every file on every key, memo or not.
 # ================
-CONTENT_DIGESTS: dict[str, list] = {}
-
-
 def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> tuple[str, list[str]]:
-	kept = "*" if keep is None else "\0".join(sorted(keep))
 	memo = hashlib.sha256(
-		f"{path.suffix}\0{int(ran)}\0{kept}\0".encode("utf-8") + hashlib.sha256(content).digest()
+		f"{path.suffix}\0{int(ran)}\0{kept_marker(keep)}\0".encode("utf-8") + hashlib.sha256(content).digest()
 	).hexdigest()
 	known = CONTENT_DIGESTS.get(memo)
 	if known is None:
@@ -250,22 +305,17 @@ def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> tuple[st
 # that does not read starts the memo empty, which costs parses, never a
 # wrong key.
 # ================
-CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
-# 2: an unseen module-level def keys as nothing (unseen_definitions); a
-# digest of version 1 kept it and would key the same file differently.
-# 3: each entry is [digest, flag names]; version 2 held the digest alone.
-CONTENT_DIGESTS_VERSION = 3
-
-
 def load_content_digests(path: Path) -> None:
-	loaded = state_document.read_document(path, CONTENT_DIGESTS_FORMAT, "digests", CONTENT_DIGESTS_VERSION)
+	loaded = state_document.read_document(path, CONTENT_DIGESTS_FORMAT, CONTENT_DIGESTS_FIELD, CONTENT_DIGESTS_VERSION)
 	if loaded:
 		CONTENT_DIGESTS.update(loaded)
 
 
 def save_content_digests(path: Path) -> None:
 	path.parent.mkdir(parents=True, exist_ok=True)
-	state_document.write_document(path, CONTENT_DIGESTS_FORMAT, "digests", CONTENT_DIGESTS, CONTENT_DIGESTS_VERSION)
+	state_document.write_document(
+		path, CONTENT_DIGESTS_FORMAT, CONTENT_DIGESTS_FIELD, CONTENT_DIGESTS, CONTENT_DIGESTS_VERSION
+	)
 
 
 # ================
@@ -277,10 +327,6 @@ def save_content_digests(path: Path) -> None:
 # no variant step calls, re-ran 17 of them when those files keyed whole.
 # Without them (a caller that has none), scripts key whole as before.
 # ================
-SCRIPT_SUFFIXES = frozenset({".mjs", ".js"})
-NOT_REACHED = object()
-
-
 def script_reach(scripts: dict | None) -> dict:
 	return {str(Path(file).resolve()): value for file, value in (scripts or {}).items()}
 
@@ -312,6 +358,9 @@ class BodyStripper(ast.NodeTransformer):
 		self.keep = keep
 		self.scope = []
 
+	# ================
+	# visit_FunctionDef
+	# ================
 	def visit_FunctionDef(self, node):
 		if ".".join(self.scope + [node.name]) in self.keep:
 			return node
@@ -320,6 +369,9 @@ class BodyStripper(ast.NodeTransformer):
 
 	visit_AsyncFunctionDef = visit_FunctionDef
 
+	# ================
+	# visit_ClassDef
+	# ================
 	def visit_ClassDef(self, node):
 		self.scope.append(node.name)
 		self.generic_visit(node)
@@ -350,66 +402,91 @@ class BodyStripper(ast.NodeTransformer):
 # module), so a def outside these cases is reached only through a call
 # from a function that started, whose own body is in the key.
 # ================
-SIMPLE_EXPRESSIONS = (ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.List, ast.Set,
-	ast.Dict, ast.BinOp, ast.UnaryOp, ast.Load, ast.operator, ast.unaryop)
+def unseen_definitions(tree: ast.Module, keep: frozenset) -> set[int]:
+	loaded = list(module_level_nodes(tree))
+	bound = binding_counts(tree, loaded)
+	read = {node.id for node in loaded if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+	unstarted = [node for node in tree.body if isinstance(node, FUNCTION_DEFINITIONS) and node.name not in keep]
+	return {id(node) for node in unstarted if reached_only_by_call(node, bound, read)}
 
 
+# ================
+# simple_expression
+# ================
 def simple_expression(node) -> bool:
 	return node is None or all(isinstance(inner, SIMPLE_EXPRESSIONS) for inner in ast.walk(node))
 
 
+# ================
+# module_level_nodes
+#
+# Every node that runs when the module loads: module statements and
+# class bodies, not function bodies (a def's decorators, defaults and
+# annotations are judged in reached_only_by_call).
+# ================
 def module_level_nodes(tree: ast.Module):
-	# Every node that runs when the module loads: module statements and
-	# class bodies, not function bodies (a def's decorators, defaults and
-	# annotations are judged in unseen_definitions).
-	stack = list(tree.body)
+	stack = [node for node in tree.body if not isinstance(node, FUNCTION_SCOPES)]
 	while stack:
 		node = stack.pop()
-		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-			continue
 		yield node
-		stack.extend(ast.iter_child_nodes(node))
+		stack.extend(child for child in ast.iter_child_nodes(node) if not isinstance(child, FUNCTION_SCOPES))
 
 
-def unseen_definitions(tree: ast.Module, keep: frozenset) -> set[int]:
-	bound: dict[str, int] = {}
-	read: set[str] = set()
-	for node in module_level_nodes(tree):
-		if isinstance(node, ast.Name):
-			if isinstance(node.ctx, ast.Load):
-				read.add(node.id)
-			else:
-				bound[node.id] = bound.get(node.id, 0) + 1
-		elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-			bound[node.name] = bound.get(node.name, 0) + 1
-		elif isinstance(node, ast.alias):
-			name = (node.asname or node.name).split(".")[0]
-			bound[name] = bound.get(name, 0) + 1
-	for node in tree.body:
-		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-			bound[node.name] = bound.get(node.name, 0) + 1
-	# A name a function declares global may be rebound when it runs.
-	for node in ast.walk(tree):
-		if isinstance(node, ast.Global):
-			for name in node.names:
-				bound[name] = bound.get(name, 0) + 2
-	unseen = set()
-	for node in tree.body:
-		if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name in keep:
-			continue
-		arguments = node.args
-		evaluated = [*arguments.defaults, *arguments.kw_defaults, node.returns,
-			*(argument.annotation for argument in
-				[*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
-				if argument is not None)]
-		if node.decorator_list or not all(simple_expression(value) for value in evaluated):
-			continue
-		if node.name.startswith("__") or hasattr(builtins, node.name):
-			continue
-		if bound.get(node.name, 0) != 1 or node.name in read:
-			continue
-		unseen.add(id(node))
-	return unseen
+# ================
+# bound_name
+#
+# The name a node that runs at load binds, or None: a name stored, a
+# class (a def is no such node, module_level_nodes), an import's alias.
+# ================
+def bound_name(node) -> str | None:
+	if isinstance(node, ast.Name):
+		return None if isinstance(node.ctx, ast.Load) else node.id
+	if isinstance(node, DEFINITIONS):
+		return node.name
+	if isinstance(node, ast.alias):
+		return (node.asname or node.name).split(".")[0]
+	return None
+
+
+# ================
+# binding_counts
+#
+# How many times the module binds each name: at load (loaded, the
+# module-level nodes), by each module-level def, and by a function that
+# declares the name global.
+# ================
+def binding_counts(tree: ast.Module, loaded: list) -> collections.Counter:
+	names = [bound_name(node) for node in loaded]
+	bound = collections.Counter(name for name in names if name is not None)
+	bound.update(node.name for node in tree.body if isinstance(node, FUNCTION_DEFINITIONS))
+	declared = [name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names]
+	bound.update(declared * GLOBAL_BINDINGS)
+	return bound
+
+
+# ================
+# evaluated_at_definition
+# ================
+def evaluated_at_definition(node) -> list:
+	"""What a def evaluates when the module loads: its defaults, its return and argument annotations."""
+	arguments = node.args
+	named = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+	annotations = [argument.annotation for argument in named if argument is not None]
+	return [*arguments.defaults, *arguments.kw_defaults, node.returns, *annotations]
+
+
+# ================
+# reached_only_by_call
+#
+# Whether nothing can see a module-level def without starting it (the
+# cases unseen_definitions lists).
+# ================
+def reached_only_by_call(node, bound: collections.Counter, read: set[str]) -> bool:
+	if node.decorator_list or not all(simple_expression(value) for value in evaluated_at_definition(node)):
+		return False
+	if node.name.startswith(DUNDER_PREFIX) or hasattr(builtins, node.name):
+		return False
+	return bound.get(node.name, 0) == 1 and node.name not in read
 
 
 # ================
@@ -426,7 +503,7 @@ def unseen_definitions(tree: ast.Module, keep: frozenset) -> set[int]:
 # parse, and every other file, keys by its bytes.
 # ================
 def code_content(path: Path, content: bytes, ran: bool, keep=None) -> bytes:
-	if path.suffix != ".py":
+	if path.suffix != PYTHON_SUFFIX:
 		return content
 	try:
 		tree = ast.parse(content)

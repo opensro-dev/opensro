@@ -29,16 +29,35 @@ from core.prepare_client_resources import file_digest, write_atomically
 from core.sro_paths import tree_state_root
 
 BLOB_ROOT = "variant-blobs"
+# A blob sits under the first characters of its sha, 256 folders in all.
+FAN_OUT_CHARS = 2
 SHA_HEX_LENGTH = 64
+# The single key of the dict a journal holds in place of bytes: their
+# blob's sha256 (variant_codec.py writes it, named_blobs reads it back).
+BYTES_MARKER = "@bytes"
+# A journal entry's effect: its [path, sha] rows.
+EFFECT_KEY = "effect"
+EFFECT_ROW_LENGTH = 2
 # A staged name a killed writer left (staging_name) is garbage after a day.
 STAGED_IDLE_SECONDS = 24 * 60 * 60
+# What a staged name says its writer was doing.
+COPYING = "copying"
+LINKING = "linking"
+# A file no other name shares.
+SINGLE_LINK = 1
+
+# The identity digest cache: each file's sha256 by what it is on disk.
+DIGEST_CACHE_NAME = "variant-identity-digests.json"
+DIGEST_CACHE_FORMAT = "opensro-variant-identity-digests"
+DIGEST_CACHE_FIELD = "digests"
+_digests: dict = {"root": None, "map": {}, "dirty": False}
 
 
 # ================
 # blob_path
 # ================
 def blob_path(variant_root: Path, sha: str) -> Path:
-	return tree_state_root(variant_root) / BLOB_ROOT / sha[:2] / sha
+	return tree_state_root(variant_root) / BLOB_ROOT / sha[:FAN_OUT_CHARS] / sha
 
 
 # ================
@@ -67,19 +86,31 @@ def store_blob_file(variant_root: Path, source: Path) -> str:
 	stat = source.stat()
 	sha = identity_digest(variant_root, source, stat)
 	target = blob_path(variant_root, sha)
-	if not target.exists():
-		target.parent.mkdir(parents=True, exist_ok=True)
-		if not (stat.st_nlink > 1 and link_blob(source, target)):
-			copy_blob(source, target)
+	if target.exists():
+		return sha
+	target.parent.mkdir(parents=True, exist_ok=True)
+	if not (stat.st_nlink > SINGLE_LINK and link_blob(source, target)):
+		copy_blob(source, target)
 	return sha
 
 
+# ================
+# staging_name
+#
+# A name beside target no other writer uses: its purpose, the process
+# and the thread.
+# ================
 def staging_name(target: Path, purpose: str) -> Path:
 	return target.with_name(f"{target.name}.{purpose}-{os.getpid()}-{threading.get_ident()}")
 
 
+# ================
+# copy_blob
+#
+# A file's bytes copied to a staged name and renamed into place.
+# ================
 def copy_blob(source: Path, target: Path):
-	staged = staging_name(target, "copying")
+	staged = staging_name(target, COPYING)
 	try:
 		shutil.copy2(source, staged)
 		place_blob(staged, target)
@@ -99,9 +130,16 @@ def copy_blob(source: Path, target: Path):
 def place_blob(staged: Path, target: Path):
 	try:
 		os.replace(staged, target)
-	except OSError:
-		if not target.is_file():
-			raise
+	except OSError as refusal:
+		raise_unless_placed(target, refusal)
+
+
+# ================
+# raise_unless_placed
+# ================
+def raise_unless_placed(target: Path, refusal: OSError):
+	if not target.is_file():
+		raise refusal
 
 
 # ================
@@ -118,7 +156,7 @@ def place_blob(staged: Path, target: Path):
 # of its 986 s. False when the volume refuses the link (then copied).
 # ================
 def link_blob(source: Path, target: Path) -> bool:
-	staged = staging_name(target, "linking")
+	staged = staging_name(target, LINKING)
 	try:
 		staged.unlink(missing_ok=True)
 		os.link(source, staged)
@@ -132,10 +170,6 @@ def link_blob(source: Path, target: Path) -> bool:
 #============================================================================
 # The identity digest cache: each file's sha256 by what it is on disk
 #============================================================================
-
-DIGEST_CACHE_NAME = "variant-identity-digests.json"
-DIGEST_CACHE_FORMAT = "opensro-variant-identity-digests"
-_digests: dict = {"root": None, "map": {}, "dirty": False}
 
 
 # ================
@@ -163,24 +197,41 @@ def identity_digest(variant_root: Path, path: Path, stat: os.stat_result | None 
 	return sha
 
 
+# ================
+# digest_cache_path
+# ================
 def digest_cache_path(variant_root: Path) -> Path:
 	return tree_state_root(variant_root) / DIGEST_CACHE_NAME
 
 
+# ================
+# load_digests
+# ================
 def load_digests(variant_root: Path):
 	# Keyed by the root as given: resolve() costs a few ms a call on
 	# Windows, and this runs once per file the effects touch.
 	root = os.fspath(variant_root)
 	if _digests["root"] == root:
 		return
-	body = state_document.read_document(digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, "digests")
+	body = state_document.read_document(digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, DIGEST_CACHE_FIELD)
 	_digests.update({"root": root, "map": body if isinstance(body, dict) else {}, "dirty": False})
 
 
+# ================
+# save_digests
+# ================
 def save_digests(variant_root: Path):
-	if _digests["root"] == os.fspath(variant_root) and _digests["dirty"]:
-		state_document.write_document(digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, "digests", _digests["map"])
-		_digests["dirty"] = False
+	if _digests["root"] != os.fspath(variant_root) or not _digests["dirty"]:
+		return
+	state_document.write_document(
+		digest_cache_path(variant_root), DIGEST_CACHE_FORMAT, DIGEST_CACHE_FIELD, _digests["map"]
+	)
+	_digests["dirty"] = False
+
+
+#============================================================================
+# Reading the store back
+#============================================================================
 
 
 # ================
@@ -198,15 +249,50 @@ def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
 		target.unlink()
 	blob = blob_path(variant_root, sha)
 	# A linked blob is a native file (link_blob): laid as a link again.
-	if not (blob.stat().st_nlink > 1 and link_blob(blob, target)):
+	if not (blob.stat().st_nlink > SINGLE_LINK and link_blob(blob, target)):
 		shutil.copy2(blob, target)
+
+
+# ================
+# is_bytes_marker
+# ================
+def is_bytes_marker(value) -> bool:
+	"""Whether a journal value is the dict held in place of bytes."""
+	return isinstance(value, dict) and len(value) == 1 and isinstance(value.get(BYTES_MARKER), str)
+
+
+# ================
+# blobs_named_by
+#
+# The blobs one journal value names itself: the sha a bytes marker holds,
+# or the shas of an entry's effect rows (a row's sha is None for a
+# deletion).
+# ================
+def blobs_named_by(value) -> set[str]:
+	if is_bytes_marker(value):
+		return {value[BYTES_MARKER]}
+	effect = value.get(EFFECT_KEY) if isinstance(value, dict) else None
+	if not isinstance(effect, (list, tuple)):
+		return set()
+	rows = [row for row in effect if isinstance(row, (list, tuple)) and len(row) == EFFECT_ROW_LENGTH]
+	return {row[1] for row in rows if isinstance(row[1], str)}
+
+
+# ================
+# journal_children
+# ================
+def journal_children(value) -> list:
+	"""The values inside a journal value; a bytes marker holds none."""
+	if isinstance(value, dict):
+		return [] if is_bytes_marker(value) else list(value.values())
+	return list(value) if isinstance(value, (list, tuple)) else []
 
 
 # ================
 # named_blobs
 #
 # Every blob a journal document names: each step effect's [path, sha]
-# (sha None for a deletion) and each {"@bytes": sha} a result holds
+# (sha None for a deletion) and each {BYTES_MARKER: sha} a result holds
 # (variant_codec.py).
 # ================
 def named_blobs(document) -> set[str]:
@@ -214,17 +300,8 @@ def named_blobs(document) -> set[str]:
 	pending = [document]
 	while pending:
 		value = pending.pop()
-		if isinstance(value, dict):
-			sha = value.get("@bytes")
-			if isinstance(sha, str) and len(value) == 1:
-				named.add(sha)
-				continue
-			effect = value.get("effect")
-			if isinstance(effect, (list, tuple)):
-				named.update(pair[1] for pair in effect if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[1], str))
-			pending.extend(value.values())
-		elif isinstance(value, (list, tuple)):
-			pending.extend(value)
+		named.update(blobs_named_by(value))
+		pending.extend(journal_children(value))
 	return named
 
 
@@ -242,25 +319,30 @@ def named_blobs(document) -> set[str]:
 def prune_unnamed(variant_root: Path, named: set[str], now: float | None = None) -> tuple[int, int]:
 	root = tree_state_root(variant_root) / BLOB_ROOT
 	now = time.time() if now is None else now
-	removed = freed = 0
-	for fan in root.iterdir() if root.is_dir() else ():
-		if not fan.is_dir():
-			continue
-		for blob in fan.iterdir():
-			name = blob.name
-			if name in named:
-				continue
-			try:
-				stat = blob.stat()
-			except OSError:
-				continue
-			is_blob = len(name) == SHA_HEX_LENGTH and "." not in name
-			if not is_blob and now - stat.st_mtime < STAGED_IDLE_SECONDS:
-				continue
-			blob.unlink(missing_ok=True)
-			removed += 1
-			freed += stat.st_size if stat.st_nlink == 1 else 0
-	return removed, freed
+	fans = [fan for fan in root.iterdir() if fan.is_dir()] if root.is_dir() else []
+	unnamed = [blob for fan in fans for blob in fan.iterdir() if blob.name not in named]
+	freed = [prune_blob(blob, now) for blob in unnamed]
+	removed = [size for size in freed if size is not None]
+	return len(removed), sum(removed)
+
+
+# ================
+# prune_blob
+#
+# One unnamed store file removed, unless it is a staged name still young
+# enough to be a writer's. Returns the bytes its removal freed (none for
+# a blob a tree file still links), or None when it stays.
+# ================
+def prune_blob(blob: Path, now: float) -> int | None:
+	try:
+		stat = blob.stat()
+	except OSError:
+		return None
+	is_blob = len(blob.name) == SHA_HEX_LENGTH and "." not in blob.name
+	if not is_blob and now - stat.st_mtime < STAGED_IDLE_SECONDS:
+		return None
+	blob.unlink(missing_ok=True)
+	return stat.st_size if stat.st_nlink == SINGLE_LINK else 0
 
 
 # ================
@@ -290,11 +372,11 @@ def blob_intact(variant_root: Path, sha: str) -> bool:
 	blob = blob_path(variant_root, sha)
 	try:
 		stat = blob.stat()
-		actual = file_digest(blob) if stat.st_nlink > 1 else identity_digest(variant_root, blob, stat)
-		if actual == sha:
-			return True
+		actual = file_digest(blob) if stat.st_nlink > SINGLE_LINK else identity_digest(variant_root, blob, stat)
 	except OSError:
 		return False
+	if actual == sha:
+		return True
 	print(f"variant: blob {sha[:12]} does not hold its bytes; removed", flush=True)
 	blob.unlink(missing_ok=True)
 	return False
