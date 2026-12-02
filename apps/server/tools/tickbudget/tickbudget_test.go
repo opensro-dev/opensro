@@ -162,8 +162,9 @@ func snapshotJSON(t *testing.T, dir, name string, snap metricsSnapshot) {
 fixtureSnapshots
 
 Two snapshots `ticks` ticks apart. The zone story: phase:total is
-`totalMsPerTick` per tick, split across the phases; the division and
-its sub-step, the action hook and its step, nest inside.
+`totalMsPerTick` per tick, split across the phases; the before-hook,
+the division and its sub-step, the action hook and its step, nest
+inside.
 ================
 */
 func fixtureSnapshots(ticks int64, totalMsPerTick float64) (from, to metricsSnapshot) {
@@ -174,11 +175,12 @@ func fixtureSnapshots(ticks int64, totalMsPerTick float64) (from, to metricsSnap
 		return map[string]zoneTotal{
 			"phase:total":              row(totalMsPerTick),
 			"phase:before_hooks":       row(totalMsPerTick * 0.1),
+			"before_hook:early":        row(totalMsPerTick * 0.1),
 			"phase:divisions":          row(totalMsPerTick * 0.5),
 			"phase:hooks":              row(totalMsPerTick * 0.3),
 			"phase:commit":             row(totalMsPerTick * 0.1),
 			"division:global-official": row(totalMsPerTick * 0.5),
-			"sub:monsterLeg":           row(totalMsPerTick * 0.25),
+			"sub:monsterLeg":           row(totalMsPerTick * 0.5),
 			"hook:action":              row(totalMsPerTick * 0.3),
 			"step:advancePets":         row(totalMsPerTick * 0.15),
 		}
@@ -211,14 +213,14 @@ perTickOf
 */
 func perTickOf(key string, totalMsPerTick float64) float64 {
 	switch key {
-	case "phase:before_hooks", "phase:commit":
+	case "phase:before_hooks", "before_hook:early", "phase:commit":
 		return totalMsPerTick * 0.1
 	case "phase:divisions", "division:global-official":
 		return totalMsPerTick * 0.5
 	case "phase:hooks", "hook:action":
 		return totalMsPerTick * 0.3
 	case "sub:monsterLeg":
-		return totalMsPerTick * 0.25
+		return totalMsPerTick * 0.5
 	case "step:advancePets":
 		return totalMsPerTick * 0.15
 	default: // phase:total
@@ -247,7 +249,10 @@ func buildConsistentDir(t *testing.T) string {
 		t.Fatalf("trace fixture ran %.3f ms/tick, want positive", runningPerTick)
 	}
 	writeProfileFixture(t, dir, int64(runningPerTick*float64(ticks)*1e6))
-	from, to := fixtureSnapshots(int64(ticks), runningPerTick)
+	// The zones time each span with the wall clock: the fake tick's sleep
+	// is inside its zone, as a lock wait is inside a real one.
+	onTickPerTick := (stats.runningMs() + stats.RunnableMs + stats.BlockedMs) / float64(ticks)
+	from, to := fixtureSnapshots(int64(ticks), onTickPerTick)
 	snapshotJSON(t, dir, "metrics-1.json", from)
 	snapshotJSON(t, dir, "metrics-2.json", to)
 	return dir
@@ -495,6 +500,7 @@ func TestChildrenWithinParentsHooksTolerance(t *testing.T) {
 		zones := map[string]float64{
 			"phase:total":        100,
 			"phase:before_hooks": 70,
+			"before_hook:early":  70,
 			"phase:hooks":        30,
 			"hook:action":        hookMs,
 		}
