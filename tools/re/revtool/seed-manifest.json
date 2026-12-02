@@ -1,7 +1,7 @@
 {
 	"format": "sro-revtool-seed-manifest",
 	"version": 2,
-	"tag": "revtool-seed-2026-11-13",
+	"tag": "revtool-seed-2026-12-02",
 	"note": "Pins for the released seed assets (GitHub release assets, never git history). Rebuild with revtool.py seed build from the maintainer overlay DBs; seed verify checks a download against these pins, the target binary's hash, and the .text run scan. Each asset's builds pins every verified build of its target (#4467): the first build is the one the seed describes. A build whose text_sha256 matches the seed build's is byte-identical in .text and takes the seed unchanged; a build with an offsets table takes the seed with its function addresses translated; a build with neither is known but unmapped - revtool names it and says what to do instead of refusing silently. A build whose hash is not recorded yet keeps binary_sha256 null (a slot, never a guess).",
 	"assets": [
 		{
@@ -30,11 +30,11 @@
 		{
 			"target": "server",
 			"file": "revtool-seed-server.xz",
-			"sha256": "7d965fbd10f945c27faf65b1d9cb40454d52973a03975416b729d67b9cb97f13",
-			"bytes": 290384,
+			"sha256": "8cc8f0113bc34c38975e026c164107fe24a64537b8c043837d3422e5078bbd45",
+			"bytes": 332564,
 			"binary_sha256": "bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290",
 			"functions": 77256,
-			"ledger_lines": 303,
+			"ledger_lines": 1053,
 			"builds": [
 				{
 					"label": "v1.188 server, guard-patched - the build the seed describes",
