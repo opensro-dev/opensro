@@ -621,11 +621,11 @@ class LaterEffects:
 # The one skilleffect.txt pass every later importer runs: the staged
 # skills' animation sets and effect stages, then the characterinfo rows
 # the importer claims (info_owned) or stages; a kind a previous build
-# owned and this one neither claims nor stages loses its row. A row is
-# kept by the same rule that admits it: a claimed kind another layer
-# stages (place_standing, #5133) keeps the row this pass wrote, where
-# keeping only staged kinds dropped it on every second run. Returns the
-# marker fields the reap reads.
+# owned and this one neither stages nor claims-and-wrote loses its row.
+# A claimed kind another layer stages (place_standing, #5133) keeps the
+# row this pass wrote, where keeping only staged kinds dropped it on
+# every second run; a claimed row another layer wrote stays that
+# layer's. Returns the marker fields the reap reads.
 # ================
 def stage_later_effects(stage):
 	path = stage.text_root / SKILL_EFFECT_TABLE
@@ -641,18 +641,25 @@ def stage_later_effects(stage):
 	text, _ = merge_skill_effect_text(text, selected)
 	known = characterinfo_codenames(text)
 	refs = set(stage.refs)
+	prior = set(stage.prior.get("characterInfo", []))
 
-	# One rule admits a row and keeps it: a kind the pass claims by prefix
-	# or stages. A staged skill's summons stage kinds outside the pass's
-	# prefixes (Jupiter's skills summon the MOB_GOD_FLAME_* kinds, #5136),
-	# and a claimed kind another layer stages keeps the row this pass wrote
-	# (place_standing, #5133).
+	# A row is admitted for a kind the pass claims by prefix or stages: a
+	# staged skill's summons stage kinds outside the pass's prefixes
+	# (Jupiter's skills summon the MOB_GOD_FLAME_* kinds, #5136).
 	def ours(code):
 		return stage.info_owned(code) or code in refs
 
+	# A row is kept for a kind the pass stages, or one it claims and wrote
+	# itself (its own marker lists it): a claimed kind another layer stages
+	# keeps the row this pass wrote (place_standing, #5133). A claimed row
+	# another layer wrote is never listed, so this pass's reap cannot
+	# delete a row that layer still holds.
+	def kept(code):
+		return code in refs or (stage.info_owned(code) and code in prior)
+
 	info = [row for row in later_characterinfo_rows(stage.later_text) if ours(row[0]) and row[0] not in known]
-	owned = {code for code in known if ours(code)}
-	stale = set(stage.prior.get("characterInfo", [])) - owned
+	owned = {code for code in known if kept(code)}
+	stale = prior - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
 	write_atomically(path, characters.skill_effect_section(text.encode("utf-16"), info))
