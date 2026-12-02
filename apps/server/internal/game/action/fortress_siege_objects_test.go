@@ -146,7 +146,6 @@ func TestStoredGuardStandsBackUpAfterARestart(t *testing.T) {
 	var rebuilt *monster.Instance
 	tablets := 0
 	for _, actor := range rt.Monsters.PopulationInstances(testDivision, lease, []uint16{0x62aa}) {
-		actor := actor
 		switch actor.Ref.Codename {
 		case guard.Codename:
 			rebuilt = &actor
