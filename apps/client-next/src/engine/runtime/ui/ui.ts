@@ -310,6 +310,8 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
+import { createCompanionPotions } from "./hud/companion-potions";
+import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
 import {
 	drawV1696Guild,
@@ -324,8 +326,6 @@ import {
 	V1696_FRIEND_SCROLL_TRACK,
 	V1696_FRIEND_VISIBLE_ROWS
 } from "./hud/v1696-community-window";
-import { createCompanionPotions } from "./hud/companion-potions";
-import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
@@ -2081,10 +2081,10 @@ export function createUi( ports: UiPorts ) {
 		stallCategories = createStallNetworkCategories( assets, base );
 	// Port-only, not native (v1.696 interface, #5118): one skin owner.
 	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } );
-	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin } );
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
+	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin } );
 	const resurrectionPrompt = createResurrectionPrompt();
 	const instancePrompt = createInstancePrompt();
 	/*
