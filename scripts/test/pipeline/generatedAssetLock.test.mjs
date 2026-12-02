@@ -39,8 +39,11 @@ const LOCK_SOURCES = [
 	"rebuild_lock.py",
 	"sro_paths.py",
 	"checkout_root.py",
+	"state_layout.py",
 	"lib/generatedRoot.mjs",
-	"lib/runTemp.mjs"
+	"lib/runTemp.mjs",
+	"lib/stateLayout.mjs",
+	"lib/state-layout.json"
 ];
 const NODE_DRIVER = `
 const { withGeneratedAssetsLock } = await import('./scripts/rebuildLock.mjs');

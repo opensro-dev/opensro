@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { launchProbeBrowser } from "../lib/probeBrowser.mjs";
 const [baselineRoot, candidateRoot, baselineHead] = process.argv.slice( 2 );
 if ( !baselineRoot || !candidateRoot || !baselineHead ) {
@@ -20,7 +21,7 @@ if ( !baselineRoot || !candidateRoot || !baselineHead ) {
 const roots = [ path.resolve( baselineRoot ), path.resolve( candidateRoot ) ];
 const requireClient = createRequire( path.join( roots[1], "apps/client-next/package.json" ) );
 const { createServer } = await import( pathToFileURL( requireClient.resolve( "vite" ) ).href );
-const output = path.join( roots[1], ".state", "row-stream-gpu-comparison" );
+const output = checkoutStatePath( roots[1], "row-stream-gpu-comparison" );
 await mkdir( output, { recursive: true } );
 const captures = [];
 for ( const root of roots ) {

@@ -28,7 +28,7 @@ import published_ids
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
-from sro_paths import EXTRACTED_ROOT, REPO_ROOT, trees_overlap
+from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
 
 FLAG = "SRO_CAP110_ITEMS"
 REPORT_NAME = ".opensro-cap110-items.json"
@@ -540,7 +540,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
 	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
-	parser.add_argument("--output-extracted", type=Path, default=REPO_ROOT / ".state" / "cap110-weapons" / "extracted")
+	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "cap110-weapons", "extracted"))
 	args = parser.parse_args()
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, tuple(FOLDERS))

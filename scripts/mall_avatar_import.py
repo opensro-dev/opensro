@@ -61,7 +61,7 @@ from mall_tables import (  # noqa: F401  (re-exported: the tests and callers rea
 	LaterPackage, copy_later_package, in_packages, strip_mall, without_packages,
 )
 from prepare_client_resources import safe_target, write_atomically
-from sro_paths import EXTRACTED_ROOT, REPO_ROOT, trees_overlap
+from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
 
 FLAG = "SRO_MALL_AVATARS"
 FLAG_OFF = ("0", "off", "false", "no")
@@ -891,7 +891,7 @@ def main():
 	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {V1696_ENV})")
 	parser.add_argument("--avatars-zip", type=Path, default=avatars_zip(), help=f"the pinned avatar archive (else {AVATARS_ENV})")
 	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
-	parser.add_argument("--output-extracted", type=Path, default=REPO_ROOT / ".state" / "mall-avatars" / "extracted")
+	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "mall-avatars", "extracted"))
 	args = parser.parse_args()
 	for source, root in ((VSRO_SOURCE, args.vsro_root), (V1696_SOURCE, args.v1696_root), (AVATARS_SOURCE, args.avatars_zip)):
 		summary = add_source(root, args.native_extracted, args.output_extracted, source)

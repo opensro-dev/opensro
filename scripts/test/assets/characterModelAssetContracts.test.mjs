@@ -536,8 +536,10 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	// (NPC_CH_GACHA_MACHINE 9251, NPC_CH_GACHA_OPERATOR 9252), placed from
 	// the later server's nest table. The export also carries port-only
 	// references that are not placed (sro-evidence spawnable-npcs kind): the
-	// seasonal looks (#3731) and the arena kinds the switches in force stand,
-	// whose number follows the env, so only the placed ones are pinned.
+	// seasonal looks (#3731), the arena kinds the switches in force stand
+	// and the Forgotten World attendants (kind temple-attendant), whose
+	// number follows the env, so only the placed ones are pinned. The
+	// attendants' models are still required by the coverage loop above.
 	const placed = npcRoster.filter( ( ref ) => ref.kind === "placed" );
 	assert.equal( placed.length, 176, "the authored CH/EU town roster lost model coverage" );
 	assert.ok(
@@ -546,7 +548,7 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	);
 	assert.deepEqual(
 		[ ...new Set( npcRoster.map( ( ref ) => ref.kind ) ) ].filter( ( kind ) =>
-			![ "placed", "seasonal-look", "arena-kind" ].includes( kind )
+			![ "placed", "seasonal-look", "arena-kind", "temple-attendant" ].includes( kind )
 		),
 		[],
 		"every roster reference says where it comes from"

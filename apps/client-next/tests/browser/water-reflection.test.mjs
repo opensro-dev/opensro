@@ -8,6 +8,8 @@ water-reflection.test.mjs - planar water capture through the production renderer
 import { test } from "node:test";
 import { writeFile, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
+import path from "node:path";
+import { checkoutStatePath } from "../../../../scripts/lib/generatedRoot.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
@@ -205,9 +207,10 @@ for ( const above of [ true, false ] ) {
 							renderer.dispose();
 						}
 					}, { above, bump } );
-					await mkdir( "../../.state/water", { recursive: true } );
+					const shots = checkoutStatePath( path.resolve( "../.." ), "water" );
+					await mkdir( shots, { recursive: true } );
 					await writeFile(
-						`../../.state/water/reflection-${above ? "above" : "below"}-${bump ? "bump" : "flat"}.png`,
+						path.join( shots, `reflection-${above ? "above" : "below"}-${bump ? "bump" : "flat"}.png` ),
 						Buffer.from( result.image.split( "," )[1], "base64" )
 					);
 					const counts = result.counts;
