@@ -19,6 +19,7 @@ import unittest
 from pathlib import Path
 
 import import_vsro_alexandria as tables
+from content_imports import require_native_tree
 import later_tables
 
 CENSUS = Path(__file__).resolve().parents[2] / "data" / "later-table-indexes.json"
@@ -67,6 +68,7 @@ class LiveCensusTests(unittest.TestCase):
 		self.assertEqual(later_tables.index_matrix(archive), read_census()["clients"][client])
 
 	def test_the_native_v1150_tree(self):
+		require_native_tree(self)
 		root = tables.EXTRACTED_ROOT / "Media_extracted" / tables.TEXTDATA
 		if not root.is_dir():
 			self.skipTest(f"no native extraction at {root}")

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import alexandria_npcs as npcs  # noqa: E402
 import cap110_item_import  # noqa: E402
+from content_imports import require_native_tree  # noqa: E402
 import later_tables  # noqa: E402
 from sro_paths import EXTRACTED_ROOT  # noqa: E402
 
@@ -114,6 +115,7 @@ class ResistTests(unittest.TestCase):
 		self.assertEqual(self.converted(24, code="MOB_WC_DEVILMASK"), ["0"] * npcs.RESISTANCE_COUNT)
 
 	def test_the_snapshot_carries_only_rows_off_the_curve_and_no_native_row(self):
+		require_native_tree(self)
 		carried = npcs.carried_resists()
 		self.assertTrue(carried)
 		self.assertTrue(all(len(values) == npcs.RESISTANCE_COUNT for values in carried.values()))
@@ -135,6 +137,7 @@ class ResistTests(unittest.TestCase):
 
 	@unittest.skipUnless((CENSUS_ROOT / "characterdata.txt").is_file(), "no built native tree")
 	def test_the_curve_is_every_native_rows_but_the_uniques(self):
+		require_native_tree(self)
 		rows = later_tables.Archive.tree(CENSUS_ROOT).rows("characterdata.txt")
 		misses = [row[npcs.CODENAME_COLUMN] for row in rows
 			if len(row) == npcs.NATIVE_CHARACTER_COLUMNS and row[npcs.LEVEL_COLUMN].isdigit()

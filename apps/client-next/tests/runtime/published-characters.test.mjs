@@ -24,7 +24,7 @@ import { CROW_EGG_REF } from "../../../../scripts/build/char/crowEgg.mjs";
 import { PORT_PET_DROP_MODEL } from "../../../../scripts/build/shared/portItemRows.mjs";
 import { equipmentModelFiles, hwanModelFiles } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { joinedNpcManifest } from "../../../../scripts/build/shared/npcManifest.mjs";
-import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { CONTENT_IMPORTS, EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 
 const entry = "src/engine/runtime/assets/worker/model/model.ts";
 const createModelDecoder = await loadModelDecoder( [] );
@@ -149,7 +149,15 @@ test("every authored item drop passes the production model decoder", () => {
 	const manifest = readPublishedAssetJsonSync( "/assets/itemdrop/manifest.json" );
 	const decoder = createModelDecoder();
 	const entries = Object.values( manifest.models );
-	assert.equal( Object.keys( manifest.models ).filter( key => key !== PORT_PET_DROP_MODEL ).length, 38 );
+	// 38 is the native census: a content import or the expanded build
+	// adds its own drops, so there the native models must survive
+	// beside them (#5000), as the COS census above holds.
+	const drops = Object.keys( manifest.models ).filter( key => key !== PORT_PET_DROP_MODEL );
+	if ( !EXPANDED_BUILD && CONTENT_IMPORTS.length === 0 ) {
+		assert.equal( drops.length, 38 );
+	} else {
+		assert.ok( drops.length >= 38, "the native drop models survive" );
+	}
 	assert.ok( manifest.models[PORT_PET_DROP_MODEL], "owned pet prop published beside native drops" );
 	for ( const row of entries ) {
 		const model = decodeCharacterOnce( decoder, readPublishedAssetBytesSync( row.glb ), row.glb );
