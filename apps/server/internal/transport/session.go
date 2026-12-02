@@ -827,6 +827,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 					continue
 				}
 				_ = s.Send(OpPong, f.Payload)
+				s.answerNow()
 			case OpPong:
 				if len(f.Payload) > MaxPingPayloadBytes {
 					s.hub.closeSession(s, errors.New("transport: PONG payload exceeds limit"))
@@ -893,5 +894,7 @@ func (s *Session) dispatchGeneration(gen int, f Frame) {
 	s.mu.Unlock()
 	if current {
 		s.hub.dispatch(s, f)
+		// The handler has queued its answer, if it has one.
+		s.answerNow()
 	}
 }
