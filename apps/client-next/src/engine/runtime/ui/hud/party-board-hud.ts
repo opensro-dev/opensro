@@ -1,0 +1,384 @@
+/*
+===========================================================================
+
+party-board-hud.ts - draw the quick party board and caravan lead badges
+
+===========================================================================
+*/
+import type { UiRect, UiQuad } from "@/engine/contracts/ui";
+import { authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
+import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
+import {
+	partyColumns,
+	partyDistanceShade,
+	partyMembers,
+	partyLocalPose,
+	partyOverlay,
+	partyPortraitGid,
+	partyRosterPose,
+	partyShadeImage,
+	partyShadeImages
+} from "@/engine/foundation/ui/party-overlay";
+import { buffViewerIcons, partyBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
+import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
+import { caravanLeadCaption } from "./caravan-hire-window";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { createHudDraw } from "./hud-draw";
+import type { HudView } from "./hud-view";
+
+// Rectangle tuple width index.
+const RECT_WIDTH = 2;
+// Rectangle tuple height index.
+const RECT_HEIGHT = 3;
+// Authored quick-party row width.
+const ROW_WIDTH = 122;
+// Authored quick-party row height.
+const ROW_HEIGHT = 40;
+// Caravan lead badge width and height.
+const BADGE_SIZE = 12;
+// Highlight extends one pixel around the badge.
+const BADGE_HIGHLIGHT_SIZE = 14;
+// Lead highlight green channel.
+const BADGE_HIGHLIGHT_GREEN = 0.84;
+// Lead highlight blue channel.
+const BADGE_HIGHLIGHT_BLUE = 0.4;
+// Lead highlight opacity.
+const BADGE_HIGHLIGHT_ALPHA = 0.35;
+// Hovered lead badge opacity.
+const BADGE_HOVER_ALPHA = 0.85;
+// Inactive lead badge color component.
+const BADGE_INACTIVE_COLOR = 0.75;
+// Inactive lead badge opacity.
+const BADGE_INACTIVE_ALPHA = 0.4;
+// Badge row vertical offset.
+const BADGE_ROW_Y = 39;
+// Self badge gap below the MP bar.
+const BADGE_SELF_GAP = 2;
+
+/*
+================
+PartyBoardHudDeps
+================
+*/
+export interface PartyBoardHudDeps {
+	draw: ReturnType<typeof createHudDraw>;
+	hudCopy: ( key: string ) => string;
+	iconPath: ( value: string | undefined ) => string | null;
+	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
+	pictureClip: ( face: string, rect: UiRect ) => NonNullable<UiQuad["mask"]>;
+	ROOT: string;
+	PICTURE_CLIP_QUICK_PARTY: string;
+	PARTY_BAND_MAX_WIDTH: number;
+}
+
+/*
+================
+createPartyBoardHud
+================
+*/
+export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
+	const { authoredGauge, authoredImage, authoredText, rect, image, buffViewer } = deps.draw;
+	const { hudCopy, iconPath, skillsOf, pictureClip, ROOT, PICTURE_CLIP_QUICK_PARTY, PARTY_BAND_MAX_WIDTH } = deps;
+	/*
+	================
+	caravanLeadBadge
+
+	Port-only, not native: who leads a hirer's hired Traders is a toggle
+	on the party board (caravan-hire.ts, operation 2). Each hired
+	Trader's row and the hirer's own panel carry the native trader job
+	mark (com_job_merchant): lit on the one who leads, dimmed on the
+	others, brightening under the pointer; the tooltip says what a
+	click does. Clicking a dimmed mark hands that member the lead;
+	clicking the lit one toggles it back (to the hirer, or from the
+	hirer to the first hired Trader).
+	================
+	*/
+	function caravanLeadBadge(
+		drawFrame: UiAuthoredFrame,
+		caravanLead: NonNullable<HudView["game"]>["caravanLead"],
+		caravanLeadIcon: string,
+		x: number,
+		y: number,
+		name: string,
+		display: string,
+		self = false
+	) {
+		const { paths, controls, blocks, white, hover } = drawFrame;
+		const leads = caravanLead?.leader.toLowerCase() === name.toLowerCase(),
+			id = "caravan-lead:" + name,
+			r: UiRect = [ x, y, BADGE_SIZE, BADGE_SIZE ];
+		paths.push( caravanLeadIcon );
+		if ( leads ) {
+			rect( drawFrame, [ x - 1, y - 1, BADGE_HIGHLIGHT_SIZE, BADGE_HIGHLIGHT_SIZE ], [
+				1,
+				BADGE_HIGHLIGHT_GREEN,
+				BADGE_HIGHLIGHT_BLUE,
+				BADGE_HIGHLIGHT_ALPHA
+			] );
+		}
+		image(
+			drawFrame,
+			r,
+			caravanLeadIcon,
+			leads ?
+				white :
+				hover === id ?
+				[ 1, 1, 1, BADGE_HOVER_ALPHA ] :
+				[ BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_ALPHA ]
+		);
+		const caption = caravanLeadCaption( leads, self, display );
+		controls.push( {
+			id,
+			label: caption.label,
+			helpText: caption.help,
+			kind: "button",
+			rect: r,
+			selected: leads
+		} );
+		blocks.push( r );
+	}
+
+	/*
+	================
+	drawRow
+	================
+	*/
+	function drawRow(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		row: ReturnType<typeof partyOverlay>[number],
+		localPose: ReturnType<typeof partyLocalPose>,
+		nativeBoard: boolean,
+		caravanLead: NonNullable<HudView["game"]>["caravanLead"],
+		caravanLeadIcon: string
+	) {
+		const hudData = view.hudData!, game = view.game!, next = view.next!;
+		const { options, partyBuffStates } = view;
+		const slot = hudData.windows.ifquickpartyslot!;
+		const { quads, controls, blocks, paths, full, white } = drawFrame;
+		const [x, y] = row.position;
+		authoredImage(
+			drawFrame,
+			{ ...hudData.windows.ifquickpartywnd!.GDR_QPB_SLOT_0!, rect: [ 0, 0, ROW_WIDTH, ROW_HEIGHT ] },
+			x,
+			y
+		);
+		// The authored selection image has an opaque interior. Treat it
+		// as row backing so selecting a member cannot cover their data.
+		if ( row.entity && row.entity.gid === game.target ) {
+			authoredImage( drawFrame, slot.GDR_QPS_SELECT!, x, y );
+		}
+		authoredText( drawFrame, slot.GDR_QPS_TXT_ID!, x, y, row.member.name );
+		const protection = shieldGauge( row.entity, row.hp, next.simulationTimeMs ?? 0 );
+		authoredGauge(
+			drawFrame,
+			"quick-party-hp:" + row.member.id,
+			row.member.id,
+			slot.GDR_QPS_GAUGE_HP!,
+			x,
+			y,
+			protection.health
+		);
+		if ( protection.shield > 0 ) {
+			const r = authoredRect( slot.GDR_QPS_GAUGE_HP!, x, y );
+			quads.push(
+				...shieldGaugeFill( [
+					r[0] + r[RECT_WIDTH] * protection.start,
+					r[1],
+					r[RECT_WIDTH] * protection.shield,
+					r[RECT_HEIGHT]
+				], full )
+			);
+		}
+		authoredGauge(
+			drawFrame,
+			"quick-party-mp:" + row.member.id,
+			row.member.id,
+			slot.GDR_QPS_GAUGE_MP!,
+			x,
+			y,
+			row.mp
+		);
+		const race = row.member.country ?? row.entity?.countryByte9c;
+		if ( race === 0 || race === 1 ) {
+			authoredImage(
+				drawFrame,
+				slot.GDR_QPS_PARTY_RACE_MARK!,
+				x,
+				y,
+				ROOT + "interface/ifcommon/com_kindred_" + (race === 0 ? "china" : "europe") + "16.png"
+			);
+		}
+		if ( row.leader ) authoredImage( drawFrame, slot.GDR_QPS_PARTY_LEADER!, x, y );
+		const picture = authoredRect( slot.GDR_QPS_PICTURE!, x, y );
+		paths.push( PICTURE_CLIP_QUICK_PARTY );
+		quads.push( {
+			portraitGid: partyPortraitGid( row.member.id ),
+			texture: "__portrait",
+			rect: picture,
+			uv: [ 0, 0, 1, 1 ],
+			color: white,
+			clip: full,
+			mask: pictureClip( PICTURE_CLIP_QUICK_PARTY, picture )
+		} );
+		// 5BD0A0: a visible member is measured at its live pose, one
+		// out of view at its roster record.
+		const shade = localPose ?
+			partyShadeImage(
+				partyDistanceShade( localPose, row.entity ?? partyRosterPose( row.member ) )
+			) :
+			null;
+		if ( shade ) authoredImage( drawFrame, slot.GDR_QPS_STATUS!, x, y, ROOT + shade );
+		if ( row.entity ) {
+			const r: UiRect = [ x, y, ROW_WIDTH, ROW_HEIGHT ];
+			controls.push( {
+				id: "party-target:" + row.entity.gid,
+				label: row.member.name,
+				kind: "button",
+				rect: r,
+				selected: row.entity.gid === game.target
+			} );
+			blocks.push( r );
+		}
+		const leadRow = caravanLead?.candidates.find( c => c.name.toLowerCase() === row.member.name.toLowerCase() );
+		// On the mastery icons' line under the MP bar, right-aligned to it.
+		if ( leadRow ) {
+			const mp = authoredRect( slot.GDR_QPS_GAUGE_MP!, x, y );
+			caravanLeadBadge(
+				drawFrame,
+				caravanLead,
+				caravanLeadIcon,
+				mp[0] + mp[RECT_WIDTH] - BADGE_SIZE,
+				y + BADGE_ROW_Y,
+				leadRow.name,
+				leadRow.display
+			);
+		}
+		// The member's two main masteries: roster data, so they show for a member
+		// out of view and without the buff preference.
+		for ( const entry of row.masteries ) {
+			const mastery = hudData.skillUi.masteries.find( m => m.id === entry.id );
+			if ( !mastery ) continue;
+			const path = iconPath( mastery.icon ), r: UiRect = [ ...entry.rect ];
+			if ( path ) image( drawFrame, r, path );
+			controls.push( {
+				id: "party-mastery:" + row.member.id + ":" + entry.id,
+				label: hudCopy( mastery.name ),
+				helpText: hudCopy( mastery.name ),
+				kind: "region",
+				rect: r
+			} );
+		}
+		// 5BA840 passes no character, so party abnormal cells carry no grade.
+		const buff = authoredRect( slot.GDR_QPS_PARTY_BUFF!, x, y ),
+			state = partyBuffStates.get( row.member.id );
+		if ( options.partyBuffs && nativeBoard && row.entity && state ) {
+			buffViewer(
+				drawFrame,
+				"party-buff:" + row.member.id + ":",
+				buffViewerIcons(
+					partyBuffViewer(),
+					state,
+					row.entity.gid,
+					skillsOf( game.skillCatalog ),
+					{ unlevelled: true }
+				),
+				buff[0],
+				buff[1]
+			);
+		}
+	}
+
+	/*
+	================
+	draw
+	================
+	*/
+	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
+		const { hudData, game, compact, next: nextView, options, partyFloor, partyBuffStates } = view;
+		const next = nextView!;
+		const { w, h, hover, quads, controls, blocks, paths, full, white } = drawFrame;
+		let targetBottom = view.targetBottom;
+		const caravanLead = game?.caravanLead;
+		const caravanLeadIcon = ROOT + "interface/ifcommon/com_job_merchant.png";
+		if ( !hudData || !game?.social?.leader ) return targetBottom;
+		const origin = authoredRect( hudData.root.GDR_QUICKPARTYBOARD!, 0, 0 ),
+			slot = hudData.windows.ifquickpartyslot!,
+			localPose = partyLocalPose( game, next.entities );
+		for ( const shadeImage of partyShadeImages() ) paths.push( ROOT + shadeImage );
+		// Port-only, not native: at the original's smallest screen mode and
+		// above, the board wraps exactly as authored. Below it the fixed
+		// 230px bottom reserve would wrap every row into its own column
+		// marching across the screen, so the board is placed without its
+		// buff rows in a bounded left band and scaled into it.
+		const nativeBoard = !compact && h >= DESKTOP_HEIGHT;
+		let partyMark: readonly [number, number, number] | null = null,
+			partyTop = origin[1],
+			partyHeight = 0,
+			partyWidth = 0;
+		let rows: ReturnType<typeof partyOverlay>;
+		if ( nativeBoard ) {
+			rows = partyOverlay( game, next.entities, h, origin[0], origin[1], options.partyBuffs );
+		} else {
+			const bandWidth = Math.min( w, PARTY_BAND_MAX_WIDTH ) - origin[0];
+			partyTop = compact ? Math.max( origin[1], targetBottom ) : origin[1];
+			partyHeight = Math.max( 1, partyFloor - partyTop );
+			partyWidth = Math.max( 1, bandWidth );
+			partyMark = [ quads.length, controls.length, blocks.length ];
+			rows = partyOverlay(
+				game,
+				next.entities,
+				h,
+				origin[0],
+				partyTop,
+				false,
+				partyColumns( partyMembers( game ).length, bandWidth, partyHeight )
+			);
+		}
+		for ( const row of rows ) {
+			drawRow( drawFrame, view, row, localPose, nativeBoard, caravanLead, caravanLeadIcon );
+		}
+		if ( partyMark ) {
+			fitUiGroup(
+				quads,
+				controls,
+				partyMark[0],
+				partyMark[1],
+				[ origin[0], partyTop, partyWidth, partyHeight ],
+				full,
+				{ blocks, firstBlock: partyMark[RECT_WIDTH], leaveWhenFits: true }
+			);
+		}
+		if ( partyMark && compact ) {
+			// The touch layout's left stack (pets overlay, telemetry,
+			// banners) continues below the fitted board.
+			let boardBottom = partyTop;
+			for ( let i = partyMark[0]; i < quads.length; i++ ) {
+				boardBottom = Math.max( boardBottom, quads[i]!.rect[1] + quads[i]!.rect[RECT_HEIGHT] );
+			}
+			targetBottom = Math.max( targetBottom, boardBottom );
+		}
+		// The hirer itself is not on the board: its badge sits under its
+		// own panel.
+		const self = caravanLead?.candidates[0],
+			mini = hudData.root.GDR_PLAYER_MINI_INFO,
+			mpNode = hudData.player.GDR_PMI_GAUGE_MP;
+		if ( self && mini && mpNode ) {
+			// Right under the panel's MP bar, right-aligned to it.
+			const mp = authoredRect( mpNode, mini.rect[0], mini.rect[1] );
+			caravanLeadBadge(
+				drawFrame,
+				caravanLead,
+				caravanLeadIcon,
+				mp[0] + mp[RECT_WIDTH] - BADGE_SIZE,
+				mp[1] + mp[RECT_HEIGHT] + BADGE_SELF_GAP,
+				self.name,
+				"You",
+				true
+			);
+		}
+		return targetBottom;
+	}
+	return { draw };
+}

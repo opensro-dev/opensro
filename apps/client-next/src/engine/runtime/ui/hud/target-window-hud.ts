@@ -1,0 +1,319 @@
+/*
+===========================================================================
+
+target-window-hud.ts - draw the current target window and its buffs
+
+===========================================================================
+*/
+import type { UiRect } from "@/engine/contracts/ui";
+import type { EntityState } from "@/engine/contracts/world";
+import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
+import { authoredRect, authoredClientRect } from "@/engine/foundation/ui/authored-layout";
+import { petReference } from "@/engine/foundation/ui/pet-training";
+import { targetStatus, compactTargetStatus } from "@/engine/foundation/ui/target-status";
+import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
+import { targetPetBuffs } from "@/engine/foundation/ui/buff-board";
+import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { createHudDraw } from "./hud-draw";
+import type { HudView } from "./hud-view";
+
+// Rectangle tuple width index.
+const RECT_WIDTH = 2;
+// Rectangle tuple height index.
+const RECT_HEIGHT = 3;
+// Compact layout gap between the target and other HUD elements.
+const COMPACT_GAP = 4;
+// Compact target's total horizontal reserve beside the player.
+const COMPACT_HORIZONTAL_RESERVE = 8;
+// Centering divisor.
+const CENTER_DIVISOR = 2;
+// Native target window's top edge.
+const TARGET_TOP = 7;
+// Compact remove button's right inset.
+const REMOVE_RIGHT_INSET = 40;
+// Compact remove button's top inset.
+const REMOVE_TOP = 7;
+// Compact remove button width and height.
+const REMOVE_SIZE = 16;
+// Gap below the target buff controls for pet buffs.
+const PET_BUFF_GAP = 5;
+// Target buff cell width and height.
+const BUFF_CELL_SIZE = 20;
+// Gap after target buffs before compact telemetry.
+const TELEMETRY_GAP = 8;
+
+/*
+================
+TargetOutput
+================
+*/
+type TargetOutput = NonNullable<ReturnType<typeof targetStatus>>;
+
+/*
+================
+TargetWindowHudDeps
+================
+*/
+export interface TargetWindowHudDeps {
+	draw: ReturnType<typeof createHudDraw>;
+	hudCopy: ( key: string ) => string;
+	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
+	structureRemoveAction: ( target: EntityState ) => number;
+}
+
+/*
+================
+createTargetWindowHud
+================
+*/
+export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
+	const { authoredGauge, authoredImage, authoredText, authoredButton, rect, buffViewer } = deps.draw;
+	const { hudCopy, skillsOf, structureRemoveAction } = deps;
+	let targetGradeIcon = "";
+	/*
+	================
+	drawShield
+	================
+	*/
+	function drawShield(
+		drawFrame: UiAuthoredFrame,
+		node: TargetOutput["images"][number]["node"],
+		tx: number,
+		ty: number,
+		protection: ReturnType<typeof shieldGauge>
+	) {
+		const { quads, full } = drawFrame;
+		if ( protection.shield > 0 ) {
+			const r = authoredRect( node, tx, ty );
+			quads.push(
+				...shieldGaugeFill( [
+					r[0] + r[RECT_WIDTH] * protection.start,
+					r[1],
+					r[RECT_WIDTH] * protection.shield,
+					r[RECT_HEIGHT]
+				], full )
+			);
+		}
+	}
+
+	/*
+	================
+	drawImage
+	================
+	*/
+	function drawImage(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		image: TargetOutput["images"][number],
+		tx: number,
+		ty: number
+	) {
+		const target = view.target!, next = view.next!;
+		if (
+			image.fraction !== undefined &&
+			(target.kind === "monster" || target.kind === "cos" || target.kind === "player" ||
+				target.kind === "local-player")
+		) {
+			const protection = shieldGauge( target, image.fraction, next.simulationTimeMs ?? 0 );
+			authoredGauge( drawFrame, "target-hp", target.gid, image.node, tx, ty, protection.health );
+			drawShield( drawFrame, image.node, tx, ty, protection );
+		} else authoredImage( drawFrame, image.node, tx, ty, undefined, image.fraction );
+	}
+
+	/*
+	================
+	drawPetBuffs
+	================
+	*/
+	function drawPetBuffs(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		tx: number,
+		ty: number,
+		height: number,
+		buffStart: number
+	) {
+		const { controls, blocks, paths, resources, white } = drawFrame;
+		const game = view.game!, target = view.target!, next = view.next!;
+		if ( target.kind !== "player" ) return;
+		const bottom = controls.slice( buffStart ).reduce(
+			( bottom, control ) => Math.max( bottom, control.rect[1] + control.rect[RECT_HEIGHT] + PET_BUFF_GAP ),
+			ty + height + 1
+		);
+		for ( const icon of targetPetBuffs( game, target.gid, next.simulationTimeMs ?? 0 ) ) {
+			const r: UiRect = [ tx + icon.x, bottom + icon.y, BUFF_CELL_SIZE, BUFF_CELL_SIZE ];
+			paths.push( icon.path );
+			if ( resources.has( icon.path ) ) rect( drawFrame, r, white, icon.path, icon.uv );
+			controls.push( {
+				id: "target-" + icon.id,
+				label: icon.label,
+				helpText: icon.helpText,
+				kind: "region",
+				rect: r
+			} );
+			blocks.push( r );
+		}
+	}
+
+	/*
+	================
+	drawBuffs
+	================
+	*/
+	function drawBuffs(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		output: TargetOutput,
+		compactOutput: TargetOutput | null,
+		tx: number,
+		ty: number,
+		compactTelemetryTop: number
+	): number {
+		const { controls } = drawFrame;
+		const { game, target, targetBuffState } = view;
+		if ( !target ) return compactTelemetryTop;
+		// 5814D0 moves GDR_TW_BUFF to (window x, frame bottom + 1).
+		if ( game && [ "monster", "cos", "player" ].includes( target.kind ) ) {
+			const buffStart = controls.length, nativeBuffLayout = targetBuffViewer();
+			const buffLayout = compactOutput ?
+				{
+					...nativeBuffLayout,
+					columns: Math.max( 1, Math.floor( output.width / nativeBuffLayout.pitch ) )
+				} :
+				nativeBuffLayout;
+			buffViewer(
+				drawFrame,
+				"target-buff:",
+				buffViewerIcons(
+					buffLayout,
+					targetBuffState!,
+					target.gid,
+					skillsOf( game.skillCatalog )
+				),
+				tx,
+				ty + output.height + 1
+			);
+			drawPetBuffs( drawFrame, view, tx, ty, output.height, buffStart );
+			for ( let i = buffStart; i < controls.length; i++ ) {
+				compactTelemetryTop = Math.max(
+					compactTelemetryTop,
+					controls[i]!.rect[1] + controls[i]!.rect[RECT_HEIGHT] + TELEMETRY_GAP
+				);
+			}
+		}
+		return compactTelemetryTop;
+	}
+
+	/*
+	================
+	draw
+	================
+	*/
+	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
+		const { hudData, game, compact, character, target, pet, targetBuffState, next: nextView } = view;
+		const next = nextView!;
+		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
+		const { w, quads, controls, blocks, paths, full, white, text, resources } = drawFrame;
+		let targetBottom = view.targetBottom, compactTelemetryTop = view.compactTelemetryTop;
+		if ( !target || !hudData ) return targetBottom;
+		// A companion's spawn carries no max HP: native reads its
+		// reference's +0x1B0, and an owned one's HP from its record.
+		const record = target.kind === "cos" ?
+			game?.cosRecords?.find( r => r.gid === target.gid ) :
+			undefined;
+		const maxHp = target.maxHp ??
+			(target.kind === "cos" ?
+				petReference(
+					hudData.cosReferences.get( target.refObjId ),
+					game?.petTraining?.gid === target.gid ? game.petTraining : undefined,
+					target.petResolve,
+					next.simulationTimeMs ?? 0,
+					record?.level
+				)?.maxHp :
+				undefined);
+		// The local character, selected from its portrait, wears the
+		// player layout (5814D0 handles the local CICUser too).
+		const shown = target.kind === "local-player" ? { ...target, kind: "player" as const } : target;
+		// CIFTargetNPC_SetTargetAndLayout (5823B0) shows the 168x4 gauge for
+		// every non-combat COS, grab pets included.
+		const hp = game?.vitals.find( v => v.gid === target.gid )?.hp ?? record?.hp,
+			nativeOutput = targetStatus(
+				hudData.targets,
+				maxHp === target.maxHp ? shown : { ...shown, maxHp },
+				game?.progression?.level ?? character?.level ?? 1,
+				hp,
+				hudCopy,
+				value => text.run( value ).width,
+				targetGradeIcon
+			);
+		const playerRect = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
+		const compactOutput = compact && nativeOutput ?
+			compactTargetStatus(
+				nativeOutput,
+				shown.kind,
+				w - playerRect[0] - playerRect[RECT_WIDTH] - COMPACT_HORIZONTAL_RESERVE
+			) :
+			null;
+		const output = compactOutput ?? nativeOutput;
+		if ( !output ) return targetBottom;
+		targetGradeIcon = output.gradeIcon;
+		// A narrow target shares the player's row; neither bitmap font is shrunk.
+		const tx = compactOutput ?
+			w - output.width - COMPACT_GAP :
+			Math.trunc( (w - output.width) / CENTER_DIVISOR );
+		let ty = compact && !compactOutput && tx < playerRect[0] + playerRect[RECT_WIDTH] + COMPACT_GAP ?
+			playerRect[1] + playerRect[RECT_HEIGHT] + COMPACT_GAP :
+			TARGET_TOP;
+		if ( compact && pet && petPanel && petLayout ) {
+			const petRect = authoredRect( petPanel, playerRect[0], playerRect[1] );
+			if (
+				tx < petRect[0] + petRect[RECT_WIDTH] + COMPACT_GAP &&
+				tx + output.width + COMPACT_GAP > petRect[0] &&
+				ty < petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP &&
+				ty + output.height + COMPACT_GAP > petRect[1]
+			) ty = petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP;
+		}
+		compactTelemetryTop = ty + output.height + COMPACT_GAP;
+		targetBottom = Math.max( targetBottom, compactTelemetryTop );
+		blocks.push( [ tx, ty, output.width, output.height ] );
+		if ( compactOutput ) {
+			controls.push( {
+				id: "target-info",
+				kind: "region",
+				label: compactOutput.helpText,
+				helpText: compactOutput.helpText,
+				rect: [ tx, ty, output.width, output.height ]
+			} );
+		}
+		for ( const image of output.images ) drawImage( drawFrame, view, image, tx, ty );
+		for ( const row of output.texts ) {
+			if ( !compactOutput ) authoredText( drawFrame, row.node, tx, ty, row.value );
+			else {
+				const box = authoredClientRect( row.node, tx, ty );
+				quads.push( ...text.quads( row.value, box, box, row.node.color, {
+					fontIndex: row.node.fontIndex,
+					hAlign: row.node.hAlign,
+					vAlign: row.node.vAlign,
+					overflow: "ellipsis"
+				} ) );
+			}
+		}
+		authoredButton( drawFrame, output.close, tx, ty, "clear-target", "Clear target" );
+		if ( output.remove && structureRemoveAction( target ) ) {
+			// The compact layout keeps the delete glyph left of its close.
+			const remove = compactOutput ?
+				{
+					...output.remove,
+					rect: [ output.width - REMOVE_RIGHT_INSET, REMOVE_TOP, REMOVE_SIZE, REMOVE_SIZE ] as UiRect
+				} :
+				output.remove;
+			authoredButton( drawFrame, remove, tx, ty, "target-structure-remove", "Remove structure" );
+		}
+		compactTelemetryTop = drawBuffs( drawFrame, view, output, compactOutput, tx, ty, compactTelemetryTop );
+		targetBottom = Math.max( targetBottom, compactTelemetryTop );
+		view.compactTelemetryTop = compactTelemetryTop;
+		return targetBottom;
+	}
+	return { draw };
+}

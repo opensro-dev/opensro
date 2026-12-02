@@ -308,20 +308,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/foundation/ui/fortress-mini-info.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"hudCopy"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/gameplay/pk-status.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"hudCopy"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/renderer/world/settle.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
@@ -1715,14 +1701,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/foundation/ui/target-status.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"hudCopy",
-				"callback:targetStatus:5"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/renderer/world/world.ts",
 			"functions": [
@@ -2951,7 +2929,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/world-map.ts",
-			"functions": ["activate", "surface", "drag", "scroll", "step", "present", "details", "position", "shortcut", "follow", "reset", "restorePosition", "guideWaypoint", "locate"]
+			"functions": ["activate", "surface", "drag", "scroll", "step", "present", "details", "position", "shortcut", "follow", "reset", "restorePosition", "locate"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
@@ -3116,7 +3094,9 @@
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
-				"createHudDraw"
+				"createHudDraw",
+				"retainedHud",
+				"authoredGauge"
 			]
 		},
 		{
@@ -3159,6 +3139,133 @@
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
 				"callback:read:1"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"functions": [
+				"createBuffBoardHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"rect"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"functions": [
+				"createPlayerGaugeHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"retainedHud",
+				"authoredImage",
+				"authoredText",
+				"authoredButton",
+				"rect",
+				"buffViewer"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/progression-bars.ts",
+			"functions": [
+				"read"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"functions": [
+				"createPartyBoardHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"functions": [
+				"createTargetWindowHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"authoredGauge",
+				"authoredImage",
+				"authoredText",
+				"rect",
+				"image",
+				"buffViewer"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"authoredGauge",
+				"authoredImage",
+				"authoredText",
+				"authoredButton",
+				"rect",
+				"buffViewer"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/caravan-hire-window.ts",
+			"functions": [
+				"caravanLeadCaption"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"provider": "src/engine/runtime/ui/hud/progression-bars.ts",
+			"functions": [
+				"read"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"functions": [
+				"createMinimapHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"authoredImage",
+				"authoredText",
+				"authoredButton"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/target-status.ts",
+			"provider": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"functions": [
+				"callback:targetStatus:5"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
 			]
 		}
 	],
@@ -5131,6 +5238,62 @@
 			"reason": "The extended HUD lends its compact drag policy to the group fit."
 		},
 		{
+			"file": "src/engine/foundation/gameplay/pk-status.ts",
+			"expression": "text",
+			"function": "pkStatusTooltip",
+			"kind": "callback",
+			"reason": "The player gauge (hud/player-gauge-hud.ts) lends the renderer's copy lookup (hudCopy, lent by ui.ts) to the PK tooltip: the tooltip asks for its strings by key and never reads the text tables itself."
+		},
+		{
+			"file": "src/engine/foundation/ui/buff-viewer.ts",
+			"expression": "skill",
+			"function": "callback:map:0",
+			"kind": "callback",
+			"reason": "The HUD owners that draw buff viewers (player gauge, party board, target window) lend the skill lookup ui.ts gives them (skillsOf); the viewer asks for each buff's skill and never reads the skill tables itself."
+		},
+		{
+			"file": "src/engine/foundation/ui/fortress-mini-info.ts",
+			"expression": "text",
+			"function": "fortressMiniIndicators",
+			"kind": "callback",
+			"reason": "The player gauge (hud/player-gauge-hud.ts) lends the renderer's copy lookup (hudCopy, lent by ui.ts) to the fortress mini indicators: they ask for their strings by key and never read the text tables themselves."
+		},
+		{
+			"file": "src/engine/foundation/ui/target-status.ts",
+			"expression": "copy",
+			"function": "targetStatus",
+			"kind": "callback",
+			"reason": "The target window (hud/target-window-hud.ts) lends the renderer's copy lookup (hudCopy, lent by ui.ts) to the target status rows: they ask for their strings by key and never read the text tables themselves."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"expression": "resources.has",
+			"function": "drawDeparture",
+			"kind": "callback",
+			"reason": "ui.ts lends its UI resource owner to the buff board; the board asks whether each icon is admitted before drawing it."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"expression": "resources.has",
+			"function": "drawTimer",
+			"kind": "callback",
+			"reason": "ui.ts lends its UI resource owner to the buff board; the board asks whether each icon is admitted before drawing it."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"expression": "resources.has",
+			"function": "drawSuppression",
+			"kind": "callback",
+			"reason": "ui.ts lends its UI resource owner to the buff board; the board asks whether each icon is admitted before drawing it."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"expression": "resources.has",
+			"function": "drawIcon",
+			"kind": "callback",
+			"reason": "ui.ts lends its UI resource owner to the buff board; the board asks whether each icon is admitted before drawing it."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
 			"expression": "experimental.state",
 			"function": "quickSlotCell",
@@ -5167,13 +5330,6 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
-			"expression": "iconPath",
-			"function": "draw",
-			"kind": "callback",
-			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
 			"expression": "resources.has",
 			"function": "quickSlotCell",
 			"kind": "callback",
@@ -5182,35 +5338,42 @@
 		{
 			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
 			"expression": "resources.has",
+			"function": "callback:filter:0",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "iconPath",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "resources.has",
 			"function": "draw",
 			"kind": "callback",
 			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "resources.has",
+			"function": "authoredGauge",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.buffViewer",
+			"function": "buffViewer",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"expression": "primitives.rect",
 			"function": "rect",
-			"kind": "callback",
-			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"expression": "primitives.image",
-			"function": "image",
-			"kind": "callback",
-			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"expression": "primitives.button",
-			"function": "button",
-			"kind": "callback",
-			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"expression": "primitives.beginWindow",
-			"function": "beginWindow",
 			"kind": "callback",
 			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
 		},
@@ -5244,6 +5407,41 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.image",
+			"function": "image",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.button",
+			"function": "button",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.itemEffects",
+			"function": "itemEffects",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.itemCount",
+			"function": "itemCount",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.beginWindow",
+			"function": "beginWindow",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"expression": "primitives.authoredLabeledButton",
 			"function": "authoredLabeledButton",
 			"kind": "callback",
@@ -5264,25 +5462,235 @@
 			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"expression": "primitives.itemEffects",
-			"function": "itemEffects",
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "mapHud.guideWaypoint",
+			"function": "addWaypoint",
 			"kind": "callback",
-			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
 		},
 		{
-			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"expression": "primitives.itemCount",
-			"function": "itemCount",
-			"kind": "callback",
-			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
 			"expression": "resources.has",
-			"function": "callback:filter:0",
+			"function": "sprite",
 			"kind": "callback",
-			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "minimapResources.dungeons",
+			"function": "drawMarkers",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "minimapResources.art",
+			"function": "drawMarkers",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "experimental.state",
+			"function": "drawMarkers",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "minimapResources.positions",
+			"function": "drawMarkers",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "minimapResources.rooms",
+			"function": "drawLabels",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"expression": "minimapResources.dungeons",
+			"function": "drawLabels",
+			"kind": "callback",
+			"reason": "The minimap borrows this owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"expression": "pictureClip",
+			"function": "drawRow",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"expression": "iconPath",
+			"function": "drawRow",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"expression": "hudCopy",
+			"function": "drawRow",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"expression": "skillsOf",
+			"function": "drawRow",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.has",
+			"function": "drawVital",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "text.run",
+			"function": "callback:find:0",
+			"kind": "callback",
+			"reason": "The player gauge measures its HP readout with the text owner the frame carries (UiAuthoredFrame.text, lent by ui.ts)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "hudCopy",
+			"function": "drawAbilities",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.size",
+			"function": "drawAnimatedBerserk",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.has",
+			"function": "drawAnimatedBerserk",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.has",
+			"function": "drawPlayerSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "pictureClip",
+			"function": "drawPlayerSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "hudCopy",
+			"function": "drawPlayerSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.has",
+			"function": "drawPetSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "pictureClip",
+			"function": "drawPetSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "hudCopy",
+			"function": "drawPetSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "resources.size",
+			"function": "drawPetSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "skillsOf",
+			"function": "drawPetSection",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "experimental.state",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "hudCopy",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"expression": "iconPath",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The player gauge borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "resources.has",
+			"function": "drawPetBuffs",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "skillsOf",
+			"function": "drawBuffs",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "text.run",
+			"function": "callback:targetStatus:5",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "text.quads",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "structureRemoveAction",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
 		}
 	],
 	"sequences": [

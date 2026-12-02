@@ -149,18 +149,15 @@ import {
 	STORAGE_PAGE_SLOTS,
 	type StorageMove
 } from "@/engine/foundation/gameplay/storage-room";
-import { berserkHud, berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
+import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
-import { hwanSkin } from "@/engine/foundation/gameplay/hwan-skin";
-import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
 import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import {
 	flagWarTimerDigitTexture,
 	flagWarTimerReading,
-	timerPlateOrigin,
-	VIEWPORT_MINIMAP_INSET
+	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
@@ -168,17 +165,8 @@ import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
 import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
-import { minimapTiles } from "@/engine/foundation/ui/minimap-tiles";
-import { minimapFloorQueries, minimapPoseKey, minimapSameFloor } from "@/engine/foundation/ui/minimap-floor";
-import {
-	minimapMarkers,
-	minimapOffset,
-	minimapEdge,
-	minimapJobWar,
-	minimapHunting,
-	minimapWaypoint,
-	questMarkerTargets
-} from "@/engine/foundation/ui/minimap-markers";
+import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
+import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
 import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createSkillTrainingCache } from "./hud/skill-training";
@@ -305,7 +293,7 @@ import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
 import { caravanHireLeadRequest, caravanHireOpenRequest, createCaravanHireHud } from "./hud/caravan-hire-hud";
-import { caravanLeadCaption, type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
+import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import {
 	isMagicCube,
@@ -318,7 +306,6 @@ import {
 	compactHudLayout,
 	compactWindowDrag,
 	compactCloseControl,
-	DESKTOP_HEIGHT,
 	DESKTOP_WIDTH,
 	UNDERBAR_HEIGHT,
 	UNDERBAR_WIDTH
@@ -486,7 +473,6 @@ import {
 	type CrestRegisterKind
 } from "@/engine/foundation/gameplay/crest-register";
 import { createJobHud } from "./hud/job-hud";
-import { fortressMiniIndicators } from "@/engine/foundation/ui/fortress-mini-info";
 import {
 	createFortressStaffHud,
 	createFortressWarHud,
@@ -746,7 +732,6 @@ import {
 } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
-import { pkStatusTooltip } from "@/engine/foundation/gameplay/pk-status";
 import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
 import { tooltipItems, actionTooltipKey } from "@/engine/foundation/ui/tooltip-target";
@@ -763,26 +748,14 @@ import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
 import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
-import { targetPetBuffs, buffBoard, buffTimerRoot } from "@/engine/foundation/ui/buff-board";
+import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { checkedNameError } from "@/engine/foundation/ui/character-create";
 import { barChrome } from "@/engine/foundation/ui/bar";
-import {
-	partyColumns,
-	partyDistanceShade,
-	partyMembers,
-	partyLocalPose,
-	partyOverlay,
-	partyPortraitGid,
-	partyRosterPose,
-	partyShadeImage,
-	partyShadeImages
-} from "@/engine/foundation/ui/party-overlay";
+import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
-	admittanceOverlay,
 	boardSuppression,
-	buffViewerIcons,
 	collectActiveBuffs,
 	createBuffViewer,
 	emptyBuffViewer,
@@ -852,7 +825,6 @@ import {
 	withoutBoardPass
 } from "@/engine/foundation/ui/overhead-layout";
 import { staffBoardName } from "@/engine/foundation/gameplay/staff-roster";
-import { vitalWarning } from "@/engine/foundation/ui/vital-warning";
 import {
 	beginnerMarkShown,
 	boardText,
@@ -897,7 +869,7 @@ import { createDebugConsole } from "./hud/debug-console";
 import { createMessageScroll } from "./hud/scroll";
 import { createHudMessages } from "./hud/messages";
 import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
-import { targetStatus, compactTargetStatus, fortressTargetKind } from "@/engine/foundation/ui/target-status";
+import { fortressTargetKind } from "@/engine/foundation/ui/target-status";
 import { fortressActive, fortressDeleteAction } from "@/engine/foundation/gameplay/fortress";
 import {
 	loadingPresentation,
@@ -918,12 +890,7 @@ import {
 import { chatLayout, sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
-import {
-	minimapAreaName,
-	minimapCoordinates,
-	minimapRotation,
-	skillPointReadouts
-} from "@/engine/foundation/ui/hud-readouts";
+import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { hudTooltipKey, sideBubble, tooltipBubble } from "@/engine/foundation/ui/helper-bubble";
 import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
 import { ACADEMY_SCROLL_TRAVEL_PX, academyLayout } from "@/engine/foundation/ui/academy-layout";
@@ -994,6 +961,11 @@ import { createHudDraw } from "./hud/hud-draw";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
 import { createHotbarHud } from "./hud/hotbar-hud";
 import { createUnderBarHud } from "./hud/under-bar-hud";
+import { createBuffBoardHud } from "./hud/buff-board-hud";
+import { createPlayerGaugeHud } from "./hud/player-gauge-hud";
+import { createPartyBoardHud } from "./hud/party-board-hud";
+import { createTargetWindowHud } from "./hud/target-window-hud";
+import { createMinimapHud } from "./hud/minimap-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
@@ -1818,7 +1790,6 @@ export function createUi( ports: UiPorts ) {
 	let equipmentWarningPhase = 0, equipmentWarningDue = 0, equipmentWarningVisible = false;
 	// Low HP/MP caution atlas (100 ms cells) animates on retained world frames too.
 	let cautionVisible = false, cautionFrame = -1;
-	let targetGradeIcon = "";
 	// CIFBuffViewer owners keep their one-second diff state: the target window
 	// (581330), each quick-party slot (5BA840), the attack pet mini window
 	// (6B3920) and the local board's suppression refresh (6E12D0 timer 0xA ->
@@ -2141,15 +2112,12 @@ export function createUi( ports: UiPorts ) {
 	const playerLayoutCache = createRetainedLayout<HudSection>(), barLayoutCache = createRetainedLayout<HudSection>();
 	const petLayoutCache = createRetainedLayout<HudSection>();
 	const hudView = createHudView();
-	const hudDraw = createHudDraw( frameDraw );
+	const hudDraw = createHudDraw( frameDraw, gauges );
 	let layoutResourcesRevision = 0;
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
 	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
 	let chatRows = 2, chatTab = 0, statusRows = 2;
 	let minimapZoom = 160, minimapTarget = 160, minimapLast: number | null = null;
-	// The last dungeon room name the area-name control showed; native
-	// keeps it when the current room has none (865690 returns null).
-	let minimapRoomName = "";
 	let abilityDetails = false, mapWorldLoading = false;
 	const title = createTitleUi( assets, base );
 	let serverList = false,
@@ -2160,6 +2128,7 @@ export function createUi( ports: UiPorts ) {
 	const text = createUiText( assets, base ),
 		resources = createUiAssets( assets, texture, base );
 	const underBarHud = createUnderBarHud( { resources, levels, spGauge, hudCopy, barLayoutCache, draw: hudDraw } );
+	const buffBoardHud = createBuffBoardHud( { resources, hudCopy, draw: hudDraw } );
 	let diagnosticError: string | null = null;
 	// The world was on screen at the last step. A UI image still retrying
 	// then draws nothing until it arrives: it is neither a loading failure
@@ -2622,6 +2591,32 @@ export function createUi( ports: UiPorts ) {
 		message = "";
 	// The UI resolves the same icons on every layout; its resolver remembers them.
 	const iconPath = createIconPaths();
+	const playerGaugeHud = createPlayerGaugeHud( {
+		draw: hudDraw,
+		gauges,
+		playerLayoutCache,
+		petLayoutCache,
+		experimental,
+		hudCopy,
+		iconPath,
+		skillsOf,
+		pictureClip,
+		ROOT,
+		PICTURE_CLIP_PLAYER,
+		PICTURE_CLIP_PET
+	} );
+	const partyBoardHud = createPartyBoardHud( {
+		draw: hudDraw,
+		hudCopy,
+		iconPath,
+		skillsOf,
+		pictureClip,
+		ROOT,
+		PICTURE_CLIP_QUICK_PARTY,
+		PARTY_BAND_MAX_WIDTH
+	} );
+	const targetWindowHud = createTargetWindowHud( { draw: hudDraw, hudCopy, skillsOf, structureRemoveAction } );
+	const minimapHud = createMinimapHud( { draw: hudDraw, minimapResources, experimental, mapHud, ROOT } );
 	const hotbarHud = createHotbarHud( {
 		localization,
 		experimental,
@@ -12879,20 +12874,7 @@ export function createUi( ports: UiPorts ) {
 				key: readonly unknown[],
 				build: () => void
 			) {
-				const product = cache.read( key, () => {
-					const q = quads.length, c = controls.length, b = blocks.length, p = paths.length;
-					build();
-					return {
-						quads: quads.splice( q ),
-						controls: controls.splice( c ),
-						blocks: blocks.splice( b ),
-						paths: paths.splice( p )
-					};
-				} );
-				quads.push( ...product.quads );
-				controls.push( ...product.controls );
-				blocks.push( ...product.blocks );
-				paths.push( ...product.paths );
+				return hudDraw.retainedHud( drawFrame, cache, key, build );
 			}
 			/*
 			================
@@ -12907,21 +12889,7 @@ export function createUi( ports: UiPorts ) {
 				oy: number,
 				fraction: number
 			) {
-				const value = gauges.read( slot, identity, fraction );
-				if ( !node.texture ) return;
-				paths.push( node.texture );
-				if ( resources.has( node.texture ) ) {
-					quads.push(
-						...gaugeFill(
-							authoredRect( node, ox, oy ),
-							node.uv,
-							node.texture,
-							value.current,
-							value.target,
-							full
-						)
-					);
-				}
+				return hudDraw.authoredGauge( drawFrame, slot, identity, node, ox, oy, fraction );
 			}
 			/*
 			================
@@ -13874,609 +13842,29 @@ export function createUi( ports: UiPorts ) {
 				blocks.push( full );
 				rect( full, [ 0, 0, 0, 1 ] );
 			} else {
-				const gauge = next.berserkGauge;
 				const character = roster.find( c => c.name === next.session?.character ), hudData = hud.data();
-				if ( compact && hudData ) {
-					const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
-					targetBottom = player[1] + player[3] + 4;
-				}
-				if ( hudData ) {
-					const hpMax = game?.progression?.stats?.maxHp ?? local?.maxHp ?? character?.maxHp,
-						mpMax = game?.progression?.stats?.maxMp ?? local?.maxMp ?? character?.maxMp;
-					const protection = shieldGauge(
-						next.entities.find( e => e.gid === game?.localGid ),
-						(local?.hp ?? 0) / Math.max( 1, hpMax ?? 1 ),
-						next.simulationTimeMs ?? 0,
-						hpMax
-					);
-					const warning = (options.hpWarning && vitalWarning( local?.hp, hpMax )) ||
-						(options.mpWarning && vitalWarning( local?.mp, mpMax ));
-					cautionVisible = !!warning;
-					const hpGauge = gauges.read(
-							"mini-hp",
-							game?.localGid ?? 0,
-							protection.health,
-							"empty"
-						),
-						mpGauge = gauges.read(
-							"mini-mp",
-							game?.localGid ?? 0,
-							(local?.mp ?? 0) / Math.max( 1, mpMax ?? 1 ),
-							"empty"
-						);
-					retainedHud( playerLayoutCache, [
-						hudData,
-						layoutResourcesRevision,
-						w,
-						h,
-						hover,
-						pressed,
-						focus,
-						abilityDetails,
-						options.hpWarning,
-						options.mpWarning,
-						warning ? Math.floor( now / 100 ) % 8 : -1,
-						local?.hp,
-						protection.amount,
-						protection.shield,
-						local?.mp,
-						hpMax,
-						mpMax,
-						hpGauge.current,
-						hpGauge.target,
-						mpGauge.current,
-						mpGauge.target,
-						game?.localGid,
-						game?.target === game?.localGid,
-						game?.fortress,
-						// GDR_PMI_PK and its tooltip (6B5150).
-						game?.pkStatus,
-						game?.social?.guild,
-						game?.guide?.country,
-						next.session?.character,
-						game?.progression?.level ?? character?.level,
-						game?.progression?.statPoints,
-						gauge?.displayed,
-						berserkActor,
-						berserkFrame,
-						...(abilityDetails ? Object.values( game?.progression?.stats ?? {} ) : [])
-					], () => {
-						const root = hudData.root.GDR_PLAYER_MINI_INFO!, p = hudData.player, [px, py] = root.rect;
-						authoredImage( root, 0, 0 );
-						blocks.push( authoredRect( root, 0, 0 ) );
-						// GDR_PMI_SELECT (ID 200) frames the whole panel while the local
-						// character is the target, as GDR_QPS_SELECT frames a party slot.
-						if ( game?.localGid && game.target === game.localGid ) {
-							authoredImage( p.GDR_PMI_SELECT!, px, py );
-						}
-						// Clicking the panel anywhere but its buttons selects your own
-						// character, so a targeted buff or heal can be aimed at yourself.
-						// The buttons are pushed after this control and sit above it.
-						if ( game?.localGid ) {
-							controls.push( {
-								id: "self-target",
-								label: "Select yourself",
-								kind: "button",
-								rect: authoredRect( root, 0, 0 )
-							} );
-						}
-						for ( const vital of [ "HP", "MP" ] as const ) {
-							const current = vital === "HP" ? local?.hp : local?.mp,
-								max = vital === "HP" ?
-									(game?.progression?.stats?.maxHp ?? local?.maxHp ?? character?.maxHp) :
-									(game?.progression?.stats?.maxMp ?? local?.maxMp ?? character?.maxMp);
-							if ( current !== undefined && max !== undefined ) {
-								const node = p["GDR_PMI_GAUGE_" + vital]!,
-									path = ROOT + "interface/playerminiinfo/pmi_" + vital.toLowerCase() + ".png",
-									value = vital === "HP" ? hpGauge : mpGauge;
-								paths.push( path );
-								if ( resources.has( path ) ) {
-									quads.push(
-										...gaugeFill(
-											authoredRect( node, px, py ),
-											node.uv,
-											path,
-											value.current,
-											value.target,
-											full
-										)
-									);
-								}
-								if ( vital === "HP" && protection.shield > 0 ) {
-									const r = authoredRect( node, px, py );
-									quads.push(
-										...shieldGaugeFill( [
-											r[0] + r[2] * protection.start,
-											r[1],
-											r[2] * protection.shield,
-											r[3]
-										], full )
-									);
-								}
-								let hpText = `${Math.max( 0, Math.min( current, max ) )} / ${max}`;
-								if ( vital === "HP" && protection.shield > 0 ) {
-									const label = p.GDR_PMI_TXT_HP!, width = authoredClientRect( label, px, py )[2];
-									const amount = `+${protection.amount}`;
-									hpText = [ `${hpText}  ${amount}`, `${current}  ${amount}`, amount ].find(
-										value => text.run( value, 0, label.fontIndex ).width <= width
-									) ?? amount;
-									authoredText(
-										{ ...p["GDR_PMI_TXT_HP"]!, color: [ 0, 0, 0, 1 ] },
-										px + 1,
-										py + 1,
-										hpText,
-										true
-									);
-								}
-								authoredText(
-									p["GDR_PMI_TXT_" + vital]!,
-									px,
-									py,
-									hpText,
-									vital === "HP" && protection.amount > 0
-								);
-							}
-						}
-						// Native caution atlas: eight 128x32 cells, four columns, 100ms per cell.
-						for ( const vital of [ "HP", "MP" ] as const ) {
-							const hp = vital === "HP",
-								node = p["GDR_PMI_EFFECT_" + vital]!,
-								current = hp ? local?.hp : local?.mp,
-								max = hp ?
-									(game?.progression?.stats?.maxHp ?? local?.maxHp ?? character?.maxHp) :
-									(game?.progression?.stats?.maxMp ?? local?.maxMp ?? character?.maxMp);
-							paths.push( node.texture );
-							if (
-								(hp ? options.hpWarning : options.mpWarning) && vitalWarning( current, max ) &&
-								resources.has( node.texture )
-							) {
-								const frame = Math.floor( now / 100 ) % 8;
-								rect( authoredRect( node, px, py ), white, node.texture, [
-									(frame % 4) / 4,
-									Math.floor( frame / 4 ) / 2,
-									.25,
-									.5
-								] );
-							}
-						}
-						authoredImage( p.GDR_PMI_PICTURE!, px, py, PICTURE_CLIP_PLAYER );
-						if ( game?.localGid ) {
-							const picture = authoredRect( p.GDR_PMI_PICTURE!, px, py );
-							quads.push( {
-								portraitGid: game.localGid,
-								texture: "__portrait",
-								rect: picture,
-								uv: [ 0, 0, 1, 1 ],
-								color: white,
-								clip: full,
-								mask: pictureClip( PICTURE_CLIP_PLAYER, picture )
-							} );
-						}
-						const country = game?.guide?.country;
-						if ( country === 0 || country === 1 ) {
-							authoredImage(
-								p.GDR_PMI_RACE_MARK!,
-								px,
-								py,
-								ROOT + "interface/ifcommon/com_kindred_" + (country === 0 ? "china" : "europe") + ".png"
-							);
-						}
-						authoredButton(
-							p.GDR_PMI_BTN_CINFO!,
-							px,
-							py,
-							"ability-details",
-							hudCopy( "UIIT_STT_CHARACTER_ABILITY_VIEW_OFF" ) || "See/hide major ability"
-						);
-						if ( abilityDetails ) {
-							authoredImage( p.GDR_PMI_STA_CINFOBG!, px, py );
-							blocks.push( authoredRect( p.GDR_PMI_STA_CINFOBG!, px, py ) );
-							const stats = game?.progression?.stats,
-								values = stats ?
-									playerAbilityValues( stats, game?.progression?.level ?? character?.level ?? 1 ) :
-									{};
-							for (
-								const key of [
-									"STR",
-									"INT",
-									"PHYATT",
-									"MAGATT",
-									"PHYDEF",
-									"MAGDEF",
-									"HIT",
-									"PARRY",
-									"PHYBAL",
-									"MAGBAL"
-								]
-							) {
-								const node = p["GDR_PMI_TXT_" + key];
-								if ( node ) authoredText( node, px, py, hudCopy( node.text ) || node.text );
-								const value = values[key + "DAT"];
-								if ( value !== undefined ) {
-									authoredText( p["GDR_PMI_TXT_" + key + "DAT"]!, px, py, value );
-								}
-							}
-						}
-						// 6B5150: GDR_PMI_PK shows while any PK counter is non-zero.
-						const pkTip = game?.pkStatus && pkStatusTooltip( game.pkStatus, hudCopy );
-						if ( pkTip && p.GDR_PMI_PK ) {
-							authoredImage( p.GDR_PMI_PK, px, py, ROOT + "icon/etc/stwin_pk.png" );
-							const rect = authoredRect( p.GDR_PMI_PK, px, py );
-							controls.push( { id: "GDR_PMI_PK", kind: "region", label: pkTip, helpText: pkTip, rect } );
-							blocks.push( rect );
-						}
-						if ( game?.fortress ) {
-							for (
-								const indicator of fortressMiniIndicators(
-									game.fortress,
-									!!game.social?.guild,
-									hudCopy
-								)
-							) {
-								const node = p[indicator.control];
-								if ( !node ) continue;
-								authoredImage( node, px, py, indicator.image ?? node.texture );
-								const rect = authoredRect( node, px, py );
-								controls.push( {
-									id: indicator.control,
-									kind: "region",
-									label: indicator.text,
-									helpText: indicator.text,
-									rect
-								} );
-								blocks.push( rect );
-							}
-						}
-						authoredText( p.GDR_PMI_TXT_ID!, px, py, next.session?.character ?? "" );
-						const level = game?.progression?.level ?? character?.level;
-						if ( level !== undefined ) {
-							authoredText(
-								p.GDR_PMI_TXT_LEVEL!,
-								px,
-								py,
-								(hudCopy( "UIIT_STT_LV_LEVEL" ) || "Lv %d").replace( "%d", String( level ) )
-							);
-						}
-						// Port-only: a Blue Berserk draws the gauge in its blue art (hwan-skin.ts).
-						// The blue file is requested like any gauge picture; until it is loaded (or if a
-						// build does not publish it) the plain one draws.
-						const blue = ( path: string ) => {
-							const art = hwanSkin( path, game?.hwanLevel );
-							if ( art === path ) return path;
-							paths.push( art );
-							return resources.has( art ) ? art : path;
-						};
-						if ( berserkActor ) {
-							const animation = berserkHud( now - berserkStarted ),
-								burn = blue( ROOT + "interface/playerminiinfo/pmi_jahwan_burn.png" ),
-								size = resources.size( burn );
-							paths.push( burn );
-							for ( let i = 0; i < 5; i++ ) {
-								const circle = p["GDR_PMI_CIRCLE" + i]!, circleArt = blue( circle.texture );
-								if ( resources.has( circleArt ) && animation.circles[i]! > 0 ) {
-									rect(
-										authoredRect( circle, px, py ),
-										[ 1, 1, 1, animation.circles[i]! ],
-										circleArt,
-										circle.uv
-									);
-								}
-								if ( size && animation.fire[i]! > 0 ) {
-									const frame = (animation.frame + i * 2) % 12, columns = Math.floor( size[0] / 16 );
-									rect(
-										authoredRect( p["GDR_PMI_DECO_HWAN_SLOT" + i]!, px, py ),
-										[ 1, 1, 1, animation.fire[i]! ],
-										burn,
-										[
-											(frame % columns) * 16 / size[0],
-											Math.floor( frame / columns ) * 28 / size[1],
-											16 / size[0],
-											28 / size[1]
-										]
-									);
-								}
-							}
-							for ( const name of [ "GDR_PMI_HWAN_EFF_FACE", "GDR_PMI_HWAN_EFF_GLOW" ] ) {
-								const n = p[name]!, art = blue( n.texture );
-								if ( resources.has( art ) && animation.glow > 0 ) {
-									rect( authoredRect( n, px, py ), [ 1, 1, 1, animation.glow ], art, n.uv );
-								}
-							}
-						} else {for ( let i = 0; i < Math.min( 5, gauge?.displayed ?? 0 ); i++ ) {
-								const circle = p["GDR_PMI_CIRCLE" + (4 - i)]!, art = blue( circle.texture );
-								// The filled ball is requested like any gauge picture: on a cold cache (first login
-								// after clearing site data) it was drawn before it loaded and the rings stayed empty
-								// until a refresh.
-								paths.push( art );
-								authoredImage( circle, px, py, art );
-							}}
-						if (
-							gauge?.displayed === 5 &&
-							next.entities.find( e => e.gid === game?.localGid )?.appearanceState?.[2] !== 1
-						) {
-							const plain = p.GDR_PMI_BTN_JAHWAN!;
-							authoredButton(
-								{ ...plain, texture: blue( plain.texture ) },
-								px,
-								py,
-								"berserk",
-								"Berserk"
-							);
-						}
-						if ( (game?.progression?.statPoints ?? 0) > 0 ) {
-							authoredButton(
-								p.GDR_PMI_BTN_STATUP!,
-								px,
-								py,
-								"select-window:Character-stats",
-								"Character"
-							);
-						}
-					} );
-				}
-				// CIFPetMiniInfo (6B3AD0 / 6B34C0): the attack pet's panel, child 100
-				// of the player mini window.
-				const attackCosGid = game?.cosRecords?.find( r => cosClass( r.band ) === COS_CLASS_ATTACK )?.gid;
-				const pet = hudData && game ?
-					petMiniInfo(
-						game.cosRecords,
-						hudData.cosReferences,
-						game.petTraining,
-						attackCosGid !== undefined ?
-							next.entities.find( e => e.gid === attackCosGid )?.petResolve :
-							undefined,
-						next.simulationTimeMs ?? 0
-					) :
-					null;
-				const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
-				if ( hudData && pet && petPanel && petLayout ) {
-					if ( compact ) {
-						const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
-						const petBounds = authoredRect( petPanel, player[0], player[1] );
-						targetBottom = Math.max( targetBottom, petBounds[1] + petBounds[3] + 4 );
-					}
-					if ( experimental.state().saved.petClickOpensWindow ) {
-						const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
-						controls.push( {
-							id: "pet-mini-open",
-							label: pet.name?.length ? pet.name : hudCopy( "UIIT_STT_COSNEWUI_TITLE" ),
-							kind: "button",
-							rect: authoredRect( petPanel, player[0], player[1] )
-						} );
-					}
-					const [px, py] = hudData.root.GDR_PLAYER_MINI_INFO!.rect,
-						hpPath = ROOT + "interface/playerminiinfo/pmi_pet_hp.png",
-						hgpPath = ROOT + "interface/playerminiinfo/pmi_pet_hgp.png",
-						facePath = PICTURE_CLIP_PET,
-						icon = iconPath( pet.icon ),
-						protection = shieldGauge(
-							next.entities.find( e => e.gid === pet.gid ),
-							pet.hp ?? 0,
-							next.simulationTimeMs ?? 0
-						),
-						hpGauge = gauges.read( "pet-mini-hp", pet.gid, protection.health, "empty" ),
-						hgpGauge = gauges.read( "pet-mini-hgp", pet.gid, pet.hgp, "empty" ),
-						cautionFrame = pet.caution ? Math.floor( now / 100 ) % 8 : -1,
-						petControlStart = controls.length;
-					retainedHud( petLayoutCache, [
-						hudData,
-						layoutResourcesRevision,
-						pet.gid,
-						pet.name,
-						pet.level,
-						protection.amount,
-						protection.shield,
-						icon,
-						hpGauge.current,
-						hpGauge.target,
-						hgpGauge.current,
-						hgpGauge.target,
-						cautionFrame,
-						petBuffState,
-						game?.skillCatalog
-					], () => {
-						authoredImage( petPanel, px, py );
-						const [qx, qy] = authoredRect( petPanel, px, py );
-						blocks.push( authoredRect( petPanel, px, py ) );
-						// 6B3760 backs the picture with pmi_pet_face, an opaque black disc,
-						// and 6B3AD0 sets the icon drawn over it, as the player window's
-						// portrait sits over pmi_face. Drawn last, the disc hid the icon.
-						authoredImage( petLayout.GDR_PET_MINI_PICTURE!, qx, qy, facePath );
-						if ( icon ) {
-							paths.push( icon );
-							if ( resources.has( icon ) ) {
-								const picture = authoredRect( petLayout.GDR_PET_MINI_PICTURE!, qx, qy );
-								quads.push( {
-									rect: picture,
-									texture: icon,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: full,
-									mask: pictureClip( facePath, picture )
-								} );
-							}
-						}
-						authoredText(
-							petLayout.GDR_PET_MINI_TXT_NAME!,
-							qx,
-							qy,
-							pet.name?.length ? pet.name : hudCopy( "UIIT_STT_COSNEWUI_TITLE" )
-						);
-						authoredText(
-							petLayout.GDR_PET_MINI_TXT_LEVEL!,
-							qx,
-							qy,
-							hudCopy( "UIIT_STT_LV_LEVEL" ).replace( "%d", String( pet.level ) )
-						);
-						// A zero-size CIFGauge takes its texture's size (112x8).
-						for (
-							const [node, path, value] of [
-								[ petLayout.GDR_PET_MINI_GAUGE_HP!, hpPath, hpGauge ],
-								[ petLayout.GDR_PET_MINI_GAUGE_HGP!, hgpPath, hgpGauge ]
-							] as const
-						) {
-							paths.push( path );
-							if ( !resources.has( path ) ) continue;
-							const size = resources.size( path ), [gx, gy] = authoredRect( node, qx, qy );
-							if ( !size ) continue;
-							const [gw, gh] = size;
-							quads.push(
-								...gaugeFill( [ gx, gy, gw, gh ], node.uv, path, value.current, value.target, full )
-							);
-							if ( path === hpPath && protection.shield > 0 ) {
-								quads.push(
-									...shieldGaugeFill(
-										[ gx + gw * protection.start, gy, gw * protection.shield, gh ],
-										// Retail 112x8 texture: 3px transparent padding plus a 1px black frame.
-										[ gx + 1, gy + 1, gw - 5, gh - 5 ]
-									)
-								);
-							}
-						}
-						// Native caution atlas: eight 128x32 cells, four columns, 100ms per cell.
-						const caution = petLayout.GDR_PET_MINI_EFFECT_HP!;
-						paths.push( caution.texture );
-						if ( cautionFrame >= 0 && resources.has( caution.texture ) ) {
-							rect( authoredRect( caution, qx, qy ), white, caution.texture, [
-								(cautionFrame % 4) / 4,
-								Math.floor( cautionFrame / 4 ) / 2,
-								.25,
-								.5
-							] );
-						}
-						// 6B3A00 / 6B3920: GDR_PET_MINI_BUFF (child 30, 7x17, 14x14, 1+1 rows).
-						// Both pass NULL (0) as the CICharactor* to AddAbnormal / OnTickAndRender,
-						// so abnormal cells carry no grade.
-						if ( petLayout.GDR_PET_MINI_BUFF ) {
-							const buff = authoredRect( petLayout.GDR_PET_MINI_BUFF, qx, qy );
-							buffViewer(
-								"pet-buff:",
-								buffViewerIcons(
-									petBuffViewer(),
-									petBuffState,
-									pet.gid,
-									skillsOf( game?.skillCatalog ),
-									{ unlevelled: true }
-								),
-								buff[0],
-								buff[1]
-							);
-						}
-					} );
-					if ( compact ) {
-						for ( let i = petControlStart; i < controls.length; i++ ) {
-							targetBottom = Math.max( targetBottom, controls[i]!.rect[1] + controls[i]!.rect[3] + 4 );
-						}
-					}
-				}
-				if ( hudData && game && hudData.root.GDR_MAGICSTATEBOARD ) {
-					const origin = authoredRect( hudData.root.GDR_MAGICSTATEBOARD, 0, 0 );
-					if ( game.buffSlots?.length ) paths.push( "/assets/images/Media_extracted/icon/buf_effect.png" );
-					const ownerPet = game.cosRecords?.some( pet => pet.gid === game.petTraining?.gid && pet.hp > 0 ) ?
-						game.petTraining :
-						undefined;
-					for (
-						const icon of buffBoard(
-							game,
-							next.simulationTimeMs ?? 0,
-							boardSuppressed,
-							ownerPet,
-							true,
-							hudCopy
-						)
-					) {
-						if ( !icon.path ) continue;
-						const r: UiRect = [ origin[0] + icon.x, origin[1] + icon.y, 20, 20 ];
-						paths.push( icon.path );
-						if ( icon.departure ) {
-							const sprite = "/assets/images/Media_extracted/icon/buf_effect.png",
-								frame = icon.departure.frame;
-							paths.push( sprite );
-							const color = [ 1, 1, 1, icon.departure.alpha ] as const;
-							if ( resources.has( icon.path ) ) rect( r, color, icon.path );
-							// 6E7B40: 50x52 cell from a 512x64 sheet, centered on the 20px slot.
-							if ( resources.has( sprite ) ) {
-								rect( [ r[0] - 15, r[1] - 16, 50, 52 ], color, sprite, [
-									frame * 50 / 512,
-									0,
-									50 / 512,
-									52 / 64
-								] );
-							}
-							blocks.push( r );
-							continue;
-						}
-						if ( resources.has( icon.path ) ) rect( r, white, icon.path, icon.uv );
-						if ( icon.ready ) {
-							const gold = [ 1, 0.78, 0.2, 1 ] as const;
-							for (
-								const edge of [
-									[ r[0] - 1, r[1] - 1, 22, 1 ],
-									[ r[0] - 1, r[1] + 20, 22, 1 ],
-									[ r[0] - 1, r[1], 1, 20 ],
-									[ r[0] + 20, r[1], 1, 20 ]
-								] as UiRect[]
-							) rect( edge, gold );
-						}
-						if ( icon.stack !== undefined ) {
-							const badges = petStackQuads( icon.stack, r, full );
-							for ( const quad of badges ) if ( quad.texture ) paths.push( quad.texture );
-							quads.push( ...badges );
-						}
-						if ( icon.suppressed ) {
-							for ( const layer of admittanceOverlay() ) {
-								paths.push( layer );
-								if ( resources.has( layer ) ) rect( r, white, layer );
-							}
-						}
-						controls.push( {
-							id: icon.id,
-							label: icon.label,
-							helpText: icon.helpText,
-							helpSource: icon.helpSource,
-							// A package slot is clicked open (6E2840, the board's
-							// vtable +0x70 left-button handler), as is the saved
-							// Academy buff's pass slot; the rest only hover.
-							kind: icon.id.startsWith( "count-job:" ) || icon.passBuff ? "button" : "region",
-							rightActivate: !!icon.cancel,
-							rect: r
-						} );
-						blocks.push( r );
-						// 6E7FA0 @0x6E7FE3 builds every gauge from one rect, {0, slot height, slot
-						// width, 4}, so the kind-3 slot's two controls overlay rather than stack:
-						// id 2 (+0x388) carries s_stateodd_time02_gauge and the primary window,
-						// id 3 (+0x38C) carries s_stateodd_time_gauge and the second window, and
-						// only the first control receives the s_stateodd_time backing.
-						if ( icon.fraction !== null ) {
-							const bg = buffTimerRoot + "s_stateodd_time.png", two = icon.secondary !== undefined;
-							const first = buffTimerRoot +
-								(two ? "s_stateodd_time02_gauge.png" : "s_stateodd_time_gauge.png");
-							const gauge: UiRect = [ r[0], r[1] + 20, 20, 4 ];
-							paths.push( bg, first );
-							if ( resources.has( bg ) ) rect( gauge, white, bg );
-							if ( resources.has( first ) && icon.fraction > 0 ) {
-								rect( [ gauge[0], gauge[1], 20 * icon.fraction, 4 ], white, first, [
-									0,
-									0,
-									icon.fraction,
-									1
-								] );
-							}
-							if ( two && icon.secondary !== null && icon.secondary !== undefined ) {
-								const second = buffTimerRoot + "s_stateodd_time_gauge.png";
-								paths.push( second );
-								if ( resources.has( second ) && icon.secondary > 0 ) {
-									rect( [ gauge[0], gauge[1], 20 * icon.secondary, 4 ], white, second, [
-										0,
-										0,
-										icon.secondary,
-										1
-									] );
-								}
-							}
-						}
-					}
-				}
+				hudView.hudData = hudData;
+				hudView.game = game;
+				hudView.compact = compact;
+				hudView.character = character;
+				hudView.next = next;
+				hudView.local = local;
+				hudView.options = options;
+				hudView.now = now;
+				hudView.layoutResourcesRevision = layoutResourcesRevision;
+				hudView.abilityDetails = abilityDetails;
+				hudView.berserkActor = berserkActor;
+				hudView.berserkFrame = berserkFrame;
+				hudView.berserkStarted = berserkStarted;
+				hudView.petBuffState = petBuffState;
+				// Carry the upper HUD bottom and pet presence into the later target layout.
+				hudView.targetBottom = targetBottom;
+				hudView.cautionVisible = cautionVisible;
+				targetBottom = playerGaugeHud.draw( drawFrame, hudView );
+				cautionVisible = hudView.cautionVisible;
+				hudView.boardSuppressed = boardSuppressed;
+				hudView.simulationTimeMs = next.simulationTimeMs ?? 0;
+				buffBoardHud.draw( drawFrame, hudView );
 				// The plate's owner: the flag war's mission timer, or (port-only,
 				// #3910, the Experimental row) the Battle Arena's match clock,
 				// which the later client arms on the same CIFTimerWnd (VSRO
@@ -14529,229 +13917,10 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				/*
-				================
-				caravanLeadBadge
-
-				Port-only, not native: who leads a hirer's hired Traders is a toggle
-				on the party board (caravan-hire.ts, operation 2). Each hired
-				Trader's row and the hirer's own panel carry the native trader job
-				mark (com_job_merchant): lit on the one who leads, dimmed on the
-				others, brightening under the pointer; the tooltip says what a
-				click does. Clicking a dimmed mark hands that member the lead;
-				clicking the lit one toggles it back (to the hirer, or from the
-				hirer to the first hired Trader).
-				================
-				*/
-				const caravanLead = game?.caravanLead;
-				const caravanLeadIcon = ROOT + "interface/ifcommon/com_job_merchant.png";
-				const caravanLeadBadge = ( x: number, y: number, name: string, display: string, self = false ) => {
-					const leads = caravanLead?.leader.toLowerCase() === name.toLowerCase(),
-						id = "caravan-lead:" + name,
-						r: UiRect = [ x, y, 12, 12 ];
-					paths.push( caravanLeadIcon );
-					if ( leads ) rect( [ x - 1, y - 1, 14, 14 ], [ 1, 0.84, 0.4, 0.35 ] );
-					image(
-						r,
-						caravanLeadIcon,
-						leads ? white : hover === id ? [ 1, 1, 1, 0.85 ] : [ 0.75, 0.75, 0.75, 0.4 ]
-					);
-					const caption = caravanLeadCaption( leads, self, display );
-					controls.push( {
-						id,
-						label: caption.label,
-						helpText: caption.help,
-						kind: "button",
-						rect: r,
-						selected: leads
-					} );
-					blocks.push( r );
-				};
-				if ( hudData && game?.social?.leader ) {
-					const origin = authoredRect( hudData.root.GDR_QUICKPARTYBOARD!, 0, 0 ),
-						slot = hudData.windows.ifquickpartyslot!,
-						localPose = partyLocalPose( game, next.entities );
-					for ( const shadeImage of partyShadeImages() ) paths.push( ROOT + shadeImage );
-					// Port-only, not native: at the original's smallest screen mode and
-					// above, the board wraps exactly as authored. Below it the fixed
-					// 230px bottom reserve would wrap every row into its own column
-					// marching across the screen, so the board is placed without its
-					// buff rows in a bounded left band and scaled into it.
-					const nativeBoard = !compact && h >= DESKTOP_HEIGHT;
-					let partyMark: readonly [number, number, number] | null = null,
-						partyTop = origin[1],
-						partyHeight = 0,
-						partyWidth = 0;
-					let rows: ReturnType<typeof partyOverlay>;
-					if ( nativeBoard ) {
-						rows = partyOverlay( game, next.entities, h, origin[0], origin[1], options.partyBuffs );
-					} else {
-						const bandWidth = Math.min( w, PARTY_BAND_MAX_WIDTH ) - origin[0];
-						partyTop = compact ? Math.max( origin[1], targetBottom ) : origin[1];
-						partyHeight = Math.max( 1, partyFloor - partyTop );
-						partyWidth = Math.max( 1, bandWidth );
-						partyMark = [ quads.length, controls.length, blocks.length ];
-						rows = partyOverlay(
-							game,
-							next.entities,
-							h,
-							origin[0],
-							partyTop,
-							false,
-							partyColumns( partyMembers( game ).length, bandWidth, partyHeight )
-						);
-					}
-					for ( const row of rows ) {
-						const [x, y] = row.position;
-						authoredImage(
-							{ ...hudData.windows.ifquickpartywnd!.GDR_QPB_SLOT_0!, rect: [ 0, 0, 122, 40 ] },
-							x,
-							y
-						);
-						// The authored selection image has an opaque interior. Treat it
-						// as row backing so selecting a member cannot cover their data.
-						if ( row.entity && row.entity.gid === game.target ) authoredImage( slot.GDR_QPS_SELECT!, x, y );
-						authoredText( slot.GDR_QPS_TXT_ID!, x, y, row.member.name );
-						const protection = shieldGauge( row.entity, row.hp, next.simulationTimeMs ?? 0 );
-						authoredGauge(
-							"quick-party-hp:" + row.member.id,
-							row.member.id,
-							slot.GDR_QPS_GAUGE_HP!,
-							x,
-							y,
-							protection.health
-						);
-						if ( protection.shield > 0 ) {
-							const r = authoredRect( slot.GDR_QPS_GAUGE_HP!, x, y );
-							quads.push(
-								...shieldGaugeFill( [
-									r[0] + r[2] * protection.start,
-									r[1],
-									r[2] * protection.shield,
-									r[3]
-								], full )
-							);
-						}
-						authoredGauge(
-							"quick-party-mp:" + row.member.id,
-							row.member.id,
-							slot.GDR_QPS_GAUGE_MP!,
-							x,
-							y,
-							row.mp
-						);
-						const race = row.member.country ?? row.entity?.countryByte9c;
-						if ( race === 0 || race === 1 ) {
-							authoredImage(
-								slot.GDR_QPS_PARTY_RACE_MARK!,
-								x,
-								y,
-								ROOT + "interface/ifcommon/com_kindred_" + (race === 0 ? "china" : "europe") + "16.png"
-							);
-						}
-						if ( row.leader ) authoredImage( slot.GDR_QPS_PARTY_LEADER!, x, y );
-						const picture = authoredRect( slot.GDR_QPS_PICTURE!, x, y );
-						paths.push( PICTURE_CLIP_QUICK_PARTY );
-						quads.push( {
-							portraitGid: partyPortraitGid( row.member.id ),
-							texture: "__portrait",
-							rect: picture,
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: full,
-							mask: pictureClip( PICTURE_CLIP_QUICK_PARTY, picture )
-						} );
-						// 5BD0A0: a visible member is measured at its live pose, one
-						// out of view at its roster record.
-						const shade = localPose ?
-							partyShadeImage(
-								partyDistanceShade( localPose, row.entity ?? partyRosterPose( row.member ) )
-							) :
-							null;
-						if ( shade ) authoredImage( slot.GDR_QPS_STATUS!, x, y, ROOT + shade );
-						if ( row.entity ) {
-							const r: UiRect = [ x, y, 122, 40 ];
-							controls.push( {
-								id: "party-target:" + row.entity.gid,
-								label: row.member.name,
-								kind: "button",
-								rect: r,
-								selected: row.entity.gid === game.target
-							} );
-							blocks.push( r );
-						}
-						const leadRow = caravanLead?.candidates.find( c =>
-							c.name.toLowerCase() === row.member.name.toLowerCase()
-						);
-						// On the mastery icons' line under the MP bar, right-aligned to it.
-						if ( leadRow ) {
-							const mp = authoredRect( slot.GDR_QPS_GAUGE_MP!, x, y );
-							caravanLeadBadge( mp[0] + mp[2] - 12, y + 39, leadRow.name, leadRow.display );
-						}
-						// The member's two main masteries: roster data, so they show for a member
-						// out of view and without the buff preference.
-						for ( const entry of row.masteries ) {
-							const mastery = hudData.skillUi.masteries.find( m => m.id === entry.id );
-							if ( !mastery ) continue;
-							const path = iconPath( mastery.icon ), r: UiRect = [ ...entry.rect ];
-							if ( path ) image( r, path );
-							controls.push( {
-								id: "party-mastery:" + row.member.id + ":" + entry.id,
-								label: hudCopy( mastery.name ),
-								helpText: hudCopy( mastery.name ),
-								kind: "region",
-								rect: r
-							} );
-						}
-						// 5BA840 passes no character, so party abnormal cells carry no grade.
-						const buff = authoredRect( slot.GDR_QPS_PARTY_BUFF!, x, y ),
-							state = partyBuffStates.get( row.member.id );
-						if ( options.partyBuffs && nativeBoard && row.entity && state ) {
-							buffViewer(
-								"party-buff:" + row.member.id + ":",
-								buffViewerIcons(
-									partyBuffViewer(),
-									state,
-									row.entity.gid,
-									skillsOf( game.skillCatalog ),
-									{ unlevelled: true }
-								),
-								buff[0],
-								buff[1]
-							);
-						}
-					}
-					if ( partyMark ) {
-						fitUiGroup(
-							quads,
-							controls,
-							partyMark[0],
-							partyMark[1],
-							[ origin[0], partyTop, partyWidth, partyHeight ],
-							full,
-							{ blocks, firstBlock: partyMark[2], leaveWhenFits: true }
-						);
-						if ( compact ) {
-							// The touch layout's left stack (pets overlay, telemetry,
-							// banners) continues below the fitted board.
-							let boardBottom = partyTop;
-							for ( let i = partyMark[0]; i < quads.length; i++ ) {
-								boardBottom = Math.max( boardBottom, quads[i]!.rect[1] + quads[i]!.rect[3] );
-							}
-							targetBottom = Math.max( targetBottom, boardBottom );
-						}
-					}
-					// The hirer itself is not on the board: its badge sits under its
-					// own panel.
-					const self = caravanLead?.candidates[0],
-						mini = hudData.root.GDR_PLAYER_MINI_INFO,
-						mpNode = hudData.player.GDR_PMI_GAUGE_MP;
-					if ( self && mini && mpNode ) {
-						// Right under the panel's MP bar, right-aligned to it.
-						const mp = authoredRect( mpNode, mini.rect[0], mini.rect[1] );
-						caravanLeadBadge( mp[0] + mp[2] - 12, mp[1] + mp[3] + 2, self.name, "You", true );
-					}
-				}
+				hudView.partyFloor = partyFloor;
+				hudView.partyBuffStates = partyBuffStates;
+				hudView.targetBottom = targetBottom;
+				targetBottom = partyBoardHud.draw( drawFrame, hudView );
 				// The chat is part of the native HUD a fine pointer keeps, so it
 				// stays drawn under the scaled underbar. In the touch layout it
 				// stays behind the "chat" overlay, exactly as before #2406:
@@ -14927,158 +14096,12 @@ export function createUi( ports: UiPorts ) {
 						blocks.push( ...output.blocks );
 					}
 				}
-				if ( target && hudData ) {
-					// A companion's spawn carries no max HP: native reads its
-					// reference's +0x1B0, and an owned one's HP from its record.
-					const record = target.kind === "cos" ?
-						game?.cosRecords?.find( r => r.gid === target.gid ) :
-						undefined;
-					const maxHp = target.maxHp ??
-						(target.kind === "cos" ?
-							petReference(
-								hudData.cosReferences.get( target.refObjId ),
-								game?.petTraining?.gid === target.gid ? game.petTraining : undefined,
-								target.petResolve,
-								next.simulationTimeMs ?? 0,
-								record?.level
-							)?.maxHp :
-							undefined);
-					// The local character, selected from its portrait, wears the
-					// player layout (5814D0 handles the local CICUser too).
-					const shown = target.kind === "local-player" ? { ...target, kind: "player" as const } : target;
-					// CIFTargetNPC_SetTargetAndLayout (5823B0) shows the 168x4 gauge for
-					// every non-combat COS, grab pets included.
-					const hp = game?.vitals.find( v => v.gid === target.gid )?.hp ?? record?.hp,
-						nativeOutput = targetStatus(
-							hudData.targets,
-							maxHp === target.maxHp ? shown : { ...shown, maxHp },
-							game?.progression?.level ?? character?.level ?? 1,
-							hp,
-							hudCopy,
-							value => text.run( value ).width,
-							targetGradeIcon
-						);
-					const playerRect = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
-					const compactOutput = compact && nativeOutput ?
-						compactTargetStatus( nativeOutput, shown.kind, w - playerRect[0] - playerRect[2] - 8 ) :
-						null;
-					const output = compactOutput ?? nativeOutput;
-					if ( output ) {
-						targetGradeIcon = output.gradeIcon;
-						// A narrow target shares the player's row; neither bitmap font is shrunk.
-						const tx = compactOutput ? w - output.width - 4 : Math.trunc( (w - output.width) / 2 );
-						let ty = compact && !compactOutput && tx < playerRect[0] + playerRect[2] + 4 ?
-							playerRect[1] + playerRect[3] + 4 :
-							7;
-						if ( compact && pet && petPanel && petLayout ) {
-							const petRect = authoredRect( petPanel, playerRect[0], playerRect[1] );
-							if (
-								tx < petRect[0] + petRect[2] + 4 && tx + output.width + 4 > petRect[0] &&
-								ty < petRect[1] + petRect[3] + 4 && ty + output.height + 4 > petRect[1]
-							) ty = petRect[1] + petRect[3] + 4;
-						}
-						compactTelemetryTop = ty + output.height + 4;
-						targetBottom = Math.max( targetBottom, compactTelemetryTop );
-						blocks.push( [ tx, ty, output.width, output.height ] );
-						if ( compactOutput ) {
-							controls.push( {
-								id: "target-info",
-								kind: "region",
-								label: compactOutput.helpText,
-								helpText: compactOutput.helpText,
-								rect: [ tx, ty, output.width, output.height ]
-							} );
-						}
-						for ( const image of output.images ) {
-							if (
-								image.fraction !== undefined &&
-								(target.kind === "monster" || target.kind === "cos" || target.kind === "player" ||
-									target.kind === "local-player")
-							) {
-								const protection = shieldGauge( target, image.fraction, next.simulationTimeMs ?? 0 );
-								authoredGauge( "target-hp", target.gid, image.node, tx, ty, protection.health );
-								if ( protection.shield > 0 ) {
-									const r = authoredRect( image.node, tx, ty );
-									quads.push(
-										...shieldGaugeFill( [
-											r[0] + r[2] * protection.start,
-											r[1],
-											r[2] * protection.shield,
-											r[3]
-										], full )
-									);
-								}
-							} else authoredImage( image.node, tx, ty, undefined, image.fraction );
-						}
-						for ( const row of output.texts ) {
-							if ( !compactOutput ) authoredText( row.node, tx, ty, row.value );
-							else {
-								const box = authoredClientRect( row.node, tx, ty );
-								quads.push( ...text.quads( row.value, box, box, row.node.color, {
-									fontIndex: row.node.fontIndex,
-									hAlign: row.node.hAlign,
-									vAlign: row.node.vAlign,
-									overflow: "ellipsis"
-								} ) );
-							}
-						}
-						authoredButton( output.close, tx, ty, "clear-target", "Clear target" );
-						if ( output.remove && structureRemoveAction( target ) ) {
-							// The compact layout keeps the delete glyph left of its close.
-							const remove = compactOutput ?
-								{ ...output.remove, rect: [ output.width - 40, 7, 16, 16 ] as UiRect } :
-								output.remove;
-							authoredButton( remove, tx, ty, "target-structure-remove", "Remove structure" );
-						}
-						// 5814D0 moves GDR_TW_BUFF to (window x, frame bottom + 1).
-						if ( game && [ "monster", "cos", "player" ].includes( target.kind ) ) {
-							const buffStart = controls.length, nativeBuffLayout = targetBuffViewer();
-							const buffLayout = compactOutput ?
-								{
-									...nativeBuffLayout,
-									columns: Math.max( 1, Math.floor( output.width / nativeBuffLayout.pitch ) )
-								} :
-								nativeBuffLayout;
-							buffViewer(
-								"target-buff:",
-								buffViewerIcons(
-									buffLayout,
-									targetBuffState,
-									target.gid,
-									skillsOf( game.skillCatalog )
-								),
-								tx,
-								ty + output.height + 1
-							);
-							if ( target.kind === "player" ) {
-								const bottom = controls.slice( buffStart ).reduce(
-									( bottom, control ) => Math.max( bottom, control.rect[1] + control.rect[3] + 5 ),
-									ty + output.height + 1
-								);
-								for ( const icon of targetPetBuffs( game, target.gid, next.simulationTimeMs ?? 0 ) ) {
-									const r: UiRect = [ tx + icon.x, bottom + icon.y, 20, 20 ];
-									paths.push( icon.path );
-									if ( resources.has( icon.path ) ) rect( r, white, icon.path, icon.uv );
-									controls.push( {
-										id: "target-" + icon.id,
-										label: icon.label,
-										helpText: icon.helpText,
-										kind: "region",
-										rect: r
-									} );
-									blocks.push( r );
-								}
-							}
-							for ( let i = buffStart; i < controls.length; i++ ) {
-								compactTelemetryTop = Math.max(
-									compactTelemetryTop,
-									controls[i]!.rect[1] + controls[i]!.rect[3] + 8
-								);
-							}
-							targetBottom = Math.max( targetBottom, compactTelemetryTop );
-						}
-					}
-				}
+				hudView.target = target;
+				hudView.targetBuffState = targetBuffState;
+				hudView.targetBottom = targetBottom;
+				hudView.compactTelemetryTop = compactTelemetryTop;
+				targetBottom = targetWindowHud.draw( drawFrame, hudView );
+				compactTelemetryTop = hudView.compactTelemetryTop;
 				if ( compact && hudData ) {
 					// Banners own a separate strip below player, pet, target buffs and telemetry.
 					compactTelemetryTop = Math.max( targetBottom, compactTelemetryTop );
@@ -15295,146 +14318,12 @@ export function createUi( ports: UiPorts ) {
 					closeButton,
 					image
 				} );
-				if ( hudData && (!compact || compact.overlay === "map") ) {
-					const mapMark = [ quads.length, controls.length, blocks.length ] as const;
-					const root = hudData.root.GDR_MINIMAP!,
-						nodes = hudData.minimap,
-						mx = Math.max( 0, w - VIEWPORT_MINIMAP_INSET ),
-						my = compact ? Math.max( hudData.root.GDR_PLAYER_MINI_INFO!.rect[3] + 4, targetBottom ) : 0;
-					hudCorner = [ mx, my, root.rect[2], root.rect[3] ];
-					authoredImage( root, mx - root.rect[0], my - root.rect[1] );
-					blocks.push( hudCorner );
-					const inner = authoredRect( nodes.GDR_MINIMAP_ALPHA!, mx, my ),
-						mask = { texture: nodes.GDR_MINIMAP_ALPHA!.texture, rect: inner };
-					paths.push( mask.texture );
-					if ( pose ) {
-						const cx = inner[0] + inner[2] / 2, cy = inner[1] + inner[3] / 2;
-						/*
-						================
-						sprite
-						================
-						*/
-						const sprite = ( r: UiRect, path: string, rotation = 0 ) => {
-							paths.push( path );
-							if ( resources.has( path ) && resources.has( mask.texture ) ) {
-								quads.push( {
-									rect: r,
-									texture: path,
-									uv: [ 0, 0, 1, 1 ],
-									color: white,
-									clip: inner,
-									mask,
-									rotation
-								} );
-							}
-						};
-						const floor = minimapResources.dungeons()?.get( pose.regionId )?.find( f =>
-							f.floorIndex === game?.navigationFloor
-						);
-						for ( const tile of minimapTiles( pose, minimapZoom, floor, minimapResources.art() ) ) {
-							sprite( [ cx + tile.x, cy + tile.y, minimapZoom, minimapZoom ], tile.path );
-						}
-						const markers = [ ...minimapMarkers( pose, game, next.entities, minimapZoom, inner[2] / 2 ) ];
-						for (
-							const id of questMarkerTargets(
-								game?.quests,
-								trackedQuest,
-								experimental.state().saved.questTrackerMarkers
-							)
-						) {
-							const target = minimapResources.positions()?.get( id );
-							if ( !target || !minimapSameFloor( pose, target, game ?? null ) ) continue;
-							const offset = minimapOffset( pose, target, minimapZoom );
-							if ( offset ) markers.push( minimapEdge( offset, "quest" ) );
-						}
-						// Port-only: the spot a quest tool is used at (quest-locations.ts).
-						for (
-							const spot of questLocationTargets(
-								game?.quests,
-								experimental.state().saved.questTrackerMarkers
-							)
-						) {
-							if ( !minimapSameFloor( pose, spot, game ?? null ) ) continue;
-							const offset = minimapOffset( pose, spot, minimapZoom );
-							if ( offset ) markers.push( minimapEdge( offset, "quest" ) );
-						}
-						markers.push( ...minimapHunting( pose, game, next.entities, minimapZoom ) );
-						// Job war (port-only, not native): the Behemoth's marker.
-						markers.push( ...minimapJobWar( pose, game, minimapZoom ) );
-						// Port-only, not native (#3394): the M map guide's
-						// picked hunting ground also on the minimap.
-						if ( experimental.state().saved.guideWaypoint ) {
-							const waypoint = mapHud.guideWaypoint();
-							if ( waypoint && minimapSameFloor( pose, waypoint, game ?? null ) ) {
-								const marker = minimapWaypoint( pose, waypoint, minimapZoom );
-								if ( marker ) markers.push( marker );
-							}
-						}
-						for ( const marker of markers ) {
-							sprite(
-								[
-									cx + marker.x - marker.size / 2,
-									cy + marker.y - marker.size / 2,
-									marker.size,
-									marker.size
-								],
-								marker.path,
-								marker.rotation
-							);
-						}
-						sprite(
-							[ cx - 8, cy - 8, 16, 16 ],
-							ROOT + "interface/minimap/mm_sign_character.png",
-							minimapRotation( pose.angle )
-						);
-					}
-					if ( pose ) {
-						const [xText, yText] = minimapCoordinates( pose );
-						const roomLabels = minimapResources.rooms()?.get( pose.regionId ),
-							roomLabel = game?.navigationRoom !== undefined && roomLabels ?
-								roomLabels[game.navigationRoom] :
-								undefined,
-							areaName = minimapAreaName( {
-								dungeon: roomLabels !== undefined,
-								roomLabel,
-								outdoorName: hudData.zones[String( pose.regionId )] ?? "",
-								zones: hudData.zones,
-								strings: hudData.strings,
-								lastRoomName: minimapRoomName
-							} );
-						if ( roomLabels !== undefined ) minimapRoomName = areaName;
-						authoredText( nodes.GDR_MINIMAP_TEXT_AREANAME!, mx, my, areaName );
-						authoredText( nodes.GDR_MINIMAP_TEXT_POS_X!, mx, my, xText );
-						authoredText( nodes.GDR_MINIMAP_TEXT_POS_Y!, mx, my, yText );
-						const floor = minimapResources.dungeons()?.get( pose.regionId )?.find( f =>
-								f.floorIndex === game?.navigationFloor
-							),
-							node = nodes.GDR_MINIMAP_DUNGEON_FLOOR_INFO;
-						if ( floor && node ) {
-							authoredImage( node, mx, my );
-							authoredText(
-								node,
-								mx,
-								my,
-								hudData.zones[floor.floorLabel] ?? hudData.strings[floor.floorLabel] ?? ""
-							);
-						}
-					}
-					authoredButton( nodes.GDR_MINIMAP_ZOOMIN!, mx, my, "minimap-in", "Zoom in" );
-					authoredButton( nodes.GDR_MINIMAP_ZOOMOUT!, mx, my, "minimap-out", "Zoom out" );
-					authoredButton( nodes.GDR_MINIMAP_BTN_TOG_MAP!, mx, my, "toggle-window:Map", "Map" );
-					if ( compact ) {
-						fitUiGroup(
-							quads,
-							controls,
-							mapMark[0],
-							mapMark[1],
-							[ 0, my, w, Math.max( 1, compact.top - my ) ],
-							full,
-							{ blocks, firstBlock: mapMark[2], sourceBounds: hudCorner }
-						);
-					}
-				}
+				// No earlier branch assigns hudCorner; the minimap returns its only value.
+				hudView.pose = pose;
+				hudView.minimapZoom = minimapZoom;
+				hudView.trackedQuest = trackedQuest;
+				hudView.targetBottom = targetBottom;
+				hudCorner = minimapHud.draw( drawFrame, hudView );
 				if ( panel === "System" && hudData ) {
 					const admission = beginWindow();
 					// Clamp at render like the drag does: a position stored on a

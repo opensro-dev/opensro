@@ -6,10 +6,13 @@ hud-draw.ts - frame-first helpers shared by HUD owners
 ===========================================================================
 */
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
-import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
+import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { UiAuthoredFrame, CloseControlId } from "../frame/frame-contract";
 import type { HudItemSlotContext } from "./hud-view";
+import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
+import type { createGaugePresentation } from "./progression-bars";
+import type { BuffViewerIcon } from "@/engine/foundation/ui/buff-viewer";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 
 // Default opaque white tint, as used by the UI frame.
@@ -31,6 +34,10 @@ The coordinator lends the frame owner’s drawing operations once.
 ================
 */
 export interface HudDrawPrimitives {
+	buffViewer(
+		frame: UiAuthoredFrame,
+		spec: { prefix: string; icons: readonly BuffViewerIcon[]; ox: number; oy: number; }
+	): void;
 	rect(
 		frame: UiAuthoredFrame,
 		spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; uv?: UiRect; clip?: UiRect; }
@@ -112,7 +119,47 @@ export interface HudDrawPrimitives {
 createHudDraw
 ================
 */
-export function createHudDraw( primitives: HudDrawPrimitives ) {
+export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType<typeof createGaugePresentation> ) {
+	/*
+	================
+	authoredGauge
+	================
+	*/
+	function authoredGauge(
+		frame: UiAuthoredFrame,
+		slot: string,
+		identity: number,
+		node: AuthoredControl,
+		ox: number,
+		oy: number,
+		fraction: number
+	) {
+		const { paths, resources, quads, full } = frame;
+		const value = gauges.read( slot, identity, fraction );
+		if ( !node.texture ) return;
+		paths.push( node.texture );
+		if ( resources.has( node.texture ) ) {
+			quads.push(
+				...gaugeFill( authoredRect( node, ox, oy ), node.uv, node.texture, value.current, value.target, full )
+			);
+		}
+	}
+
+	/*
+	================
+	buffViewer
+	================
+	*/
+	function buffViewer(
+		frame: UiAuthoredFrame,
+		prefix: string,
+		icons: readonly BuffViewerIcon[],
+		ox: number,
+		oy: number
+	) {
+		return primitives.buffViewer( frame, { prefix, icons, ox, oy } );
+	}
+
 	/*
 	================
 	rect
@@ -337,6 +384,8 @@ export function createHudDraw( primitives: HudDrawPrimitives ) {
 		primitives.nativeFrame( frame, { node, px, py, caption, closeId } );
 	}
 	return {
+		authoredGauge,
+		buffViewer,
 		rect,
 		retainedHud,
 		authoredImage,
