@@ -81,6 +81,7 @@ import sro_pk2
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
 import build_env  # noqa: E402
+import later_items_import
 
 FLAG = "SRO_MAGIC_POP_V1696"
 MARKER = ".opensro-magic-pop.json"
@@ -339,18 +340,6 @@ def check_machine(read, npc_rows):
 
 
 # ================
-# remove_assets
-#
-# The later files a marker records. A native-sourced copy stays: another
-# layer may have copied the same native file.
-# ================
-def remove_assets(output, records):
-	for record in records:
-		if record.get("source") == "later":
-			safe_target(output / shared.FOLDERS[record["archive"]], record["path"]).unlink(missing_ok=True)
-
-
-# ================
 # remove_import
 #
 # The off path: the shard, its manifest line, the three gacha tables, the
@@ -378,7 +367,7 @@ def remove_import(output, prior, marker, text_root):
 			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
 	for name in GACHA_TABLES:
 		safe_target(text_root, name).unlink(missing_ok=True)
-	remove_assets(output, prior.get("assets", []))
+	later_items_import.remove_assets(output, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -556,7 +545,7 @@ def add_magic_pop(native, output, v1696_root=None, env=None):
 			assets += shared.copy_asset_closure(carried, native, output, archives, worn=False)
 		assets += flower_assets
 	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	remove_assets(output, [record for record in prior.get("assets", [])
+	later_items_import.remove_assets(output, [record for record in prior.get("assets", [])
 		if (record["archive"], record["path"]) not in kept_paths])
 
 	ids = {**present, **{code: allocated[code] for code in missing}}

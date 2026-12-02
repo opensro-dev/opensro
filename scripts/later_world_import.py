@@ -980,3 +980,21 @@ def add_map_world(spec, native, out, v1696_root, regions_of, pins_for=None, buil
 		handle.close()
 	kinds = (lambda prior: build_kinds(prior, v1696_root)) if build_kinds else None
 	return merge_world(spec, native, out, v1696_root, regions, lambda: write_map_marker(spec, out, kinds))
+
+
+# ================
+# monster_import_main
+#
+# The command line of a later world's population import (God, Jupiter,
+# Muhan): the client and export folders, else their variables. Off, the
+# import only removes its owned outputs and reads no archive.
+# ================
+def monster_import_main(description, add_monsters, source_env):
+	import argparse
+	parser = argparse.ArgumentParser(description=description)
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
+	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--output", required=True)
+	parser.add_argument("--source-root", default=build_env.setting(source_env) or None)
+	args = parser.parse_args()
+	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output, args.source_root), indent=2))

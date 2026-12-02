@@ -37,9 +37,9 @@ import json
 from pathlib import Path
 
 import content_archive
-import import_vsro_alexandria as tables
 from prepare_client_resources import write_atomically
 import build_env  # noqa: E402
+import later_world_import
 
 FLAG = "SRO_EXPORT_WORLD"
 ZIP_ENV = "SRO_CONTENT_ZIP"
@@ -218,8 +218,8 @@ def reap(native, out, prior):
 		mapinfo = out / DATA_DIR / "navmesh" / "mapinfo.mfo"
 		if mapinfo.exists():
 			native_mapinfo = native / DATA_DIR / "navmesh" / "mapinfo.mfo"
-			native_bits = variant_bytes(variant, native_mapinfo)
-			data = bytearray(variant_bytes(variant, mapinfo))
+			native_bits = later_world_import.availability(variant, native_mapinfo)
+			data = bytearray(later_world_import.availability(variant, mapinfo))
 			for sector_x, sector_y in sectors:
 				rid = region_id(sector_x, sector_y)
 				at, bit = variant.MFO_HEADER_BYTES + (rid >> 3), 0x80 >> (rid & 7)
@@ -234,22 +234,6 @@ def reap(native, out, prior):
 			write_atomically(path, regioninfo_without(path.read_bytes(), enrolled_lines))
 	(out / MARKER).unlink(missing_ok=True)
 	return {"enabled": False}
-
-
-# ================
-# variant_bytes
-#
-# An availability file's bytes through the variant build's own
-# signature check; b"" when the file is absent (a native tree
-# without one enables nothing).
-# ================
-def variant_bytes(variant, path):
-	if not path.exists():
-		return b""
-	raw = path.read_bytes()
-	if raw[:len(variant.MFO_SIGNATURE)] != variant.MFO_SIGNATURE:
-		raise ValueError(f"{path} is not a JMXVMFO availability file")
-	return raw
 
 
 # ================

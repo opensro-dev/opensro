@@ -38,7 +38,6 @@ import import_vsro_alexandria as tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
-from sro_paths import MAIN_CHECKOUT_ROOT
 import build_env  # noqa: E402
 
 MARKER = ".opensro-arabia-quest-items.json"
@@ -57,19 +56,6 @@ QUEST_ITEM_KIND = ("3", "3", "9", "0")
 # ================
 def enabled(env=None):
 	return build_env.switch(FLAG, env)
-
-
-# ================
-# source_root
-#
-# The staged v1.696 client (SRO_V1696_ROOT, defaulting to inputs/sro_1696
-# beside the game root), resolved as skytemple_import.source_root does.
-# ================
-def source_root(env=None):
-	configured = build_env.setting(build_env.V1696_ROOT_ENV, env)
-	if configured:
-		return Path(configured)
-	return MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"
 
 
 # ================
@@ -221,7 +207,7 @@ def main():
 		remove_quest_items(output)
 		print(json.dumps({"enabled": False}, indent=2))
 		return
-	root = Path(args.v1696_root) if args.v1696_root else source_root()
+	root = Path(args.v1696_root) if args.v1696_root else build_env.v1696_input_root()
 	with open(root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)
 

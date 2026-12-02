@@ -24,22 +24,6 @@ from pin_file import read_pin_field
 PIN_FORMAT = "opensro-avatars-archive-pin-v1"
 FOLDERS = shared.FOLDERS
 KINDS = {"data": "Data", "media": "Media", "particles": "Particles"}
-ZIP_TIME = (1980, 1, 1, 0, 0, 0)
-
-
-# ================
-# write_archive
-#
-# Sorted entries at a fixed timestamp, so packing the same export twice
-# yields the same sha256.
-# ================
-def write_archive(path, entries):
-	with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-		for name in sorted(entries):
-			info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
-			info.compress_type = zipfile.ZIP_DEFLATED
-			info.create_system = 0
-			archive.writestr(info, entries[name])
 
 
 # ================

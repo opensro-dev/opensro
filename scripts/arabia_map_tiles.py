@@ -20,7 +20,8 @@ from pathlib import Path
 import variant_files as variant  # noqa: E402
 import later_tables  # noqa: E402
 import sro_pk2  # noqa: E402
-from alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, append_rows, overview_tiles  # noqa: E402
+from alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, overview_tiles  # noqa: E402
+from alexandria_npcs import append_rows  # noqa: E402
 from import_vsro_alexandria import decode_table, table_rows  # noqa: E402
 from prepare_client_resources import safe_target, write_atomically  # noqa: E402
 

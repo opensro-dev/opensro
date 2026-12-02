@@ -91,7 +91,6 @@ import alexandria_npcs as text_tables
 import cap110_items as items
 import gears_stone_import as gears
 import later_tables
-import shard_switch
 import build_env  # noqa: E402
 
 MARKER = ".opensro-later-mall.json"

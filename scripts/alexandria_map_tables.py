@@ -17,6 +17,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target
 from variant_files import TEXTDATA, lower_paths, replace_file
+from alexandria_npcs import append_rows, table_text
 
 # World map and minimap (worldmap_mapinfo, worldmap_localinfo, regioncode).
 MAP_ALEXANDRIA_ID = "12"
@@ -43,25 +44,6 @@ MAP_TEXTURES = (
 	"interface/worldmap/map/city_alexandria.ddj",
 	"interface/worldmap/map/xy_gate.ddj"
 )
-
-# ================
-# table_text
-# ================
-def table_text(rows):
-	"""A textdata file's text from tab rows (CRLF, no trailing blank row)."""
-	return "\r\n".join("\t".join(row) for row in rows) + "\r\n"
-
-
-# ================
-# append_rows
-# ================
-def append_rows(native_raw, rows):
-	"""The native UTF-16 table with rows appended; the native bytes stay first."""
-	if not rows:
-		return native_raw
-	text = stage1.end_last_record(stage1.decode_table(native_raw))
-	return b"\xff\xfe" + (text.lstrip("﻿") + table_text(rows)).encode("utf-16-le")
-
 
 # ================
 # native_text_row

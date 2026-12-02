@@ -236,7 +236,7 @@ def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, e
 	# The Arabia nest extraction has no default (arabia_import.nests_path
 	# refuses an unset SRO_ARABIA_NESTS); when set, the source-variable
 	# walk below takes it, so a build without it still stamps.
-	candidates = [native, imported, vsro_root, skytemple_import.source_root(environ)]
+	candidates = [native, imported, vsro_root, build_env.v1696_input_root(environ)]
 	for key, value in environ.items():
 		value = value.strip()
 		if SOURCE_VARIABLE.fullmatch(key) and key not in OUTPUT_ROOTS and value and Path(value).is_absolute():

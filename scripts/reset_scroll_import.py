@@ -49,6 +49,7 @@ import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
 import build_env  # noqa: E402
+import later_items_import
 
 MARKER = ".opensro-reset-scrolls.json"
 # The 300000 shard band: no other importer writes this file (one importer
@@ -94,18 +95,6 @@ def text_row(key, text):
 
 
 # ================
-# remove_assets
-#
-# The later icon files a marker records, under output. A native-sourced
-# copy is left: another layer may have copied the same native file.
-# ================
-def remove_assets(output, records):
-	for record in records:
-		if record.get("source") == "later":
-			safe_target(output / shared.FOLDERS[record["archive"]], record["path"]).unlink(missing_ok=True)
-
-
-# ================
 # remove_import
 #
 # The off path: the shard, its manifest line, the later icon files the
@@ -119,7 +108,7 @@ def remove_import(output, prior, marker, shard, manifest):
 		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
 		if len(kept) != len(names):
 			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	remove_assets(output, prior.get("assets", []))
+	later_items_import.remove_assets(output, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -176,7 +165,7 @@ def add_reset_scrolls(native, output, v1696_root=None):
 		assets = shared.copy_asset_closure(rows, native, output, archives, worn=False)
 	# A switch turned off since the last build leaves its later icons.
 	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	remove_assets(output, [record for record in prior.get("assets", [])
+	later_items_import.remove_assets(output, [record for record in prior.get("assets", [])
 		if (record["archive"], record["path"]) not in kept_paths])
 	rows.sort(key=lambda row: int(row[items.IDENTITY]))
 	texts = []
