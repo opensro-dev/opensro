@@ -23,11 +23,12 @@ from pathlib import Path
 from typing import Iterator
 
 
-from sro_paths import GENERATED_ROOT, resolve_build_state_root
+from sro_paths import GENERATED_ROOT, checkout_state_path, resolve_build_state_root
+from state_layout import state_path
 
 
 REBUILD_ROOT = Path(__file__).resolve().parents[1]
-LOCKS_ROOT = REBUILD_ROOT / ".state" / "locks"
+LOCKS_ROOT = checkout_state_path(REBUILD_ROOT, "locks")
 GENERATED_ASSETS_LOCK_NAME = "generated-assets"
 
 LOCK_NAME_ENV = "SRO_REBUILD_LOCK_NAME"
@@ -688,7 +689,7 @@ def rebuild_lock_directory(name: str) -> Path:
 	root = LOCKS_ROOT
 	if name == GENERATED_ASSETS_LOCK_NAME:
 		# Beside the tree it guards, so SRO_GENERATED_ROOT and junctions agree with rebuildLock.mjs.
-		root = resolve_build_state_root(GENERATED_ROOT.resolve()) / "locks"
+		root = state_path(resolve_build_state_root(GENERATED_ROOT.resolve()), "locks")
 	return root / f"{name}.lock"
 
 

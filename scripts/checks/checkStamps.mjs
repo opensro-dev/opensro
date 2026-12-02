@@ -34,10 +34,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverGameDataRoot } from "../build/world/paths.mjs";
-import { generatedPath, resolveMainCheckout } from "../lib/generatedRoot.mjs";
+import { generatedPath, mainStatePath } from "../lib/generatedRoot.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
-const stampDirectory = path.join( resolveMainCheckout( rebuildRoot ), ".state", "check-stamps" );
+const stampDirectory = mainStatePath( rebuildRoot, "check-stamps" );
 // Every worktree records into one list, so keep enough that switching
 // between a few branches still finds each one's pass.
 const RECENT_PASSES = 32;

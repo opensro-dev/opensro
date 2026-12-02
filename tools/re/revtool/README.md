@@ -37,18 +37,18 @@ slot for the stock v1.188 build (#4478). An address from one build is
 never evidence about another until one of those three paths says so.
 
 The venv, the seed, the `.rzdb` project and revtool's own data
-(`REVTOOL_DATA_DIR`, default `<repo>/.state/revtool`) can all live outside
+(`REVTOOL_DATA_DIR`, default `<repo>/.state/re/revtool`) can all live outside
 the checkout; the paths below are only the defaults.
 
 1. Rizin 0.8.2 on PATH: [docs/native/RIZIN.md](../../../docs/native/RIZIN.md)
    section 1. On Windows the zip unpacks into
    `rizin-win-installer-clang_cl-64\`; its `bin` is the folder to add.
 2. The venv, from the repository root (on Linux and macOS the
-   interpreter is `.state/re-venv/bin/python` instead):
+   interpreter is `.state/re/re-venv/bin/python` instead):
 
    ```
-   py -3 -m venv .state/re-venv
-   .state/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9 rzpipe==0.6.2
+   py -3 -m venv .state/re/re-venv
+   .state/re/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9 rzpipe==0.6.2
    ```
 
 3. The seed: release `revtool-seed-2026-11-13`, the one whose hashes
@@ -69,7 +69,7 @@ the checkout; the paths below are only the defaults.
    ```
    BIN="C:/path with spaces/SRO_Client.exe"   # your retail binary
    RZDB="SRO_Client.rzdb"                     # the rizin project to create
-   rt() { .state/re-venv/Scripts/python.exe tools/re/revtool/revtool.py "$@"; }
+   rt() { .state/re/re-venv/Scripts/python.exe tools/re/revtool/revtool.py "$@"; }
    rz() { rt --backend rizin --binary "$BIN" --rzdb "$RZDB" "$@"; }
 
    rt seed verify revtool-seed-client.xz --binary "$BIN"
@@ -78,7 +78,7 @@ the checkout; the paths below are only the defaults.
    ```
 
    In PowerShell: `$BIN = "C:/path with spaces/SRO_Client.exe"`, then
-   `& .state/re-venv/Scripts/python.exe tools/re/revtool/revtool.py --backend rizin --binary $BIN --rzdb SRO_Client.rzdb index`.
+   `& .state/re/re-venv/Scripts/python.exe tools/re/revtool/revtool.py --backend rizin --binary $BIN --rzdb SRO_Client.rzdb index`.
 
    rizin prints noise that is harmless: `seed apply` may print
    `ERROR: core: Cannot add basic block at 0x... to fcn at 0x...`, and
@@ -143,10 +143,10 @@ native-claims table.
 
 Python 3.12 or newer, no third-party packages for the dump backend.
 The rizin backend and the live commands use the venv from the quick
-start above (`.state/re-venv`: pefile, capstone, rzpipe 0.6.2).
+start above (`.state/re/re-venv`: pefile, capstone, rzpipe 0.6.2).
 
 Per-machine state (overlay DB, JSONL ledger, evidence lock, derived
-evidence tree) lives in `.state/revtool/` inside the main checkout and
+evidence tree) lives in `.state/re/revtool/` inside the main checkout and
 is never committed: run from a linked worktree, revtool resolves there
 (the worktree rule's one owner is `scripts/checkout_root.py`, which
 `sro_paths` resolves through too). Every path resolves through
@@ -154,7 +154,7 @@ is never committed: run from a linked worktree, revtool resolves there
 
 | override | default |
 | --- | --- |
-| `REVTOOL_DATA_DIR` | `<main checkout>/.state/revtool` |
+| `REVTOOL_DATA_DIR` | `<main checkout>/.state/re/revtool` |
 | `REVTOOL_DB` / `--db` | `<data>/revtool.db` |
 | `REVTOOL_DUMP` / `--dump` | `<data>/SRO_Client_psuedo.txt` |
 | `REVTOOL_BINARY` / `--binary` | the workspace's `SRO_Client.exe` |

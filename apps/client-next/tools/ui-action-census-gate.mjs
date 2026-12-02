@@ -90,6 +90,8 @@ export const ACTION_CENSUS_FILES = [
 	"apps/client-next/tests/helpers/native-source-loader.mjs",
 	"scripts/checks/checkStamps.mjs",
 	"scripts/lib/generatedRoot.mjs",
+	"scripts/lib/stateLayout.mjs",
+	"scripts/lib/state-layout.json",
 	"scripts/build/shared/assetPaths.mjs",
 	"scripts/build/world/paths.mjs",
 	"pnpm-lock.yaml"
