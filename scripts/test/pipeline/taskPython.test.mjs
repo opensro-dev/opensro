@@ -18,14 +18,16 @@ import { pythonAttempts, runPython } from "../../build/shared/pythonRun.mjs";
 import { commandPlan } from "../../tasks/runner.mjs";
 import { listTasks } from "../../tasks/registry.mjs";
 
-// The registry's python tasks: the four python checks and client extraction.
+// The registry's python tasks: the python checks, client extraction, the
+// by-hand runner and the release tooling's extraction query.
 const PYTHON_TASKS = [
 	"assets:prepare",
 	"check:client-preparation",
 	"check:compiled-quests",
 	"check:loot-catalog",
 	"check:pet-design",
-	"python"
+	"python",
+	"release:extracted-root"
 ];
 
 /*
