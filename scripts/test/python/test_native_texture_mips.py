@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from build import native_texture_mips as mips  # noqa: E402
+from build import native_texture_mips as mips
 
 SIDE = 16
 COLOUR = (200, 100, 50)

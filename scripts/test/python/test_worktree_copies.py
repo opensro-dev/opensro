@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import sro_paths  # noqa: E402
+from core import sro_paths
 
 
 # ================

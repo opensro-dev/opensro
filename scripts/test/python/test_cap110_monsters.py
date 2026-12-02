@@ -5,7 +5,7 @@ test_cap110_monsters.py - reference identity and optional equipment boundaries.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from content import later_tables
-import later_fixtures  # noqa: E402
+import later_fixtures
 import copy
 import json
 import tempfile

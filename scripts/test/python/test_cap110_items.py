@@ -9,7 +9,7 @@ degree-12 link trimming, translation ownership and off/on/off rebuilds.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import os
 from pathlib import Path
 import sys
@@ -17,9 +17,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cap110 import cap110_items as items  # noqa: E402
-from cap110 import cap110_item_import as importer  # noqa: E402
-from test_client_preparation import ArchiveBuilder  # noqa: E402
+from cap110 import cap110_items as items
+from cap110 import cap110_item_import as importer
+from test_client_preparation import ArchiveBuilder
 
 
 # The Roc's set armour, admitted only with SRO_ROC (#3399 step 5c).

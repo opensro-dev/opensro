@@ -46,19 +46,18 @@ import argparse
 from pathlib import Path
 
 
-from content import later_tables  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from vsro.import_vsro_alexandria import records  # noqa: E402
-from core.pin_file import require_pinned_archive  # noqa: E402
-from core.prepare_client_resources import write_atomically  # noqa: E402
-from core.sro_paths import MAIN_CHECKOUT_ROOT, V1696_ARCHIVE_PINS  # noqa: E402
-from core import build_env  # noqa: E402
+from content import later_tables
+from core import sro_pk2
+from vsro.import_vsro_alexandria import records
+from core.pin_file import require_pinned_archive
+from core.prepare_client_resources import write_atomically
+from core.sro_paths import MAIN_CHECKOUT_ROOT, V1696_ARCHIVE_PINS
+from core import build_env
 
 REF_TITLE_TABLE = "RefTitle.txt"
 SPEECH_TABLE = "textquest_speech&name.txt"
 FORMAT = "opensro-titles-v1"
 PIN_FILE = V1696_ARCHIVE_PINS
-PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # The variant's server textdata (build_alexandria_variant's TEXTDATA,
 # import_vsro_alexandria's stage-1 root under Media_extracted).
 TEXT_ROOT = Path("Media_extracted") / "server_dep" / "silkroad" / "textdata"
@@ -206,7 +205,7 @@ def title_plan(env=None, default_root=None):
 # of it is read.
 # ================
 def verify_media(root):
-	return require_pinned_archive(PIN_FILE, PIN_FORMAT, root, "Media", f"{build_env.V1696_ROOT_ENV} must name the pinned v1.696 client folder")
+	return require_pinned_archive(PIN_FILE, root, "Media", f"{build_env.V1696_ROOT_ENV} must name the pinned v1.696 client folder")
 
 
 # ================

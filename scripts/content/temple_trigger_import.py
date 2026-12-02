@@ -36,7 +36,7 @@ from core import sro_pk2
 from content import later_items_import as item_assets
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import SCRIPTS_DATA, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
 MARKER = ".opensro-temple-triggers.json"
@@ -204,7 +204,7 @@ def add_temple_triggers(vsro_root, native, output, env=None):
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	v1696_root = later_world_import.client_root(None, build_env.V1696_ROOT_ENV, env)
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
-	god_import.require_v1696_pin(v1696_root, ("Data",))
+	later_world_import.require_pin(god_import.SPEC, v1696_root, ("Data",))
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))
 	attendant_evidence = json.loads(ATTENDANT_SOURCE.read_text(encoding="utf-8"))
 	if attendant_evidence.get("format") != ATTENDANT_FORMAT:

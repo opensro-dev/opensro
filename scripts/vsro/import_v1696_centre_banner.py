@@ -22,10 +22,9 @@ from core.convert_images import extract_ddj_payload, save_image_payload
 from vsro.import_vsro_alexandria import archive_index
 from core.pin_file import require_pinned_archive
 from core.sro_paths import PUBLIC_ROOT, V1696_ARCHIVE_PINS
-from core import build_env  # noqa: E402
+from core import build_env
 
 PIN_FILE = V1696_ARCHIVE_PINS
-PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # The centre banner's three-piece plate, the same corner/edge/edge2
 # stack the notice and warning families use.
 SOURCES = (
@@ -40,7 +39,7 @@ PUBLIC_DIRECTORY = "assets/images/Media_extracted/interface/ifcommon"
 # verify_media
 # ================
 def verify_media( root ):
-	return require_pinned_archive( PIN_FILE, PIN_FORMAT, root, "Media", f"{build_env.V1696_ROOT_ENV} must be the pinned v1.696 client folder" )
+	return require_pinned_archive(PIN_FILE, root, "Media", f"{build_env.V1696_ROOT_ENV} must be the pinned v1.696 client folder" )
 
 
 # ================

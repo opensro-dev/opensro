@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 import sys
 
-from vsro import import_vsro_alexandria as archive  # noqa: E402
+from vsro import import_vsro_alexandria as archive
 
 # The codename column of each table; the numeric ID is column 1 in all three.
 TABLE_KEYS = {"characterdata": 2, "skilldata": 3, "itemdata": 2}

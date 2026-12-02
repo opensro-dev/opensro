@@ -18,7 +18,7 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 
 
 
-from tools import find_duplicates  # noqa: E402
+from tools import find_duplicates
 
 PAYLOAD = b"x" * 70000
 

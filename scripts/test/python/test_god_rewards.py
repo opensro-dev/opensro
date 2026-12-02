@@ -20,11 +20,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from content import god_rewards as rewards  # noqa: E402
-from build import import_god_rewards as evidence  # noqa: E402
-from build import import_roc_rewards as roc  # noqa: E402
-import later_fixtures  # noqa: E402
-from build.import_temple_entry_evidence import FW_DROP_PAIRS  # noqa: E402
+from content import god_rewards as rewards
+from build import import_god_rewards as evidence
+from build import import_roc_rewards as roc
+import later_fixtures
+from build.import_temple_entry_evidence import FW_DROP_PAIRS
 
 # One synthetic SQL row, at a record offset clear of the variable-field
 # block the decoder reads.

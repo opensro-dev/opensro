@@ -26,7 +26,7 @@ import re
 from pathlib import Path
 
 
-from vsro.import_vsro_alexandria import records  # noqa: E402
+from vsro.import_vsro_alexandria import records
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "scripts/data/quest"

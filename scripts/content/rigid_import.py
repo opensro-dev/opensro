@@ -60,13 +60,12 @@ from cap110 import cap110_item_import as item_import
 from cap110 import cap110_monsters as cap110
 from core import published_ids
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from content import winter_event_import as winter
 from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import SCRIPTS_DATA, V1696_ARCHIVE_PINS
 
 MARKER = ".opensro-rigid-scrolls.json"
@@ -228,7 +227,7 @@ def add_rigid(native, out, env=None):
 		reap_items(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
-	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
+	later_world_import.require_pin(SPEC, root, ARCHIVES)
 	with ExitStack() as stack:
 		archives = {}
 		for name in ARCHIVES:

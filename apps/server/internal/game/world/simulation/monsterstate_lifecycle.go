@@ -734,6 +734,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		Nest:         roll.Nest,
 		Spawn:        spawn,
 		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
+		Owner:        state.structureOwners[index],
 	}
 	// INFERENCE: native parameter init draws the variant for every mob,
 	// reads it, and this server's draws do not replay the CRT rand stream;

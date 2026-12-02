@@ -43,9 +43,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from core import extraction_lock  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from core.sro_paths import GAME_ROOT  # noqa: E402
+from core import extraction_lock
+from core import sro_pk2
+from core.sro_paths import GAME_ROOT
 
 MANIFEST_FORMAT = "opensro-client-preparation-v1"
 MANIFEST_NAME = ".opensro-preparation.json"

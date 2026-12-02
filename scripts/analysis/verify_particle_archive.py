@@ -17,8 +17,8 @@ import argparse
 import json
 from pathlib import Path
 
-from core import sro_pk2  # noqa: E402
-from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT  # noqa: E402
+from core import sro_pk2
+from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT
 
 # ================
 # inventory

@@ -51,7 +51,7 @@ from avatars import avatar_effects
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
-from core.pin_file import read_pin_field
+from core import pin_file
 from core import published_ids
 from core import sro_pk2
 from content import later_tables
@@ -61,7 +61,7 @@ from content.mall_tables import (  # noqa: F401  (re-exported: the tests and cal
 )
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_MALL_AVATARS"
 REPORT_NAME = ".opensro-mall-avatars.json"
@@ -802,7 +802,7 @@ def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 def source_pins(source):
 	if source["pins"] is None:
 		return None
-	return read_pin_field(source["pins"], PIN_FORMAT, "archives")
+	return pin_file.archive_pins(source["pins"])
 
 
 # ================

@@ -22,7 +22,7 @@ import tempfile
 import unittest
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import sro_paths  # noqa: E402
+from core import sro_paths
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-discovery-"))
 # Removed at exit even when no test here runs: discover imports this module

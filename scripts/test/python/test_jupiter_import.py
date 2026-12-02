@@ -8,9 +8,9 @@ marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
-import later_fixtures  # noqa: E402
-from content import later_tables  # noqa: E402
+from core import pin_file
+import later_fixtures
+from content import later_tables
 import hashlib
 import json
 import os
@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import jupiter_import as jupiter  # noqa: E402
+from content import jupiter_import as jupiter
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,
@@ -286,7 +286,7 @@ class JupiterImportTest(unittest.TestCase):
 			nest(2, "MOB_JUPITER_TEMPLEKIND", 86, region=31723, spawn_type=1)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), None, rows)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_JUPITER": "on", "SRO_JUPITER_TEMPLE": ""}):
 					summary = jupiter.add_monsters(v1696, native, output, source)
 				self.assertEqual(summary["families"]["field"]["nests"], 1)
@@ -317,7 +317,7 @@ class JupiterImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_JUPITER_FIELDKIND", 90)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), None, rows)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_JUPITER": "on", "SRO_JUPITER_TEMPLE": ""}):
 					jupiter.add_monsters(v1696, native, output, source)
 				with mock.patch.dict(os.environ, {"SRO_JUPITER": "", "SRO_JUPITER_TEMPLE": ""}):
@@ -346,7 +346,7 @@ class JupiterImportTest(unittest.TestCase):
 			later_row("NPC_JUPITER_SOLDIER_01", "UIO_OBJ_NPC_JUPITER_SOLDIER_01", 0)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), None, rows, extra)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_JUPITER": "on", "SRO_JUPITER_TEMPLE": ""}):
 					summary = jupiter.add_monsters(v1696, native, output, source)
 			self.assertEqual(summary["npcRows"], 1)
@@ -367,7 +367,7 @@ class JupiterImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_JUPITER_FIELDKIND", 90), nest(2, "MOB_JUPITER_GHOST", 90)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), None, rows)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_JUPITER": "on", "SRO_JUPITER_TEMPLE": ""}):
 					with self.assertRaises(ValueError):
 						jupiter.add_monsters(v1696, native, output, source)

@@ -27,9 +27,9 @@ The 300000 identity band: one importer owns one shard file in a build
 """
 from pathlib import Path
 
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from content import later_fortress_import as fortress  # noqa: E402
-from core import build_env  # noqa: E402
+from vsro import import_vsro_alexandria as tables
+from content import later_fortress_import as fortress
+from core import build_env
 
 FLAG = "SRO_FORT_HOTAN"
 MARKER = ".opensro-hotan-fortress.json"

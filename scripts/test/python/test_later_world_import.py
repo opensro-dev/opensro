@@ -14,7 +14,7 @@ their public add functions, pinned below.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import dataclasses
 import json
 import os
@@ -24,15 +24,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import hunting2_import as hunting2  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import later_world_import as later  # noqa: E402
-from content import later_world_population as population  # noqa: E402
-from content import muhan_import as muhan  # noqa: E402
-from content import alexandria_npcs as characters  # noqa: E402
-from cap110 import cap110_monsters as cap110  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from content import later_tables  # noqa: E402
+from content import hunting2_import as hunting2
+from content import jupiter_import as jupiter
+from content import later_world_import as later
+from content import later_world_population as population
+from content import muhan_import as muhan
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
+from content import later_tables
 
 
 # ================
@@ -471,10 +471,10 @@ class ParticleClosureTest(unittest.TestCase):
 			(muhan, "SRO_MUHAN", lambda: muhan.add_muhan("native", "out", "v1696", "exports")))
 		for module, flag, run in cases:
 			with self.subTest(flag=flag), mock.patch.dict(os.environ, {flag: "on"}), \
-					mock.patch.object(module, "require_v1696_pin", side_effect=SystemExit("pinned")) as pin:
+					mock.patch.object(later, "require_pin", side_effect=SystemExit("pinned")) as pin:
 				with self.assertRaisesRegex(SystemExit, "pinned"):
 					run()
-				self.assertEqual(pin.call_args.args[1], later.MERGE_ARCHIVES)
+				self.assertEqual(pin.call_args.args[2], later.MERGE_ARCHIVES)
 
 
 
@@ -564,17 +564,17 @@ class MissingExportTest(unittest.TestCase):
 		env[spec.flag] = "1"
 		if spec.requires:
 			env[spec.requires] = "1"
-		pins = mock.Mock()
-		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True):
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), \
+				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
-				later.add_world(spec, Path(tmp) / "native", Path(tmp) / "out", "v1696", None, False, pins)
+				later.add_world(spec, Path(tmp) / "native", Path(tmp) / "out", "v1696", None, False)
 		self.assert_names_the_way_out(refusal, spec.flag, spec.source_env)
-		pins.assert_not_called()
+		pin.assert_not_called()
 
 	def test_muhan_refuses_before_its_pins(self):
 		env = {key: value for key, value in os.environ.items() if key != muhan.SOURCE_ENV}
 		env[muhan.FLAG] = "1"
-		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), 				mock.patch.object(muhan, "require_v1696_pin") as pin:
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
 				muhan.add_muhan(Path(tmp) / "native", Path(tmp) / "out", "v1696")
 		self.assert_names_the_way_out(refusal, muhan.FLAG, muhan.SOURCE_ENV)

@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 
-from core import state_document  # noqa: E402
+from core import state_document
 
 FORMAT = "sro-test-state"
 

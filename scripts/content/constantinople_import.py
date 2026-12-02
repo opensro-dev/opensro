@@ -56,8 +56,8 @@ import argparse
 import json
 from pathlib import Path
 
-from content import later_fortress_import as fortress  # noqa: E402
-from content import skytemple_import as sky  # noqa: E402
+from content import later_fortress_import as fortress
+from content import skytemple_import as sky
 from core import build_env
 
 FLAG = "SRO_FORT_CONSTANTINOPLE"

@@ -10,7 +10,7 @@ the marker; a native collision or a miscast row refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import json
 import os
 import tempfile
@@ -18,13 +18,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from cap110 import cap110_item_import as shared  # noqa: E402
-from cap110 import cap110_items as items  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import magic_cube_import as cubes  # noqa: E402
-from avatars import mall_avatar_import as avatars  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from core import pin_file
+from content import jupiter_import as jupiter
+from content import magic_cube_import as cubes
+from avatars import mall_avatar_import as avatars
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
 
 NATIVE_ID = 5000
 
@@ -127,7 +128,7 @@ class MagicCubeImportTest(unittest.TestCase):
 
 		with mock.patch.dict(os.environ, env), \
 				mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(cubes, "resolve_cube_icon", keep_icon), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
 			return cubes.add_magic_cubes(native, output, later)

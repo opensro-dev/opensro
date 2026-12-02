@@ -15,8 +15,8 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import unittest
 
-from content import alexandria_npcs as npcs  # noqa: E402
-from build import import_element_resist_evidence as evidence  # noqa: E402
+from content import alexandria_npcs as npcs
+from build import import_element_resist_evidence as evidence
 
 CHAR_HEADER = ["ID", "Lvl"] + list(evidence.RESIST_FIELDS)
 COMMON_HEADER = ["CodeName128", "TypeID1", "TypeID3", "Link"]

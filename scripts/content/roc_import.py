@@ -103,7 +103,7 @@ from core import published_ids
 from content import roc_rewards
 from content import later_tables
 from core.prepare_client_resources import write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import SCRIPTS_DATA
 
 FLAG = "SRO_ROC"

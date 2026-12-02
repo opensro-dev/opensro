@@ -108,6 +108,9 @@ type divisionMonsterState struct {
 	// nest has an entry; lifecycle is independent of transient entity gids.
 	nests    map[int]*nestRuntime
 	gidNests map[uint32]int
+	// structureOwners is the guild each camp nest's spawns carry, by
+	// catalog nest index (monster_structures.go SetStructureOwner).
+	structureOwners map[int]*monster.StructureOwner
 	// hives owns shared callback phases; overwrite live counts are maintained
 	// incrementally rather than recomputed by scanning monsters.
 	hives map[string]*hiveRuntime

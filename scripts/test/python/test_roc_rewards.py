@@ -13,15 +13,15 @@ test_roc_rewards.py - the Roc kinds' database rewards joined to a variant (#3399
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from content import roc_rewards as rewards  # noqa: E402
-from test_hunting2_import import utf16  # noqa: E402
+from content import roc_rewards as rewards
+from test_hunting2_import import utf16
 
 BLADE, BOW = "ITEM_CH_BLADE_11_A", "ITEM_CH_BOW_11_A"
 SET_PIECE = "ITEM_ROC_CH_M_CLOTHES_AA_SET"

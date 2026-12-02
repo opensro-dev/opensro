@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from build.catalogue import webp_pool  # noqa: E402
+from build.catalogue import webp_pool
 
 # Distinct images and how many copies of each the pairs name.
 DISTINCT = 6

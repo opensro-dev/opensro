@@ -158,8 +158,15 @@ func TestStructureRowFollowsCICATStructOrder(t *testing.T) {
 		t.Fatalf("row tail %x", row[len(row)-10:])
 	}
 	def.TypeID4 = 5
-	if headquarters := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991}); !bytes.HasSuffix(headquarters, []byte{0, 0, 0, 0}) {
-		t.Fatal("headquarters row lacks its guild")
+	if headquarters := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991}); !bytes.HasSuffix(headquarters, append([]byte("Stone"), 0, 0, 0, 0)) {
+		t.Fatalf("an unowned headquarters row ends %x, want guild 0 and no name", headquarters[len(headquarters)-9:])
+	}
+	// client 4FA266: a nonzero guild id is followed by the guild's name.
+	def.OwnerGuildID, def.OwnerGuildName = 0x0102, "Ramparts"
+	owned := BuildStructureCreateRow(def, 7, Spawn{RegionID: 17991})
+	tail := append(append([]byte("Stone"), 0x02, 0x01, 0, 0, 8, 0), "Ramparts"...)
+	if !bytes.HasSuffix(owned, tail) {
+		t.Fatalf("a camp's row ends %x, want %x", owned[len(owned)-len(tail):], tail)
 	}
 }
 

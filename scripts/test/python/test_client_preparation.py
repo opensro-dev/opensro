@@ -25,8 +25,8 @@ from pathlib import Path
 from unittest import mock
 
 
-from core import prepare_client_resources as prepare  # noqa: E402
-from core import sro_pk2  # noqa: E402
+from core import prepare_client_resources as prepare
+from core import sro_pk2
 
 HEADER_BYTES = 256
 

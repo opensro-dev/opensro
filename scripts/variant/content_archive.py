@@ -26,7 +26,7 @@ from pathlib import Path
 import zipfile
 
 from core.prepare_client_resources import file_digest
-from core.pin_file import read_pin_field
+from core.pin_file import pinned_sha256
 
 PIN_FORMAT = "opensro-content-archive-pin-v1"
 ARCHIVE_FORMAT = "opensro-content-archive-v1"
@@ -34,15 +34,6 @@ PIN_FILE = "content_archive_pins.json"
 MANIFEST_ENTRY = "manifest.json"
 TABLES_PREFIX = "tables/"
 AREAS_PREFIX = "areas/"
-
-
-# ================
-# read_pin
-#
-# The pinned sha256 of the content archive, from its pin file.
-# ================
-def read_pin(pin_file):
-	return read_pin_field(pin_file, PIN_FORMAT, "sha256", str)
 
 
 # ================
@@ -106,7 +97,7 @@ class ContentArchive:
 # declares. Nothing is read before the sha256 matches.
 # ================
 def open_archive(path, pin_file):
-	expected = read_pin(pin_file)
+	expected = pinned_sha256(pin_file, PIN_FORMAT)
 	actual = file_digest(path)
 	if actual != expected:
 		raise SystemExit(

@@ -59,14 +59,13 @@ from pathlib import Path
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from content import later_world_population
 from core import sro_pk2
 from content import later_tables
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_MUHAN"
 SOURCE_ENV = "SRO_MUHAN_DATABASE"
@@ -327,26 +326,6 @@ SPEC = later_world_import.WorldImport(
 #============================================================================
 
 
-# ================
-# archive_pins
-#
-# The family's one pin reader is jupiter_import's (one pin file, one
-# process-wide verified set); this name exists so the pin check
-# below reads through it.
-# ================
-def archive_pins():
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return jupiter.archive_pins()
-
-
-# ================
-# require_v1696_pin
-# ================
-def require_v1696_pin(root, names):
-	"""The v1.696 archives against their pins, before any of them is read."""
-	return later_world_import.require_pin(SPEC, root, names, archive_pins)
-
-
 #============================================================================
 # The monster import (Muhan's own: waves name kinds by level)
 #============================================================================
@@ -367,7 +346,7 @@ def add_monsters(v1696_root, native, output, source_root=None):
 		return {"enabled": False}
 	if not v1696_root:
 		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
-	require_v1696_pin(v1696_root, ("Media",))
+	later_world_import.require_pin(SPEC, v1696_root, ("Media",))
 	source_root = Path(source_root or build_env.require_path(SOURCE_ENV, "the Muhan population export folder"))
 	export = read_population(source_root)
 	levels = needed_levels(export)
@@ -480,7 +459,7 @@ def add_muhan(native, out, v1696_root=None, source_root=None):
 	source_root = source_root or build_env.setting(SOURCE_ENV)
 	if not source_root:
 		raise later_world_import.missing_export(FLAG, SOURCE_ENV, "its wave export folder")
-	require_v1696_pin(v1696_root, later_world_import.MERGE_ARCHIVES)
+	later_world_import.require_pin(SPEC, v1696_root, later_world_import.MERGE_ARCHIVES)
 	export = read_population(source_root)
 	regions = population_regions(export)
 	return later_world_import.merge_world(SPEC, native, out, v1696_root, regions,

@@ -18,9 +18,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import later_presentation as presentation  # noqa: E402
-from content import skytemple_import  # noqa: E402
-from test_cap110_skill_effects import TREE, stage_row  # noqa: E402
+from content import later_presentation as presentation
+from content import skytemple_import
+from test_cap110_skill_effects import TREE, stage_row
 
 INFO_ROW = "\t".join(["MOB_NEW", "MOB_NEW", "3.5"] + ["none"] * 9 + [""])
 ADDED = TREE.replace("#section\tskillaniset2\r\n", INFO_ROW + "\r\n#section\tskillaniset2\r\n").replace(

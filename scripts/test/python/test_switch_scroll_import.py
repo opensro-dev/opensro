@@ -10,7 +10,7 @@ reaps exactly what that scroll added; a missing donor refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import json
 import os
 import tempfile
@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import switch_scroll_import as switch  # noqa: E402
+from content import switch_scroll_import as switch
 
 ALL_ON = {flag: "on" for flag, *_ in switch.SCROLLS}
 ALL_OFF = {flag: "" for flag, *_ in switch.SCROLLS}

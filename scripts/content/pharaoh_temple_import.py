@@ -38,7 +38,7 @@ from pathlib import Path
 
 from content import later_world_import
 from content import later_world_population
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import V1696_ARCHIVE_PINS
 
 FLAG = "SRO_PHARAOH_TEMPLE"
@@ -102,14 +102,6 @@ HAROERIS_KIND = "MOB_SD_HAROERIS"
 def flag_enabled(env=None):
 	"""True only when SRO_PHARAOH_TEMPLE names an on value; unset is native."""
 	return build_env.switch(FLAG, env)
-
-
-# ================
-# archive_pins
-# ================
-def archive_pins():
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return later_world_import.archive_pins(SPEC)
 
 
 # ================
@@ -270,5 +262,4 @@ def add_pharaoh_temple_monsters(native, out, v1696_root=None, source_root=None):
 	enabled = flag_enabled()
 	if enabled:
 		v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False,
-		archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False)

@@ -25,7 +25,7 @@ from content import pharaoh_temple as temple
 from core import published_ids
 from content.alexandria_map_tables import native_text_row
 from content.alexandria_npcs import append_rows
-from core import build_env  # noqa: E402
+from core import build_env
 
 # Port-only, not native: the city's gates and ferry, plus the two authored
 # outdoor crossings: Delta East is Abundance Ground; Delta West is Forbidden Plain.

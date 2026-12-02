@@ -38,7 +38,7 @@ from content import nasrun_import as nasrun
 from core import published_ids
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 MARKER = ".opensro-switch-scrolls.json"
 # The 290000 shard band: no other importer writes this file (one importer

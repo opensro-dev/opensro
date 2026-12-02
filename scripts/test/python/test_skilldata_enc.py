@@ -12,14 +12,14 @@ it, naming shard basenames only.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 
 import sys
 import unittest
 from pathlib import Path
 
-from content import later_tables  # noqa: E402
-from core import skilldata_enc as enc  # noqa: E402
+from content import later_tables
+from core import skilldata_enc as enc
 
 # The pinned VSRO Media.pk2's SkillData_5000ENC.txt opens with these bytes;
 # they decode to the BOM and "1\t1\t172" of SKILL_PUNCH_01's row.

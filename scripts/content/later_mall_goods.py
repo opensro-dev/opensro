@@ -91,7 +91,7 @@ from content import alexandria_npcs as text_tables
 from cap110 import cap110_items as items
 from content import gears_stone_import as gears
 from content import later_tables
-from core import build_env  # noqa: E402
+from core import build_env
 
 MARKER = ".opensro-later-mall.json"
 FORMAT = "opensro-later-mall-v1"

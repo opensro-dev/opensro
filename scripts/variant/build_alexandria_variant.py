@@ -55,28 +55,28 @@ from pathlib import Path
 
 # The steps are functions of their own modules, called by the runner: no
 # step runs code of this file, so its imports key none of them (#4251).
-from core import action_deadline  # noqa: E402
-from content import alexandria_map_tables  # noqa: E402
-from content import alexandria_npcs  # noqa: E402
-from content import area_music  # noqa: E402
-from vsro import import_vsro_alexandria as stage1  # noqa: E402
-from content import later_presentation  # noqa: E402
-from content import pharaoh_temple as temple  # noqa: E402
-from core import published_ids  # noqa: E402
-from variant import variant_base  # noqa: E402
-from variant import variant_files  # noqa: E402
-from variant import variant_gates  # noqa: E402
-from variant import variant_settle  # noqa: E402
-from variant import variant_stamp  # noqa: E402
-from variant import variant_steps  # noqa: E402
+from core import action_deadline
+from content import alexandria_map_tables
+from content import alexandria_npcs
+from content import area_music
+from vsro import import_vsro_alexandria as stage1
+from content import later_presentation
+from content import pharaoh_temple as temple
+from core import published_ids
+from variant import variant_base
+from variant import variant_files
+from variant import variant_gates
+from variant import variant_settle
+from variant import variant_stamp
+from variant import variant_steps
 from core import build_progress
-from core import extraction_lock  # noqa: E402
-from variant import variant_reuse  # noqa: E402
-from core.build_parallelism import build_jobs  # noqa: E402
-from core.prepare_client_resources import write_atomically  # noqa: E402
-from core.sro_paths import EXTRACTED_ROOT  # noqa: E402
-from variant.variant_files import link_file, log  # noqa: E402
-from core import build_env  # noqa: E402
+from core import extraction_lock
+from variant import variant_reuse
+from core.build_parallelism import build_jobs
+from core.prepare_client_resources import write_atomically
+from core.sro_paths import EXTRACTED_ROOT
+from variant.variant_files import link_file, log
+from core import build_env
 
 VARIANT_MANIFEST = ".opensro-alexandria-variant.json"
 # Game-root files the build reads besides extracted/: the doctor and the

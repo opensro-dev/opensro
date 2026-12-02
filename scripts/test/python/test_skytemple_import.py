@@ -5,7 +5,7 @@ test_skytemple_import.py - the Sky Temple import's admission and build rules.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from content import later_tables
-import later_fixtures  # noqa: E402
+import later_fixtures
 import json
 import os
 import struct

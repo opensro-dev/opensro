@@ -12,9 +12,9 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 from unittest import mock
 
-from content import colosseum_import as colosseum  # noqa: E402
-from content import later_world_import  # noqa: E402
-from variant import variant_later_layers  # noqa: E402
+from content import colosseum_import as colosseum
+from content import later_world_import
+from variant import variant_later_layers
 
 
 # ================

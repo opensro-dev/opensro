@@ -41,7 +41,7 @@ from pathlib import Path
 
 from content import later_world_import
 from content import later_world_population
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import V1696_ARCHIVE_PINS
 
 FLAG = "SRO_JUPITER"
@@ -207,22 +207,6 @@ SPEC = later_world_import.WorldImport(
 
 
 # ================
-# archive_pins
-# ================
-def archive_pins():
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return later_world_import.archive_pins(SPEC)
-
-
-# ================
-# require_v1696_pin
-# ================
-def require_v1696_pin(root, names):
-	"""The v1.696 archives against their pins, before any of them is read."""
-	return later_world_import.require_pin(SPEC, root, names, archive_pins)
-
-
-# ================
 # read_population
 # ================
 def read_population(source_root):
@@ -248,7 +232,7 @@ def add_monsters(v1696_root, native, output, source_root=None):
 	field, temple = flag_enabled(), temple_enabled()
 	if temple and not field:
 		raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, field, temple, archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, field, temple)
 
 
 # ================
@@ -278,7 +262,7 @@ def add_jupiter(native, out, v1696_root=None, source_root=None):
 			raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, temple_enabled(), archive_pins)
+	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, temple_enabled())
 
 
 if __name__ == "__main__":

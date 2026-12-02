@@ -13,10 +13,10 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 from unittest import mock
 
-from content import alexandria_npcs as characters  # noqa: E402
-from content import arabia_quest_tables as quest_tables  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from content import later_tables  # noqa: E402
+from content import alexandria_npcs as characters
+from content import arabia_quest_tables as quest_tables
+from vsro import import_vsro_alexandria as tables
+from content import later_tables
 
 
 # ================

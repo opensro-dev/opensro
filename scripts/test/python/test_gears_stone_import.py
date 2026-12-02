@@ -11,8 +11,8 @@ refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file  # noqa: E402
-import later_fixtures  # noqa: E402
+from core import pin_file
+import later_fixtures
 import hashlib
 import json
 import os
@@ -22,8 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import gears_stone_import as gears  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
+from content import gears_stone_import as gears
+from content import jupiter_import as jupiter
 
 
 # ================
@@ -137,7 +137,7 @@ class GearsStoneImportTest(unittest.TestCase):
 	def test_import_stages_the_112_stones(self):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					summary = gears.add_stones(native, output, v1696)
 			self.assertEqual(len(summary["items"]), 112)
@@ -159,7 +159,7 @@ class GearsStoneImportTest(unittest.TestCase):
 			self.assertEqual(len(marker["texts"]), 112)
 			self.assertEqual(len(marker["absentDescriptions"]), 112)
 			# A rebuild keeps the published identities and one copy of each name.
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					again = gears.add_stones(native, output, v1696)
 			self.assertEqual(again["items"], summary["items"])
@@ -171,7 +171,7 @@ class GearsStoneImportTest(unittest.TestCase):
 	def test_off_rebuild_reaps_owned_outputs(self):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					gears.add_stones(native, output, v1696)
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": ""}):
@@ -192,7 +192,7 @@ class GearsStoneImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(
 				Path(root), drop="ITEM_ETC_ARCHEMY_LEVEL_MAGICSTONE_LUCK_07")
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					with self.assertRaises(ValueError):
 						gears.add_stones(native, output, v1696)
@@ -201,7 +201,7 @@ class GearsStoneImportTest(unittest.TestCase):
 			# check would refuse the build later, so the import refuses now.
 			v1696, native, output, text_root, pins = self.fixture(
 				Path(root), unnamed="ITEM_ETC_ARCHEMY_LEVEL_MAGICSTONE_HP_03")
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					with self.assertRaisesRegex(ValueError, "missing equipment names"):
 						gears.add_stones(native, output, v1696)
@@ -210,7 +210,7 @@ class GearsStoneImportTest(unittest.TestCase):
 				if row[2].endswith("STR_01"):
 					row[12] = "2"
 			v1696, native, output, text_root, pins = self.fixture(Path(root), mutate=miscast)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					with self.assertRaises(ValueError):
 						gears.add_stones(native, output, v1696)

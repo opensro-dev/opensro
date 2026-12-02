@@ -68,6 +68,7 @@ const (
 	sparseAbnormal
 	sparseSelf
 	sparseTarget
+	sparseOwner
 )
 
 /*
@@ -116,7 +117,8 @@ type monsterStorage struct {
 	targetEffects  map[uint32]monster.TargetEffects
 	hot            []monsterHotSlot
 	byGID          map[uint32]uint32
-	abnormal       map[uint32]*abnormal.Block // immutable non-nil blocks
+	abnormal       map[uint32]*abnormal.Block         // immutable non-nil blocks
+	owners         map[uint32]*monster.StructureOwner // a camp's guild
 	cold           map[uint32]archivedMonster
 	archive        *monsterArchive
 	maxBodyRadius  float64
@@ -183,6 +185,15 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 		s.targetEffects[gid] = row.TargetEffects
 	} else {
 		delete(s.targetEffects, gid)
+	}
+	if row.Owner != nil {
+		sparse |= sparseOwner
+		if s.owners == nil {
+			s.owners = make(map[uint32]*monster.StructureOwner)
+		}
+		s.owners[gid] = row.Owner
+	} else {
+		delete(s.owners, gid)
 	}
 	if s.byGID == nil {
 		s.byGID = make(map[uint32]uint32)
@@ -365,6 +376,11 @@ func (s *monsterStorage) hotFill(dst *monster.Instance, gid uint32, r *residentM
 		dst.TargetEffects = s.targetEffects[gid]
 	} else {
 		dst.TargetEffects = monster.TargetEffects{}
+	}
+	if r.sparse&sparseOwner != 0 {
+		dst.Owner = s.owners[gid]
+	} else {
+		dst.Owner = nil
 	}
 }
 
@@ -805,6 +821,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.targetEffects, gid)
 	s.removeHot(gid)
 	delete(s.abnormal, gid)
+	delete(s.owners, gid)
 	s.removeCold(gid)
 }
 
@@ -839,8 +856,9 @@ func (s *monsterStorage) wake(gid uint32) {
 ================
 freeze
 
-Archive only state represented by the cold record. Active effects and conditional
-command history must remain resident until their owners retire them.
+Archive only state represented by the cold record. Active effects, conditional
+command history and a camp's guild must remain resident until their owners
+retire them.
 ================
 */
 func (s *monsterStorage) freeze(gid uint32) {
@@ -848,7 +866,7 @@ func (s *monsterStorage) freeze(gid uint32) {
 		s.targetEffects[gid] != (monster.TargetEffects{}) {
 		return
 	}
-	if s.archive == nil || s.abnormal[gid] != nil {
+	if s.archive == nil || s.abnormal[gid] != nil || s.owners[gid] != nil {
 		return
 	}
 	row, ok := s.hotRow(gid)
