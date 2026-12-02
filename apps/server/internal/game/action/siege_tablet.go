@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-siege_tablet.go - the fortress tablets: a fortress war monster for the user's guild
+siege_tablet.go - the fortress tablets and guard scrolls: a siege summon for the user's guild
 
 The ten tablet kinds (TID 3/3/3/6, ITEM_FORT_TABLET_*, made by the
 fortress trainer) summon the fortress war's own monsters (MOB_FW_*). The
@@ -33,14 +33,36 @@ the level group's row for the user's level, raised at the point with the
 user's guild as its owner (the siege object add query), so its targets
 are that guild's enemies (monster.Instance.SiegeGuildID).
 
+The guard scrolls (TID 3/3/3/7, ITEM_COS_GUARD_*: Chinese, European and
+Islamic spear, bow, chakram and dagger) take the same path, with the
+same tail (the client appends it for TID4 7 at 696E46 as well), with
+three differences:
+
+  - they are placed before the war: a running fortress war refuses
+    0x18EE;
+  - the guild check demands a fortress holder (0x18E5);
+  - after the fortress lookup, the fortress's standing guards reaching
+    its row's guard cap (siegefortress.txt column 9, the byte +0x7C)
+    refuse 0x18EF.
+
+The guard (COS_GUARD_*, TID 1/2/4, a CICGuard to the client) is the
+level row of the scroll's param's group (COS_GUARD_CH_BOW_01_001 for
+the first Chinese bow), owned by the user's guild; its spawn row names
+that guild (client 855F80).
+
+INFERENCE: the native count walks the fortress's own siege objects; the
+port counts the living guards of the user's world, where the summon
+lands (a fortress world holds one fortress).
+
 INFERENCE: the native spot test asks the navigation mesh about the point;
 the port asks the monster spawn's ground sampler, the test every spawn
 lands through. Natively the monster stands in the world at the point; the
 port raises it in the user's own population, the world the point is in.
 
 Not ported: the siege object's own countdown and its dismissal (the 0x705E
-siege action), and its database row (the siege object add query stores it).
-A tablet monster here stands until it is killed.
+siege action), and its database row (the siege object add query stores it),
+all tracked by #5094. A tablet monster or a guard here stands until it is
+killed.
 
 ===========================================================================
 */
@@ -74,6 +96,8 @@ const (
 	siegeTabletUnknownMonster uint8 = 0x05
 	siegeTabletNotListed      uint8 = 0xe7 // 0x18E7
 	siegeTabletNoLevelRow     uint8 = 0x11 // 0x1811
+	siegeGuardDuringWar       uint8 = 0xee // 0x18EE
+	siegeGuardCap             uint8 = 0xef // 0x18EF
 
 	// siegeTabletNoMonster is Desc1's empty sentinel.
 	siegeTabletNoMonster = "xxx"
@@ -85,8 +109,12 @@ const (
 	siegeSummonColumns = 3
 )
 
-// siegeTabletTypeIDs is the tablets' item type (the server's TID4 6 case).
-var siegeTabletTypeIDs = [4]int64{3, 3, 3, 6}
+// siegeTabletTypeIDs is the tablets' item type (the server's TID4 6 case),
+// siegeGuardTypeIDs the guard scrolls' (its TID4 7 case).
+var (
+	siegeTabletTypeIDs = [4]int64{3, 3, 3, 6}
+	siegeGuardTypeIDs  = [4]int64{3, 3, 3, 7}
+)
 
 /*
 ================
@@ -181,15 +209,15 @@ func (rt *Runtime) finishSiegeTabletUse(division string, c *enterworld.Character
 		return
 	}
 	if !rt.spendQueuedItemUse(c, request, ref, "item-use-siege-tablet", use.nowMs, result) {
-		log.Warnf("action: siege tablet for %q in %s passed its checks but its item row is gone; left unspent", c.Name, division)
+		log.Warnf("action: siege summon for %q in %s passed its checks but its item row is gone; left unspent", c.Name, division)
 		*result = itemUseFailure(wire.ErrCodeInvalidRequest)
-		result.DiagnosticRefusal = "item-use: siege tablet judged but its row vanished before it could be spent"
+		result.DiagnosticRefusal = "item-use: siege summon judged but its row vanished before it could be spent"
 		return
 	}
 	spawn := simulation.QuestMonsterSpawn{Codename: row.Codename, Position: use.at, FixedPosition: true,
-		SiegeGuildID: uint32(*c.GuildID)}
+		SiegeGuildID: uint32(*c.GuildID), SiegeGuildName: rt.guildName(division, *c.GuildID)}
 	if !rt.SpawnQuestMonster(division, c, spawn) {
-		log.Warnf("action: siege tablet for %q in %s spent but %s did not land", c.Name, division, row.Codename)
+		log.Warnf("action: siege summon for %q in %s spent but %s did not land", c.Name, division, row.Codename)
 	}
 	rt.publishItemUseVisual(c, ref, 0, result)
 }
@@ -198,19 +226,28 @@ func (rt *Runtime) finishSiegeTabletUse(division string, c *enterworld.Character
 ================
 judgeSiegeTablet
 
-The server's siege summon check for TID4 6, in order: the monster row it
-raises, or a refusal's low byte.
+The server's siege summon check for TID4 6 (a tablet) and 7 (a guard
+scroll), in order: the row it raises, or a refusal's low byte.
 ================
 */
 func (rt *Runtime) judgeSiegeTablet(division string, c *enterworld.Character, ref *enterworld.ItemRef, use *siegeTabletUse) (monster.MonsterRef, uint8) {
 	var none monster.MonsterRef
-	if rt.Fortresses == nil || !rt.Fortresses.WarActive(division) {
+	guard := ref.TypeIDs == siegeGuardTypeIDs
+	war := rt.Fortresses != nil && rt.Fortresses.WarActive(division)
+	if guard && war {
+		return none, siegeGuardDuringWar
+	}
+	if !guard && !war {
 		return none, repairOutsideWar
 	}
-	if rt.Monsters == nil || c.Level == nil {
+	if rt.Monsters == nil || rt.Fortresses == nil || c.Level == nil {
 		return none, wire.ErrCodeInvalidRequest
 	}
-	if code := rt.siegeGuildCheck(division, c, ref, siegeSideAny); code != 0 {
+	side := siegeSideAny
+	if guard {
+		side = siegeSideHolder
+	}
+	if code := rt.siegeGuildCheck(division, c, ref, side); code != 0 {
 		return none, code
 	}
 	world := instance.ID(domain.CharacterWorldInstance(c))
@@ -239,8 +276,12 @@ func (rt *Runtime) judgeSiegeTablet(division string, c *enterworld.Character, re
 	if !found {
 		return none, siegeTabletNoLevelRow
 	}
-	if _, known := rt.Fortresses.Get(division, use.fortress); !known {
+	record, known := rt.Fortresses.Get(division, use.fortress)
+	if !known {
 		return none, siegeManualOtherFortress
+	}
+	if guard && rt.Monsters.StandingSiegeGuards(division, world) >= int(record.MaxGuards) {
+		return none, siegeGuardCap
 	}
 	return row, 0
 }

@@ -213,7 +213,8 @@ func TestEveryCreatableMonsterIsPublished(t *testing.T) {
 	byName := map[string]RefObjRow{}
 	byID := map[uint32]bool{}
 	for _, row := range rows {
-		if (row.Kind != "monster" && row.Kind != "structure") || row.Name == "" || row.NameStrID == "" {
+		// A fortress guard's row is the CICNPC kind (refObjKind).
+		if (row.Kind != "monster" && row.Kind != "structure" && row.Kind != "npc") || row.Name == "" || row.NameStrID == "" {
 			t.Fatalf("published row %+v lacks the browser's monster fields", row)
 		}
 		byName[row.Codename] = row

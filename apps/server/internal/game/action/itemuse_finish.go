@@ -74,6 +74,9 @@ type itemUseFinishes struct {
 	// checks judge, the tablet is spent and its monster raised after
 	// this door closes (siege_tablet.go).
 	siegeTablet *siegeTabletUse
+	// A shock bomb the closure admitted: judged, cast and spent after
+	// this door closes (shock_bomb.go).
+	shockBomb *shockBombUse
 }
 
 /*
@@ -113,6 +116,9 @@ func (rt *Runtime) settleItemUseFinishes(divisionID string, character *enterworl
 	}
 	if finishes.siegeTablet != nil {
 		rt.finishSiegeTabletUse(divisionID, character, request, finishes.used, finishes.siegeTablet, result)
+	}
+	if finishes.shockBomb != nil {
+		rt.finishShockBombUse(divisionID, character, request, finishes.used, finishes.shockBomb, result)
 	}
 }
 

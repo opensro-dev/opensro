@@ -163,6 +163,9 @@ test("the web manifest registers a gzip-only file as an asset and still leaves s
 		isRegisterableAssetFile( file( `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/00ab.json.gz` ) ),
 		true
 	);
+	// The dungeon and area bundles are gzip-only by the same rule (#5065).
+	assert.equal( isRegisterableAssetFile( file( "/assets/world/dungeon/regions/0x8005.json.gz" ) ), true );
+	assert.equal( isRegisterableAssetFile( file( "/assets/world/constantinople/region-694e.json.gz" ) ), true );
 	// Derived bytes beside a raw file that is registered itself.
 	assert.equal( isRegisterableAssetFile( file( "/assets/world/outdoor/world-regions.json.gz" ) ), false );
 	assert.equal( isRegisterableAssetFile( file( "/assets/world/outdoor/world-regions.json" ) ), true );

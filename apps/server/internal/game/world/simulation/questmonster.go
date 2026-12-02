@@ -148,6 +148,9 @@ type QuestMonsterSpawn struct {
 	// monster) spawns with: its targets are that guild's enemies
 	// (monster.Instance.SiegeGuildID).
 	SiegeGuildID uint32
+	// SiegeGuildName is that guild's name, which a guard's spawn row
+	// carries beside its id (monster.Instance.Owner).
+	SiegeGuildName string
 }
 
 // questSpawnAttempts bounds the redraws of an AvoidClosedObjects spawn; the last draw stands.
@@ -346,6 +349,9 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		actor.Nest.SightRange, actor.Nest.Aggressive = 0, false
 		actor.Ref.DefaultSkillIDs = [10]uint32{}
 		actor.InertScenery = true
+	}
+	if request.SiegeGuildID != 0 {
+		actor.Owner = &monster.StructureOwner{GuildID: request.SiegeGuildID, GuildName: request.SiegeGuildName}
 	}
 	if request.HasRarity {
 		actor.Nest.RarityOverride, actor.Nest.HasRarityOverride = request.Rarity, true

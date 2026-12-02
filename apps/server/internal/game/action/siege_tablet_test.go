@@ -44,7 +44,8 @@ siegeTabletFixture
 
 The construction fixture at war, the user (level 1, a commander of the
 holder 77) at x 180, a tablet in the bag, and Jangan listing the
-monster in its siegefortressguard rows.
+monster in its siegefortressguard rows. The template also holds two
+guard rows for the guard scroll tests.
 ================
 */
 func siegeTabletFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32) {
@@ -52,6 +53,9 @@ func siegeTabletFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32) 
 	refs := map[uint32]monster.MonsterRef{
 		testTabletMonster: {RefObjID: testTabletMonster, Codename: "MOB_FW_HANGA_001", OriginalCodename: testTabletGroup, Level: 1, MaxHP: 5000, ScaleDenom: 100, TypeID4: 3},
 		testTabletLevel2:  {RefObjID: testTabletLevel2, Codename: "MOB_FW_HANGA_002", OriginalCodename: testTabletGroup, Level: 2, MaxHP: 6000, ScaleDenom: 100, TypeID4: 3},
+		// The guard scroll tests' rows (siege_guard_test.go).
+		testGuardBase:   {RefObjID: testGuardBase, Codename: testGuardGroup, OriginalCodename: testGuardGroup, Level: 1, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
+		testGuardLevel2: {RefObjID: testGuardLevel2, Codename: "COS_GUARD_CH_BOW_01_002", OriginalCodename: testGuardGroup, Level: 2, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
 	}
 	rt, c, _, jangan, _ := constructionFixtureWith(t, refs, nil)
 	items := testItems()
