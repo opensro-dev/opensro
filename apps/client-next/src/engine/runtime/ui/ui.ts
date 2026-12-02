@@ -2298,6 +2298,7 @@ export function createUi( ports: UiPorts ) {
 		expansion: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
+		cooldownRows: unknown;
 		rows: readonly TooltipRow[];
 		side: readonly TooltipRow[];
 	} | null = null;
@@ -32859,14 +32860,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								game.inventory
 							),
 							setGroups = sets?.groups,
-							setEquipment = sets?.equipment;
+							setEquipment = sets?.equipment,
+							// The Hole block's reuse line: the session's cooldown
+							// rows on the quickslot's simulation clock.
+							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime };
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion &&
-							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment
+							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
+							tooltipMemo.cooldownRows === game.itemCooldowns
 						) {
 							tooltip = tooltipMemo.rows;
 							sideTooltip = tooltipMemo.side;
@@ -32876,7 +32881,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
 								) :
 								skillTooltip(
 									{
@@ -32903,6 +32908,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								expansion,
 								setGroups,
 								setEquipment,
+								cooldownRows: game.itemCooldowns,
 								rows: tooltip,
 								side: sideTooltip
 							};
@@ -32914,7 +32920,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
 								)
 							);
 						}

@@ -3,10 +3,11 @@
 
 item-tooltip-hole.test.mjs - tests for item-tooltip-hole.ts
 
-A Dimension Hole's tooltip prints its level band from the item's own
-Param3 and Param4 (native 0x66F400 line 1), not from the unused
-UIIT_STT_GOD_LV_EXTENT_1..7 band texts. Loads the TypeScript sources
-through the shared native loader.
+A Dimension Hole's tooltip prints the native block 0x66F400: its level
+band from the item's own Param3 and Param4 (not from the unused
+UIIT_STT_GOD_LV_EXTENT_1..7 band texts), the grade stars from Param1,
+the party size from Param5 and the reuse clock. Loads the TypeScript
+sources through the shared native loader.
 
 ===========================================================================
 */
@@ -22,10 +23,25 @@ const HOLE_FLAGS = 0x6c | 12 << 7 | 7 << 11;
 ================
 text
 
-The VSRO 1.188 textuisystem.txt line 4476; every other symbol reads back as itself.
+The block's VSRO 1.188 textuisystem.txt rows (the level line is 4476)
+and the Hole description from textdata_object.txt, byte-for-byte;
+every other symbol reads back as itself.
 ================
 */
-const text = key => key === "UIIT_STT_GOD_LV_EXTENT" ? "Level : %s" : key;
+const TEXTS = {
+	"UIIT_STT_GOD_LV_EXTENT": "Level : %s",
+	"UIIT_STT_GOD_CLASS": "Grade : %s",
+	"UIIT_STT_GOD_CLASS_1": "★",
+	"UIIT_STT_GOD_CLASS_2": "★★",
+	"UIIT_STT_GOD_CLASS_3": "★★★",
+	"UIIT_STT_GOD_CLASS_4": "★★★★",
+	"UIIT_STT_PARTY_SUMMON": "Number of Players Allowed: 1-%d",
+	"UIIT_STT_ITEM_FORMAT_COOLTIME": "Reuse time",
+	"PARAM_SECOND": "Second",
+	"SN_ITEM_ETC_TELEPORT_HOLE_TT_DESC":
+		"Creates a teleport gate to the Forgotten World. Gates can only be created in a town. Dimensional Hole items lose their function in 24 hours. Once used, Dimension Hole items cannot be used again for a time."
+};
+const text = key => TEXTS[key] ?? key;
 
 /*
 ================
@@ -35,6 +51,7 @@ hole
 const hole = ( min, max, grade = 1, size = 4 ) => ({
 	name: "Dimension Hole",
 	typeFlags: HOLE_FLAGS,
+	refObjId: 35883,
 	plus: 0,
 	magic: [],
 	variance: "0",
@@ -46,6 +63,9 @@ const hole = ( min, max, grade = 1, size = 4 ) => ({
 			itemParam3_2a4: min,
 			itemParam4_2a8: max,
 			itemParam5_2ac: size,
+			// The Hole rows' own reuse fields (temple_entry_import claim 4.2).
+			useCooldownGroup524: 0x71,
+			useCooldownDuration528: 18000000,
 			maxStack: 1
 		}
 	}
@@ -76,8 +96,8 @@ test("a Hole prints its level band from Param3 and Param4", () => {
 });
 
 test("the level line precedes the amount rows with no blank line after it", () => {
-	// The native Hole block 0x66F400 emits more lines after the level line
-	// (grade, party size, cooldown; not ported), and the builder then jumps
+	// The native Hole block 0x66F400 emits the grade, party and clock
+	// lines after the level line, and the builder then jumps
 	// to 0x686AE7 with no blank line after the block. 0x67EEC0 and the
 	// amount block 0x66FEB0 follow.
 	const rows = values( hole( 35, 50 ) );
@@ -94,4 +114,76 @@ test("other expendables get no level line", () => {
 	assert.ok( !scroll.some( value => value.startsWith( "Level :" ) ) );
 	const stone = values( { ...hole( 35, 50 ), typeFlags: 0x6c | 11 << 7 | 2 << 11 } );
 	assert.ok( !stone.some( value => value.startsWith( "Level :" ) ) );
+});
+
+test("a Hole prints its grade stars from Param1", () => {
+	// 0x66F52B: Param1 (1..4) picks UIIT_STT_GOD_CLASS_1..4 inside the
+	// UIIT_STT_GOD_CLASS label, on the line right after the level band.
+	for ( let grade = 1; grade <= 4; grade++ ) {
+		const rows = values( hole( 35, 50, grade ) );
+		const level = rows.indexOf( "Level : 35 - 50" );
+		assert.equal( rows[level + 1], `Grade : ${"★".repeat( grade )}`, `grade ${grade}` );
+	}
+});
+
+test("a grade outside 1..4 prints no grade line", () => {
+	for ( const grade of [ 0, 5 ] ) {
+		assert.ok( !values( hole( 35, 50, grade ) ).some( value => value.startsWith( "Grade :" ) ), `grade ${grade}` );
+	}
+});
+
+test("a Hole prints its party size from Param5", () => {
+	assert.ok( values( hole( 35, 50 ) ).includes( "Number of Players Allowed: 1-4" ) );
+	assert.ok( values( hole( 35, 50, 1, 8 ) ).includes( "Number of Players Allowed: 1-8" ) );
+});
+
+test("a Hole prints its reuse duration while no cooldown runs", () => {
+	// 18000000 ms, the Hole rows' own reuse duration: the native block
+	// prints the ref's clock divided by 1000 when nothing is running.
+	assert.ok( values( hole( 35, 50 ) ).includes( "Reuse time 18000Second" ) );
+});
+
+test("a running cooldown replaces the printed reuse duration", () => {
+	// The group row (category 18, group 0x71) started 90 s into a 120 s
+	// clock at the build's simulation time: 30 s remain.
+	const item = hole( 35, 50 );
+	const rows = itemTooltip(
+		item,
+		{ masteries: [] },
+		text,
+		{
+			cooldowns: {
+				rows: [ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ],
+				nowMs: 1090000
+			}
+		}
+	).map( r => r.value );
+	assert.ok( rows.includes( "Reuse time 30Second" ) );
+	assert.ok( !rows.includes( "Reuse time 18000Second" ) );
+});
+
+test("the block keeps the native row order ahead of the amount rows", () => {
+	const rows = values( hole( 35, 50, 3 ) );
+	const order = [
+		"Level : 35 - 50",
+		"Grade : ★★★",
+		"Number of Players Allowed: 1-4",
+		"Reuse time 18000Second",
+		"UIIT_STT_AMOUNT 1"
+	].map( value => rows.indexOf( value ) );
+	assert.ok( order.every( index => index >= 0 ), rows.join( " | " ) );
+	assert.ok( order.every( ( index, i ) => i === 0 || index > order[i - 1] ) );
+});
+
+test("the description prints above the Hole block", () => {
+	// The generic descriptionSymbol row (not the block's): the entry
+	// import merges SN_ITEM_ETC_TELEPORT_HOLE_TT_DESC from the later
+	// client's textdata_object.txt, and the tooltip draws it ahead of
+	// the block like any expendable's description.
+	const item = hole( 35, 50 );
+	item.tooltip = { ...item.tooltip, descriptionSymbol: "SN_ITEM_ETC_TELEPORT_HOLE_TT_DESC" };
+	const rows = values( item );
+	const description = rows.indexOf( TEXTS["SN_ITEM_ETC_TELEPORT_HOLE_TT_DESC"] );
+	assert.ok( description >= 0, rows.join( " | " ) );
+	assert.ok( description < rows.indexOf( "Level : 35 - 50" ) );
 });
