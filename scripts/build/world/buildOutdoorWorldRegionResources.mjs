@@ -59,7 +59,6 @@ import {
 	readRegionRecord,
 	regionSharedDigest,
 	regionOutputStands,
-	regionRecordCurrent,
 	regionReferencesStand,
 	restoreRegionFromStore,
 	storeBundleBlob,
@@ -110,6 +109,9 @@ const OUTDOOR_TERRAIN_SECTOR_MARGIN = 0;
 const BYTE_CODE_SAMPLE_REGIONS = 8;
 // The regions' slot among the regeneration proofs (outdoorRegenerationProof.mjs).
 const REGIONS_PROOF = "regions";
+// How much of a builder hash a line shows.
+const SHORT_HASH = 10;
+const MS_PER_SECOND = 1000;
 // mapinfo.mfo, the availability bitmap of the world's sectors: an ASCII
 // signature, a header of two 16-bit sizes, then one bit a sector, most
 // significant bit first, in rows of MAP_INFO_WIDTH.
@@ -583,6 +585,7 @@ async function settleRegion( sector, run ) {
 		(await restoreRegion( sector, region, run )) ??
 		(await generateRegion( sector, region, run ));
 	run.counts[status] += 1;
+	if ( status === "built" ) noteRebuilt( run, region );
 	run.currentSectors.add( region.regionId );
 	run.counts.completed += 1;
 	reportProgress( run.options, {
@@ -592,6 +595,21 @@ async function settleRegion( sector, run ) {
 		regionId: sector.id,
 		status
 	} );
+}
+
+/*
+================
+noteRebuilt
+
+Counts a generated region under the reason it was not kept, with the
+first region of each reason as its example.
+================
+*/
+function noteRebuilt( run, region ) {
+	const reason = region.notKept ?? "no reason recorded";
+	const row = run.rebuilt.get( reason ) ?? { reason, count: 0, example: region.regionId };
+	row.count += 1;
+	run.rebuilt.set( reason, row );
 }
 
 /*
@@ -667,17 +685,59 @@ an interrupted run could leave describing bytes it never committed.
 */
 async function keepRegion( sector, region, run ) {
 	const { record, outputPath } = region;
-	const stands = !run.force && regionRecordCurrent( record, run.builderHash, region.inputDigest ) &&
-		(await regionOutputStands( record, outputPath )) &&
-		record.tiles && (await terrainTileReferencesCurrent( record.tiles, run.sourceExtractedRoot )) &&
-		(await regionReferencesStand( record, run.outputPublicRoot, run.referenceDigestCache ));
-	if ( !stands ) return null;
+	region.notKept = await whyNotKept( region, run );
+	if ( region.notKept ) return null;
 	await refreshTileImages( record.tiles, run );
 	const kept = await recordUnderSignature( record, region, run );
 	// A kept bundle claims itself and what it names (its lightmaps).
 	await claimKeptOutput( outputPath, kept.references ?? [] );
 	run.keptSectors.push( sector );
 	return "reused";
+}
+
+/*
+================
+whyNotKept
+
+Why a sector's bundle cannot be kept, or null when it stands: the first
+of the checks a kept bundle must pass that fails, in the order they are
+made. The pass reports these (reportRebuilt): on 2026-12-03 a staging
+build rebuilt all 3,865 regions and its log held no word of why; the
+cause, a builder hash moved by a change that altered no output, took a
+bisect over 23 commits to find.
+================
+*/
+async function whyNotKept( region, run ) {
+	const { record, outputPath } = region;
+	if ( run.force ) return "forced";
+	if ( !record ) return "no record";
+	if ( record.builderHash !== run.builderHash ) {
+		return `builder ${String( record.builderHash ).slice( 0, SHORT_HASH )} is now ${
+			run.builderHash.slice( 0, SHORT_HASH )
+		}`;
+	}
+	if ( record.inputDigest !== region.inputDigest ) return changedInput( record, region );
+	if ( !(await regionOutputStands( record, outputPath )) ) return "its bundle is missing or changed";
+	const tilesStand = record.tiles && (await terrainTileReferencesCurrent( record.tiles, run.sourceExtractedRoot ));
+	if ( !tilesStand ) return "its terrain tiles changed";
+	if ( !(await regionReferencesStand( record, run.outputPublicRoot, run.referenceDigestCache )) ) {
+		return "a file it references is missing or changed";
+	}
+	return null;
+}
+
+/*
+================
+changedInput
+
+Which half of a region's input digest moved: its own map files, or the
+subset of the shared stores it consumes.
+================
+*/
+function changedInput( record, region ) {
+	if ( record.signature !== region.signature ) return "its map files changed";
+	if ( record.sharedDigest !== region.regionShared ) return "the shared resources it uses changed";
+	return "its inputs changed";
 }
 
 /*
@@ -880,6 +940,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	// settleAll, not Promise.all: on failure every started store build
 	// drains before the publication lock can be released - no writer
 	// continues unguarded after it.
+	const phases = phaseClock();
 	const [objectInfo, tileCatalog, sharedRender, sharedObjects] = await settleAll( [
 		readJmxMapObjectInfo( path.join( mapRoot, "object.ifo" ) ),
 		readJmxMapTileCatalog( path.join( mapRoot, "tile2d.ifo" ) ),
@@ -904,6 +965,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		} )
 	] );
 
+	phases.done( "shared stores" );
 	// How each selected region was brought current, and how many are done.
 	const counts = { built: 0, reused: 0, restored: 0, completed: 0 };
 	// Records load by indexed query, one region at a time: a
@@ -941,6 +1003,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		builderHash,
 		sharedObjects.sectorUsage
 	);
+	phases.done( "shared context" );
 	// One reference-hash cache for the whole run: a texture or
 	// lightmap shared by many regions is hashed once, not per region.
 	const referenceDigestCache = new Map();
@@ -982,9 +1045,12 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		currentSectors,
 		keptSectors,
 		counts,
+		// Why each generated region was not kept: reason -> { reason, count, example }.
+		rebuilt: new Map(),
 		total: selectedSectors.length
 	};
 	await mapWithConcurrency( selectedSectors, jobs, ( sector ) => settleRegion( sector, run ) );
+	phases.done( "regions" );
 
 	// Kept bundles are believed on their records' word that this code
 	// would generate the same bytes; a sample is held to it before
@@ -1007,6 +1073,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		regionsProof( selectedSectors.filter( ( sector ) => currentSectors.has( String( sector.id ) ) ) )
 	);
 
+	phases.done( "kept check" );
 	// A partial run (regionIds) proves nothing about the sectors it did
 	// not select: routing is published only when every sector of the
 	// world is current - selected ones from this run's work, the rest
@@ -1057,8 +1124,13 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		published = true;
 	}
 
+	phases.done( "routing" );
+	const rebuiltBecause = [ ...run.rebuilt.values() ].sort( ( left, right ) => right.count - left.count );
+	for ( const line of passLines( rebuiltBecause, phases.seconds ) ) sayPass( options, line );
 	return {
 		planOnly: false,
+		rebuiltBecause,
+		phaseSeconds: phases.seconds,
 		sectorCount: sectors.length,
 		selectedSectorCount: selectedSectors.length,
 		built: counts.built,
@@ -1256,6 +1328,53 @@ resolve the .json name to this member.
 */
 export function outdoorRegionBundleFile( id, root = publicRoot ) {
 	return publishedFile( outdoorRegionBundlePublicPath( id ), root );
+}
+
+/*
+================
+phaseClock
+
+Times the pass's phases: done( name ) closes the phase that ran since
+the last one. seconds is name -> seconds, in the order the phases ran.
+================
+*/
+function phaseClock() {
+	const clock = { seconds: {}, startedAt: performance.now() };
+	clock.done = ( name ) => {
+		const now = performance.now();
+		clock.seconds[name] = (now - clock.startedAt) / MS_PER_SECOND;
+		clock.startedAt = now;
+	};
+	return clock;
+}
+
+/*
+================
+passLines
+
+What the pass says of itself when it ends: why regions were generated,
+most frequent reason first, and what each phase cost.
+================
+*/
+export function passLines( rebuiltBecause, phaseSeconds ) {
+	const reasons = rebuiltBecause.map( ( row ) => `${row.reason} (${row.count}, first ${row.example})` );
+	const phases = Object.entries( phaseSeconds ).map( ( [name, seconds] ) => `${name} ${seconds.toFixed( 1 )} s` );
+	return [
+		...(reasons.length > 0 ? [ `generated because: ${reasons.join( "; " )}` ] : []),
+		`phases: ${phases.join( ", " )}`
+	];
+}
+
+/*
+================
+sayPass
+
+A line of the pass's own, to the console unless the caller takes
+progress itself (a test, which reads the result's fields instead).
+================
+*/
+function sayPass( options, line ) {
+	if ( typeof options.onProgress !== "function" ) console.log( `[world:outdoor] ${line}` );
 }
 
 /*

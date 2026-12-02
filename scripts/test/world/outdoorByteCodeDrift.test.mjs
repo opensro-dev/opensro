@@ -17,7 +17,11 @@ and the verdict (silent on a match, a named failure on any difference).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { assertKeptRegionsRegenerate, byteCodeSample } from "../../build/world/buildOutdoorWorldRegionResources.mjs";
+import {
+	assertKeptRegionsRegenerate,
+	byteCodeSample,
+	passLines
+} from "../../build/world/buildOutdoorWorldRegionResources.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
 
 // A map wider than the sample: SECTOR_ROWS rows of SECTOR_COLUMNS sectors.
@@ -118,5 +122,27 @@ test("a kept region with no record fails too", async () => {
 			generate: async ( sector, context ) => ({ bytes: bundleBytes( sector, context ) })
 		} ),
 		/kept bundle is not what this code generates/
+	);
+});
+
+test("the pass ends by saying why it generated regions and what each phase cost", () => {
+	// 2026-12-03: 3,865 regions rebuilt and the log held no reason; the
+	// builder hash had moved in a change that altered no output.
+	const lines = passLines(
+		[
+			{ reason: "builder 4af6f52146 is now 2a6c68ed85", count: 3865, example: "0x424c" },
+			{ reason: "its map files changed", count: 2, example: "0x6a48" }
+		],
+		{ "shared stores": 12.34, regions: 380.06 }
+	);
+	assert.deepEqual( lines, [
+		"generated because: builder 4af6f52146 is now 2a6c68ed85 (3865, first 0x424c); " +
+		"its map files changed (2, first 0x6a48)",
+		"phases: shared stores 12.3 s, regions 380.1 s"
+	] );
+	assert.deepEqual(
+		passLines( [], { regions: 1 } ),
+		[ "phases: regions 1.0 s" ],
+		"nothing generated, nothing to explain"
 	);
 });
