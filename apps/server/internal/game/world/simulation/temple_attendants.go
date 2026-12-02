@@ -102,3 +102,31 @@ func LoadTempleAttendants(textdataDir string, enabled bool) ([]WorldNpc, error) 
 	}
 	return npcs, nil
 }
+
+/*
+================
+TempleAttendantKinds
+
+One reference-only def per attendant kind the placements name, sorted by
+identity: the model bake's roster (sro-evidence spawnable-npcs) must carry
+every kind a world stands, though none is in npcpos. The placement's own
+identity and position are cleared, as ArenaKinds.Defs does, so a caller
+cannot take a def for a placement.
+================
+*/
+func TempleAttendantKinds(attendants []WorldNpc) []NpcDef {
+	seen := make(map[uint32]bool, 2)
+	defs := make([]NpcDef, 0, 2)
+	for _, attendant := range attendants {
+		if seen[attendant.Npc.RefObjID] {
+			continue
+		}
+		seen[attendant.Npc.RefObjID] = true
+		def := attendant.Npc
+		def.ObjectID = 0
+		def.Spawn = Spawn{}
+		defs = append(defs, def)
+	}
+	sort.Slice(defs, func(i, j int) bool { return defs[i].RefObjID < defs[j].RefObjID })
+	return defs
+}
