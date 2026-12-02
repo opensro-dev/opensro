@@ -5,7 +5,7 @@ list-asset-backed-tests.mjs - which runtime test files need the built assets
 
 	node tools/list-asset-backed-tests.mjs
 
-CI's source lane (tools/check.mjs --source) has no extracted client and no
+CI's source lane (tools/check/run.mjs --source) has no extracted client and no
 .generated tree, so it runs every runtime test file except the ones that read
 them. It used to run a hand-picked 17 of 766 instead, so a regression in any
 of the other ~560 asset-free files was found at release time, after merge

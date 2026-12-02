@@ -22,7 +22,7 @@ in the checkout.
 */
 
 import { commandTask } from "./define.mjs";
-import { isMainScript } from "../build/shared/fsUtils.mjs";
+import { isMainScript } from "../lib/fsUtils.mjs";
 
 export const RELEASE_MANIFEST_FORMAT = "sro-release-manifest";
 export const RELEASE_MANIFEST_VERSION = 1;

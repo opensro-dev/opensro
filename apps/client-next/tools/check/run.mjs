@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-check.mjs - client verification with explicit source and asset boundaries
+run.mjs - client verification with explicit source and asset boundaries
 
 `pnpm check` used to run its gates one after another. They are
 independent - each reads the sources, the contracts or the generated assets
@@ -24,15 +24,14 @@ The default remains the complete check, including asset audits. The UI gallery
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { withHeavyLock } from "../../../scripts/checks/heavyLock.mjs";
-import { checkJobLimit, memoryBudgetMB, scheduleWeighted } from "../../../scripts/lib/memoryBudget.mjs";
-import { withGeneratedAssetsLock } from "../../../scripts/lib/rebuildLock.mjs";
-import { checkLane, sourcePart } from "./check-lanes.mjs";
-import { publishWarmCaches, seedWarmCaches } from "./warm-cache.mjs";
+import { withHeavyLock } from "../../../../scripts/checks/heavyLock.mjs";
+import { checkJobLimit, memoryBudgetMB, scheduleWeighted } from "../../../../scripts/lib/memoryBudget.mjs";
+import { withGeneratedAssetsLock } from "../../../../scripts/lib/rebuildLock.mjs";
+import { checkLane, sourcePart } from "./lanes.mjs";
+import { publishWarmCaches, seedWarmCaches } from "../warm-cache.mjs";
 
-const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
+const clientRoot = path.resolve( import.meta.dirname, "..", ".." );
 const node = process.execPath;
 // What one gate may hold at its peak, planning weights for the
 // scheduler: measured alone on the capped 14 GB box of #4998 where a
@@ -51,6 +50,7 @@ const GATE_WEIGHTS_MB = {
 	"source tests": 1024
 };
 const DEFAULT_GATE_WEIGHT_MB = 512;
+// The test runner's timing lines: its run summary, its slowest files and
 // its per-file budget failures (printTimingLines, #2929).
 const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:" ];
 
@@ -167,7 +167,7 @@ if ( sourcePart( process.argv.slice( 2 ) ) !== undefined ) {
 	// whether or not the caller remembered workflow/heavy.py. The --source
 	// lane stays unlocked, as it does under heavy.py.
 	await withHeavyLock(
-		{ owner: "client-check", cmd: "full client check (apps/client-next/tools/check.mjs)" },
+		{ owner: "client-check", cmd: "full client check (apps/client-next/tools/check/run.mjs)" },
 		() => withGeneratedAssetsLock( "client verification", main, { mode: "read" } )
 	);
 }

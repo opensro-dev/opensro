@@ -34,7 +34,7 @@ import "./shared/buildParallelism.mjs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
-import { isMainScript } from "./shared/fsUtils.mjs";
+import { isMainScript } from "../lib/fsUtils.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";

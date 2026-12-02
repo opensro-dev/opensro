@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { extractResinfoSection } from "../shared/resinfoParser.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 

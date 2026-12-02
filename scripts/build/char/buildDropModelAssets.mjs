@@ -37,7 +37,7 @@ import path from "node:path";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 
 export { assembleStaticBsrModel, compileBsrVisualToGlb } from "./compileBsrVisual.mjs";

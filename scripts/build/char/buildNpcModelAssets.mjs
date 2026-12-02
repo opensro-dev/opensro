@@ -58,7 +58,7 @@ import {
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
 import { openStore } from "../graph/store.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";

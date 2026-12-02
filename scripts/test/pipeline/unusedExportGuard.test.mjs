@@ -25,7 +25,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { codeClosure, codeHash } from "../../build/shared/codeStamp.mjs";
-import { listFiles } from "../../build/shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../.." );
 const BUILD_ROOT = path.join( repository, "scripts", "build" );
@@ -44,7 +44,6 @@ its lanes and the release graph key.
 async function runnableScripts() {
 	const scripts = [];
 	for ( const file of await listFiles( BUILD_ROOT, { extensions: [ ".mjs" ] } ) ) {
-		if ( file.endsWith( path.join( "shared", "fsUtils.mjs" ) ) ) continue;
 		if ( RUNNABLE.test( await readFile( file, "utf8" ) ) ) scripts.push( file );
 	}
 	return scripts.sort();

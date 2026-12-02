@@ -45,7 +45,7 @@ import {
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAnimationSets.mjs";
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";

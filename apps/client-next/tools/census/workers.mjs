@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-censusWorkers.mjs - how many scene workers the action census may run
+workers.mjs - how many scene workers the action census may run
 
 Each scene worker is a Node process holding a built UI fixture: 300-500 MB
 apiece. One worker per scene ran eight at once and, with two client checks

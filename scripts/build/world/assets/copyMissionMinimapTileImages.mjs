@@ -20,7 +20,7 @@ import path from "node:path";
 import { extractedRoot, imagePublicRoot, imageSourceRoot, publicRoot, toHex16 } from "../paths.mjs";
 import { uniqueStrings } from "../../shared/collections.mjs";
 import { mapWithConcurrency } from "../../shared/asyncUtils.mjs";
-import { listFiles } from "../../shared/fsUtils.mjs";
+import { listFiles } from "../../../lib/fsUtils.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
 import { readDungeonInfoRows } from "./dungeonInfo.mjs";

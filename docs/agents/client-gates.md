@@ -25,7 +25,7 @@ whether a fresh worktree's first gates take minutes or seconds. The caches are c
 | --- | --- | --- |
 | `pnpm run typecheck` (client program) | 223 s | 8-13 s |
 | `verify:test-types` (tests program) | 173 s (346 s in the #2866 incident) | seeded the same |
-| `generate-execution-map` | 104 s | ~1 s |
+| `execution/map` | 104 s | ~1 s |
 | `verify-ownership`, `verify-capabilities` | 6-9 s each (no cache; they parse in-process) | same |
 | `verify:quick` total | ~340 s serial | ~16 s |
 

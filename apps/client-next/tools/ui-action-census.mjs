@@ -31,7 +31,7 @@ difference. On an expanded build (scripts/lib/expandedBuild.mjs: the
 Alexandria variant, Arabia's map guide rows) the published controls hold
 more than the native table, so the check there requires every committed
 scene, control and row to survive unchanged and lets added ones pass. Scenes build in parallel worker processes (`--scene <name>`
-runs one scene and prints its row), capped by censusWorkers.mjs so two
+runs one scene and prints its row), capped by census/workers.mjs so two
 checks on one PC cannot fan out into memory exhaustion (#2766); nothing
 in ui.ts moves under this tool.
 
@@ -48,7 +48,7 @@ import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset
 import { pngSize } from "./census-reads.mjs";
 import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
 import "../tests/helpers/native-source-loader.mjs";
-import { censusWorkerCount } from "./censusWorkers.mjs";
+import { censusWorkerCount } from "./census/workers.mjs";
 import { root } from "./project.mjs";
 
 const { createUi } = await import( "../src/engine/runtime/ui/ui.ts" );

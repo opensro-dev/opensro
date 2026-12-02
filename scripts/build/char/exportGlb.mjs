@@ -28,7 +28,7 @@ import { embedCharacterMultiTextures } from "../shared/characterMultiTexture.mjs
 import path from "node:path";
 import { assembleAvatar } from "./buildAvatar.mjs";
 import { compileBanTimeline } from "./compileBanTimeline.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { mulMat4, quatToMat4 } from "./mat4.mjs";
 import { movableCloth } from "./movableCloth.mjs";
 

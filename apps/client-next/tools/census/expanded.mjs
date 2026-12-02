@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-census-expanded.mjs - the action census's rule on an expanded build
+expanded.mjs - the action census's rule on an expanded build
 
 An expanded build (scripts/lib/expandedBuild.mjs: the Alexandria variant,
 Arabia's map guide rows) publishes more controls than the native census

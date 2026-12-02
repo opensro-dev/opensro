@@ -155,7 +155,7 @@ test("a seeded graph is the store's own file, a buildinfo a copy, and a rewritte
 	const seededInfo = path.join( b, "temp", "cache", "tsc", "client.tsbuildinfo" );
 	assert.notEqual( fs.statSync( seededInfo ).ino, fs.statSync( storeInfo ).ino, "tsc rewrites it in place" );
 
-	// execution-flow.mjs replaces a graph by write-then-rename, which swaps
+	// execution/flow.mjs replaces a graph by write-then-rename, which swaps
 	// the link out instead of writing through it.
 	const temporary = `${seededGraph}.tmp`;
 	fs.writeFileSync( temporary, '{"graph":"recomputed"}' );

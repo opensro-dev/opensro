@@ -7,7 +7,7 @@ import { isPrecompressedAssetPath } from "./jsonAssetCompression.mjs";
 import { toPublicPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./shared/fileHashCache.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { compareText } from "./shared/textOrder.mjs";

@@ -106,8 +106,7 @@ test("resource fingerprint covers the code the build runs outside scripts/build"
 			"scripts/core/sro_paths.py",
 			"scripts/lib/generatedRoot.mjs",
 			// Named through path.join pieces; the first closure missed both.
-			"scripts/tools/refresh_native_window_images.py",
-			"apps/client-next/tools/build-skill-ui.py"
+			"scripts/tools/refresh_native_window_images.py"
 		]
 	) {
 		assert.ok( labels.includes( `code:${file}` ), file );

@@ -11,7 +11,7 @@ beside it.
 - Workflow: Validate Linux source, run
   [42485001013](https://github.com/opensro-dev/opensro/actions/runs/42485001013)
   at main commit `c2992818206e8e04c9f165ce0504109cd173a852` (2026-11-08).
-- Job: client-source (128744867907), `node apps/client-next/tools/check.mjs
+- Job: client-source (128744867907), `node apps/client-next/tools/check/run.mjs
   --source` on ubuntu-latest, 4 cores.
 - Result: PASS, 7 gates in 128.0 s of wall time.
 

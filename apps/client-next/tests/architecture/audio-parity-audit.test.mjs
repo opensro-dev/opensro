@@ -11,8 +11,8 @@ or renaming a callback must not change whether a regression detects silence.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sourceSoundCandidates, classifySoundRow, audit, soundResources } from "../../tools/audit-audio-parity.mjs";
-import { itemSoundSource } from "../../tools/generate-item-sounds.mjs";
+import { sourceSoundCandidates, classifySoundRow, audit, soundResources } from "../../tools/audit/audio.mjs";
+import { itemSoundSource } from "../../tools/generate/item-sounds.mjs";
 import fs from "node:fs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"

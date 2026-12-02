@@ -22,7 +22,7 @@ so Walk=col(bsr)-6, Run=col(bsr)-5, Berserk=col(bsr)-4. Verified across EU/CH/CO
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
