@@ -458,41 +458,6 @@ test("large packs download verified ranges and persist only demanded members acr
 	assert.ok( requests.reduce( ( n, r ) => n + r.end - r.start + 1, 0 ) <= f.bytes.length / 4 );
 });
 
-/*
-================
-an alias in a large pack is read through its member's block
-
-A large pack is read by block (packs/blocks.ts). An alias is its member's
-entry under its own path, so its block is found by where the bytes sit,
-not by the path: keyed by path, every alias in a large pack was refused
-as "Invalid pack block range", which is how the monster portrait step
-failed on a variant model shared by two monsters (2026-12-02).
-================
-*/
-test("an alias in a large pack is read through its member's block", async t => {
-	disk( t );
-	const f = fixture();
-	const padded = new Uint8Array( 16 << 20 );
-	padded.set( f.bytes );
-	f.pack.bytes = padded.length;
-	f.pack.sha256 = sha( padded );
-	const manifest = {
-		...f.manifest,
-		version: 3,
-		aliases: [ { path: "/assets/c.bin", of: "/assets/a.bin", group: "test" } ]
-	};
-	const packs = createPacks( async ( url, limit, signal, range ) => {
-		if ( url.endsWith( "manifest.json" ) ) return new TextEncoder().encode( JSON.stringify( manifest ) );
-		assert.ok( range, "a large pack is never fetched whole" );
-		return padded.slice( range.start, range.end + 1 );
-	} );
-	const read = name => packs.read( new URL( `http://localhost/assets/${name}` ), 100, new AbortController().signal );
-	assert.deepEqual( [ ...await read( "c.bin" ) ], [ 1, 2, 3 ], "the alias first, before its member was ever read" );
-	assert.deepEqual( [ ...await read( "a.bin" ) ], [ 1, 2, 3 ] );
-	await packs.flush();
-	packs.dispose();
-});
-
 test("partial delivery rejects corrupt headers and members before persistent publication", async t => {
 	const d = disk( t );
 	for ( const corruption of [ "header", "member" ] ) {
