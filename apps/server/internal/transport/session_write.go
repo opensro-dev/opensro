@@ -48,6 +48,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -146,6 +147,7 @@ func (s *Session) HoldTickWrites() bool {
 	}
 	s.writeHold = true
 	s.writeHoldAhead = len(s.queue)
+	s.writeHoldSince = s.now()
 	s.writeHeld.Store(true)
 	return true
 }
@@ -204,7 +206,61 @@ func (s *Session) releaseWriteHoldLocked() {
 	s.writeHold = false
 	s.writeHoldAhead = 0
 	s.writeHeld.Store(false)
+	s.hub.metrics.writeWaits.hold.Add(s.now().Sub(s.writeHoldSince))
 	s.cond.Broadcast()
+}
+
+//============================================================================
+// The waits the window adds
+//============================================================================
+
+/*
+================
+writeWaitStats
+
+What the tick's write window costs a session's output, as histograms
+served on /transport/metrics: hold is each hold's length, pong the wait
+of each PONG from its PING's read to the write that carried it. The
+PONG is the frame a player's ping display times, so pong is the
+server's share of that number.
+================
+*/
+type writeWaitStats struct {
+	hold liveHistogram
+	pong liveHistogram
+}
+
+/*
+================
+notePingRead
+
+Stamps the read of a PING whose PONG is about to queue. The oldest
+unanswered PING keeps the stamp: a second PING before the first PONG is
+written measures from the first, the longer wait.
+================
+*/
+func (s *Session) notePingRead() {
+	s.mu.Lock()
+	if s.pongDue.IsZero() {
+		s.pongDue = s.now()
+	}
+	s.mu.Unlock()
+}
+
+/*
+================
+notePongWrittenLocked
+
+Records the wait of the PONG a write just carried, from its PING's read
+to sentAt, and clears the stamp. Caller holds s.mu.
+================
+*/
+func (s *Session) notePongWrittenLocked(sentAt time.Time) {
+	if s.pongDue.IsZero() {
+		return
+	}
+	s.hub.metrics.writeWaits.pong.Add(sentAt.Sub(s.pongDue))
+	s.pongDue = time.Time{}
 }
 
 /*
@@ -395,12 +451,17 @@ func (s *Session) flushWriteBatch(b *writeBatch) bool {
 		s.detachGen(gen, err)
 		return false
 	}
-	s.mu.Lock()
-	s.lastSent = s.now()
-	s.mu.Unlock()
+	pong := false
 	for _, f := range frames {
 		s.hub.recordFrameOut(f)
+		pong = pong || f.Opcode == OpPong
 	}
+	s.mu.Lock()
+	s.lastSent = s.now()
+	if pong {
+		s.notePongWrittenLocked(s.lastSent)
+	}
+	s.mu.Unlock()
 	b.reset()
 	if welcome {
 		s.mu.Lock()

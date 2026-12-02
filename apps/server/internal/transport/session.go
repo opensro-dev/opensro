@@ -128,6 +128,11 @@ type Session struct {
 	writeHold      bool
 	writeHoldAhead int
 	writeHeld      atomic.Bool
+	// writeHoldSince is when the current hold began, and pongDue when
+	// the oldest PING still owed its PONG was read: the two stamps the
+	// transport's wait histograms are measured from (session_write.go).
+	writeHoldSince time.Time
+	pongDue        time.Time
 
 	// The lossy lane: loss-tolerant frames coalesced per (opcode, key) so a
 	// WebSocket client under backlog gets the LATEST position instead of a
@@ -826,6 +831,7 @@ func (s *Session) readLoop(conn Conn, gen int, ctx context.Context) {
 				if !s.admitFrame(f.Opcode, f.EncodedLen()) {
 					continue
 				}
+				s.notePingRead()
 				_ = s.Send(OpPong, f.Payload)
 				s.answerNow()
 			case OpPong:
