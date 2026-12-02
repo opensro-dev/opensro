@@ -31,6 +31,7 @@ in [tasks/](tasks/README.md). The pipeline itself is described in
 | `tools/` | Localization gap data, native window image refresh |
 | `test/` | Pipeline tests by suite (`assets`, `cif`, `region`, `world`; see `test/suites/`) |
 | `tasks/` | Task definitions and check pipelines |
+| `archive/` | Retired scripts nothing runs or names, with their history; see `archive/README.md` for what is there and how a file comes back |
 
 Output goes to the ignored `temp/` or `.generated/`, never into `scripts/`.
 

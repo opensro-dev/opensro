@@ -56,7 +56,6 @@
 		"../checks/check_precompressed_freshness.mjs",
 		"../checks/check_source_file_size.mjs",
 		"../checks/check_world_space.mjs",
-		"../checks/lib/methodBlock.mjs",
 		// probes/
 		// debug/
 		// dev/
