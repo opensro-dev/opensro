@@ -14,6 +14,11 @@ whose scripts never call them (#4337).
 This module keys a script by what a step can execute of it:
 
   - an entry (a script the step's Python runs) is reached whole;
+  - a seed (a file with the exports a cache's bytes come from, codeStamp
+    exportsCodeHash) is loaded and reaches those exports alone: the rest
+    of the file is reached only if they name it, and with seeds an
+    import statement reaches a binding only when reached code names it
+    (elsewhere a kept import reaches every name it lists);
   - a module that is loaded contributes its top-level statements that are
     not declarations (they run at load: an expression, a loop, a bare
     await);
@@ -283,10 +288,13 @@ reachScripts
 
 For one step's closure: each script file's reached text, by file. files
 is the closure (other kinds are skipped); entries are the scripts the
-step runs. A loaded script that reaches nothing maps to "".
+step runs; seeds are { file, names }, files reached through those exports
+only. A loaded script that reaches nothing maps to "". A seed name the
+file does not export throws: a key that silently reached nothing would
+vouch for any code.
 ================
 */
-export async function reachScripts( files, entries ) {
+export async function reachScripts( files, entries, seeds = [] ) {
 	const modules = new Map();
 	for ( const file of files ) {
 		if ( !file.endsWith( ".mjs" ) && !file.endsWith( ".js" ) ) continue;
@@ -341,6 +349,13 @@ export async function reachScripts( files, entries ) {
 		}
 		for ( const star of module.stars ) reachExport( star, name, seen );
 	};
+	// Whether a module exports a name, itself or through a star re-export.
+	const exportsName = ( file, name, seen = new Set() ) => {
+		const module = modules.get( file );
+		if ( !module || seen.has( file ) ) return false;
+		seen.add( file );
+		return module.exports.has( name ) || module.stars.some( star => exportsName( star, name, seen ) );
+	};
 	const load = file => {
 		const module = modules.get( file );
 		if ( !module || loaded.has( file ) ) return;
@@ -358,10 +373,27 @@ export async function reachScripts( files, entries ) {
 		load( entry );
 		reachAll( entry );
 	}
+	for ( const { file, names } of seeds ) {
+		const module = modules.get( file );
+		if ( !module ) throw new Error( `reach seed ${file} is not a script of the closure` );
+		load( file );
+		for ( const name of names ) {
+			if ( !exportsName( file, name ) ) {
+				throw new Error( `reach seed ${path.basename( file )} does not export ${name}` );
+			}
+			reachExport( file, name );
+		}
+	}
 	for ( const file of modules.keys() ) load( file );
+	// Under seeds an import statement reaches nothing by being kept: only
+	// reached code naming one of its bindings reaches that binding. Without
+	// seeds a kept import reaches every name it lists, as the keys in use
+	// were made; narrowing those too would move every step's key at once.
+	const importsReachByName = seeds.length > 0;
 	while ( pending.length > 0 ) {
 		const [file, index] = pending.pop();
 		const module = modules.get( file );
+		if ( importsReachByName && ts.isImportDeclaration( module.statements[index] ) ) continue;
 		for ( const name of referencedNames( module.statements[index] ) ) {
 			const declaration = module.declared.get( name );
 			if ( declaration !== undefined ) keep( file, declaration );
@@ -389,9 +421,9 @@ reached text and the environment flags that text names, or null for a
 script that reaches nothing (it leaves the key).
 ================
 */
-export async function scriptKeys( files, entries ) {
+export async function scriptKeys( files, entries, seeds = [] ) {
 	const keys = {};
-	for ( const [file, text] of await reachScripts( files, entries ) ) {
+	for ( const [file, text] of await reachScripts( files, entries, seeds ) ) {
 		keys[file] = text === "" ? null : {
 			digest: createHash( "sha256" ).update( text ).digest( "hex" ),
 			flags: [ ...new Set( text.match( FLAG_LITERAL ) ?? [] ) ].sort()
