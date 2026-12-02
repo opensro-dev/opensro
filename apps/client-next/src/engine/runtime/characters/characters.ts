@@ -1323,7 +1323,9 @@ export function createCharacterPresentation(
 		takePresentationDegradations() {
 			const taken = output.degradations;
 			output.degradations = [];
-			return taken;
+			// The resource owner's missing effect programs ride the same
+			// drain (#4823): one skipped cosmetic step, never a failure.
+			return [ ...taken, ...resources.takeDegradations() ];
 		},
 		failure: () =>
 			resources.failure() ??
