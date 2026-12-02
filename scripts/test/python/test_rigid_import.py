@@ -10,7 +10,7 @@ source carries), and the item shard's stage/reap round trip.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import alexandria_npcs as characters  # noqa: E402
 import later_fixtures  # noqa: E402
 import json

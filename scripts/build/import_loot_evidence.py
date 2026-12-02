@@ -13,7 +13,7 @@ import json
 import struct
 from pathlib import Path
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 
 # ================

@@ -13,7 +13,7 @@ Off (or no v1.696 client) reaps every output and leaves the tree as the
 earlier steps wrote it.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import tempfile
 import unittest

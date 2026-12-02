@@ -7,7 +7,7 @@ v1.696 kinds its waves name by level (exactly one per level), writes
 the wave file, and a switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib

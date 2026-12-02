@@ -32,10 +32,8 @@ import argparse
 import hashlib
 import json
 import mmap
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as stage1  # noqa: E402
 import later_tables  # noqa: E402
 import alexandria_npcs as characters

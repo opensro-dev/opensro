@@ -18,7 +18,7 @@ import later_tables
 from test_hunting2_import import later_row, skill_row
 
 import temple_entry_import as entry
-from import_temple_entry_evidence import FW_DROP_PAIRS, forgotten_world_drop
+from build.import_temple_entry_evidence import FW_DROP_PAIRS, forgotten_world_drop
 
 
 # ================

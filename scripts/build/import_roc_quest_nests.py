@@ -28,15 +28,13 @@ import hashlib
 import json
 import pathlib
 import struct
-import sys
 
-from import_caravan_evidence import (
+from build.import_caravan_evidence import (
 	DIVERSION_BASIS_DATA, DIVERSION_KEEP_BASIS_DATA, TACTICS_COLUMNS, TACTICS_FIXED_END, integer,
 )
-from loot_sql_pages import Backup, decode_page, records, variable_fields, PAGE_SIZE
+from build.loot_sql_pages import Backup, decode_page, records, variable_fields, PAGE_SIZE
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "analysis"))
-import project_hive_caps  # noqa: E402
+from analysis import project_hive_caps  # noqa: E402
 
 # The v1.188 shard backup the population evidence pins.
 SOURCE_SHA256 = "9b9179e598f303f3293df1771ed7a9339a5e9c9de0dd2401884db2817d5dd9a4"

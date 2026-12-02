@@ -18,8 +18,8 @@ import json
 import pathlib
 import struct
 
-from loot_sql_pages import Backup, variable_fields
-from import_region_combat import region_ranges
+from build.loot_sql_pages import Backup, variable_fields
+from build.import_region_combat import region_ranges
 
 CARAVAN_TACTICS = (2001, 2002, 2003, 2004, 2011, 2012, 2013, 2014)
 

@@ -15,8 +15,8 @@ import hashlib
 import pathlib
 import struct
 
-from loot_sql_pages import Backup
-from import_region_combat import region_ranges
+from build.loot_sql_pages import Backup
+from build.import_region_combat import region_ranges
 
 
 # The _RefClimate fixed part: the 4-byte row header, then ID, the initial

@@ -11,7 +11,7 @@ test_god_rewards.py - the Forgotten World's database rewards (#4892).
 	backup refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import copy
 import hashlib
 import json
@@ -21,10 +21,10 @@ import unittest
 from pathlib import Path
 
 import god_rewards as rewards  # noqa: E402
-import import_god_rewards as evidence  # noqa: E402
-import import_roc_rewards as roc  # noqa: E402
+from build import import_god_rewards as evidence  # noqa: E402
+from build import import_roc_rewards as roc  # noqa: E402
 import later_fixtures  # noqa: E402
-from import_temple_entry_evidence import FW_DROP_PAIRS  # noqa: E402
+from build.import_temple_entry_evidence import FW_DROP_PAIRS  # noqa: E402
 
 # One synthetic SQL row, at a record offset clear of the variable-field
 # block the decoder reads.

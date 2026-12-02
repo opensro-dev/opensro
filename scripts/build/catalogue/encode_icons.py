@@ -15,7 +15,7 @@ import io, json, sys
 
 from PIL import Image
 
-from webp_pool import encode_pairs
+from build.catalogue.webp_pool import encode_pairs
 
 # ICON_SETTINGS names the encode for the cache: a change here re-encodes.
 ICON_SETTINGS = "icon lossless method=4"

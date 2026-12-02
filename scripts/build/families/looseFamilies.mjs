@@ -65,7 +65,7 @@ import {
 } from "../shared/cifRuntimeImageCatalog.mjs";
 import { convertedImageFolder, publishConvertedImage } from "../shared/convertedImages.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { pythonExecutable, runPython } from "../shared/pythonRun.mjs";
+import { pythonEnvironment, pythonExecutable, runPython } from "../shared/pythonRun.mjs";
 import { buildTextResources, completeRestrictionText } from "../shared/textResources.mjs";
 import { DUNGEON_RESOURCE_PUBLIC_PATH } from "../world/assets/buildDungeonResources.mjs";
 import { publishDungeonWorlds } from "../world/assets/dungeonWorldsAction.mjs";
@@ -603,7 +603,7 @@ export const LOOSE_FAMILIES = {
 			const python = pythonExecutable();
 			const output = execFileSync( python.command, [ ...python.args, NATIVE_WINDOW_SCRIPT ], {
 				encoding: "utf8",
-				env: process.env
+				env: pythonEnvironment()
 			} );
 			return { files: JSON.parse( output ) };
 		}

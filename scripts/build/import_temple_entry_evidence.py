@@ -19,8 +19,8 @@ import json
 import struct
 from pathlib import Path
 
-from import_roc_quest_nests import read_tactics
-from loot_sql_pages import Backup, variable_fields
+from build.import_roc_quest_nests import read_tactics
+from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data/temple-entry-source.json"
 SOURCE_SHA256 = "b4d85a043ebce36c8704768dce0dfa63ff9418c8489241d8441b7902e28fa37a"

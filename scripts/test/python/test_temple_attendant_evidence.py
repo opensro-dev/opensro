@@ -13,7 +13,7 @@ claim 1).
 import script_paths  # noqa: F401
 import unittest
 
-from import_temple_attendant_evidence import ATTENDANT_KINDS, attendant_records
+from build.import_temple_attendant_evidence import ATTENDANT_KINDS, attendant_records
 
 
 # ================

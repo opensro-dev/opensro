@@ -86,11 +86,8 @@ tables on every run.
 import argparse
 import hashlib
 import json
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "build"))
 import alexandria_npcs as characters  # noqa: E402
 import variant_files as variant  # noqa: E402
 import variant_gates  # noqa: E402
@@ -125,7 +122,7 @@ from skytemple_import import (  # noqa: E402
 	remove_owned as shared_remove_owned,
 	verify_archives,
 )
-from isror_nest_table import require_native_nest_table  # noqa: E402
+from build.isror_nest_table import require_native_nest_table  # noqa: E402
 from later_world_import import missing_export  # noqa: E402
 from sro_paths import trees_overlap  # noqa: E402
 import build_env  # noqa: E402

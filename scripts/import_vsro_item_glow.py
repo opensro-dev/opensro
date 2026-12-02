@@ -25,10 +25,8 @@ import argparse
 import hashlib
 import json
 import mmap
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as stage1  # noqa: E402
 import sro_pk2  # noqa: E402
 from prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402

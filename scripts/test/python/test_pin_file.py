@@ -10,13 +10,12 @@ as empty: an unchecked archive is what the pin exists to prevent.
 
 ===========================================================================
 """
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pin_file  # noqa: E402
 from prepare_client_resources import file_digest  # noqa: E402

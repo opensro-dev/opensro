@@ -11,7 +11,7 @@ degree-10/11 rewards of GS1 and RS1 need SRO_CAP110_ITEMS.
 
 ==========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import tempfile
 import unittest
