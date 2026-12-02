@@ -178,6 +178,9 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			if ops.FirstAttackGuard != nil {
 				player.Guard = ops.FirstAttackGuard(divisionID, player.Gid, nowMs)
 			}
+			if ops.PlayerStoneCursed != nil {
+				player.StoneCursed = ops.PlayerStoneCursed(divisionID, player.Gid)
+			}
 			players = append(players, player)
 			players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
 		}

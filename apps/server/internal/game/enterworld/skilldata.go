@@ -249,6 +249,9 @@ type SkillRow struct {
 	// parameter index: a monster's attack reads it although the player
 	// offense gate refuses its row. OffensiveArea is the admitted player copy.
 	ActionArea SkillOffensiveArea
+	// FixTargetPosition is fitp (0x66697470, RefSkill+0x578): a shape-3
+	// release takes its direction from the position stored at preparation.
+	FixTargetPosition bool
 	// Native encoded alcu/luck blocks feed ParamKeeper AC/AD respectively.
 	AlchemyStoneBonus     uint32
 	AlchemyReinforceBonus uint32
@@ -749,6 +752,10 @@ func (t *TextdataSkills) parse(shards []string) {
 				Detect:                 encodedStatusLevel(fields, 0x64747470),
 				Sight:                  encodedStatusLevel(fields, 0x647474),
 				DetectRange:            encodedDetectRange(fields),
+			}
+			// The snts row is the skill instance the curse installs on the victim; it names the row.
+			if row.Abnormal.Stone.Present {
+				row.Abnormal.Stone.SkillID = row.ID
 			}
 			// Historical learn-only fixtures stop before the country column.
 			if len(fields) > skilldataColReqRace {

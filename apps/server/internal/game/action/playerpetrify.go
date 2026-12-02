@@ -1,0 +1,96 @@
+/*
+===========================================================================
+
+playerpetrify.go - the stone curse as a skill instance, on players
+
+The reference server installs a snts curse as a mode-2 skill instance on
+the victim and shows it through the skill row's own attached effect; the
+same standing instance is what its mob target checks refuse. The port keeps
+the curse in abnormal slot 12, so this file owns the two wire frames the
+slot publishes and the predicate the monster leg asks.
+
+===========================================================================
+*/
+
+package action
+
+import (
+	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/item/wire"
+)
+
+/*
+================
+PlayerStoneCursed
+
+The reference server's two mob target checks, reached through the world
+controller's tables, test that the target is a player and then refuse it
+when its stone instance stands (a non-zero char+0xC44). The port carries that
+instance as abnormal slot 12, so the monster leg's acquisition, area
+candidate and attack-command gates ask here instead of reading a record
+field. Only the command path asks: the native checks are selection checks,
+and the port infers that a release of a cast the monster already owns is
+not re-checked (the release revalidation was not traced).
+================
+*/
+func (rt *Runtime) PlayerStoneCursed(division string, playerGID uint32) bool {
+	character := rt.findCharacterByGid(division, playerGID)
+	if character == nil {
+		return false
+	}
+	block := rt.playerAbnormal(division, character.Name)
+	return block != nil && block.Mask&abnormal.Petrify.Bit() != 0
+}
+
+/*
+==================
+playerPetrifyFrames
+
+The native stone curse is a mode-2 skill instance on the victim: the
+target-instance install sends the attached-effect buff-add naming the
+RefSkill id and the instance token (0xB0BD), and the retirement pass
+retires that same token. The port keeps
+the curse in abnormal slot 12, so the slot carries both (Record.SkillID /
+Record.InstanceToken). Both sides of a transition are the owner's own: the
+slot it retained before the change and the block it worked on, never a
+later committed block. A curse that lands on a standing one is refused by
+the block's equal-grade rule, so it publishes neither frame.
+==================
+*/
+func (rt *Runtime) playerPetrifyFrames(o *playerAbnormalOwner, gid uint32) []wire.Frame {
+	before := o.petrifyBefore
+	after := abnormal.Slot{}
+	if o.block != nil {
+		after = o.block.Slots[abnormal.Petrify]
+	}
+	if o.maskBefore&abnormal.Petrify.Bit() == 0 {
+		if !after.Active || after.SkillID == 0 {
+			return nil
+		}
+		skills := rt.deps.SkillData()
+		if skills == nil {
+			return nil
+		}
+		row, ok := skills.SkillByID(after.SkillID)
+		if !ok {
+			return nil
+		}
+		// The client resolves the row's icon and ACT_L stage from this
+		// instance; abnormal bit 0x1000 has no client code to draw it.
+		payload, err := (wire.AttachedEffect{GID: gid, SkillID: after.SkillID,
+			InstanceToken: after.InstanceToken, Phase: 2}).Encode(
+			wire.AttachedEffectLayout{Status: row.SpawnStatus, Rider: row.EffectRider})
+		if err != nil {
+			panic(err)
+		}
+		return []wire.Frame{{Opcode: wire.OpAttachedEffect, Payload: payload}}
+	}
+	if !before.Active || before.InstanceToken == 0 || after.Active {
+		return nil
+	}
+	ended, err := (wire.EndedEffectInstances{InstanceTokens: []uint32{before.InstanceToken}}).Encode()
+	if err != nil {
+		panic(err)
+	}
+	return []wire.Frame{{Opcode: wire.OpEndedEffectInstances, Payload: ended}}
+}
