@@ -159,6 +159,9 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 	// Temptation: a tempted monster, and a monster fighting one, plan
 	// against monsters (monstertemptation.go).
 	divisionPlayers, tactics = ops.temptationView(divisionID, instance, mover, divisionPlayers, tactics, nowMs)
+	// Selector 5: a siege object also plans against the siege foes of
+	// its population (monsteracquisition.go, siegeView).
+	divisionPlayers = ops.siegeView(divisionID, instance, mover, divisionPlayers, tactics, nowMs)
 	if frames, targeted, handled := ops.acquireTemptationFoe(divisionID, instance, tactics, mover, divisionPlayers, nowMs); handled {
 		return frames, targeted
 	}
