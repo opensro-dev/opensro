@@ -4,8 +4,9 @@
 minimap.ts - the minimap's catalogues: NPC positions and dungeon floors
 
 Catalog jobs share the UI lifetime and the existing asset scheduler. The
-later floor catalogue holds the Ch'in Tomb art the v1.150 archives lack
-(import_vsro_tomb_minimap.py); a build without it leaves those floors empty.
+later floor catalogue holds the dungeon art the v1.150 archives lack - the
+Ch'in Tomb's floors and Flame Mountain's (import_vsro_tomb_minimap.py); a
+build without it leaves those floors empty.
 
 ===========================================================================
 */

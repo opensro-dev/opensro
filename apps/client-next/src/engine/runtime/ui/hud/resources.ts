@@ -28,7 +28,7 @@ import { createTooltipSkillDecoder } from "@/engine/foundation/ui/skill-tooltip-
 import type { TooltipSkillCatalog } from "@/engine/foundation/ui/skill-tooltip-data";
 import { decodeActionSlots, type ActionSlot } from "@/engine/foundation/ui/action-layout";
 import { decodeMapLabels, decodeMapIcons, decodeWorldMapLayout, nativeLayout } from "@/engine/foundation/ui/world-map";
-import { type ArenaMap, decodeArenaMap } from "@/engine/foundation/ui/world-map-arena";
+import { type LaterPageSet, decodeArenaMap, decodeForgottenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	creationNameRules,
 	NAME_FILTER_CHAT,
@@ -278,7 +278,10 @@ export function createHudResources(
 			// The v1.188 Collection Book's catalogue (#4898,
 			// temple_talisman_import.py), absent unless SRO_CAP110_TEMPLE
 			// staged the book at the asset build.
-			COLLECTION_BOOK_CATALOG
+			COLLECTION_BOOK_CATALOG,
+			// The Forgotten World's M pages (import_vsro_arena_maps.py),
+			// absent unless the later client was imported.
+			"/assets/data/later-forgotten-world-map.json"
 		],
 		states: Load[] = paths.map( () => ({ kind: "idle" }) );
 	let data: HudData | null = null;
@@ -336,7 +339,8 @@ export function createHudResources(
 							if (
 								(i === layouts.length + 17 || i === layouts.length + 18 ||
 									i === layouts.length + 21 || i === layouts.length + 22 ||
-									i === layouts.length + 23 || i === layouts.length + 24) &&
+									i === layouts.length + 23 || i === layouts.length + 24 ||
+									i === layouts.length + 25) &&
 								r.kind === "error" &&
 								r.absent
 							) {
@@ -384,6 +388,7 @@ export function createHudResources(
 							else if ( i === layouts.length + 22 ) value = optionalRenewalMall( raw );
 							else if ( i === layouts.length + 23 ) value = decodeArenaMap( raw );
 							else if ( i === layouts.length + 24 ) value = optionalCollectionBookCatalog( raw );
+							else if ( i === layouts.length + 25 ) value = decodeForgottenWorldMap( raw );
 							else if ( i === layouts.length + 19 ) value = decodeCameraDataRows( raw );
 							else if ( i === layouts.length + 18 ) value = decodeFortressMap( raw );
 							else if ( i === layouts.length + 17 ) value = raw;
@@ -511,7 +516,8 @@ export function createHudResources(
 						values[layouts.length + 21]
 					),
 					renewalMall: values[layouts.length + 22] as RenewalMallData | null,
-					arenaMap: values[layouts.length + 23] as ArenaMap | null,
+					arenaMap: values[layouts.length + 23] as LaterPageSet | null,
+					forgottenWorldMap: values[layouts.length + 25] as LaterPageSet | null,
 					collectionBook: values[layouts.length + 24] as HudData["collectionBook"],
 					commandTable: values[layouts.length + 16] as ReadonlyMap<string, number>,
 					cameraDataRows: values[layouts.length + 19] as HudData["cameraDataRows"],

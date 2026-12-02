@@ -33,11 +33,10 @@ import { panelCloseId } from "@/engine/foundation/ui/panels";
 import { minimapSameFloor } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets, rosterPositions } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
-import { type ArenaMap, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
+import { type LaterPageSet, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
 	worldMapDemand,
-	expandedWorldMapOn,
 	worldMapDungeonOf,
 	MAP_LOCAL_MARKER,
 	worldMapDungeonPose,
@@ -146,8 +145,10 @@ interface MapPaint {
 			mapLayout?: WorldMapLayout;
 			expandedMapLabels?: readonly MapLabel[];
 			expandedMapIcons?: readonly MapIcon[];
-			// The Battle Arena's pages (#3910), null unless imported.
-			arenaMap?: ArenaMap | null;
+			// The later regional page sets (#3910, the Forgotten World's),
+			// null unless imported.
+			arenaMap?: LaterPageSet | null;
+			forgottenWorldMap?: LaterPageSet | null;
 			zones?: Readonly<Record<string, string>>;
 			// The object and UI text (textdataname over textuisystem).
 			strings?: Readonly<Record<string, string>>;
@@ -552,12 +553,14 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				closeButton = input.closeButton,
 				image = input.image;
 			// A page's caption string: a town's UIIT_STT_ text, a fortress's
-			// SN_ object text (576949).
+			// SN_ object text (576949), or a later regional page's own text.
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
 				const key = worldMapPageCaption( page );
-				// An arena page's caption is the later client's text (#3910).
+				// A later page's caption is the later client's text (#3910).
 				const arenaText = hudData?.arenaMap?.strings[key];
 				if ( arenaText ) return arenaText;
+				const forgottenWorldText = hudData?.forgottenWorldMap?.strings[key];
+				if ( forgottenWorldText ) return forgottenWorldText;
 				return key.startsWith( "SN_" ) ? hudData?.strings?.[key] ?? key : hudCopy( key );
 			};
 
@@ -565,11 +568,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			lastLevel = game?.progression?.level;
 			// The current map is a world-lifetime resource, not a popup-lifetime
 			// resource. Closing M must not release the image and flash on the next open.
-			const expandedMap = expandedWorldMapOn( game );
 			const chosen = chosenWorldMap( game, hudData );
 			mapLayout = chosen.layout;
 			const mapIcons = chosen.icons;
-			const mapLabels = expandedMap ? hudData?.expandedMapLabels : hudData?.mapLabels;
+			const mapLabels = chosen.labels;
 			// 5758D0 finds no page for a dungeon point and 57FE60 then keeps the
 			// loaded page and its scroll: only a pose on the map may derive a
 			// page or hold the view, so an off-map pose leaves both untouched.

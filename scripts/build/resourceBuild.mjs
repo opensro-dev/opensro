@@ -400,9 +400,8 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 				)
 			);
 		}
-		const titleWorldRegion =
-			titleWorldRegions.find( ( region ) => region.bundle.source.area === titleManifest.area ) ??
-				titleWorldRegions[0];
+		const titleWorldRegion = titleWorldRegions.find( ( region ) => region.area === titleManifest.area ) ??
+			titleWorldRegions[0];
 		if ( !titleWorldRegion ) {
 			throw new Error( "No title world regions were built" );
 		}
@@ -434,9 +433,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 			steps.buildWorldRegionCatalog( [
 				...titleWorldRegions.map( ( region ) => ({
 					...region,
-					sourceName: region.bundle.source.area === titleManifest.area ?
+					sourceName: region.area === titleManifest.area ?
 						"title" :
-						`title-${region.bundle.source.area}`
+						`title-${region.area}`
 				}) ),
 				{ ...characterSelectWorldRegion, sourceName: "character-select" },
 				...Object.entries( characterCreateWorldRegions ).map( ( [race, result] ) => ({
@@ -832,9 +831,7 @@ export function formatResourceBuildSummary( results ) {
 			`title region index (seed ${titleWorldRegion.seedRegionId}, ${titleWorldRegion.regionCount} regions), ` +
 			`title variants [` +
 			titleWorldRegions
-				.map( ( region ) =>
-					`${region.bundle.source.area}: seed ${region.seedRegionId}, ${region.placementCount} placements`
-				)
+				.map( ( region ) => `${region.area}: seed ${region.seedRegionId}, ${region.placementCount} placements` )
 				.join( "; " ) +
 			`], ` +
 			`${characterSelectWorldRegion.placementCount} char-select stage placements (${characterSelectWorldRegion.terrainSectorCount} sectors), ` +
