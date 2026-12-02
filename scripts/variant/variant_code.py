@@ -27,8 +27,23 @@ from pathlib import Path
 
 from core import build_env
 from core import state_document
+from variant import variant_stamp
 
 FLAG_LITERAL = re.compile(r"\bSRO_[A-Z0-9_]+")
+# SRO_* names a step's keyed code may mention that never decide what the
+# step writes key as unset, whatever the build's environment holds. The
+# list is the stamp's own (variant_stamp.IGNORED_ENV: the speed variables,
+# the asset build's output roots, the content caches' root): one list for
+# both, so a variable the stamp leaves out can never stale a step.
+#
+# It was two rules. The stamp left the content caches' root out; a step's
+# code key counted it, because sro_paths.py mentions it and every step
+# imports sro_paths. The release tool always names that root and a bare
+# shell never did, so the first build of a finished staging under the
+# release tool found all 55 of its steps "stale: code" with no code moved
+# (2026-12-03). Keyed as unset, not dropped: a key journaled while the
+# variable was unset stays the key.
+KEYED_AS_UNSET = variant_stamp.IGNORED_ENV
 # Where interpreter and package code lives: never a step's own code.
 INSTALLED_CODE = tuple(
 	str(Path(path).resolve()) for path in {sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib", "platlib")}
@@ -147,9 +162,10 @@ def text_digest(text: str) -> str:
 # A flag's part of the key: its value, else its registry Default. An
 # unset switch builds as the registry says (build_env.switch), so a step
 # reruns when that Default moves, not only when the shell's value does.
+# A name that never decides the step's bytes keys as unset (KEYED_AS_UNSET).
 # ================
 def flag_key(name: str, environ) -> str:
-	value = environ.get(name)
+	value = None if name in KEYED_AS_UNSET else environ.get(name)
 	if value is not None and value.strip():
 		return text_digest(value)
 	default = build_env.registry_default(name)

@@ -107,6 +107,22 @@ class CodeKeys(unittest.TestCase):
 		# A warm memo answers without parsing anything again.
 		self.assertEqual(parsed, [])
 
+	def test_where_the_content_caches_sit_never_moves_a_step_key(self):
+		# Every step imports the module that names the caches' root; the
+		# release tool sets it and a bare shell does not.
+		named = SHARED + "\n\nCACHE = \"" + variant_code.variant_stamp.SHARED_CACHE_ROOT_ENV + "\"\n"
+		self.shared.write_bytes(named.encode("utf-8"))
+		cache = variant_code.variant_stamp.SHARED_CACHE_ROOT_ENV
+		with variant_code.one_reading():
+			unset = self.keys()
+			self.assertEqual(self.keys({cache: "H:/build/cache"}), unset)
+			self.assertEqual(self.keys({cache: "D:/another/cache"}), unset)
+			# The stamp's whole list keys as unset: a worker count is on it.
+			self.assertEqual(variant_code.KEYED_AS_UNSET, variant_code.variant_stamp.IGNORED_ENV)
+			self.assertEqual(variant_code.flag_key("SRO_BUILD_JOBS", {"SRO_BUILD_JOBS": "8"}), variant_code.flag_key("SRO_BUILD_JOBS", {}))
+			# A flag that does decide the bytes still moves the key beside it.
+			self.assertNotEqual(self.keys({cache: "H:/build/cache", "SRO_SHARED_FLAG": "1"}), unset)
+
 	def test_a_flag_in_a_function_the_step_never_ran_is_not_its_flag(self):
 		self.shared.write_bytes((SHARED + "\n\ndef other():\n\treturn \"SRO_OTHER_FLAG\"\n").encode("utf-8"))
 		with variant_code.one_reading():
