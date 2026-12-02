@@ -6,7 +6,10 @@ check.mjs - client verification with explicit source and asset boundaries
 `pnpm check` used to run its gates one after another. They are
 independent - each reads the sources, the contracts or the generated assets
 and writes nothing another gate reads - so they run together here, with the
-test run (the longest) started first. Each gate's output is captured; a
+test run (the longest) started first. The gates start together only while
+their combined memory weights fit the machine's budget
+(scripts/lib/memoryBudget.mjs, #4998): on a capped machine the heavy
+gates take turns instead of being killed together. Each gate's output is captured; a
 failed gate's output is printed whole, and the test runner's timing lines
 are printed either way, so a green CI log still carries the per-file
 profile (#2929). The
@@ -24,12 +27,30 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { withHeavyLock } from "../../../scripts/checks/heavyLock.mjs";
+import { checkJobLimit, memoryBudgetMB, scheduleWeighted } from "../../../scripts/lib/memoryBudget.mjs";
 import { withGeneratedAssetsLock } from "../../../scripts/rebuildLock.mjs";
 import { checkLane, sourcePart } from "./check-lanes.mjs";
 import { publishWarmCaches, seedWarmCaches } from "./warm-cache.mjs";
 
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
 const node = process.execPath;
+// What one gate may hold at its peak, planning weights for the
+// scheduler: measured alone on the capped 14 GB box of #4998 where a
+// measured value exists, a planning default elsewhere. The test
+// gates fan out inside run-tests, which bounds itself by the same
+// budget; their weight here is what that fan-out peaks at beside
+// small gates, not a second budget.
+const GATE_WEIGHTS_MB = {
+	"verify:execution": 4608,
+	"verify:test-types": 2048,
+	"typecheck": 1024,
+	"typecheck:gallery": 1024,
+	"test": 2048,
+	"source runtime tests": 2048,
+	"asset tests": 2048,
+	"source tests": 1024
+};
+const DEFAULT_GATE_WEIGHT_MB = 512;
 // its per-file budget failures (printTimingLines, #2929).
 const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:" ];
 
@@ -100,8 +121,12 @@ async function main() {
 	const lane = checkLane( process.argv.slice( 2 ) );
 	const gates = lane.gates, sourceOnly = lane.source === true;
 	const started = performance.now();
+	const cores = os.availableParallelism();
+	const budgetMB = memoryBudgetMB();
+	const jobs = checkJobLimit( process.env, cores, cores );
 	process.stdout.write(
-		`client check (${lane.name}): ${gates.length} gates on ${os.availableParallelism()} cores\n`
+		`client check (${lane.name}): ${gates.length} gates on ${cores} cores, ` +
+			`memory budget ${budgetMB} MB, ${jobs} at a time (SRO_CHECK_JOBS to change)\n`
 	);
 	if ( sourceOnly ) {
 		process.stdout.write( "Retail audio parity and asset delivery remain required by the full check.\n" );
@@ -110,7 +135,13 @@ async function main() {
 	// buildinfos before the gates start and publish after, as the
 	// `typecheck` script and verify-test-types.mjs do for themselves.
 	seedWarmCaches();
-	const results = await Promise.all( gates.map( ( [name, args] ) => runGate( name, args ) ) );
+	const results = await scheduleWeighted(
+		gates.map( ( [name, args] ) => ({
+			weightMB: GATE_WEIGHTS_MB[name] ?? DEFAULT_GATE_WEIGHT_MB,
+			start: () => runGate( name, args )
+		}) ),
+		{ budgetMB, maxConcurrent: jobs }
+	);
 	publishWarmCaches();
 	for ( const result of results ) {
 		printTimingLines( result );
