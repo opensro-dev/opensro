@@ -454,7 +454,9 @@ export async function cachedServerExportsKey() {
 	const inputs = await serverExportsInputs( serverRoot );
 	if ( inputs === null ) return serverExportsKey();
 	const tag = createHash( "sha256" ).update( serverRoot ).digest( "hex" ).slice( 0, 12 );
-	const recordPath = buildStatePath( `server-exports-key-${tag}.json` );
+	// One record per server root, inside the one registered folder: the
+	// state layout names fixed entries, never a name built from a hash.
+	const recordPath = buildStatePath( "server-exports-key", `${tag}.json` );
 	try {
 		const recorded = JSON.parse( fs.readFileSync( recordPath, "utf8" ) );
 		if ( recorded.version === EXPORTS_KEY_CACHE_VERSION && recorded.inputs === inputs ) return recorded.key;
