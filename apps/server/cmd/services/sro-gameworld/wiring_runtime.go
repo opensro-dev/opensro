@@ -371,6 +371,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The stone curse: a petrified player is refused by the native
 			// mob target checks (they read char+0xC44).
 			PlayerStoneCursed: game.items.PlayerStoneCursed,
+			// Fortress guards and tablet monsters judge players by their
+			// owner guild (target selector 5).
+			SiegeObjectHostile: game.items.SiegeObjectHostile,
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}

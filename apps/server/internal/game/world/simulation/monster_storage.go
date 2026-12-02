@@ -58,6 +58,7 @@ type residentMonster struct {
 	summonerGID         uint32
 	summonSightRange    float64
 	summonerFollowRange float64
+	siegeGuildID        uint32
 	// Owner decision (port choice): retain the one-shot pillar death latch.
 	templeDeathSummoned bool
 }
@@ -222,7 +223,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
 		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
-		row.SummonSightRange, row.SummonerFollowRange, latch}
+		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
 		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted()}
 	if exists {
@@ -315,6 +316,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.SummonerGID = r.summonerGID
 	dst.SummonSightRange = r.summonSightRange
 	dst.SummonerFollowRange = r.summonerFollowRange
+	dst.SiegeGuildID = r.siegeGuildID
 }
 
 /*

@@ -65,6 +65,26 @@ observer-status predicate.
 ================
 */
 func AllowsHostility(actor HostilityObserver, target HostilityTarget) bool {
+	if !AllowsBodyStatus(actor, target) {
+		return false
+	}
+	if (target.Player && target.RestrictionC44) || target.RejectedType3C {
+		return false
+	}
+	return !FirstAttackProtected(actor, target)
+}
+
+/*
+================
+AllowsBodyStatus
+
+The native body-status predicate alone: a live, detectable target in a
+body state the observer may strike, not its Fear source, and its bound
+target when it has one. The siege-object hostility rule applies this
+test by itself at war; AllowsHostility continues past it.
+================
+*/
+func AllowsBodyStatus(actor HostilityObserver, target HostilityTarget) bool {
 	if target.GID == 0 || target.RejectedType43C ||
 		(target.BodyStatus >= 2 && target.BodyStatus <= 4) {
 		return false
@@ -73,22 +93,13 @@ func AllowsHostility(actor HostilityObserver, target HostilityTarget) bool {
 		// The native body-status check jumps directly to success after
 		// detection. In particular it
 		// skips the excluded-GID and bound-target checks below.
-		if actor.TID&2 == 0 || actor.TID&0x1c != 4 || actor.TID&0x60 != 0x40 ||
-			actor.TID&0x780 != 0x80 || actor.ReferenceFlags&0x200 == 0 {
-			return false
-		}
-	} else {
-		if actor.RestrictionD34&0x200 != 0 && actor.Restriction118C && target.GID == actor.ExcludedGID {
-			return false
-		}
-		if actor.HasBoundTarget && target.GID != actor.BoundTargetGID {
-			return false
-		}
+		return actor.TID&2 != 0 && actor.TID&0x1c == 4 && actor.TID&0x60 == 0x40 &&
+			actor.TID&0x780 == 0x80 && actor.ReferenceFlags&0x200 != 0
 	}
-	if (target.Player && target.RestrictionC44) || target.RejectedType3C {
+	if actor.RestrictionD34&0x200 != 0 && actor.Restriction118C && target.GID == actor.ExcludedGID {
 		return false
 	}
-	return !FirstAttackProtected(actor, target)
+	return !actor.HasBoundTarget || target.GID == actor.BoundTargetGID
 }
 
 /*

@@ -604,6 +604,10 @@ type Instance struct {
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64
+	// SiegeGuildID is a siege object's owner guild (a fortress guard or
+	// tablet monster, TID 1/2/4): its target query judges players
+	// against this guild. Zero owns nothing, so it is hostile to nobody.
+	SiegeGuildID uint32
 }
 
 /*
