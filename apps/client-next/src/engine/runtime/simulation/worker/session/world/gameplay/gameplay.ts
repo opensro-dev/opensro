@@ -2891,8 +2891,6 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
-			cosRefs.clear();
-			bodyRadii.clear();
 			cosItemRefs.clear();
 			cosItemCaps.clear();
 			for (
@@ -2900,14 +2898,23 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 					of (value as { refItemSnapshot?: { refObjId: number; typeFlags: number; }[]; }).refItemSnapshot ??
 						[]
 			) cosItemRefs.set( row.refObjId, row.typeFlags );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; bodyRadius?: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed object table stands, so the maps derived from it
+			// keep their rows. Rebuilding them from the absent snapshot
+			// emptied cosRefs, decodeCosRecord then dropped every re-sent
+			// COS record, and the pet lost its controls and its pickup
+			// until a full reload (#5173).
+			const refObjRows = (value as {
+				refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; bodyRadius?: number; }[] | null;
+			}).refObjSnapshot;
+			if ( Array.isArray( refObjRows ) ) {
+				cosRefs.clear();
+				bodyRadii.clear();
+				for ( const row of refObjRows ) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
+				for ( const row of refObjRows ) {
+					if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+				}
+			}
 			for (
 				const row
 					of (value as { refItemSnapshot?: { refObjId: number; nativeFields?: { maxStack?: number; }; }[]; })
