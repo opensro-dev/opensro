@@ -40,7 +40,7 @@ import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:f
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
-import { codeHash } from "../shared/codeStamp.mjs";
+import { codeClosure, codeHash } from "../shared/codeStamp.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
@@ -73,14 +73,17 @@ Init for the cache. root defaults to the shared build state; hashCache
 defaults to a file hash cache of the store's own (tests pass theirs). Not
 the asset build's: a cache saves whole, so two owners of one file in one
 build would each drop the other's entries. Call shutdown() once the build
-is done: it saves the hash cache.
+is done: it saves the hash cache. codeHashOf and codeFilesOf replace the
+code closure's hash and files (tests); a store given only codeHashOf
+names each entry as its own one file.
 ================
 */
 export async function openStore( options = {} ) {
 	const root = path.resolve( options.root ?? DEFAULT_STORE_ROOT );
 	const hashCache = options.hashCache ?? (await openFileHashCache( path.join( root, HASH_CACHE_NAME ) ));
 	const codeHashOf = options.codeHashOf ?? codeHash;
-	const codeHashes = new Map();
+	const codeFilesOf = options.codeFilesOf ?? (options.codeHashOf ? entry => [ entry ] : codeClosure);
+	const codeHashes = new Map(), codeFiles = new Map();
 	const store = {
 		root,
 		async hashFile( absolutePath ) {
@@ -95,6 +98,11 @@ export async function openStore( options = {} ) {
 			// One closure walk per entry per build, however many actions share it.
 			if ( !codeHashes.has( entry ) ) codeHashes.set( entry, codeHashOf( entry ) );
 			return codeHashes.get( entry );
+		},
+		codeFiles( entry ) {
+			// The files that hash covers: what an action's run may read (graph.mjs).
+			if ( !codeFiles.has( entry ) ) codeFiles.set( entry, codeFilesOf( entry ) );
+			return codeFiles.get( entry );
 		},
 		async shutdown() {
 			await hashCache.save();
