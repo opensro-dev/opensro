@@ -29,12 +29,11 @@ an unfiltered pass under the current code succeeds.
 ===========================================================================
 */
 
-import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertSourceImages } from "../images/imageActions.mjs";
 import { codeHash, invalidateStamp, stampIsCurrent, writeStamp } from "./codeStamp.mjs";
-import { pythonAttempts } from "./pythonRun.mjs";
+import { spawnPythonScript } from "./pythonRun.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
 const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "core", "convert_images.py" );
@@ -85,18 +84,7 @@ spawnPython
 ================
 */
 function spawnPython( args, env ) {
-	return new Promise( ( resolve ) => {
-		const [{ command, args: pythonArgs }] = pythonAttempts( [ CONVERT_IMAGES_SCRIPT, ...args ] );
-		const child = spawn( command, pythonArgs, { stdio: "inherit", env } );
-		let settled = false;
-		const settle = ( status ) => {
-			if ( settled ) return;
-			settled = true;
-			resolve( { status } );
-		};
-		child.on( "error", () => settle( null ) );
-		child.on( "close", ( code ) => settle( code ) );
-	} );
+	return spawnPythonScript( CONVERT_IMAGES_SCRIPT, args, env );
 }
 
 /*
