@@ -636,8 +636,15 @@ def stage_later_effects(stage):
 	effect_bases = {base for base, _ in selected.get(EFFECT_SET_SECTION, [])} - native_bases(text) - effect_set_keys(text)
 	text, _ = merge_skill_effect_text(text, selected)
 	known = characterinfo_codenames(text)
-	info = [row for row in later_characterinfo_rows(stage.later_text) if stage.info_owned(row[0]) and row[0] not in known]
-	owned = known & set(stage.refs)
+	refs = set(stage.refs)
+	# A staged kind's row is admitted whether or not a prefix claims
+	# it: a staged skill's summons stage kinds outside the pass's
+	# prefixes (Jupiter's skills summon the MOB_GOD_FLAME_* kinds,
+	# #5136), and a character row without its characterinfo row is
+	# only half staged.
+	info = [row for row in later_characterinfo_rows(stage.later_text)
+		if (stage.info_owned(row[0]) or row[0] in refs) and row[0] not in known]
+	owned = known & refs
 	stale = set(stage.prior.get("characterInfo", [])) - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
