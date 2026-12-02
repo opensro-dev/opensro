@@ -50,9 +50,10 @@ type Record struct {
 	// savedTax is the TaxGold last written (the native record's +0x80); the
 	// treasury is written again once it has grown past it by taxFlushThreshold.
 	savedTax int64
-	// MaxEntrance, MaxBarricades, RequestFee and OfficialNpc copy the
-	// catalog row.
+	// MaxEntrance, MaxGuards, MaxBarricades, RequestFee and OfficialNpc
+	// copy the catalog row.
 	MaxEntrance   uint32
+	MaxGuards     uint8
 	MaxBarricades uint8
 	RequestFee    uint64
 	OfficialNpc   string
@@ -87,6 +88,10 @@ type Catalog struct {
 	// MaxEntrance is the row's u16 at +0x7A (siegefortress.txt column 8):
 	// how many PCs one side may bring into the fortress during its war.
 	MaxEntrance uint32
+	// MaxGuards is the row's byte at +0x7C (column 9): how many guards
+	// may stand in the fortress at once (the server's siege summon
+	// refuses a guard scroll 0x18EF at the cap).
+	MaxGuards uint8
 	// MaxBarricades is the row's byte at +0x7D (column 10): how many
 	// barricades may stand in the fortress at once (the server's
 	// barricade manual refuses 0x18EF at the cap).
@@ -189,7 +194,7 @@ func (a *Authority) divisionLocked(divisionID string) *division {
 	state := &division{records: make(map[uint32]*Record, len(a.catalog))}
 	for _, row := range a.catalog {
 		state.records[row.ID] = &Record{ID: row.ID, CodeName: row.CodeName, MaxEntrance: row.MaxEntrance,
-			MaxBarricades: row.MaxBarricades, RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true}
+			MaxGuards: row.MaxGuards, MaxBarricades: row.MaxBarricades, RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true}
 	}
 	a.divisions[divisionID] = state
 	return state

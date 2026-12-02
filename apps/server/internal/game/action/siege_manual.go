@@ -358,13 +358,23 @@ v1.188 siege object's spawn writer sends them.
 ================
 */
 func (rt *Runtime) nameCampOwner(division string, world instance.ID, zone uint32, guild int64) {
-	var name string
+	rt.Monsters.SetStructureOwner(division, world, zone, uint32(guild), rt.guildName(division, guild))
+}
+
+/*
+================
+guildName
+
+A guild's name, empty when the store does not know it.
+================
+*/
+func (rt *Runtime) guildName(division string, guild int64) string {
 	if store := rt.guildStore(); store != nil {
 		if record, ok := store.GuildRecord(division, guild); ok {
-			name = record.Name
+			return record.Name
 		}
 	}
-	rt.Monsters.SetStructureOwner(division, world, zone, uint32(guild), name)
+	return ""
 }
 
 //============================================================================

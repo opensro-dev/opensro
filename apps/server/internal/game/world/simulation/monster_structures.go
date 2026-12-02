@@ -97,6 +97,34 @@ func (s *MonsterState) StandingStructures(divisionID string, world instance.ID, 
 
 /*
 ================
+StandingSiegeGuards
+
+How many fortress guards (monster.SiegeGuardTidGate) still live in a
+world's population: the fortress's guard count the guard cap compares.
+================
+*/
+func (s *MonsterState) StandingSiegeGuards(divisionID string, world instance.ID) int {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return 0
+	}
+	standing := 0
+	for _, row := range state.instances.values() {
+		if monster.SiegeGuardTidGate(row.Ref.TidWord) && row.CurrentHP > 0 {
+			standing++
+		}
+	}
+	return standing
+}
+
+/*
+================
 Contributions
 
 The damage each credited actor dealt gid, in object order.

@@ -129,6 +129,7 @@ type basicAttackIntent struct {
 	SupportCast    bool                  // a player-targeted heal, cure or resurrection waiting for reach
 	CaptureCast    bool                  // a Monster Mask waiting to reach its corpse
 	SingleCast     bool                  // executes the explicit sequence before any authored basic continuation
+	ItemSkill      bool                  // the single cast is an item's own skill, never learned (itemSkillCast)
 	ResumeBasic    bool                  // transition resolves the current weapon after the explicit action closes
 	ResumeNotified bool                  // the skill-to-basic count transition has reached the actor
 	ComboRootID    uint32                // nonzero only after a root stage commits; never supplied by the client
@@ -524,7 +525,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	}
 	if intent.SingleCast {
 		if intent.ComboRootID == 0 {
-			skill, loadout, refusal = rt.resolveOffensiveSkill(snapshot, intent.SkillID)
+			skill, loadout, refusal = rt.resolveItemOffensiveSkill(snapshot, intent.SkillID, intent.ItemSkill)
 		} else {
 			skill, loadout, refusal = rt.resolveOffensiveStage(snapshot, intent.ComboRootID, intent.SkillID)
 		}

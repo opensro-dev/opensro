@@ -548,8 +548,9 @@ a pointer into authoritative world state.
 */
 type Instance struct {
 	LinkedEffects *EffectSnapshot
-	// Owner is the guild a headquarters (a camp) belongs to; its spawn
-	// row names it. Nil for every other monster. It sits where the
+	// Owner is the guild a headquarters (a camp) or a siege summon (a
+	// guard, a tablet monster) belongs to; a camp's and a guard's spawn
+	// rows name it. Nil for every other monster. It sits where the
 	// padding after LinkedEffects was, so Instance keeps its size (the
 	// tick's escaped copies stay in their allocation class).
 	Owner         *StructureOwner
