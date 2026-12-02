@@ -6,13 +6,13 @@ ui-action-census-expanded.test.mjs - the census on an expanded build
 A native build must match the committed census exactly. An expanded build
 (the Alexandria variant, Arabia's map guide rows) publishes more controls,
 so its check requires every committed scene, control and row to survive
-unchanged and lets added ones pass (tools/census-expanded.mjs).
+unchanged and lets added ones pass (tools/census/expanded.mjs).
 
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lostNativeRow } from "../../tools/census-expanded.mjs";
+import { lostNativeRow } from "../../tools/census/expanded.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 // The rows below are written in canonical key order already.
