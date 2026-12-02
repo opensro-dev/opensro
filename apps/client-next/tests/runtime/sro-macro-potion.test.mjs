@@ -453,10 +453,10 @@ test("a scroll cast does not stop the loop, and it resumes after arrival", () =>
 	const potion = row( MACRO_ROW_HP, { item: POTION_REF, a: 50, b: 1 } );
 	g.receive( macroReplay( { potion, potionOn: 1 } ), 0 );
 	const uses = () => sent.filter( frame => frame.opcode === ITEM_USE_OPCODE && frame.payload[0] === 13 );
-	g.command( { kind: "item-use", slot: 14 }, 0 );
+	g.command( { kind: "item-use", slot: 14 }, 0, undefined );
 	g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 1 ) }, 0 );
 	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
-	assert.ok( g.take().returnScroll, "the scroll cast is in flight" );
+	assert.ok( g.take()?.returnScroll, "the scroll cast is in flight" );
 	const consumed = ( left ) =>
 		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 9 ) }, 0 );
 	g.step( 100, local );
@@ -466,7 +466,7 @@ test("a scroll cast does not stop the loop, and it resumes after arrival", () =>
 	assert.equal( uses().length, 2, "still drinking during the cast" );
 	consumed( 8 );
 	g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 2000 );
-	assert.equal( g.take().returnScroll, undefined, "arrival clears the cast" );
+	assert.equal( g.take()?.returnScroll, undefined, "arrival clears the cast" );
 	g.step( 2600, local );
 	assert.equal( uses().length, 3, "keeps drinking after arrival" );
 	g.dispose();
