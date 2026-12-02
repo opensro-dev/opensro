@@ -1043,19 +1043,6 @@ export async function regionReferencesStand( record, root, digestCache = new Map
 
 /*
 ================
-regionRecordCurrent
-
-Whether a record speaks for a region under this builder and these
-inputs: the pure half of the reuse decision (the output half is
-regionOutputStands).
-================
-*/
-export function regionRecordCurrent( record, builderHash, inputDigest ) {
-	return Boolean( record ) && record.builderHash === builderHash && record.inputDigest === inputDigest;
-}
-
-/*
-================
 readOutdoorSetRecord / writeOutdoorSetRecord
 
 The whole-set voucher a completed full run leaves in meta: the

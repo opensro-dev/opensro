@@ -25,6 +25,8 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runDeclared } from "../graph/reads.mjs";
+import { PYTHON_BUILD_MODULES } from "./clientInputs.mjs";
 
 // scripts/, the root the scripts tree's Python imports from (#5038): a root
 // module by name, a subfolder one by package (from build import x).
@@ -48,6 +50,19 @@ export function pythonEnvironment( env = process.env ) {
 // The one runner of scripts/ Python programs (core/run.py): the modules
 // carry no __main__ block; it imports one by package and calls its main().
 const SCRIPT_RUNNER = path.join( SCRIPTS_ROOT, "core", "run.py" );
+// Prints "python <version>" and "<module> <version>" for each named module,
+// one per line; a module without __version__ prints its absence as "-".
+const TOOLCHAIN_PROBE = [
+	"import importlib, sys",
+	"print('python', sys.version.split()[0])",
+	"for name in sys.argv[1:]:",
+	"    module = importlib.import_module(name)",
+	"    print(name, getattr(module, '__version__', getattr(module, 'version', '-')))"
+].join( "\n" );
+// The modules the resource build imports (clientInputs.mjs).
+// The repository root, where the probe runs (core/ is importable from scripts/).
+const REPOSITORY_ROOT = path.join( SCRIPTS_ROOT, ".." );
+const BUILD_MODULES = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.module );
 // Interpreter options that take the next argument as their value.
 const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
 // Interpreter options after which the rest is code or a module, not a script.
@@ -493,4 +508,36 @@ function trimOutputTail( output ) {
 		return trimmed;
 	}
 	return `[... ${trimmed.length - STDERR_TAIL_LIMIT} chars trimmed ...]\n${trimmed.slice( -STDERR_TAIL_LIMIT )}`;
+}
+
+/*
+================
+pythonToolchain
+
+The interpreter and the named modules' versions as one string
+("python 3.12.10; PIL 12.3.0"), probed once per process for each module
+list; modules defaults to every module the resource build imports
+(clientInputs.mjs PYTHON_BUILD_MODULES). The one owner of the probe: the
+graph store mixes the default into the code hash of every Python
+closure, and the font and cursor actions carry their own list as a key
+param. A Python step's output can move with Pillow or fontTools while
+no file moves, and the build checks only that they import, not their
+versions. The probe reads nothing a build scope tracks, so it runs
+declared with no reads and leaves the enclosing lane complete
+(graph/reads.mjs).
+================
+*/
+const toolchains = new Map();
+export function pythonToolchain( modules = BUILD_MODULES ) {
+	const key = modules.join( "," );
+	if ( !toolchains.has( key ) ) {
+		const probe = runDeclared( () =>
+			runPython( [ "-c", TOOLCHAIN_PROBE, ...modules ], {
+				task: `Read the ${[ "python", ...modules ].join( ", " )} versions for the build's action keys`,
+				cwd: REPOSITORY_ROOT
+			} )
+		);
+		toolchains.set( key, probe.then( ( { stdout } ) => stdout.trim().split( /\r?\n/ ).join( "; " ) ) );
+	}
+	return toolchains.get( key );
 }
