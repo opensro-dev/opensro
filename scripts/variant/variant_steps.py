@@ -47,16 +47,20 @@ the settle ledger. Blobs are plain copies, never hard links: a linked
 blob shares its inode with the tree file, and a rewrite of either in
 place would rewrite the other.
 
+This module is the runner. What a journal entry is made of and how it
+is digested is variant_journal.py's; running one step with the recorders
+on is variant_recorder.py's.
+
 ===========================================================================
 """
 from __future__ import annotations
 
-import builtins
+import cProfile
 import concurrent.futures
 import hashlib
-import json
+import io
 import os
-import sys
+import pstats
 import time
 from pathlib import Path
 
@@ -68,198 +72,55 @@ from variant import variant_reuse
 from variant import variant_tree_reads
 from variant import variant_blobs
 from variant import variant_codec
+from variant import variant_recorder
 from variant import variant_snapshot
 from core import action_deadline
 from core import child_outputs
 from variant import variant_code
 from core import published_ids
 from variant.variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
+from variant.variant_journal import (
+	EMPTY_STATE, JOURNAL_FIELD, JOURNAL_FORMAT, JOURNAL_VERSION, PIN_PART, REACH_KEYING, STATE_PART,
+	arguments_digest, chain, effects_state, journal_path, moved_parts, parts_key, portable_journal,
+)
 from core.sro_paths import REPO_ROOT, tree_state_root
 from core import build_env
 
-JOURNAL_FORMAT = "sro-variant-steps"
-# 2: a step's code is what it ran, keyed by repository-relative path (#4251).
-# The runner's own code is no step's input; a change to what the journal
-# means bumps this instead, and an older journal starts the record over.
-JOURNAL_VERSION = 2
-JOURNAL_NAME = "variant-steps.json"
-# The keying a step's recorded reads carry when its Node scripts are keyed
-# by what it reaches (scriptReach.mjs); a record without it keyed them whole.
-REACH_KEYING = "reach"
-# The chain every build starts from: the empty tree, in this format.
-EMPTY_STATE = hashlib.sha256(f"sro-variant-steps/{JOURNAL_VERSION}".encode("ascii")).hexdigest()
-# The sys.monitoring tool slot the code recorder takes while a step runs
-# (0-2 and 5 are the debugger, coverage, profiler and optimizer slots).
-CODE_TOOL = 4
-
-
-# ================
-# journal_path
-# ================
-def journal_path(variant_root: Path) -> Path:
-	return tree_state_root(variant_root) / JOURNAL_NAME
-
-
-#============================================================================
-# The read log: what a run opened, and what that costs next time
-#============================================================================
-
-_last_run: dict = {"writes": None}
-_recording: dict = {"reads": None, "tree": None, "writes": None}
-_hook_installed = False
-
-
-# ================
-# audit_hook
-#
-# sys.addaudithook's open event, while a step runs: every path opened
-# for reading is the step's to answer for. Writes are the effect's
-# business (the tree diff sees them however they were made).
-# ================
-def audit_hook(event, args):
-	tree = _recording["tree"]
-	if tree is not None:
-		tree.audit(event, args)
-	writes = _recording["writes"]
-	if writes is not None:
-		writes.audit(event, args)
-	if event != "open":
-		return
-	reads = _recording["reads"]
-	if reads is None:
-		return
-	path = args[0]
-	mode = args[1] if len(args) > 1 else None
-	flags = args[2] if len(args) > 2 else 0
-	if isinstance(mode, str):
-		if any(mark in mode for mark in ("w", "a", "x", "+")):
-			return
-	elif flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND):
-		return
-	if isinstance(path, (str, os.PathLike)):
-		reads.add(os.fspath(path))
-
-
-# The runner's own modules. Their code runs inside every step (the audit
-# hook's write log and tree recorder) but is no step's code: counted as
-# what a step ran, moving WriteLog into variant_snapshot.py made all 49
-# steps stale.
-RUNNER_CODE = frozenset(
-	str(Path(module.__file__).resolve())
-	for module in (sys.modules[__name__], variant_blobs, variant_codec, variant_snapshot, variant_tree_reads)
-)
-
-
-# ================
-# record_run
-#
-# Run one step with the recorders on; returns (result, the paths it
-# opened for reading, the source files of the code it ran, those of the
-# modules it only imported, the functions it started, and what it read
-# of variant_root's tree: variant_tree_reads' record, None without one).
-#
-# The code is what ran, not what its modules could reach: the static
-# import closure of any importer was nearly the whole build (160 files,
-# 70 of the 98 modules in one import cycle), so one edit anywhere reran
-# every step (#4251). sys.monitoring reports each function's first start
-# and is then switched off for it, so the recorder costs one call per
-# function, not per call. Constants are read without running code, so
-# every module the step imports (an import statement that runs, even of
-# a module already loaded) is recorded too, apart from the code that
-# ran: module_closures takes the scripts a file names only from files
-# that ran.
-# ================
-def record_run(run, variant_root: Path | None = None):
-	global _hook_installed
-	if not _hook_installed:
-		sys.addaudithook(audit_hook)
-		_hook_installed = True
-	reads: set[str] = set()
-	ran: set[str] = set()
-	started_functions: dict[str, set[str]] = {}
-	imported: set[str] = set()
-	monitoring = sys.monitoring
-
-	def started(code, offset):
-		ran.add(code.co_filename)
-		started_functions.setdefault(code.co_filename, set()).add(code.co_qualname)
-		return monitoring.DISABLE
-
-	original_import = builtins.__import__
-
-	# The whole dotted name, and each name a from-import takes that is a
-	# submodule (`from core import sro_paths`): the scripts tree imports by
-	# package (#5038), so the first part alone named only the package's
-	# empty __init__.py, never the module the step used. A name that is
-	# an attribute, not a module, has no sys.modules entry and drops out
-	# in own_code.
-	def recording_import(name, globals=None, locals=None, fromlist=(), level=0):
-		module = original_import(name, globals, locals, fromlist, level)
-		full = module.__name__ if level or fromlist else name
-		imported.add(full)
-		for entry in fromlist or ():
-			if entry != "*":
-				imported.add(f"{full}.{entry}")
-		return module
-
-	monitoring.use_tool_id(CODE_TOOL, "variant-steps")
-	monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, started)
-	monitoring.set_events(CODE_TOOL, monitoring.events.PY_START)
-	# Code a previous step already reported was switched off; this step
-	# must see it again.
-	monitoring.restart_events()
-	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
-	_recording["reads"] = reads
-	_recording["tree"] = tree
-	_recording["writes"] = variant_snapshot.WriteLog(
-		None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT)
-	builtins.__import__ = recording_import
-	if tree is not None:
-		tree.start()
-	published_ids.start_recording()
-	try:
-		value = run()
-	finally:
-		# What the step asked of the published-identity pin, keyed by its
-		# answers rather than the pin's bytes (classify_reads).
-		_last_run["pin"] = published_ids.stop_recording()
-		if tree is not None:
-			tree.stop()
-		builtins.__import__ = original_import
-		_recording["reads"] = None
-		_recording["tree"] = None
-		_last_run["writes"] = _recording["writes"]
-		_recording["writes"] = None
-		# The managed writers' manifests, now their blocks have ended.
-		_last_run["writes"].close()
-		monitoring.set_events(CODE_TOOL, 0)
-		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
-		monitoring.free_tool_id(CODE_TOOL)
-	def own_code(paths):
-		return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - RUNNER_CODE
-
-	code = own_code(ran)
-	modules = own_code(getattr(sys.modules.get(name), "__file__", None) for name in imported) - code
-	functions: dict[str, set[str]] = {}
-	for path, names in started_functions.items():
-		resolved = str(Path(path).resolve())
-		if resolved in code:
-			functions.setdefault(resolved, set()).update(names)
-	if tree is not None:
-		tree.ran_code(ran)
-	_last_run["readsUnknown"] = None if tree is None else tree.opaque
-	functions_ran = {path: sorted(names) for path, names in functions.items()}
-	return value, reads, sorted(code), sorted(modules), functions_ran, None if tree is None else tree.reads()
+# Threads storing one step's effect (effect_between): the stores wait on
+# the disk, so more threads than cores still help.
+EFFECT_STORE_THREADS = 16
+# How a step was brought to its journaled state (Runner.settle_step).
+CURRENT = "current"
+REPLAYED = "replayed"
+RAN = "ran"
+STALE_PREFIX = "stale: "
+# Key parts of a step with no record: sentinels nothing matches.
+UNRECORDED = "unrecorded"
+# What a loose source file that is gone keys as.
+GONE = "gone"
+# The pin part of a step that read the whole pin.
+WHOLE_PIN = "whole"
+PYTHON_SUFFIX = ".py"
+# Compiled caches follow their source and are not recorded.
+COMPILED_CACHE = "__pycache__"
+# What one path a run read is to the journal (Runner.read_class).
+ROOT_READ = "root"
+CODE_READ = "code"
+MODULE_READ = "module"
+FILE_READ = "file"
+# Why a step's writes cannot be told from its write log.
+PACKAGE_CODE_RAN = "ran installed package code"
+# The rows a step's profile prints (--profile-phase).
+PROFILE_ROWS = 25
+# A first snapshot shorter than this is not worth a word in the step's line.
+SNAPSHOT_NOTE_SECONDS = 0.05
+MEBIBYTE = 1048576
 
 
 #============================================================================
 # Effects: what one step did to the tree
 #============================================================================
 
-
-# Threads storing one step's effect (effect_between): the stores wait on
-# the disk, so more threads than cores still help.
-EFFECT_STORE_THREADS = 16
 
 # ================
 # effect_between
@@ -269,148 +130,93 @@ EFFECT_STORE_THREADS = 16
 # are blobbed as they are found.
 # ================
 def effect_between(variant_root: Path, before: dict, after: dict) -> list[list]:
-	rows, stores = [], []
-	for relative in sorted(set(before) | set(after)):
-		old, new = before.get(relative), after.get(relative)
-		if new is None:
-			rows.append([relative, None])
-		elif old is None or old[:2] != new[:2]:
-			rows.append([relative, None])
-			stores.append((len(rows) - 1, new[2]))
-	if not stores:
-		return rows
+	relatives = sorted(set(before) | set(after))
+	changed = [relative for relative in relatives if row_moved(before.get(relative), after.get(relative))]
+	stored = [relative for relative in changed if relative in after]
+	if not stored:
+		return [[relative, None] for relative in changed]
 	# Each store waits on its file's open and read, not the CPU (a file a
 	# step just wrote costs ~2 ms to open on Windows: the r205 base rerun
 	# spent 104 s of 130 s in open), so the stores run side by side.
 	variant_blobs.load_digests(variant_root)
 	with concurrent.futures.ThreadPoolExecutor(max_workers=EFFECT_STORE_THREADS) as pool:
-		shas = pool.map(lambda store: variant_blobs.store_blob_file(variant_root, store[1]), stores)
-		for (index, _), sha in zip(stores, shas):
-			rows[index][1] = sha
-	return rows
+		shas = pool.map(
+			lambda relative: variant_blobs.store_blob_file(variant_root, after[relative][variant_snapshot.PATH_FIELD]),
+			stored,
+		)
+		blobbed = dict(zip(stored, shas))
+	return [[relative, blobbed.get(relative)] for relative in changed]
 
 
 # ================
-# effect_digest
+# row_moved
 # ================
-def effect_digest(rows: list[list]) -> str:
-	digest = hashlib.sha256()
-	for relative, sha in rows:
-		digest.update(f"{relative}\0{sha or '-'}\n".encode("utf-8"))
-	return digest.hexdigest()
+def row_moved(old, new) -> bool:
+	"""Whether a file's snapshot row moved: gone, new, or another size or time."""
+	if old is None or new is None:
+		return True
+	return old[:variant_snapshot.IDENTITY_FIELDS] != new[:variant_snapshot.IDENTITY_FIELDS]
 
 
 # ================
-# chain
+# ran_package_code
 #
-# The tree state's running name: each step's effect folded into the
-# last, so a prefix that came back identical names identically.
+# Whether a run's own code holds an installed package's file whose
+# writes cannot be known (child_outputs' read-only list aside).
 # ================
-def chain(state: str, rows: list[list]) -> str:
-	return hashlib.sha256(f"{state}\0{effect_digest(rows)}".encode("ascii")).hexdigest()
+def ran_package_code(code: list[str]) -> bool:
+	return any(
+		os.path.normcase(path).startswith(package) and not child_outputs.read_only_package(path, package)
+		for path in code for package in variant_tree_reads.PACKAGE_CODE
+	)
 
 
 # ================
-# parts_key
+# resolved_read
+# ================
+def resolved_read(raw: str) -> Path | None:
+	"""A read path resolved, or None for one that cannot be."""
+	try:
+		return Path(raw).resolve()
+	except (OSError, RuntimeError):
+		return None
+
+
+# ================
+# remove_empty_folders
 #
-# A step's key from its name and its key parts, in a fixed order.
+# Every directory below content that holds nothing, deepest first, so a
+# folder left holding only empty folders goes too.
 # ================
-def parts_key(name: str, parts: dict) -> str:
-	ordered = [name] + [parts[part] for part in ("arguments", "later", "code", "sources", "state")]
-	# Only a step that asked the published-identity pin has the part
-	# (key_parts), so every other step keeps the key it had.
-	if "pin" in parts:
-		ordered.append("pin:" + parts["pin"])
-	return hashlib.sha256("\0".join(ordered).encode("utf-8")).hexdigest()
+def remove_empty_folders(content: Path) -> None:
+	if not content.is_dir():
+		return
+	folders = [Path(folder) for folder, _, _ in os.walk(content, topdown=False)]
+	for folder in [folder for folder in folders if folder != content]:
+		remove_if_empty(folder)
 
 
 # ================
-# arguments_digest
-#
-# A step's own arguments by value, so a flag the builder reads for it
-# (the shops' port_stock) keys the step that receives it. Bytes key by
-# content, sets in order. A path never keys as its absolute text: it
-# keys relative to the first of `roots` that holds it (the variant, the
-# checkout, a registered source root), so the same freeze in a different
-# checkout, or the same sources under a different folder, keys the same
-# (#4337: avatars-v1696 went stale on arguments when the freeze checkout
-# moved). What a path's content is belongs to the sources key, which
-# fingerprints what the step actually read. A path under no root keys
-# by its name alone.
-#
-# path_text replaces that rule with another text for a path: a journal
-# from before it keyed a path by its absolute text, and is checked as it
-# was written (Runner.legacy_digest).
+# remove_if_empty
 # ================
-def arguments_digest(values, roots=(), path_text=None) -> str:
-	if path_text is None:
-		def path_text(value):
-			return relative_argument_path(value, roots)
-
-	def plain(value):
-		if isinstance(value, Path):
-			return {"@path": path_text(value)}
-		if isinstance(value, bytes):
-			return {"@bytes": hashlib.sha256(value).hexdigest()}
-		if isinstance(value, (tuple, list)):
-			return [plain(item) for item in value]
-		if isinstance(value, (set, frozenset)):
-			return {"@set": sorted(json.dumps(plain(item), sort_keys=True) for item in value)}
-		if isinstance(value, dict):
-			return {str(key): plain(item) for key, item in value.items()}
-		if value is None or isinstance(value, (bool, int, float, str)):
-			return value
-		raise variant_codec.Unrecordable(f"a step argument of type {type(value).__name__}")
-	return hashlib.sha256(json.dumps(plain(values), sort_keys=True).encode("utf-8")).hexdigest()
+def remove_if_empty(folder: Path) -> None:
+	try:
+		folder.rmdir()
+	except OSError:
+		pass
 
 
 # ================
-# relative_argument_path
-#
-# A path argument's key text: relative to the root that holds it, or
-# its final name when no root does.
+# print_profile
 # ================
-def relative_argument_path(value: Path, roots) -> str:
-	resolved = value.resolve()
-	for root in roots:
-		try:
-			return resolved.relative_to(Path(root).resolve()).as_posix()
-		except ValueError:
-			continue
-	return value.name
-
-
-# ================
-# portable_journal
-#
-# A journal's arguments and steps as this code keys them. A source root
-# inside the staging (the stage 1 import) is named relative to it, so a
-# staging copied or restored under another folder keeps its record: the
-# r-3e603747c staging read "no usable journal: every step runs" one
-# folder over, with every byte in place (#4337).
-#
-# A journal written before that named its staging by absolute path. Its
-# own variant argument says where the staging was, so its roots under it
-# are renamed, and each keeps the text its step's key was taken with
-# (rootKeys): the key is checked as it was written, against the root
-# where it is now.
-# ================
-def portable_journal(arguments: dict, entries: list[dict]) -> tuple[dict, list[dict]]:
-	staging = variant_stamp.recorded_staging(arguments)
-	if staging is None:
-		return arguments, entries
-	moved = []
-	for entry in entries:
-		reads = entry.get("reads")
-		if not isinstance(reads, dict) or not reads.get("roots"):
-			moved.append(entry)
-			continue
-		keys = {variant_stamp.portable_text(root, staging): root for root in reads["roots"]}
-		moved.append({**entry, "reads": {
-			**reads, "roots": sorted(keys),
-			"rootKeys": {portable: root for portable, root in keys.items() if portable != root},
-		}})
-	return {name: variant_stamp.portable_text(text, staging) for name, text in arguments.items()}, moved
+def print_profile(name: str, profiler) -> None:
+	"""Where a profiled step's time went (--profile-phase); nothing without a profiler."""
+	if profiler is None:
+		return
+	profiler.disable()
+	stream = io.StringIO()
+	pstats.Stats(profiler, stream=stream).sort_stats("cumulative").print_stats(PROFILE_ROWS)
+	print(f"profile of step {name}:\n{stream.getvalue()}", flush=True)
 
 
 #============================================================================
@@ -514,7 +320,7 @@ class Runner:
 			# Digested now: an argument the key cannot hold fails at
 			# registration, not halfway through a build.
 			"name": name, "function": function, "arguments": tuple(arguments), "later": later,
-			"argumentsKey": arguments_digest(tuple(arguments), (self.variant, self.code_root, *self.roots)),
+			"argumentsKey": arguments_digest(tuple(arguments), self.key_roots()),
 			"roots": [variant_stamp.portable_path(Path(root), self.variant) for root in roots],
 		})
 
@@ -525,10 +331,17 @@ class Runner:
 	# result by name, so a step added or split never shifts the others.
 	# ================
 	def index(self, name: str) -> int:
-		for position, step in enumerate(self.steps):
-			if step["name"] == name:
-				return position
-		raise KeyError(f"no variant step {name}")
+		position = next((position for position, step in enumerate(self.steps) if step["name"] == name), None)
+		if position is None:
+			raise KeyError(f"no variant step {name}")
+		return position
+
+	# ================
+	# key_roots
+	# ================
+	def key_roots(self) -> tuple:
+		"""The roots a path argument keys relative to: the variant, the checkout, each source root."""
+		return (self.variant, self.code_root, *self.roots)
 
 	# ================
 	# load
@@ -548,7 +361,7 @@ class Runner:
 			name: variant_stamp.portable_path(Path(text), self.variant) if Path(text).is_absolute() else text
 			for name, text in arguments.items()
 		}
-		body = state_document.read_document(journal_path(self.variant), JOURNAL_FORMAT, "journal", JOURNAL_VERSION)
+		body = state_document.read_document(journal_path(self.variant), JOURNAL_FORMAT, JOURNAL_FIELD, JOURNAL_VERSION)
 		if not body or not isinstance(body.get("arguments"), dict):
 			return False
 		entries = body.get("steps")
@@ -597,14 +410,18 @@ class Runner:
 	# staging by where that staging then was.
 	# ================
 	def legacy_digest(self, values) -> str:
-		staging = self.variant.resolve().parent
+		return arguments_digest(values, path_text=self.legacy_path_text)
 
-		def absolute(value: Path) -> str:
-			try:
-				return str(self.legacy_staging / value.resolve().relative_to(staging))
-			except ValueError:
-				return str(value)
-		return arguments_digest(values, path_text=absolute)
+	# ================
+	# legacy_path_text
+	# ================
+	def legacy_path_text(self, value: Path) -> str:
+		"""A path argument's absolute text when the older journal was written."""
+		staging = self.variant.resolve().parent
+		try:
+			return str(self.legacy_staging / value.resolve().relative_to(staging))
+		except ValueError:
+			return str(value)
 
 	# ================
 	# modern_entry
@@ -628,7 +445,7 @@ class Runner:
 		if parts["arguments"] == self.legacy_digest(step["arguments"]):
 			parts["arguments"] = step["argumentsKey"]
 		if later and entry.get("laterKey") == self.legacy_digest(later):
-			modern["laterKey"] = parts["later"] = arguments_digest(later, (self.variant, self.code_root, *self.roots))
+			modern["laterKey"] = parts["later"] = arguments_digest(later, self.key_roots())
 		modern["parts"] = parts
 		modern["key"] = parts_key(step["name"], parts)
 		return modern
@@ -671,24 +488,21 @@ class Runner:
 	# a record names that is gone keys as gone (code_key).
 	# ================
 	def key_code(self, keys: list[tuple]):
-		records = []
-		for ran, imported, _, _ in keys:
-			records.append((
-				[code_path(location, self.code_root) for location in ran],
-				[code_path(location, self.code_root) for location in imported],
-			))
+		records = [
+			([code_path(location, self.code_root) for location in ran],
+				[code_path(location, self.code_root) for location in imported])
+			for ran, imported, _, _ in keys
+		]
 		closures = variant_stamp.module_closures(
 			[([f for f in ran if f.is_file()], [f for f in imported if f.is_file()]) for ran, imported in records],
 			self.repository_root,
 		)
 		parsed = len(variant_code.CONTENT_DIGESTS)
 		with variant_code.one_reading():
-			for key, (ran, imported), (closure, scripts) in zip(keys, records, closures):
-				files = set(closure) | set(ran) | set(imported)
-				functions = None if key[2] is None else dict(key[2])
-				self._code_keys[key] = code_key(
-					sorted(files), self.code_root, self.environ, frozenset(key[0]), functions, scripts if key[3] else None
-				)
+			self._code_keys.update({
+				key: self.closure_code_key(key, record, closure)
+				for key, record, closure in zip(keys, records, closures)
+			})
 		if len(variant_code.CONTENT_DIGESTS) != parsed:
 			# Kept at once, not at the first checkpoint: a start stopped at its
 			# budget parsed the same files again on every try and never got
@@ -696,22 +510,35 @@ class Runner:
 			variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
 
 	# ================
+	# closure_code_key
+	# ================
+	def closure_code_key(self, key: tuple, record: tuple, closure: tuple) -> str:
+		"""One record's code key over its closure: the files, the functions that started, the scripts reached."""
+		ran, imported = record
+		files, scripts = closure
+		functions = None if key[2] is None else dict(key[2])
+		return code_key(
+			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.environ, frozenset(key[0]), functions,
+			scripts if key[3] else None
+		)
+
+	# ================
 	# key_journal_code
 	#
 	# Every journaled step's code key at once, before begin or explain
 	# walks the steps: one Node start for the build instead of one a step.
+	# A record keyed before scripts were keyed by reach is judged as it
+	# was keyed, and upgraded (reached_entry) once it holds: both keys.
 	# ================
 	def key_journal_code(self):
-		keys = []
-		for entry in self.journal or []:
-			reads = entry.get("reads") or {}
-			record = (tuple(reads.get("code", [])), tuple(reads.get("imported", [])), frozen_functions(reads.get("functions")))
-			# A record keyed before scripts were keyed by reach is judged
-			# as it was keyed, and upgraded (reached_entry) once it holds.
-			for reach in {reads.get("keying") == REACH_KEYING, True}:
-				key = record + (reach,)
-				if key not in self._code_keys and key not in keys:
-					keys.append(key)
+		reads = [entry.get("reads") or {} for entry in self.journal or []]
+		records = [
+			(tuple(read.get("code", [])), tuple(read.get("imported", [])), frozen_functions(read.get("functions")),
+				read.get("keying") == REACH_KEYING)
+			for read in reads
+		]
+		wanted = [record[:3] + (reach,) for record in records for reach in {record[3], True}]
+		keys = list(dict.fromkeys(key for key in wanted if key not in self._code_keys))
 		if keys:
 			self.key_code(keys)
 
@@ -724,7 +551,7 @@ class Runner:
 	# ================
 	def sources_key(self, recorded: dict | None) -> str:
 		if recorded is None:
-			return "unrecorded"
+			return UNRECORDED
 		digest = hashlib.sha256()
 		# A root keys under the text its record was taken with (rootKeys,
 		# portable_journal), in that text's order, and is read where it is now.
@@ -734,7 +561,7 @@ class Runner:
 			digest.update(f"root\0{label}\0{self.root_fingerprint(located)}\n".encode("utf-8"))
 		for path in sorted(recorded.get("files", {})):
 			target = Path(path)
-			key = variant_stamp.file_key(target, True) if target.is_file() else "gone"
+			key = variant_stamp.file_key(target, True) if target.is_file() else GONE
 			digest.update(f"file\0{path}\0{key}\n".encode("utf-8"))
 		return digest.hexdigest()
 
@@ -754,36 +581,45 @@ class Runner:
 			functions: dict[str, list[str]] | None = None) -> dict:
 		own = str(self.variant.resolve())
 		checkout = self.code_root.resolve()
-		roots: set[str] = set()
-		files: dict[str, str] = {}
+		resolved = [path for path in (resolved_read(raw) for raw in reads) if path is not None]
+		classes = [found for found in (self.read_class(path, own, checkout) for path in resolved) if found is not None]
+		roots = {value for kind, value in classes if kind == ROOT_READ}
 		locations = {code_location(Path(path), checkout) for path in code}
+		locations |= {value for kind, value in classes if kind == CODE_READ}
 		modules = {code_location(Path(path), checkout) for path in imported}
-		for raw in reads:
-			try:
-				path = Path(raw).resolve()
-			except (OSError, RuntimeError):
-				continue
-			text = str(path)
-			if text.startswith(own) or is_installed_code(text) or "__pycache__" in path.parts:
-				continue
-			owner = next((root for root in self.roots if path == root or root in path.parents), None)
-			if owner is not None:
-				roots.add(variant_stamp.portable_path(owner, self.variant))
-			elif checkout == path or checkout in path.parents:
-				if path.is_file():
-					# A module's source is opened by its import, which is not a
-					# sign it ran; monitoring says which code did.
-					(modules if path.suffix == ".py" else locations).add(code_location(path, checkout))
-			elif path.is_file():
-				files[text] = variant_stamp.file_key(path, True)
+		modules |= {value for kind, value in classes if kind == MODULE_READ}
+		files = {str(path): variant_stamp.file_key(path, True) for kind, path in classes if kind == FILE_READ}
 		started = {
 			code_location(Path(path), checkout): sorted(names)
-			for path, names in (functions or {}).items() if Path(path).suffix == ".py"
+			for path, names in (functions or {}).items() if Path(path).suffix == PYTHON_SUFFIX
 		}
 		return {
 			"roots": sorted(roots), "code": sorted(locations), "imported": sorted(modules - locations),
 			"files": files, "functions": dict(sorted(started.items())), "keying": REACH_KEYING,
 		}
+
+	# ================
+	# read_class
+	#
+	# What one resolved path a run read is to the journal, with the value
+	# it records: a source root (the root, portable), a checkout data file
+	# (its location), a checkout module (its location: a module's source is
+	# opened by its import, which is not a sign it ran; monitoring says
+	# which code did), a loose file (the path). None for the variant's own
+	# files, installed code, compiled caches and paths that are no file.
+	# ================
+	def read_class(self, path: Path, own: str, checkout: Path) -> tuple | None:
+		text = str(path)
+		if text.startswith(own) or is_installed_code(text) or COMPILED_CACHE in path.parts:
+			return None
+		owner = next((root for root in self.roots if path == root or root in path.parents), None)
+		if owner is not None:
+			return ROOT_READ, variant_stamp.portable_path(owner, self.variant)
+		if not path.is_file():
+			return None
+		if checkout != path and checkout not in path.parents:
+			return FILE_READ, path
+		return (MODULE_READ if path.suffix == PYTHON_SUFFIX else CODE_READ), code_location(path, checkout)
 
 	# ================
 	# classify_pin
@@ -804,15 +640,15 @@ class Runner:
 		inside = checkout == resolved or checkout in resolved.parents
 		location = code_location(resolved, checkout) if inside else str(resolved)
 		code, files = set(recorded["code"]), dict(recorded["files"])
-		if published_ids.observation_key(pin) is None:
-			if inside:
-				code.add(location)
-			elif resolved.is_file():
-				files[location] = variant_stamp.file_key(resolved, True)
-			return {**recorded, "code": sorted(code), "files": files}
-		code.discard(location)
-		files.pop(location, None)
-		return {**recorded, "code": sorted(code), "files": files, "pin": pin}
+		if published_ids.observation_key(pin) is not None:
+			code.discard(location)
+			files.pop(location, None)
+			return {**recorded, "code": sorted(code), "files": files, PIN_PART: pin}
+		if inside:
+			code.add(location)
+		elif resolved.is_file():
+			files[location] = variant_stamp.file_key(resolved, True)
+		return {**recorded, "code": sorted(code), "files": files}
 
 	# ================
 	# key_parts
@@ -830,7 +666,7 @@ class Runner:
 				**recorded_reads,
 				"roots": sorted(set(recorded_reads.get("roots", [])) | set(step["roots"])),
 			}
-		code = "unrecorded" if recorded_reads is None else self.recorded_code_key(
+		code = UNRECORDED if recorded_reads is None else self.recorded_code_key(
 			recorded_reads.get("code", []), recorded_reads.get("imported", []), recorded_reads.get("functions"),
 			recorded_reads.get("keying") == REACH_KEYING
 		)
@@ -843,8 +679,8 @@ class Runner:
 		}
 		# Only a step that asked the pin questions has the part, so no other
 		# step's key moves with it.
-		if recorded_reads is not None and recorded_reads.get("pin"):
-			parts["pin"] = published_ids.observation_key(recorded_reads["pin"]) or "whole"
+		if recorded_reads is not None and recorded_reads.get(PIN_PART):
+			parts[PIN_PART] = published_ids.observation_key(recorded_reads[PIN_PART]) or WHOLE_PIN
 		return parts
 
 	# ================
@@ -873,28 +709,37 @@ class Runner:
 		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
 		self.key_journal_code()
 		for step, entry in zip(self.steps[:self.matched], self.journal):
-			now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), tree)
-			if parts_key(step["name"], now) == entry.get("key"):
-				lines.append((step["name"], "current"))
-			else:
-				was = entry.get("parts") or {}
-				moved = [name for name in now if was.get(name) != now[name]] if was else ["result not journaled"]
-				lines.append((step["name"], "stale: " + ", ".join(moved)))
+			lines.append((step["name"], self.placed_verdict(step, entry, state, tree)))
 			state = chain(state, entry["effect"])
 			tree.apply(entry["effect"])
-		for step in self.steps[self.matched:]:
-			entry = self.behind.get(step["name"])
-			if entry is None:
-				lines.append((step["name"], "new in the step list: runs"))
-				continue
-			# What the steps in front of it will leave is not known until they
-			# settle, so only the parts that do not depend on the tree are judged.
-			now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), None)
-			was = entry.get("parts") or {}
-			moved = [name for name in now if name != "state" and was.get(name) != now[name]] if was else ["result not journaled"]
-			lines.append((step["name"], "stale: " + ", ".join(moved) if moved
-				else "moved in the step list: laid back from the store if what it read is unchanged"))
-		return lines
+		return lines + [(step["name"], self.behind_verdict(step, state)) for step in self.steps[self.matched:]]
+
+	# ================
+	# placed_verdict
+	# ================
+	def placed_verdict(self, step: dict, entry: dict, state: str, tree) -> str:
+		"""The verdict of a step that keeps its place in the list, against the tree in front of it."""
+		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), tree)
+		if parts_key(step["name"], now) == entry.get("key"):
+			return CURRENT
+		return STALE_PREFIX + ", ".join(moved_parts(entry.get("parts") or {}, now))
+
+	# ================
+	# behind_verdict
+	#
+	# The verdict of a step behind a change in the list. What the steps in
+	# front of it will leave is not known until they settle, so only the
+	# parts that do not depend on the tree are judged.
+	# ================
+	def behind_verdict(self, step: dict, state: str) -> str:
+		entry = self.behind.get(step["name"])
+		if entry is None:
+			return "new in the step list: runs"
+		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), None)
+		moved = moved_parts(entry.get("parts") or {}, now, skip=(STATE_PART,))
+		if moved:
+			return STALE_PREFIX + ", ".join(moved)
+		return "moved in the step list: laid back from the store if what it read is unchanged"
 
 	# ================
 	# begin
@@ -909,6 +754,9 @@ class Runner:
 		with action_deadline.Watch("begin", tree_state_root(self.variant)):
 			return self.begin_action(force)
 
+	# ================
+	# begin_action
+	# ================
 	def begin_action(self, force: bool = False):
 		# What an earlier build kept and never took back is stale now.
 		variant_reuse.clear(self.variant)
@@ -916,21 +764,10 @@ class Runner:
 		if self.fresh:
 			self.first = 0
 			return
-		# A changed step list ends what can replay at the last shared
-		# step; the rollback below undoes every recorded step from there.
-		first = self.matched if self.matched < len(self.steps) or self.matched < len(self.journal) else len(self.steps)
-		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
 		started = time.perf_counter()
 		self.key_journal_code()
 		coded = time.perf_counter()
-		for index, (step, entry) in enumerate(zip(self.steps[:self.matched], self.journal)):
-			# Over a prefix that still matches, every earlier result is the
-			# journal's, so the arguments they supplied are the recorded ones.
-			if entry.get("key") != self.key_of(step, entry.get("reads"), state, entry.get("laterKey", ""), tree):
-				first = index
-				break
-			state = chain(state, entry["effect"])
-			tree.apply(entry["effect"])
+		first = self.held_steps()
 		keyed = time.perf_counter()
 		dirty = self.dirty_step()
 		if dirty is not None and dirty < first:
@@ -948,23 +785,39 @@ class Runner:
 		)
 
 	# ================
+	# held_steps
+	#
+	# How many steps, from the front, keep both their place in the list
+	# and their key. A changed step list ends what can replay at the last
+	# shared step (matched); the rollback undoes every recorded step from
+	# the count returned. Over a prefix that still matches, every earlier
+	# result is the journal's, so the arguments they supplied are the
+	# recorded ones.
+	# ================
+	def held_steps(self) -> int:
+		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
+		held = 0
+		while held < self.matched and self.entry_holds(held, state, tree):
+			state = chain(state, self.journal[held]["effect"])
+			tree.apply(self.journal[held]["effect"])
+			held += 1
+		return held
+
+	# ================
+	# entry_holds
+	# ================
+	def entry_holds(self, index: int, state: str, tree) -> bool:
+		step, entry = self.steps[index], self.journal[index]
+		return entry.get("key") == self.key_of(step, entry.get("reads"), state, entry.get("laterKey", ""), tree)
+
+	# ================
 	# final_state
 	#
 	# ({relative path: sha} the journal's build left, each path's
 	# owning step index).
 	# ================
 	def final_state(self) -> tuple[dict[str, str], dict[str, int]]:
-		state: dict[str, str] = {}
-		owners: dict[str, int] = {}
-		for index, entry in enumerate(self.journal or []):
-			for relative, sha in entry["effect"]:
-				if sha is None:
-					state.pop(relative, None)
-					owners.pop(relative, None)
-				else:
-					state[relative] = sha
-					owners[relative] = index
-		return state, owners
+		return effects_state(self.journal or [])
 
 	# ================
 	# dirty_step
@@ -986,28 +839,34 @@ class Runner:
 	def dirty_step(self) -> int | None:
 		expected, owners = self.final_state()
 		ledger = variant_settle.load_ledger(variant_settle.ledger_path(self.variant))
+		files = variant_settle.content_files(self.variant)
+		for relative, absolute, _ in [item for item in files if item[0] not in expected]:
+			absolute.unlink(missing_ok=True)
+			self.touched.add(relative)
+		recorded = [item for item in files if item[0] in expected]
+		changed = [item[0] for item in recorded if not self.holds_recorded(ledger, item, expected[item[0]])]
+		seen = {relative for relative, _, _ in files}
+		missing = [relative for relative in owners if relative not in seen]
 		dirty: int | None = None
-		seen: set[str] = set()
-		for relative, absolute, stat in variant_settle.content_files(self.variant):
-			seen.add(relative)
-			sha = expected.get(relative)
-			if sha is None:
-				absolute.unlink(missing_ok=True)
-				self.touched.add(relative)
-				continue
-			known = ledger.get(relative)
-			# The ledger vouches for a file only for the bytes the journal
-			# expects: a matching time over another digest is no match.
-			if known and known[0] == stat.st_size and known[1] == stat.st_mtime_ns and known[2] == sha:
-				continue
-			if variant_blobs.identity_digest(self.variant, absolute, stat) != sha:
-				dirty = self.repair(relative, sha, owners[relative], dirty)
-		for relative, index in owners.items():
-			if relative not in seen:
-				dirty = self.repair(relative, expected[relative], index, dirty)
+		for relative in changed + missing:
+			dirty = self.repair(relative, expected[relative], owners[relative], dirty)
 		if self.repaired:
 			print(f"variant: tree check laid {self.repaired} changed or missing files back from the store", flush=True)
 		return dirty
+
+	# ================
+	# holds_recorded
+	#
+	# Whether a tree file holds the bytes the journal names. The ledger
+	# vouches for a file only for the bytes the journal expects: a
+	# matching time over another digest is no match, and the file is
+	# hashed.
+	# ================
+	def holds_recorded(self, ledger: dict, item: tuple, sha: str) -> bool:
+		relative, absolute, stat = item
+		if variant_settle.trusted_digest(ledger, relative, stat.st_size, stat.st_mtime_ns) == sha:
+			return True
+		return variant_blobs.identity_digest(self.variant, absolute, stat) == sha
 
 	# ================
 	# repair
@@ -1032,38 +891,16 @@ class Runner:
 	# the walk forward starts from exactly the recorded prefix.
 	# ================
 	def rollback(self, first: int) -> int:
-		# The tree as it stood before step first, and every path a later
-		# step touched: each goes straight to that state (a file two undone
-		# steps changed is not laid back once and then stashed). A file
-		# whose blob no longer holds its bytes cannot be laid back: the
-		# step that wrote it is undone too, and the walk starts there.
-		while True:
-			before_first: dict[str, str] = {}
-			owner: dict[str, int] = {}
-			for index, entry in enumerate((self.journal or [])[:first]):
-				for relative, sha in entry["effect"]:
-					if sha is None:
-						before_first.pop(relative, None)
-					else:
-						before_first[relative] = sha
-						owner[relative] = index
-			touched: dict[str, None] = {}
-			for entry in (self.journal or [])[first:]:
-				for relative, _ in entry["effect"]:
-					touched[relative] = None
-			lost = [owner[relative] for relative in touched
-				if relative in before_first and not variant_blobs.blob_intact(self.variant, before_first[relative])]
-			if not lost:
-				break
+		# A file whose blob no longer holds its bytes cannot be laid back:
+		# the step that wrote it is undone too, and the walk starts there.
+		before_first, touched, lost = self.undo_plan(first)
+		while lost:
 			first = min(lost)
+			before_first, touched, lost = self.undo_plan(first)
 		self.touched.update(touched)
-		removed = set()
-		for relative in touched:
-			sha = before_first.get(relative)
-			if sha is None:
-				removed.add(relative)
-			else:
-				variant_blobs.lay_blob(self.variant, sha, self.variant / relative)
+		for relative in [relative for relative in touched if relative in before_first]:
+			variant_blobs.lay_blob(self.variant, before_first[relative], self.variant / relative)
+		removed = {relative for relative in touched if relative not in before_first}
 		# Kept, not deleted: a rerun step that lays the same file again
 		# takes it back (variant_reuse.py, #4337).
 		for relative in variant_reuse.stash_folders(self.variant, removed, variant_settle.CONTENT_ROOT):
@@ -1071,15 +908,25 @@ class Runner:
 		for relative in removed:
 			variant_reuse.stash(self.variant, relative)
 		# Directories the undone steps leave empty go with them.
-		content = self.variant / variant_settle.CONTENT_ROOT
-		if content.is_dir():
-			for folder, _, _ in os.walk(content, topdown=False):
-				if Path(folder) != content:
-					try:
-						Path(folder).rmdir()
-					except OSError:
-						pass
+		remove_empty_folders(self.variant / variant_settle.CONTENT_ROOT)
 		return first
+
+	# ================
+	# undo_plan
+	#
+	# What undoing the steps from `first` takes: the tree as it stood
+	# before step first, every path a later step touched (each goes
+	# straight to that state: a file two undone steps changed is not laid
+	# back once and then stashed), and the owning steps of the files whose
+	# blobs are gone.
+	# ================
+	def undo_plan(self, first: int) -> tuple[dict[str, str], dict[str, None], list[int]]:
+		journal = self.journal or []
+		before_first, owner = effects_state(journal[:first])
+		touched = dict.fromkeys(relative for entry in journal[first:] for relative, _ in entry["effect"])
+		kept = [relative for relative in touched if relative in before_first]
+		lost = [owner[relative] for relative in kept if not variant_blobs.blob_intact(self.variant, before_first[relative])]
+		return before_first, touched, lost
 
 	# ================
 	# result
@@ -1091,42 +938,57 @@ class Runner:
 	# key moved runs, recording a fresh effect.
 	# ================
 	def result(self, index: int):
-		# The whole action is under the deadline (action_deadline.py): key
-		# evaluation, the snapshot, the importer, the effect record, the
-		# blob store and the checkpoint, not the importer alone. The
-		# driver's budget (--budget) arms alongside it for the phases the
-		# deadline does not name.
 		name = self.steps[index]["name"]
 		started = time.perf_counter()
 		self.budget.arm(f"step {name}")
-		profiler = None
-		if self.profile == name:
-			import cProfile
-			profiler = cProfile.Profile()
+		profiler = cProfile.Profile() if self.profile == name else None
+		if profiler is not None:
 			profiler.enable()
 		try:
-			with action_deadline.Watch(name, tree_state_root(self.variant)):
-				build_progress.begin_step(name)
-				try:
-					value, how = self.settle_step(index)
-				finally:
-					build_progress.end_step()
-				if how == "ran":
-					self.checkpoint()
+			value, how = self.watched_step(index)
 		finally:
 			self.budget.disarm()
-			if profiler is not None:
-				profiler.disable()
-				import io
-				import pstats
-				stream = io.StringIO()
-				pstats.Stats(profiler, stream=stream).sort_stats("cumulative").print_stats(25)
-				print(f"profile of step {name}:\n{stream.getvalue()}", flush=True)
+			print_profile(name, profiler)
 		# One line a step, so a slow build names the step that cost it (#4251).
 		print(f"step {name}: {how} in {time.perf_counter() - started:.1f} s", flush=True)
 		if name == self.stop_after:
 			raise StepReached(name)
 		return value
+
+	# ================
+	# watched_step
+	#
+	# One step under the action deadline (action_deadline.py): key
+	# evaluation, the snapshot, the importer, the effect record, the blob
+	# store and the checkpoint, not the importer alone. The driver's
+	# budget (--budget) arms alongside it for the phases the deadline does
+	# not name.
+	# ================
+	def watched_step(self, index: int):
+		name = self.steps[index]["name"]
+		with action_deadline.Watch(name, tree_state_root(self.variant)):
+			return self.checkpointed_step(index)
+
+	# ================
+	# checkpointed_step
+	# ================
+	def checkpointed_step(self, index: int):
+		"""One step settled; a step that ran is journaled at once (checkpoint)."""
+		value, how = self.named_step(index)
+		if how == RAN:
+			self.checkpoint()
+		return value, how
+
+	# ================
+	# named_step
+	# ================
+	def named_step(self, index: int):
+		"""One step settled, with the build's progress naming it while it runs."""
+		build_progress.begin_step(self.steps[index]["name"])
+		try:
+			return self.settle_step(index)
+		finally:
+			build_progress.end_step()
 
 	# ================
 	# settle_step
@@ -1136,60 +998,104 @@ class Runner:
 	# ================
 	def settle_step(self, index: int):
 		step = self.steps[index]
-		if self.fresh:
-			entry = None
-		elif index < self.matched:
-			entry = self.journal[index]
-		else:
-			# Behind a change in the step list: judged below by its own key,
-			# against the tree the steps in front of it really left.
-			entry = self.behind.get(step["name"])
+		entry = self.recorded_entry(index)
 		if entry is not None and index < self.first:
-			if self.legacy_staging is not None and step["later"]:
-				entry = self.modern_entry(step, entry, tuple(step["later"]()))
-			self.records.append(self.reached_entry(step, entry))
-			self.advance(entry["effect"])
-			return variant_codec.decode_result(entry["result"], self.variant), "current"
+			return self.keep_step(step, entry), CURRENT
 		# Every earlier step is settled, so their results are in hand.
 		later = tuple(step["later"]()) if step["later"] else ()
-		later_key = arguments_digest(later, (self.variant, self.code_root, *self.roots)) if later else ""
+		later_key = arguments_digest(later, self.key_roots()) if later else ""
 		if entry is not None:
 			entry = self.modern_entry(step, entry, later)
 		now = None if entry is None else self.key_parts(step, entry.get("reads"), self.state, later_key, self.tree)
-		# A replay lays the effect from the store; with a blob gone it
-		# cannot, so the step runs (a cleared or damaged store).
-		if now is not None and entry.get("key") == parts_key(step["name"], now) and variant_blobs.blobs_present(self.variant, entry["effect"]):
-			for relative, sha in entry["effect"]:
-				self.touched.add(relative)
-				target = self.variant / relative
-				if sha is None:
-					target.unlink(missing_ok=True)
-				else:
-					variant_blobs.lay_blob(self.variant, sha, target)
-			self.records.append(self.reached_entry(step, entry))
-			self.advance(entry["effect"])
-			return variant_codec.decode_result(entry["result"], self.variant), "replayed"
+		if now is not None and self.replayable(step, entry, now):
+			return self.replay_step(step, entry), REPLAYED
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
-			was = entry.get("parts") or {}
-			moved = [name for name in now if was.get(name) != now[name]] if was else ["result not journaled"]
-			print(f"step {step['name']}: stale: {', '.join(moved)}", flush=True)
+			moved = moved_parts(entry.get("parts") or {}, now)
+			print(f"step {step['name']}: {STALE_PREFIX}{', '.join(moved)}", flush=True)
+		return self.run_step(step, later, later_key), RAN
+
+	# ================
+	# recorded_entry
+	# ================
+	def recorded_entry(self, index: int) -> dict | None:
+		"""The journal's entry for a step: by place while the lists match, by name behind a change."""
+		if self.fresh:
+			return None
+		if index < self.matched:
+			return self.journal[index]
+		# Behind a change in the step list: judged by its own key, against
+		# the tree the steps in front of it really left.
+		return self.behind.get(self.steps[index]["name"])
+
+	# ================
+	# keep_step
+	# ================
+	def keep_step(self, step: dict, entry: dict):
+		"""A step in front of the first moved one: the journal's word is enough."""
+		if self.legacy_staging is not None and step["later"]:
+			entry = self.modern_entry(step, entry, tuple(step["later"]()))
+		self.records.append(self.reached_entry(step, entry))
+		self.advance(entry["effect"])
+		return variant_codec.decode_result(entry["result"], self.variant)
+
+	# ================
+	# replayable
+	#
+	# Whether a step's key still matches and the store can lay its effect.
+	# A replay lays the effect from the store; with a blob gone it cannot,
+	# so the step runs (a cleared or damaged store).
+	# ================
+	def replayable(self, step: dict, entry: dict, now: dict) -> bool:
+		if entry.get("key") != parts_key(step["name"], now):
+			return False
+		return variant_blobs.blobs_present(self.variant, entry["effect"])
+
+	# ================
+	# replay_step
+	# ================
+	def replay_step(self, step: dict, entry: dict):
+		"""A step whose key held: its recorded effect laid onto the rolled-back tree."""
+		for relative, sha in entry["effect"]:
+			self.lay_row(relative, sha)
+		self.records.append(self.reached_entry(step, entry))
+		self.advance(entry["effect"])
+		return variant_codec.decode_result(entry["result"], self.variant)
+
+	# ================
+	# lay_row
+	# ================
+	def lay_row(self, relative: str, sha: str | None) -> None:
+		self.touched.add(relative)
+		target = self.variant / relative
+		if sha is None:
+			target.unlink(missing_ok=True)
+			return
+		variant_blobs.lay_blob(self.variant, sha, target)
+
+	# ================
+	# run_step
+	#
+	# A step whose key moved: its importer run with the recorders on, the
+	# effect taken from the tree's snapshot view, and the record the next
+	# build judges it by.
+	# ================
+	def run_step(self, step: dict, later: tuple, later_key: str):
 		arguments = step["arguments"] + later
 		started = time.perf_counter()
 		if self.view is None:
 			self.view = variant_snapshot.SnapshotView(self.variant)
 		before = self.view.copy()
 		viewed = time.perf_counter()
-		value, reads, code, imported, functions, tree_reads = record_run(
+		value, reads, code, imported, functions, tree_reads = variant_recorder.record_run(
 			lambda: step["function"](*arguments), self.variant
 		)
 		ran = time.perf_counter()
-		log = _last_run["writes"]
-		if log is not None and log.opaque is None and any(
-				os.path.normcase(path).startswith(root) and not child_outputs.read_only_package(path, root)
-				for path in code for root in variant_tree_reads.PACKAGE_CODE):
-			log.opaque = "ran installed package code"
+		last = variant_recorder.last_run()
+		log = last["writes"]
+		if log is not None and log.opaque is None and ran_package_code(code):
+			log.opaque = PACKAGE_CODE_RAN
 		self.view.advance(log)
 		effect = effect_between(self.variant, before, self.view.copy())
 		# Said per step, so a slow step names whether the importer or the
@@ -1197,29 +1103,38 @@ class Runner:
 		print(
 			f"step {step['name']}: importer {ran - viewed:.1f} s, effect {time.perf_counter() - ran:.1f} s "
 			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'})"
-			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > 0.05 else "")
+			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > SNAPSHOT_NOTE_SECONDS else "")
 			# Why the step stays chained to every earlier one (#4337).
-			+ (f", reads unknown: {_last_run['readsUnknown']}" if _last_run.get("readsUnknown") else ""),
+			+ (f", reads unknown: {last['readsUnknown']}" if last.get("readsUnknown") else ""),
 			flush=True,
 		)
-		classified = self.classify_pin(self.classify_reads(reads, code, imported, functions), _last_run.get("pin", ()))
+		classified = self.classify_pin(self.classify_reads(reads, code, imported, functions), last.get("pin", ()))
 		classified["tree"] = tree_reads
-		try:
-			encoded = variant_codec.encode_result(value, self.variant)
-			parts = self.key_parts(step, classified, self.state, later_key, self.tree)
-			key = parts_key(step["name"], parts)
-		except variant_codec.Unrecordable as refusal:
-			# Said, not silent: the skills step reran on every build for an
-			# int-keyed summary nobody saw (#4251).
-			print(f"step {step['name']}: not journaled ({refusal}); it runs on every build", flush=True)
-			encoded, key, parts = None, None, None
+		encoded, key, parts = self.journaled(step, value, classified, later_key)
 		self.touched.update(relative for relative, _ in effect)
 		self.advance(effect)
 		self.records.append({
 			"name": step["name"], "key": key, "parts": parts, "reads": classified, "effect": effect,
 			"result": encoded, "laterKey": later_key,
 		})
-		return value, "ran"
+		return value
+
+	# ================
+	# journaled
+	#
+	# A run's result, key and key parts as the journal holds them, or
+	# three Nones for a result it cannot hold: the step then runs on every
+	# build. Said, not silent: the skills step reran on every build for an
+	# int-keyed summary nobody saw (#4251).
+	# ================
+	def journaled(self, step: dict, value, classified: dict, later_key: str) -> tuple:
+		try:
+			encoded = variant_codec.encode_result(value, self.variant)
+			parts = self.key_parts(step, classified, self.state, later_key, self.tree)
+			return encoded, parts_key(step["name"], parts), parts
+		except variant_codec.Unrecordable as refusal:
+			print(f"step {step['name']}: not journaled ({refusal}); it runs on every build", flush=True)
+			return None, None, None
 
 	# ================
 	# reached_entry
@@ -1251,6 +1166,18 @@ class Runner:
 		self.tree.apply(effect)
 
 	# ================
+	# write_journal
+	# ================
+	def write_journal(self, partial: bool) -> None:
+		"""The digests kept between builds, then the journal of the steps settled so far."""
+		variant_blobs.save_digests(self.variant)
+		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
+		body = {"arguments": self.arguments, "steps": self.records}
+		if partial:
+			body["partial"] = True
+		state_document.write_document(journal_path(self.variant), JOURNAL_FORMAT, JOURNAL_FIELD, body, JOURNAL_VERSION)
+
+	# ================
 	# checkpoint
 	#
 	# The steps settled so far, journaled as a partial build after each
@@ -1262,12 +1189,7 @@ class Runner:
 	# checkpoint lacks except their records, which the next one carries.
 	# ================
 	def checkpoint(self):
-		variant_blobs.save_digests(self.variant)
-		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
-		state_document.write_document(
-			journal_path(self.variant), JOURNAL_FORMAT, "journal",
-			{"arguments": self.arguments, "steps": self.records, "partial": True}, JOURNAL_VERSION
-		)
+		self.write_journal(partial=True)
 
 	# ================
 	# finish
@@ -1279,13 +1201,11 @@ class Runner:
 		with action_deadline.Watch("finish", tree_state_root(self.variant)):
 			return self.finish_action()
 
+	# ================
+	# finish_action
+	# ================
 	def finish_action(self):
-		variant_blobs.save_digests(self.variant)
-		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
-		state_document.write_document(
-			journal_path(self.variant), JOURNAL_FORMAT, "journal",
-			{"arguments": self.arguments, "steps": self.records}, JOURNAL_VERSION
-		)
+		self.write_journal(partial=False)
 		# The ledger the next build's verification trusts is settled here,
 		# over the tree the journal now describes: a fresh build records the
 		# whole tree, any other only the folders it wrote (the build's own
@@ -1296,4 +1216,4 @@ class Runner:
 		# are unreachable (variant_blobs.prune_unnamed).
 		removed, freed = variant_blobs.prune_unnamed(self.variant, variant_blobs.named_blobs(self.records))
 		if removed:
-			print(f"variant: dropped {removed} blob(s) the journal no longer names ({freed / 1048576:.1f} MB)", flush=True)
+			print(f"variant: dropped {removed} blob(s) the journal no longer names ({freed / MEBIBYTE:.1f} MB)", flush=True)

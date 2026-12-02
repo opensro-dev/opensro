@@ -295,8 +295,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	if control.resume and not runner.resumed:
 		raise SystemExit(f"--resume: {variant} holds no checkpoint of a stopped build with these arguments")
 	if explain:
-		for name, verdict in runner.explain():
-			log(f"step {name}: {verdict}")
+		log_verdicts(runner)
 		control.budget.disarm()
 		return None
 	runner.begin(force)
@@ -306,12 +305,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		# nothing, as it always did.
 		clear_content(variant, native)
 	out.mkdir(parents=True, exist_ok=True)
-	for name in LINKED_FILES:
-		source = native.parent / name
-		if not source.is_file():
-			raise SystemExit(f"{source} is missing; the variant needs the v1.150 client files")
-		if not (variant / name).exists():
-			link_file(source, variant / name)
+	link_client_files(native, variant)
 
 	def take(name):
 		return runner.result(runner.index(name))
@@ -429,6 +423,30 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 
 
 # ================
+# log_verdicts
+# ================
+def log_verdicts(runner):
+	"""Each step's verdict as the next build would reach it (--explain)."""
+	for name, verdict in runner.explain():
+		log(f"step {name}: {verdict}")
+
+
+# ================
+# link_client_files
+#
+# The v1.150 client files the variant shares with the native root, linked
+# where the variant lacks them; refused when the native root lacks one.
+# ================
+def link_client_files(native, variant):
+	sources = [native.parent / name for name in LINKED_FILES]
+	missing = [source for source in sources if not source.is_file()]
+	if missing:
+		raise SystemExit(f"{missing[0]} is missing; the variant needs the v1.150 client files")
+	for source in [source for source in sources if not (variant / source.name).exists()]:
+		link_file(source, variant / source.name)
+
+
+# ================
 # BuildControl
 #
 # How one invocation drives the steps (main's --budget, --step, --resume
@@ -462,9 +480,6 @@ def port_stock_enabled(environ=None):
 	return build_env.switch(PORT_STOCK_FLAG, environ)
 
 
-# ================
-# main
-# ================
 # ================
 # stamped_build
 #
@@ -520,6 +535,37 @@ def stamped_build(args, vsro_root, imported, variant):
 	return manifest
 
 
+# ================
+# locked_build
+#
+# The stamped build under the extraction lock: the outdoor builder reads
+# <variant>/extracted under the same lock, so it never sees a
+# half-rebuilt tree (#4337, PM point 1). Every second of the build sits
+# inside a named span, and a long one says it is alive (#4337, blind
+# spots B3/B4).
+# ================
+def locked_build(args, vsro_root, imported, variant):
+	with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
+		return stamped_build(args, vsro_root, imported, variant)
+
+
+# ================
+# interruption
+#
+# What an interrupted build leaves with: the interrupt itself, or the
+# budget's exit when the budget fired it. The budget named the action
+# and its phase as it fired; the step's transaction was discarded on the
+# way out.
+# ================
+def interruption(args, interrupt: KeyboardInterrupt) -> BaseException:
+	if not control_of(args).budget.expired:
+		return interrupt
+	return SystemExit(build_progress.BUDGET_EXIT)
+
+
+# ================
+# main
+# ================
 def main():
 	parser = argparse.ArgumentParser(description="Build the v1.150 + Alexandria game root (port-only, not native).")
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help="VSRO client folder")
@@ -553,19 +599,10 @@ def main():
 	if args.explain:
 		build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, explain=True, control=control_of(args))
 		return
-	# Every second of the build sits inside a named span, and a long one
-	# says it is alive (#4337, blind spots B3/B4).
 	try:
-		# The outdoor builder reads <variant>/extracted under this lock;
-		# it never sees a half-rebuilt tree (#4337, PM point 1).
-		with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
-			manifest = stamped_build(args, vsro_root, imported, variant)
-	except KeyboardInterrupt:
-		if not control_of(args).budget.expired:
-			raise
-		# The budget named the action and its phase as it fired; the
-		# step's transaction was discarded on the way out.
-		raise SystemExit(build_progress.BUDGET_EXIT)
+		manifest = locked_build(args, vsro_root, imported, variant)
+	except KeyboardInterrupt as interrupt:
+		raise interruption(args, interrupt)
 	if manifest is None:
 		return
 	log(f"tile remap {manifest['tileRemap']}, {manifest['mapFilesAdded']} map files, {manifest['dataFilesAdded']} data files")

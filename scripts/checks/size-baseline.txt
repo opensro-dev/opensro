@@ -48,6 +48,6 @@ scripts/build/world/buildOutdoorWorldRegionResources.mjs # one builder owner: re
 scripts/build/world/outdoorRegionLedger.mjs # one action-store owner: the SQLite records, CAS blobs, publication lock and the identity/stale analysis read each other's rows in one transaction shape; split on the store/identity boundary when next touched
 scripts/build/world/outdoorSharedStores.mjs # one shared-store owner: the object-usage aggregate, sector hashes and placement counts share one transactional delta; split on the aggregate/geometry boundary when next touched
 scripts/test/python/test_variant_steps.py # test file for the variant step runner; split with the runner's next real boundary
-scripts/variant/variant_steps.py # one variant-step runner: the journal digests, portable records and Runner share one current/stale/replay contract; split on the journal/runner boundary when next touched
+scripts/variant/variant_steps.py # one variant-step runner: the keys a step is judged by and the walk that settles it share the runner state; the journal and the recorder left it (#5087); split on the keys/walk boundary when next touched
 
 apps/client-next/src/engine/runtime/renderer/renderer.ts # GPU lifetime and ordered frame closure share one cohesive owner; splitting requires new mutable state plumbing.

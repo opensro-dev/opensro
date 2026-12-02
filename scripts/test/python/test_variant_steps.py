@@ -35,6 +35,7 @@ from variant import variant_blobs
 from core.prepare_client_resources import write_atomically
 from variant import variant_codec
 from variant import variant_settle
+from variant import variant_journal
 from variant import variant_steps
 
 
@@ -449,7 +450,7 @@ class VariantSteps(unittest.TestCase):
 		runner.begin()
 		with self.assertRaises(RuntimeError):
 			runner.result(0)
-		self.assertFalse(variant_steps.journal_path(self.variant).exists())
+		self.assertFalse(variant_journal.journal_path(self.variant).exists())
 
 	# ================
 	# test_a_failed_build_resumes_at_the_failed_step
@@ -476,7 +477,7 @@ class VariantSteps(unittest.TestCase):
 		steps = [one, ("two", two_body, ())]
 		with self.assertRaises(RuntimeError), contextlib.redirect_stdout(io.StringIO()):
 			run_build(self.variant, steps)
-		self.assertTrue(variant_steps.journal_path(self.variant).exists())
+		self.assertTrue(variant_journal.journal_path(self.variant).exists())
 		broken["on"] = False
 		output = io.StringIO()
 		with contextlib.redirect_stdout(output):
@@ -619,12 +620,12 @@ class VariantSteps(unittest.TestCase):
 		try:
 			self.assertEqual(explain(), [("step", "no usable journal: every step runs")])
 			run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=repo)
-			journal = variant_steps.journal_path(self.variant).read_bytes()
+			journal = variant_journal.journal_path(self.variant).read_bytes()
 			self.assertEqual(explain(), [("step", "current")])
 			(scripts / "helper.py").write_text("def used():\n\treturn 3\n", encoding="utf-8")
 			self.assertEqual(explain(), [("step", "stale: code")])
 			self.assertEqual(stepmod.CALLS["n"], 1)
-			self.assertEqual(variant_steps.journal_path(self.variant).read_bytes(), journal)
+			self.assertEqual(variant_journal.journal_path(self.variant).read_bytes(), journal)
 		finally:
 			for name in ("stepmod", "helper", "rarely"):
 				sys.modules.pop(name, None)

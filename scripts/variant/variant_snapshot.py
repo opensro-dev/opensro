@@ -61,6 +61,8 @@ SINGLE_LINK = 1
 NO_FILE = (None, None)
 # A snapshot row's size and time: what says whether a file changed.
 IDENTITY_FIELDS = 2
+# A snapshot row's absolute path, after them.
+PATH_FIELD = 2
 
 
 # ================

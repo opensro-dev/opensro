@@ -91,7 +91,28 @@ CONTENT_ROOT = "extracted"
 # variant build: laterClientImports.mjs runs their importers after the
 # variant is settled, and the server game data reads them from there.
 ASSET_BUILD_FOLDERS = frozenset((OPTIONAL_TELEPORT_FOLDER,))
+# The full verification runs when this is VERIFY_ON, with VERIFY_THREADS
+# files read at once.
 VERIFY_ENV = "SRO_VERIFY_VARIANT_TREE"
+VERIFY_ON = "1"
+VERIFY_THREADS = 16
+# A shard's file name: the head of its folder's SHA-256.
+SHARD_NAME_HEX = 24
+SHARD_SUFFIX = ".json"
+# A ledger entry is [size, mtime_ns, sha256].
+ENTRY_SIZE = 0
+ENTRY_MTIME = 1
+ENTRY_SHA = 2
+# An index record of one folder is [file count, content digest, shard digest].
+GROUP_FILES = 0
+GROUP_SHARD = 2
+# A file no other name shares: the only kind settle re-times.
+SINGLE_LINK = 1
+# What a recorded directory did since the index was written.
+DIRECTORY_CHANGED = "changed"
+DIRECTORY_GONE = "is gone"
+# How many files settle hashes at once unless told.
+DEFAULT_JOBS = 8
 
 
 # ================
@@ -116,7 +137,7 @@ def group_of(relative: str) -> str:
 # shard_name
 # ================
 def shard_name(group: str) -> str:
-	return hashlib.sha256(group.encode("utf-8")).hexdigest()[:24] + ".json"
+	return hashlib.sha256(group.encode("utf-8")).hexdigest()[:SHARD_NAME_HEX] + SHARD_SUFFIX
 
 
 # ================
@@ -169,7 +190,7 @@ def load_shard(variant_root: Path, group: str, index: dict) -> dict | None:
 		data = (ledger_path(variant_root).parent / shard_name(group)).read_bytes()
 	except OSError:
 		return None
-	if hashlib.sha256(data).hexdigest() != recorded[2]:
+	if hashlib.sha256(data).hexdigest() != recorded[GROUP_SHARD]:
 		return None
 	try:
 		document = json.loads(data)
@@ -225,11 +246,11 @@ def load_ledger(path: Path) -> dict[str, list]:
 	if index is None:
 		legacy = tree_state_root(variant_root) / LEGACY_LEDGER
 		return state_document.read_document(legacy, LEDGER_FORMAT, "entries", LEGACY_LEDGER_VERSION) or {}
+	shards = [load_shard(variant_root, group, index) for group in index["groups"]]
+	if any(shard is None for shard in shards):
+		return {}
 	entries: dict[str, list] = {}
-	for group in index["groups"]:
-		shard = load_shard(variant_root, group, index)
-		if shard is None:
-			return {}
+	for shard in shards:
 		entries.update(shard)
 	return entries
 
@@ -270,25 +291,19 @@ def commit(variant_root: Path, previous: dict | None, grouped: dict[str, dict], 
 	folder = ledger_path(variant_root).parent
 	folder.mkdir(parents=True, exist_ok=True)
 	full = affected is None
+	redone = list(grouped if full else affected)
 	# The marker first: a commit that dies from here on is found and redone.
 	interrupted = pending_groups(variant_root, previous) or set()
-	writing = sorted(set(grouped if full else affected) | interrupted)
+	writing = sorted(set(redone) | interrupted)
 	state_document.write_document(pending_path(variant_root), PENDING_FORMAT, "pending", {"groups": writing})
 	groups = {} if full or previous is None else dict(previous["groups"])
 	recorded_groups = previous["groups"] if previous else {}
-	for group in (grouped if full else affected):
-		entries = grouped.get(group) or {}
-		if not entries:
-			groups.pop(group, None)
-			(folder / shard_name(group)).unlink(missing_ok=True)
-			continue
-		data = json.dumps({"entries": entries, "format": LEDGER_FORMAT, "group": group, "version": LEDGER_VERSION},
-			separators=(",", ":"), sort_keys=True).encode("utf-8")
-		sha = hashlib.sha256(data).hexdigest()
-		recorded = recorded_groups.get(group)
-		if recorded is None or recorded[2] != sha or not (folder / shard_name(group)).is_file():
-			state_document.write_atomically(folder / shard_name(group), data)
-		groups[group] = [len(entries), group_digest(entries), sha]
+	written = {
+		group: write_shard(folder, group, grouped.get(group) or {}, recorded_groups.get(group)) for group in redone
+	}
+	groups.update({group: record for group, record in written.items() if record is not None})
+	for group in [group for group, record in written.items() if record is None]:
+		groups.pop(group, None)
 	stats, top = directories
 	index = {
 		"groups": groups,
@@ -300,12 +315,42 @@ def commit(variant_root: Path, previous: dict | None, grouped: dict[str, dict], 
 	state_document.write_document(ledger_path(variant_root), INDEX_FORMAT, "index", index, LEDGER_VERSION)
 	pending_path(variant_root).unlink(missing_ok=True)
 	if full:
-		names = {shard_name(group) for group in groups} | {INDEX_NAME, PENDING_NAME}
-		for stale in folder.iterdir():
-			if stale.name not in names and stale.suffix == ".json":
-				stale.unlink(missing_ok=True)
-		(tree_state_root(variant_root) / LEGACY_LEDGER).unlink(missing_ok=True)
+		drop_unnamed_shards(variant_root, groups)
 	return index
+
+
+# ================
+# write_shard
+#
+# One folder's shard, written unless the recorded one already holds these
+# bytes. Returns the folder's index record, or None for a folder now
+# empty, whose shard leaves.
+# ================
+def write_shard(folder: Path, group: str, entries: dict, recorded: list | None) -> list | None:
+	path = folder / shard_name(group)
+	if not entries:
+		path.unlink(missing_ok=True)
+		return None
+	data = json.dumps({"entries": entries, "format": LEDGER_FORMAT, "group": group, "version": LEDGER_VERSION},
+		separators=(",", ":"), sort_keys=True).encode("utf-8")
+	sha = hashlib.sha256(data).hexdigest()
+	if recorded is None or recorded[GROUP_SHARD] != sha or not path.is_file():
+		state_document.write_atomically(path, data)
+	return [len(entries), group_digest(entries), sha]
+
+
+# ================
+# drop_unnamed_shards
+#
+# After a full record: the shards of folders that are gone, and the v1
+# ledger.
+# ================
+def drop_unnamed_shards(variant_root: Path, groups: dict) -> None:
+	folder = ledger_path(variant_root).parent
+	names = {shard_name(group) for group in groups} | {INDEX_NAME, PENDING_NAME}
+	for stale in [path for path in folder.iterdir() if path.name not in names and path.suffix == SHARD_SUFFIX]:
+		stale.unlink(missing_ok=True)
+	(tree_state_root(variant_root) / LEGACY_LEDGER).unlink(missing_ok=True)
 
 
 # ================
@@ -323,20 +368,27 @@ def directory_stats(variant_root: Path, under: str = "") -> tuple[dict, list]:
 	pending = [(str(start), under + "/" if under else "")]
 	while pending:
 		directory, prefix = pending.pop()
-		try:
-			listing = os.scandir(directory)
-		except (FileNotFoundError, NotADirectoryError):
-			continue
-		with listing:
-			for entry in listing:
-				if not entry.is_dir() or entry.is_symlink():
-					continue
-				if not prefix and entry.name in ASSET_BUILD_FOLDERS:
-					continue
-				relative = prefix + entry.name
-				stats[relative] = mtime_text(entry.path)
-				pending.append((entry.path, relative + "/"))
+		children = child_directories(directory, prefix)
+		stats.update({relative: mtime_text(path) for relative, path in children})
+		pending.extend((path, relative + "/") for relative, path in children)
 	return stats, top_names(variant_root)
+
+
+# ================
+# child_directories
+#
+# (tree-relative path, absolute path) of each directory in one: no link,
+# and at the content root none of the asset build's folders. A directory
+# that is gone holds none.
+# ================
+def child_directories(directory: str, prefix: str) -> list[tuple[str, str]]:
+	try:
+		listing = os.scandir(directory)
+	except (FileNotFoundError, NotADirectoryError):
+		return []
+	with listing:
+		folders = [entry for entry in listing if entry.is_dir() and not entry.is_symlink()]
+	return [(prefix + entry.name, entry.path) for entry in folders if prefix or entry.name not in ASSET_BUILD_FOLDERS]
 
 
 # ================
@@ -347,6 +399,17 @@ def directory_stats(variant_root: Path, under: str = "") -> tuple[dict, list]:
 # ================
 def mtime_text(path) -> str:
 	return str(os.stat(path).st_mtime_ns)
+
+
+# ================
+# directory_moved
+# ================
+def directory_moved(content: Path, relative: str, mtime: str) -> str:
+	"""What a recorded directory did: "" when it keeps its time, else DIRECTORY_CHANGED or DIRECTORY_GONE."""
+	try:
+		return "" if mtime_text(content / relative) == mtime else DIRECTORY_CHANGED
+	except OSError:
+		return DIRECTORY_GONE
 
 
 # ================
@@ -371,8 +434,8 @@ def top_names(variant_root: Path) -> list[str]:
 # ================
 def trusted_digest(ledger: dict[str, list], relative: str, size: int, mtime_ns: int) -> str | None:
 	known = ledger.get(relative)
-	if known and known[0] == size and known[1] == mtime_ns:
-		return known[2]
+	if known and known[ENTRY_SIZE] == size and known[ENTRY_MTIME] == mtime_ns:
+		return known[ENTRY_SHA]
 	return None
 
 
@@ -424,13 +487,8 @@ def quick_difference(variant_root: Path) -> str | None:
 	if top_names(variant_root) != index.get("top"):
 		return "the content root's folders changed"
 	content = Path(variant_root) / CONTENT_ROOT
-	for relative, mtime in index["directories"].items():
-		try:
-			if mtime_text(content / relative) != mtime:
-				return f"{CONTENT_ROOT}/{relative} changed"
-		except OSError:
-			return f"{CONTENT_ROOT}/{relative} is gone"
-	return None
+	moves = ((relative, directory_moved(content, relative, mtime)) for relative, mtime in index["directories"].items())
+	return next((f"{CONTENT_ROOT}/{relative} {moved}" for relative, moved in moves if moved), None)
 
 
 # ================
@@ -441,31 +499,45 @@ def quick_difference(variant_root: Path) -> str | None:
 # time. A file the ledger lacks, one it names that is gone, one whose
 # bytes differ is named; None when all match.
 # ================
-VERIFY_THREADS = 16
-
-
 def ledger_difference(variant_root: Path) -> str | None:
 	ledger = load_ledger(ledger_path(variant_root))
 	if not ledger:
 		return "no content ledger"
-	seen = set()
-	files = []
-	for relative, absolute, stat in content_files(variant_root):
-		seen.add(relative)
-		known = ledger.get(relative)
-		if not known:
-			return f"{relative} is new"
-		if known[0] != stat.st_size:
-			return f"{relative} changed"
-		files.append((relative, absolute, known[2]))
-	for relative in ledger:
-		if relative not in seen:
-			return f"{relative} is gone"
+	files = content_files(variant_root)
+	listed = listing_difference(files, ledger)
+	if listed:
+		return listed
+	wanted = [(relative, absolute, ledger[relative][ENTRY_SHA]) for relative, absolute, _ in files]
 	with ThreadPoolExecutor(max_workers=VERIFY_THREADS) as pool:
-		for (relative, absolute, sha), actual in zip(files, pool.map(lambda item: file_digest(item[1]), files)):
-			if actual != sha:
-				return f"{relative} changed"
-	return None
+		digests = pool.map(lambda item: file_digest(item[1]), wanted)
+		differing = next((relative for (relative, _, sha), actual in zip(wanted, digests) if actual != sha), None)
+	return f"{differing} changed" if differing else None
+
+
+# ================
+# listing_difference
+#
+# What the listing shows without reading a file: the first file the
+# ledger lacks or holds at another size, else the first file it names
+# that is gone. None when the names and sizes agree.
+# ================
+def listing_difference(files: list, ledger: dict[str, list]) -> str | None:
+	findings = (entry_difference(relative, stat, ledger.get(relative)) for relative, _, stat in files)
+	found = next((finding for finding in findings if finding), None)
+	if found:
+		return found
+	seen = {relative for relative, _, _ in files}
+	gone = next((relative for relative in ledger if relative not in seen), None)
+	return f"{gone} is gone" if gone else None
+
+
+# ================
+# entry_difference
+# ================
+def entry_difference(relative: str, stat: os.stat_result, known: list | None) -> str | None:
+	if not known:
+		return f"{relative} is new"
+	return f"{relative} changed" if known[ENTRY_SIZE] != stat.st_size else None
 
 
 # ================
@@ -481,7 +553,7 @@ def tree_difference(variant_root: Path, environ=None) -> str | None:
 	quick = quick_difference(variant_root)
 	if quick is not None:
 		return moved_difference(variant_root, quick)
-	return ledger_difference(variant_root) if environ.get(VERIFY_ENV) == "1" else None
+	return ledger_difference(variant_root) if environ.get(VERIFY_ENV) == VERIFY_ON else None
 
 
 # ================
@@ -509,11 +581,8 @@ def tree_difference(variant_root: Path, environ=None) -> str | None:
 def moved_difference(variant_root: Path, quick: str) -> str | None:
 	index = load_index(variant_root)
 	stats, top = directory_stats(variant_root)
-	if index is not None:
-		if pending_path(variant_root).exists():
-			return quick
-		if top != index.get("top") or set(stats) != set(index["directories"]):
-			return quick
+	if index is not None and layout_moved(variant_root, index, stats, top):
+		return quick
 	difference = ledger_difference(variant_root)
 	if difference:
 		return difference
@@ -525,6 +594,16 @@ def moved_difference(variant_root: Path, quick: str) -> str | None:
 
 
 # ================
+# layout_moved
+# ================
+def layout_moved(variant_root: Path, index: dict, stats: dict, top: list) -> bool:
+	"""Whether the tree's folders are no longer the recorded ones, or a commit never finished."""
+	if pending_path(variant_root).exists():
+		return True
+	return top != index.get("top") or set(stats) != set(index["directories"])
+
+
+# ================
 # settle_files
 #
 # The settle rule over some files against the recorded entries: a file
@@ -533,32 +612,40 @@ def moved_difference(variant_root: Path, quick: str) -> str | None:
 # entries and adds to counts.
 # ================
 def settle_files(files, recorded: dict, jobs: int, counts: dict) -> dict[str, list]:
-	entries: dict[str, list] = {}
-	pending = []
-	for relative, absolute, stat in files:
-		if trusted_digest(recorded, relative, stat.st_size, stat.st_mtime_ns):
-			entries[relative] = recorded[relative]
-		else:
-			pending.append((relative, absolute, stat))
+	entries: dict[str, list] = {
+		relative: recorded[relative] for relative, _, stat in files
+		if trusted_digest(recorded, relative, stat.st_size, stat.st_mtime_ns)
+	}
+	pending = [item for item in files if item[0] not in entries]
 	counts["files"] += len(files)
 	counts["unread"] += len(files) - len(pending)
 	counts["hashed"] += len(pending)
 	if not pending:
 		return entries
 	with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-		digests = pool.map(lambda item: file_digest(item[1]), pending)
-		for (relative, absolute, stat), sha in zip(pending, digests):
-			known = recorded.get(relative)
-			if known and known[0] == stat.st_size and known[2] == sha and stat.st_nlink == 1:
-				# Same bytes as the last build left: give the file back its
-				# old time, so (size, mtime) caches downstream still hit.
-				os.utime(absolute, ns=(stat.st_atime_ns, known[1]))
-				entries[relative] = known
-				counts["restored"] += 1
-			else:
-				entries[relative] = [stat.st_size, stat.st_mtime_ns, sha]
-				counts["changed"] += 1
+		digests = list(pool.map(lambda item: file_digest(item[1]), pending))
+	settled = [settle_file(item, sha, recorded.get(item[0])) for item, sha in zip(pending, digests)]
+	restored = sum(1 for _, was_restored in settled if was_restored)
+	counts["restored"] += restored
+	counts["changed"] += len(settled) - restored
+	entries.update({item[0]: entry for item, (entry, _) in zip(pending, settled)})
 	return entries
+
+
+# ================
+# settle_file
+#
+# One hashed file's entry, and whether its time was restored: a file the
+# variant alone names, with the bytes the last build left, gets its old
+# time back, so (size, mtime) caches downstream still hit.
+# ================
+def settle_file(item: tuple, sha: str, known: list | None) -> tuple[list, bool]:
+	_, absolute, stat = item
+	unchanged = known and known[ENTRY_SIZE] == stat.st_size and known[ENTRY_SHA] == sha
+	if not unchanged or stat.st_nlink != SINGLE_LINK:
+		return [stat.st_size, stat.st_mtime_ns, sha], False
+	os.utime(absolute, ns=(stat.st_atime_ns, known[ENTRY_MTIME]))
+	return known, True
 
 
 # ================
@@ -573,7 +660,7 @@ def settle_files(files, recorded: dict, jobs: int, counts: dict) -> dict[str, li
 # the tree (files seen, for a full settle), trusted unread, hashed,
 # restored and changed, and the folders settled.
 # ================
-def settle(variant_root: Path, jobs: int = 8, changed=None) -> dict[str, int]:
+def settle(variant_root: Path, jobs: int = DEFAULT_JOBS, changed=None) -> dict[str, int]:
 	counts = {"files": 0, "unread": 0, "hashed": 0, "restored": 0, "changed": 0, "folders": 0}
 	index = load_index(variant_root) if changed is not None else None
 	if index is None:
@@ -589,7 +676,7 @@ def settle(variant_root: Path, jobs: int = 8, changed=None) -> dict[str, int]:
 		grouped[group] = settle_files(group_files(variant_root, group), previous, jobs, counts)
 	counts["folders"] = len(affected)
 	committed = commit(variant_root, index, grouped, affected, refreshed_directories(variant_root, index, affected))
-	counts["files"] = sum(record[0] for record in committed["groups"].values())
+	counts["files"] = sum(record[GROUP_FILES] for record in committed["groups"].values())
 	return counts
 
 
@@ -603,36 +690,30 @@ def settle(variant_root: Path, jobs: int = 8, changed=None) -> dict[str, int]:
 # ================
 def moved_groups(variant_root: Path, index: dict, changed) -> set[str]:
 	content = Path(variant_root) / CONTENT_ROOT
-	affected: set[str] = set()
-	prefixes: set[str] = set()
-	for relative in changed:
-		relative = str(relative).replace(os.sep, "/")
-		if not relative.startswith(CONTENT_ROOT + "/"):
-			continue
-		parts = relative[len(CONTENT_ROOT) + 1:].split("/")
-		if parts[0] in ASSET_BUILD_FOLDERS:
-			continue
-		if len(parts) >= GROUP_DEPTH:
-			affected.add("/".join(parts[:GROUP_DEPTH]))
-		else:
-			prefixes.add("/".join(parts))
-	for relative, mtime in index["directories"].items():
-		try:
-			moved = mtime_text(content / relative) != mtime
-		except OSError:
-			moved = True
-		if not moved:
-			continue
-		parts = relative.split("/")
-		if len(parts) >= GROUP_DEPTH:
-			affected.add("/".join(parts[:GROUP_DEPTH]))
-		else:
-			prefixes.add(relative)
+	written = [content_parts(relative) for relative in changed]
+	touched = [parts for parts in written if parts and parts[0] not in ASSET_BUILD_FOLDERS]
+	touched += [
+		relative.split("/") for relative, mtime in index["directories"].items()
+		if directory_moved(content, relative, mtime)
+	]
+	affected = {"/".join(parts[:GROUP_DEPTH]) for parts in touched if len(parts) >= GROUP_DEPTH}
+	prefixes = {"/".join(parts) for parts in touched if len(parts) < GROUP_DEPTH}
 	prefixes |= set(index.get("top") or ()) ^ set(top_names(variant_root))
 	for prefix in prefixes:
 		affected |= {group for group in index["groups"] if group == prefix or group.startswith(prefix + "/")}
 		affected |= groups_on_disk(content, prefix)
 	return affected
+
+
+# ================
+# content_parts
+# ================
+def content_parts(relative) -> list[str]:
+	"""A changed path's segments below the content root; none for a path outside it."""
+	relative = str(relative).replace(os.sep, "/")
+	if not relative.startswith(CONTENT_ROOT + "/"):
+		return []
+	return relative[len(CONTENT_ROOT) + 1:].split("/")
 
 
 # ================
@@ -644,14 +725,18 @@ def moved_groups(variant_root: Path, index: dict, changed) -> set[str]:
 def groups_on_disk(content: Path, prefix: str) -> set[str]:
 	found = {prefix}
 	for _ in range(GROUP_DEPTH - len(prefix.split("/"))):
-		deeper = set()
-		for folder in found:
-			if not os.path.isdir(content / folder):
-				deeper.add(folder)
-				continue
-			deeper |= {f"{folder}/{name}" for name in os.listdir(content / folder)}
-		found = deeper
+		found = {deeper for folder in found for deeper in one_level_down(content, folder)}
 	return {group for group in found if os.path.exists(content / group)}
+
+
+# ================
+# one_level_down
+# ================
+def one_level_down(content: Path, folder: str) -> list[str]:
+	"""A folder's entries by path; a file standing above the folder depth is its own."""
+	if not os.path.isdir(content / folder):
+		return [folder]
+	return [f"{folder}/{name}" for name in os.listdir(content / folder)]
 
 
 # ================
@@ -661,18 +746,28 @@ def groups_on_disk(content: Path, prefix: str) -> set[str]:
 # folder stat'ed again, and the top-level names read again.
 # ================
 def refreshed_directories(variant_root: Path, index: dict, affected: set[str]) -> tuple[dict, list]:
-	content = Path(variant_root) / CONTENT_ROOT
 	stats = dict(index["directories"])
 	for group in affected:
-		for relative in [name for name in stats if name == group or name.startswith(group + "/")]:
-			del stats[relative]
-		parts = group.split("/")
-		for depth in range(1, len(parts) + 1):
-			above = "/".join(parts[:depth])
-			if os.path.isdir(content / above):
-				stats[above] = mtime_text(content / above)
-			else:
-				stats.pop(above, None)
-		inner, _ = directory_stats(variant_root, group)
-		stats.update(inner)
+		refresh_group(variant_root, stats, group)
 	return stats, top_names(variant_root)
+
+
+# ================
+# refresh_group
+#
+# One settled folder in stats: its recorded directories leave, each
+# directory above it and the folder itself is stat'ed again (or leaves
+# when it is gone), and what the folder now holds is read.
+# ================
+def refresh_group(variant_root: Path, stats: dict, group: str) -> None:
+	content = Path(variant_root) / CONTENT_ROOT
+	for relative in [name for name in stats if name == group or name.startswith(group + "/")]:
+		del stats[relative]
+	parts = group.split("/")
+	above = ["/".join(parts[:depth]) for depth in range(1, len(parts) + 1)]
+	standing = {folder: mtime_text(content / folder) for folder in above if os.path.isdir(content / folder)}
+	for folder in [folder for folder in above if folder not in standing]:
+		stats.pop(folder, None)
+	stats.update(standing)
+	inner, _ = directory_stats(variant_root, group)
+	stats.update(inner)

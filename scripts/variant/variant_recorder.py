@@ -1,0 +1,252 @@
+"""
+===========================================================================
+
+variant_recorder.py - what one variant step did while it ran
+
+variant_steps.py keys each step by what its last run read and ran. This
+module is the run: it calls a step's function with the recorders on and
+returns what they saw - the paths it opened for reading, the source
+files of the code it ran and of the modules it only imported, the
+functions it started, and what it read of the tree it builds
+(variant_tree_reads.py). What it wrote is left in last_run() for the
+runner's snapshot view (variant_snapshot.WriteLog), with what it asked
+of the published-identity pin.
+
+The recorders are process-wide (an audit hook, the import function, a
+sys.monitoring tool), so one step records at a time. Split out of
+variant_steps.py with the journal (variant_journal.py, #5087).
+
+===========================================================================
+"""
+from __future__ import annotations
+
+import builtins
+import os
+import sys
+from pathlib import Path
+
+from core import published_ids
+from variant import variant_settle
+from variant import variant_snapshot
+from variant import variant_tree_reads
+from variant.variant_code import is_installed_code
+
+# The sys.monitoring tool slot the code recorder takes while a step runs
+# (0-2 and 5 are the debugger, coverage, profiler and optimizer slots).
+CODE_TOOL = 4
+CODE_TOOL_NAME = "variant-steps"
+# A from-import's "every public name": no module of its own.
+STAR_IMPORT = "*"
+# The runner's own modules. Their code runs inside every step (the audit
+# hook's write log and tree recorder) but is no step's code: counted as
+# what a step ran, moving WriteLog into variant_snapshot.py made all 49
+# steps stale.
+RUNNER_MODULES = (
+	"variant_steps.py", "variant_recorder.py", "variant_journal.py", "variant_blobs.py", "variant_codec.py",
+	"variant_snapshot.py", "variant_tree_reads.py",
+)
+RUNNER_CODE = frozenset(str(Path(__file__).resolve().with_name(name)) for name in RUNNER_MODULES)
+
+# What the last run left for the runner: its write log ("writes"), what it
+# asked of the published-identity pin ("pin"), and why its tree reads
+# cannot be known, if they cannot ("readsUnknown").
+_last_run: dict = {"writes": None}
+# The recorders of the run in progress, each None between runs.
+_recording: dict = {"reads": None, "tree": None, "writes": None}
+_hook: dict = {"installed": False}
+
+
+# ================
+# last_run
+# ================
+def last_run() -> dict:
+	"""What the last recorded run left: "writes", "pin" and "readsUnknown"."""
+	return _last_run
+
+
+# ================
+# audit_hook
+#
+# sys.addaudithook's events, while a step runs: the tree recorder and
+# the write log take every event, and every path opened for reading is
+# the step's to answer for. Writes are the effect's business (the tree
+# diff sees them however they were made).
+# ================
+def audit_hook(event, args):
+	tree, writes, reads = _recording["tree"], _recording["writes"], _recording["reads"]
+	if tree is not None:
+		tree.audit(event, args)
+	if writes is not None:
+		writes.audit(event, args)
+	if reads is not None and event == variant_snapshot.OPEN_EVENT:
+		note_read(reads, args)
+
+
+# ================
+# note_read
+#
+# One open event's path into the read log, unless the open writes
+# (variant_snapshot.open_intent) or names no path (an fd).
+# ================
+def note_read(reads: set, args) -> None:
+	path = args[0]
+	mode = args[1] if len(args) > 1 else None
+	flags = args[2] if len(args) > 2 else 0
+	writes, _ = variant_snapshot.open_intent(mode, flags)
+	if not writes and isinstance(path, (str, os.PathLike)):
+		reads.add(os.fspath(path))
+
+
+# ================
+# CodeLog
+#
+# The code one run ran and imported. sys.monitoring reports each
+# function's first start and is then switched off for it, so the log
+# costs one call per function, not per call. Constants are read without
+# running code, so every module the step imports (an import statement
+# that runs, even of a module already loaded) is logged too.
+# ================
+class CodeLog:
+	def __init__(self):
+		self.ran: set[str] = set()
+		self.started: dict[str, set[str]] = {}
+		self.imported: set[str] = set()
+		self.original_import = builtins.__import__
+
+	# ================
+	# function_started
+	# ================
+	def function_started(self, code, offset):
+		self.ran.add(code.co_filename)
+		self.started.setdefault(code.co_filename, set()).add(code.co_qualname)
+		return sys.monitoring.DISABLE
+
+	# ================
+	# recording_import
+	#
+	# The whole dotted name, and each name a from-import takes that is a
+	# submodule (`from core import sro_paths`): the scripts tree imports by
+	# package (#5038), so the first part alone named only the package's
+	# empty __init__.py, never the module the step used. A name that is
+	# an attribute, not a module, has no sys.modules entry and drops out
+	# in own_code.
+	# ================
+	def recording_import(self, name, globals=None, locals=None, fromlist=(), level=0):
+		module = self.original_import(name, globals, locals, fromlist, level)
+		full = module.__name__ if level or fromlist else name
+		self.imported.add(full)
+		self.imported.update(f"{full}.{entry}" for entry in fromlist or () if entry != STAR_IMPORT)
+		return module
+
+	# ================
+	# start
+	# ================
+	def start(self):
+		monitoring = sys.monitoring
+		monitoring.use_tool_id(CODE_TOOL, CODE_TOOL_NAME)
+		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, self.function_started)
+		monitoring.set_events(CODE_TOOL, monitoring.events.PY_START)
+		# Code a previous step already reported was switched off; this step
+		# must see it again.
+		monitoring.restart_events()
+
+	# ================
+	# stop
+	# ================
+	def stop(self):
+		monitoring = sys.monitoring
+		monitoring.set_events(CODE_TOOL, 0)
+		monitoring.register_callback(CODE_TOOL, monitoring.events.PY_START, None)
+		monitoring.free_tool_id(CODE_TOOL)
+
+	# ================
+	# functions_of
+	#
+	# {resolved file: sorted qualified names} of the functions that
+	# started in the files of code.
+	# ================
+	def functions_of(self, code: set[str]) -> dict[str, list[str]]:
+		resolved = [(str(Path(path).resolve()), names) for path, names in self.started.items()]
+		merged: dict[str, set[str]] = {}
+		for path, names in [pair for pair in resolved if pair[0] in code]:
+			merged.setdefault(path, set()).update(names)
+		return {path: sorted(names) for path, names in merged.items()}
+
+
+# ================
+# own_code
+# ================
+def own_code(paths) -> set[str]:
+	"""The resolved files among paths that are a step's own code: not installed code, not the runner's."""
+	return {str(Path(path).resolve()) for path in paths if path and not is_installed_code(path)} - RUNNER_CODE
+
+
+# ================
+# start_recording
+#
+# The recorders on, in the order they must come: the code log, then the
+# read, tree and write logs the audit hook feeds, then the import
+# function, the tree recorder's path tests and the pin's questions.
+# ================
+def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
+	if not _hook["installed"]:
+		sys.addaudithook(audit_hook)
+		_hook["installed"] = True
+	log.start()
+	content = None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT
+	_recording.update({"reads": reads, "tree": tree, "writes": variant_snapshot.WriteLog(content)})
+	builtins.__import__ = log.recording_import
+	if tree is not None:
+		tree.start()
+	published_ids.start_recording()
+
+
+# ================
+# stop_recording
+#
+# The recorders off, and what the run left in _last_run: what the step
+# asked of the published-identity pin, keyed by its answers rather than
+# the pin's bytes (Runner.classify_pin), and its write log, closed now
+# its managed writers' blocks have ended.
+# ================
+def stop_recording(log: CodeLog, tree) -> None:
+	_last_run["pin"] = published_ids.stop_recording()
+	if tree is not None:
+		tree.stop()
+	builtins.__import__ = log.original_import
+	_last_run["writes"] = _recording["writes"]
+	_recording.update({"reads": None, "tree": None, "writes": None})
+	_last_run["writes"].close()
+	log.stop()
+
+
+# ================
+# record_run
+#
+# Run one step with the recorders on; returns (result, the paths it
+# opened for reading, the source files of the code it ran, those of the
+# modules it only imported, the functions it started, and what it read
+# of variant_root's tree: variant_tree_reads' record, None without one).
+#
+# The code is what ran, not what its modules could reach: the static
+# import closure of any importer was nearly the whole build (160 files,
+# 70 of the 98 modules in one import cycle), so one edit anywhere reran
+# every step (#4251). The modules a step only imported are recorded
+# apart from the code that ran: module_closures takes the scripts a file
+# names only from files that ran.
+# ================
+def record_run(run, variant_root: Path | None = None):
+	reads: set[str] = set()
+	log = CodeLog()
+	tree = None if variant_root is None else variant_tree_reads.Recorder(variant_root, variant_settle.CONTENT_ROOT)
+	start_recording(log, reads, tree, variant_root)
+	try:
+		value = run()
+	finally:
+		stop_recording(log, tree)
+	code = own_code(log.ran)
+	modules = own_code(getattr(sys.modules.get(name), "__file__", None) for name in log.imported) - code
+	if tree is not None:
+		tree.ran_code(log.ran)
+	_last_run["readsUnknown"] = None if tree is None else tree.opaque
+	return value, reads, sorted(code), sorted(modules), log.functions_of(code), None if tree is None else tree.reads()

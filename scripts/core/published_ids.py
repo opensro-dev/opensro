@@ -116,7 +116,7 @@ def note(space: str, kind: str, argument=None):
 # ================
 # start_recording / stop_recording
 #
-# Around one variant step (variant_steps.record_run). stop_recording
+# Around one variant step (variant_recorder.record_run). stop_recording
 # gives the questions it asked, sorted, as JSON-ready lists.
 # ================
 def start_recording():
