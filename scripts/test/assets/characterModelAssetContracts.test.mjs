@@ -33,6 +33,7 @@ import {
 } from "../../build/char/npcModelRoster.mjs";
 import { loadCharacterDataRows } from "../../build/char/resolveCharRoster.mjs";
 import { loadBoothModelRoster } from "../../build/char/boothModelRoster.mjs";
+import { loadTeleportModelRows } from "../../build/char/teleportModelRoster.mjs";
 import { buildEffectRecordTable } from "../../build/char/parseSkillEffect.mjs";
 import { parseCharacterBsr, parseSkinnedBms } from "../../build/char/formats.mjs";
 import { loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
@@ -490,10 +491,24 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 		loadBoothModelRoster( textdataDir ).map( ( ref ) => ref.bsrPath ).sort(),
 		"every stall booth model, and only those, is published as kind booth"
 	);
+	// Teleport buildings that name their own model (#3882, teleportModelRoster.mjs):
+	// published like structures, a row whose model v1.150 lacks is skipped.
+	const teleportIds = new Map(
+		loadTeleportModelRows( textdataDir ).map( ( cols ) => [ cols[2], Number( cols[1] ) ] )
+	);
+	const teleportRows = Object.values( manifest.models ).filter( ( entry ) => entry.kind === "teleport" );
+	for ( const entry of teleportRows ) {
+		assert.equal(
+			entry.refObjId,
+			teleportIds.get( entry.codename ),
+			`${entry.codename} is not a teleport model row`
+		);
+	}
 	assert.equal(
 		manifest.count,
-		roster.length + structureRows.length + boothRows.length + 4 + deathRows.length + PORT_ONLY_COS_MODELS.length,
-		"the rosters, structures and booths plus four packetless CICRide resources, the characterInfo death models and the port-only COS models"
+		roster.length + structureRows.length + teleportRows.length + boothRows.length + 4 + deathRows.length +
+			PORT_ONLY_COS_MODELS.length,
+		"the rosters, structures, teleport buildings and booths plus four packetless CICRide resources, the characterInfo death models and the port-only COS models"
 	);
 	assert.equal(
 		Object.values( manifest.models ).filter( ( entry ) => entry.kind === "cos" ).length,
@@ -507,8 +522,23 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	}
 	// 174 npcpos types, plus #976's Magic Pang machine and Exchanger Gori
 	// (NPC_CH_GACHA_MACHINE 9251, NPC_CH_GACHA_OPERATOR 9252), placed from
-	// the later server's nest table.
-	assert.equal( npcRoster.length, 176, "the authored CH/EU town roster lost model coverage" );
+	// the later server's nest table. The export also carries port-only
+	// references that are not placed (sro-evidence spawnable-npcs kind): the
+	// seasonal looks (#3731) and the arena kinds the switches in force stand,
+	// whose number follows the env, so only the placed ones are pinned.
+	const placed = npcRoster.filter( ( ref ) => ref.kind === "placed" );
+	assert.equal( placed.length, 176, "the authored CH/EU town roster lost model coverage" );
+	assert.ok(
+		npcRoster.some( ( ref ) => ref.kind === "seasonal-look" && ref.codename === "NPC_CH_EVENT_SANTA_KISAENG1" ),
+		"So-Ok's Christmas look is published with the placed NPCs"
+	);
+	assert.deepEqual(
+		[ ...new Set( npcRoster.map( ( ref ) => ref.kind ) ) ].filter( ( kind ) =>
+			![ "placed", "seasonal-look", "arena-kind" ].includes( kind )
+		),
+		[],
+		"every roster reference says where it comes from"
+	);
 	for ( const codename of [ "NPC_CH_SMITH", "NPC_EU_SMITH", "NPC_EU_ADVICE3", "STRUCTURE_GATE_PULLEY_JA_01" ] ) {
 		assert.ok( npcRoster.some( ( ref ) => ref.codename === codename ), `${codename} left the server roster` );
 	}
@@ -673,12 +703,22 @@ test("Qin-Shi Emperor Tomb .cpd compound models and skillaniset2 overlay bake cl
 
 		process.env.SRO_QINSHI_TOMB = "1";
 		const onEffectTable = buildEffectRecordTable( textdataDir, skillEffectPath );
-		for ( const cols of tombSkillRows ) {
-			assert.ok(
-				onEffectTable.table[Number( cols[1] )] !== undefined,
-				`SRO_QINSHI_TOMB=1 missing effect record for ${cols[1]} (${cols[3]})`
-			);
-		}
+		// The generals' fourth skill (#2960) has no animation set in v1.150; a
+		// variant stages the eight from the later client
+		// (tomb_general_skills_import.py, #5009). A plain v1.150 tree keeps the
+		// skills without a swing; any other tomb skill without one fails here.
+		const laterOnly = /^MSKILL_TQ_(?:TOMB|SNAKE)GENERAL[1-4]_ATTACK07$/;
+		const unpresented = tombSkillRows.filter( ( cols ) => onEffectTable.table[Number( cols[1] )] === undefined );
+		assert.deepEqual(
+			unpresented.filter( ( cols ) => !laterOnly.test( cols[3] ) ).map( ( cols ) => `${cols[1]} (${cols[3]})` ),
+			[],
+			"SRO_QINSHI_TOMB=1 tomb skills without an effect record"
+		);
+		const laterOnlyRows = tombSkillRows.filter( ( cols ) => laterOnly.test( cols[3] ) );
+		assert.ok(
+			unpresented.length === 0 || unpresented.length === laterOnlyRows.length,
+			`the later-only summons stage together or not at all: ${unpresented.length} of ${laterOnlyRows.length} lack a set`
+		);
 
 		const thiefOut = resourceGlbOutput( "res/mob/qinshi/thief_01.cpd", {
 			namespace: "npc",
