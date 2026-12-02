@@ -28,7 +28,7 @@ import { requireRuntimeTextAssets } from "./assetPackOwnership.mjs";
 import { buildAssetPacks, DEFAULT_ASSET_PACK_TARGET_BYTES } from "./assetPacks.mjs";
 import { optimizePublicJsonAssets } from "./jsonAssetCompression.mjs";
 import { retireUnownedSidecars } from "./precompressedSidecars.mjs";
-import { auditClaims } from "./shared/publicationLedger.mjs";
+import { auditClaims } from "./shared/publicationAudit.mjs";
 import { buildWebAssetManifest } from "./webManifest.mjs";
 import { publicRoot as defaultPublicRoot } from "./world/paths.mjs";
 
@@ -61,13 +61,10 @@ The pack paths an index names that are not on disk under publicRoot.
 ================
 */
 export function missingPackFiles( assetPacks, publicRoot, exists ) {
-	const missing = [];
-	for ( const group of assetPacks.groups ) {
-		for ( const pack of group.packs ) {
-			if ( !exists( path.join( publicRoot, pack.path.replace( /^\/+/, "" ) ) ) ) missing.push( pack.path );
-		}
-	}
-	return missing;
+	return assetPacks.groups
+		.flatMap( group => group.packs )
+		.filter( pack => !exists( path.join( publicRoot, pack.path.replace( /^\/+/, "" ) ) ) )
+		.map( pack => pack.path );
 }
 
 /*

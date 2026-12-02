@@ -19,6 +19,7 @@ import test from "node:test";
 const root = await mkdtemp( path.join( os.tmpdir(), "sro-ledger-" ) );
 process.env.SRO_GENERATED_ROOT = root;
 const ledger = await import( "../../build/shared/publicationLedger.mjs" );
+const audit = await import( "../../build/shared/publicationAudit.mjs" );
 const assets = path.join( root, "client-public", "assets" );
 const archiveRoot = path.join( root, "archives" );
 
@@ -99,7 +100,7 @@ test("an incomplete ledger reports unclaimed files and moves nothing", async () 
 	ledger.claimPublicPaths( [ "/assets/images/live.png" ] );
 	await ledger.commitPublication();
 	const groups = [ { name: "game-images", files: [ "/assets/images/live.png", "/assets/images/stale.png" ] } ];
-	const report = await ledger.auditClaims( groups, { archiveRoot } );
+	const report = await audit.auditClaims( groups, { archiveRoot } );
 	assert.deepEqual( report.unclaimed, [ { path: "/assets/images/stale.png", group: "game-images", bytes: 4 } ] );
 	assert.equal( report.archived, false );
 	assert.ok( report.missingOwners.includes( "family-quickslot" ) );
@@ -127,7 +128,7 @@ test("a complete ledger soft-archives unclaimed files and retired owners' record
 		{ name: "game-images", files: [ "/assets/images/live.png", "/assets/images/stale.png" ] },
 		{ name: "game-data", files: [ "/assets/data/stale.json.gz" ] }
 	];
-	const report = await ledger.auditClaims( groups, { archiveRoot } );
+	const report = await audit.auditClaims( groups, { archiveRoot } );
 	assert.equal( report.archived, true );
 	// The stale member's base and sibling sidecars go with it, or the next build regenerates it.
 	await assert.rejects( stat( staleBase ), { code: "ENOENT" } );
@@ -141,10 +142,10 @@ test("a complete ledger soft-archives unclaimed files and retired owners' record
 	assert.equal( (await ledger.readClaims()).owners.has( "family-renamed-away" ), false );
 	const index = { assets: [ { path: "/assets/images/live.png" }, { path: "/assets/images/gone.png" } ] };
 	assert.match(
-		(await ledger.verifyIndexClaims( index )).join( "" ),
+		(await audit.verifyIndexClaims( index )).join( "" ),
 		/1 packed asset\(s\) claimed by no build owner/
 	);
-	assert.deepEqual( await ledger.verifyIndexClaims( { assets: [ { path: "/assets/images/live.png" } ] } ), [] );
+	assert.deepEqual( await audit.verifyIndexClaims( { assets: [ { path: "/assets/images/live.png" } ] } ), [] );
 });
 
 test("a file a claimed manifest names but no step produced is local-only, not garbage", async () => {
@@ -163,12 +164,12 @@ test("a file a claimed manifest names but no step produced is local-only, not ga
 			length: 1
 		}) )
 	};
-	const report = await ledger.indexClaimReport( index );
+	const report = await audit.indexClaimReport( index );
 	assert.deepEqual( report.localOnly.map( row => row.path ), [ "/assets/npc/Model.glb" ] );
 	assert.deepEqual( report.unclaimed.map( row => row.path ), [ "/assets/npc/orphan.glb" ] );
-	assert.match( (await ledger.verifyIndexClaims( index )).join( "; " ), /produced by no current build step/ );
+	assert.match( (await audit.verifyIndexClaims( index )).join( "; " ), /produced by no current build step/ );
 	const groups = [ { name: "game-models", files: [ "/assets/npc/Model.glb", "/assets/npc/orphan.glb" ] } ];
-	await assert.rejects( ledger.auditClaims( groups, { archiveRoot } ), /a fresh clone would not have them/ );
+	await assert.rejects( audit.auditClaims( groups, { archiveRoot } ), /a fresh clone would not have them/ );
 	await stat( path.join( assets, "npc", "orphan.glb" ) );
 });
 
@@ -195,7 +196,7 @@ test("a kept output claims what it names, so a reusing run leaves nothing local-
 		"/assets/world/outdoor/c.json",
 		"/assets/world/outdoor/m.json"
 	];
-	const report = await ledger.indexClaimReport( { assets: named.map( path => ({ path, length: 1 }) ) } );
+	const report = await audit.indexClaimReport( { assets: named.map( path => ({ path, length: 1 }) ) } );
 	assert.deepEqual( report.localOnly, [] );
 	assert.deepEqual( report.unclaimed, [] );
 	// The spelling the manifest wrote is the one claimed (case-sensitive hosts).
@@ -258,7 +259,7 @@ test("kept outputs sharing a catalog are walked once and still claim everything"
 		"/assets/world/shared/catalog.json",
 		"/assets/world/shared/mesh.json"
 	];
-	const report = await ledger.indexClaimReport( { assets: named.map( path => ({ path, length: 1 }) ) } );
+	const report = await audit.indexClaimReport( { assets: named.map( path => ({ path, length: 1 }) ) } );
 	assert.deepEqual( [ ...report.localOnly, ...report.unclaimed ], [] );
 });
 
@@ -283,7 +284,7 @@ test("an interface image only a retired family claims stays out of the preload a
 		}
 	} );
 	// The same audit that ignores retired owners now archives instead of refusing.
-	await ledger.auditClaims( [ { name: "native-ui", files: [ live, stale ] } ], { archiveRoot } );
+	await audit.auditClaims( [ { name: "native-ui", files: [ live, stale ] } ], { archiveRoot } );
 	await assert.rejects(
 		stat( path.join( assets, "images", "Media_extracted", "interface", "retired", "stale.png" ) ),
 		{ code: "ENOENT" }
@@ -327,11 +328,10 @@ test("a claimed file that is not on disk refuses the pack tail", async () => {
 			await ledger.claimPublicPaths( [ claimedMissing ] );
 		}
 	} );
-	const message = await ledger
-		.auditClaims(
-			[ { name: "game-images", files: [ "/assets/images/live.png" ] } ],
-			{ archiveRoot: path.join( root, "archive" ) }
-		)
+	const message = await audit.auditClaims(
+		[ { name: "game-images", files: [ "/assets/images/live.png" ] } ],
+		{ archiveRoot: path.join( root, "archive" ) }
+	)
 		.then( () => "", error => error.message );
 	assert.match( message, /claimed by a build owner but are not on disk/ );
 	assert.ok( message.includes( claimedMissing ), "the refusal names the missing claimed path" );
@@ -347,11 +347,10 @@ test("an unclaimed non-ASCII name is a damaged copy, never archived", async () =
 			await ledger.claimPublicPaths( [ "/assets/images/live.png" ] );
 		}
 	} );
-	const message = await ledger
-		.auditClaims(
-			[ { name: "game-images", files: [ "/assets/images/live.png" ] } ],
-			{ archiveRoot: path.join( root, "archive" ) }
-		)
+	const message = await audit.auditClaims(
+		[ { name: "game-images", files: [ "/assets/images/live.png" ] } ],
+		{ archiveRoot: path.join( root, "archive" ) }
+	)
 		.then( () => "", error => error.message );
 	assert.match( message, /non-ASCII names no build owner claims/ );
 	await stat( damagedFile );
@@ -410,7 +409,7 @@ test("an index that lost a claimed asset is refused, loose families aside", asyn
 			] );
 		}
 	} );
-	const problems = await ledger.verifyIndexClaims( { assets: [ { path: "/assets/models/a.glb" } ] } );
+	const problems = await audit.verifyIndexClaims( { assets: [ { path: "/assets/models/a.glb" } ] } );
 	assert.match( problems.join( "; " ), /2 asset\(s\) claimed by a build owner but missing from the pack index/ );
 	assert.ok( problems.join( "; " ).includes( "/assets/models/b.glb" ), "the refusal names the lost asset" );
 	assert.ok(
@@ -418,7 +417,7 @@ test("an index that lost a claimed asset is refused, loose families aside", asyn
 		"a font atlas is a pack member, not loose: its loss is named too"
 	);
 	assert.deepEqual(
-		await ledger.verifyIndexClaims( {
+		await audit.verifyIndexClaims( {
 			assets: [
 				{ path: "/assets/models/a.glb" },
 				{ path: "/assets/models/b.glb" },
