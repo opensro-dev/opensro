@@ -54,17 +54,17 @@ used to rerun every lane (publicationInterrupted, #4337).
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
-import { MISSING_DIGEST } from "../graph/action.mjs";
-import { LISTED, trackReads } from "../graph/reads.mjs";
+import { trackReads } from "../graph/reads.mjs";
+import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { codeClosure, codeHash, exportsCodeHash, exportsReach } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { buildKnobLines, hashRoots } from "./resourceBuildFingerprint.mjs";
+import { buildKnobsHash, hashRoots } from "./resourceBuildFingerprint.mjs";
 import { rebuildRoot } from "../world/paths.mjs";
 
 // v4: the knobs are buildKnobLines, the effective tomb posture included.
@@ -82,26 +82,8 @@ const LANE_CODE = "lane";
 const LEGACY_ENTRY = "entry";
 // A claimed output that is not there, in its signature.
 const MISSING_SIZE = -1;
-// A read path that names a directory rather than a file.
-const DIRECTORY_DIGEST = "dir";
 const HASH_CACHE_NAME = "file-hash-cache.json";
 const RUNNING_SUFFIX = ".running";
-
-/*
-================
-environmentHash
-
-The variables that change what the build writes: the whole-build
-fingerprint's own knob lines (buildKnobLines: the raw knobs and the
-postures derived from them). Every other SRO_* variable is either speed
-only or per run (the rebuild lock's token).
-================
-*/
-function environmentHash() {
-	const hash = createHash( "sha256" );
-	for ( const line of buildKnobLines() ) hash.update( `${line}\n` );
-	return hash.digest( "hex" );
-}
 
 /*
 ================
@@ -214,60 +196,6 @@ function revived( _key, value ) {
 	if ( "$set" in value ) return new Set( value.$set );
 	if ( "$bytes" in value ) return Buffer.from( value.$bytes, "base64" );
 	return value;
-}
-
-/*
-================
-readDigest
-
-The digest of one recorded read: a listing's sorted names, a file's
-sha256, DIRECTORY_DIGEST for a directory probed, MISSING_DIGEST for an
-absent path.
-================
-*/
-async function readDigest( entry, hashCache ) {
-	try {
-		if ( entry.startsWith( LISTED ) ) {
-			const names = (await readdir( entry.slice( LISTED.length ) )).sort();
-			return createHash( "sha256" ).update( names.join( "\n" ) ).digest( "hex" );
-		}
-		const info = await stat( entry );
-		if ( info.isDirectory() ) return DIRECTORY_DIGEST;
-		return await hashCache.hashFile( entry, info );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" || error?.code === "ENOTDIR" ) return MISSING_DIGEST;
-		throw error;
-	}
-}
-
-/*
-================
-readDigests
-
-[entry, digest] for each read, in code-unit order.
-================
-*/
-async function readDigests( reads, hashCache ) {
-	const sorted = [ ...reads ].sort();
-	return mapWithConcurrency(
-		sorted,
-		STAT_CONCURRENCY,
-		async entry => [ entry, await readDigest( entry, hashCache ) ]
-	);
-}
-
-/*
-================
-movedRead
-
-The first recorded read whose digest is not its recorded one, or
-undefined when they all hold.
-================
-*/
-async function movedRead( recorded, hashCache ) {
-	const now = await mapWithConcurrency( recorded, STAT_CONCURRENCY, ( [entry] ) => readDigest( entry, hashCache ) );
-	const index = now.findIndex( ( digest, at ) => digest !== recorded[at][1] );
-	return index < 0 ? undefined : recorded[index][0];
 }
 
 /*
@@ -434,7 +362,7 @@ export function createLaneMemo( {
 		log,
 		publicRoot,
 		memoRoot,
-		environment: environmentHash(),
+		environment: buildKnobsHash(),
 		// The records of the lanes that ran, until commit writes them again.
 		pending: new Map(),
 		hashCache: null
