@@ -223,6 +223,13 @@ export function createCharacterPresentation(
 		// 8F9280 measures each rule's 600-unit reach from the audio listener.
 		sounds = createCharacterSounds( play, random.range, () => renderer.audioListener()?.position, soundEnabled );
 	const published = createPresentationCatalog( { resources, sounds, referenceAppearances } );
+	// Catalogue results fetched ahead of their turn: the manifests are
+	// demanded together on the owner's shared slots, but admission keeps
+	// the published order, so an early result waits here for its
+	// predecessors (#4767). catalogueHeld marks a rejection: demand then
+	// stays on the rejected manifest alone until it admits (see beginFrame).
+	const catalogueResults = new Map<string, { path: string; buffer: ArrayBuffer; }>();
+	let catalogueHeld = false;
 	const effects = createCharacterEffects(
 		assets,
 		origin,
@@ -348,6 +355,8 @@ export function createCharacterPresentation(
 		disappearing.clear();
 		spawnFades.reset();
 		presentationEvents.resetDamageTexts();
+		catalogueResults.clear();
+		catalogueHeld = false;
 		weather.reset();
 		orbs.reset();
 		output.previewReady = false;
@@ -374,8 +383,8 @@ export function createCharacterPresentation(
 	beginFrame
 
 	Opens the frame: entity LOD from where the local player is drawn, the
-	animation delta, the resource budget and the pose samples, then one
-	admitted catalogue result and the next catalogue request.
+	animation delta, the resource budget and the pose samples, then the
+	catalogue admissions in published order and their parallel requests.
 	================
 	*/
 	function beginFrame(
@@ -410,27 +419,67 @@ export function createCharacterPresentation(
 		output.failureCause = null;
 		const { localMover, logicalPose, samples } = createPresentationSamples( entities, gameplay );
 		posePresentation.samples( samples );
-		const result = resources.poll();
-		const skillObjectResult = result && SKILL_OBJECT_MANIFESTS.some( path => path === result.path );
-		if ( result && skillObjectResult ) {
-			try {
-				skillObjects.catalog(
-					result.path,
-					JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
-				);
-				resources.accepted( result.path );
-			} catch ( error ) {
-				resources.rejected( result.path, error );
+		// Every source that landed since the last frame is taken now, not
+		// one per frame: skill manifests catalogue at once, and catalogue
+		// results wait in catalogueResults for their published turn. The
+		// drain also keeps a landed result from looking unrequested: the
+		// resource owner holds no record of a delivered byte source, so
+		// one left in its queue would be fetched a second time (#4767).
+		for ( let result = resources.poll(); result; result = resources.poll() ) {
+			if ( SKILL_OBJECT_MANIFESTS.some( path => path === result.path ) ) {
+				try {
+					skillObjects.catalog(
+						result.path,
+						JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
+					);
+					resources.accepted( result.path );
+				} catch ( error ) {
+					resources.rejected( result.path, error );
+				}
+			} else if ( !catalogueHeld || result.path === published.manifests[published.manifest] ) {
+				// While a rejection holds demand, a successor landing now
+				// still predates the repair: drop it for a fresh fetch
+				// once the rejected manifest admits (see below).
+				catalogueResults.set( result.path, result );
 			}
 		}
-		if ( result && !skillObjectResult ) published.admit( result );
+		// The demanded catalogues fetch together (independent byte sources
+		// on the asset owner's shared slots) but admit in the published
+		// order: a result that lands early waits in catalogueResults for
+		// its predecessors, so the lookups every manifest projects keep
+		// the order the catalogue owner promises (#4767).
+		while ( published.manifest < published.manifests.length ) {
+			const nextPath = published.manifests[published.manifest]!;
+			const ready = catalogueResults.get( nextPath );
+			if ( !ready ) break;
+			catalogueResults.delete( nextPath );
+			const before = published.manifest;
+			published.admit( ready );
+			if ( published.manifest === before ) {
+				// Rejected (admit keeps the counter on a manifest it
+				// refuses): the buffered successors were fetched before
+				// whatever repair this manifest's retry waits for, and
+				// the one-at-a-time chain never held copies across a
+				// rejection, so they go back for fresh ones. Demand holds
+				// on the rejected manifest until it admits, which also
+				// keeps a manifest that can never admit from costing a
+				// successor refetch on every retry.
+				catalogueResults.clear();
+				catalogueHeld = true;
+				break;
+			}
+			catalogueHeld = false;
+		}
 		// An empty roster is an active dock: it must admit the catalog before
 		// dockReady can reveal the button that opens character creation.
-		if (
-			(entities.length || dock || preview) &&
-			published.manifest < (dock || preview ? 1 : published.manifests.length)
-		) {
-			resources.manifest( published.manifests[published.manifest]! );
+		if ( entities.length || dock || preview ) {
+			const demanded = dock || preview ? 1 : published.manifests.length;
+			const frontier = catalogueHeld ? Math.min( demanded, published.manifest + 1 ) : demanded;
+			for ( let index = published.manifest; index < frontier; index++ ) {
+				if ( !catalogueResults.has( published.manifests[index]! ) ) {
+					resources.manifest( published.manifests[index]! );
+				}
+			}
 		}
 		if ( published.manifest === published.manifests.length ) {
 			const path = skillObjects.nextManifest( entities );
