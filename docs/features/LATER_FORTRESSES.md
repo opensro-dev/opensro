@@ -51,6 +51,11 @@ structure-zone placement gives that name the gate's zone, and the server stops a
 until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
 #4894). Leaving an open gate's cells never blocks.
 
+Guard towers and barricades block at their own event zones too: a tower's zone is its footing and stops
+an entering mover always (standing, destroyed or not yet built), and a barricade stops an entering mover
+while it stands built and passes once it is destroyed or before it is built. Leaving either never blocks
+(#4952).
+
 | Part | Bandit (real inputs) | Hotan (real inputs) |
 | --- | --- | --- |
 | Regions | 16 (`RN_FORT_BIJEOKDAN`, sectors x 77-80, z 67-70; they already exist natively and are replaced) | 40 (`RN_FORT_HOTAN`) |

@@ -14,7 +14,7 @@ import type { SystemNotice } from "./system-notices";
 import type { CosRecord, GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
 import { isSkinChangeScroll, skinChangeTail, type SkinChoice } from "./skin-change";
 import { siegeManualTail } from "./siege-manual";
-import { siegeGroundTail } from "./siege-tablet";
+import { siegeGroundKind, siegeGroundTail } from "./siege-tablet";
 import { REVERSE_RETURN_LAST_DEATH, REVERSE_RETURN_LAST_RECALL } from "./count-job";
 import { REVERSE_RETURN_MAP, reverseMapTail } from "./reverse-return-map";
 import {
@@ -181,10 +181,10 @@ export function cosItemUseTail(
 		if ( !context?.siegeTarget ) throw Error( "Pick a site for the siege manual" );
 		return siegeManualTail( context.siegeTarget.fortress, context.siegeTarget.zone );
 	}
-	// 696EE8 / 696E46, TID4 6 and 7: a fortress tablet or guard scroll
-	// carries its clicked ground point (siege-tablet.ts); without a pick
-	// it never sends.
-	if ( group === 3 && (subtype === 6 || subtype === 7) ) {
+	// 696EE8 / 696E46, TID4 6, 7 and 9: a fortress tablet, guard scroll or
+	// flag carries its clicked ground point (siege-tablet.ts owns which
+	// items those are); without a pick it never sends.
+	if ( siegeGroundKind( flags ) ) {
 		if ( !context?.siegePoint ) throw Error( "Pick a point for the fortress item" );
 		const point = context.siegePoint;
 		return siegeGroundTail( point.fortress, point.region, point.x, point.y, point.z );
