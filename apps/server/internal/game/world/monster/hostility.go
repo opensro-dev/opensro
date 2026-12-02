@@ -13,6 +13,22 @@ first-attack protection the Bard's Noise (pola) installs.
 
 package monster
 
+// The native type word's fields (NativeTypeWord) the siege-object bit
+// (0x10) of a tactics query's type mask tests: TID 1/2/4 with TID4 1, 3
+// or 4 (CAITactics_AcquireTargetByTacticsQuery, GS:0x5478F0, mask 0x11).
+const (
+	siegeObjectBionicBit  uint16 = 0x2    // the character bit
+	siegeObjectTID1Mask   uint16 = 0x1c   // TID1, bits 2..4
+	siegeObjectTID1       uint16 = 0x4    // TID1 1: a character
+	siegeObjectTID2Mask   uint16 = 0x60   // TID2, bits 5..6
+	siegeObjectTID2       uint16 = 0x40   // TID2 2: an NPC
+	siegeObjectTID3Mask   uint16 = 0x780  // TID3, bits 7..10
+	siegeObjectTID3       uint16 = 0x200  // TID3 4: a siege object
+	siegeObjectGuardBand  uint16 = 0x800  // TID4 1: a fortress guard
+	siegeObjectTabletBand uint16 = 0x1800 // TID4 3: a tablet monster
+	siegeObjectTID4Band4  uint16 = 0x2000 // TID4 4: a guard kind
+)
+
 /*
 ================
 HostilityObserver
@@ -114,11 +130,12 @@ structures (TID3 5) never answer, so they are no siege object's target.
 */
 func SiegeObjectCandidate(ref MonsterRef) bool {
 	tid := NativeTypeWord(ref)
-	if tid&2 == 0 || tid&0x1c != 4 || tid&0x60 != 0x40 || tid&0x780 != 0x200 {
+	if tid&siegeObjectBionicBit == 0 || tid&siegeObjectTID1Mask != siegeObjectTID1 ||
+		tid&siegeObjectTID2Mask != siegeObjectTID2 || tid&siegeObjectTID3Mask != siegeObjectTID3 {
 		return false
 	}
-	switch tid & 0xf800 {
-	case 0x800, 0x1800, 0x2000: // TID4 1, 3, 4
+	switch tid & typeID4Mask {
+	case siegeObjectGuardBand, siegeObjectTabletBand, siegeObjectTID4Band4:
 		return true
 	}
 	return false

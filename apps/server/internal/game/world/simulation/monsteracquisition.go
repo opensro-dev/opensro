@@ -19,6 +19,21 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 )
 
+// The tactics row flags that pick the acquisition selector, tested in
+// this order by the native acquire routines in outdoor and dungeon
+// regions (CAITactics_AcquireTargetByTacticsQuery, GS:0x5478F0).
+const (
+	// tacticsQueryVehicle (flag 4) is selector 3: players and COSes,
+	// type mask 5.
+	tacticsQueryVehicle uint32 = 0x4
+	// tacticsQueryJob (flag 0x80) is the job query that also takes
+	// thieves.
+	tacticsQueryJob uint32 = 0x80
+	// tacticsQuerySiege (flag 0x100) is selector 5, the siege-object
+	// query: players and siege objects, type mask 0x11.
+	tacticsQuerySiege uint32 = 0x100
+)
+
 // ordinaryPlayerAcquisition is the player and companion projection of selector
 // 2 in the reference server across outdoor and dungeon regions
 // When the winning target is a COS whose owner is mounted on a COS,
@@ -360,11 +375,11 @@ func nearestEligiblePlayer(actor *monster.Instance, from monster.Pose, divisionP
 	// The native acquire routines pick the selector by flags in both
 	// outdoor and dungeon regions: 4 first, then 0x80, then 0x100.
 	switch {
-	case flags&0x4 != 0:
+	case flags&tacticsQueryVehicle != 0:
 		return jobQueryAcquisition(actor, from, divisionPlayers, sightRange, jobQuery{})
-	case flags&0x80 != 0:
+	case flags&tacticsQueryJob != 0:
 		return jobQueryAcquisition(actor, from, divisionPlayers, sightRange, jobQuery{thieves: true})
-	case flags&0x100 == 0:
+	case flags&tacticsQuerySiege == 0:
 		return ordinaryPlayerAcquisition(actor, from, divisionPlayers, sightRange)
 	}
 	return siegeObjectAcquisition(actor, from, divisionPlayers, sightRange, siege)
@@ -486,7 +501,7 @@ object unchanged. Any other monster keeps the players unchanged.
 ================
 */
 func (ops *MonsterMoverOps) siegeView(divisionID string, instance *monster.Instance, mover monster.MoverState, players []playerPose, tactics monster.Tactics, nowMs int64) []playerPose {
-	if instance.Nest.NativeTacticsFlags&0x100 == 0 || ops.Monsters == nil {
+	if instance.Nest.NativeTacticsFlags&tacticsQuerySiege == 0 || ops.Monsters == nil {
 		return players
 	}
 	live := mover.LivePoseAt(nowMs, nil)
