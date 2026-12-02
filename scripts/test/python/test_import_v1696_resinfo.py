@@ -104,7 +104,7 @@ class ResinfoTest(unittest.TestCase):
 		with (
 			patch.object(importer.art, "split_twins", return_value=(["interface/worldmap/present.ddj"], ["s"])) as twins,
 			patch.object(importer.art, "publish_art", return_value=(["/image.png"], 1)) as publish,
-			patch.object(importer.art, "prune_images", return_value=0) as prune,
+			patch.object(importer.art, "prune_images", return_value=[]) as prune,
 			patch.object(importer.art, "publish_json") as write,
 			patch.object(importer, "layout_step_published", return_value=["/layout.png"]),
 			patch.object(importer, "read_layouts", return_value=[]),

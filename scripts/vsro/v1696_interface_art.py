@@ -214,20 +214,25 @@ def save_cache(cache, path=None):
 # prune_images
 #
 # Remove every file under the v1.696 image root that keep does not name,
-# and forget it in the cache. Returns how many files went.
+# and forget it in the cache. Returns the public paths that went. A prune
+# that removes too much fails nothing - it ships a tree with files
+# missing - so dry_run lists the same paths and touches neither the tree
+# nor the cache (#5158 review: name the list before a real tree is cut).
 # ================
-def prune_images(keep, cache, public_root=None):
+def prune_images(keep, cache, public_root=None, dry_run=False):
 	base = PUBLIC_ROOT if public_root is None else public_root
 	root = base / IMAGE_ROOT
 	keep = {path.lower() for path in keep}
-	removed = 0
+	removed = []
 	for file in sorted(root.rglob("*")) if root.is_dir() else ():
 		path = "/" + file.relative_to(base).as_posix()
 		if not file.is_file() or path.lower() in keep:
 			continue
+		removed.append(path)
+		if dry_run:
+			continue
 		file.unlink()
 		cache.pop(path, None)
-		removed += 1
 	return removed
 
 

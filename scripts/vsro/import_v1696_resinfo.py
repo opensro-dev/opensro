@@ -128,7 +128,7 @@ def publish(archive, refs, cache):
 	art.publish_json(PUBLIC_ROOT / TEXT_PATH, text)
 	print(
 		f"v1.696 interface resinfo art and text: {len(images)} image(s) ({decoded} decoded), "
-		f"{len(shared)} shared with v1.150, {pruned} pruned, {len(missing)} missing art, "
+		f"{len(shared)} shared with v1.150, {len(pruned)} pruned, {len(missing)} missing art, "
 		f"{missing_text} missing text key(s), {len(text)} text key(s)"
 	)
 	return {"published": images, "shared": shared, "missing": missing}

@@ -141,12 +141,18 @@ class CacheTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			root, cache = Path(folder), {}
 			paths, _ = art.publish_art(read_entry, [SAME, CHANGED], cache, decode_stub([]), root)
-			removed = art.prune_images({art.public_image(CHANGED)}, cache, root)
-			self.assertEqual(removed, 1)
+			keep = {art.public_image(CHANGED)}
+			# A dry run names exactly what the real prune removes, and removes nothing.
+			planned = art.prune_images(keep, cache, root, dry_run=True)
+			self.assertEqual(planned, [art.public_image(SAME)])
+			self.assertTrue((root / art.public_image(SAME).lstrip("/")).exists())
+			self.assertEqual(sorted(cache), sorted(paths))
+			removed = art.prune_images(keep, cache, root)
+			self.assertEqual(removed, planned)
 			self.assertFalse((root / art.public_image(SAME).lstrip("/")).exists())
 			self.assertTrue((root / art.public_image(CHANGED).lstrip("/")).exists())
 			self.assertEqual(list(cache), [art.public_image(CHANGED)])
-			self.assertEqual(art.prune_images(set(), {}, root / "absent"), 0)
+			self.assertEqual(art.prune_images(set(), {}, root / "absent"), [])
 
 
 if __name__ == "__main__":
