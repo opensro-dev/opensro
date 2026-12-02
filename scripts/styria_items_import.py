@@ -27,6 +27,7 @@ one shard.
 ===========================================================================
 """
 import later_items_import
+import build_env  # noqa: E402
 
 FLAG = "SRO_STYRIA_CLASH"
 MARKER = ".opensro-styria-items.json"
