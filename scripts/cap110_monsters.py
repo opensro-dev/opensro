@@ -585,6 +585,34 @@ SKILL_LINK_COLUMNS = (6, 9)
 
 
 # ================
+# skill_summon_ref_cells
+#
+# The cells of a skill row that hold summon references: the ssou
+# parameter's nine four-word records (reference, grade, minimum,
+# maximum), the first word of each. The server reads the same records
+# (encodedUniqueSummon); until an import renumbers them, a reference
+# names a character in the later client's identity space, never the
+# tree's. A row whose tail holds no ssou tag has no summon, and a
+# truncated record refuses rather than reading past the row.
+# ================
+def skill_summon_ref_cells(row):
+	for at in range(SKILL_ENCODED_TAIL, len(row)):
+		if row[at] != str(SUMMON_TAG):
+			continue
+		if len(row) < at + 1 + SUMMON_RECORDS * 4:
+			raise ValueError("truncated summon parameter")
+		return [at + 1 + slot * 4 for slot in range(SUMMON_RECORDS)]
+	return []
+
+
+# The encoded parameter tail of a skilldata row starts at this cell;
+# the ssou tag and the number of summon records it carries.
+SKILL_ENCODED_TAIL = 69
+SUMMON_TAG = 0x73736F75
+SUMMON_RECORDS = 9
+
+
+# ================
 # merge_skills
 #
 # MSKILL originals and chain links are real skill IDs. Resolve the closure
