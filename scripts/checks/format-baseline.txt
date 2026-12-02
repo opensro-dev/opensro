@@ -267,11 +267,7 @@ scripts/build/world/assets/environment/environmentTracks.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs
 scripts/build/world/assets/index.mjs
 scripts/build/world/buildAuthoredWorldRegionResources.mjs
-scripts/build/world/buildCharacterCreateWorldRegionResources.mjs
 scripts/build/world/buildCharacterSelectInterfaceModels.mjs
-scripts/build/world/buildCharacterSelectWorldRegionResources.mjs
-scripts/build/world/buildTitleWorldRegionResources.mjs
-scripts/build/world/buildWorldRegionResources.mjs
 scripts/build/world/index.mjs
 scripts/build/world/jmx/JMXV2DTI1001.mjs
 scripts/build/world/jmx/JMXVMAPM1000.mjs
