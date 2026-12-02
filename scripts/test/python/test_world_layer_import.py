@@ -18,8 +18,8 @@ import sys
 import tempfile
 import unittest
 
-from core import sro_pk2  # noqa: E402
-from content import world_layer_import as layers  # noqa: E402
+from core import sro_pk2
+from content import world_layer_import as layers
 
 JANGAN = (97, 168)
 JANGAN_REGION = 97 << 8 | 168

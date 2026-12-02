@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from analysis import check_identity_parity as parity  # noqa: E402
+from analysis import check_identity_parity as parity
 
 
 # ================

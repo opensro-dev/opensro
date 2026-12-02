@@ -16,21 +16,21 @@ through to the native file.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 from unittest import mock
-from content import later_tables  # noqa: E402
+from content import later_tables
 import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from variant import build_alexandria_variant as variant  # noqa: E402
-from content import alexandria_map_tables  # noqa: E402
-from variant import variant_files  # noqa: E402
-from variant import variant_gates  # noqa: E402
-from vsro import import_vsro_alexandria as stage1  # noqa: E402
-from test_import_vsro_alexandria import terrain  # noqa: E402
-from content.alexandria_map_tables import overview_tiles  # noqa: E402
-from content import alexandria_npcs  # noqa: E402
+from variant import build_alexandria_variant as variant
+from content import alexandria_map_tables
+from variant import variant_files
+from variant import variant_gates
+from vsro import import_vsro_alexandria as stage1
+from test_import_vsro_alexandria import terrain
+from content.alexandria_map_tables import overview_tiles
+from content import alexandria_npcs
 
 NATIVE_TILES = (
 	b'JMXV2DTI1001\r\n4\r\n'

@@ -23,7 +23,7 @@ from content import alexandria_npcs as text_tables
 from variant import content_archive
 from content import export_world_import as exporter
 from variant import pack_content
-from core import pin_file  # noqa: E402
+from core import pin_file
 
 MAPINFO_SIZE = 8192
 

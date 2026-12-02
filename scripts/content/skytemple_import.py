@@ -56,21 +56,21 @@ import mmap
 import struct
 from pathlib import Path
 
-from content import alexandria_npcs as characters  # noqa: E402
-from variant import variant_files as variant  # noqa: E402
-from variant import variant_gates  # noqa: E402
-from cap110 import cap110_monsters as monsters  # noqa: E402
-from cap110 import cap110_skill_effects as effects  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from core import published_ids  # noqa: E402
-from core import skilldata_enc as skill_tables  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from content import later_tables  # noqa: E402
-from content.alexandria_map_tables import later_zone_rows, native_text_row  # noqa: E402
-from core.prepare_client_resources import safe_target, write_atomically  # noqa: E402
-from content.skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates  # noqa: E402
-from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap  # noqa: E402
-from core import build_env  # noqa: E402
+from content import alexandria_npcs as characters
+from variant import variant_files as variant
+from variant import variant_gates
+from cap110 import cap110_monsters as monsters
+from cap110 import cap110_skill_effects as effects
+from vsro import import_vsro_alexandria as tables
+from core import published_ids
+from core import skilldata_enc as skill_tables
+from core import sro_pk2
+from content import later_tables
+from content.alexandria_map_tables import later_zone_rows, native_text_row
+from core.prepare_client_resources import safe_target, write_atomically
+from content.skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates
+from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
+from core import build_env
 
 FLAG = "SRO_SKYTEMPLE"
 MARKER = ".opensro-skytemple.json"

@@ -17,9 +17,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from content import arabia_gates  # noqa: E402
-from core import published_ids  # noqa: E402
-from variant import variant_gates  # noqa: E402
+from content import arabia_gates
+from core import published_ids
+from variant import variant_gates
 
 
 class BuildingIdTests(unittest.TestCase):

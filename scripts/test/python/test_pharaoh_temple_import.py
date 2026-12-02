@@ -18,8 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import pharaoh_temple_import as temple  # noqa: E402
-from core import build_env  # noqa: E402
+from content import pharaoh_temple_import as temple
+from core import build_env
 
 CONTROLS = {"SightRange": 100, "ChangeTarget": 2, "AggressType": 0}
 

@@ -57,7 +57,7 @@ from avatars import mall_avatar_import as avatars
 from core import sro_pk2
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import PUBLIC_ROOT, build_state_path, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_CAP110_TEMPLE"
 MARKER = ".opensro-temple-talismans.json"

@@ -15,12 +15,12 @@ PORT-ONLY, NOT NATIVE: SRO_ARABIA.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import unittest  # noqa: E402
+import unittest
 
-from content import arabia_gates as gates  # noqa: E402
-from cap110 import cap110_monsters as monsters  # noqa: E402
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from variant import variant_gates  # noqa: E402
+from content import arabia_gates as gates
+from cap110 import cap110_monsters as monsters
+from vsro import import_vsro_alexandria as tables
+from variant import variant_gates
 
 
 # Jangan's native gate, which lists Baghdad among its destinations.

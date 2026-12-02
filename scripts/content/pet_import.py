@@ -82,7 +82,7 @@ from core.prepare_client_resources import safe_target, write_atomically
 from core import sro_pk2
 from content import later_tables
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_PETS"
 # Build-only (the server has no row): unset imports the pets.

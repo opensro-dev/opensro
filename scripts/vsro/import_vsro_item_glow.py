@@ -27,10 +27,10 @@ import json
 import mmap
 from pathlib import Path
 
-from vsro import import_vsro_alexandria as stage1  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from core.prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402
-from core import build_env  # noqa: E402
+from vsro import import_vsro_alexandria as stage1
+from core import sro_pk2
+from core.prepare_client_resources import file_digest, safe_target, write_atomically
+from core import build_env
 
 MANIFEST_FORMAT = "opensro-vsro-item-glow-v1"
 MANIFEST_NAME = ".opensro-vsro-item-glow.json"

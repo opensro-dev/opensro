@@ -17,8 +17,8 @@ import unittest
 from pathlib import Path
 
 
-from core import pin_file  # noqa: E402
-from core.prepare_client_resources import file_digest  # noqa: E402
+from core import pin_file
+from core.prepare_client_resources import file_digest
 
 FORMAT = "opensro-vsro-archive-pins-v1"
 

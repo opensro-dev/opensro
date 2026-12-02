@@ -48,7 +48,7 @@ from cap110 import cap110_blue_berserk as blue
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
-from core import build_env  # noqa: E402
+from core import build_env
 
 MARKER = ".opensro-arabia-quest-tables.json"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA

@@ -66,7 +66,7 @@ from core import pin_file
 from core.pin_file import read_pin_field
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"

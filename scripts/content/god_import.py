@@ -56,7 +56,7 @@ from cap110 import cap110_monsters as cap110
 from content import god_rewards
 from content import later_world_import
 from content import later_world_population
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import SCRIPTS_DATA, V1696_ARCHIVE_PINS
 
 SOURCE_ENV = "SRO_GOD_DATABASE"

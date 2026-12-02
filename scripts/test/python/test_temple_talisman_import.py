@@ -13,27 +13,27 @@ what the import added. A missing or miscast row refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
-import json  # noqa: E402
-import os  # noqa: E402
-import tempfile  # noqa: E402
-import unittest  # noqa: E402
-from pathlib import Path  # noqa: E402
-from unittest import mock  # noqa: E402
+import later_fixtures
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
 
-from cap110 import cap110_item_import as shared  # noqa: E402
-from cap110 import cap110_items as items  # noqa: E402
-from content import god_import  # noqa: E402
-from content import god_rewards  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import later_items_import  # noqa: E402
-from avatars import mall_avatar_import as avatars  # noqa: E402
-from content import roc_rewards  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from content import temple_talisman_import as talismans  # noqa: E402
-from variant import variant_later_layers  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
-from test_styria_items_import import later_row, text_row  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from content import god_import
+from content import god_rewards
+from content import jupiter_import as jupiter
+from content import later_items_import
+from avatars import mall_avatar_import as avatars
+from content import roc_rewards
+from core import sro_pk2
+from content import temple_talisman_import as talismans
+from variant import variant_later_layers
+from test_nasrun_import import archive_bytes, utf16
+from test_styria_items_import import later_row, text_row
 
 ON = {talismans.FLAG: "on", god_import.SPEC.requires: "on"}
 OFF = {talismans.FLAG: ""}

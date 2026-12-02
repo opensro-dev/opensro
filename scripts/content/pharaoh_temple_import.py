@@ -38,7 +38,7 @@ from pathlib import Path
 
 from content import later_world_import
 from content import later_world_population
-from core import build_env  # noqa: E402
+from core import build_env
 from core.sro_paths import V1696_ARCHIVE_PINS
 
 FLAG = "SRO_PHARAOH_TEMPLE"

@@ -17,7 +17,7 @@ keep one namespace.
 """
 from pathlib import Path
 
-from content import alexandria_npcs as characters  # noqa: E402
+from content import alexandria_npcs as characters
 
 
 # ================

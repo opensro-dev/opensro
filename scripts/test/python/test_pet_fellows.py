@@ -17,10 +17,10 @@ result on the attack lane.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-from content import alexandria_npcs as characters  # noqa: E402
-from cap110 import cap110_items as items  # noqa: E402
-from content import pet_fellows as fellows  # noqa: E402
-from content import pet_import  # noqa: E402
+from content import alexandria_npcs as characters
+from cap110 import cap110_items as items
+from content import pet_fellows as fellows
+from content import pet_import
 
 KIND = "COS_PET2_ASS_BIRD_A"
 EVOLUTION = "COS_PET2_ASS_EVOLUTION_A"

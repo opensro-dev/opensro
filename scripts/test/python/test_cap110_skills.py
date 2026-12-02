@@ -14,7 +14,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from cap110 import cap110_skills as skills  # noqa: E402
+from cap110 import cap110_skills as skills
 
 WIDTH = 118
 

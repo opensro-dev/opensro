@@ -17,13 +17,13 @@ Port-only, not native: the art is v1.696 client data, under SRO_ARABIA.
 """
 from pathlib import Path
 
-from variant import variant_files as variant  # noqa: E402
-from content import later_tables  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, overview_tiles  # noqa: E402
-from content.alexandria_npcs import append_rows  # noqa: E402
-from vsro.import_vsro_alexandria import decode_table, table_rows  # noqa: E402
-from core.prepare_client_resources import safe_target, write_atomically  # noqa: E402
+from variant import variant_files as variant
+from content import later_tables
+from core import sro_pk2
+from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, overview_tiles
+from content.alexandria_npcs import append_rows
+from vsro.import_vsro_alexandria import decode_table, table_rows
+from core.prepare_client_resources import safe_target, write_atomically
 
 # The native map art a tile import replaced, kept so the off path puts it
 # back: an overview tile is native or Alexandria art, never Arabia's own.

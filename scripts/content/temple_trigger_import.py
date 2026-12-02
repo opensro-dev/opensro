@@ -36,7 +36,7 @@ from core import sro_pk2
 from content import later_items_import as item_assets
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import SCRIPTS_DATA, trees_overlap
-from core import build_env  # noqa: E402
+from core import build_env
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
 MARKER = ".opensro-temple-triggers.json"

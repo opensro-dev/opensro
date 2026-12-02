@@ -26,12 +26,12 @@ if os.environ.get("REVTOOL_HOME"):
 	sys.path.insert(0, os.environ["REVTOOL_HOME"])
 
 try:
-	import revtool_paths  # noqa: E402
+	import revtool_paths
 	# Imported after revtool_paths on purpose: revtool_paths puts the
 	# repo's scripts/ on sys.path, which is how the shared module is
 	# reached; this import failing is the failure mode under test.
-	from core.checkout_root import resolve_main_checkout  # noqa: E402
-	from core.state_layout import STATE_FOLDER, state_path  # noqa: E402
+	from core.checkout_root import resolve_main_checkout
+	from core.state_layout import STATE_FOLDER, state_path
 	_MISSING = ""
 except ImportError as exc:
 	revtool_paths = None

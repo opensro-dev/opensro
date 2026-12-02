@@ -41,7 +41,7 @@ from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_dungeon_maps import english_text, required_text, table_text
 from vsro.import_vsro_tomb_minimap import ddj_payload, entry_name
 from core.sro_paths import PUBLIC_ROOT
-from core import build_env  # noqa: E402
+from core import build_env
 
 CATALOG_VERSION = 1
 MAP_TABLE = "worldmap_mapinfo.txt"

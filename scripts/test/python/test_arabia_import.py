@@ -4,8 +4,8 @@ test_arabia_import.py - the Arabia import's admission and build rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
-from content import later_tables  # noqa: E402
+import later_fixtures
+from content import later_tables
 import json
 import os
 import tempfile

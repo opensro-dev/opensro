@@ -20,15 +20,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from content import battle_arena_items_import as arena_items  # noqa: E402
-from cap110 import cap110_item_import as shared  # noqa: E402
-from cap110 import cap110_items as items  # noqa: E402
-from content import jupiter_import as jupiter  # noqa: E402
-from content import later_items_import  # noqa: E402
-from avatars import mall_avatar_import as avatars  # noqa: E402
-from core import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
-from test_styria_items_import import later_row, text_row  # noqa: E402
+from content import battle_arena_items_import as arena_items
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from content import jupiter_import as jupiter
+from content import later_items_import
+from avatars import mall_avatar_import as avatars
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
+from test_styria_items_import import later_row, text_row
 
 ON = {arena_items.FLAG: "on"}
 OFF = {arena_items.FLAG: ""}

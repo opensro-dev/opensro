@@ -10,17 +10,17 @@ name stays. On without the VSRO client refuses before any read.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import later_fixtures
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from vsro import import_vsro_alexandria as tables  # noqa: E402
-from content import tomb_box_import as tomb  # noqa: E402
-from test_hunting2_import import archive_bytes, later_row, skill_row, utf16  # noqa: E402
-from core import build_env  # noqa: E402
+from vsro import import_vsro_alexandria as tables
+from content import tomb_box_import as tomb
+from test_hunting2_import import archive_bytes, later_row, skill_row, utf16
+from core import build_env
 
 NATIVE_CODE = "MOB_TQ_TOMBARCHER"
 NATIVE_SYMBOL = "SN_" + NATIVE_CODE
