@@ -409,6 +409,25 @@ test("a manifest holding the startup set (one as its .json.gz pack entry) passes
 
 /*
 ================
+TestDoctorAcceptsPublishedOnlyTree
+
+A release staging holds only the packs and their manifest (no loose
+build output): nothing there can be unpublished (#5087).
+================
+*/
+test("a tree holding only the published packs passes", async t => {
+	const publicRoot = mkdtempSync( path.join( os.tmpdir(), "published-only-" ) );
+	t.after( () => rmSync( publicRoot, { recursive: true, force: true } ) );
+	mkdirSync( path.join( publicRoot, "assets", "packs" ), { recursive: true } );
+	writeFileSync(
+		path.join( publicRoot, "assets", "packs", "manifest.json" ),
+		JSON.stringify( { assets: [ { path: "/assets/data/event-interface.json" } ] } )
+	);
+	assert.equal( await unpublishedStartupAssets( publicRoot ), null );
+});
+
+/*
+================
 TestDoctorNamesMissingManifest
 ================
 */

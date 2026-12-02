@@ -168,6 +168,13 @@ published set mirrors the client's lookup: an exact path, or a `.json`
 path served by its `.json.gz` pack entry. This is the check that must
 fail when a publisher adds a startup file (e.g. #2969's
 event-interface.json) and the manifest predates it.
+
+A tree that holds only what the client reads - the packs, their
+manifest and the browser-loaded files (native-assets.ts) - has no loose
+build output, so nothing in it can be unpublished: a missing loose
+folder there is that shape, not a failure. Until 2026-12-02 the check
+refused it, which forced every local stack to carry the whole loose
+tree (13 GB beside 4.5 GB of packs in the release variant, #5087).
 ================
 */
 export async function unpublishedStartupAssets( publicRoot ) {
@@ -203,6 +210,7 @@ export async function unpublishedStartupAssets( publicRoot ) {
 			includeOutdoorWorld: false
 		} ));
 	} catch ( error ) {
+		if ( error?.code === "ENOENT" ) return null;
 		return `${publish} (cannot list the built assets: ${error.message})`;
 	}
 	const missing = new Set();
