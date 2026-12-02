@@ -346,13 +346,13 @@ func TestBootRefusesANewTableThatHoldsRows(t *testing.T) {
 	dir, clock := t.TempDir(), newTestClock()
 	s := openTest(t, dir, clock)
 	s.Close()
-	execAuthority(t, dir, "INSERT INTO honor_state (division, key, value) VALUES ('global-official', 'last_week_ms', 1)")
+	execAuthority(t, dir, "INSERT INTO fortress_siege_objects (division, fortress_id, gid, record) VALUES ('global-official', 1, 1, '{}')")
 	rewriteDatabaseMeta(t, dir, metaKeyLayoutVersion, CurrentLayoutVersion-1)
-	if _, err := openWithHeadroom(t, dir, clock, 1); !isVersionMismatch(err) || !strings.Contains(err.Error(), "honor_state") {
-		t.Fatalf("open = %v, want an incompatible-schema refusal naming honor_state", err)
+	if _, err := openWithHeadroom(t, dir, clock, 1); !isVersionMismatch(err) || !strings.Contains(err.Error(), "fortress_siege_objects") {
+		t.Fatalf("open = %v, want an incompatible-schema refusal naming fortress_siege_objects", err)
 	}
-	if got := rowRecord(t, dir, "SELECT count(*) FROM honor_state"); got != "1" {
-		t.Fatalf("honor_state holds %s rows", got)
+	if got := rowRecord(t, dir, "SELECT count(*) FROM fortress_siege_objects"); got != "1" {
+		t.Fatalf("fortress_siege_objects holds %s rows", got)
 	}
 	if got := metaStamp(t, dir, metaKeyLayoutVersion); got != strconv.Itoa(CurrentLayoutVersion-1) {
 		t.Fatalf("layout stamp = %s", got)

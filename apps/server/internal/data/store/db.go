@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS beta_silk_progress (
 ) WITHOUT ROWID;
 `
 
-const dbSchema = mallAccountsSchema + mallEarnedSilkSchema + silkHistoryEarnedSchema + betaSilkProgressSchema + marketSchema + accountStorageSchema + fortressSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + economyBucketSchema + itemLedgerSchema + grantDaySchema + referralSchema + nameReservationsSchema + silkHistorySchema + tradeHistorySchema + caravanAgentSchema + caravanEscortDaySchema + activityHonorSchema + `
+const dbSchema = mallAccountsSchema + mallEarnedSilkSchema + silkHistoryEarnedSchema + betaSilkProgressSchema + marketSchema + accountStorageSchema + fortressSchema + fortressSiegeObjectSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + economyBucketSchema + itemLedgerSchema + grantDaySchema + referralSchema + nameReservationsSchema + silkHistorySchema + tradeHistorySchema + caravanAgentSchema + caravanEscortDaySchema + activityHonorSchema + `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -205,10 +205,10 @@ const (
 // caravan memory and route-heat tables for layout 14, the earned-silk
 // wallet and silk-history split tables for layout 15, the beta silk
 // hour-progress table for layout 16, the AI caravan escort-day
-// ledger for layout 17 and the Activity Honor tables for layout 18
-// (authority_upgrade.go).
+// ledger for layout 17, the Activity Honor tables for layout 18 and
+// the fortress siege-object table for layout 19 (authority_upgrade.go).
 // The release receiver runs it.
-const CurrentLayoutVersion = 18
+const CurrentLayoutVersion = 19
 
 /*
 ==================

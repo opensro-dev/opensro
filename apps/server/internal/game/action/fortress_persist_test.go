@@ -12,11 +12,12 @@ import (
 ================
 structureRowStore
 
-A FortressStore holding structure rows only.
+A FortressStore holding structure rows and siege-object rows.
 ================
 */
 type structureRowStore struct {
-	rows map[uint32]domain.FortressStructureRecord
+	rows    map[uint32]domain.FortressStructureRecord
+	objects map[siegeObjectKey]domain.FortressSiegeObjectRecord
 }
 
 func (s *structureRowStore) FortressState(string) ([]domain.FortressRecord, []domain.FortressRequestRecord, error) {
@@ -42,6 +43,29 @@ func (s *structureRowStore) SaveFortressStructure(_ string, row domain.FortressS
 		s.rows[row.EventStructID] = row
 	} else {
 		delete(s.rows, row.EventStructID)
+	}
+	return nil
+}
+
+func (s *structureRowStore) FortressSiegeObjects(division string) ([]domain.FortressSiegeObjectRecord, error) {
+	var out []domain.FortressSiegeObjectRecord
+	for key, row := range s.objects {
+		if key.division == division {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+func (s *structureRowStore) SaveFortressSiegeObject(division string, row domain.FortressSiegeObjectRecord, present bool) error {
+	if s.objects == nil {
+		s.objects = map[siegeObjectKey]domain.FortressSiegeObjectRecord{}
+	}
+	key := siegeObjectKey{division, row.GID}
+	if present {
+		s.objects[key] = row
+	} else {
+		delete(s.objects, key)
 	}
 	return nil
 }

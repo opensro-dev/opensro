@@ -105,6 +105,24 @@ func (m *memoryFortressStore) SaveFortressStructure(string, domain.FortressStruc
 
 /*
 ================
+FortressSiegeObjects
+================
+*/
+func (m *memoryFortressStore) FortressSiegeObjects(string) ([]domain.FortressSiegeObjectRecord, error) {
+	return nil, nil
+}
+
+/*
+================
+SaveFortressSiegeObject
+================
+*/
+func (m *memoryFortressStore) SaveFortressSiegeObject(string, domain.FortressSiegeObjectRecord, bool) error {
+	return nil
+}
+
+/*
+================
 TestFortressRowsSurviveARestart
 
 Restore brings back an occupation and the war's requests; requests and
