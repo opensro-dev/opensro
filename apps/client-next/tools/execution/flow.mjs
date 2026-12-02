@@ -22,6 +22,7 @@ import { root, ts } from "../project.mjs";
 import { loadFacts } from "./facts.mjs";
 import { seedExecutionGraph } from "../warm-cache.mjs";
 import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
+import { listFilesSync } from "../../../../scripts/lib/fsUtils.mjs";
 
 // The analysis tools whose text keys the graph: a change to any of them
 // can change the graph it computes.
@@ -77,18 +78,7 @@ function executionFlowKey( base ) {
 	};
 	for ( const file of [ "tsconfig.json", "src/engine/ownership.json" ] ) add( path.join( base, file ) );
 	for ( const file of ANALYSIS_TOOLS ) add( path.join( import.meta.dirname, file ) );
-	const walk = directory => {
-		for (
-			const entry of fs.readdirSync( directory, { withFileTypes: true } ).sort( ( a, b ) =>
-				a.name.localeCompare( b.name )
-			)
-		) {
-			const full = path.join( directory, entry.name );
-			if ( entry.isDirectory() ) walk( full );
-			else add( full );
-		}
-	};
-	walk( path.join( base, "src" ) );
+	for ( const file of listFilesSync( path.join( base, "src" ) ) ) add( file );
 	return hash.digest( "hex" );
 }
 

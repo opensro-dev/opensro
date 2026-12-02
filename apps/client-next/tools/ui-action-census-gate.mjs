@@ -89,6 +89,8 @@ export const ACTION_CENSUS_FILES = [
 	"scripts/build/shared/textOrder.mjs",
 	"apps/client-next/tools/ui-action-census-gate.mjs",
 	"apps/client-next/tools/project.mjs",
+	// project.mjs lists the source tree through it.
+	"scripts/lib/fsUtils.mjs",
 	"apps/client-next/tests/helpers/native-source-loader.mjs",
 	"scripts/checks/checkStamps.mjs",
 	"scripts/lib/generatedRoot.mjs",

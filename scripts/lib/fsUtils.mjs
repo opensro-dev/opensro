@@ -11,6 +11,7 @@ scripts/build/shared until the client tools reimplemented each, #5038).
 ===========================================================================
 */
 
+import { readdirSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -75,6 +76,45 @@ export async function listFiles( root, { extensions, filter, missing = "throw", 
 
 	await walk( root );
 	return sort ? files.sort( ( left, right ) => compareText( left, right ) ) : files;
+}
+
+/*
+================
+listFilesSync
+
+listFiles for a synchronous caller (a cache key computed inside a
+synchronous API), always in text order: a key must not depend on the
+order the filesystem returns entries in. missing as listFiles.
+================
+*/
+/**
+ * @param {string} root
+ * @param {{ extensions?: string[], missing?: "throw" | "empty" }} [options]
+ * @returns {string[]}
+ */
+export function listFilesSync( root, { extensions, missing = "throw" } = {} ) {
+	const suffixes = extensions?.map( extension => String( extension ).toLowerCase() );
+	const files = [];
+	const walk = directory => {
+		let entries;
+		try {
+			entries = readdirSync( directory, { withFileTypes: true } );
+		} catch ( error ) {
+			if ( error?.code === "ENOENT" && missing === "empty" ) return;
+			throw error;
+		}
+		for ( const entry of entries ) {
+			const fullPath = path.join( directory, entry.name );
+			if ( entry.isDirectory() ) walk( fullPath );
+			else if (
+				entry.isFile() && (!suffixes || suffixes.some( suffix => entry.name.toLowerCase().endsWith( suffix ) ))
+			) {
+				files.push( fullPath );
+			}
+		}
+	};
+	walk( root );
+	return files.sort( ( left, right ) => compareText( left, right ) );
 }
 
 /*

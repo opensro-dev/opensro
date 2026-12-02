@@ -42,6 +42,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { mainStatePath } from "../../../scripts/lib/generatedRoot.mjs";
+import { listFilesSync } from "../../../scripts/lib/fsUtils.mjs";
 import { root, ts } from "./project.mjs";
 
 // The tsc programs with a buildinfo under temp/cache/tsc: tsconfig.json,
@@ -90,17 +91,9 @@ export function warmCacheKey( base = root ) {
 		}
 	};
 	for ( const file of KEY_INPUT_FILES ) addFile( path.join( base, file ) );
-	const walk = directory => {
-		if ( !fs.existsSync( directory ) ) return;
-		const entries = fs.readdirSync( directory, { withFileTypes: true } )
-			.sort( ( a, b ) => a.name.localeCompare( b.name ) );
-		for ( const entry of entries ) {
-			const full = path.join( directory, entry.name );
-			if ( entry.isDirectory() ) walk( full );
-			else if ( entry.isFile() ) addFile( full );
-		}
-	};
-	for ( const directory of KEY_INPUT_DIRS ) walk( path.join( base, directory ) );
+	for ( const directory of KEY_INPUT_DIRS ) {
+		for ( const file of listFilesSync( path.join( base, directory ), { missing: "empty" } ) ) addFile( file );
+	}
 	return hash.digest( "hex" );
 }
 
