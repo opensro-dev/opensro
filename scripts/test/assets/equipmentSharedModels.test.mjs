@@ -6,9 +6,9 @@ equipmentSharedModels.test.mjs - one published equipment model per content
 An item both races wear is converted once per body, and for most such
 items the two conversions are the same bytes. sharedModelPaths decides
 which path every catalog entry names then (buildEquipmentVisuals.mjs
-publishOneFilePerContent removes the rest). These fixtures pin the
-choice: identical models share the lowest path, different ones keep
-their own, and the answer does not depend on the order they were built.
+publishItemSets publishes only that one). These fixtures pin the choice:
+identical models share the lowest path, different ones keep their own,
+and the answer does not depend on the order they were built.
 
 ===========================================================================
 */
@@ -24,10 +24,10 @@ const EU_WOMAN = "/assets/char/equipment/eu_w_bb5c91e272518368c91b.glb";
 
 test("an item both races wear with the same bytes is published under one path", () => {
 	const shared = sharedModelPaths( [
-		{ glb: EU_MAN, sha256: "man" },
-		{ glb: CH_MAN, sha256: "man" },
-		{ glb: EU_WOMAN, sha256: "woman" },
-		{ glb: CH_WOMAN, sha256: "woman" }
+		{ glb: EU_MAN, content: "man" },
+		{ glb: CH_MAN, content: "man" },
+		{ glb: EU_WOMAN, content: "woman" },
+		{ glb: CH_WOMAN, content: "woman" }
 	] );
 	assert.equal( shared.get( EU_MAN ), CH_MAN );
 	assert.equal( shared.get( CH_MAN ), CH_MAN );
@@ -37,8 +37,8 @@ test("an item both races wear with the same bytes is published under one path", 
 
 test("models whose conversions differ keep their own files", () => {
 	const shared = sharedModelPaths( [
-		{ glb: CH_MAN, sha256: "china rig" },
-		{ glb: EU_MAN, sha256: "europe rig" }
+		{ glb: CH_MAN, content: "china rig" },
+		{ glb: EU_MAN, content: "europe rig" }
 	] );
 	assert.equal( shared.get( CH_MAN ), CH_MAN );
 	assert.equal( shared.get( EU_MAN ), EU_MAN );
@@ -46,9 +46,9 @@ test("models whose conversions differ keep their own files", () => {
 
 test("the shared path does not depend on build order", () => {
 	const models = [
-		{ glb: EU_MAN, sha256: "same" },
-		{ glb: CH_WOMAN, sha256: "same" },
-		{ glb: CH_MAN, sha256: "same" }
+		{ glb: EU_MAN, content: "same" },
+		{ glb: CH_WOMAN, content: "same" },
+		{ glb: CH_MAN, content: "same" }
 	];
 	const forward = sharedModelPaths( models ), backward = sharedModelPaths( [ ...models ].reverse() );
 	for ( const { glb } of models ) {
