@@ -21,6 +21,7 @@ import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import importlib
 import io
+import json
 import hashlib
 import os
 import sys
@@ -29,7 +30,9 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import published_ids
 import variant_blobs
+from prepare_client_resources import write_atomically
 import variant_codec
 import variant_settle
 import variant_steps
@@ -124,9 +127,10 @@ class VariantSteps(unittest.TestCase):
 	# #4598 split one step into several, and the journal, required to
 	# name the same steps whole, was thrown away: r204n laid the whole
 	# variant down again (#4337). The steps in front of the change
-	# replay; the split step's old files are undone and the new steps
-	# and everything after them run. Removing the new steps again keeps
-	# the front too.
+	# keep their place; the split step's old files are undone and the
+	# new steps run. The step behind them read nothing they wrote, so
+	# it is laid back from the store, not run. Removing the new steps
+	# again keeps the front too.
 	# ================
 	def test_a_split_step_keeps_the_steps_in_front(self):
 		counters: dict = {}
@@ -142,18 +146,67 @@ class VariantSteps(unittest.TestCase):
 		output = io.StringIO()
 		with contextlib.redirect_stdout(output):
 			run_build(self.variant, [front, left, right, after])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 		self.assertFalse((tree / "whole.txt").exists())
 		self.assertEqual(sorted(p.name for p in tree.iterdir()), ["after.txt", "front.txt", "left.txt", "right.txt"])
-		self.assertIn("the step list changed after front: 1 of 4 steps keep their record", output.getvalue())
+		self.assertEqual((tree / "after.txt").read_bytes(), b"a")
+		self.assertIn("the step list changed after front: 1 of 4 steps keep their place, 1 behind it keep their record by name",
+			output.getvalue())
+		self.assertIn("step after: replayed", output.getvalue())
 
 		run_build(self.variant, [front, left, right, after])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 
 		with contextlib.redirect_stdout(io.StringIO()):
 			run_build(self.variant, [front, left])
-		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 2, "left": 1, "right": 1})
+		self.assertEqual(counters, {"front": 1, "whole": 1, "after": 1, "left": 1, "right": 1})
 		self.assertEqual(sorted(p.name for p in tree.iterdir()), ["front.txt", "left.txt"])
+
+	# ================
+	# test_a_step_behind_an_inserted_one_runs_only_when_it_read_what_changed
+	#
+	# Inserting a step must not end what the steps behind it keep
+	# (#4337): each is judged by what it read of the tree. One that
+	# read a file the new step wrote runs; one that read a file nobody
+	# touched is laid back from the store.
+	# ================
+	def test_a_step_behind_an_inserted_one_runs_only_when_it_read_what_changed(self):
+		counters: dict = {}
+		tree = self.variant / "extracted"
+		front = self.write_step(counters, "front", "table.txt", b"1", {"n": 1})
+
+		def reader(name, source):
+			def body():
+				counters[name] = counters.get(name, 0) + 1
+				(tree / f"{name}.txt").write_bytes((tree / source).read_bytes() + b"!")
+				return {"read": source}
+			return (name, body, ())
+
+		def inserted():
+			counters["inserted"] = counters.get("inserted", 0) + 1
+			(tree / "added.txt").write_bytes(b"new")
+			(tree / "table.txt").write_bytes(b"12")
+			return {"n": 2}
+
+		other = self.write_step(counters, "other", "other.txt", b"o", {"n": 3})
+		steps = [front, other, reader("reads-table", "table.txt"), reader("reads-other", "other.txt")]
+		run_build(self.variant, steps)
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			run_build(self.variant, [steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters, {"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1})
+		self.assertEqual((tree / "reads-table.txt").read_bytes(), b"12!")
+		self.assertEqual((tree / "reads-other.txt").read_bytes(), b"o!")
+		self.assertIn("step reads-table: stale: state", output.getvalue())
+		# The same list again: nothing runs, and a step put first keeps the rest too.
+		run_build(self.variant, [steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters, {"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1})
+		lead = self.write_step(counters, "lead", "lead.txt", b"l", {"n": 0})
+		with contextlib.redirect_stdout(io.StringIO()):
+			run_build(self.variant, [lead, steps[0], ("inserted", inserted, ()), *steps[1:]])
+		self.assertEqual(counters,
+			{"front": 1, "other": 1, "inserted": 1, "reads-table": 2, "reads-other": 1, "lead": 1})
+		self.assertEqual((tree / "reads-table.txt").read_bytes(), b"12!")
 
 	# ================
 	# test_source_change_reruns_the_reader_and_changed_downstream_only
@@ -714,6 +767,109 @@ class VariantSteps(unittest.TestCase):
 				sys.modules.pop(name, None)
 
 	# ================
+	# test_a_new_function_nothing_reaches_is_not_code
+	#
+	# #4944 added character_model_seeds to cap110_item_import.py, a module
+	# 22 variant steps run, and no step calls it; its signature alone made
+	# all 22 stale on the way to the next release (#4337). A new def the
+	# step never started keys as nothing, in a module it ran and in one it
+	# only imported. One a decorator registers, or one a module-level
+	# table names, is reached without a call site the step's code shows,
+	# and stays its code.
+	# ================
+	def test_a_new_function_nothing_reaches_is_not_code(self):
+		repo = Path(self.temp.name) / "repo"
+		scripts = repo / "scripts"
+		scripts.mkdir(parents=True)
+		(scripts / "stepmod.py").write_text(
+			"import shared\nimport table\n\nCALLS = {'n': 0}\n\n\n"
+			"def run(variant):\n"
+			"\tCALLS['n'] += 1\n"
+			"\tout = variant / 'extracted'\n"
+			"\tout.mkdir(parents=True, exist_ok=True)\n"
+			"\t(out / 'step.txt').write_text(str(shared.used() + table.X + len(shared.HANDLERS)))\n"
+			"\treturn {'n': 1}\n",
+			encoding="utf-8",
+		)
+		base = "HANDLERS = []\n\n\ndef register(f):\n\tHANDLERS.append(f)\n\treturn f\n\n\ndef used():\n\treturn 1\n"
+		(scripts / "shared.py").write_text(base, encoding="utf-8")
+		(scripts / "table.py").write_text("X = 1\n", encoding="utf-8")
+		stepmod = self.load_module(scripts, "stepmod")
+		steps = [("step", stepmod.run, (self.variant,))]
+
+		def edit(name, text):
+			(scripts / name).write_text(text, encoding="utf-8")
+			run_build(self.variant, steps, repository_root=repo)
+			return stepmod.CALLS["n"]
+
+		try:
+			run_build(self.variant, steps, repository_root=repo)
+			# A new helper in a module the step ran, and in one it imported.
+			self.assertEqual(edit("shared.py", base + "\n\ndef seeds(rows, column='x'):\n\treturn rows\n"), 1)
+			self.assertEqual(edit("table.py", "X = 1\n\n\ndef added():\n\treturn 2\n"), 1)
+			# Registered by a decorator at import: reached, so code.
+			self.assertEqual(edit("shared.py", base + "\n\n@register\ndef hook():\n\treturn 1\n"), 2)
+			# Named by a module-level table: reached, so code.
+			self.assertEqual(edit("shared.py", base + "\n\ndef late():\n\treturn 1\n\n\nTABLE = [late]\n"), 3)
+		finally:
+			for name in ("stepmod", "shared", "table"):
+				sys.modules.pop(name, None)
+
+	# ================
+	# test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved
+	#
+	# Every release refreshes the published-identity pin with the ids it
+	# shipped; keyed by the pin's bytes, that reran 27 of 52 variant
+	# steps on every release (#4337). A step keys by the answers it used:
+	# one that keeps its ids stays current when another code is pinned,
+	# one that hands out a fresh id reruns when the top id moves, one
+	# that iterated the whole pin reruns on any change, and pinning a
+	# code a step stages reruns that step.
+	# ================
+	def test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved(self):
+		pin = Path(self.temp.name) / "pin.json"
+		counters: dict = {}
+
+		def write_pin(items):
+			pin.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "items": items}), encoding="utf-8")
+
+		def step(name, compute):
+			def body():
+				counters[name] = counters.get(name, 0) + 1
+				out = self.variant / "extracted" / f"{name}.txt"
+				out.parent.mkdir(parents=True, exist_ok=True)
+				out.write_text(json.dumps(compute(), sort_keys=True), encoding="utf-8")
+				return {"n": 1}
+
+			return (name, body, ())
+
+		steps = [
+			step("kept", lambda: published_ids.allocate(published_ids.OBJECTS, set(), ["A", "C"], {"C": 50})),
+			step("fresh", lambda: published_ids.allocate(published_ids.OBJECTS, {1}, ["E"], {})),
+			step("whole", lambda: len(published_ids.published(published_ids.OBJECTS))),
+		]
+
+		def build(items):
+			write_pin(items)
+			run_build(self.variant, steps)
+			return counters["kept"], counters["fresh"], counters["whole"]
+
+		def written(name):
+			return json.loads((self.variant / "extracted" / f"{name}.txt").read_text(encoding="utf-8"))
+
+		with mock.patch.dict(os.environ, {published_ids.PIN_VARIABLE: str(pin)}):
+			self.assertEqual(build({"A": 100, "B": 101}), (1, 1, 1))
+			self.assertEqual(written("fresh"), {"E": 102})
+			# A release shipped D under the top id: only the whole reader reruns.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90}), (1, 1, 2))
+			# One above it moves the top id the fresh step numbered from.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90, "F": 300}), (1, 2, 3))
+			self.assertEqual(written("fresh"), {"E": 301})
+			# C, which the kept step stages, is now pinned at another id.
+			self.assertEqual(build({"A": 100, "B": 101, "D": 90, "F": 300, "C": 60}), (2, 2, 4))
+			self.assertEqual(written("kept"), {"A": 100, "C": 60})
+
+	# ================
 	# test_a_node_declaration_the_step_never_reaches_is_not_code
 	#
 	# The step's Python names tool.mjs, which calls one helper of
@@ -877,6 +1033,151 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual(counters, {"stock": 2})
 		with self.assertRaises(variant_codec.Unrecordable):
 			variant_steps.Runner(self.variant, ()).register("bad", stock, (object(),))
+
+
+# ================
+# SettleReports
+#
+# What each build's finish handed the ledger: the runner's settle is
+# wrapped to record its changed paths (None for a whole-tree settle), and
+# the real settle runs, so the ledger the next build reads is the one a
+# real build leaves.
+# ================
+class SettleReports(unittest.TestCase):
+
+	def setUp(self):
+		self.temp = tempfile.TemporaryDirectory()
+		self.variant = Path(self.temp.name) / "variant"
+		self.tree = self.variant / "extracted"
+		self.reports = []
+		real = variant_settle.settle
+
+		def recorded(variant_root, jobs=8, changed=None):
+			self.reports.append(None if changed is None else sorted(changed))
+			return real(variant_root, jobs, changed=changed)
+
+		self.real = real
+		variant_settle.settle = recorded
+
+	def tearDown(self):
+		variant_settle.settle = self.real
+		self.temp.cleanup()
+
+	def writer(self, name, filename):
+		def body(data):
+			target = self.tree / filename
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_bytes(data)
+			return {"n": len(data)}
+		return (name, body)
+
+	def build(self, steps):
+		run_build(self.variant, steps)
+		self.assertIsNone(variant_settle.ledger_difference(self.variant), "the ledger matches the tree byte for byte")
+		return self.reports[-1]
+
+	def test_the_ledger_hears_every_path_each_build_moved(self):
+		one, two = self.writer("one", "a/one.txt"), self.writer("two", "b/two.txt")
+		self.assertIsNone(self.build([(*one, (b"1",)), (*two, (b"2",))]), "a fresh build settles the whole tree")
+		self.assertEqual(self.build([(*one, (b"1",)), (*two, (b"2",))]), [], "an unchanged build moved nothing")
+		# Step two's input moves: it is rolled back and runs again.
+		self.assertEqual(self.build([(*one, (b"1",)), (*two, (b"22",))]), ["extracted/b/two.txt"])
+		# Step one's input moves: one reruns, two is rolled back and replays.
+		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]),
+			["extracted/a/one.txt", "extracted/b/two.txt"])
+		# A file changed behind the runner is laid back from its blob (repair).
+		(self.tree / "a" / "one.txt").write_bytes(b"evil")
+		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]), ["extracted/a/one.txt"])
+		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"11")
+
+	def test_an_interrupted_step_commits_nothing_and_its_leftovers_are_reported(self):
+		one = self.writer("one", "a/one.txt")
+		self.build([(*one, (b"1",))])
+		broken = {"on": True}
+
+		def flaky():
+			(self.tree / "c" / "half.txt").parent.mkdir(parents=True, exist_ok=True)
+			(self.tree / "c" / "half.txt").write_bytes(b"half")
+			if broken["on"]:
+				raise RuntimeError("killed")
+			(self.tree / "c" / "whole.txt").write_bytes(b"whole")
+			return {"ok": True}
+
+		reports = len(self.reports)
+		with self.assertRaises(RuntimeError):
+			run_build(self.variant, [(*one, (b"1",)), ("flaky", flaky, ())])
+		self.assertEqual(len(self.reports), reports, "a failed build settles nothing")
+		broken["on"] = False
+		self.assertEqual(self.build([(*one, (b"1",)), ("flaky", flaky, ())]),
+			["extracted/c/half.txt", "extracted/c/whole.txt"])
+
+	def test_a_corrupt_blob_never_lays_a_file_back(self):
+		counters = {}
+
+		def one(data):
+			counters["one"] = counters.get("one", 0) + 1
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			(self.tree / "a" / "one.txt").write_bytes(data)
+			return {"n": 1}
+
+		self.build([("one", one, (b"good",))])
+		blob = variant_blobs.blob_path(self.variant, hashlib.sha256(b"good").hexdigest())
+		blob.write_bytes(b"rot!")
+		(self.tree / "a" / "one.txt").write_bytes(b"evil")
+		self.build([("one", one, (b"good",))])
+		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"good", "the step ran again")
+		self.assertEqual(counters["one"], 2)
+
+	def test_a_shared_blob_is_hashed_not_taken_from_the_identity_cache(self):
+		self.tree.mkdir(parents=True, exist_ok=True)
+		sha = variant_blobs.store_blob_bytes(self.variant, b"good")
+		blob = variant_blobs.blob_path(self.variant, sha)
+		os.link(blob, self.tree / "other-name.bin")
+		self.assertTrue(variant_blobs.blob_intact(self.variant, sha))
+		before = blob.stat()
+		# A write through the other name, its size and time put back: the
+		# identity cache still holds "good".
+		with open(self.tree / "other-name.bin", "r+b") as handle:
+			handle.write(b"evil")
+		os.utime(blob, ns=(before.st_atime_ns, before.st_mtime_ns))
+		self.assertFalse(variant_blobs.blob_intact(self.variant, sha))
+		self.assertFalse(blob.exists(), "the corrupt blob left the store")
+
+	def test_a_shared_file_is_never_written_in_place(self):
+		outside = Path(self.temp.name) / "native.txt"
+		outside.write_bytes(b"native")
+
+		def link():
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			os.link(outside, self.tree / "a" / "linked.txt")
+			return {"n": 1}
+
+		def rewrite():
+			with open(self.tree / "a" / "linked.txt", "r+b") as handle:
+				handle.write(b"N")
+			return {"n": 2}
+
+		with self.assertRaisesRegex(PermissionError, "refused an in-place write"):
+			run_build(self.variant, [("link", link, ()), ("rewrite", rewrite, ())])
+		self.assertEqual(outside.read_bytes(), b"native", "the shared bytes were never written")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"native")
+
+	def test_a_shared_file_replaced_atomically_keeps_the_other_name(self):
+		outside = Path(self.temp.name) / "native.txt"
+		outside.write_bytes(b"native")
+
+		def link():
+			(self.tree / "a").mkdir(parents=True, exist_ok=True)
+			os.link(outside, self.tree / "a" / "linked.txt")
+			return {"n": 1}
+
+		def replace():
+			write_atomically(self.tree / "a" / "linked.txt", b"rewritten")
+			return {"n": 2}
+
+		self.build([("link", link, ()), ("replace", replace, ())])
+		self.assertEqual(outside.read_bytes(), b"native")
+		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"rewritten")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ import {
 	writeRecordedFingerprint
 } from "./build/shared/resourceBuildFingerprint.mjs";
 import { buildSroResources, formatResourceBuildSummary } from "./build/resourceBuild.mjs";
-import { beginPublication, commitPublication } from "./build/shared/publicationLedger.mjs";
+import { beginPublication, commitPublication, ownerUnfinished } from "./build/shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "./rebuildLock.mjs";
 
 // Fail fast when the Python side of the pipeline is missing. convert_images.py
@@ -74,7 +74,9 @@ await withGeneratedAssetsLock( "SRO resource build", async () => {
 	// mtime) over inputs AND outputs, recorded only after a build completes, so
 	// a skip can never hide a change - at worst a bare timestamp touch causes an
 	// unnecessary (and internally incremental) rebuild.
-	const force = process.env.SRO_FORCE_RESOURCE_BUILD === "1";
+	// An unfinished earlier run (its ledger marker) may have overwritten
+	// outputs the fingerprint recorded: never skip past it.
+	const force = process.env.SRO_FORCE_RESOURCE_BUILD === "1" || ownerUnfinished( "resource-build" );
 	const recorded = force ? null : await readRecordedFingerprint();
 
 	if ( recorded !== null ) {
@@ -101,7 +103,9 @@ await withGeneratedAssetsLock( "SRO resource build", async () => {
 	// a failed run throws before the commit and leaves the old record.
 	beginPublication( "resource-build" );
 	// A lane whose inputs did not change replays its last result
-	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane.
+	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane. After an unfinished
+	// run only the lanes that ran in it rerun (their running markers): the
+	// rest did not write, and replay checks their outputs.
 	const laneMemo = process.env.SRO_LANE_MEMO === "0" ? undefined : { force };
 	const results = await buildSroResources( undefined, { laneMemo } );
 	await commitPublication();

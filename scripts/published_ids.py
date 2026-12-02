@@ -40,12 +40,23 @@ catalogue names the old id as its formerIds, so a shared link to the old
 page still finds it. A former id is never handed out again: it stays
 pinned under the item that kept it, and new ids only go above the pin.
 
+Every release refreshes the pin with the ids it shipped, so the variant
+steps that allocate cannot be keyed by the pin's bytes: that reran 27 of
+52 steps on every release whatever else changed (#4337). What a step
+learns of the pin goes through PinView and is recorded (start_recording):
+the id of a code it asks about, who holds an id it tests, the pin's top
+id when it hands out a fresh one, or, for anything else (iterating it),
+the whole pin. observation_key asks the same questions of the pin now, so
+a step reruns exactly when an answer it used would differ.
+
 ===========================================================================
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from collections.abc import Mapping, Set
 from pathlib import Path
 
 import import_vsro_alexandria as tables
@@ -72,6 +83,241 @@ MAPS = OBJECTS + SKILLS
 MAX_ID = 0xFFFFFFFF
 
 
+#============================================================================
+# What a variant step learned of the pin
+#============================================================================
+
+# The space a direct read of the file (read_pin, former_ids) falls under:
+# it learned the whole pin, so its step keys by the file's bytes.
+ALL_SPACES = "*"
+# The questions whose answers name the whole pin.
+WHOLE_KINDS = frozenset({"whole", "file"})
+# (space, kind, argument) of each question asked while a step runs, or
+# None when no step records (start_recording).
+_observed: set | None = None
+
+
+# ================
+# space_name
+# ================
+def space_name(maps) -> str:
+	return ",".join(maps)
+
+
+# ================
+# note
+# ================
+def note(space: str, kind: str, argument=None):
+	if _observed is not None:
+		_observed.add((space, kind, argument))
+
+
+# ================
+# start_recording / stop_recording
+#
+# Around one variant step (variant_steps.record_run). stop_recording
+# gives the questions it asked, sorted, as JSON-ready lists.
+# ================
+def start_recording():
+	global _observed
+	_observed = set()
+
+
+def stop_recording() -> list[list]:
+	global _observed
+	seen, _observed = _observed or set(), None
+	return [list(row) for row in sorted(seen, key=lambda row: (row[0], row[1], str(row[2])))]
+
+
+# ================
+# observation_key
+#
+# The answers the pin gives now to the questions a step asked (the rows
+# stop_recording gave): equal keys mean every answer the step used is
+# the same. None when it read the whole pin: its step keys by the file.
+# ================
+def observation_key(rows) -> str | None:
+	if any(kind in WHOLE_KINDS for _, kind, _ in rows):
+		return None
+	digest = hashlib.sha256()
+	for space, kind, argument in rows:
+		view = PinView(merged_pin(tuple(space.split(","))), None)
+		answer = {"code": lambda: view.get(argument), "holder": lambda: view.holder(argument),
+			"top": view.top, "any": lambda: bool(view), "below": lambda: view.below(argument)}[kind]()
+		digest.update(json.dumps([space, kind, argument, answer]).encode("utf-8") + b"\n")
+	return digest.hexdigest()
+
+
+# ================
+# PinView
+#
+# A pin space's codename -> id map that records what is asked of it:
+# a code's id, an id's holder, the top id, whether it is empty. Anything
+# else a Mapping offers (iteration, its length, items) is the whole pin.
+# space None records nothing (observation_key's own asking, and maps a
+# caller built itself).
+# ================
+class PinView(Mapping):
+	def __init__(self, ids: dict, space: str | None):
+		self.ids = ids
+		self.space = space
+		self.holders = None
+
+	def ask(self, kind, argument=None):
+		if self.space is not None:
+			note(self.space, kind, argument)
+
+	def __getitem__(self, code):
+		self.ask("code", code)
+		return self.ids[code]
+
+	def get(self, code, default=None):
+		self.ask("code", code)
+		return self.ids.get(code, default)
+
+	def __contains__(self, code):
+		self.ask("code", code)
+		return code in self.ids
+
+	def __iter__(self):
+		self.ask("whole")
+		return iter(self.ids)
+
+	def __len__(self):
+		self.ask("whole")
+		return len(self.ids)
+
+	def __bool__(self):
+		self.ask("any")
+		return bool(self.ids)
+
+	# ================
+	# holder
+	#
+	# The code that holds identity, or None.
+	# ================
+	def holder(self, identity):
+		self.ask("holder", identity)
+		if self.holders is None:
+			self.holders = {value: code for code, value in self.ids.items()}
+		return self.holders.get(identity)
+
+	# ================
+	# top
+	#
+	# The highest pinned id, 0 when none: the floor every fresh id is above.
+	# ================
+	def top(self):
+		self.ask("top")
+		return max(self.ids.values(), default=0)
+
+	# ================
+	# below
+	#
+	# The pinned ids under limit, sorted: a band (the gate buildings',
+	# variant_gates.BUILDING_ID_LIMIT) a release seldom adds to, where the
+	# top id moves every release.
+	# ================
+	def below(self, limit):
+		self.ask("below", limit)
+		return sorted(identity for identity in self.ids.values() if identity < limit)
+
+
+# ================
+# as_view
+#
+# A pinned argument as a PinView: published's own, or a plain map a
+# caller built (tests), which records nothing.
+# ================
+def as_view(pinned):
+	return pinned if isinstance(pinned, PinView) else PinView(dict(pinned or {}), None)
+
+
+# ================
+# Reserved
+#
+# The released ids of every pinned code an allocator does not stage, less
+# those a row in the tree already holds (overlay's held). A membership
+# test asks the pin who holds that one id; iterating it is the whole pin.
+# ================
+class Reserved(Set):
+	def __init__(self, pin: PinView, staged, occupied):
+		self.pin = pin
+		self.staged = frozenset(staged)
+		self.occupied = frozenset(occupied)
+
+	@classmethod
+	def _from_iterable(cls, iterable):
+		return set(iterable)
+
+	def __contains__(self, identity):
+		code = self.pin.holder(identity)
+		return code is not None and code not in self.staged and identity not in self.occupied
+
+	def materialized(self) -> set:
+		return {identity for code, identity in self.pin.items() if code not in self.staged} - self.occupied
+
+	def __iter__(self):
+		return iter(self.materialized())
+
+	def __len__(self):
+		return len(self.materialized())
+
+
+# ================
+# Taken
+#
+# An allocator's taken ids: its own set plus the pin's Reserved, without
+# reading the whole pin. max is exact: the pin's top id when that id is
+# taken, else the own set's highest when it is at least the top (nothing
+# reserved is above it), else the whole pin (the top is a staged code's
+# id the allocator has not taken yet).
+# ================
+class Taken:
+	def __init__(self, own, reserved: Reserved):
+		self.own = set(own)
+		self.reserved = reserved
+
+	def __contains__(self, identity):
+		return identity in self.own or identity in self.reserved
+
+	def add(self, identity):
+		self.own.add(identity)
+
+	def __ior__(self, other):
+		self.own |= set(other)
+		return self
+
+	def __and__(self, other):
+		return {identity for identity in other if identity in self}
+
+	__rand__ = __and__
+
+	def __bool__(self):
+		return bool(self.own) or len(self.reserved) > 0
+
+	def __iter__(self):
+		return iter(self.own | self.reserved.materialized())
+
+	def max(self, default=0):
+		highest = max(self.own, default=default)
+		top = self.reserved.pin.top()
+		if top <= highest:
+			return highest
+		if top in self.reserved:
+			return top
+		return max(highest, max(self.reserved.materialized(), default=default))
+
+
+# ================
+# top
+#
+# The highest taken id, 0 when none: Taken's exact max, or a plain set's.
+# ================
+def top(taken) -> int:
+	return taken.max() if isinstance(taken, Taken) else max(taken, default=0)
+
+
 # ================
 # read_pin
 #
@@ -80,7 +326,17 @@ MAX_ID = 0xFFFFFFFF
 # because a pin read wrong would renumber what players hold.
 # ================
 def read_pin(path):
-	document = json.loads(Path(path).read_text(encoding="utf-8"))
+	note(ALL_SPACES, "file")
+	return parse_pin(path)
+
+
+# ================
+# parse_pin
+#
+# read_pin unrecorded, for this module's own recorded readers.
+# ================
+def parse_pin(path, content: bytes | None = None):
+	document = json.loads(Path(path).read_bytes() if content is None else content)
 	if not isinstance(document, dict) or document.get("format") != PIN_FORMAT:
 		raise ValueError(f"{path} is not a {PIN_FORMAT} pin")
 	pin = {"release": str(document.get("release") or "")}
@@ -125,10 +381,34 @@ def pin_path():
 # settles a released shared id before the pin is written (settle_shared).
 # ================
 def published(maps):
+	return PinView(merged_pin(tuple(maps)), space_name(maps))
+
+
+# ================
+# merged_pin
+#
+# published's codename -> id map, unrecorded: observation_key re-asks a
+# step's questions of it. Parsed once a process for each content of the
+# pin (hashing its 1.3 MB costs 1.5 ms, parsing it 10 ms): every step and
+# every key asks of the same pin, and a pin rewritten within one clock
+# tick is still read again.
+# ================
+_MERGED: dict[tuple, dict] = {}
+
+
+def merged_pin(maps):
 	path = pin_path()
 	if path is None or not path.exists():
 		return {}
-	pin = read_pin(path)
+	content = path.read_bytes()
+	cached = (hashlib.sha256(content).hexdigest(), maps)
+	if cached not in _MERGED:
+		_MERGED[cached] = read_merged(path, content, maps)
+	return _MERGED[cached]
+
+
+def read_merged(path, content, maps):
+	pin = parse_pin(path, content)
 	merged, holders = {}, {}
 	for name in maps:
 		for code, identity in pin[name].items():
@@ -154,7 +434,8 @@ def former_ids(name):
 	path = pin_path()
 	if path is None or not path.exists():
 		return {}
-	return {code: sorted(set(ids)) for code, ids in read_pin(path)[FORMER].get(name, {}).items()}
+	note(ALL_SPACES, "file")
+	return {code: sorted(set(ids)) for code, ids in parse_pin(path)[FORMER].get(name, {}).items()}
 
 
 # ================
@@ -216,9 +497,14 @@ def occupied_objects(text_root, own=()):
 # Sky Temple gate on a fox pet's id, and the gate buildings sat on the
 # released Halloween avatars' ids (#4004). A gate import that rewrites its
 # buildings passes "teleportbuilding.txt" in own and adds its own set.
+# below limits the pin's ids to those under it, for a caller that only
+# tests ids in that band (the gate buildings), so its step keys by the
+# band, not by every id a release adds above it (#4337).
 # ================
-def taken_objects(text_root, own=()):
-	return occupied_objects(text_root, own) | set(published(OBJECTS).values())
+def taken_objects(text_root, own=(), below=None):
+	pinned = published(OBJECTS)
+	released = pinned.values() if below is None else pinned.below(below)
+	return occupied_objects(text_root, own) | set(released)
 
 
 # ================
@@ -282,8 +568,7 @@ def object_rows(text_root, own=()):
 # reserving it again would refuse its own id.
 # ================
 def reserved(pinned, codes, occupied):
-	staged = set(codes)
-	return {identity for code, identity in pinned.items() if code not in staged} - set(occupied)
+	return Reserved(as_view(pinned), codes, occupied)
 
 
 # ================
@@ -308,10 +593,15 @@ def kept(pinned, codes):
 # pets) calls it directly.
 # ================
 def overlay(pinned, codes, occupied, previous):
+	pinned = as_view(pinned)
 	own = kept(pinned, codes)
-	held = reserved(pinned, codes, occupied) - set(own.values())
-	owned = held | set(own.values())
-	merged = {code: identity for code, identity in previous.items() if code not in own and identity not in owned}
+	# A staged code's own id is never reserved (Reserved leaves staged codes
+	# out, and the pin holds each id under one code), so held is reserved
+	# whole, asked one id at a time.
+	held = reserved(pinned, codes, occupied)
+	owned = set(own.values())
+	merged = {code: identity for code, identity in previous.items()
+		if code not in own and identity not in owned and identity not in held}
 	merged.update(own)
 	return held, merged
 
@@ -325,7 +615,7 @@ def overlay(pinned, codes, occupied, previous):
 # which is why every retained id is reserved before any is handed out.
 # ================
 def allocate_identities(occupied, codes, previous):
-	occupied = set(occupied)
+	occupied = Taken(occupied.own, occupied.reserved) if isinstance(occupied, Taken) else set(occupied)
 	values = list(previous.values())
 	if any(type(value) is not int or not 0 < value <= MAX_ID for value in values):
 		raise ValueError("invalid published identity")
@@ -335,12 +625,16 @@ def allocate_identities(occupied, codes, previous):
 	if len(codes) != len(set(codes)):
 		raise ValueError("duplicate codename")
 	occupied |= retained
-	next_id = max(occupied | {0}) + 1
+	# Asked only when a code takes a fresh id: the pin's top id moves every
+	# release, and a step that hands out none must not key by it.
+	next_id = None
 	identities = {}
 	for code in codes:
 		if code in previous:
 			identities[code] = previous[code]
 			continue
+		if next_id is None:
+			next_id = top(occupied) + 1
 		if next_id > MAX_ID:
 			raise ValueError("identity space exhausted")
 		identities[code] = next_id
@@ -358,4 +652,4 @@ def allocate(space, occupied, codes, previous, pinned=None):
 	pinned = published(space) if pinned is None else pinned
 	occupied = set(occupied)
 	held, merged = overlay(pinned, codes, occupied, previous)
-	return allocate_identities(occupied | held, codes, merged)
+	return allocate_identities(Taken(occupied, held), codes, merged)

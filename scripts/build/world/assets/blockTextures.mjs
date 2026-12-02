@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { publishFileFromTemp } from "../../shared/atomicPublish.mjs";
+import { publishBytesAtomically, publishFileFromTemp } from "../../shared/atomicPublish.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import { exists, resolveOnDiskPath } from "../io.mjs";
 import { noteRead } from "../../graph/reads.mjs";
@@ -227,11 +227,10 @@ export async function writeAuthoredBlockContainer( bytes, origin, target ) {
 	const container = authoredBlockContainer( bytes, origin );
 	validateAuthoredContainer( container, origin );
 	// Staged and renamed into place: a crash mid-write never leaves a
-	// truncated container in the published tree.
-	await mkdir( path.dirname( target ), { recursive: true } );
-	const staged = `${target}.${randomUUID()}.tmp`;
-	await writeFile( staged, container );
-	await publishFileFromTemp( staged, target );
+	// truncated container in the published tree. A target that already
+	// holds these bytes is left alone (no write, mtime kept): a warm
+	// outdoor build rewrote every referenced tile on every run (#4337).
+	await publishBytesAtomically( target, container );
 }
 
 /*

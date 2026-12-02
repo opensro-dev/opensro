@@ -13,6 +13,8 @@ marks each step, even one that raises.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import io
+from pathlib import Path
+import tempfile
 import threading
 import unittest
 
@@ -90,6 +92,11 @@ class BuildProgressTest(unittest.TestCase):
 		class Failing(variant_steps.Runner):
 			def __init__(self):
 				self.steps = [{"name": "broken"}]
+				# The step's deadline watch names its diagnostics folder by
+				# the variant; with no deadline set it never writes there.
+				self.variant = Path(tempfile.gettempdir())
+				self.budget = build_progress.Budget(None)
+				self.profile = self.stop_after = None
 
 			def settle_step(self, index):
 				seen.append(build_progress.position_line())

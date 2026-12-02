@@ -13,13 +13,21 @@ Names are CP949 bytes. Only ASCII letters are case-folded, the convention of
 every JMX reader here: Python's str.lower() on the raw bytes would also fold
 0xC0-0xDE lead bytes and corrupt Korean names.
 
+Each walk is kept by content identity (kept_walk), in this process and,
+for a large directory, in the shared content cache: the v1.696 Data.pk2
+takes 2.95 s to decrypt and walk, and the later-content importers walked
+the same four archives again in every step and build (#4337).
+
 Requires pycryptodome (scripts/requirements.txt).
 
 ===========================================================================
 """
 import hashlib
+import json
 import mmap
+import os
 import struct
+from pathlib import Path
 
 from Crypto.Cipher import Blowfish
 
@@ -36,6 +44,11 @@ NAME_BYTES = 81
 ENTRY_EXTENT_OFFSET = 106
 ENTRY_CHAIN_OFFSET = ENTRY_EXTENT_OFFSET + 8 + 4
 ENTRY_EMPTY, ENTRY_FOLDER, ENTRY_FILE = 0, 1, 2
+# The directory cache: its shared-cache folder, and the smallest directory
+# worth keeping (a few hundred entries walk faster than the cache loads; a
+# test's archive is never kept).
+DIRECTORY_CACHE = "pk2-directories"
+DIRECTORY_CACHE_MIN_ENTRIES = 1024
 
 
 def fold_ascii(name):
@@ -77,6 +90,22 @@ def read_directory(data, blocks=None):
 	Raises ValueError on a malformed, cyclic or out-of-range directory, or
 	when two entries fold to the same path.
 	"""
+	if blocks is not None:
+		return walk_directory(data, blocks)
+	if data[:len(SIGNATURE)] != SIGNATURE:
+		raise ValueError("Invalid PK2 signature")
+	key = directory_key(data)
+	kept = kept_walk(data, key)
+	if kept is not None:
+		return kept
+	walked = []
+	files = walk_directory(data, walked)
+	keep_walk(key, walked, files)
+	return files
+
+
+def walk_directory(data, blocks):
+	"""read_directory's decrypting walk; blocks as read_directory's."""
 	if data[:len(SIGNATURE)] != SIGNATURE:
 		raise ValueError("Invalid PK2 signature")
 	cipher = directory_cipher()
@@ -119,6 +148,82 @@ def read_directory(data, blocks=None):
 
 	walk(ROOT_BLOCK, "")
 	return files
+
+
+_code_identity = None
+# This process's walks: {directory_key: (blocks, files)}. The importers of
+# one build open the same later archives step after step.
+_walks = {}
+
+
+def code_identity():
+	"""The sha256 of this reader's own source: a kept walk is this code's."""
+	global _code_identity
+	if _code_identity is None:
+		_code_identity = digest(Path(__file__).read_bytes())
+	return _code_identity
+
+
+def directory_key(data):
+	"""
+	Where a walk is kept: the reader's code, the archive's length
+	(read_directory's range guards depend on it) and its stored root block.
+	The key only finds a walk; kept_walk proves it.
+	"""
+	root = bytes(data[ROOT_BLOCK:ROOT_BLOCK + BLOCK_BYTES])
+	return digest(f"{code_identity()}|{len(data)}|".encode("ascii") + root)
+
+
+def directory_cache_path(key):
+	# Imported here: sro_paths resolves the generated root, which a caller
+	# that never reaches the cache (verify_particle_archive's blocks walk)
+	# does not need.
+	import sro_paths
+	return sro_paths.shared_cache_path(DIRECTORY_CACHE) / key[:2] / f"{key}.json"
+
+
+def kept_walk(data, key):
+	"""
+	A kept walk of data's directory (this process's, else the shared
+	cache's) as a new list, or None. A walk is a function of the directory
+	blocks it read (their stored bytes) and the archive's length, so a kept
+	one holds only while every block it names still hashes to its recorded
+	digest: content identity, checked without decrypting. A missing,
+	unreadable or mismatched record is a miss, never an error.
+	"""
+	walk = _walks.get(key)
+	if walk is None:
+		try:
+			record = json.loads(directory_cache_path(key).read_bytes())
+			walk = ([tuple(block) for block in record["blocks"]],
+				[Entry(path, start, size) for path, start, size in record["files"]])
+		except (OSError, ValueError, KeyError, TypeError):
+			return None
+	blocks, files = walk
+	for offset, sha in blocks:
+		if not ROOT_BLOCK <= offset <= len(data) - BLOCK_BYTES or digest(data[offset:offset + BLOCK_BYTES]) != sha:
+			return None
+	_walks[key] = walk
+	# Callers may change their entries; the kept ones stay as walked.
+	return [Entry(entry.path, entry.offset, entry.size) for entry in files]
+
+
+def keep_walk(key, blocks, files):
+	"""Keeps one walk in this process and, when large, in the shared cache."""
+	walk = ([(block["offset"], block["sha256"]) for block in blocks],
+		[Entry(entry.path, entry.offset, entry.size) for entry in files])
+	_walks[key] = walk
+	if len(files) < DIRECTORY_CACHE_MIN_ENTRIES:
+		return
+	from prepare_client_resources import write_atomically
+	record = {"blocks": [list(block) for block in walk[0]],
+		"files": [[entry.path, entry.offset, entry.size] for entry in files]}
+	try:
+		write_atomically(directory_cache_path(key),
+			json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+	except OSError:
+		# A cache that cannot be written costs the next build a walk, no more.
+		pass
 
 
 def map_archive(path):

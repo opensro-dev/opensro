@@ -27,6 +27,27 @@ writers, converted images, block textures), so a builder that goes through
 them needs no ledger code; a builder that skips work because its output is
 current claims that output explicitly with claimPublicFile or
 claimPublicPaths (shared/publicWrite.mjs writes and claims in one call).
+Each record also carries every claimed file's sha256 and size (version 2),
+so the stages after the build (the asset fingerprint, the package, the
+catalogue, the release graph) read the content of the generated tree from
+it instead of walking or hashing the tree. The digest comes from the bytes
+the writer held (claimPublicFile's bytes); a file kept because it is current
+(claimKeptOutput) carries the digest its owner recorded when it was
+written; any other claim (a copy, a caller that wrote the file itself) is
+hashed once at commit. A size and mtime never stand in for a digest: a
+rewrite that restores the old size and time still records its new hash.
+
+A recorded digest is trusted only from a run that finished. Opening a
+publication writes <owner>.dirty before any output changes; only a commit
+removes it. A run that failed or was killed leaves it, and the next run of
+that owner reruns its builders (publicationInterrupted): a kept file must
+hash to its last committed digest, or the commit refuses. A kept file that
+is missing, or whose size moved, is refused in any run; nothing is blessed
+by hashing it after the fact. The readers after the build (release_data.assets_covered) take no
+digest while any marker stands. What the normal path cannot see, an
+outside edit that keeps the size and restores the time, is found by the
+explicit full check, verifyRecordedDigests.
+
 Claims are checked against what the claimed manifests name
 (referencedFiles): a named file no step claimed exists only because of an
 earlier run on this machine, so a fresh clone would not have it, and the
@@ -35,9 +56,11 @@ build, the ledger report and the packager refuse it.
 ===========================================================================
 */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { containedPublicFile } from "./assetPaths.mjs";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { PUBLISH_FAMILIES, REFRESH_FAMILIES } from "../../tasks/assets.mjs";
@@ -47,7 +70,12 @@ import { detachedString, namedPublicPaths, processNamedPathsLedger } from "./nam
 import { compareText } from "./textOrder.mjs";
 
 const LEDGER_FORMAT = "sro-publication-ledger";
-const LEDGER_VERSION = 1;
+const LEDGER_VERSION = 2;
+// A record written before the digests: its files still count; the next
+// complete run of its owner writes version 2.
+const LEGACY_VERSION = 1;
+// A claim kept as current (claimKeptOutput): its recorded digest holds.
+const KEPT = "kept";
 const ASSETS_ROOT = path.join( CLIENT_PUBLIC_ROOT, "assets" );
 // The pack tail owns everything under packs/ and the web manifests itself.
 const PACK_TAIL_PREFIXES = [ "/assets/packs/" ];
@@ -110,7 +138,58 @@ export function beginPublication( owner, { complete = true } = {} ) {
 	if ( current ) throw new Error( `Publication ${current.owner} is still open` );
 	// files maps a lower-cased public path to its spelling on disk.
 	// walked: files claimKeptOutput has already followed in this run.
-	current = { owner, complete, files: new Map(), walked: new Set() };
+	// digests: lower-cased path -> [sha256, size] from the bytes written,
+	// or KEPT for a file kept as current; a claim with neither is hashed
+	// at commit.
+	// interrupted: an earlier run of this owner left its dirty marker, so
+	// nothing its record says about a kept file is trusted.
+	const marker = dirtyMarker( owner );
+	let interrupted = false;
+	try {
+		mkdirSync( ledgerRoot(), { recursive: true } );
+		writeFileSync( marker, `${process.pid}\n`, { flag: "wx" } );
+	} catch ( error ) {
+		if ( error.code !== "EEXIST" ) throw error;
+		interrupted = true;
+	}
+	current = { owner, complete, files: new Map(), walked: new Set(), digests: new Map(), interrupted };
+}
+
+/*
+================
+ownerUnfinished
+
+Whether owner's last run left its dirty marker (read before its next
+publication opens).
+================
+*/
+export function ownerUnfinished( owner ) {
+	return existsSync( dirtyMarker( owner ) );
+}
+
+/*
+================
+dirtyMarker
+
+The file that says owner's outputs may be changing: written before a run
+touches any, removed only by its commit.
+================
+*/
+function dirtyMarker( owner ) {
+	return path.join( ledgerRoot(), `${owner}.dirty` );
+}
+
+/*
+================
+publicationInterrupted
+
+Whether the open owner's last run did not finish (its dirty marker was
+there): its builders must rerun rather than keep outputs, which that run
+may have overwritten.
+================
+*/
+export function publicationInterrupted() {
+	return current?.interrupted === true;
 }
 
 /*
@@ -127,16 +206,35 @@ export function isPublicationOpen() {
 claimPublicFile
 
 Records that the open owner produced or kept one file. Outside an open
-publication (a test, a one-off tool) this is a no-op.
+publication (a test, a one-off tool) this is a no-op. bytes, when the
+writer holds them, are the file's content: their sha256 and size are the
+claim's digest, computed here instead of by a later read of the file. A
+claim without bytes is hashed at commit, unless the file was kept as
+current (claimKeptOutput).
 ================
 */
-export function claimPublicFile( absolutePath ) {
+/**
+ * @param {string} absolutePath
+ * @param {Buffer | undefined} [bytes]
+ */
+export function claimPublicFile( absolutePath, bytes = undefined ) {
 	if ( !current ) return;
 	const publicPath = toPublicPath( absolutePath );
 	if ( publicPath ) claimRecorder.getStore()?.add( publicPath );
-	if ( publicPath && !current.files.has( publicPath.toLowerCase() ) ) {
-		current.files.set( publicPath.toLowerCase(), publicPath );
-	}
+	if ( !publicPath ) return;
+	const key = publicPath.toLowerCase();
+	if ( !current.files.has( key ) ) current.files.set( key, publicPath );
+	if ( bytes !== undefined ) current.digests.set( key, digestOf( bytes ) );
+	else if ( current.digests.get( key ) === KEPT ) current.digests.delete( key );
+}
+
+/*
+================
+digestOf
+================
+*/
+function digestOf( bytes ) {
+	return [ createHash( "sha256" ).update( bytes ).digest( "hex" ), bytes.byteLength ];
 }
 
 /*
@@ -190,6 +288,10 @@ export async function claimKeptOutput( absolutePath, named ) {
 	if ( !current ) return;
 	claimPublicFile( absolutePath );
 	const publicPath = toPublicPath( absolutePath );
+	// Kept as current: its digest is the one recorded when it was written.
+	if ( publicPath && !current.digests.has( publicPath.toLowerCase() ) ) {
+		current.digests.set( publicPath.toLowerCase(), KEPT );
+	}
 	if ( !publicPath || current.walked.has( publicPath.toLowerCase() ) ) return;
 	current.walked.add( publicPath.toLowerCase() );
 	if ( named === undefined ) {
@@ -224,17 +326,168 @@ previous record; a partial run merges into it.
 */
 export async function commitPublication() {
 	if ( !current ) throw new Error( "No open publication" );
-	const { owner, complete, files } = current;
+	const { owner, complete, files, digests, interrupted } = current;
 	current = null;
 	const target = path.join( ledgerRoot(), `${owner}.json` );
+	const previous = await readOwner( target );
+	const recorded = new Map(
+		Object.entries( previous?.digests ?? {} ).map( ( [file, digest] ) => [ file.toLowerCase(), digest ] )
+	);
 	const merged = new Set( files.values() );
-	if ( !complete ) { for ( const file of (await readOwner( target ))?.files ?? [] ) merged.add( file ); }
+	if ( !complete ) { for ( const file of previous?.files ?? [] ) merged.add( file ); }
+	const written = {};
+	const refused = [];
+	let hashed = 0;
+	for ( const file of [ ...merged ].sort() ) {
+		const key = file.toLowerCase();
+		let digest = digests.get( key );
+		const kept = digest === KEPT || (digest === undefined && !files.has( key ));
+		if ( kept ) {
+			// A kept file (or a partial run's untouched one) is its owner's
+			// last committed output, or the commit refuses: an output that
+			// moved since, or that an interrupted run may have overwritten,
+			// is never blessed by hashing it now.
+			const committed = recorded.get( key );
+			const check = await keptDigest( file, committed, interrupted );
+			hashed += check.hashed;
+			if ( !check.digest ) {
+				// A partial run's untouched file that is gone leaves the record
+				// (the audit names it); a claimed one refuses the commit.
+				if ( digest === KEPT || (await sizeOf( file )) !== null ) refused.push( file );
+				continue;
+			}
+			digest = check.digest;
+		} else if ( !Array.isArray( digest ) ) {
+			// Written by this run without its bytes in hand (a copy).
+			digest = await fileDigest( file );
+			hashed += 1;
+		}
+		if ( digest ) written[file] = digest;
+	}
+	if ( refused.length > 0 ) {
+		// The marker stays: the next run of this owner reruns its builders.
+		throw new Error(
+			`Publication ${owner} keeps ${refused.length} output(s) that are not its last committed bytes ` +
+				`(${refused.slice( 0, 3 ).join( ", " )}${refused.length > 3 ? ", ..." : ""}): rerun their builders`
+		);
+	}
 	await mkdir( ledgerRoot(), { recursive: true } );
 	const temporary = `${target}.${process.pid}.tmp`;
-	const record = { format: LEDGER_FORMAT, version: LEDGER_VERSION, owner, files: [ ...merged ].sort() };
+	const record = {
+		format: LEDGER_FORMAT,
+		version: LEDGER_VERSION,
+		owner,
+		files: [ ...merged ].sort(),
+		digests: written
+	};
 	await writeFile( temporary, JSON.stringify( record ) );
 	await rename( temporary, target );
-	return { owner, files: merged.size };
+	await rm( dirtyMarker( owner ), { force: true } );
+	return { owner, files: merged.size, hashed };
+}
+
+/*
+================
+keptDigest
+
+A kept file's digest, or null when it is not its owner's committed
+output: gone, a size that moved, or (after an interrupted run, which may
+have overwritten it) bytes that hash differently. A file with no
+committed digest (a version 1 record) is hashed, except after an
+interrupted run, when nothing vouches for it.
+================
+*/
+async function keptDigest( file, committed, interrupted ) {
+	if ( !Array.isArray( committed ) ) {
+		if ( interrupted ) return { digest: null, hashed: 0 };
+		return { digest: await fileDigest( file ), hashed: 1 };
+	}
+	if ( (await sizeOf( file )) !== committed[1] ) return { digest: null, hashed: 0 };
+	if ( !interrupted ) return { digest: committed, hashed: 0 };
+	const actual = await fileDigest( file );
+	return { digest: actual && actual[0] === committed[0] ? committed : null, hashed: 1 };
+}
+
+/*
+================
+sizeOf
+
+A public file's size, or null when it is not there.
+================
+*/
+async function sizeOf( publicPath ) {
+	try {
+		return (await stat( publicFilePath( publicPath ) )).size;
+	} catch ( error ) {
+		if ( error.code === "ENOENT" ) return null;
+		throw error;
+	}
+}
+
+/*
+================
+publicFilePath
+================
+*/
+function publicFilePath( publicPath ) {
+	return path.join( CLIENT_PUBLIC_ROOT, ...publicPath.split( "/" ).filter( Boolean ) );
+}
+
+/*
+================
+verifyRecordedDigests
+
+The explicit full check: every committed record's files hashed from disk
+and compared with their recorded digests. Returns { checked, mismatched,
+missing, conflicting, dirty }: files whose bytes differ, recorded files
+that are gone, paths two owners recorded with different digests, and the
+owners whose last run did not finish.
+================
+*/
+export async function verifyRecordedDigests() {
+	/** @type {{ checked: number, mismatched: string[], missing: string[], conflicting: string[], dirty: string[] }} */
+	const result = { checked: 0, mismatched: [], missing: [], conflicting: [], dirty: [] };
+	/** @type {string[]} */
+	let names = [];
+	try {
+		names = await readdir( ledgerRoot() );
+	} catch ( error ) {
+		if ( error.code !== "ENOENT" ) throw error;
+	}
+	const seen = new Map();
+	for ( const name of names.sort() ) {
+		if ( name.endsWith( ".dirty" ) ) result.dirty.push( name.slice( 0, -".dirty".length ) );
+		if ( !name.endsWith( ".json" ) ) continue;
+		const record = await readOwner( path.join( ledgerRoot(), name ) );
+		for ( const [file, digest] of Object.entries( record?.digests ?? {} ) ) {
+			const key = file.toLowerCase();
+			const other = seen.get( key );
+			if ( other && other.digest[0] !== digest[0] ) result.conflicting.push( file );
+			seen.set( key, { owner: record.owner, digest } );
+			const actual = await fileDigest( file );
+			result.checked += 1;
+			if ( actual === null ) result.missing.push( file );
+			else if ( actual[0] !== digest[0] || actual[1] !== digest[1] ) result.mismatched.push( file );
+		}
+	}
+	return result;
+}
+
+/*
+================
+fileDigest
+
+A claimed file's digest from its bytes on disk; null for a file that is
+not there (the audit names it).
+================
+*/
+async function fileDigest( publicPath ) {
+	try {
+		return digestOf( await readFile( publicFilePath( publicPath ) ) );
+	} catch ( error ) {
+		if ( error.code === "ENOENT" ) return null;
+		throw error;
+	}
 }
 
 /*
@@ -280,7 +533,8 @@ readOwner
 async function readOwner( file ) {
 	try {
 		const record = JSON.parse( await readFile( file, "utf8" ) );
-		if ( record.format !== LEDGER_FORMAT || record.version !== LEDGER_VERSION || !Array.isArray( record.files ) ) {
+		const known = record.version === LEDGER_VERSION || record.version === LEGACY_VERSION;
+		if ( record.format !== LEDGER_FORMAT || !known || !Array.isArray( record.files ) ) {
 			throw new Error( `Invalid publication ledger ${file}` );
 		}
 		return record;

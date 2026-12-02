@@ -131,7 +131,7 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 		adding = {row[CODENAME]: row for row in selected}
 		targets = {code: int(entry["target"]) for code, entry in previous_ids.items()}
 		held, targets = published_ids.overlay(pinned, adding, occupied, targets)
-		occupied |= held
+		occupied = published_ids.Taken(occupied, held)
 		previous_ids = {code: previous_ids[code] if code in previous_ids and int(previous_ids[code]["target"]) == identity
 			else {"source": int(adding[code][IDENTITY]), "target": identity} for code, identity in targets.items()}
 	retained = {int(entry["target"]) for entry in previous_ids.values()}
@@ -147,13 +147,16 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 		raise ValueError("previous imported group IDs collide with the tables")
 
 	# Two passes: every identity first, so a chain can point at a later rank.
-	next_id = max(occupied, default=0) + 1
+	# Asked only when a code takes a fresh id (published_ids.allocate_identities).
+	next_id = None
 	assigned, id_map = {}, {}
 	for row in selected:
 		code = row[CODENAME]
 		if code in previous_ids:
 			assigned[code] = int(previous_ids[code]["target"])
 		else:
+			if next_id is None:
+				next_id = published_ids.top(occupied) + 1
 			assigned[code] = next_id
 			next_id += 1
 		id_map[code] = {"source": int(row[IDENTITY]), "target": assigned[code]}
