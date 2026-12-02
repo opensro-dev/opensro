@@ -23,7 +23,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { existsSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { publicPathToFile } from "../../build/shared/assetPaths.mjs";
+import { publishedFile } from "../../build/world/io.mjs";
 import {
 	closeOutdoorActionStore,
 	commitSectorUsage,
@@ -150,9 +153,9 @@ test("two consecutive shared-store builds with custom roots: build, reuse, geome
 		assert.equal( first.index.meshFiles.length, 1 );
 		const meshPublicPath = first.index.meshFiles[0].publicPath;
 		assert.ok( meshPublicPath.startsWith( OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH ) );
-		const meshPath = publicPathToFile( meshPublicPath, fixture.publicRoot );
-		// The name hashes the newline form; the disk holds the
-		// newline-less published form of the same bytes.
+		const meshPath = publishedFile( meshPublicPath, fixture.publicRoot );
+		// The name hashes the newline form; the disk holds the gzip of
+		// the newline-less published form, and no raw copy (#5038).
 		const publishedMesh = Buffer.from( JSON.stringify( {
 			format: "sro-world-object-mesh-resource",
 			version: 1,
@@ -164,7 +167,8 @@ test("two consecutive shared-store builds with custom roots: build, reuse, geome
 				bounds: { min: [ 0, 0, 0 ], max: [ 1, 1, 1 ] }
 			}
 		} ) );
-		assert.deepEqual( await readFile( meshPath ), publishedMesh );
+		assert.deepEqual( gunzipSync( await readFile( meshPath ) ), publishedMesh );
+		assert.equal( existsSync( publicPathToFile( meshPublicPath, fixture.publicRoot ) ), false );
 		assert.equal(
 			sha256( Buffer.concat( [ publishedMesh, Buffer.from( "\n" ) ] ) ),
 			first.index.meshFiles[0].sha256
@@ -187,7 +191,7 @@ test("two consecutive shared-store builds with custom roots: build, reuse, geome
 		const rebuilt = await buildOutdoorSharedObjectResources( fixture.options );
 		assert.equal( fixture.calls.count, 2, "same-path geometry change must rebuild" );
 		assert.notEqual( rebuilt.index.meshFiles[0].sha256, first.index.meshFiles[0].sha256 );
-		const meshPathB = publicPathToFile( rebuilt.index.meshFiles[0].publicPath, fixture.publicRoot );
+		const meshPathB = publishedFile( rebuilt.index.meshFiles[0].publicPath, fixture.publicRoot );
 		const publishedMeshB = Buffer.from( JSON.stringify( {
 			format: "sro-world-object-mesh-resource",
 			version: 1,
@@ -199,17 +203,17 @@ test("two consecutive shared-store builds with custom roots: build, reuse, geome
 				bounds: { min: [ 0, 0, 0 ], max: [ 1, 1, 1 ] }
 			}
 		} ) );
-		assert.deepEqual( await readFile( meshPathB ), publishedMeshB );
+		assert.deepEqual( gunzipSync( await readFile( meshPathB ) ), publishedMeshB );
 
 		// Corrupt the current mesh at the same size: its fingerprint no
 		// longer stands, the store rebuilds, and the mesh is repaired
 		// byte-for-byte.
-		const corrupted = Buffer.from( publishedMeshB );
+		const corrupted = await readFile( meshPathB );
 		corrupted[10] = corrupted[10] ^ 0xff;
 		await writeFile( meshPathB, corrupted );
 		await buildOutdoorSharedObjectResources( fixture.options );
 		assert.equal( fixture.calls.count, 3, "corrupt mesh must rebuild" );
-		assert.deepEqual( await readFile( meshPathB ), publishedMeshB );
+		assert.deepEqual( gunzipSync( await readFile( meshPathB ) ), publishedMeshB );
 
 		// A missing required output never stands: the index is rebuilt,
 		// not certified from the record alone.
@@ -515,7 +519,7 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 			const rebuilt = await buildOutdoorSharedObjectResources( movedOptions );
 			assert.equal( fixture.calls.count, 2, "a change after relocation must rebuild" );
 			assert.notEqual( rebuilt.index.meshFiles[0].sha256, first.index.meshFiles[0].sha256 );
-			await stat( publicPathToFile( rebuilt.index.meshFiles[0].publicPath, movedOptions.publicRoot ) );
+			await stat( publishedFile( rebuilt.index.meshFiles[0].publicPath, movedOptions.publicRoot ) );
 		} finally {
 			closeOutdoorActionStore( movedRecordsRoot );
 		}
