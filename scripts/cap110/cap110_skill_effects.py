@@ -616,6 +616,31 @@ class LaterEffects:
 
 
 # ================
+# admits_characterinfo
+#
+# A pass writes a characterinfo row for a kind it claims by prefix
+# (info_owned) or stages (refs): a staged skill's summons stage kinds
+# outside the pass's prefixes (Jupiter's skills summon the
+# MOB_GOD_FLAME_* kinds, #5136).
+# ================
+def admits_characterinfo(stage, refs, code):
+	return stage.info_owned(code) or code in refs
+
+
+# ================
+# keeps_characterinfo
+#
+# A pass keeps a row for a kind it stages, or one it claims and wrote
+# itself (its own prior marker lists it): a claimed kind another layer
+# stages keeps the row this pass wrote (place_standing, #5133). A
+# claimed row another layer wrote is never listed, so this pass's reap
+# cannot delete a row that layer still holds.
+# ================
+def keeps_characterinfo(stage, refs, prior, code):
+	return code in refs or (stage.info_owned(code) and code in prior)
+
+
+# ================
 # stage_later_effects
 #
 # The one skilleffect.txt pass every later importer runs: the staged
@@ -642,23 +667,9 @@ def stage_later_effects(stage):
 	known = characterinfo_codenames(text)
 	refs = set(stage.refs)
 	prior = set(stage.prior.get("characterInfo", []))
-
-	# A row is admitted for a kind the pass claims by prefix or stages: a
-	# staged skill's summons stage kinds outside the pass's prefixes
-	# (Jupiter's skills summon the MOB_GOD_FLAME_* kinds, #5136).
-	def ours(code):
-		return stage.info_owned(code) or code in refs
-
-	# A row is kept for a kind the pass stages, or one it claims and wrote
-	# itself (its own marker lists it): a claimed kind another layer stages
-	# keeps the row this pass wrote (place_standing, #5133). A claimed row
-	# another layer wrote is never listed, so this pass's reap cannot
-	# delete a row that layer still holds.
-	def kept(code):
-		return code in refs or (stage.info_owned(code) and code in prior)
-
-	info = [row for row in later_characterinfo_rows(stage.later_text) if ours(row[0]) and row[0] not in known]
-	owned = {code for code in known if kept(code)}
+	info = [row for row in later_characterinfo_rows(stage.later_text)
+		if admits_characterinfo(stage, refs, row[0]) and row[0] not in known]
+	owned = {code for code in known if keeps_characterinfo(stage, refs, prior, code)}
 	stale = prior - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
