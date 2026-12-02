@@ -93,8 +93,9 @@ The native source: the Academy's own functions, unchanged.
 */
 func (game *gameplayPlane) campHonorSource() honor.Source {
 	return honor.Source{
-		Points: game.mentorInvites.HonorPoints,
-		Spend:  game.mentorInvites.SpendHonorPoints,
+		Points:      game.mentorInvites.HonorPoints,
+		SpendInDoor: game.mentorInvites.SpendHonorPointsInDoor,
+		NotifySpent: game.mentorInvites.NotifyHonorPointsSpent,
 		BuffRank: func(division string, charID int64) uint8 {
 			return game.items.CampHonorRank(division, charID)
 		},
@@ -108,8 +109,8 @@ installHonorSource
 Points the shop, the ranking window and the buff reconciles at the one
 source this boot runs. Off leaves every hook exactly as the native
 wiring set it (Rankings nil: the window ranks the camps; Wallet nil:
-the shop spends after its commit; HonorBuffRank nil: no arrival
-reconcile).
+the shop debits the camp row inside its purchase door; HonorBuffRank
+nil: no arrival reconcile).
 ================
 */
 func (game *gameplayPlane) installHonorSource() {
@@ -140,7 +141,8 @@ func (game *gameplayPlane) installHonorSource() {
 		game.items.SyncTrainingCampHonorBuffs(division, charID, game.honorBuffRankFor(division, charID, campRank))
 	}
 	game.items.HonorPoints = game.honor.Points
-	game.items.SpendHonorPoints = game.honor.Spend
+	game.items.SpendHonorPointsInDoor = game.honor.SpendInDoor
+	game.items.NotifyHonorPointsSpent = game.honor.NotifySpent
 	game.items.HonorWallet = game.honor.Wallet
 	game.mentorInvites.HonorRankRows = game.honor.Rankings
 	game.mentorInvites.HonorRankPointsColumn = game.honor.PointsColumn

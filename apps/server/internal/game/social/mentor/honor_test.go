@@ -329,16 +329,19 @@ func TestAcademyHonorLifecycleGraduationRankKickLeaveDisband(t *testing.T) {
 		t.Fatalf("campless 0xB7C5 = % X, want [02 %02X]", got, mentor.ErrTCNotInCamp)
 	}
 
-	// Verify HonorPoints and SpendHonorPoints hooks on InviteRuntime.
+	// Verify HonorPoints and the spend hooks on InviteRuntime: the
+	// debit lands in-door, the notice follows the commit.
 	if pts := env.mentorInv.HonorPoints(campE2EDivision, charM); pts != 39 {
 		t.Fatalf("HonorPoints = %d, want 39", pts)
 	}
-	if !env.mentorInv.SpendHonorPoints(campE2EDivision, charM, 15) {
-		t.Fatal("SpendHonorPoints(15) = false, want true")
+	remaining, members, ok := env.mentorInv.SpendHonorPointsInDoor(campE2EDivision, charM, 15)
+	if !ok || remaining != 24 {
+		t.Fatalf("SpendHonorPointsInDoor(15) = %d, %v, want 24, true", remaining, ok)
 	}
 	if pts := env.mentorInv.HonorPoints(campE2EDivision, charM); pts != 24 {
 		t.Fatalf("HonorPoints after spend = %d, want 24", pts)
 	}
+	env.mentorInv.NotifyHonorPointsSpent(campE2EDivision, charM, remaining, members)
 	// Drain the status-5 flag-3 spend broadcast on M, O, I.
 	for _, peer := range []*websocket.Conn{wsM, wsO, wsI} {
 		if got := campExpectFrame(t, peer, mentor.OpTCStatus, "spend honor push"); !bytes.Equal(got, mentor.EncodeCampMemberHonorUpdate3AC5(gidM, 24)) {
