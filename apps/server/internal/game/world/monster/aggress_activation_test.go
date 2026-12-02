@@ -35,7 +35,7 @@ func hatchedTactics(t *testing.T, controls TacticsControls) Tactics {
 		1933: {RefObjID: 1933, TidWord: 0x00C6, Codename: "MOB_CH_MANGNYANG", WalkSpeed: 8, RunSpeed: 22, ScaleDenom: 100, MaxHP: 54},
 	}
 	registry := newMonsterState(TemplateFromParts(refs, []NestRow{{
-		SpawnPoint: SpawnPoint{RefObjID: 1933, RegionID: region, X: 100, Y: 10, Z: 100},
+		SpawnPoint:   SpawnPoint{RefObjID: 1933, RegionID: region, X: 100, Y: 10, Z: 100},
 		PolicyPinned: true, MaxCount: 1,
 		Controls: controls, HasControls: true, SightRange: float64(controls.SightRange),
 	}}))

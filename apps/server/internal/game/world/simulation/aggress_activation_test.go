@@ -21,7 +21,7 @@ func TestType3UniqueEngagesPlayerUnderIt(t *testing.T) {
 	}, []monster.NestRow{{
 		SpawnPoint:   monster.SpawnPoint{RefObjID: 1933, RegionID: monsterTestRegion, X: 1000, Y: 20, Z: 1000},
 		PolicyPinned: true, MaxCount: 1, Radius: 100,
-		Controls:   monster.TacticsControls{AggressType: 3, SightRange: 115, TraceBoundary: 1, TraceData: 500, ChangeTarget: 2},
+		Controls:    monster.TacticsControls{AggressType: 3, SightRange: 115, TraceBoundary: 1, TraceData: 500, ChangeTarget: 2},
 		HasControls: true, SightRange: 115,
 	}})
 	registry := NewMonsterState(template)
