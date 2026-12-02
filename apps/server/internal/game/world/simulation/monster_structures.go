@@ -264,6 +264,37 @@ func (s *MonsterState) StructureZone(divisionID string, world instance.ID, zone 
 
 /*
 ================
+StructureSite
+
+Where a fortress world's structure zone stands: its nest's authored
+point, whether or not a structure stands there now (the native zone
+record's position, which the siege manuals measure from). False when the
+world has no structure nest on zone.
+================
+*/
+func (s *MonsterState) StructureSite(divisionID string, world instance.ID, zone uint32) (monster.SpawnPoint, bool) {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return monster.SpawnPoint{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return monster.SpawnPoint{}, false
+	}
+	for index := range state.nests {
+		nest := s.template.Nests[index]
+		// The zone's point, also when its structure names no reference.
+		if nest.EventStructID == zone {
+			return nest.SpawnPoint, true
+		}
+	}
+	return monster.SpawnPoint{}, false
+}
+
+/*
+================
 divisionMonsterState.indexStructureZone
 
 Records a freshly spawned structure under its event zone, so the gate
