@@ -406,8 +406,8 @@ its bytes; already-compressed media (PNG, MP3, `.json.gz`) stays raw.
 `scripts/build/shared/memberCompression.mjs` owns the rule and caches each
 verdict under `pack-member-gzip/` in the build state beside the generated
 tree (`generatedRoot.mjs` `buildStatePath`) by the member's SHA-256 (a hit is
-decoded and re-hashed before reuse; entries no full build used for 30 days
-are pruned). The gzip header's operating-system byte is normalised to 255,
+decoded and re-hashed before reuse; entries no full build used for the
+retention period, `cacheRetention.mjs`, are pruned). The gzip header's operating-system byte is normalised to 255,
 so the same input packs to the same bytes, and URLs, on Windows and Linux.
 
 Why gzip and not zstd or Brotli, measured on 2026-10-09 (every seventh

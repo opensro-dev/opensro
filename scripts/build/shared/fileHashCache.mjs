@@ -11,7 +11,7 @@ callers name) is one of these.
 A path under the generated root or the game root is keyed relative to that
 root, so moving the project keeps every entry (a rename keeps mtimes);
 other paths (a worktree's own sources, temporary trees) stay absolute. An
-entry no run has used for ENTRY_MAX_IDLE_DAYS is dropped when the cache is
+entry no run has used for CACHE_MAX_IDLE_DAYS is dropped when the cache is
 saved, so removed worktrees and temporary trees do not pile up (#5029: on
 12-02 every entry of the 128k-entry cache named the pre-move tree).
 
@@ -30,6 +30,7 @@ import { writeStateJson } from "./stateFile.mjs";
 import { GENERATED_ROOT, buildStatePath } from "../../lib/generatedRoot.mjs";
 import { untracked } from "../graph/reads.mjs";
 import { gameRoot } from "../world/paths.mjs";
+import { CACHE_MAX_IDLE_DAYS } from "./cacheRetention.mjs";
 
 const defaultCachePath = buildStatePath( "file-hash-cache.json" );
 
@@ -37,7 +38,6 @@ const CACHE_FORMAT = "sro-file-hash-cache";
 // 2: root-relative keys and each entry's last-used day.
 const CACHE_VERSION = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ENTRY_MAX_IDLE_DAYS = 30;
 // Most specific first: the generated root sits inside the game root.
 const KEY_ROOTS = [ [ "generated", GENERATED_ROOT ], [ "game", gameRoot ] ];
 
@@ -129,7 +129,7 @@ export async function openFileHashCache( cachePath = defaultCachePath, { roots =
 			if ( fileHashCacheDisabled() ) return;
 			if ( !dirty ) return;
 			for ( const key of Object.keys( entries ) ) {
-				if ( !(today - entries[key].day <= ENTRY_MAX_IDLE_DAYS) ) delete entries[key];
+				if ( !(today - entries[key].day <= CACHE_MAX_IDLE_DAYS) ) delete entries[key];
 			}
 			await writeStateJson( cachePath, { format: CACHE_FORMAT, version: CACHE_VERSION, entries } );
 			dirty = false;
