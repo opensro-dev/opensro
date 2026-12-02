@@ -217,18 +217,22 @@ def quest_rows(later, variant):
 # ================
 # guide_heads
 #
-# The ids of the region headers (depth 0) that head an Arabia quest article.
-# Five of them name no quest (300000 Baghdad, 310000 Kirk field, 320000
-# Phantom Desert, 330000 Baghdad (Dungeon), 360000 Arabia Coast), so the
-# quest-code filter alone left their articles orphaned and the client
-# refused the whole guide at package time (r204h, "Orphan quest guide
-# article", 82 tests).
+# The ids of the region headers (depth 0) that head an imported quest
+# article: an article is a depth-1 row is_article accepts (by default an
+# Arabia quest's). Five Arabia headers name no quest (300000 Baghdad, 310000
+# Kirk field, 320000 Phantom Desert, 330000 Baghdad (Dungeon), 360000 Arabia
+# Coast), so the quest-code filter alone left their articles orphaned and the
+# client refused the whole guide at package time (r204h, "Orphan quest guide
+# article", 82 tests). The temple import (temple_quest_tables.py) shares this
+# rule with its own article test. A header must carry its title column.
 # ================
-def guide_heads(rows):
+def guide_heads(rows, is_article=None):
+	if is_article is None:
+		is_article = lambda row: is_quest_row(GUIDE_TABLE, row)
 	parents = {row[GUIDE_PARENT_COLUMN] for row in rows
-		if len(row) > GUIDE_QUEST_COLUMN and row[GUIDE_DEPTH_COLUMN] == "1" and is_quest_row(GUIDE_TABLE, row)}
+		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "1" and is_article(row)}
 	return {row[KEYS[GUIDE_TABLE]] for row in rows
-		if len(row) > GUIDE_QUEST_COLUMN and row[GUIDE_DEPTH_COLUMN] == "0" and row[KEYS[GUIDE_TABLE]] in parents}
+		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "0" and row[KEYS[GUIDE_TABLE]] in parents}
 
 
 # ================

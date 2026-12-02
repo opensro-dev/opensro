@@ -58,6 +58,7 @@ from pathlib import Path
 import re
 
 import alexandria_npcs as characters
+import arabia_quest_tables as arabia
 import cap110_blue_berserk as blue
 import import_vsro_alexandria as tables
 import cap110_item_import as item_import
@@ -79,11 +80,10 @@ CONTENTS_COLUMNS = 13
 # key or by any of its fields (the game guide names the quest in a symbol column).
 QUEST_TABLE, CONTENTS_TABLE, GUIDE_TABLE = "questdata.txt", "questcontentsdata.txt", "gameguidedata.txt"
 KEYS = {QUEST_TABLE: 2, CONTENTS_TABLE: 0, GUIDE_TABLE: 1}
-# The game guide's columns: 0 depth-0 header / 1 article, the parent (an
-# article) or child count (a header), and the title symbol.
-GUIDE_DEPTH_COLUMN, GUIDE_PARENT_COLUMN, GUIDE_TITLE_COLUMN = 3, 4, 6
-# The later help strings, which carry the region headers' titles.
-HELP_TABLE = "texthelp.txt"
+# The game guide's depth (0 a region header, 1 an article) and title
+# columns, and the later help strings that carry the headers' titles: one
+# layout, owned by arabia_quest_tables.py.
+GUIDE_DEPTH_COLUMN, GUIDE_TITLE_COLUMN, HELP_TABLE = arabia.GUIDE_DEPTH_COLUMN, arabia.GUIDE_TITLE_COLUMN, arabia.HELP_TABLE
 ID_COLUMN = {QUEST_TABLE: 1}
 
 
@@ -179,13 +179,12 @@ def quest_rows(later, variant, codes):
 # guide article. The headers name no quest (210000 heads QNO_FW_RB1_001,
 # 220000 BA1, 230000 GS1, 240000 RS1), so the quest-code filter alone left
 # the articles orphaned and the client refused the whole guide. The header
-# keeps its native child count; the client reads it as a number only.
+# keeps its native child count; the client reads it as a number only. The
+# header rule is Arabia's (arabia_quest_tables.guide_heads), with the temple
+# quests as the articles.
 # ================
 def guide_heads(rows, codes):
-	parents = {row[GUIDE_PARENT_COLUMN] for row in rows
-		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "1" and is_quest_row(GUIDE_TABLE, row, codes)}
-	return {row[KEYS[GUIDE_TABLE]] for row in rows
-		if len(row) > GUIDE_TITLE_COLUMN and row[GUIDE_DEPTH_COLUMN] == "0" and row[KEYS[GUIDE_TABLE]] in parents}
+	return arabia.guide_heads(rows, lambda row: is_quest_row(GUIDE_TABLE, row, codes))
 
 
 # ================
