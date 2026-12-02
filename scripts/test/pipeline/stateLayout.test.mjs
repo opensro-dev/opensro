@@ -45,6 +45,17 @@ test("an entry lands in its role folder; the locks entry is the role folder itse
 	assert.equal( statePath( root, "locks", "x.lock" ), path.join( root, "locks", "x.lock" ) );
 });
 
+test("the server exports key records land in their one cache folder", t => {
+	// npcModelRoster.mjs cachedServerExportsKey keeps one record per server
+	// root; a name built from the root's hash was refused at the end of every
+	// asset build, after the packs were written.
+	const root = scratchState( t );
+	assert.equal(
+		statePath( root, "server-exports-key", "62cdd6e99011.json" ),
+		path.join( root, "cache", "server-exports-key", "62cdd6e99011.json" )
+	);
+});
+
 test("an unlisted name is refused with the fix", t => {
 	assert.throws( () => statePath( scratchState( t ), "brand-new-cache" ), /state-layout\.json/ );
 });
