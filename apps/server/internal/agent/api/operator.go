@@ -69,6 +69,9 @@ type PlayerOperation struct {
 	Reason    string              `json:"reason"`
 	// Silk is a grant-silk operation's amount.
 	Silk uint32 `json:"silk,omitempty"`
+	// Slot is a remove-item operation's bag slot: the exact row to
+	// remove, named from the character read's inventory (#4900).
+	Slot uint32 `json:"slot,omitempty"`
 	// Gold is an adjust-gold operation's signed amount (#3309).
 	Gold int64 `json:"gold,omitempty"`
 	// Minutes is a mute-chat operation's length.
@@ -143,6 +146,9 @@ type PlayerOperations struct {
 	ResetStats func(PlayerOperation) (any, error)
 	// GrantSilk credits silk to the character's account (operator tooling).
 	GrantSilk func(PlayerOperation) (any, error)
+	// RemoveItem removes one named bag row of the character (operator
+	// tooling, #4900: the stuck bound item every player exit refuses).
+	RemoveItem func(PlayerOperation) (any, error)
 	// AdjustGold applies a signed gold correction to the character
 	// through its mutation door (#3309, operator tooling).
 	AdjustGold func(PlayerOperation) (any, error)
@@ -278,6 +284,10 @@ func (endpoint *operatorEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "a gold amount belongs to adjust-gold only", http.StatusBadRequest)
 		return
 	}
+	if request.Action != "remove-item" && request.Slot != 0 {
+		http.Error(w, "a slot belongs to remove-item only", http.StatusBadRequest)
+		return
+	}
 	staffAction := strings.HasPrefix(request.Action, "staff-")
 	if staffAction != (request.ConsoleRole != "") || (staffAction && !operatorConsoleRoles[request.ConsoleRole]) {
 		http.Error(w, "a staff action needs the console role; other actions take none", http.StatusBadRequest)
@@ -327,6 +337,13 @@ func (endpoint *operatorEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		operation = endpoint.config.AdjustGold
+	case "remove-item":
+		if endpoint.config.RemoveItem == nil || request.Town != 0 || len(request.Items) != 0 ||
+			request.Silk != 0 || request.Slot > 255 {
+			http.Error(w, "invalid item removal", http.StatusBadRequest)
+			return
+		}
+		operation = endpoint.config.RemoveItem
 	case "reset-stats":
 		if endpoint.config.ResetStats == nil || request.Town != 0 || len(request.Items) != 0 {
 			http.Error(w, "invalid stat reset", http.StatusBadRequest)

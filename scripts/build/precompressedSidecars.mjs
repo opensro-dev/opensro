@@ -6,7 +6,9 @@ precompressedSidecars.mjs - retire precompressed sidecars nothing produces
 A .br/.gz/.zst file beside a public asset is served by content negotiation
 in place of the asset itself. Outside the packs root, the JSON compressor
 (jsonAssetCompression.mjs) is the only producer, so a sidecar is live only
-when its base is an existing .json file. Anything else - GLB sidecars left
+when its base is an existing .json file. The one exception is the folders
+whose builders publish .json.gz with no raw form (GZIP_PRIMARY_PUBLIC_ROOTS):
+a .json.gz there is the asset itself, not a sidecar. Anything else - GLB sidecars left
 by an earlier pipeline, or a sidecar whose asset was retired - would shadow
 a rebuilt asset with stale bytes, so the full build soft-archives it
 through archiveGeneratedArtifact (temp/archives/generated-artifacts/).
@@ -23,6 +25,7 @@ import path from "node:path";
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
 import { listFiles } from "./shared/fsUtils.mjs";
 import { PRECOMPRESSED_ASSET_SUFFIXES, PUBLISHED_SIDECAR_SUFFIXES } from "./shared/compressionUtils.mjs";
+import { GZIP_PRIMARY_PUBLIC_ROOTS } from "./world/constants.mjs";
 
 /*
 ================
@@ -34,6 +37,20 @@ The asset a sidecar shadows, or null when the file is not a sidecar.
 function sidecarBase( file ) {
 	const suffix = PRECOMPRESSED_ASSET_SUFFIXES.find( ( candidate ) => file.endsWith( candidate ) );
 	return suffix ? file.slice( 0, -suffix.length ) : null;
+}
+
+/*
+================
+gzipPrimary
+
+Whether a .json.gz is a published asset in its own right: it sits in a
+folder whose builder writes only the .gz form.
+================
+*/
+function gzipPrimary( publicRoot, file ) {
+	if ( !file.toLowerCase().endsWith( ".json.gz" ) ) return false;
+	const publicPath = "/" + path.relative( publicRoot, file ).split( path.sep ).join( "/" );
+	return GZIP_PRIMARY_PUBLIC_ROOTS.some( ( root ) => publicPath.startsWith( root + "/" ) );
 }
 
 /*
@@ -57,6 +74,7 @@ export async function retireUnownedSidecars( { publicRoot, apply = false } ) {
 		if ( !base ) continue;
 		const published = PUBLISHED_SIDECAR_SUFFIXES.some( ( suffix ) => file.endsWith( suffix ) );
 		if ( published && base.toLowerCase().endsWith( ".json" ) && existsSync( base ) ) continue;
+		if ( gzipPrimary( publicRoot, file ) ) continue;
 		retired.push( { file, bytes: (await stat( file )).size } );
 	}
 	if ( apply ) {

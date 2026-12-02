@@ -1,14 +1,17 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { noteRead } from "../graph/reads.mjs";
 import { foldAssetCase } from "../shared/assetPaths.mjs";
+import { GZIP_SUFFIX } from "../shared/compressionUtils.mjs";
 import { pathExists } from "../shared/fsUtils.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { GENERATED_ROOT } from "../../lib/generatedRoot.mjs";
 import { gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
+import { GZIP_PRIMARY_PUBLIC_ROOTS } from "./constants.mjs";
+import { publicPathToFile } from "../shared/assetPaths.mjs";
 
 /**
  * Write minified JSON, skipping the write when the target already holds identical bytes.
@@ -276,6 +279,36 @@ data release of its own.
 */
 export function publishedJson( bytes ) {
 	return bytes.at( -1 ) === NEWLINE_BYTE ? bytes.subarray( 0, -1 ) : bytes;
+}
+
+/*
+================
+publishedFile
+
+The file a public path is published as. JSON under a gzip-primary root
+(constants.mjs) exists only as its .json.gz; everything else is the file
+the path names. Every builder-side reader of a published world file goes
+through this, so none has to know which folders dropped the raw form.
+================
+*/
+export function publishedFile( publicPath, root = publicRoot ) {
+	const file = publicPathToFile( publicPath, root );
+	const gzipPrimary = publicPath.toLowerCase().endsWith( ".json" ) &&
+		GZIP_PRIMARY_PUBLIC_ROOTS.some( ( primary ) => publicPath.startsWith( primary + "/" ) );
+	return gzipPrimary ? file + GZIP_SUFFIX : file;
+}
+
+/*
+================
+retireRawJson
+
+Remove the raw .json beside a .json.gz its builder now publishes alone.
+The ledger counts a base as claimed when its .gz is, so no sweep would
+ever retire the raw copy; the builder that owns the path does.
+================
+*/
+export async function retireRawJson( gzipPath ) {
+	await rm( gzipPath.slice( 0, -GZIP_SUFFIX.length ), { force: true } );
 }
 
 /*

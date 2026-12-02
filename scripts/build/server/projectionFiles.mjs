@@ -10,8 +10,9 @@ which world paths are safe to follow lives in one place.
 
 ===========================================================================
 */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { readPublishedJsonBytes } from "../shared/compressionUtils.mjs";
 
 /*
 ================
@@ -26,10 +27,13 @@ export async function writeJson( filename, value ) {
 /*
 ================
 readJson
+
+A world JSON document, raw or from its .json.gz: the region bundles and
+object meshes are published as .gz alone (#5038).
 ================
 */
 export async function readJson( filename ) {
-	return JSON.parse( await readFile( filename, "utf8" ) );
+	return JSON.parse( (await readPublishedJsonBytes( filename )).toString( "utf8" ) );
 }
 
 /*

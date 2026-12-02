@@ -12,9 +12,15 @@ region lookup and load-outside-lock cold resolution.
 package movement
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"path/filepath"
 	"strings"
@@ -551,6 +557,14 @@ func (v *WaterValidator) readJSON(publicPath string, out any) bool {
 		return false
 	}
 	text, err := v.readFile(assetPath)
+	if errors.Is(err, fs.ErrNotExist) && strings.HasSuffix(strings.ToLower(assetPath), ".json") {
+		// The client tree publishes its region bundles and object meshes
+		// as .json.gz alone (#5038); the authority projection stays raw.
+		var packed []byte
+		if packed, err = v.readFile(assetPath + ".gz"); err == nil {
+			text, err = gunzipMovementAsset(packed)
+		}
+	}
 	if err != nil {
 		log.Debugf("movement: water asset %s unreadable: %v", publicPath, err)
 		return false
@@ -560,6 +574,30 @@ func (v *WaterValidator) readJSON(publicPath string, out any) bool {
 		return false
 	}
 	return true
+}
+
+/*
+================
+gunzipMovementAsset
+
+Decompress a .json.gz movement asset under the same byte bound the raw
+reader applies, so a small archive cannot expand past it.
+================
+*/
+func gunzipMovementAsset(packed []byte) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(packed))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	payload, err := io.ReadAll(io.LimitReader(reader, maxMovementAssetBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(payload)) > maxMovementAssetBytes {
+		return nil, fmt.Errorf("movement asset expands past %d bytes", maxMovementAssetBytes)
+	}
+	return payload, nil
 }
 
 /*

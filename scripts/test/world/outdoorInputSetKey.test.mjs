@@ -22,8 +22,10 @@ import { test } from "node:test";
 import { publicPathToFile } from "../../build/shared/assetPaths.mjs";
 import {
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH,
 	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH
 } from "../../build/world/constants.mjs";
+import { publishedFile } from "../../build/world/io.mjs";
 import {
 	closeOutdoorActionStore,
 	commitRegionRecord,
@@ -53,7 +55,7 @@ The public bundle file a fixture sector's record describes.
 ================
 */
 function bundlePath( world, sector ) {
-	return publicPathToFile( `/assets/world/outdoor/regions/region-${sector.id}.json`, world.publicRoot );
+	return publishedFile( `${OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH}/region-${sector.id}.json`, world.publicRoot );
 }
 
 /*

@@ -7,12 +7,7 @@ import path from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
-import {
-	compressionAvailable,
-	compressGzipSync,
-	DEFAULT_GZIP_LEVEL,
-	PRECOMPRESSED_ASSET_SUFFIXES
-} from "./shared/compressionUtils.mjs";
+import { compressionAvailable, PRECOMPRESSED_ASSET_SUFFIXES, publishedGzipJson } from "./shared/compressionUtils.mjs";
 import { fileHashCacheDisabled } from "./shared/fileHashCache.mjs";
 import { isMainScript, listFiles } from "./shared/fsUtils.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
@@ -45,7 +40,7 @@ const ENCODING_DESCRIPTORS = {
 		suffix: ".gz",
 		label: "gzip 9",
 		available: () => compressionAvailable( "gzip" ),
-		compressSync: ( bytes ) => compressGzipSync( bytes, { level: DEFAULT_GZIP_LEVEL } )
+		compressSync: ( bytes ) => publishedGzipJson( bytes )
 	}
 };
 

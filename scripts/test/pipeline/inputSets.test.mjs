@@ -7,7 +7,8 @@ The checked-in sets are what the client check and the Go server gate read,
 so their names must resolve, and a missing or misformatted set must refuse
 rather than fingerprint nothing (a gate keyed on nothing would always be
 "up to date"). run_if_changed with no listed inputs reads the set of its
-own name.
+own name, and CI's job selector (changed_gates.mjs) runs a gate when a
+changed file is in its set.
 
 ===========================================================================
 */
@@ -20,7 +21,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { INPUT_SETS_FORMAT, inputSet } from "../../lib/inputSets.mjs";
+import { changedGates } from "../../checks/changed_gates.mjs";
+import { INPUT_SETS_FORMAT, inputSet, inputSetTouched } from "../../lib/inputSets.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
 // run_if_changed.mjs exports main(); runMain.mjs runs it as the tasks do.
@@ -54,4 +56,25 @@ test("run_if_changed with no listed inputs needs a set of its name", () => {
 	} );
 	assert.notEqual( result.status, 0 );
 	assert.match( result.stderr, new RegExp( `names no input set "${name}"` ) );
+});
+
+test("a changed file inside a set's path reaches that gate, and nothing else does", () => {
+	const inputs = [ "apps/client-next", "scripts/lib", "@node,--version", "!.generated/x.json" ];
+	assert.equal( inputSetTouched( inputs, [ "scripts/lib/publishedAsset.mjs" ] ), true );
+	assert.equal( inputSetTouched( inputs, [ "apps/client-next" ] ), true );
+	// A sibling sharing the prefix is not under the path.
+	assert.equal( inputSetTouched( inputs, [ "apps/client-nextgen/a.ts" ] ), false );
+	// Commands and ignored inputs are never a changed file.
+	assert.equal( inputSetTouched( inputs, [ "@node,--version", ".generated/x.json" ] ), false );
+});
+
+test("CI runs the client jobs for the scripts the client tests import (the gap #5038 found)", () => {
+	assert.deepEqual( changedGates( [ "scripts/lib/publishedAsset.mjs" ] ), { client: true, server: false } );
+	assert.deepEqual( changedGates( [ "scripts/build/world/paths.mjs" ] ), { client: true, server: true } );
+	assert.deepEqual( changedGates( [ "apps/server/main.go" ] ), { client: false, server: true } );
+	assert.deepEqual( changedGates( [ "docs/README.md" ] ), { client: false, server: false } );
+	// The workflows, the task runner and the lockfile reach every gate.
+	for ( const shared of [ ".github/workflows/check.yml", "scripts/tasks/checks.mjs", "pnpm-lock.yaml" ] ) {
+		assert.deepEqual( changedGates( [ shared ] ), { client: true, server: true }, shared );
+	}
 });

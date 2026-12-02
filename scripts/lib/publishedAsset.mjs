@@ -13,6 +13,7 @@ import {
 	storedMemberBytes,
 	validStoredForm
 } from "../build/shared/packFormat.mjs";
+import { readPublishedJsonBytesSync } from "../build/shared/compressionUtils.mjs";
 
 const defaultPublicRoot = CLIENT_PUBLIC_ROOT;
 const indexCache = new Map();
@@ -23,6 +24,10 @@ export function readPublishedAssetBytesSync( publicPath, publicRoot = defaultPub
 	const normalized = normalizePublicPath( publicPath, publicRoot );
 	const loosePath = resolveInsidePublic( publicRoot, normalized );
 	if ( existsSync( loosePath ) ) return readFileSync( loosePath );
+	// A folder that publishes JSON as .json.gz alone (#5038) is still loose.
+	if ( existsSync( loosePath + ".gz" ) && normalized.toLowerCase().endsWith( ".json" ) ) {
+		return readPublishedJsonBytesSync( loosePath );
+	}
 
 	return readPackedAssetBytesSync( normalized, publicRoot );
 }

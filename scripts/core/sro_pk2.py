@@ -119,6 +119,9 @@ def walk_directory(data, blocks):
 			raw = data[offset:offset + BLOCK_BYTES]
 			if blocks is not None:
 				blocks.append({"offset": offset, "sha256": digest(raw)})
+			# ECB is the retail PK2 directory format itself; see
+			# directory_cipher above.
+			# codeql[py/weak-cryptographic-algorithm]
 			block = _swap_words(cipher.decrypt(_swap_words(raw)))
 			following = 0
 			for index in range(ENTRIES_PER_BLOCK):

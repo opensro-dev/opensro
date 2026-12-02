@@ -196,7 +196,9 @@ def kind_of(family, rows):
 # earlier_codes are the row codenames an earlier source imported.
 # missing(family, rows) names absent resources. Scrolls are the later
 # item rows whose associated-character column names the family (or one
-# of its rows); a kind without one cannot be obtained and is skipped.
+# of its rows); a Premium Mall twin is never one (pet_rows, owner
+# 2026-11-25), so a kind only a twin summons cannot be obtained either.
+# A kind without a scroll cannot be obtained and is skipped.
 # Returns (char_rows, item_rows, report) with identities applied and the
 # character rows in the v1.150 layout (alexandria_npcs.convert_character,
 # the one owner of the 104 -> 120 column map). The item rows need no map:
@@ -218,7 +220,8 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 			families[pet_rows.family_of(row[characters.CODENAME_COLUMN])].append(row)
 	scrolls = collections.defaultdict(list)
 	for row in later_items:
-		if len(row) > items.SUMMONED_CHARACTER and row[items.SERVICE] == later_tables.SERVICE_ON and row[items.SUMMONED_CHARACTER].strip():
+		if len(row) > items.SUMMONED_CHARACTER and row[items.SERVICE] == later_tables.SERVICE_ON and row[items.SUMMONED_CHARACTER].strip() \
+				and not pet_rows.is_premium_scroll(row[items.CODENAME]):
 			scrolls[row[items.SUMMONED_CHARACTER].strip()].append(row)
 	chosen, existing, deferred, skipped = [], [], [], []
 	for family in sorted(families):
