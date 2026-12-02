@@ -2898,6 +2898,7 @@
 			"consumer": "src/engine/runtime/ui/hud/world-map.ts",
 			"provider": "src/engine/runtime/ui/hud/map-chrome.ts",
 			"functions": [
+				"mapFootDepth",
 				"mapLeftReach",
 				"mapPanel"
 			]
@@ -3009,12 +3010,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
-			"functions": ["createInterfaceSkin", "v1696"]
+			"functions": ["createInterfaceSkin", "v1696", "text"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
-			"functions": ["createV1696Resources", "step", "dispose", "window", "resUiWindow"]
+			"functions": ["createV1696Resources", "step", "dispose", "window", "resUiWindow", "hud"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/interface-skin.ts",
@@ -3035,6 +3036,26 @@
 			"consumer": "src/engine/runtime/ui/hud/v1696-resources.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",
 			"functions": ["request", "take"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
+			"functions": ["createReversePartyV1696Views", "view", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
+			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
+			"functions": ["createResLayoutWindow", "control", "show", "setText", "setId", "setLabel", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
 		}
 	],
 	"boundaries": [
