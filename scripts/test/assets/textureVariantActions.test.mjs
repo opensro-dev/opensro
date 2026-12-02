@@ -16,7 +16,16 @@ elsewhere, so the test does too.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -120,6 +129,54 @@ test("a second build lays every texture variant down from the action store", asy
 		const third = await run();
 		assert.equal( third.stored, 1 );
 		assert.equal( third.encoded + third.cached, 1 );
+	} finally {
+		await store.shutdown();
+		rmSync( root, { recursive: true, force: true } );
+	}
+});
+
+/*
+================
+encoderCacheFiles
+
+Every encoded-levels file the pass cached under out (one per source).
+================
+*/
+function encoderCacheFiles( out ) {
+	const root = path.join( out, "intermediate", "texture-variants" );
+	return readdirSync( root ).flatMap( name =>
+		readdirSync( path.join( root, name ) )
+			.filter( file => /^[0-9a-f]{64}.ntx$/.test( file ) )
+			.map( file => path.join( root, name, file ) )
+	);
+}
+
+test("a maskless variant is its encoder cache file, a masked one a file of its own", async ( t ) => {
+	if ( process.platform !== "win32" ) {
+		t.skip( "the pinned astcenc is windows-x64 only" );
+		return;
+	}
+	const root = mkdtempSync( path.join( tmpdir(), "sro-texvar-links-" ) );
+	const publicRoot = path.join( root, "public" ), out = path.join( root, "out" );
+	const objects = path.join( publicRoot, "assets", "world", "testville", "object-textures" );
+	mkdirSync( objects, { recursive: true } );
+	writeFileSync(
+		path.join( objects, "alpha.texture" ),
+		bgraTexture( 8, 8, ( x ) => [ x * 32, 200, 40, x < 4 ? 0 : 255 ] )
+	);
+	writeFileSync( path.join( objects, "opaque.texture" ), bgraTexture( 8, 8, () => [ 30, 90, 160, 255 ] ) );
+	const store = await openStore( { root: path.join( root, "actions" ) } );
+	try {
+		await buildTextureVariants( { publicRoot, out, store, jobs: FIXTURE_JOBS } );
+		const cached = encoderCacheFiles( out ).map( file => statSync( file ).ino );
+		const variantFile = publicPath =>
+			path.join( out, "client-public", ...textureVariantPath( publicPath, "astc" ).split( "/" ) );
+		const [alpha, opaque] = TEXTURES.map( publicPath => statSync( variantFile( publicPath ) ) );
+		// The opaque texture has no picking mask: its variant is the cached
+		// levels byte for byte, so it is the same file, not a second copy.
+		assert.ok( cached.includes( opaque.ino ), "the maskless variant is not its cache file" );
+		// The alpha texture's variant carries its mask after the levels.
+		assert.ok( !cached.includes( alpha.ino ), "a masked variant shares the cache file" );
 	} finally {
 		await store.shutdown();
 		rmSync( root, { recursive: true, force: true } );
