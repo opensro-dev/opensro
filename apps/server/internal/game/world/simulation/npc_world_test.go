@@ -18,6 +18,7 @@ package simulation
 import (
 	"bytes"
 	"runtime"
+	"slices"
 	"strconv"
 	"testing"
 	"unsafe"
@@ -83,7 +84,9 @@ func worldNpcTestGates() []NpcDef {
 worldNpcSource
 
 A WorldNpcs source that answers from a table and counts its calls. Each
-answer is a new slice, as the production source's is.
+answer is a new slice, as the production source's is, and every other
+answer comes back to front: the production source ranges over a map, so
+its order is not a promise.
 ================
 */
 type worldNpcSource struct {
@@ -96,7 +99,11 @@ func (source *worldNpcSource) worldNpcs(_ string, world uint32) []NpcDef {
 		source.calls = make(map[uint32]int)
 	}
 	source.calls[world]++
-	return append([]NpcDef(nil), source.byWorld[world]...)
+	answer := append([]NpcDef(nil), source.byWorld[world]...)
+	if source.calls[world]%2 == 0 {
+		slices.Reverse(answer)
+	}
+	return answer
 }
 
 /*
@@ -271,25 +278,29 @@ func TestWorldNpcListKeepsItsIdentityWhileUnchanged(t *testing.T) {
 	if len(first) != len(gates) {
 		t.Fatalf("the world's list has %d NPCs, want %d", len(first), len(gates))
 	}
+	// The second answer holds the same NPCs back to front.
 	if again := ask(2); &again[0] != &first[0] {
-		t.Fatal("an equal answer on the next tick came back as another slice")
+		t.Fatal("the same NPCs in another order came back as another slice")
+	}
+	if again := ask(3); &again[0] != &first[0] {
+		t.Fatal("an equal answer on a later tick came back as another slice")
 	}
 
 	// One field of one row, behind a pointer: compared by value.
 	moved := append([]NpcDef(nil), gates...)
 	moved[1].Teleport = &TeleportGateBounds{Radius: 150, Height: 200}
 	source.byWorld[worldNpcTestWorld] = moved
-	changed := ask(3)
+	changed := ask(4)
 	if &changed[0] == &first[0] || changed[1].Teleport.Radius != 150 {
 		t.Fatal("a changed gate kept the old list")
 	}
 
 	source.byWorld[worldNpcTestWorld] = nil
-	if gone := ask(4); len(gone) != 0 {
+	if gone := ask(5); len(gone) != 0 {
 		t.Fatalf("a world whose NPCs left still lists %d", len(gone))
 	}
 
-	state.dropIdleWorlds(5)
+	state.dropIdleWorlds(6)
 	if len(state.worldNpcs) != 0 {
 		t.Fatalf("%d worlds kept after a tick no session stood in them", len(state.worldNpcs))
 	}

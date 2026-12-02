@@ -19,8 +19,10 @@ reused and no settled viewer is skipped.
 A world's list is asked for once per tick, by the first of its sessions
 the tick reaches, and it keeps its slice identity from tick to tick
 while its content is unchanged, so a settled viewer skips this pass too.
-One division's legs run in order on one worker, so the lists live in the
-division's tick state without a lock.
+The source's order is no part of that content: quest gates come out of a
+map (action.QuestGateNpcs), in another order on every call, so the list
+is kept in ObjectID order. One division's legs run in order on one
+worker, so the lists live in the division's tick state without a lock.
 
 ===========================================================================
 */
@@ -28,6 +30,7 @@ division's tick state without a lock.
 package simulation
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 )
@@ -36,13 +39,16 @@ import (
 ================
 worldNpcList
 
-One world's own NPCs as the tick last read them. tick is the tick that
-asked; npcs is nil for a world with none.
+One world's own NPCs as the tick last read them, in ObjectID order.
+tick is the tick that asked; npcs is empty for a world with none.
+scratch is where an answer is ordered before it is compared, reused so
+an unchanged answer costs no allocation here.
 ================
 */
 type worldNpcList struct {
-	tick int64
-	npcs []NpcDef
+	tick    int64
+	npcs    []NpcDef
+	scratch []NpcDef
 }
 
 /*
@@ -51,9 +57,10 @@ Ticker.worldNpcs
 
 The NPCs standing only in this session's world, the same slice for every
 session of that world in this tick. The source is asked once per world
-per tick; an answer equal to the last tick's keeps the last tick's
-slice, and a different one is adopted as a copy, so the source may reuse
-what it returned.
+per tick and its answer put in ObjectID order (rows of one id keep the
+source's order among themselves); an answer equal to the last tick's
+keeps the last tick's slice, and a different one is adopted as a copy,
+so the source may reuse what it returned.
 ================
 */
 func (t *Ticker) worldNpcs(state *divisionTickState, division string, world uint32, tick int64) []NpcDef {
@@ -72,9 +79,13 @@ func (t *Ticker) worldNpcs(state *divisionTickState, division string, world uint
 		state.worldNpcs[world] = list
 	}
 	list.tick = tick
-	if fresh := t.WorldNpcs(division, world); !sameNpcs(list.npcs, fresh) {
-		list.npcs = slices.Clone(fresh)
+	list.scratch = append(list.scratch[:0], t.WorldNpcs(division, world)...)
+	slices.SortStableFunc(list.scratch, func(a, b NpcDef) int { return cmp.Compare(a.ObjectID, b.ObjectID) })
+	if !sameNpcs(list.npcs, list.scratch) {
+		list.npcs = slices.Clone(list.scratch)
 	}
+	// The scratch keeps its room, not the rows' strings and bounds.
+	clear(list.scratch)
 	return list.npcs
 }
 
