@@ -53,6 +53,25 @@ MJS = ".m" + "js"
 # build_variant drives the runner: register, load, begin, take every
 # result in order, finish.
 # ================
+# forget_modules
+# ================
+def forget_modules(*names):
+	"""Test modules taken out of sys.modules, so the next test loads its own."""
+	for name in names:
+		sys.modules.pop(name, None)
+
+
+# ================
+# restore_environment
+# ================
+def restore_environment(saved: dict):
+	"""Variables put back as a test found them: saved maps each to its value then, None for unset."""
+	for name in saved:
+		os.environ.pop(name, None)
+	os.environ.update({name: value for name, value in saved.items() if value is not None})
+
+
+# ================
 def run_build(variant: Path, steps: list, roots=(), repository_root=None):
 	(variant / "extracted").mkdir(parents=True, exist_ok=True)
 	runner = variant_steps.Runner(variant, roots, repository_root=repository_root)
@@ -250,6 +269,16 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual((self.variant / "extracted" / "d.txt").read_bytes(), b"down:BB")
 
 	# ================
+	# rerun_counting_copies
+	# ================
+	def rerun_counting_copies(self, steps, roots) -> int:
+		"""One more build of steps; how many files it copied (shutil.copy2)."""
+		from variant import variant_files
+		with mock.patch.object(variant_files.shutil, "copy2", wraps=variant_files.shutil.copy2) as copy:
+			run_build(self.variant, steps, roots)
+		return copy.call_count
+
+	# ================
 	# test_a_rerun_linker_takes_its_files_back_from_rollback
 	#
 	# #4337 items 29/31: a base rerun copied the whole native tree again
@@ -278,9 +307,8 @@ class VariantSteps(unittest.TestCase):
 		with mock.patch.object(variant_files.os, "link", side_effect=OSError("cross-device")), 				contextlib.redirect_stdout(io.StringIO()):
 			run_build(self.variant, steps, (native, knob))
 			(knob / "k.txt").write_bytes(b"b")
-			with mock.patch.object(variant_files.shutil, "copy2", wraps=variant_files.shutil.copy2) as copy:
-				run_build(self.variant, steps, (native, knob))
-		self.assertEqual(copy.call_count, 0)
+			copies = self.rerun_counting_copies(steps, (native, knob))
+		self.assertEqual(copies, 0)
 		self.assertEqual((self.variant / "extracted" / "tree" / "deep" / "two.bin").read_bytes(), b"2" * 64)
 		self.assertFalse(variant_reuse.reuse_root(self.variant).exists())
 
@@ -327,9 +355,7 @@ class VariantSteps(unittest.TestCase):
 			os.environ["SRO_FLAG_A"] = "1"
 			run_build(self.variant, steps)
 		finally:
-			os.environ.pop("SRO_FLAG_A", None)
-			if saved is not None:
-				os.environ["SRO_FLAG_A"] = saved
+			restore_environment({"SRO_FLAG_A": saved})
 		self.assertEqual(flagged.CALLS["n"], 2)
 		self.assertEqual(plain.CALLS["n"], 1)
 
@@ -566,14 +592,12 @@ class VariantSteps(unittest.TestCase):
 		run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=first)
 		second = Path(self.temp.name) / "rel-b"
 		first.rename(second)
-		for name in ("helper", "rarely"):
-			sys.modules.pop(name, None)
+		forget_modules("helper", "rarely")
 		stepmod = self.load_module(second / "scripts", "stepmod")
 		try:
 			run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=second)
 		finally:
-			for name in ("stepmod", "helper", "rarely"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "helper", "rarely")
 		self.assertEqual(stepmod.CALLS["n"], 0)
 
 	# ================
@@ -597,8 +621,7 @@ class VariantSteps(unittest.TestCase):
 			run_build(self.variant, steps, repository_root=repo)
 			self.assertEqual(stepmod.CALLS["n"], 2)
 		finally:
-			for name in ("stepmod", "helper", "rarely"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "helper", "rarely")
 
 	# ================
 	# test_explain_names_the_part_that_moved
@@ -623,12 +646,15 @@ class VariantSteps(unittest.TestCase):
 			journal = variant_journal.journal_path(self.variant).read_bytes()
 			self.assertEqual(explain(), [("step", "current")])
 			(scripts / "helper.py").write_text("def used():\n\treturn 3\n", encoding="utf-8")
-			self.assertEqual(explain(), [("step", "stale: code")])
+			# The part, and inside it the component: which file, not only "code".
+			self.assertEqual(explain(), [("step", "stale: code [file scripts/helper.py: content]")])
 			self.assertEqual(stepmod.CALLS["n"], 1)
 			self.assertEqual(variant_journal.journal_path(self.variant).read_bytes(), journal)
+			# Every stale verdict is on record beside the journal, a line a component.
+			logged = (variant_journal.journal_path(self.variant).parent / variant_steps.STALE_LOG_NAME).read_text(encoding="utf-8")
+			self.assertRegex(logged, r"step step: stale: code\n\S+ step step:   file scripts/helper\.py: content\n")
 		finally:
-			for name in ("stepmod", "helper", "rarely"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "helper", "rarely")
 
 	# ================
 	# test_a_comment_and_a_body_that_never_ran_are_not_code
@@ -672,8 +698,7 @@ class VariantSteps(unittest.TestCase):
 			self.assertEqual(edit("table.py", "X = 2\n\n\ndef unused():\n\treturn 2\n"), 2)
 			self.assertEqual(edit("helper.py", "def used():\n\treturn 3\n"), 3)
 		finally:
-			for name in ("stepmod", "helper", "table"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "helper", "table")
 
 	# ================
 	# test_a_sibling_function_the_step_never_called_is_not_code
@@ -718,10 +743,7 @@ class VariantSteps(unittest.TestCase):
 			self.assertEqual(flagmod.CALLS["n"], 2)
 		finally:
 			sys.modules.pop("flagmod", None)
-			for name, value in saved.items():
-				os.environ.pop(name, None)
-				if value is not None:
-					os.environ[name] = value
+			restore_environment(saved)
 
 	# ================
 	def test_a_sibling_function_the_step_never_called_is_not_code(self):
@@ -764,8 +786,7 @@ class VariantSteps(unittest.TestCase):
 			self.assertEqual(edit(other=2, write=2, read=2), 2)
 			self.assertEqual(edit(other=2, write=2, read=2, used=2), 3)
 		finally:
-			for name in ("stepmod", "shared"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "shared")
 
 	# ================
 	# test_a_new_function_nothing_reaches_is_not_code
@@ -813,8 +834,7 @@ class VariantSteps(unittest.TestCase):
 			# Named by a module-level table: reached, so code.
 			self.assertEqual(edit("shared.py", base + "\n\ndef late():\n\treturn 1\n\n\nTABLE = [late]\n"), 3)
 		finally:
-			for name in ("stepmod", "shared", "table"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "shared", "table")
 
 	# ================
 	# test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved
@@ -940,9 +960,11 @@ class VariantSteps(unittest.TestCase):
 			recorded.pop("functions")
 			return recorded
 
+		patched = mock.patch.object(variant_steps.Runner, "classify_reads", without_functions)
 		try:
-			with mock.patch.object(variant_steps.Runner, "classify_reads", without_functions):
-				run_build(self.variant, steps, repository_root=repo)
+			patched.start()
+			run_build(self.variant, steps, repository_root=repo)
+			patched.stop()
 			run_build(self.variant, steps, repository_root=repo)
 			self.assertEqual(stepmod.CALLS["n"], 1)
 			helper = (scripts / "helper.py").read_text(encoding="utf-8")
@@ -950,8 +972,7 @@ class VariantSteps(unittest.TestCase):
 			run_build(self.variant, steps, repository_root=repo)
 			self.assertEqual(stepmod.CALLS["n"], 2)
 		finally:
-			for name in ("stepmod", "helper", "rarely"):
-				sys.modules.pop(name, None)
+			forget_modules("stepmod", "helper", "rarely")
 
 	# ================
 	# test_a_summary_keyed_by_numbers_replays

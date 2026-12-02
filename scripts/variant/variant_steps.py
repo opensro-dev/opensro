@@ -62,6 +62,7 @@ import io
 import os
 import pstats
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core import state_document
@@ -78,10 +79,12 @@ from core import action_deadline
 from core import child_outputs
 from variant import variant_code
 from core import published_ids
-from variant.variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
+from variant.variant_code import (
+	code_key_parts, code_location, code_path, flag_values, frozen_functions, is_installed_code, parts_code_key,
+)
 from variant.variant_journal import (
 	EMPTY_STATE, JOURNAL_FIELD, JOURNAL_FORMAT, JOURNAL_VERSION, PIN_PART, REACH_KEYING, STATE_PART,
-	arguments_digest, chain, effects_state, journal_path, moved_parts, parts_key, portable_journal,
+	arguments_digest, chain, effects_state, journal_path, moved_code, moved_parts, parts_key, portable_journal,
 )
 from core.sro_paths import REPO_ROOT, tree_state_root
 from core import build_env
@@ -94,6 +97,17 @@ CURRENT = "current"
 REPLAYED = "replayed"
 RAN = "ran"
 STALE_PREFIX = "stale: "
+# The key part that is a step's code, and where a journal entry keeps
+# what that part was made of ({"parts": components, "values": flag
+# values}; variant_code.code_key_parts, flag_values).
+CODE_PART = "code"
+CODE_COMPONENTS = "codeParts"
+# How many moved code components a step's stale line names; the log
+# beside the journal (STALE_LOG_NAME) holds every one.
+CODE_CHANGES_SHOWN = 3
+# Every stale verdict of every build, a line a moved component: the
+# record of what a rebuild was paid for.
+STALE_LOG_NAME = "variant-stale-steps.log"
 # Key parts of a step with no record: sentinels nothing matches.
 UNRECORDED = "unrecorded"
 # What a loose source file that is gone keys as.
@@ -219,6 +233,18 @@ def print_profile(name: str, profiler) -> None:
 	print(f"profile of step {name}:\n{stream.getvalue()}", flush=True)
 
 
+# ================
+# append_lines
+# ================
+def append_lines(path, lines: list[str]) -> None:
+	"""Lines added to a log file; a log that cannot be written never stops a build."""
+	try:
+		path.parent.mkdir(parents=True, exist_ok=True)
+		path.open("a", encoding="utf-8").write("".join(line + "\n" for line in lines))
+	except OSError:
+		pass
+
+
 #============================================================================
 # The runner
 #============================================================================
@@ -289,6 +315,8 @@ class Runner:
 		self.touched: set[str] = set()
 		self._root_fingerprints: dict[str, str] = {}
 		self._code_keys: dict[tuple[str, ...], str] = {}
+		# What each code key is made of, by the same record (closure_code_key).
+		self._code_parts: dict[tuple[str, ...], dict[str, str]] = {}
 		# The action budget (build_progress.Budget), the step to stop
 		# after (--step) and the step to profile (--profile-phase); the
 		# driver sets them, none by default. resumed counts the steps a
@@ -517,10 +545,63 @@ class Runner:
 		ran, imported = record
 		files, scripts = closure
 		functions = None if key[2] is None else dict(key[2])
-		return code_key(
+		self._code_parts[key] = code_key_parts(
 			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.environ, frozenset(key[0]), functions,
 			scripts if key[3] else None
 		)
+		return parts_code_key(self._code_parts[key])
+
+	# ================
+	# code_components
+	#
+	# A step's code key taken apart, as its journal entry keeps it: every
+	# component of the key (each code file, each flag) and each flag's
+	# value, as this checkout and this environment key the step's
+	# recorded reads now. None for a step with no record.
+	# ================
+	def code_components(self, reads: dict | None) -> dict | None:
+		if reads is None:
+			return None
+		key = (
+			tuple(reads.get("code", [])), tuple(reads.get("imported", [])), frozen_functions(reads.get("functions")),
+			reads.get("keying") == REACH_KEYING,
+		)
+		if key not in self._code_parts:
+			self.key_code([key])
+		parts = self._code_parts[key]
+		return {"parts": parts, "values": flag_values(parts, self.environ)}
+
+	# ================
+	# stale_text
+	#
+	# What a stale step says: the key parts that moved, and for its code
+	# the components that moved (the first CODE_CHANGES_SHOWN on the line,
+	# every one in the log). "stale: code" alone named nothing: all 55
+	# steps of a finished staging read so on 2026-12-03, and the cause was
+	# guessed three times before it was measured.
+	# ================
+	def stale_text(self, step: dict, entry: dict, now: dict, skip=()) -> str:
+		moved = moved_parts(entry.get("parts") or {}, now, skip)
+		if CODE_PART not in moved:
+			self.log_stale(step["name"], moved, [])
+			return STALE_PREFIX + ", ".join(moved)
+		changes = moved_code(entry.get(CODE_COMPONENTS), self.code_components(entry.get("reads")))
+		self.log_stale(step["name"], moved, changes)
+		more = len(changes) - CODE_CHANGES_SHOWN
+		shown = "; ".join(changes[:CODE_CHANGES_SHOWN]) + (f"; and {more} more ({STALE_LOG_NAME})" if more > 0 else "")
+		return f"{STALE_PREFIX}{', '.join(moved)} [{shown}]"
+
+	# ================
+	# log_stale
+	#
+	# One stale verdict into the log beside the journal: the step, the
+	# parts that moved, and a line for every code component that moved.
+	# Best effort: a log that cannot be written never stops a build.
+	# ================
+	def log_stale(self, name: str, moved: list[str], changes: list[str]) -> None:
+		stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+		lines = [f"{stamp} step {name}: {STALE_PREFIX}{', '.join(moved)}"] + [f"{stamp} step {name}:   {change}" for change in changes]
+		append_lines(tree_state_root(self.variant) / STALE_LOG_NAME, lines)
 
 	# ================
 	# key_journal_code
@@ -722,7 +803,7 @@ class Runner:
 		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), tree)
 		if parts_key(step["name"], now) == entry.get("key"):
 			return CURRENT
-		return STALE_PREFIX + ", ".join(moved_parts(entry.get("parts") or {}, now))
+		return self.stale_text(step, entry, now)
 
 	# ================
 	# behind_verdict
@@ -736,9 +817,8 @@ class Runner:
 		if entry is None:
 			return "new in the step list: runs"
 		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), None)
-		moved = moved_parts(entry.get("parts") or {}, now, skip=(STATE_PART,))
-		if moved:
-			return STALE_PREFIX + ", ".join(moved)
+		if moved_parts(entry.get("parts") or {}, now, skip=(STATE_PART,)):
+			return self.stale_text(step, entry, now, skip=(STATE_PART,))
 		return "moved in the step list: laid back from the store if what it read is unchanged"
 
 	# ================
@@ -1012,8 +1092,7 @@ class Runner:
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
-			moved = moved_parts(entry.get("parts") or {}, now)
-			print(f"step {step['name']}: {STALE_PREFIX}{', '.join(moved)}", flush=True)
+			print(f"step {step['name']}: {self.stale_text(step, entry, now)}", flush=True)
 		return self.run_step(step, later, later_key), RAN
 
 	# ================
@@ -1114,7 +1193,8 @@ class Runner:
 		self.touched.update(relative for relative, _ in effect)
 		self.advance(effect)
 		self.records.append({
-			"name": step["name"], "key": key, "parts": parts, "reads": classified, "effect": effect,
+			"name": step["name"], "key": key, "parts": parts, CODE_COMPONENTS: self.code_components(classified),
+			"reads": classified, "effect": effect,
 			"result": encoded, "laterKey": later_key,
 		})
 		return value
@@ -1148,11 +1228,26 @@ class Runner:
 	# ================
 	def reached_entry(self, step: dict, entry: dict) -> dict:
 		reads = entry.get("reads")
-		if reads is None or entry.get("key") is None or reads.get("keying") == REACH_KEYING:
+		if reads is None or entry.get("key") is None:
 			return entry
+		if reads.get("keying") == REACH_KEYING:
+			return self.itemized_entry(entry)
 		reached = {**reads, "keying": REACH_KEYING}
 		parts = self.key_parts(step, reached, self.state, entry.get("laterKey", ""), self.tree)
-		return {**entry, "reads": reached, "parts": parts, "key": parts_key(step["name"], parts)}
+		return self.itemized_entry({**entry, "reads": reached, "parts": parts, "key": parts_key(step["name"], parts)})
+
+	# ================
+	# itemized_entry
+	#
+	# A journal entry that held, with its code components: one journaled
+	# before they were kept held under its key, so what the key is made of
+	# now is what it was made of then, and the entry learns it here, on
+	# the build it earned, without running again.
+	# ================
+	def itemized_entry(self, entry: dict) -> dict:
+		if entry.get(CODE_COMPONENTS):
+			return entry
+		return {**entry, CODE_COMPONENTS: self.code_components(entry.get("reads"))}
 
 	# ================
 	# advance
