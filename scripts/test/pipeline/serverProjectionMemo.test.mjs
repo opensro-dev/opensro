@@ -12,11 +12,16 @@ its outputs and never enter the record.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LISTED } from "../../build/graph/reads.mjs";
-import { keptProjection, recordProjection, treeReads } from "../../build/server/projectionMemo.mjs";
+import {
+	keptProjection,
+	recordProjection,
+	sweepProjectionRecords,
+	treeReads
+} from "../../build/server/projectionMemo.mjs";
 
 const KEY = { code: "code-a", environment: "knobs-a" };
 // A published file and its manifest entry.
@@ -80,4 +85,18 @@ test("reads inside the run's temporary tree are not inputs", () => {
 		LISTED + path.resolve( "textdata" )
 	];
 	assert.deepEqual( treeReads( reads, temporaryRoot ), [ kept, LISTED + path.resolve( "textdata" ) ] );
+});
+
+test("a build keeps its own record and sweeps other roots' idle ones", async ( t ) => {
+	const { root, memoRoot, outputRoot } = await withProjection( t );
+	await recordProjection( path.join( root, "staging" ), KEY, { reads: [], files: [] }, memoRoot );
+	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	for ( const name of await readdir( memoRoot ) ) await utimes( path.join( memoRoot, name ), old, old );
+	const removed = await sweepProjectionRecords( outputRoot, memoRoot );
+	assert.equal( removed.length, 1, "the idle staging record goes" );
+	const left = await readdir( memoRoot );
+	assert.ok( left.includes( "file-hash-cache.json" ), "the hash cache is never swept here" );
+	assert.deepEqual( await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot ), { files: FILES } );
+	const own = left.find( name => name !== "file-hash-cache.json" );
+	assert.ok( (await stat( path.join( memoRoot, own ) )).mtimeMs > old.getTime(), "the own record is marked used" );
 });

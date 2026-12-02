@@ -26,6 +26,10 @@ and the archive. Anything else runs the projection and says which part
 moved. A tree whose build started a child process or a worker read what
 the scope cannot see, and is never recorded.
 
+A record is kept while its output root is built: each build marks its own
+record used and sweeps the others once idle (cacheRetention.mjs, #5038),
+so a staging or throwaway root does not leave its record forever.
+
 ===========================================================================
 */
 import { createHash } from "node:crypto";
@@ -39,6 +43,7 @@ import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { exportsCodeHash } from "../shared/codeStamp.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 import { buildKnobsHash } from "../shared/resourceBuildFingerprint.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
 
@@ -189,5 +194,24 @@ export async function recordProjection( outputRoot, key, { reads, files }, memoR
 		reads: digests,
 		files,
 		signatures: await outputSignatures( outputRoot, names )
+	} );
+}
+
+/*
+================
+sweepProjectionRecords
+
+Marks outputRoot's record used and removes every other record idle past
+the shared retention (cacheRetention.mjs). The memo's hash cache is never
+swept here. Returns the removed names.
+================
+*/
+export async function sweepProjectionRecords( outputRoot, memoRoot = MEMO_ROOT, now = Date.now() ) {
+	const own = path.basename( recordPath( outputRoot, memoRoot ) );
+	return removeIdleEntries( memoRoot, {
+		accept: name => name.endsWith( ".json" ) && name !== HASH_CACHE_NAME,
+		keep: name => name === own,
+		touchKept: true,
+		now
 	} );
 }

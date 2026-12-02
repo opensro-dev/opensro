@@ -47,7 +47,13 @@ import { readJson, worldAuthorityPath, writeJson } from "./projectionFiles.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { timedStep } from "../shared/timedStep.mjs";
 import { trackReads } from "../graph/reads.mjs";
-import { keptProjection, projectionKey, recordProjection, treeReads } from "./projectionMemo.mjs";
+import {
+	keptProjection,
+	projectionKey,
+	recordProjection,
+	sweepProjectionRecords,
+	treeReads
+} from "./projectionMemo.mjs";
 
 const MANIFEST_FORMAT = "sro-game-data-bundle";
 const SCHEMA_VERSION = 1;
@@ -99,6 +105,7 @@ export async function buildServerGameDataBundle( options ) {
 	const files = kept.files ?? await projectAndPublish( outputRoot, key, options, timed );
 	if ( kept.files ) await replaceManifest( outputRoot, await projectionManifest( files, options ) );
 	const archive = await timed( "archive", () => buildServerGameDataArchive( outputRoot ) );
+	await sweepProjectionRecords( outputRoot );
 	const manifestBytes = await readFile( path.join( outputRoot, MANIFEST_NAME ) );
 	console.log( `Built ${PROJECTION} game-data ${options.dataVersion ?? "dev"}` );
 	console.log( `  root: ${outputRoot}` );
