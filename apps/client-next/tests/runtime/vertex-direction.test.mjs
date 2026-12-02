@@ -15,22 +15,59 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createHash } from "node:crypto";
+import { CLIENT_SHA256, generatorSha256 } from "../helpers/native-oracle.mjs";
+
+const FIXTURE = "tests/fixtures/native/native-vertex-direction-reference.json";
+const GENERATOR = "tools/native/native-vertex-direction-reference.py";
+// One byte names a vertex direction: 256 of them, two floats each.
+const DIRECTIONS = 256;
+const DIRECTION_FLOATS = 2;
+// The navigation mesh's "no neighbour" cell index.
+const NO_CELL = 65535;
+// The walker: 89 accepted 20 ms steps of one unit (50 units per second)
+// from x = -90, then one two-unit step onto the outline.
+const WALK_START = -90;
+const WALK_STEPS = 89;
 
 const { vertexDirection, outsideEdgeStart } = await import(
 	sourceFileUrl( "src/engine/foundation/navigation/vertex-direction.ts" ).href
 );
-const oracle = JSON.parse( fs.readFileSync( "tests/fixtures/native/native-vertex-direction-reference.json", "utf8" ) );
+const oracle = JSON.parse( fs.readFileSync( FIXTURE, "utf8" ) );
+
+/*
+================
+oracleDirection
+
+The original's table entry for direction byte i.
+================
+*/
+function oracleDirection( i ) {
+	return oracle.table.slice( i * DIRECTION_FLOATS, (i + 1) * DIRECTION_FLOATS );
+}
+
+/*
+================
+all 256 decoded directions match native table initialization
+
+Every direction byte decodes to the original table's entry.
+================
+*/
 test("all 256 decoded directions match native table initialization", () => {
-	assert.equal(
-		oracle.generatorSha256,
-		createHash( "sha256" ).update( fs.readFileSync( "tools/native-vertex-direction-reference.py" ) ).digest( "hex" )
-	);
-	assert.equal( oracle.binarySha256, "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a" );
-	for ( let i = 0; i < 256; i++ ) {
-		assert.deepEqual( vertexDirection( i ), oracle.table.slice( i * 2, i * 2 + 2 ), `direction ${i}` );
+	assert.equal( oracle.generatorSha256, generatorSha256( GENERATOR ) );
+	assert.equal( oracle.binarySha256, CLIENT_SHA256 );
+	for ( let i = 0; i < DIRECTIONS; i++ ) {
+		assert.deepEqual( vertexDirection( i ), oracleDirection( i ), `direction ${i}` );
 	}
 });
+
+/*
+================
+outside blocking biases original start and breaks endpoint ties toward vertex 1
+
+Each outside-blocking case starts where the original's did; an endpoint
+tie goes to vertex 1, and the start is not pulled back from the hit.
+================
+*/
 test("outside blocking biases original start and breaks endpoint ties toward vertex 1", () => {
 	for ( const r of oracle.rows ) {
 		assert.deepEqual(
@@ -43,6 +80,11 @@ test("outside blocking biases original start and breaks endpoint ties toward ver
 	assert.ok( oracle.rows[3].result[0] < -99 ); // Reject hit-based pullback mutation.
 });
 
+/*
+================
+outside contact uses decoded endpoint directions without acquiring a cell
+================
+*/
 test("outside contact uses decoded endpoint directions without acquiring a cell", async () => {
 	const { navContactDetail } = await import(
 		sourceFileUrl( "src/engine/foundation/navigation/object-navigation.ts" ).href
@@ -51,16 +93,24 @@ test("outside contact uses decoded endpoint directions without acquiring a cell"
 		vertices: Float32Array.of( 0, 7, 0, 0, 7, 100, 100, 7, 0 ),
 		vertexDirections: Uint8Array.of( 0, 64, 0 ),
 		cells: Uint16Array.of( 0, 1, 2 ),
-		edges: Uint32Array.of( 0, 1, 0, 65535, 1, 0 ),
+		edges: Uint32Array.of( 0, 1, 0, NO_CELL, 1, 0 ),
 		bounds: [ 0, 7, 0, 100, 7, 100 ],
 		passThrough: false
 	};
 	const response = navContactDetail( { x: 0, y: 0, z: 0, yaw: 0, mesh }, [ -10, 7, 50 ], [ 10, 7, 50 ] );
-	assert.equal( response.cell, 65535 );
+	assert.equal( response.cell, NO_CELL );
 	assert.equal( response.status, 1 );
 	assert.deepEqual( response.point, [ oracle.rows[2].result[0], 7, oracle.rows[2].result[1] ] );
 });
 
+/*
+================
+a finite walker meets an outline from its actual final-step source
+
+A walker stepping onto an outline meets it where the original's start
+from its last step's source lands, not from a point nearer the hit.
+================
+*/
 test("a finite walker meets an outline from its actual final-step source", async () => {
 	const { navContactDetail } = await import(
 		sourceFileUrl( "src/engine/foundation/navigation/object-navigation.ts" ).href
@@ -69,14 +119,13 @@ test("a finite walker meets an outline from its actual final-step source", async
 		vertices: Float32Array.of( 0, 7, 0, 0, 7, 100, 100, 7, 0 ),
 		vertexDirections: Uint8Array.of( 0, 64, 0 ),
 		cells: Uint16Array.of( 0, 1, 2 ),
-		edges: Uint32Array.of( 0, 1, 0, 65535, 1, 0 ),
+		edges: Uint32Array.of( 0, 1, 0, NO_CELL, 1, 0 ),
 		bounds: [ 0, 7, 0, 100, 7, 100 ],
 		passThrough: false
 	};
 	const p = { x: 0, y: 0, z: 0, yaw: 0, mesh };
-	let current = -90;
-	// These are accepted 20ms movement steps at 50 units per second.
-	for ( let frame = 0; frame < 89; frame++ ) {
+	let current = WALK_START;
+	for ( let frame = 0; frame < WALK_STEPS; frame++ ) {
 		assert.equal( navContactDetail( p, [ current, 7, 50 ], [ current + 1, 7, 50 ], [], [], false, true ), null );
 		current += 1;
 	}
@@ -87,12 +136,15 @@ test("a finite walker meets an outline from its actual final-step source", async
 	assert.notDeepEqual( expected, outsideEdgeStart( [ -.01, 50 ], [ 0, 50 ], [ 0, 0 ], [ 0, 100 ], 0, 64 ) );
 });
 
+/*
+================
+legacy WIP bridge uses the same native cosine/negative-sine table
+================
+*/
 test("legacy WIP bridge uses the same native cosine/negative-sine table", async () => {
 	const { normalizeNavVertRegionLinkTable20c0 } = await import(
 		sourceFileUrl( "tests/oracles/legacy/packages/wip-bridge/src/navmesh/navmeshWireDecode.ts" ).href
 	);
 	const table = normalizeNavVertRegionLinkTable20c0();
-	for ( let i = 0; i < 256; i++ ) {
-		assert.deepEqual( [ table[i].x0c, table[i].z10 ], oracle.table.slice( i * 2, i * 2 + 2 ) );
-	}
+	for ( let i = 0; i < DIRECTIONS; i++ ) assert.deepEqual( [ table[i].x0c, table[i].z10 ], oracleDirection( i ) );
 });

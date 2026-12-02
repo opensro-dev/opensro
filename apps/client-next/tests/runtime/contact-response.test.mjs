@@ -13,25 +13,53 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createHash } from "node:crypto";
 import { defined } from "../helpers/defined.mjs";
-const oracle = JSON.parse( fs.readFileSync( "tests/fixtures/native/native-contact-reference.json", "utf8" ) );
-const sha = p => createHash( "sha256" ).update( fs.readFileSync( p ) ).digest( "hex" );
-assert.equal( oracle.generatorSha256, sha( "tools/native-contact-reference.py" ) );
+import { generatorSha256 } from "../helpers/native-oracle.mjs";
+
+const FIXTURE = "tests/fixtures/native/native-contact-reference.json";
+const GENERATOR = "tools/native/native-contact-reference.py";
+// The outline the walk cases respond on: its two ends.
+/** @type {[ number, number ]} */
+const OUTLINE_FROM = [ Math.fround( 100 / 3 ), Math.fround( 100 / 3 ) ];
+/** @type {[ number, number ]} */
+const OUTLINE_TO = [ 50, 50 ];
+const REGION_ID = 0x8001;
+// The navigation mesh's "no neighbour" cell index.
+const NO_CELL = 65535;
+
+const oracle = JSON.parse( fs.readFileSync( FIXTURE, "utf8" ) );
+assert.equal( oracle.generatorSha256, generatorSha256( GENERATOR ) );
 const { cellEntry, edgeResponse } = await import( "../../src/engine/foundation/navigation/contact-response.ts" );
 const { createNavigation } = await import(
 	"../../src/engine/foundation/navigation/clipper.ts"
 );
+
+/*
+================
+cell-entry stores agree exactly with complete native 45c1b0 execution
+
+Every snap case's cell entry equals what the original 45C1B0 stored.
+================
+*/
 test("cell-entry stores agree exactly with complete native 45c1b0 execution", () => {
 	for ( const row of oracle.snap ) {
 		assert.deepEqual( cellEntry( row.center, row.point ), row.result, JSON.stringify( row ) );
 	}
 });
+
+/*
+================
+outline response preserves native reflection, cell ownership and budget results
+
+Every walk case's response to one outline: point, status, cell and
+remaining budget, as the original computed them.
+================
+*/
 test("outline response preserves native reflection, cell ownership and budget results", () => {
 	for ( const row of oracle.walk ) {
 		const actual = edgeResponse(
-			[ Math.fround( 100 / 3 ), Math.fround( 100 / 3 ) ],
-			[ 50, 50 ],
+			OUTLINE_FROM,
+			OUTLINE_TO,
 			row.requested,
 			row.flags,
 			row.blockThrough,
@@ -45,8 +73,18 @@ test("outline response preserves native reflection, cell ownership and budget re
 		}, JSON.stringify( row ) );
 	}
 });
+
+/*
+================
+movement navigation delivers exact native blocked endpoints and optional slide normals
+
+The live navigation clips every slide case to the original's blocked
+endpoint, with the slide normal only when sliding is on; a clear move
+reports no contact.
+================
+*/
 test("movement navigation delivers exact native blocked endpoints and optional slide normals", () => {
-	const nav = createNavigation(), regionId = 0x8001;
+	const nav = createNavigation(), regionId = REGION_ID;
 	const product = {
 		regionId,
 		complete: true,
@@ -58,7 +96,7 @@ test("movement navigation delivers exact native blocked endpoints and optional s
 			mesh: {
 				vertices: Float32Array.of( 0, 0, 0, 0, 0, 100, 100, 0, 0 ),
 				cells: Uint16Array.of( 0, 1, 2 ),
-				edges: Uint32Array.of( 0, 1, 0, 65535, 2, 0, 1, 2, 0, 65535, 2, 0, 2, 0, 0, 65535, 2, 0 ),
+				edges: Uint32Array.of( 0, 1, 0, NO_CELL, 2, 0, 1, 2, 0, NO_CELL, 2, 0, 2, 0, 0, NO_CELL, 2, 0 ),
 				bounds: [ 0, 0, 0, 100, 0, 100 ],
 				passThrough: false
 			}
