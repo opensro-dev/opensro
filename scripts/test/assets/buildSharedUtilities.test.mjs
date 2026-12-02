@@ -27,7 +27,7 @@ import { typedArrayToBase64 } from "../../build/shared/binaryUtils.mjs";
 import { compressGzipSync, DEFAULT_GZIP_LEVEL } from "../../build/shared/compressionUtils.mjs";
 import { exportDataAsset } from "../../build/shared/dataAssetExport.mjs";
 import { archiveGeneratedArtifact } from "../../build/artifacts/generatedArtifactArchive.mjs";
-import { isMainScript, listFiles, pathExists } from "../../build/shared/fsUtils.mjs";
+import { isMainScript, listFiles, pathExists } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
 import {
 	BinaryReader,

@@ -13,7 +13,7 @@ import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { toPublicPath as toPublicAssetPath } from "./shared/assetPaths.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "./shared/jsonOut.mjs";
 import { currentClaims, isClaimed, isPublicationOpen } from "./shared/publicationLedger.mjs";
 import { INTERACTIVE_IMAGE_PATTERN, uiImagePreloadReason } from "./shared/uiImageEligibility.mjs";

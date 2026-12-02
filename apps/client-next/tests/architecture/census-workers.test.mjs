@@ -12,7 +12,7 @@ else the shared-PC default.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_CENSUS_WORKERS, censusWorkerCount } from "../../tools/censusWorkers.mjs";
+import { DEFAULT_CENSUS_WORKERS, censusWorkerCount } from "../../tools/census/workers.mjs";
 
 /*
 ================

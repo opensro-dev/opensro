@@ -41,7 +41,7 @@ import { imagePackGroup } from "../assetPackOwnership.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { currentClaims, isClaimed, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { uiImagePreloadReason } from "../shared/uiImageEligibility.mjs";
-import { listFiles } from "../shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { publicRoot as defaultPublicRoot } from "../world/paths.mjs";
 
 export const BACKGROUND_INSTALL_PUBLIC_PATH = "/assets/delivery/background-install.json";

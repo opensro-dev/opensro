@@ -18,8 +18,13 @@ import { resolveProbeCredentials, resolveProbeDivisionId } from "../../../../scr
 import { resetMissionMovementFixture } from "../../../../scripts/lib/missionMovementFixture.mjs";
 import { openProbeAgentSession, readProbeCharacterSpawnFromSession } from "../../../../scripts/lib/probeSession.mjs";
 import { assertCharacterAllowed } from "../../../../scripts/lib/probeCharacter.mjs";
-import { decodeProbeAlphaFrame } from "../../../../scripts/lib/probeTransportProtocol.mjs";
 import { bindPlayableRuntime, waitPlayableWorld } from "./helpers/playable-session.mjs";
+import "../helpers/native-source-loader.mjs";
+
+// The client's own wire codec decodes what the socket carried: a probe copy
+// of the frame layout could drift from what the client sends.
+const { createCodec } = await import( "../../src/engine/runtime/simulation/worker/network/codec/codec.ts" );
+const WIRE_CODEC = createCodec();
 
 const OBSERVED_OPCODES = new Set( [ 0x75bd, 0xb5bd, 0x33a6, 0x7541, 0xb541, 0x3122, 0x7338, 0xb338, 0x74b3, 0xb4b3 ] );
 const DOCK_X = [ 180, 400, 615, 835 ];
@@ -129,7 +134,7 @@ test( "automatic requests, receipts, full-gauge consumption, disable and reconne
 		*/
 		function record( direction, event ) {
 			if ( !Buffer.isBuffer( event.payload ) || event.payload.length < 2 ) return;
-			const frame = decodeProbeAlphaFrame( event.payload );
+			const frame = WIRE_CODEC.decode( event.payload );
 			if ( OBSERVED_OPCODES.has( frame.opcode ) ) {
 				wire.push( { direction, at: Date.now(), opcode: frame.opcode, payload: [ ...frame.payload ] } );
 			}

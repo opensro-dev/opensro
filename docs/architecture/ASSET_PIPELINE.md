@@ -88,7 +88,7 @@ exclusively while checks hold it as concurrent readers
 output.
 
 Focused families are rows of `scripts/build/families/looseFamilies.mjs`, run
-by `scripts/refresh_asset_family.mjs <family>`. Every build process records
+by `scripts/build/assetCommands.mjs family <family>`. Every build process records
 the public files it produced in the publication ledger, and the full build
 reports packed files no current builder produced. Sizes, the delivery path
 in the browser, the ledger and data releases are described in

@@ -11,7 +11,9 @@ at each schema may hold, and layoutSteps (layout_steps.go) which tables
 each later layout added. Existing tables and their records survive unchanged; the new record
 fields are optional. The role repair makes each guild master the sole
 commander (guild_leader_role.go); it also runs on a current store that
-needs it.
+needs it. The premium scroll repair turns held Premium Mall pet scrolls
+into their plain twins (premium_scroll_repair.go, #4800) under the same
+terms.
 This operation is never called by server startup or a network request.
 
 ===========================================================================
@@ -122,7 +124,9 @@ UpgradeAuthority
 Without commit this validates the source and its exclusive ownership only.
 With commit it returns the retained backup path, including on a later failure;
 a validated commit keeps only the newest upgradeBackupsKept such copies.
-Account currencies start absent (zero); no character or inventory is rewritten.
+Account currencies start absent (zero); no character or inventory is
+rewritten, except a held Premium Mall pet scroll becoming its plain
+twin (premium_scroll_repair.go).
 An authority already in the current format answers ErrAuthorityCurrent after
 the same validation, never a second upgrade.
 ================
@@ -165,7 +169,11 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("authority upgrade: master roles: %w", err)
 	}
-	if schema == CurrentVersion && layout == CurrentLayoutVersion && len(repairs) == 0 {
+	premiumRepairs, err := premiumScrollRepairs(db)
+	if err != nil {
+		return "", fmt.Errorf("authority upgrade: premium scrolls: %w", err)
+	}
+	if schema == CurrentVersion && layout == CurrentLayoutVersion && len(repairs) == 0 && len(premiumRepairs) == 0 {
 		if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion, 0); err != nil {
 			return "", fmt.Errorf("authority upgrade: current authority validation: %w", err)
 		}
@@ -226,6 +234,9 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 		}
 	}
 	if err := applyLeaderRoleRepairs(tx, repairs); err != nil {
+		return backupPath, err
+	}
+	if err := applyPremiumScrollRepairs(tx, premiumRepairs); err != nil {
 		return backupPath, err
 	}
 	if err := stampVersionTx(tx, metaKeyLayoutVersion, CurrentLayoutVersion); err != nil {

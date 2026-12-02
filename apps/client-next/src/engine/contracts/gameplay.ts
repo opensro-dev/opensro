@@ -546,6 +546,9 @@ export type GameplayCommand =
 		// The weapon switch box's kind (port-only, weapon-switch.ts): the
 		// target weapon's new fourth TypeID; targetSlot names the weapon.
 		readonly weaponKind?: number;
+		// A siege manual's local judgement (siege-manual.ts), made where the
+		// fortress map catalog lives: a refusal, or the previews to stand.
+		readonly siegePlan?: import("@/engine/foundation/gameplay/siege-manual").SiegeManualPlan;
 	}
 	// Port-only, not native: cancel a Magic POP summon flower's placement
 	// mode (right-click, Escape, or the slot changing or emptying).

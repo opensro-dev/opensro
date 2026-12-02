@@ -65,7 +65,7 @@ import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { PUBLISH_FAMILIES, REFRESH_FAMILIES } from "../../tasks/assets.mjs";
 import { archiveGeneratedArtifact } from "../artifacts/generatedArtifactArchive.mjs";
-import { listFiles } from "./fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { detachedString, namedPublicPaths, processNamedPathsLedger } from "./namedPathsLedger.mjs";
 import { compareText } from "./textOrder.mjs";
 

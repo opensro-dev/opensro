@@ -172,8 +172,6 @@ apps/client-next/tests/browser/mission-entry.test.mjs
 apps/client-next/tests/browser/mission-input.test.mjs
 apps/client-next/tests/browser/monster-wander-spread-live.test.mjs
 apps/client-next/tests/browser/music-autoplay.test.mjs
-apps/client-next/tests/browser/native-filtered-alpha.test.mjs
-apps/client-next/tests/browser/native-flares.test.mjs
 apps/client-next/tests/browser/native-menu-windows.test.mjs
 apps/client-next/tests/browser/notice-input-live.test.mjs
 apps/client-next/tests/browser/npc-travel-live.test.mjs
@@ -282,11 +280,9 @@ scripts/build/world/navmesh/parseNavmesh.mjs
 scripts/build/world/objects/compound.mjs
 scripts/build/world/sworld/deriveTitleTerrainSectorCoverage.mjs
 scripts/checks/lib/methodBlock.mjs
-scripts/lib/clipOracleWalkPlane.mjs
 scripts/lib/missionMovementFixture.mjs
 scripts/lib/probeCharacter.mjs
 scripts/lib/probeEndpoints.mjs
-scripts/lib/probeTransportProtocol.mjs
 scripts/setup_git_hooks.mjs
 scripts/task.mjs
 scripts/tasks/define.mjs

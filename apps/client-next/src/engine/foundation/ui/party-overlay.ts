@@ -11,7 +11,7 @@ player (5BD0A0), so a member out of reach reads as faded.
 */
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose } from "@/engine/contracts/gameplay";
-import { regionOffsetXZ } from "@/engine/foundation/world/world-space";
+import { nativeDistanceSquared } from "@/engine/foundation/world/world-space";
 
 // 5BD0A0 compares the squared distance against these (0xBDE03C..0xBDE050).
 const PARTY_SHADE_SQUARED_1 = 360000; // 600 units
@@ -195,12 +195,7 @@ the plain local coordinates are compared.
 ================
 */
 export function partyDistanceShade( local: PartyShadePosition, member: PartyShadePosition ): number {
-	const f = Math.fround,
-		[ox, oz] = regionOffsetXZ( local.regionId, member.regionId ),
-		dx = f( f( member.x - local.x ) + ox ),
-		dz = f( f( member.z - local.z ) + oz ),
-		dy = f( member.y - local.y );
-	const squared = f( dx * dx + dy * dy + dz * dz );
+	const squared = nativeDistanceSquared( local, member );
 	if ( squared >= PARTY_SHADE_SQUARED_5 ) return 5;
 	if ( squared >= PARTY_SHADE_SQUARED_4 ) return 4;
 	if ( squared >= PARTY_SHADE_SQUARED_3 ) return 3;

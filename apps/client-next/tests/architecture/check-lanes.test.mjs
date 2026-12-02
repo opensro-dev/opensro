@@ -17,7 +17,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkLane, GATES } from "../../tools/check-lanes.mjs";
+import { checkLane, GATES } from "../../tools/check/lanes.mjs";
 
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../.." );
 const TEST_GATES = new Set( [ "test", "source tests", "source runtime tests", "asset tests" ] );

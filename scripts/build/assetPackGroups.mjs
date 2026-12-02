@@ -9,7 +9,7 @@ game-images groups.
 
 Both pack-building entry points route through collectAssetPackGroups():
 scripts/build_sro_resources.mjs (the full pipeline tail) and
-scripts/rebuild_asset_packs_from_public.mjs (the standalone rebuild). Each
+scripts/build/assetCommands.mjs repack (the standalone rebuild). Each
 once carried its own copy of the group list, and they drifted: the
 mission-npc-vat group was added to the pipeline only, so standalone rebuilds
 produced packs without it. assetPackGroupParity.test.mjs pins the group

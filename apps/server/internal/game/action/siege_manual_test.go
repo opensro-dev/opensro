@@ -13,6 +13,7 @@ package action
 
 import (
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -37,6 +38,10 @@ const (
 	testAttackerGuild     = 90
 	testBarricadeRoleMask = 7 // ITEM_FORT_MANUAL_BARRICADE Param5
 	testCampRoleMask      = 3 // ITEM_FORT_MANUAL_BATTLECAMP Param5
+	// The manuals' COOLTIME (Param4, Desc4 "COOLTIME:0x00000000"): one group.
+	testManualCooltimeGroup = 0
+	testBarricadeCooltimeMs = 30000
+	testCampCooltimeMs      = 1800000
 )
 
 /*
@@ -64,9 +69,11 @@ func siegeManualFixture(t *testing.T) (*Runtime, *enterworld.Character, *structu
 	items := testItems()
 	for _, ref := range []*enterworld.ItemRef{
 		{RefObjID: testBarricadeManual, Codename: "ITEM_FORT_MANUAL_BARRICADE", Country: 3, TypeIDs: siegeManualTypeIDs,
-			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testBarricadeRoleMask, "actionRange23c": 100})},
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testBarricadeRoleMask, "actionRange23c": 100,
+				"useCooldownGroup524": testManualCooltimeGroup, "useCooldownDuration528": testBarricadeCooltimeMs})},
 		{RefObjID: testCampManual, Codename: "ITEM_FORT_MANUAL_BATTLECAMP", Country: 3, TypeIDs: siegeManualTypeIDs,
-			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testCampRoleMask, "actionRange23c": 200})},
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testCampRoleMask, "actionRange23c": 200,
+				"useCooldownGroup524": testManualCooltimeGroup, "useCooldownDuration528": testCampCooltimeMs})},
 	} {
 		items[ref.Codename] = ref
 	}
@@ -121,6 +128,18 @@ func useManual(rt *Runtime, c *enterworld.Character, slot int, fortressID, zone 
 		}
 	}
 	return rt.HandleItemUse(testDivision, c, wire.NewWriter(11).U8(uint8(slot)).U16(typeWord).U32(fortressID).U32(zone).Payload())
+}
+
+/*
+================
+endManualDelay
+
+Ends the manuals' shared reuse delay, so a test can reach the checks
+behind it (TestSiegeManualReuseDelay covers the delay itself).
+================
+*/
+func endManualDelay(c *enterworld.Character) {
+	delete(c.ItemGroupCooldowns, testManualCooltimeGroup)
 }
 
 /*
@@ -260,6 +279,7 @@ func TestBarricadeManualRaisesTheZonesBarricade(t *testing.T) {
 	if row := store.rows[testBarricadeZone]; row.RefObjID != testBarricadeRef || row.OwnerGuildID != 77 || row.FortressID != jangan {
 		t.Fatalf("the barricade's row: %+v", row)
 	}
+	endManualDelay(c)
 	if out := useManual(rt, c, testBarricadeSlot, jangan, testBarricadeZone); itemUseFailureCode(out) != siegeManualBarricadeStands {
 		t.Fatalf("a standing barricade answered %+v", out.Frames)
 	}
@@ -310,6 +330,7 @@ func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
 		t.Fatalf("the camp's row: %+v", row)
 	}
 	standBy(rt, c, 400)
+	endManualDelay(c)
 	if out := useManual(rt, c, testCampSlot, jangan, testSecondCampZone); itemUseFailureCode(out) != siegeManualGuildCampStands {
 		t.Fatalf("a second camp answered %+v", out.Frames)
 	}
@@ -428,5 +449,39 @@ func TestOwnCampRefusesItsGuild(t *testing.T) {
 		if code := rt.structureAttackRefusal(testDivision, c, camp, basic.ID, 0); code != tc.want {
 			t.Errorf("guild %d striking the camp = %#x, want %#x", tc.guild, code, tc.want)
 		}
+	}
+}
+
+/*
+================
+TestSiegeManualReuseDelay
+
+A used manual starts its COOLTIME group on the character: inside the
+delay either manual answers the reuse delay before any siege check and
+spends nothing; once it ends the next use goes through.
+================
+*/
+func TestSiegeManualReuseDelay(t *testing.T) {
+	rt, c, _, jangan, clock := siegeManualFixture(t)
+	standBy(rt, c, 180)
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testBarricadeZone); itemUseRefused(out) {
+		t.Fatalf("the first barricade manual was refused: %+v", out.Frames)
+	}
+	standBy(rt, c, 500)
+	clock.Advance(testBarricadeCooltimeMs*time.Millisecond - time.Millisecond)
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testSecondBarricade); itemUseFailureCode(out) != wire.ErrCodeItemReuseDelay ||
+		manualStack(c, testBarricadeSlot) != 2 {
+		t.Fatalf("a barricade manual inside the delay answered %+v, stack %d", out.Frames, manualStack(c, testBarricadeSlot))
+	}
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseFailureCode(out) != wire.ErrCodeItemReuseDelay ||
+		manualStack(c, testCampSlot) != 3 {
+		t.Fatalf("the camp manual inside the shared group's delay answered %+v", out.Frames)
+	}
+	clock.Advance(time.Millisecond)
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testSecondBarricade); itemUseRefused(out) || manualStack(c, testBarricadeSlot) != 1 {
+		t.Fatalf("the barricade manual after the delay answered %+v", out.Frames)
+	}
+	if until := c.ItemGroupCooldowns[testManualCooltimeGroup]; until != clock.NowMs()+testBarricadeCooltimeMs {
+		t.Fatalf("the manuals' group runs until %d, want %d", until, clock.NowMs()+testBarricadeCooltimeMs)
 	}
 }
