@@ -15,10 +15,8 @@ scripts/sro_paths.py.
 """
 import argparse
 import json
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import sro_pk2  # noqa: E402
 from sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT  # noqa: E402
 

@@ -8,7 +8,7 @@ experience changes and rejection of unsafe archive manifest entries.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pin_file  # noqa: E402
 import sys
 import tempfile
@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import compare_cap110 as comparison  # noqa: E402
+from analysis import compare_cap110 as comparison  # noqa: E402
 
 
 # ================

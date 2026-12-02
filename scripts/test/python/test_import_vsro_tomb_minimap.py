@@ -5,7 +5,7 @@ test_import_vsro_tomb_minimap.py - dungeon tile selection and its catalogue
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import unittest
 from pathlib import Path

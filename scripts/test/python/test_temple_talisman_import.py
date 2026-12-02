@@ -12,7 +12,7 @@ the identities and one copy of each text; a switch off reaps exactly
 what the import added. A missing or miscast row refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402

@@ -28,9 +28,9 @@ import hashlib
 import struct
 from pathlib import Path
 
-from import_caravan_evidence import integer
-from import_roc_quest_nests import NEST_COLUMNS, NEST_FIXED_END, NEST_POSITION, census_rows, read_columns
-from loot_sql_pages import Backup, variable_fields
+from build.import_caravan_evidence import integer
+from build.import_roc_quest_nests import NEST_COLUMNS, NEST_FIXED_END, NEST_POSITION, census_rows, read_columns
+from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = (Path(__file__).resolve().parents[2] / "apps" / "server" / "internal" / "game" / "world" / "battlearena" /
 	"data" / "officer_stands.tsv")

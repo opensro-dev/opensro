@@ -9,7 +9,7 @@ name. Off, exactly what the marker enrolled is reaped - and the native
 name stays. On without the VSRO client refuses before any read.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import json
 import tempfile

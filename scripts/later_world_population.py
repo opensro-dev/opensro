@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 
 import cap110_monsters as cap110
-from isror_nest_table import require_native_nest_table
+from build.isror_nest_table import require_native_nest_table
 
 
 # ================

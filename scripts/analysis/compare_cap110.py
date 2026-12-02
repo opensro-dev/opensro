@@ -20,7 +20,6 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import import_vsro_alexandria as archive  # noqa: E402
 import later_tables  # noqa: E402
 import sro_pk2  # noqa: E402

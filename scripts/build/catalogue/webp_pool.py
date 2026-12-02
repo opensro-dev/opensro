@@ -24,7 +24,6 @@ from pathlib import Path
 import PIL
 
 # scripts/ holds the build's shared Python (build_parallelism.py).
-sys.path.insert( 0, str( Path( __file__ ).resolve().parents[2] ) )
 from build_parallelism import build_jobs
 
 # CHUNK_PAIRS hands each worker this many pairs at a time: small enough to

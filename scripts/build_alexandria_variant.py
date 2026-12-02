@@ -51,10 +51,8 @@ Build the variant with its own generated tree:
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The steps are functions of their own modules, called by the runner: no
 # step runs code of this file, so its imports key none of them (#4251).
 import alexandria_map_tables  # noqa: E402

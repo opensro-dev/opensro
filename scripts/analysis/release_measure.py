@@ -50,8 +50,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import tick_acceptance
+from analysis import tick_acceptance
 
 DEFAULT_METRICS_URL = "http://127.0.0.1:8788/transport/metrics"
 LANE_PATTERN = re.compile(r"the (movement|inventory|targeting) lane waited")
