@@ -33,6 +33,7 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
+from core import shard_switch
 
 
 # ================
@@ -826,6 +827,41 @@ class SummonClosureTest(unittest.TestCase):
 				for cell in cap110.skill_summon_ref_cells(row):
 					if int(row[cell]):
 						self.assertIn(int(row[cell]), tree_ids)
+
+	# ================
+	# test_a_summoned_kind_the_server_owns_is_not_staged
+	#
+	# The server appends characters of its own (the Qin-Shi tomb's
+	# overlay). A kind among them that a staged skill summons stands on
+	# the server's row: the record is renumbered onto that identity and
+	# no second row is staged, nor anything only that kind's skills
+	# reach. Staged, the ten tomb snakes the Rigid Black Snake summons
+	# stood twice and no consumer of the tree would load it (#5153).
+	# ================
+	def test_a_summoned_kind_the_server_owns_is_not_staged(self):
+		owned = ["1", "14818", MINION] + ["0"] * 10
+		with tempfile.TemporaryDirectory() as temp, \
+				mock.patch.object(shard_switch, "server_characters", return_value=[owned]):
+			text, read, refs = summon_fixture(Path(temp))
+			staged = later.stage_kinds("test kinds", read, refs, text, {},
+				"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+			self.assertEqual(sorted(staged["characters"]), [SUMMONER])
+			shard = (text / "characterdata_900000.txt").read_bytes().decode("utf-16")
+			self.assertNotIn(MINION, shard)
+			skills = {row[3]: row for row in
+				tables.table_rows((text / "skilldata_900000.txt").read_bytes()) if len(row) > 3}
+			summon = skills["MSKILL_TEST_SUMMON"]
+			cells = cap110.skill_summon_ref_cells(summon)
+			self.assertEqual(int(summon[cells[0]]), 14818)
+			self.assertNotIn("MSKILL_TEST_MINION", skills)
+
+	# ================
+	# test_the_servers_characters_follow_the_tomb_switch
+	# ================
+	def test_the_servers_characters_follow_the_tomb_switch(self):
+		self.assertEqual(shard_switch.server_characters({shard_switch.QINSHI_TOMB_FLAG: "off"}), [])
+		rows = shard_switch.server_characters({shard_switch.QINSHI_TOMB_FLAG: "on"})
+		self.assertEqual({row[2]: row[1] for row in rows if len(row) > 2}.get("MOB_TQ_SNAKEMAN_CLON"), "14818")
 
 	# ================
 	# test_unstaged_summon_refuses
