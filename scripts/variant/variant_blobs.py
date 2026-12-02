@@ -21,6 +21,7 @@ import hashlib
 import os
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from core import state_document
@@ -28,6 +29,9 @@ from core.prepare_client_resources import file_digest, write_atomically
 from core.sro_paths import tree_state_root
 
 BLOB_ROOT = "variant-blobs"
+SHA_HEX_LENGTH = 64
+# A staged name a killed writer left (staging_name) is garbage after a day.
+STAGED_IDLE_SECONDS = 24 * 60 * 60
 
 
 # ================
@@ -196,6 +200,67 @@ def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
 	# A linked blob is a native file (link_blob): laid as a link again.
 	if not (blob.stat().st_nlink > 1 and link_blob(blob, target)):
 		shutil.copy2(blob, target)
+
+
+# ================
+# named_blobs
+#
+# Every blob a journal document names: each step effect's [path, sha]
+# (sha None for a deletion) and each {"@bytes": sha} a result holds
+# (variant_codec.py).
+# ================
+def named_blobs(document) -> set[str]:
+	named: set[str] = set()
+	pending = [document]
+	while pending:
+		value = pending.pop()
+		if isinstance(value, dict):
+			sha = value.get("@bytes")
+			if isinstance(sha, str) and len(value) == 1:
+				named.add(sha)
+				continue
+			effect = value.get("effect")
+			if isinstance(effect, (list, tuple)):
+				named.update(pair[1] for pair in effect if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[1], str))
+			pending.extend(value.values())
+		elif isinstance(value, (list, tuple)):
+			pending.extend(value)
+	return named
+
+
+# ================
+# prune_unnamed
+#
+# The store's retention: after a build's journal is written, a blob it does
+# not name is unreachable (a replay, a verification and a rollback all lay
+# blobs the journal names), so it is removed. Until 2026-12-02 nothing left
+# the store: every superseded file of every build stayed, 4.92 GB in one
+# release variant (#5087). A blob linked to a tree file frees nothing when
+# its store name goes, and costs nothing either. A staged name a killed
+# writer left goes once a day old. Returns (removed, bytes).
+# ================
+def prune_unnamed(variant_root: Path, named: set[str], now: float | None = None) -> tuple[int, int]:
+	root = tree_state_root(variant_root) / BLOB_ROOT
+	now = time.time() if now is None else now
+	removed = freed = 0
+	for fan in root.iterdir() if root.is_dir() else ():
+		if not fan.is_dir():
+			continue
+		for blob in fan.iterdir():
+			name = blob.name
+			if name in named:
+				continue
+			try:
+				stat = blob.stat()
+			except OSError:
+				continue
+			is_blob = len(name) == SHA_HEX_LENGTH and "." not in name
+			if not is_blob and now - stat.st_mtime < STAGED_IDLE_SECONDS:
+				continue
+			blob.unlink(missing_ok=True)
+			removed += 1
+			freed += stat.st_size if stat.st_nlink == 1 else 0
+	return removed, freed
 
 
 # ================

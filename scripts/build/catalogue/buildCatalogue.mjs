@@ -32,6 +32,7 @@ import { buildStatePath, clientPublicPath, generatedPath } from "../../lib/gener
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { runPython } from "../shared/pythonRun.mjs";
 import { cachedFileWriter } from "./cachedFiles.mjs";
+import { removeUnlinkedIdleFiles } from "../shared/cacheRetention.mjs";
 import { fillFormerIds, readFormerIds } from "./formerIds.mjs";
 import { playerNotes } from "./playerNotes.mjs";
 import { publishedPortraits } from "./publishedPortraits.mjs";
@@ -488,6 +489,12 @@ async function main() {
 		console.log(
 			`catalogue ${options.release}: ${items.items.length} items, ${pairs.length} icons, ${tiles.length} atlas tiles -> ${out}`
 		);
+		// Both caches link their entries into the catalogues that use them:
+		// an entry no catalogue links any more goes once idle
+		// (cacheRetention.mjs; until 2026-12-02 neither cache ever shrank, #5087).
+		const files = await removeUnlinkedIdleFiles( FILE_CACHE, { depth: 1 } );
+		const images = await removeUnlinkedIdleFiles( WEBP_CACHE );
+		console.log( `catalogue caches: dropped ${files.removed + images.removed} unlinked idle entries` );
 	} finally {
 		rmSync( work, { recursive: true, force: true } );
 	}

@@ -16,6 +16,12 @@ idle for the whole period goes. A tree untouched for two weeks rebuilds
 those entries once; a cache never grows past what two weeks of builds
 used.
 
+A cache that hard-links its entries into the trees that use them (the
+catalogue's) cannot be marked used: an entry's mtime is the linked file's
+too. Its rule is removeUnlinkedIdleFiles: an entry no tree links any more
+goes once idle, a linked one stays (removing the cache's name would free
+nothing while a tree still holds the bytes).
+
 ===========================================================================
 */
 import { readdir, rm, stat, utimes } from "node:fs/promises";
@@ -34,6 +40,47 @@ Whether an entry last used at mtimeMs has been idle past CACHE_MAX_IDLE_MS.
 */
 export function isIdle( mtimeMs, now = Date.now() ) {
 	return now - mtimeMs > CACHE_MAX_IDLE_MS;
+}
+
+/*
+================
+removeUnlinkedIdleFiles
+
+For a cache whose entries are hard-linked into the trees that use them:
+every file depth folder levels below root (the fan-out) that only the
+cache names (one link) and that has been idle past CACHE_MAX_IDLE_MS is
+removed. A file a tree still links stays however old. On a volume that
+refused the link the tree holds a copy, so the entry reads as unlinked
+and is made again after two idle weeks: bounded, never lost bytes.
+Returns { removed, bytes }.
+================
+*/
+
+/**
+ * @param {string} root
+ * @param {{ depth?: number, now?: number }} [options]
+ * @returns {Promise<{ removed: number, bytes: number }>}
+ */
+export async function removeUnlinkedIdleFiles( root, { depth = 0, now = Date.now() } = {} ) {
+	const swept = { removed: 0, bytes: 0 };
+	const entries = await readdir( root, { withFileTypes: true } ).catch( () => [] );
+	for ( const entry of entries ) {
+		const file = path.join( root, entry.name );
+		if ( entry.isDirectory() ) {
+			if ( depth <= 0 ) continue;
+			const below = await removeUnlinkedIdleFiles( file, { depth: depth - 1, now } );
+			swept.removed += below.removed;
+			swept.bytes += below.bytes;
+			continue;
+		}
+		if ( !entry.isFile() ) continue;
+		const info = await stat( file ).catch( () => null );
+		if ( !info || info.nlink > 1 || !isIdle( info.mtimeMs, now ) ) continue;
+		await rm( file, { force: true } );
+		swept.removed += 1;
+		swept.bytes += info.size;
+	}
+	return swept;
 }
 
 /*

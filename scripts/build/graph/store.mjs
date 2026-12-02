@@ -32,9 +32,10 @@ trusted: the record is dropped and the action runs again.
 ===========================================================================
 */
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { isIdle } from "../shared/cacheRetention.mjs";
 import { codeHash } from "../shared/codeStamp.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File } from "../shared/hash.mjs";
@@ -48,6 +49,7 @@ export const RECORD_VERSION = 1;
 // (generatedRoot.mjs sharedCachePath).
 export const DEFAULT_STORE_ROOT = sharedCachePath( "actions", buildStatePath( "actions" ) );
 const FAN_OUT_CHARS = 2;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const HASH_CACHE_NAME = "file-hash-cache.json";
 
 /*
@@ -139,7 +141,104 @@ export async function readRecord( store, key, action ) {
 	if ( record.discovered !== undefined && !(await discoveredReadsHold( store, action, record.discovered )) ) {
 		return undefined;
 	}
+	await markRecordUsed( store, key );
 	return record;
+}
+
+/*
+================
+markRecordUsed
+
+A hit marks its record used (the record file's mtime) for pruneActionStore,
+at most once a day so a warm build writes almost nothing. Only the record:
+an object's mtime is part of what a record vouches (readRecord), and a
+linked object's mtime is the published file's too.
+================
+*/
+async function markRecordUsed( store, key, now = Date.now() ) {
+	const file = recordPath( store, key );
+	const info = await statOrUndefined( file );
+	if ( !info || now - info.mtimeMs < DAY_MS ) return;
+	await utimes( file, new Date( now ), new Date( now ) ).catch( () => {} );
+}
+
+/*
+================
+pruneActionStore
+
+The store's retention (cacheRetention.mjs), run once at the end of a full
+build. A record no build has hit for CACHE_MAX_IDLE_MS goes; then every object no remaining record names goes
+once idle itself (the idle age spares an object another build stored a
+moment ago and is about to record). Until 2026-12-02 neither ever left:
+every action of every build stayed, whatever replaced it (#5087).
+Returns { records, objects, bytes } removed.
+================
+*/
+export async function pruneActionStore( store, now = Date.now() ) {
+	const swept = { records: 0, objects: 0, bytes: 0 };
+	const named = new Set();
+	for ( const file of await filesBelow( path.join( store.root, "records" ) ) ) {
+		const info = await statOrUndefined( file );
+		if ( !info ) continue;
+		if ( isIdle( info.mtimeMs, now ) ) {
+			await rm( file, { force: true } );
+			swept.records += 1;
+			continue;
+		}
+		// A file that does not parse and is not idle yet is a write in
+		// progress (stateFile.mjs temp name): left for a later sweep.
+		const record = file.endsWith( ".json" ) ? await readJsonOrUndefined( file ) : undefined;
+		if ( record?.format !== RECORD_FORMAT || !Array.isArray( record.outputs ) ) continue;
+		for ( const output of record.outputs ) named.add( output.sha256 );
+	}
+	for ( const file of await filesBelow( path.join( store.root, "objects" ) ) ) {
+		if ( named.has( path.basename( file ) ) ) continue;
+		const info = await statOrUndefined( file );
+		if ( !info || !isIdle( info.mtimeMs, now ) ) continue;
+		await rm( file, { force: true } );
+		swept.objects += 1;
+		swept.bytes += info.size;
+	}
+	return swept;
+}
+
+/*
+================
+pruneSharedActionStore
+
+pruneActionStore over the shared store, opened and shut here: the full
+build's last step (resourceBuild.mjs), once every pass has read it.
+================
+*/
+export async function pruneSharedActionStore() {
+	const store = await openStore();
+	try {
+		const swept = await pruneActionStore( store );
+		console.log(
+			`build caches: action store dropped ${swept.records} record(s) and ${swept.objects} object(s) ` +
+				`(${(swept.bytes / 1048576).toFixed( 1 )} MB)`
+		);
+		return swept;
+	} finally {
+		await store.shutdown();
+	}
+}
+
+/*
+================
+filesBelow
+
+The files one fan-out level below root (records/<kk>/*, objects/<ss>/*).
+================
+*/
+async function filesBelow( root ) {
+	const files = [];
+	for ( const fan of await readdir( root ).catch( () => [] ) ) {
+		for ( const name of await readdir( path.join( root, fan ) ).catch( () => [] ) ) {
+			files.push( path.join( root, fan, name ) );
+		}
+	}
+	return files;
 }
 
 /*
