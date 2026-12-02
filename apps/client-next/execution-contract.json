@@ -3005,6 +3005,36 @@
 				"neighbours",
 				"stored"
 			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": ["createInterfaceSkin", "v1696"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": ["createV1696Resources", "step", "dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": ["text"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": ["state"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": ["available", "request", "take", "cancel"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"provider": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",
+			"functions": ["request", "take"]
 		}
 	],
 	"boundaries": [
@@ -4960,6 +4990,13 @@
 			"function": "withdrawRelease",
 			"kind": "callback",
 			"reason": "A destroyed resource withdraws the release it registered with the injected finalization registry (#4545)."
+		},
+		{
+			"file": "src/engine/runtime/ui/res-layout/res-layout.ts",
+			"expression": "options.text",
+			"function": "drawControl",
+			"kind": "callback",
+			"reason": "The window owner supplies localized text for authored keys."
 		}
 	],
 	"sequences": [
