@@ -44,6 +44,7 @@ import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { MOONLIT_MESHES, moonlitGlb, moonlitModelPath } from "./moonlitThiefSuit.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
 // The equipment slots equipmentGlowModelIds reads glows for.
 const GLOW_SLOT_WEAPON = 6;
@@ -77,6 +78,9 @@ export function itemSetAction( set, donorWithReads ) {
 	const fileName = `${set.key.toLowerCase()}.glb`;
 	return {
 		name: `equipment:${set.key}`,
+		// Written whole inside its run (the glow step only reads a held
+		// set's plain GLB): the store and the tree share one copy.
+		link: true,
 		outputRoot: set.held ? PLAIN_ITEM_SET_ROOT : path.join( publicAssetsRoot, "char", "equipment" ),
 		outputs: [ fileName ],
 		code: [ MODULE_FILE ],
@@ -124,6 +128,7 @@ function glowedSetAction( fileName, ids, glows ) {
 	const glowIds = ids ? [ ...ids ] : [];
 	return {
 		name: `equipment-glow:${fileName}`,
+		link: true,
 		inputRoot: PLAIN_ITEM_SET_ROOT,
 		inputs: [ fileName ],
 		outputRoot: path.join( publicAssetsRoot, "char", "equipment" ),
@@ -257,6 +262,10 @@ async function buildItemSets( sets, hold, options ) {
 	} finally {
 		if ( !options.store ) await store.shutdown();
 	}
+	// The held plain GLBs of sets this build no longer has go once idle
+	// (cacheRetention.mjs); until 2026-12-02 they stayed for good (#5087).
+	const held = new Set( sets.filter( set => set.held ).map( set => `${set.key.toLowerCase()}.glb` ) );
+	await removeIdleEntries( PLAIN_ITEM_SET_ROOT, { keep: name => held.has( name ) } );
 	let stored = 0;
 	for ( const set of sets ) {
 		const outcome = results[`equipment:${set.key}`];

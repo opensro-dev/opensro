@@ -417,6 +417,40 @@ func (s *MonsterState) ReferenceByCodename(code string) (monster.MonsterRef, boo
 
 /*
 ================
+LevelReference
+
+The row of a level group for one level: the reference whose original
+codename (characterdata column 4, the group every MOB_FW_* level row
+names) is group and whose level is level, as the v1.188 server's
+character group lookup picks a siege summon's row for its user.
+================
+*/
+func (s *MonsterState) LevelReference(group string, level uint8) (monster.MonsterRef, bool) {
+	for _, ref := range s.template.Refs {
+		if ref.OriginalCodename == group && ref.Level == level {
+			return ref, true
+		}
+	}
+	return monster.MonsterRef{}, false
+}
+
+/*
+================
+SpawnGrounds
+
+Whether a monster can stand at the point: the spawn ground sampler finds
+a surface there.
+================
+*/
+func (s *MonsterState) SpawnGrounds(at Spawn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.resolveSpawnGround(monster.SpawnPoint{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, at.Y)
+	return ok
+}
+
+/*
+================
 division
 
 Opens a division the way the shard boots. The retail shard manager runs

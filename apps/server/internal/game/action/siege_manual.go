@@ -199,7 +199,11 @@ func (rt *Runtime) judgeSiegeManual(division string, c *enterworld.Character, re
 	if !camp && site.TypeID4 != structureKindBarricade {
 		return none, siegeManualNotSiegeStructure
 	}
-	if code := rt.siegeManualGuildCheck(division, c, ref, camp); code != 0 {
+	side := siegeSideHolder
+	if camp {
+		side = siegeSideAttacker
+	}
+	if code := rt.siegeGuildCheck(division, c, ref, side); code != 0 {
 		return none, code
 	}
 	guild := *c.GuildID
@@ -269,16 +273,25 @@ func (rt *Runtime) withinSiegeManualRange(division string, c *enterworld.Charact
 	return distance <= float32(uint16(ref.NativeFields.Get("actionRange23c")))
 }
 
+// The guild side a siege item's check demands (the side byte the v1.188
+// server passes its guild check): any guild (a tablet), a fortress
+// holder (a barricade, a guard scroll) or a guild holding none (a camp).
+const (
+	siegeSideAny uint8 = iota
+	siegeSideHolder
+	siegeSideAttacker
+)
+
 /*
 ================
-siegeManualGuildCheck
+siegeGuildCheck
 
 The server's guild side check (its published name calls it a cooldown
-timer): a barricade is a fortress holder's, a camp an
-attacker's, and the member's fortress role must be in the item's mask.
+timer): no guild 2, the side byte's holder rule, then the member's
+fortress role must be in the item's mask.
 ================
 */
-func (rt *Runtime) siegeManualGuildCheck(division string, c *enterworld.Character, ref *enterworld.ItemRef, camp bool) uint8 {
+func (rt *Runtime) siegeGuildCheck(division string, c *enterworld.Character, ref *enterworld.ItemRef, side uint8) uint8 {
 	if c.GuildID == nil || *c.GuildID == 0 || rt.Guilds == nil {
 		return wire.ErrCodeInvalidRequest
 	}
@@ -287,10 +300,10 @@ func (rt *Runtime) siegeManualGuildCheck(division string, c *enterworld.Characte
 	for _, record := range rt.Fortresses.Records(division) {
 		holds = holds || record.Holder() == guild
 	}
-	if !camp && !holds {
+	if side == siegeSideHolder && !holds {
 		return siegeManualNoFortress
 	}
-	if camp && holds {
+	if side == siegeSideAttacker && holds {
 		return siegeManualDefenderCamp
 	}
 	_, members, ok := rt.Guilds.Guild(division, guild)

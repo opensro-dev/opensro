@@ -23,7 +23,8 @@ import {
 	readRecordedFingerprint,
 	writeRecordedFingerprint
 } from "./shared/resourceBuildFingerprint.mjs";
-import { buildSroResources, formatResourceBuildSummary } from "./resourceBuild.mjs";
+import { buildSroResources } from "./resourceBuild.mjs";
+import { formatResourceBuildSummary } from "./resourceBuildSummary.mjs";
 import { beginPublication, commitPublication, ownerUnfinished } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 
