@@ -252,6 +252,9 @@ func (rt *Runtime) handleItemUse(
 	// A fortress tablet the closure admitted: judged, spent and its
 	// monster raised after this door closes (siege_tablet.go).
 	var siegeTablet *siegeTabletUse
+	// A shock bomb the closure admitted: judged, cast and spent after
+	// this door closes (shock_bomb.go).
+	var shockBomb *shockBombUse
 	// The object the 0x3449 sparkle plays on: the user, unless the item
 	// names a pet (petItemVisualTarget).
 	var visualGID uint32
@@ -548,6 +551,15 @@ func (rt *Runtime) handleItemUse(
 			// {fortress, region, x, y, z} tail.
 			siegeTablet = admitSiegeTabletUse(tail, nowMs)
 			if siegeTablet == nil {
+				result = itemUseFailure(wire.ErrCodeInvalidRequest)
+			}
+			return false
+		}
+		if family == itemUseShockBomb {
+			// The bomb's side test reads other characters and the
+			// unions: admit here, judge, cast and spend after the door.
+			shockBomb = admitShockBombUse(tail, nowMs)
+			if shockBomb == nil {
 				result = itemUseFailure(wire.ErrCodeInvalidRequest)
 			}
 			return false
@@ -938,6 +950,7 @@ func (rt *Runtime) handleItemUse(
 		reverseParty: reverseParty,
 		siegeManual:  siegeManual,
 		siegeTablet:  siegeTablet,
+		shockBomb:    shockBomb,
 	}, &result)
 	return result
 }

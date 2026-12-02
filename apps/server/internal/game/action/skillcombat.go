@@ -211,7 +211,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	// Operator rows (enterworld.SkillUsable) are not admitted here: the one
 	// operator row ships as a field, which never reaches the executor.
 	transformStrike := rootID == 0 && cast.ActionId != 0 && cast.ActionId == rt.transformAttackSkill(snapshot)
-	if skillSource == nil || (rootID == 0 && !transformStrike && !enterworld.SkillLearned(snapshot, cast.ActionId)) {
+	// An item's cast (the fortress shock bomb) releases its unlearned skill.
+	itemSkill := rootID == 0 && rt.itemSkillCast(divisionID, snapshot.Name, cast.ActionId)
+	if skillSource == nil || (rootID == 0 && !transformStrike && !itemSkill && !enterworld.SkillLearned(snapshot, cast.ActionId)) {
 		return OpResult{}, skillCastRefused
 	}
 	skill, known := skillSource.SkillByID(cast.ActionId)
@@ -220,7 +222,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if !basic {
 		var refusal string
 		if rootID == 0 {
-			_, _, refusal = rt.resolveOffensiveSkill(snapshot, cast.ActionId)
+			_, _, refusal = rt.resolveItemOffensiveSkill(snapshot, cast.ActionId, itemSkill)
 		} else {
 			_, _, refusal = rt.resolveOffensiveStage(snapshot, rootID, cast.ActionId)
 		}
@@ -231,7 +233,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	}
 	actionLifecycleMs, actionLifecyclePinned := skill.ActionLifecycleMs()
 	if !known || ((!skill.CombatPinned || !skill.Attack.Present) && !skill.TimedEffect.Periodic.Pinned && !skill.Threat.Only && !skill.StatusCast && !skill.FixedDamage.Present && !skill.LifeSteal.Present && !skill.HostileDebuff.Pinned) ||
-		!actionLifecyclePinned || actionLifecycleMs == 0 && !skill.PositionEffect.Charge ||
+		!actionLifecyclePinned || actionLifecycleMs == 0 && !skill.PositionEffect.Charge && !skill.StatusCast ||
 		!skill.TargetRequired || (!basic && !advanced) {
 		return OpResult{}, skillCastRefused
 	}

@@ -79,6 +79,7 @@ const (
 	itemUseCollectionBook
 	itemUseSiegeManual
 	itemUseSiegeTablet
+	itemUseShockBomb
 )
 
 /*
@@ -204,9 +205,12 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	}
 	// Native family 6: a firework only needs a living user; its whole effect
 	// is the item visual every use publishes. Type 4 = 2 is the fortress shock
-	// bomb, a siege item.
+	// bomb, a siege item (shock_bomb.go).
 	if ref.TypeIDs == [4]int64{3, 3, 6, 1} {
 		return itemUseFirework
+	}
+	if ref.TypeIDs == shockBombTypeIDs {
+		return itemUseShockBomb
 	}
 	// The barricade and camp manuals: the server's expendable case for
 	// TID4 8, its siege summon check (siege_manual.go).
