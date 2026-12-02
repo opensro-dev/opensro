@@ -206,6 +206,7 @@
 		"travel.test.mjs",
 		"ui-academy-buff-dialog.test.mjs",
 		"ui-behavior.test.mjs",
+		"ui-control-behaviour.test.mjs",
 		"ui-control-identities.test.mjs",
 		"ui-crowd-records.test.mjs",
 		"ui-edit-caret.test.mjs",

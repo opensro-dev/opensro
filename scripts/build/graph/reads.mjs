@@ -42,6 +42,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import workerThreads from "node:worker_threads";
+import { insideContentCache } from "../../lib/generatedRoot.mjs";
 
 const scope = new AsyncLocalStorage();
 
@@ -115,6 +116,7 @@ enclosing scope.
 */
 export function noteRead( file ) {
 	const resolved = path.resolve( file );
+	if ( insideContentCache( resolved ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( resolved );
 }
 
@@ -122,10 +124,14 @@ export function noteRead( file ) {
 ================
 noteHooked
 
-A path the fs hooks saw: a read of every enclosing complete scope.
+A path the fs hooks saw (a listing as LISTED + directory): a read of
+every enclosing complete scope, unless it lies in a content cache, whose
+files are no step's inputs (generatedRoot.mjs insideContentCache).
 ================
 */
 function noteHooked( entry ) {
+	const file = entry.startsWith( LISTED ) ? entry.slice( LISTED.length ) : entry;
+	if ( insideContentCache( file ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) {
 		if ( frame.complete ) frame.reads.add( entry );
 	}
