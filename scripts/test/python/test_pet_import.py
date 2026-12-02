@@ -162,6 +162,24 @@ class SelectionTests(unittest.TestCase):
 		self.assertEqual(chars, [])
 		self.assertEqual(report["skipped"][0]["missing"], ["summon scroll"])
 
+	# A Premium Mall twin is never a kind's scroll (owner 2026-11-25,
+	# #4800): a kind only the twin summons has no scroll at all.
+	def test_kind_with_only_a_premium_scroll_is_skipped(self):
+		chars, item_rows, report = self.select(
+			[char_row("COS_P_GHOST", 9001)], [scroll("ITEM_PRE_COS_P_GHOST_SCROLL", 9002, "COS_P_GHOST")])
+		self.assertEqual((chars, item_rows), ([], []))
+		self.assertEqual(report["skipped"][0]["missing"], ["summon scroll"])
+
+	# The plain scroll still summons the kind; its Premium Mall twin
+	# alongside it is not staged.
+	def test_premium_twin_is_not_staged_beside_the_plain_scroll(self):
+		chars, item_rows, report = self.select(
+			[char_row("COS_P_DOG", 9001)],
+			[scroll("ITEM_PET_DOG", 9002, "COS_P_DOG"), scroll("ITEM_PRE_COS_P_DOG_SCROLL", 9003, "COS_P_DOG")])
+		self.assertEqual([row[characters.CODENAME_COLUMN] for row in chars], ["COS_P_DOG"])
+		self.assertEqual([row[items.CODENAME] for row in item_rows], ["ITEM_PET_DOG"])
+		self.assertEqual(report["added"][0]["scrolls"], ["ITEM_PET_DOG"])
+
 	def test_kind_without_a_model_is_skipped(self):
 		chars, _, report = self.select(
 			[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")],
