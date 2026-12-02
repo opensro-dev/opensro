@@ -33,9 +33,10 @@ import { panelCloseId } from "@/engine/foundation/ui/panels";
 import { minimapSameFloor } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets, rosterPositions } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
-import { type LaterPageSet, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
+import { type LaterPageSet, arenaMapOn, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
+	expandedWorldMapOn,
 	worldMapDemand,
 	worldMapDungeonOf,
 	MAP_LOCAL_MARKER,
@@ -285,6 +286,17 @@ export function createWorldMapHud( options: MapHudOptions ) {
 	// The expanded world map's layout (port-only, Experimental), as the last
 	// presented frame read it; undefined is the native layout.
 	let mapLayout: WorldMapLayout | undefined;
+	// The chosen page set for the last presented frame's inputs:
+	// chosenWorldMap copies the icon and label tables when a later set
+	// rides on top, and its inputs (the admitted data object, the two
+	// shard switches) change on admission, not per frame, so the copy is
+	// made once per change instead of once per frame (#5022).
+	let chosenMemo: {
+		readonly data: MapPaint["hudData"];
+		readonly expanded: boolean;
+		readonly arena: boolean;
+		readonly value: ReturnType<typeof chosenWorldMap>;
+	} | null = null;
 	return {
 		/*
 		================
@@ -573,17 +585,28 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			lastLevel = game?.progression?.level;
 			// The current map is a world-lifetime resource, not a popup-lifetime
 			// resource. Closing M must not release the image and flash on the next open.
-			const chosen = chosenWorldMap( game, hudData );
+			const expanded = expandedWorldMapOn( game ),
+				arena = arenaMapOn( game );
+			if (
+				!chosenMemo || chosenMemo.data !== hudData || chosenMemo.expanded !== expanded ||
+				chosenMemo.arena !== arena
+			) {
+				chosenMemo = { data: hudData, expanded, arena, value: chosenWorldMap( game, hudData ) };
+			}
+			const chosen = chosenMemo.value;
 			mapLayout = chosen.layout;
 			const mapIcons = chosen.icons;
 			const mapLabels = chosen.labels;
+			// One page list per frame, read by the page checks below;
+			// worldMapPages builds it, so it is built once, not per check.
+			const pages = worldMapPages( mapLayout );
 			// 5758D0 finds no page for a dungeon point and 57FE60 then keeps the
 			// loaded page and its scroll: only a pose on the map may derive a
 			// page or hold the view, so an off-map pose leaves both untouched.
 			const poseOnMap = pose && featuresAt( pose.regionId ).worldMap ? pose : null;
 			if ( poseOnMap ) mapPose = poseOnMap;
 			if (
-				(mapFollow && poseOnMap) || (mapPage !== 0 && !worldMapPages( mapLayout ).some( p => p.id === mapPage ))
+				(mapFollow && poseOnMap) || (mapPage !== 0 && !pages.some( p => p.id === mapPage ))
 			) {
 				mapPage = poseOnMap ? worldMapPageAt( poseOnMap, mapLayout ) : 0;
 				mapPan = [ 0, 0 ];
@@ -627,7 +650,11 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// quest tracker row widens it to every active quest (#840).
 			const mapMarkers: MapMarker[] = [];
 			const roster = pose ? rosterPositions( pose, game ?? null, next.entities ) : [];
-			const partyGids = new Set( (game?.social?.members ?? []).map( member => member.id ) );
+			// The party set is read only by the beta pass below, so it is
+			// built only when a beta player is on the roster to test.
+			const partyGids = game?.betaPlayers?.length ?
+				new Set( (game?.social?.members ?? []).map( member => member.id ) ) :
+				null;
 			const betaRoster: {
 				readonly kind: "beta";
 				readonly name: string;
@@ -708,7 +735,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				// player, drawn before the party pass so party signs stay on top.
 				betaStart = mapMarkers.length;
 				for ( const player of game?.betaPlayers ?? [] ) {
-					if ( player.gid === game?.localGid || partyGids.has( player.gid ) ) continue;
+					if ( player.gid === game?.localGid || partyGids?.has( player.gid ) ) continue;
 					const { path, ai } = betaPlayerSign( player.name );
 					const size = ai ? 12 : 8;
 					betaRoster.push( {
@@ -895,17 +922,20 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				null;
 			const fontPath = text.path();
 			if ( !mapOpen && fontPath ) paths.push( fontPath );
-			const allRoster = [
-				...betaRoster.map( ( row, index ) => ({ ...row, markerIndex: betaStart + index }) ),
-				...roster.map( ( row, index ) => ({ ...row, markerIndex: rosterStart + index }) )
-			];
+			// The roster sign points are consumed only by the open map's
+			// sign pass, so the indexed copies are built only there: a
+			// closed map demands the signs' images from mapMarkers above
+			// and never reads a point (#5022).
 			const rosterSigns = mapOpen && pose && !caveMap ?
 				worldMapPointMarkers( {
 					page: mapPage,
 					clip: mapClip,
 					pan: mapPan,
 					center: mapCenter ?? mapViewPose( pose ),
-					points: allRoster,
+					points: [
+						...betaRoster.map( ( row, index ) => ({ ...row, markerIndex: betaStart + index }) ),
+						...roster.map( ( row, index ) => ({ ...row, markerIndex: rosterStart + index }) )
+					],
 					layout: mapLayout
 				} ) :
 				[];
@@ -984,7 +1014,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			const townHitCount = new Map<number, number>();
 			const pageIcons = mapOpen && !(pose && !caveMap && reverseScrollHud.mapping());
 			for ( const { icon, rect: r } of pageIcons ? mapProjection?.hits ?? [] : [] ) {
-				const page = worldMapPages( mapLayout ).find( p => p.id === icon.destination );
+				const page = pages.find( p => p.id === icon.destination );
 				if ( page ) {
 					const seen = townHitCount.get( page.id ) ?? 0;
 					townHitCount.set( page.id, seen + 1 );
@@ -1126,7 +1156,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					mapPan = [ 0, 0 ];
 					mapCenter = null;
 				}
-				const page = worldMapPages( mapLayout ).find( row => row.id === mapPage ),
+				const page = pages.find( row => row.id === mapPage ),
 					// 576949: a town page captions as UIIT_PAG_LOCALMAP, the three
 					// wide chars at 0xBD959C (space dash space), then the town's
 					// own string; mode 0 keeps UIIT_PAG_WORLDMAP (5768EC). A
