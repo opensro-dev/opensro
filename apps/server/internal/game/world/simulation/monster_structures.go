@@ -210,6 +210,9 @@ func (s *MonsterState) SetStructureOccupant(divisionID string, world instance.ID
 		}
 	}
 	n.vacant, n.occupant = refObjID == 0, 0
+	if n.vacant {
+		delete(state.structureOwners, index)
+	}
 	if refObjID != 0 && refObjID != s.template.Nests[index].RefObjID {
 		n.occupant = refObjID
 	}
@@ -217,6 +220,51 @@ func (s *MonsterState) SetStructureOccupant(divisionID string, world instance.ID
 		return true
 	}
 	return s.attemptNestSpawn(state, index, nowMs)
+}
+
+/*
+================
+SetStructureOwner
+
+Names the guild a fortress zone's structure belongs to: the structure
+standing there now and every later spawn on the zone carry it, until the
+zone is vacated. Only a headquarters' spawn row writes it. Reports false
+when the world has no structure nest on zone.
+================
+*/
+func (s *MonsterState) SetStructureOwner(divisionID string, world instance.ID, zone uint32, guildID uint32, guildName string) bool {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return false
+	}
+	owner := &monster.StructureOwner{GuildID: guildID, GuildName: guildName}
+	found := false
+	for index := range state.nests {
+		nest := s.template.Nests[index]
+		if nest.EventStructID != zone || !s.template.Refs[nest.RefObjID].Structure {
+			continue
+		}
+		if state.structureOwners == nil {
+			state.structureOwners = make(map[int]*monster.StructureOwner)
+		}
+		state.structureOwners[index], found = owner, true
+		for gid, attached := range state.gidNests {
+			if attached != index {
+				continue
+			}
+			if row, live := state.instances.lookup(gid); live {
+				row.Owner = owner
+				state.instances.set(gid, row)
+			}
+		}
+	}
+	return found
 }
 
 /*

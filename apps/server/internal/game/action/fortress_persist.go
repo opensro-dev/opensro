@@ -141,6 +141,7 @@ func (rt *Runtime) restoreFortressStructures(division string, nowMs int64) bool 
 		rt.fortressPersist.saved[key] = record
 		if row.Ref.TypeID4 == structureKindHeadquarters && record.OwnerGuildID != 0 {
 			rt.fortressCamps.set(fortressCampKey{division, record.FortressID, record.EventStructID}, record.OwnerGuildID)
+			rt.nameCampOwner(division, worlds[record.FortressID], record.EventStructID, record.OwnerGuildID)
 		}
 	}
 	return true

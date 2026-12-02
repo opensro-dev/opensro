@@ -526,6 +526,19 @@ func (t Template) HiveNestIndexSequence(key string) iter.Seq[int] {
 
 /*
 ==================
+StructureOwner
+
+The guild a camp belongs to. Immutable once made: writers replace the
+pointer, never the value behind it.
+==================
+*/
+type StructureOwner struct {
+	GuildID   uint32
+	GuildName string
+}
+
+/*
+==================
 Instance
 
 Instance is a value snapshot of one live monster. Mutable ownership lives
@@ -534,12 +547,16 @@ a pointer into authoritative world state.
 ==================
 */
 type Instance struct {
-	LinkedEffects   *EffectSnapshot
-	ConditionalUsed uint8
-	SelfEffects     SelfEffects
-	TargetEffects   TargetEffects
-	Help            HelpInbox
-	Motion          MotionHold
+	LinkedEffects *EffectSnapshot
+	// Owner is the guild a headquarters (a camp) belongs to; its spawn
+	// row names it. Nil for every other monster. It sits where the
+	// padding after LinkedEffects was, so Instance keeps its size (the
+	// tick's escaped copies stay in their allocation class).
+	Owner         *StructureOwner
+	SelfEffects   SelfEffects
+	TargetEffects TargetEffects
+	Help          HelpInbox
+	Motion        MotionHold
 	// Abnormal is the immutable abnormal-state block snapshot (nil when no
 	// slot has ever been installed). Writers copy, mutate and replace it.
 	Abnormal *abnormal.Block
@@ -559,7 +576,8 @@ type Instance struct {
 	// its seal drops (#1641).
 	GMSpawned bool
 	// Arena marks a port-only solo-event encounter, never a global unique record.
-	Arena bool
+	Arena           bool
+	ConditionalUsed uint8
 	// SpawnHeading is the wire heading word of the native creation heading
 	// (native: random for monsters, wInitialDir for uniques).
 	SpawnHeading uint16

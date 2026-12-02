@@ -86,6 +86,9 @@ type MonsterDef struct {
 	EventStructID  uint32
 	StructureState uint16
 	TypeID4        uint8
+	// OwnerGuildID and OwnerGuildName end a headquarters' row.
+	OwnerGuildID   uint32
+	OwnerGuildName string
 	// TradeNpc rows end with TradeVariant (the native spawn-data
 	// writer).
 	TradeNpc     bool
@@ -207,8 +210,9 @@ BuildStructureCreateRow
 A fortress structure's row, in CICATStruct_DeserializeSpawnData's order
 (client 4FA0B0): RefObjID, its hit points, its event zone (RefEventStructID),
 its state word (bit 2 the destroyed pose), the shared client 85FB20 object
-block, the client 859D40 name mask and name, and for a headquarters (TID4 5) the
-holding guild's id, zero here, with no name.
+block, the client 859D40 name mask and name, and for a headquarters (TID4 5) its
+guild: the id, then the name only when the id is not zero (client 4FA266 reads
+the name behind a nonzero id; the v1.188 siege object writer sends both).
 ================
 */
 func BuildStructureCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
@@ -248,7 +252,11 @@ func BuildStructureCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 	name := []byte(def.Name)
 	w.U16(uint16(len(name))).Bytes(name)
 	if def.TypeID4 == structureHeadquarters {
-		w.U32(0)
+		w.U32(def.OwnerGuildID)
+		if def.OwnerGuildID != 0 {
+			guild := []byte(def.OwnerGuildName)
+			w.U16(uint16(len(guild))).Bytes(guild)
+		}
 	}
 	return w.Payload()
 }
@@ -293,6 +301,9 @@ func MonsterWireDefFromInstance(instance monster.Instance, nowMs int64) MonsterD
 		TradeNpc: monster.TradeNpcMonster(ref), TradeVariant: instance.TradeVariant,
 		StructureState: instance.StructureState, BodyStatus: instance.BodyStatus,
 		NoAttack: instance.InertScenery,
+	}
+	if instance.Owner != nil {
+		def.OwnerGuildID, def.OwnerGuildName = instance.Owner.GuildID, instance.Owner.GuildName
 	}
 	if instance.CurrentHP == 0 {
 		def.LifeState = wire.LifeStateDead
