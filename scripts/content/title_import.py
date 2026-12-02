@@ -249,6 +249,6 @@ def main():
 			return 1
 		print(f"title_import: {out} current ({count} titles)")
 		return 0
-	out.write_bytes(body)
+	write_atomically(out, body)
 	print(f"title_import: wrote {count} titles to {out}; {len(unresolved)} unresolved SN codes left out")
 	return 0

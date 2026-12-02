@@ -38,6 +38,7 @@ import hashlib
 import json
 import mmap
 import os
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -109,6 +110,10 @@ def safe_target(root, archive_path):
 	return target
 
 
+# The audit event write_atomically raises once a file is in place, with
+# the file's path and the bytes it now holds.
+WROTE_EVENT = "opensro.content-written"
+
 # ================
 # write_atomically
 #
@@ -130,6 +135,10 @@ def write_atomically(target, data):
 	with open(partial, "wb") as out:
 		out.write(data)
 	os.replace(partial, target)
+	# The writer holds the bytes, so it is the one that can name them for
+	# free. A listener (the variant runner's write log) takes the word and
+	# never reads the file back; with none, the event costs nothing.
+	sys.audit(WROTE_EVENT, os.fspath(target), data)
 
 
 #============================================================================

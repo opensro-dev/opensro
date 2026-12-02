@@ -186,7 +186,9 @@ class VariantSteps(unittest.TestCase):
 		def inserted():
 			counters["inserted"] = counters.get("inserted", 0) + 1
 			(tree / "added.txt").write_bytes(b"new")
-			(tree / "table.txt").write_bytes(b"12")
+			# Through the writer: table.txt shares its bytes with the store,
+			# and a write into them is refused (test_variant_write_once.py).
+			write_atomically(tree / "table.txt", b"12")
 			return {"n": 2}
 
 		other = self.write_step(counters, "other", "other.txt", b"o", {"n": 3})
@@ -392,12 +394,31 @@ class VariantSteps(unittest.TestCase):
 		]
 		run_build(self.variant, steps)
 		tree = self.variant / "extracted"
+		# A file replaced and a file removed behind the runner: both are
+		# laid back from the store, and no step runs.
+		(tree / "x.txt").unlink()
 		(tree / "x.txt").write_bytes(b"evil!")
 		(tree / "sub" / "y.txt").unlink()
 		run_build(self.variant, steps)
 		self.assertEqual(counters, {"writer": 1, "keeper": 1})
 		self.assertEqual((tree / "x.txt").read_bytes(), b"good")
 		self.assertEqual((tree / "sub" / "y.txt").read_bytes(), b"keep")
+
+	# ================
+	# test_a_tree_file_edited_in_place_reruns_its_step
+	#
+	# A blob is a link to the file it names, so an edit into the file's
+	# bytes edits the blob too. The check finds both wrong, and the step
+	# that made the file runs again: slower than a repair, never wrong.
+	# ================
+	def test_a_tree_file_edited_in_place_reruns_its_step(self):
+		counters: dict = {}
+		steps = [self.write_step(counters, "writer", "x.txt", b"good", {"x": 1})]
+		run_build(self.variant, steps)
+		(self.variant / "extracted" / "x.txt").write_bytes(b"evil!")
+		run_build(self.variant, steps)
+		self.assertEqual(counters, {"writer": 2})
+		self.assertEqual((self.variant / "extracted" / "x.txt").read_bytes(), b"good")
 
 	# ================
 	# test_a_tampered_file_without_its_blob_reruns_its_step
@@ -1086,7 +1107,8 @@ class SettleReports(unittest.TestCase):
 		# Step one's input moves: one reruns, two is rolled back and replays.
 		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]),
 			["extracted/a/one.txt", "extracted/b/two.txt"])
-		# A file changed behind the runner is laid back from its blob (repair).
+		# A file replaced behind the runner is laid back from its blob (repair).
+		(self.tree / "a" / "one.txt").unlink()
 		(self.tree / "a" / "one.txt").write_bytes(b"evil")
 		self.assertEqual(self.build([(*one, (b"11",)), (*two, (b"22",))]), ["extracted/a/one.txt"])
 		self.assertEqual((self.tree / "a" / "one.txt").read_bytes(), b"11")

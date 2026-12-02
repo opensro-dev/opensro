@@ -5,14 +5,35 @@ variant_blobs.py - the variant runner's content store: one blob per sha
 
 The bytes every journaled step effect names live here, under the tree's
 .state/variant-blobs, each named by its sha256, so a rollback or a replay
-lays a file back without its importer. A file only the tree holds is
-copied in, staged under a writer's own name and renamed into place; a
-file already sharing its inode (base links the native tree) is linked
-straight to its blob's name, one call a file. Either way a blob is whole
-or absent. Each file's sha is remembered by its identity (volume, file
-id, size, mtime), so a linked native file is hashed once for every build
-on its volume. variant_steps.py owns when blobs are written and read;
-this module owns how.
+lays a file back without its importer.
+
+One rule: a byte is on disk once. The store's name for a file's bytes is
+a hard link to the file itself, whoever made it (the native tree base
+links, an importer's own output), and a file is laid back as a link to
+its blob. Nothing is copied unless the volume refuses the link. A step
+that writes again the bytes the store already holds gets its file
+relinked onto them, so the same bytes are the same file with the same
+time, and no cache downstream sees a change (share_stored_bytes).
+
+What keeps a link safe is not a copy but the write log: a write into the
+bytes of a content file that shares them is refused before it runs
+(variant_snapshot.WriteLog.in_place), and every writer of this tree
+replaces a file by rename (prepare_client_resources.write_atomically;
+check_variant_writes.mjs holds the importers to it). An outsider who
+edits a tree file in place, between builds, edits its blob with it: the
+tree check finds the file changed, blob_intact finds the blob no longer
+holds its name's bytes, and the step that made the file runs again.
+
+Until 2026-12-02 a file only the tree held was copied in ("blobs are
+plain copies, never hard links"), a rule older than that refusal. One
+staging held 2.12 GB of second copies in 36,364 blobs, and recording a
+step's effect cost about as much as the step (441 s against 494 s over
+18 steps, #5087).
+
+Each file's sha is remembered by its identity (volume, file id, size,
+mtime), so it is hashed at most once on its volume; a file its writer
+named (write_atomically) is never read back at all. variant_steps.py
+owns when blobs are written and read; this module owns how.
 
 ===========================================================================
 """
@@ -43,6 +64,11 @@ EFFECT_ROW_LENGTH = 2
 STAGED_IDLE_SECONDS = 24 * 60 * 60
 # What a staged name says its writer was doing.
 COPYING = "copying"
+RELINKING = "relinking"
+# What joining a file to the store came to (link_blob).
+LINKED = "linked"
+PRESENT = "present"
+REFUSED = "refused"
 # A file no other name shares.
 SINGLE_LINK = 1
 
@@ -75,27 +101,76 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 
 # ================
 # store_blob_file
-#
-# The blob for a file's bytes: a link to a file that already shares its
-# inode (link_blob), a copy of one only the tree holds (copy_blob).
-# effect_between stores from several threads, and two files with one sha
-# may race for the same blob: a link lands or finds the blob there, a
-# copy is staged and renamed, so either way a blob is whole or absent.
-#
-# A linked file costs its stat and one link call. Until 2026-12-02 it
-# also cost a test for the blob, a mkdir of its folder and a staged link
-# renamed into place: the base step's 72,753 files took 225 s to record
-# for 97 s of work (#5087).
 # ================
-def store_blob_file(variant_root: Path, source: Path) -> str:
+def store_blob_file(variant_root: Path, source: Path, sha: str | None = None) -> str:
+	"""The sha of a tree file, joined to the store (store_tree_file)."""
+	return store_tree_file(variant_root, source, sha)[0]
+
+
+# ================
+# store_tree_file
+#
+# One tree file joined to the store: its blob is a hard link to the file
+# itself. sha is the writer's word on the bytes when it gave one; with it
+# the file is not opened at all, without it the file is hashed once for
+# its identity (identity_digest). Returns (sha, whether the file was
+# relinked onto bytes the store already held): the caller's snapshot of
+# a relinked file is stale.
+#
+# effect_between stores from several threads, and two files with one sha
+# may race for the same blob: a link lands or finds the blob there, so
+# either way a blob is whole or absent.
+# ================
+def store_tree_file(variant_root: Path, source: Path, sha: str | None = None) -> tuple[str, bool]:
 	stat = source.stat()
-	sha = identity_digest(variant_root, source, stat)
+	if sha is None:
+		sha = identity_digest(variant_root, source, stat)
+	else:
+		remember_digest(variant_root, stat, sha)
 	target = blob_path(variant_root, sha)
-	if stat.st_nlink > SINGLE_LINK and link_blob(source, target):
-		return sha
-	if not target.exists():
+	joined = link_blob(source, target)
+	if joined == PRESENT:
+		return sha, share_stored_bytes(source, stat, target)
+	if joined == REFUSED and not target.exists():
 		copy_blob(source, target)
-	return sha
+	return sha, False
+
+
+# ================
+# share_stored_bytes
+#
+# A file whose bytes the store already holds under another file id is
+# replaced by a link to them, by rename. The step wrote again what an
+# earlier build left: with the link the file is that build's file, time
+# and all, so every cache keyed on size and time downstream still hits
+# (what variant_settle re-timed by reading and hashing), and the bytes
+# are on disk once. False when the file is the blob already, or the
+# volume gives the blob no further link (NTFS allows 1,023 a file): the
+# file then stays a copy.
+# ================
+def share_stored_bytes(source: Path, stat: os.stat_result, blob: Path) -> bool:
+	if is_file(blob, stat):
+		return False
+	staged = staging_name(source, RELINKING)
+	try:
+		os.link(blob, staged)
+		os.replace(staged, source)
+	except OSError:
+		staged.unlink(missing_ok=True)
+		return False
+	return True
+
+
+# ================
+# is_file
+# ================
+def is_file(path: Path, stat: os.stat_result) -> bool:
+	"""Whether path names the very file stat describes; False for a path that cannot be read."""
+	try:
+		held = path.stat()
+	except OSError:
+		return False
+	return (held.st_dev, held.st_ino) == (stat.st_dev, stat.st_ino)
 
 
 # ================
@@ -163,46 +238,34 @@ def raise_unless_placed(target: Path, refusal: OSError):
 # ================
 # link_blob
 #
-# A tree file that already shares its inode is a hard link into an
-# immutable source tree (base links the native folders, variant_files.
-# link_tree): the blob joins the same inode instead of copying it. The
-# copy rule above is about a file only the tree holds, which a rewrite
-# in place would change under its blob; a native file is never written
-# (the importers unlink a linked file before writing, replace_file), so
-# linking its blob adds no hazard the linked tree does not already carry.
-# r205's base step copied ~70k such files (3.3 GB) into the store: most
-# of its 986 s.
-#
-# The link is made at the blob's own name: a link is whole the moment it
-# exists, and a name already there holds the same bytes. The folder is
-# made only when the link finds it missing. False when the volume
-# refuses the link (then copied).
+# A file joined to the store by one hard link at its blob's own name: a
+# link is whole the moment it exists, and a name already there holds the
+# same bytes. The folder is made only when the link finds it missing.
+# Returns LINKED, PRESENT when the blob was there, or REFUSED when the
+# volume gives no link (the caller copies).
 # ================
-def link_blob(source: Path, target: Path) -> bool:
+def link_blob(source: Path, target: Path) -> str:
 	try:
 		return link_or_present(source, target)
 	except FileNotFoundError:
 		target.parent.mkdir(parents=True, exist_ok=True)
 	except OSError:
-		return False
+		return REFUSED
 	try:
 		return link_or_present(source, target)
 	except OSError:
-		return False
+		return REFUSED
 
 
 # ================
 # link_or_present
-#
-# One link call; a name already there is the blob, placed by another
-# writer.
 # ================
-def link_or_present(source: Path, target: Path) -> bool:
+def link_or_present(source: Path, target: Path) -> str:
 	try:
 		os.link(source, target)
 	except FileExistsError:
-		pass
-	return True
+		return PRESENT
+	return LINKED
 
 
 #============================================================================
@@ -233,6 +296,20 @@ def identity_digest(variant_root: Path, path: Path, stat: os.stat_result | None 
 		_digests["map"][key] = sha
 		_digests["dirty"] = True
 	return sha
+
+
+# ================
+# remember_digest
+# ================
+def remember_digest(variant_root: Path, stat: os.stat_result, sha: str) -> None:
+	"""The sha a writer named for the file with this identity, kept as if it had been hashed."""
+	if not stat.st_ino:
+		return
+	load_digests(variant_root)
+	key = f"{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+	if _digests["map"].get(key) != sha:
+		_digests["map"][key] = sha
+		_digests["dirty"] = True
 
 
 # ================
@@ -275,8 +352,8 @@ def save_digests(variant_root: Path):
 # ================
 # lay_blob
 #
-# Put a blob's bytes at target, as a copy (never a link, for the same
-# reason store_blob_file copies). A target that already holds exactly
+# Put a blob's bytes at target, as a link to the blob (a copy only when
+# the volume refuses the link). A target that already holds exactly
 # these bytes is left alone.
 # ================
 def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
@@ -286,18 +363,17 @@ def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
 	if target.exists():
 		target.unlink()
 	blob = blob_path(variant_root, sha)
-	# A linked blob is a native file (link_blob): laid as a link again.
-	if not (blob.stat().st_nlink > SINGLE_LINK and link_tree_file(blob, target)):
+	if not link_tree_file(blob, target):
 		shutil.copy2(blob, target)
 
 
 # ================
 # link_tree_file
 #
-# A linked blob laid in the tree as a link, at the name lay_blob just
-# cleared. A tree file's name says nothing of its bytes, so a name
-# already there is no success here, unlike a blob's (link_or_present):
-# False for any refusal, and the caller copies over it.
+# A blob laid in the tree as a link, at the name lay_blob just cleared.
+# A tree file's name says nothing of its bytes, so a name already there
+# is no success here, unlike a blob's (link_or_present): False for any
+# refusal, and the caller copies over it.
 # ================
 def link_tree_file(blob: Path, target: Path) -> bool:
 	try:

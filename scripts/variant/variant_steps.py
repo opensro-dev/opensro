@@ -43,9 +43,8 @@ effect. An importer whose summary cannot be journaled (a type the
 journal cannot hold) simply runs on every build.
 
 The journal and the blobs live in the tree's build state (.state), like
-the settle ledger. Blobs are plain copies, never hard links: a linked
-blob shares its inode with the tree file, and a rewrite of either in
-place would rewrite the other.
+the settle ledger. A blob is a hard link to the file it names, never a
+second copy (variant_blobs.py): a byte is on disk once.
 
 This module is the runner. What a journal entry is made of and how it
 is digested is variant_journal.py's; running one step with the recorders
@@ -62,6 +61,7 @@ import io
 import os
 import pstats
 import time
+import typing
 from pathlib import Path
 
 from core import state_document
@@ -123,29 +123,94 @@ MEBIBYTE = 1048576
 
 
 # ================
+# Stored
+#
+# What storing one changed file came to: its sha, whether its writer had
+# named it (else it was read back), whether it was relinked onto bytes
+# the store already held, and its size.
+# ================
+class Stored(typing.NamedTuple):
+	sha: str
+	named: bool
+	relinked: bool
+	size: int
+
+
+# ================
+# EffectTally
+#
+# How one step's effect was recorded, for the step's line: the files
+# their writer named, those that had to be read back to be hashed, and
+# the paths relinked onto stored bytes (their snapshot rows are stale).
+# ================
+class EffectTally:
+	def __init__(self):
+		self.named = 0
+		self.read_back = 0
+		self.read_back_bytes = 0
+		self.relinked: list[str] = []
+
+	# ================
+	# count
+	# ================
+	def count(self, relative: str, stored: Stored) -> None:
+		self.named += stored.named
+		self.read_back += not stored.named
+		self.read_back_bytes += 0 if stored.named else stored.size
+		if stored.relinked:
+			self.relinked.append(relative)
+
+	# ================
+	# note
+	# ================
+	def note(self) -> str:
+		"""The tally's part of a step's line: nothing when every file was named by its writer."""
+		if not self.read_back:
+			return ""
+		return f", {self.read_back} read back ({self.read_back_bytes / MEBIBYTE:.1f} MB)"
+
+
+# ================
 # effect_between
 #
 # The rows one step changed between two snapshots: [path, sha] for a
-# file it left, [path, None] for one it removed. Files the step wrote
-# are blobbed as they are found.
+# file it left, [path, None] for one it removed. Each file it left joins
+# the store as it is found (variant_blobs.store_tree_file). named is the
+# write log's word on the files a managed writer laid: such a file is
+# never opened here. tally, when given, counts how each file was
+# recorded.
 # ================
-def effect_between(variant_root: Path, before: dict, after: dict) -> list[list]:
+def effect_between(variant_root: Path, before: dict, after: dict, named: dict | None = None,
+		tally: EffectTally | None = None) -> list[list]:
 	relatives = sorted(set(before) | set(after))
 	changed = [relative for relative in relatives if row_moved(before.get(relative), after.get(relative))]
 	stored = [relative for relative in changed if relative in after]
 	if not stored:
 		return [[relative, None] for relative in changed]
-	# Each store waits on its file's open and read, not the CPU (a file a
-	# step just wrote costs ~2 ms to open on Windows: the r205 base rerun
-	# spent 104 s of 130 s in open), so the stores run side by side.
+	# Each store waits on the file system, not the CPU, so the stores run
+	# side by side.
 	variant_blobs.load_digests(variant_root)
 	with concurrent.futures.ThreadPoolExecutor(max_workers=EFFECT_STORE_THREADS) as pool:
-		shas = pool.map(
-			lambda relative: variant_blobs.store_blob_file(variant_root, after[relative][variant_snapshot.PATH_FIELD]),
-			stored,
-		)
-		blobbed = dict(zip(stored, shas))
-	return [[relative, blobbed.get(relative)] for relative in changed]
+		results = pool.map(lambda relative: store_row(variant_root, after[relative], named or {}), stored)
+		blobbed = dict(zip(stored, results))
+	for relative in [relative for relative in stored if tally is not None]:
+		tally.count(relative, blobbed[relative])
+	return [[relative, blobbed[relative].sha if relative in blobbed else None] for relative in changed]
+
+
+# ================
+# store_row
+#
+# One changed file joined to the store. The writer's word is taken only
+# for the file as it stood when the word was given: a row whose size or
+# time has moved since is read back.
+# ================
+def store_row(variant_root: Path, row: tuple, named: dict) -> Stored:
+	size, mtime_ns, path = row[:variant_snapshot.PATH_FIELD + 1]
+	word = named.get(os.path.normcase(os.path.abspath(path)))
+	sha = word[0] if word is not None and word[1:] == (size, mtime_ns) else None
+	stored_sha, relinked = variant_blobs.store_tree_file(variant_root, Path(path), sha)
+	return Stored(stored_sha, sha is not None, relinked, size)
 
 
 # ================
@@ -1097,12 +1162,16 @@ class Runner:
 		if log is not None and log.opaque is None and ran_package_code(code):
 			log.opaque = PACKAGE_CODE_RAN
 		self.view.advance(log)
-		effect = effect_between(self.variant, before, self.view.copy())
+		tally = EffectTally()
+		effect = effect_between(self.variant, before, self.view.copy(), None if log is None else log.named, tally)
+		self.view.refresh(tally.relinked)
 		# Said per step, so a slow step names whether the importer or the
 		# record of what it changed cost it.
 		print(
 			f"step {step['name']}: importer {ran - viewed:.1f} s, effect {time.perf_counter() - ran:.1f} s "
-			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'})"
+			f"({len(effect)} files, {'full scan: ' + log.opaque if log is None or log.opaque else 'tracked writes'}"
+			# Said, so a writer that does not name its bytes shows in every log.
+			f"{tally.note()})"
 			+ (f", first snapshot {viewed - started:.1f} s" if viewed - started > SNAPSHOT_NOTE_SECONDS else "")
 			# Why the step stays chained to every earlier one (#4337).
 			+ (f", reads unknown: {last['readsUnknown']}" if last.get("readsUnknown") else ""),

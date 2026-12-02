@@ -98,17 +98,25 @@ class BlobLinkTest(unittest.TestCase):
 		self.assertTrue(os.path.samefile(blob, self.native))
 		self.assertEqual([path.name for path in blob.parent.iterdir()], [blob.name])
 
-	def test_the_first_blob_of_a_folder_makes_it_and_the_next_is_one_call(self):
+	def test_the_first_blob_of_a_folder_makes_it_and_a_twin_becomes_the_same_file(self):
 		_, first = self.stored()
 		other = self.variant / "other.bin"
-		twin = Path(self.temp.name) / "twin.bin"
-		twin.write_bytes(b"native bytes")
-		os.link(twin, other)
+		other.write_bytes(b"native bytes")
 		self.linked = other
 		blob, again = self.stored()
-		self.assertEqual((first, again), (2, 1))
-		# The blob another writer placed first stands: same bytes, by its name.
+		# The folder was missing once; the twin found the blob there and
+		# took one more link, to become that file.
+		self.assertEqual((first, again), (2, 2))
 		self.assertTrue(os.path.samefile(blob, self.native))
+		self.assertTrue(os.path.samefile(other, self.native))
+		self.assertEqual(sorted(path.name for path in self.variant.iterdir() if path.is_file()), ["linked.bin", "other.bin"])
+
+	def test_a_file_only_the_tree_holds_is_linked_not_copied(self):
+		owned = self.variant / "owned.bin"
+		owned.write_bytes(b"an importer wrote this")
+		sha, relinked = variant_blobs.store_tree_file(self.variant, owned)
+		self.assertFalse(relinked)
+		self.assertTrue(os.path.samefile(variant_blobs.blob_path(self.variant, sha), owned))
 
 	def test_a_volume_that_refuses_links_gets_a_copy(self):
 		with mock.patch.object(variant_blobs.os, "link", side_effect=OSError(1, "Incorrect function")):
