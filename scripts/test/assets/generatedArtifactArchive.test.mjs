@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-generatedArtifactArchive.test.mjs - archive across publication volumes safely
+generatedArtifactArchive.test.mjs - archive across publication volumes safely, and let it expire
 ===========================================================================
 */
 import assert from "node:assert/strict";
@@ -9,7 +9,11 @@ import { constants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { archiveGeneratedArtifact } from "../../build/artifacts/generatedArtifactArchive.mjs";
+import {
+	archiveGeneratedArtifact,
+	pruneGeneratedArtifactArchive
+} from "../../build/artifacts/generatedArtifactArchive.mjs";
+import { CACHE_MAX_IDLE_MS } from "../../build/shared/cacheRetention.mjs";
 
 /*
 ================
@@ -149,4 +153,26 @@ test("a staging name already taken is retried, never shared", async t => {
 	assert.deepEqual( await files.readFile( result.destination ), f.payload );
 	// The foreign directory is left alone; only the archive's own staging is removed.
 	assert.equal( (await files.stat( taken[0] )).isDirectory(), true );
+});
+
+test("a day folder leaves the archive once idle past the cache retention; a fresh one and other folders stay", async t => {
+	const archiveRoot = await files.mkdtemp( path.join( os.tmpdir(), "sro-archive-prune-" ) );
+	t.after( () => files.rm( archiveRoot, { recursive: true, force: true } ) );
+	const packs = [ "superseded-asset-pack-output", "assets", "packs" ];
+	for ( const name of [ "2026-11-01", "2026-12-02", "notes" ] ) {
+		await files.mkdir( path.join( archiveRoot, name, ...packs ), { recursive: true } );
+		await files.writeFile( path.join( archiveRoot, name, ...packs, "game-data-001.bin" ), "pack" );
+	}
+	const now = Date.now();
+	const old = new Date( now - CACHE_MAX_IDLE_MS - 60_000 );
+	await files.utimes( path.join( archiveRoot, "2026-11-01" ), old, old );
+	await files.utimes( path.join( archiveRoot, "notes" ), old, old );
+
+	assert.deepEqual( await pruneGeneratedArtifactArchive( { archiveRoot, now } ), [ "2026-11-01" ] );
+	assert.deepEqual( (await files.readdir( archiveRoot )).sort(), [ "2026-12-02", "notes" ] );
+	// A missing archive is an empty one.
+	assert.deepEqual(
+		await pruneGeneratedArtifactArchive( { archiveRoot: path.join( archiveRoot, "absent" ), now } ),
+		[]
+	);
 });
