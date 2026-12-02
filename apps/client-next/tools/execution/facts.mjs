@@ -435,7 +435,8 @@ file, the entry answers only for that file (a facts entry names it); the
 execution graph store (flow.mjs) reads without one.
 ================
 */
-export function readStored( store, key, file = undefined ) {
+/** @param {string} store @param {string} key @param {string} [file] */
+export function readStored( store, key, file ) {
 	try {
 		const pointer = path.join( store, KEYS_FOLDER, key );
 		const digest = fs.readFileSync( pointer, "utf8" );
