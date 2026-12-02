@@ -573,6 +573,7 @@ export function startRuntime(
 				},
 				gpu: () => renderer.adapterFacts(),
 				gpuAllocations: () => renderer.gpuAllocations(),
+				renderer: () => renderer.startState(),
 				network: () => simulation.netJournal(),
 				assets: () => assets.snapshot?.(),
 				// An uncaught error never reached an incident, only a bug

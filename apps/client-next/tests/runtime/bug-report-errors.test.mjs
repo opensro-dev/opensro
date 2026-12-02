@@ -696,3 +696,30 @@ test("a stackless error thrown by an extension files as foreign", t => {
 	assert.deepEqual( filed[0].frames, [ "    at <extension>" ] );
 	assert.equal( filed[0].foreign, true );
 });
+
+test("a proven foreign failure files once and is never the journal's to count", t => {
+	// #5166: a player's report carried two counted RangeError buckets
+	// whose stacks named none of the page's scripts, so the report read
+	// as the client overflowing and the buckets took kept slots from
+	// real failures. A proven foreign failure is not ours to count: the
+	// incident files once, under its own code, and the journal keeps
+	// nothing of it.
+	const { page, filed } = incidentPage( t );
+	const extension = new RangeError( "Maximum call stack size exceeded" );
+	extension.stack = [
+		"RangeError: Maximum call stack size exceeded",
+		...Array.from( { length: 4 }, () => "    at walk (chrome-extension://abcdef/inject.js:3:9)" ),
+		"    at Array.map (<anonymous>)"
+	].join( "\n" );
+	for ( let i = 0; i < 3; i++ ) {
+		throwNow( page, extension );
+		page.advance( 1000 );
+	}
+	assert.deepEqual( page.errors(), [], "the journal kept a foreign failure" );
+	assert.equal( filed.length, 1, "the incident files once" );
+	assert.equal( filed[0]?.foreign, true );
+	// The slots the foreign storm would have filled stay free for ours.
+	throwNow( page, failWith( "Maximum call stack size exceeded" ) );
+	assert.equal( page.errors().length, 1 );
+	assert.equal( page.errors()[0]?.count, 1 );
+});

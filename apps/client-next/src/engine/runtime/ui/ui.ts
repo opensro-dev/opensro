@@ -305,8 +305,11 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
+import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createCompanionPotions } from "./hud/companion-potions";
+import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
+import { createV1696Windows } from "./hud/v1696-windows";
 import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
@@ -335,6 +338,7 @@ import { createEventCalendarHud } from "./hud/event-calendar-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
+import { drawV1696Attendance } from "./hud/v1696-attendance-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
 import {
 	JOB_HONOR_HEIGHT,
@@ -590,6 +594,7 @@ import {
 	macroAcquiredSkills
 } from "./hud/sro-macro-hud";
 import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
+import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow, type MarketPaint } from "./hud/market-window";
 import { uniqueRankLines } from "@/engine/foundation/gameplay/unique-rank";
@@ -2062,9 +2067,13 @@ export function createUi( ports: UiPorts ) {
 		stallCategories = createStallNetworkCategories( assets, base );
 	// Port-only, not native (v1.696 interface, #5118): one skin owner.
 	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } );
+	// Port-only, not native (v1.696 interface, #5118): the later party move
+	// window's view owner; nothing is built while its layout is away.
+	const reversePartyV1696 = createReversePartyV1696Views();
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
+	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin } );
 	const resurrectionPrompt = createResurrectionPrompt();
 	const instancePrompt = createInstancePrompt();
 	/*
@@ -2714,6 +2723,20 @@ export function createUi( ports: UiPorts ) {
 		// Shipped / rebuilt text tables win; fall back to Magic Cube copy (#3906)
 		// when v1.150 textdataname.en.json lacks the later rows.
 		return hud.data()?.strings[key] || MAGIC_CUBE_COPY[key] || "";
+	}
+	/*
+	================
+	v1696Copy
+
+	Port-only, not native (v1.696 interface, #5118): the later windows'
+	keyed captions resolve through the skin's later text table first (the
+	v1.150 catalogue lacks every UIIT_STT_SRO_MACRO_* and
+	UIIT_STT_ATTENDANCE_* row), with the shipped catalogue as the fallback
+	the authored statics already use.
+	================
+	*/
+	function v1696Copy( key: string ) {
+		return skin.text( key, hudCopy( key ) );
 	}
 	/*
 	================
@@ -11613,7 +11636,10 @@ export function createUi( ports: UiPorts ) {
 			const guideNeeded = next.session?.phase === "world";
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
-			if ( v1696Resources.step( skin.v1696() ) ) dirty = true;
+			// The skin under its own name: the skin window's state shadows
+			// `skin` inside the step's frame scope.
+			const interfaceSkin = skin;
+			if ( v1696Resources.step( interfaceSkin.v1696() ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -12210,6 +12236,15 @@ export function createUi( ports: UiPorts ) {
 				const before = serverEventHud.shown();
 				serverEventHud.reconcile( next.gameplay?.serverEventGauge );
 				if ( serverEventHud.shown() !== before ) dirty = true;
+			}
+			// Port-only, not native (v1.696 interface, #5118): a skin switch closes the
+			// windows the skin redraws; they reopen in the other skin when opened again.
+			if ( v1696Windows.skinChanged() ) {
+				if ( (panel === "Auto Potion" || panel === "Attendance Calendar") && setPanel( "" ) ) dirty = true;
+				if ( sroMacroHud.state().window !== "none" ) {
+					sroMacroHud.close();
+					dirty = true;
+				}
 			}
 			// Port-only (#3907): the macro windows close with the row or the world.
 			if ( sroMacroHud.state().window !== "none" ) {
@@ -15669,6 +15704,12 @@ export function createUi( ports: UiPorts ) {
 					caveMaps: minimapResources.caveMaps(),
 					mapTeleport,
 					reverseScrollHud,
+					// Port-only, not native (v1.696 interface, #5118): the
+					// renewal world map chrome (worldmapguide_renewal.2dt),
+					// with its quest row's own note.
+					later: interfaceSkin.v1696() ?
+						{ questNote: interfaceSkin.text( "UIIT_STT_WORLDMAP_LEVEL_QUEST_LIST", "" ) } :
+						null,
 					text,
 					resources,
 					paths,
@@ -16000,47 +16041,75 @@ export function createUi( ports: UiPorts ) {
 					endWindow( admission );
 				}
 				if ( panel === "Attendance Calendar" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#3255): the window's drawing is
-					// hud/attendance-view.ts's ops; admission, the chrome and
-					// the op-to-quad loop stay here.
-					const [px, py] = windowOrigin( "Attendance Calendar", [
-						(w - ATTENDANCE_WIDTH) / 2,
-						(h - ATTENDANCE_HEIGHT) / 2,
-						ATTENDANCE_WIDTH,
-						ATTENDANCE_HEIGHT
-					] );
-					windowBox( "Attendance Calendar", px, py, ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT );
-					closeButton( px + ATTENDANCE_WIDTH - 26, py + 10, panelCloseId( "Attendance Calendar" ) );
-					const ops = attendanceView( {
-						origin: [ px, py ],
-						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-						state: attendance.state( Date.now() )
-					} );
-					paths.push( ...attendancePictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						} else {
-							if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								rect: op.rect,
-								kind: "button",
-								selected: op.selected,
-								disabled: op.disabled
-							} );
+					/*
+					================
+					drawV1696AttendancePanel
+
+					Port-only, not native (v1.696 interface, #5118): the attendance
+					window under the later skin, over the v1.150 state and click ids.
+					False keeps the v1.150 window for this frame (the skin is off, the
+					layout is still loading, or no feed has arrived).
+					================
+					*/
+					function drawV1696AttendancePanel(): boolean {
+						if ( !v1696Windows.enabled() || !hudData ) return false;
+						const admission = beginWindow();
+						const drawn = drawV1696Attendance( drawFrame, {
+							windows: v1696Windows,
+							copy: v1696Copy,
+							state: attendance.state( Date.now() )
+						} );
+						if ( !drawn ) {
+							// Nothing drew: drop the admitted common paths before v1.150 admits its own.
+							drawFrame.paths.length = admission[3];
+							return false;
 						}
+						endWindow( admission );
+						return true;
 					}
-					endWindow( admission );
+					if ( !drawV1696AttendancePanel() ) {
+						const admission = beginWindow();
+						// Port-only, not native (#3255): the window's drawing is
+						// hud/attendance-view.ts's ops; admission, the chrome and
+						// the op-to-quad loop stay here.
+						const [px, py] = windowOrigin( "Attendance Calendar", [
+							(w - ATTENDANCE_WIDTH) / 2,
+							(h - ATTENDANCE_HEIGHT) / 2,
+							ATTENDANCE_WIDTH,
+							ATTENDANCE_HEIGHT
+						] );
+						windowBox( "Attendance Calendar", px, py, ATTENDANCE_WIDTH, ATTENDANCE_HEIGHT );
+						closeButton( px + ATTENDANCE_WIDTH - 26, py + 10, panelCloseId( "Attendance Calendar" ) );
+						const ops = attendanceView( {
+							origin: [ px, py ],
+							tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+							state: attendance.state( Date.now() )
+						} );
+						paths.push( ...attendancePictures( ops ) );
+						for ( const op of ops ) {
+							if ( op.kind === "tile" ) {
+								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+							} else if ( op.kind === "rect" ) {
+								rect( op.rect, op.color );
+							} else if ( op.kind === "text" ) {
+								quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+									hAlign: op.hAlign,
+									vAlign: op.vAlign
+								} ) );
+							} else {
+								if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
+								controls.push( {
+									id: op.id,
+									label: op.label,
+									rect: op.rect,
+									kind: "button",
+									selected: op.selected,
+									disabled: op.disabled
+								} );
+							}
+						}
+						endWindow( admission );
+					}
 				}
 				if ( panel === "Styria Clash" && hudData ) {
 					const admission = beginWindow();
@@ -16250,525 +16319,32 @@ export function createUi( ports: UiPorts ) {
 					}
 				}
 				if ( panel === "Auto Potion" && hudData ) {
-					const admission = beginWindow();
-					const companionEnabled = experimental.state().saved.transportAutoPotion;
-					const companionTab = companionEnabled && companionPotions.state().tab === "companion";
-					// Port-only: an expanded dialog must not inherit a clipped native origin.
-					const placed = windowPlacement.read( "window-drag:Auto Potion" );
-					if ( companionEnabled && placed && (placed[0] < 0 || placed[1] < 0) ) {
-						windowPlacement.drag( "window-drag:Auto Potion", 0, 0 );
-					}
-					const dialogWidth = companionEnabled ? 414 : 394,
-						dialogHeight = companionEnabled ? (companionTab ? 524 : 674) : 520;
-					const [originX, originY] = windowOrigin( "Auto Potion", [
-							Math.max( 0, (w - dialogWidth) / 2 ),
-							Math.max( 0, (h - (companionEnabled ? 674 : 520)) / 2 ),
-							dialogWidth,
-							dialogHeight
-						] ),
-						// Bitmap tile joins must land on pixels, including odd-sized viewports.
-						px = Math.round( originX ),
-						py = Math.round( originY ),
-						layout = { ...hudData.windows.ifautopotion! },
-						slot = { ...hudData.windows.ifautopotionslot! };
-					if ( companionEnabled ) {
-						// Only x moves: the box keeps its authored y of 8 so the value static
-						// (authored y 11) puts its ink 6px under the box's top edge, as retail does.
-						slot.GDR_AUTOPOTION_SLOT_DATA_BOX = {
-							...slot.GDR_AUTOPOTION_SLOT_DATA_BOX!,
-							rect: [ 85, slot.GDR_AUTOPOTION_SLOT_DATA_BOX!.rect[1], 0, 0 ]
-						};
-					}
-					if ( companionEnabled ) {
-						// Port-only layout: the owner's 394 x 542 tabbed mockup, in native pixels.
-						const positions: Record<string, UiRect> = {
-							GDR_AUTO_POTION_FRAME_1: [ 13, 62, 388, dialogHeight - 75 ],
-							GDR_AUTO_POTION_FRAME_2: [ 24, 75, 366, 114 ],
-							GDR_AUTO_POTION_BG_1: [ 25, 74, 364, dialogHeight - 99 ],
-							GDR_AUTO_POTION_SLOT_HP: [ 23, 201, 367, 73 ],
-							GDR_AUTO_POTION_SLOT_MP: [ 23, 281, 367, 73 ],
-							GDR_AUTO_POTION_ABNORMAL_CHECKBOX: [ 30, 529, 16, 16 ],
-							GDR_AUTO_POTION_ABNORMAL_NAME: [ 53, 531, 105, 16 ],
-							GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_STA: [ 156, 531, 45, 12 ],
-							GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_STA: [ 270, 531, 50, 12 ],
-							GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_COMBOBOX: [ 208, 527, 57, 20 ],
-							GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_COMBOBOX: [ 326, 527, 57, 20 ],
-							GDR_AUTO_POTION_DELAY_CHECKBOX: [ 30, 567, 16, 16 ],
-							GDR_AUTO_POTION_DELAY_NAME: [ 53, 570, 180, 16 ],
-							GDR_AUTO_POTION_DELAY_VERTSPINCTRL: [ 326, 564, 58, 25 ]
-						};
-						layout.GDR_AUTO_POTION_SLOT_VIGORHP = {
-							...layout.GDR_AUTO_POTION_SLOT_HP!,
-							rect: [ 23, 361, 367, 73 ]
-						};
-						layout.GDR_AUTO_POTION_SLOT_VIGORMP = {
-							...layout.GDR_AUTO_POTION_SLOT_MP!,
-							rect: [ 23, 441, 367, 73 ]
-						};
-						for (
-							const name of [
-								"NAME",
-								"DATA",
-								"DATA_UNIT_STA",
-								"QUICKSLOT_BELT_STA",
-								"QUICKSLOT_STA",
-								"QUICKSLOT_BELT_COMBOBOX",
-								"QUICKSLOT_COMBOBOX",
-								"SLIDERCTRL",
-								"CENTER_STA",
-								"MAX_STA"
-							]
-						) {
-							const key = "GDR_AUTOPOTION_SLOT_" + name, node = slot[key]!;
-							const shift = name === "NAME" ?
-								-2 :
-								name === "DATA" || name === "DATA_UNIT_STA" ?
-								31 :
-								name === "CENTER_STA" ?
-								10 :
-								20;
-							slot[key] = {
-								...node,
-								rect: [
-									node.rect[0] +
-									(name === "SLIDERCTRL" ? 0 : name === "QUICKSLOT_COMBOBOX" ? 21 : shift),
-									node.rect[1],
-									name === "NAME" ? 56 : name === "SLIDERCTRL" ? 354 : node.rect[2],
-									node.rect[3]
-								]
-							};
-						}
-						for ( const [name, rect] of Object.entries( positions ) ) {
-							layout[name] = { ...layout[name]!, rect };
-						}
-					}
-					// GDR_AUTO_POTION's authored caption (ginterface).
-					windowBox( hudCopy( "UIIT_PAG_MACROPOTION_TITLE" ), px, py, dialogWidth, dialogHeight );
-					closeButton( px + dialogWidth - 25, py + 10, panelCloseId( "Auto Potion" ) );
-					if ( companionEnabled ) {
-						for (
-							const [index, key, caption] of [ [ 0, "character", "Character" ], [
-								1,
-								"companion",
-								"Companion"
-							] ] as const
-						) {
-							const selected = companionPotions.state().tab === key;
-							const r: UiRect = [ px + 24 + index * 74, py + 40, 72, 24 ];
-							image( r, ROOT + "interface/ifcommon/com_long_tab_" + (selected ? "on" : "off") + ".png" );
-							controls.push( {
-								id: "potion-tab:" + key,
-								label: caption,
-								rect: r,
-								kind: "button",
-								selected
-							} );
-							quads.push(
-								...text.quads(
-									caption,
-									r,
-									full,
-									selected ? white : [ 191 / 255, 184 / 255, 162 / 255, 1 ],
-									{ hAlign: 1, vAlign: 1 }
-								)
-							);
-						}
-					}
-					const bg = layout.GDR_AUTO_POTION_BG_1!;
-					paths.push( bg.texture );
-					quads.push(
-						...normalTile( authoredRect( bg, px, py ), bg.texture, resources.size( bg.texture ), full )
-					);
-					for ( const name of [ "GDR_AUTO_POTION_FRAME_1", "GDR_AUTO_POTION_FRAME_2" ] ) {
-						const node = layout[name]!, r = authoredRect( node, px, py );
-						paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
-						quads.push(
-							...frameRing(
-								r,
-								node.texture,
-								PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
-								full
-							)
-						);
-					}
-					if ( companionEnabled ) {
-						const heading = companionTab ? "Companion recovery settings" : "Auto recovery settings";
-						const body = companionTab ?
-							"Set the % of your transport or attack pet HP gage for auto recovery. Both companions share the pet HP potion and universal pill quick slots below." :
-							"Set the % of the HP, MP, or Vigor gage to the preferred value, then auto potion recovery will be in use. Remove the check to disable a category.";
-						rect( [ px + 30, py + 81, 354, 102 ], [ 8 / 255, 10 / 255, 9 / 255, .35 ] );
-						quads.push(
-							...text.quads( heading, [ px + 43, py + 91, 330, 17 ], full, [
-								239 / 255,
-								218 / 255,
-								164 / 255,
-								1
-							] )
-						);
-						const description = text.guide(
-							guideTokens( body ),
-							[ px + 43, py + 110, 330, 74 ],
-							full,
-							white,
-							resources.size
-						);
-						quads.push( ...description.quads );
-						paths.push( ...description.paths );
-					} else {
-						const desc = layout.GDR_AUTO_POTION_DESC_PML!,
-							descRect = authoredRect( desc, px, py ),
-							descOut = text.guide(
-								guideTokens( hudCopy( desc.text ) ),
-								descRect,
-								descRect,
-								desc.color,
-								resources.size
-							);
-						quads.push( ...descOut.quads );
-						paths.push( ...descOut.paths );
-					}
 					/*
 					================
-					check
-					================
-					*/
-					const check = (
-						node: AuthoredControl,
-						x: number,
-						y: number,
-						id: string,
-						enabled: boolean,
-						caption: string
-					) => {
-						const r = authoredRect( node, x, y ),
-							path = ROOT + "interface/ifcommon/com_checkbutton_" + (enabled ? "on" : "off") + ".png";
-						image( r, path );
-						controls.push( { id, label: caption, rect: r, kind: "button", selected: enabled } );
-					};
-					/*
-================
-drawRail
+					potionComboLists
 
-Keep retail arrow end-caps unscaled; widen only the middle rail.
-================
-					*/
-					const drawRail = ( rail: AuthoredControl, sx: number, sy: number ) => {
-						const r = authoredRect( rail, sx, sy );
-						if ( companionEnabled ) {
-							const size = resources.size( rail.texture );
-							if ( size ) {
-								for (
-									const [offset, width, source, sourceWidth] of [ [ 0, 20, 0, 20 ], [
-										20,
-										314,
-										20,
-										294
-									], [ 334, 20, 314, 20 ] ] as const
-								) {
-									image( [ r[0] + offset, r[1], width, 21 ], rail.texture, white, [
-										source / size[0],
-										0,
-										sourceWidth / size[0],
-										21 / size[1]
-									] );
-								}
-							}
-						} else authoredImage( rail, sx, sy );
-					};
-					const combos: { key: string; part: string; r: UiRect; selected: number; count: number; }[] = [];
-					if ( !companionTab ) {
-						const keys = companionEnabled ?
-							([ "hp", "mp", "vigorHp", "vigorMp", "cure" ] as const) :
-							([ "hp", "mp", "cure" ] as const);
-						for ( const key of keys ) {
-							const vigor = key === "vigorHp" || key === "vigorMp";
-							const caption = vigor ? (key === "vigorHp" ? "Vigor HP" : "Vigor MP") : key.toUpperCase();
-							const entry = autoPotionEntry(
-									vigor ? companionPotions.state().draft[key] : potionDraft[key]
-								),
-								page = key === "cure" ? potionDraft.curePage : Math.floor( (entry.slot - 1) / 10 ),
-								n = key === "cure" ? potionDraft.cureKey + 1 : (entry.slot - 1) % 10 + 1;
-							if ( key !== "cure" ) {
-								const parent = layout["GDR_AUTO_POTION_SLOT_" + key.toUpperCase()]!,
-									sx = px + parent.rect[0],
-									sy = py + parent.rect[1];
-								check(
-									slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
-									sx,
-									sy,
-									"potion-enable:" + key,
-									entry.enabled,
-									caption
-								);
-								authoredText( slot.GDR_AUTOPOTION_SLOT_NAME!, sx, sy, caption );
-								authoredImage( slot.GDR_AUTOPOTION_SLOT_DATA_BOX!, sx, sy );
-								authoredText( slot.GDR_AUTOPOTION_SLOT_DATA!, sx, sy, String( entry.percent ) );
-								authoredText( slot.GDR_AUTOPOTION_SLOT_DATA_UNIT_STA!, sx, sy, "%" );
-								for ( const tail of [ "QUICKSLOT_STA", "QUICKSLOT_BELT_STA" ] ) {
-									const node = slot["GDR_AUTOPOTION_SLOT_" + tail]!;
-									authoredText( node, sx, sy, hudCopy( node.text ) );
-								}
-								const rail = slot.GDR_AUTOPOTION_SLOT_SLIDERCTRL!, r = authoredRect( rail, sx, sy );
-								drawRail( rail, sx, sy );
-								for ( const delta of [ -1, 1 ] ) {
-									controls.push( {
-										id: "potion-step:" + key + ":" + delta,
-										label: caption + (delta < 0 ? " decrease" : " increase"),
-										kind: "button",
-										rect: [ delta < 0 ? r[0] : r[0] + r[2] - 20, r[1] + 2, 20, 16 ],
-										disabled: !entry.enabled ||
-											(delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
-									} );
-								}
-								controls.push( {
-									id: "potion-percent:" + key,
-									disabled: !entry.enabled,
-									label: caption + " threshold",
-									kind: "range",
-									rect: [ r[0] + 20, r[1] + 2, companionEnabled ? 314 : 292, 16 ],
-									min: 1,
-									max: 100,
-									value: String( entry.percent )
-								} );
-								const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
-								paths.push( thumb );
-								if ( entry.enabled && resources.has( thumb ) ) {
-									rect(
-										[
-											r[0] + 20 +
-											(Math.max( 1, entry.percent ) - 1) / 99 * (companionEnabled ? 296 : 276),
-											r[1] + 2,
-											16,
-											16
-										],
-										white,
-										thumb
-									);
-								}
-								for (
-									const [tail, value] of [ [ "MIN", "1" ], [ "CENTER", "50" ], [
-										"MAX",
-										"100"
-									] ] as const
-								) authoredText( slot["GDR_AUTOPOTION_SLOT_" + tail + "_STA"]!, sx, sy, value );
-								combos.push( {
-									key,
-									part: "page",
-									r: authoredRect( slot.GDR_AUTOPOTION_SLOT_QUICKSLOT_BELT_COMBOBOX!, sx, sy ),
-									selected: page,
-									count: 4
-								}, {
-									key,
-									part: "key",
-									r: authoredRect( slot.GDR_AUTOPOTION_SLOT_QUICKSLOT_COMBOBOX!, sx, sy ),
-									selected: n,
-									count: 10
-								} );
-							} else {
-								check(
-									layout.GDR_AUTO_POTION_ABNORMAL_CHECKBOX!,
-									px,
-									py,
-									"potion-enable:cure",
-									entry.enabled,
-									hudCopy( "UIIT_STT_MACROPOTION_ABNORMAL" )
-								);
-								for ( const tail of [ "NAME", "QUICKSLOT_STA", "QUICKSLOT_BELT_STA" ] ) {
-									const node = layout["GDR_AUTO_POTION_ABNORMAL_" + tail]!;
-									authoredText( node, px, py, hudCopy( node.text ) );
-								}
-								combos.push( {
-									key,
-									part: "page",
-									r: authoredRect( layout.GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_COMBOBOX!, px, py ),
-									selected: page,
-									count: 4
-								}, {
-									key,
-									part: "key",
-									r: authoredRect( layout.GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_COMBOBOX!, px, py ),
-									selected: n,
-									count: 10
-								} );
-							}
-						}
-						check(
-							layout.GDR_AUTO_POTION_DELAY_CHECKBOX!,
-							px,
-							py,
-							"potion-delay",
-							!!(potionDraft.timing & 128),
-							hudCopy( "UIIT_STT_MACROPOTION_DELAY" )
-						);
-						authoredText(
-							layout.GDR_AUTO_POTION_DELAY_NAME!,
-							px,
-							py,
-							hudCopy( "UIIT_STT_MACROPOTION_DELAY" )
-						);
-						/*
-					================
-					spinState
+					The T dialog's combo boxes and the one open list, drawn over
+					whichever window (v1.150 authored chrome or the later skin) placed
+					them this frame.
 					================
 					*/
-						const delayRect = authoredRect( layout.GDR_AUTO_POTION_DELAY_VERTSPINCTRL!, px, py ),
-							spinState = ( id: string ) => pressed === id && hover === id ? 2 : hover === id ? 1 : 0,
-							spin = verticalSpinChrome(
-								delayRect,
-								resources.size,
-								full,
-								spinState( "potion-time-up" ),
-								spinState( "potion-time-down" )
+					function potionComboLists( combos: readonly V1696PotionCombo[] ) {
+						for ( const combo of combos ) {
+							comboBox(
+								combo.r,
+								"potion-combo:" + combo.key + ":" + combo.part,
+								combo.key + " " + combo.part,
+								combo.part === "page" ?
+									combo.selected < 0 ? "" : "F" + (combo.selected + 1) :
+									combo.selected === 0 ?
+									"" :
+									String( combo.selected % 10 )
 							);
-						paths.push( ...spin.paths );
-						quads.push(
-							...spin.quads,
-							...text.quads( ((potionDraft.timing & 127) / 10).toFixed( 1 ), spin.textRect, full, white, {
-								hAlign: 0,
-								vAlign: 1
-							} )
-						);
-						controls.push(
-							{
-								id: "potion-time",
-								label: hudCopy( "UIIT_STT_MACROPOTION_DELAY" ),
-								kind: "region",
-								rect: spin.textRect,
-								value: ((potionDraft.timing & 127) / 10).toFixed( 1 )
-							},
-							{ id: "potion-time-up", label: "Increase potion delay", kind: "button", rect: spin.up },
-							{ id: "potion-time-down", label: "Decrease potion delay", kind: "button", rect: spin.down }
-						);
-					}
-					for ( const [name, id] of [ [ "OK", "potion-save" ], [ "CANCEL", "potion-cancel" ] ] as const ) {
-						const node = layout["GDR_AUTO_POTION_" + name + "_BTN"]!;
-						authoredLabeledButton(
-							node,
-							companionEnabled ? px + (name === "OK" ? 125 : 213) - node.rect[0] : px,
-							companionEnabled ? py + dialogHeight - 60 - node.rect[1] : py,
-							id,
-							hudCopy( node.text )
-						);
-					}
-					if ( companionTab ) {
-						const settings = companionPotions.state().draft;
-						for (
-							const [index, key, label] of [ [ 0, "transport", "Transport HP" ], [
-								1,
-								"attack",
-								"Attack pet HP"
-							] ] as const
-						) {
-							const entry = autoPotionEntry( settings[key] ), sx = px + 23, sy = py + 205 + index * 86;
-							check(
-								slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
-								sx,
-								sy,
-								"companion-potion-enable:" + key,
-								entry.enabled,
-								label
-							);
-							quads.push( ...text.quads( label, [ sx + 30, sy + 10, 230, 16 ], full, white ) );
-							authoredImage( slot.GDR_AUTOPOTION_SLOT_DATA_BOX!, px + 241, sy );
-							quads.push(
-								// The value keeps GDR_AUTOPOTION_SLOT_DATA's authored y (11) under the box.
-								...text.quads( String( entry.percent ), [ px + 331, sy + 11, 25, 12 ], full, white, {
-									hAlign: 2
-								} )
-							);
-							quads.push( ...text.quads( "%", [ px + 364, sy + 10, 14, 12 ], full, white ) );
-							const rail = slot.GDR_AUTOPOTION_SLOT_SLIDERCTRL!, r = authoredRect( rail, sx, sy );
-							drawRail( rail, sx, sy );
-							controls.push( {
-								id: "companion-potion-percent:" + key,
-								label: label + " threshold",
-								kind: "range",
-								rect: [ r[0] + 20, r[1] + 2, 314, 16 ],
-								min: 1,
-								max: 100,
-								value: String( entry.percent ),
-								disabled: !entry.enabled
-							} );
-							for ( const delta of [ -1, 1 ] ) {
-								controls.push( {
-									id: "companion-potion-step:" + key + ":" + delta,
-									label: label + (delta < 0 ? " decrease" : " increase"),
-									kind: "button",
-									rect: [ delta < 0 ? r[0] : r[0] + r[2] - 20, r[1] + 2, 20, 16 ],
-									disabled: !entry.enabled || (delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
-								} );
-							}
-							const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
-							if ( entry.enabled ) {
-								image( [ r[0] + 20 + (entry.percent - 1) / 99 * 296, r[1] + 2, 16, 16 ], thumb );
-							}
-							for (
-								const [tail, value] of [ [ "MIN", "1" ], [ "CENTER", "50" ], [ "MAX", "100" ] ] as const
-							) authoredText( slot["GDR_AUTOPOTION_SLOT_" + tail + "_STA"]!, sx, sy, value );
 						}
-						for (
-							const [index, key, label] of [ [ 0, "hp", "Pet HP potion" ], [
-								1,
-								"cure",
-								"Universal pill"
-							] ] as const
-						) {
-							const sy = py + 381 + index * 38, entry = autoPotionEntry( settings.bindings[key] );
-							if ( key === "cure" ) {
-								check(
-									slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
-									px + 23,
-									sy - 6,
-									"companion-potion-enable:cure",
-									entry.enabled,
-									label
-								);
-							}
-							quads.push( ...text.quads( label, [ px + 53, sy + 4, 110, 16 ], full, white ) );
-							for (
-								const [tail, x, width] of [ [ "QUICKSLOT_BELT_STA", 156, 45 ], [
-									"QUICKSLOT_STA",
-									270,
-									50
-								] ] as const
-							) {
-								const node = slot["GDR_AUTOPOTION_SLOT_" + tail]!;
-								authoredText( { ...node, rect: [ x, 4, width, 12 ] }, px, sy, hudCopy( node.text ) );
-							}
-							const selected = key === "cure" ?
-								settings.bindings.curePage :
-								Math.floor( (entry.slot - 1) / 10 );
-							const number = key === "cure" ? settings.bindings.cureKey + 1 : (entry.slot - 1) % 10 + 1;
-							combos.push( {
-								key: key === "hp" ? "companionHp" : "companionCure",
-								part: "page",
-								r: [ px + 208, sy, 57, 20 ],
-								selected,
-								count: 4
-							}, {
-								key: key === "hp" ? "companionHp" : "companionCure",
-								part: "key",
-								r: [ px + 326, sy, 57, 20 ],
-								selected: number,
-								count: 10
-							} );
-						}
-					}
-
-					for ( const combo of combos ) {
-						comboBox(
-							combo.r,
-							"potion-combo:" + combo.key + ":" + combo.part,
-							combo.key + " " + combo.part,
-							combo.part === "page" ?
-								combo.selected < 0 ? "" : "F" + (combo.selected + 1) :
-								combo.selected === 0 ?
-								"" :
-								String( combo.selected % 10 )
+						const open = combos.find( combo =>
+							potionCombo === "potion-combo:" + combo.key + ":" + combo.part
 						);
-					}
-					const open = combos.find( combo => potionCombo === "potion-combo:" + combo.key + ":" + combo.part );
-					if ( open ) {
+						if ( !open ) return;
 						const r = open.r,
 							first = open.count > 4 ? Math.min( open.count - 4, Math.round( potionComboOffset ) ) : 0,
 							visible = Math.min( 4, open.count ),
@@ -16800,33 +16376,617 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								selected: value === open.selected
 							} );
 						}
-						if ( open.count > 4 ) {
-							const scroll = chatScrollbar(
-								"potion-combo",
-								[ list[0] + list[2] - 16, list[1] + 16, 16, list[3] - 48 ],
-								open.count,
-								4,
-								open.count - 4 - first,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...scroll.paths );
-							quads.push( ...scroll.quads );
-							controls.push(
-								...scroll.controls.map( c => ({
-									...c,
-									disabled: c.id.endsWith( "-up" ) ?
-										first === 0 :
-										c.id.endsWith( "-down" ) ?
-										first + 4 === open.count :
-										false
-								}) )
+						if ( open.count <= 4 ) return;
+						const scroll = chatScrollbar(
+							"potion-combo",
+							[ list[0] + list[2] - 16, list[1] + 16, 16, list[3] - 48 ],
+							open.count,
+							4,
+							open.count - 4 - first,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...scroll.paths );
+						quads.push( ...scroll.quads );
+						controls.push(
+							...scroll.controls.map( c => ({
+								...c,
+								disabled: c.id.endsWith( "-up" ) ?
+									first === 0 :
+									c.id.endsWith( "-down" ) ?
+									first + 4 === open.count :
+									false
+							}) )
+						);
+					}
+					/*
+					================
+					drawV1696AutoPotionPanel
+
+					Port-only, not native (v1.696 interface, #5118): the Auto Potion
+					dialog under the later skin, over the v1.150 draft and click ids.
+					False keeps the v1.150 window for this frame (the skin is off, the
+					layout is still loading, or the companion tab is chosen, whose page
+					the later layout does not have).
+					================
+					*/
+					function drawV1696AutoPotionPanel(): boolean {
+						if ( !v1696Windows.enabled() || !hudData ) return false;
+						const admission = beginWindow();
+						const result = drawV1696AutoPotion( drawFrame, {
+							windows: v1696Windows,
+							copy: v1696Copy,
+							draft: potionDraft,
+							companionEnabled: experimental.state().saved.transportAutoPotion,
+							companionTab: companionPotions.state().tab === "companion"
+						} );
+						if ( !result.drawn || !result.rect ) {
+							// Nothing drew: drop the admitted common paths before v1.150 admits its own.
+							drawFrame.paths.length = admission[3];
+							return false;
+						}
+						potionComboLists( result.combos );
+						closeButton(
+							result.rect[0] + result.rect[2] - 19,
+							result.rect[1] + 2,
+							panelCloseId( "Auto Potion" )
+						);
+						endWindow( admission );
+						return true;
+					}
+					if ( !drawV1696AutoPotionPanel() ) {
+						const admission = beginWindow();
+						const companionEnabled = experimental.state().saved.transportAutoPotion;
+						const companionTab = companionEnabled && companionPotions.state().tab === "companion";
+						// Port-only: an expanded dialog must not inherit a clipped native origin.
+						const placed = windowPlacement.read( "window-drag:Auto Potion" );
+						if ( companionEnabled && placed && (placed[0] < 0 || placed[1] < 0) ) {
+							windowPlacement.drag( "window-drag:Auto Potion", 0, 0 );
+						}
+						const dialogWidth = companionEnabled ? 414 : 394,
+							dialogHeight = companionEnabled ? (companionTab ? 524 : 674) : 520;
+						const [originX, originY] = windowOrigin( "Auto Potion", [
+								Math.max( 0, (w - dialogWidth) / 2 ),
+								Math.max( 0, (h - (companionEnabled ? 674 : 520)) / 2 ),
+								dialogWidth,
+								dialogHeight
+							] ),
+							// Bitmap tile joins must land on pixels, including odd-sized viewports.
+							px = Math.round( originX ),
+							py = Math.round( originY ),
+							layout = { ...hudData.windows.ifautopotion! },
+							slot = { ...hudData.windows.ifautopotionslot! };
+						if ( companionEnabled ) {
+							// Only x moves: the box keeps its authored y of 8 so the value static
+							// (authored y 11) puts its ink 6px under the box's top edge, as retail does.
+							slot.GDR_AUTOPOTION_SLOT_DATA_BOX = {
+								...slot.GDR_AUTOPOTION_SLOT_DATA_BOX!,
+								rect: [ 85, slot.GDR_AUTOPOTION_SLOT_DATA_BOX!.rect[1], 0, 0 ]
+							};
+						}
+						if ( companionEnabled ) {
+							// Port-only layout: the owner's 394 x 542 tabbed mockup, in native pixels.
+							const positions: Record<string, UiRect> = {
+								GDR_AUTO_POTION_FRAME_1: [ 13, 62, 388, dialogHeight - 75 ],
+								GDR_AUTO_POTION_FRAME_2: [ 24, 75, 366, 114 ],
+								GDR_AUTO_POTION_BG_1: [ 25, 74, 364, dialogHeight - 99 ],
+								GDR_AUTO_POTION_SLOT_HP: [ 23, 201, 367, 73 ],
+								GDR_AUTO_POTION_SLOT_MP: [ 23, 281, 367, 73 ],
+								GDR_AUTO_POTION_ABNORMAL_CHECKBOX: [ 30, 529, 16, 16 ],
+								GDR_AUTO_POTION_ABNORMAL_NAME: [ 53, 531, 105, 16 ],
+								GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_STA: [ 156, 531, 45, 12 ],
+								GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_STA: [ 270, 531, 50, 12 ],
+								GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_COMBOBOX: [ 208, 527, 57, 20 ],
+								GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_COMBOBOX: [ 326, 527, 57, 20 ],
+								GDR_AUTO_POTION_DELAY_CHECKBOX: [ 30, 567, 16, 16 ],
+								GDR_AUTO_POTION_DELAY_NAME: [ 53, 570, 180, 16 ],
+								GDR_AUTO_POTION_DELAY_VERTSPINCTRL: [ 326, 564, 58, 25 ]
+							};
+							layout.GDR_AUTO_POTION_SLOT_VIGORHP = {
+								...layout.GDR_AUTO_POTION_SLOT_HP!,
+								rect: [ 23, 361, 367, 73 ]
+							};
+							layout.GDR_AUTO_POTION_SLOT_VIGORMP = {
+								...layout.GDR_AUTO_POTION_SLOT_MP!,
+								rect: [ 23, 441, 367, 73 ]
+							};
+							for (
+								const name of [
+									"NAME",
+									"DATA",
+									"DATA_UNIT_STA",
+									"QUICKSLOT_BELT_STA",
+									"QUICKSLOT_STA",
+									"QUICKSLOT_BELT_COMBOBOX",
+									"QUICKSLOT_COMBOBOX",
+									"SLIDERCTRL",
+									"CENTER_STA",
+									"MAX_STA"
+								]
+							) {
+								const key = "GDR_AUTOPOTION_SLOT_" + name, node = slot[key]!;
+								const shift = name === "NAME" ?
+									-2 :
+									name === "DATA" || name === "DATA_UNIT_STA" ?
+									31 :
+									name === "CENTER_STA" ?
+									10 :
+									20;
+								slot[key] = {
+									...node,
+									rect: [
+										node.rect[0] +
+										(name === "SLIDERCTRL" ? 0 : name === "QUICKSLOT_COMBOBOX" ? 21 : shift),
+										node.rect[1],
+										name === "NAME" ? 56 : name === "SLIDERCTRL" ? 354 : node.rect[2],
+										node.rect[3]
+									]
+								};
+							}
+							for ( const [name, rect] of Object.entries( positions ) ) {
+								layout[name] = { ...layout[name]!, rect };
+							}
+						}
+						// GDR_AUTO_POTION's authored caption (ginterface).
+						windowBox( hudCopy( "UIIT_PAG_MACROPOTION_TITLE" ), px, py, dialogWidth, dialogHeight );
+						closeButton( px + dialogWidth - 25, py + 10, panelCloseId( "Auto Potion" ) );
+						if ( companionEnabled ) {
+							for (
+								const [index, key, caption] of [ [ 0, "character", "Character" ], [
+									1,
+									"companion",
+									"Companion"
+								] ] as const
+							) {
+								const selected = companionPotions.state().tab === key;
+								const r: UiRect = [ px + 24 + index * 74, py + 40, 72, 24 ];
+								image(
+									r,
+									ROOT + "interface/ifcommon/com_long_tab_" + (selected ? "on" : "off") + ".png"
+								);
+								controls.push( {
+									id: "potion-tab:" + key,
+									label: caption,
+									rect: r,
+									kind: "button",
+									selected
+								} );
+								quads.push(
+									...text.quads(
+										caption,
+										r,
+										full,
+										selected ? white : [ 191 / 255, 184 / 255, 162 / 255, 1 ],
+										{ hAlign: 1, vAlign: 1 }
+									)
+								);
+							}
+						}
+						const bg = layout.GDR_AUTO_POTION_BG_1!;
+						paths.push( bg.texture );
+						quads.push(
+							...normalTile( authoredRect( bg, px, py ), bg.texture, resources.size( bg.texture ), full )
+						);
+						for ( const name of [ "GDR_AUTO_POTION_FRAME_1", "GDR_AUTO_POTION_FRAME_2" ] ) {
+							const node = layout[name]!, r = authoredRect( node, px, py );
+							paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
+							quads.push(
+								...frameRing(
+									r,
+									node.texture,
+									PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
+									full
+								)
 							);
 						}
+						if ( companionEnabled ) {
+							const heading = companionTab ? "Companion recovery settings" : "Auto recovery settings";
+							const body = companionTab ?
+								"Set the % of your transport or attack pet HP gage for auto recovery. Both companions share the pet HP potion and universal pill quick slots below." :
+								"Set the % of the HP, MP, or Vigor gage to the preferred value, then auto potion recovery will be in use. Remove the check to disable a category.";
+							rect( [ px + 30, py + 81, 354, 102 ], [ 8 / 255, 10 / 255, 9 / 255, .35 ] );
+							quads.push(
+								...text.quads( heading, [ px + 43, py + 91, 330, 17 ], full, [
+									239 / 255,
+									218 / 255,
+									164 / 255,
+									1
+								] )
+							);
+							const description = text.guide(
+								guideTokens( body ),
+								[ px + 43, py + 110, 330, 74 ],
+								full,
+								white,
+								resources.size
+							);
+							quads.push( ...description.quads );
+							paths.push( ...description.paths );
+						} else {
+							const desc = layout.GDR_AUTO_POTION_DESC_PML!,
+								descRect = authoredRect( desc, px, py ),
+								descOut = text.guide(
+									guideTokens( hudCopy( desc.text ) ),
+									descRect,
+									descRect,
+									desc.color,
+									resources.size
+								);
+							quads.push( ...descOut.quads );
+							paths.push( ...descOut.paths );
+						}
+						/*
+					================
+					check
+					================
+					*/
+						const check = (
+							node: AuthoredControl,
+							x: number,
+							y: number,
+							id: string,
+							enabled: boolean,
+							caption: string
+						) => {
+							const r = authoredRect( node, x, y ),
+								path = ROOT + "interface/ifcommon/com_checkbutton_" + (enabled ? "on" : "off") + ".png";
+							image( r, path );
+							controls.push( { id, label: caption, rect: r, kind: "button", selected: enabled } );
+						};
+						/*
+================
+drawRail
+
+Keep retail arrow end-caps unscaled; widen only the middle rail.
+================
+					*/
+						const drawRail = ( rail: AuthoredControl, sx: number, sy: number ) => {
+							const r = authoredRect( rail, sx, sy );
+							if ( companionEnabled ) {
+								const size = resources.size( rail.texture );
+								if ( size ) {
+									for (
+										const [offset, width, source, sourceWidth] of [ [ 0, 20, 0, 20 ], [
+											20,
+											314,
+											20,
+											294
+										], [ 334, 20, 314, 20 ] ] as const
+									) {
+										image( [ r[0] + offset, r[1], width, 21 ], rail.texture, white, [
+											source / size[0],
+											0,
+											sourceWidth / size[0],
+											21 / size[1]
+										] );
+									}
+								}
+							} else authoredImage( rail, sx, sy );
+						};
+						const combos: { key: string; part: string; r: UiRect; selected: number; count: number; }[] = [];
+						if ( !companionTab ) {
+							const keys = companionEnabled ?
+								([ "hp", "mp", "vigorHp", "vigorMp", "cure" ] as const) :
+								([ "hp", "mp", "cure" ] as const);
+							for ( const key of keys ) {
+								const vigor = key === "vigorHp" || key === "vigorMp";
+								const caption = vigor ?
+									(key === "vigorHp" ? "Vigor HP" : "Vigor MP") :
+									key.toUpperCase();
+								const entry = autoPotionEntry(
+										vigor ? companionPotions.state().draft[key] : potionDraft[key]
+									),
+									page = key === "cure" ? potionDraft.curePage : Math.floor( (entry.slot - 1) / 10 ),
+									n = key === "cure" ? potionDraft.cureKey + 1 : (entry.slot - 1) % 10 + 1;
+								if ( key !== "cure" ) {
+									const parent = layout["GDR_AUTO_POTION_SLOT_" + key.toUpperCase()]!,
+										sx = px + parent.rect[0],
+										sy = py + parent.rect[1];
+									check(
+										slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
+										sx,
+										sy,
+										"potion-enable:" + key,
+										entry.enabled,
+										caption
+									);
+									authoredText( slot.GDR_AUTOPOTION_SLOT_NAME!, sx, sy, caption );
+									authoredImage( slot.GDR_AUTOPOTION_SLOT_DATA_BOX!, sx, sy );
+									authoredText( slot.GDR_AUTOPOTION_SLOT_DATA!, sx, sy, String( entry.percent ) );
+									authoredText( slot.GDR_AUTOPOTION_SLOT_DATA_UNIT_STA!, sx, sy, "%" );
+									for ( const tail of [ "QUICKSLOT_STA", "QUICKSLOT_BELT_STA" ] ) {
+										const node = slot["GDR_AUTOPOTION_SLOT_" + tail]!;
+										authoredText( node, sx, sy, hudCopy( node.text ) );
+									}
+									const rail = slot.GDR_AUTOPOTION_SLOT_SLIDERCTRL!, r = authoredRect( rail, sx, sy );
+									drawRail( rail, sx, sy );
+									for ( const delta of [ -1, 1 ] ) {
+										controls.push( {
+											id: "potion-step:" + key + ":" + delta,
+											label: caption + (delta < 0 ? " decrease" : " increase"),
+											kind: "button",
+											rect: [ delta < 0 ? r[0] : r[0] + r[2] - 20, r[1] + 2, 20, 16 ],
+											disabled: !entry.enabled ||
+												(delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
+										} );
+									}
+									controls.push( {
+										id: "potion-percent:" + key,
+										disabled: !entry.enabled,
+										label: caption + " threshold",
+										kind: "range",
+										rect: [ r[0] + 20, r[1] + 2, companionEnabled ? 314 : 292, 16 ],
+										min: 1,
+										max: 100,
+										value: String( entry.percent )
+									} );
+									const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+									paths.push( thumb );
+									if ( entry.enabled && resources.has( thumb ) ) {
+										rect(
+											[
+												r[0] + 20 +
+												(Math.max( 1, entry.percent ) - 1) / 99 *
+													(companionEnabled ? 296 : 276),
+												r[1] + 2,
+												16,
+												16
+											],
+											white,
+											thumb
+										);
+									}
+									for (
+										const [tail, value] of [ [ "MIN", "1" ], [ "CENTER", "50" ], [
+											"MAX",
+											"100"
+										] ] as const
+									) authoredText( slot["GDR_AUTOPOTION_SLOT_" + tail + "_STA"]!, sx, sy, value );
+									combos.push( {
+										key,
+										part: "page",
+										r: authoredRect( slot.GDR_AUTOPOTION_SLOT_QUICKSLOT_BELT_COMBOBOX!, sx, sy ),
+										selected: page,
+										count: 4
+									}, {
+										key,
+										part: "key",
+										r: authoredRect( slot.GDR_AUTOPOTION_SLOT_QUICKSLOT_COMBOBOX!, sx, sy ),
+										selected: n,
+										count: 10
+									} );
+								} else {
+									check(
+										layout.GDR_AUTO_POTION_ABNORMAL_CHECKBOX!,
+										px,
+										py,
+										"potion-enable:cure",
+										entry.enabled,
+										hudCopy( "UIIT_STT_MACROPOTION_ABNORMAL" )
+									);
+									for ( const tail of [ "NAME", "QUICKSLOT_STA", "QUICKSLOT_BELT_STA" ] ) {
+										const node = layout["GDR_AUTO_POTION_ABNORMAL_" + tail]!;
+										authoredText( node, px, py, hudCopy( node.text ) );
+									}
+									combos.push( {
+										key,
+										part: "page",
+										r: authoredRect(
+											layout.GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_BELT_COMBOBOX!,
+											px,
+											py
+										),
+										selected: page,
+										count: 4
+									}, {
+										key,
+										part: "key",
+										r: authoredRect( layout.GDR_AUTO_POTION_ABNORMAL_QUICKSLOT_COMBOBOX!, px, py ),
+										selected: n,
+										count: 10
+									} );
+								}
+							}
+							check(
+								layout.GDR_AUTO_POTION_DELAY_CHECKBOX!,
+								px,
+								py,
+								"potion-delay",
+								!!(potionDraft.timing & 128),
+								hudCopy( "UIIT_STT_MACROPOTION_DELAY" )
+							);
+							authoredText(
+								layout.GDR_AUTO_POTION_DELAY_NAME!,
+								px,
+								py,
+								hudCopy( "UIIT_STT_MACROPOTION_DELAY" )
+							);
+							/*
+					================
+					spinState
+					================
+					*/
+							const delayRect = authoredRect( layout.GDR_AUTO_POTION_DELAY_VERTSPINCTRL!, px, py ),
+								spinState = ( id: string ) => pressed === id && hover === id ? 2 : hover === id ? 1 : 0,
+								spin = verticalSpinChrome(
+									delayRect,
+									resources.size,
+									full,
+									spinState( "potion-time-up" ),
+									spinState( "potion-time-down" )
+								);
+							paths.push( ...spin.paths );
+							quads.push(
+								...spin.quads,
+								...text.quads(
+									((potionDraft.timing & 127) / 10).toFixed( 1 ),
+									spin.textRect,
+									full,
+									white,
+									{
+										hAlign: 0,
+										vAlign: 1
+									}
+								)
+							);
+							controls.push(
+								{
+									id: "potion-time",
+									label: hudCopy( "UIIT_STT_MACROPOTION_DELAY" ),
+									kind: "region",
+									rect: spin.textRect,
+									value: ((potionDraft.timing & 127) / 10).toFixed( 1 )
+								},
+								{ id: "potion-time-up", label: "Increase potion delay", kind: "button", rect: spin.up },
+								{
+									id: "potion-time-down",
+									label: "Decrease potion delay",
+									kind: "button",
+									rect: spin.down
+								}
+							);
+						}
+						for (
+							const [name, id] of [ [ "OK", "potion-save" ], [ "CANCEL", "potion-cancel" ] ] as const
+						) {
+							const node = layout["GDR_AUTO_POTION_" + name + "_BTN"]!;
+							authoredLabeledButton(
+								node,
+								companionEnabled ? px + (name === "OK" ? 125 : 213) - node.rect[0] : px,
+								companionEnabled ? py + dialogHeight - 60 - node.rect[1] : py,
+								id,
+								hudCopy( node.text )
+							);
+						}
+						if ( companionTab ) {
+							const settings = companionPotions.state().draft;
+							for (
+								const [index, key, label] of [ [ 0, "transport", "Transport HP" ], [
+									1,
+									"attack",
+									"Attack pet HP"
+								] ] as const
+							) {
+								const entry = autoPotionEntry( settings[key] ),
+									sx = px + 23,
+									sy = py + 205 + index * 86;
+								check(
+									slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
+									sx,
+									sy,
+									"companion-potion-enable:" + key,
+									entry.enabled,
+									label
+								);
+								quads.push( ...text.quads( label, [ sx + 30, sy + 10, 230, 16 ], full, white ) );
+								authoredImage( slot.GDR_AUTOPOTION_SLOT_DATA_BOX!, px + 241, sy );
+								quads.push(
+									// The value keeps GDR_AUTOPOTION_SLOT_DATA's authored y (11) under the box.
+									...text.quads(
+										String( entry.percent ),
+										[ px + 331, sy + 11, 25, 12 ],
+										full,
+										white,
+										{
+											hAlign: 2
+										}
+									)
+								);
+								quads.push( ...text.quads( "%", [ px + 364, sy + 10, 14, 12 ], full, white ) );
+								const rail = slot.GDR_AUTOPOTION_SLOT_SLIDERCTRL!, r = authoredRect( rail, sx, sy );
+								drawRail( rail, sx, sy );
+								controls.push( {
+									id: "companion-potion-percent:" + key,
+									label: label + " threshold",
+									kind: "range",
+									rect: [ r[0] + 20, r[1] + 2, 314, 16 ],
+									min: 1,
+									max: 100,
+									value: String( entry.percent ),
+									disabled: !entry.enabled
+								} );
+								for ( const delta of [ -1, 1 ] ) {
+									controls.push( {
+										id: "companion-potion-step:" + key + ":" + delta,
+										label: label + (delta < 0 ? " decrease" : " increase"),
+										kind: "button",
+										rect: [ delta < 0 ? r[0] : r[0] + r[2] - 20, r[1] + 2, 20, 16 ],
+										disabled: !entry.enabled ||
+											(delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
+									} );
+								}
+								const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+								if ( entry.enabled ) {
+									image( [ r[0] + 20 + (entry.percent - 1) / 99 * 296, r[1] + 2, 16, 16 ], thumb );
+								}
+								for (
+									const [tail, value] of [ [ "MIN", "1" ], [ "CENTER", "50" ], [
+										"MAX",
+										"100"
+									] ] as const
+								) authoredText( slot["GDR_AUTOPOTION_SLOT_" + tail + "_STA"]!, sx, sy, value );
+							}
+							for (
+								const [index, key, label] of [ [ 0, "hp", "Pet HP potion" ], [
+									1,
+									"cure",
+									"Universal pill"
+								] ] as const
+							) {
+								const sy = py + 381 + index * 38, entry = autoPotionEntry( settings.bindings[key] );
+								if ( key === "cure" ) {
+									check(
+										slot.GDR_AUTOPOTION_SLOT_CHECKBOX!,
+										px + 23,
+										sy - 6,
+										"companion-potion-enable:cure",
+										entry.enabled,
+										label
+									);
+								}
+								quads.push( ...text.quads( label, [ px + 53, sy + 4, 110, 16 ], full, white ) );
+								for (
+									const [tail, x, width] of [ [ "QUICKSLOT_BELT_STA", 156, 45 ], [
+										"QUICKSLOT_STA",
+										270,
+										50
+									] ] as const
+								) {
+									const node = slot["GDR_AUTOPOTION_SLOT_" + tail]!;
+									authoredText(
+										{ ...node, rect: [ x, 4, width, 12 ] },
+										px,
+										sy,
+										hudCopy( node.text )
+									);
+								}
+								const selected = key === "cure" ?
+									settings.bindings.curePage :
+									Math.floor( (entry.slot - 1) / 10 );
+								const number = key === "cure" ?
+									settings.bindings.cureKey + 1 :
+									(entry.slot - 1) % 10 + 1;
+								combos.push( {
+									key: key === "hp" ? "companionHp" : "companionCure",
+									part: "page",
+									r: [ px + 208, sy, 57, 20 ],
+									selected,
+									count: 4
+								}, {
+									key: key === "hp" ? "companionHp" : "companionCure",
+									part: "key",
+									r: [ px + 326, sy, 57, 20 ],
+									selected: number,
+									count: 10
+								} );
+							}
+						}
+
+						potionComboLists( combos );
+						endWindow( admission );
 					}
-					endWindow( admission );
 				}
 				if ( panel === "Experimental" && hudData ) {
 					const admission = beginWindow();
@@ -19418,7 +19578,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 						image: ( frame, spec ) => frameDraw.image( frame, spec )
 					};
-					drawSroMacro( drawFrame, macroPaint, {
+					const macroView = {
 						hud: macroHud,
 						live: game.sroMacro,
 						acquired: macroAcquiredSkills(
@@ -19434,7 +19594,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						potionStock: macroPotionStock( game.inventory ?? [], iconPath ),
 						inventory: game.inventory ?? [],
 						iconPath
-					} );
+					};
+					// Port-only, not native (v1.696 interface, #5118): the later
+					// skin draws the windows from their .2dt layouts first; the
+					// v1.150 chrome covers any frame it could not.
+					if (
+						!v1696Windows.enabled() ||
+						!drawV1696Macro( drawFrame, macroPaint, {
+							...macroView,
+							windows: v1696Windows,
+							copy: v1696Copy
+						} )
+					) {
+						drawSroMacro( drawFrame, macroPaint, macroView );
+					}
 				}
 				const uniqueRank = uniqueRankHud.state();
 				if ( uniqueRank && game ) {
@@ -19684,42 +19857,77 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				if ( reverseScrollHud.party() ) {
 					controls = drawFrame.controls = [];
 					const members = (game?.social?.members ?? []).filter( member => member.id !== game?.localGid );
-					const admission = beginWindow(),
-						box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
-					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
-							full
-						)
-					);
-					quads.push( ...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
-					quads.push(
-						...text.quads( hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ), box.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
-					members.forEach( ( member, index ) => {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[index]! ),
-							0,
-							0,
-							"reverse-party:" + member.id,
-							member.name
+					// Port-only, not native (v1.696 interface, #5118): the
+					// later party move window, ui_return.2dt (loaded by
+					// 0x809760, string ref 0x809787), centred and modal as
+					// the v1.150 posture is.
+					const later = interfaceSkin.v1696() ? v1696Resources.resUiWindow( "ui_return" ) : null;
+					if ( later ) {
+						const admission = beginWindow(), [, , width, height] = later.root.rect;
+						const x = Math.max( 0, Math.floor( (w - width) / 2 ) ),
+							y = Math.max( 0, Math.floor( (h - height) / 2 ) );
+						blocks.push( full );
+						reversePartyV1696.view( later ).draw( drawFrame, {
+							x,
+							y,
+							copy: ( key: string ) => interfaceSkin.text( key, hudCopy( key ) ),
+							rows: members.map( member => ({
+								gid: member.id,
+								name: member.name,
+								// The zone name the party matching window derives:
+								// the regioncode's zone text by sector key.
+								region: hudData?.zones[(hudData?.regionCodes[String( member.region )] ?? "") + "_01"] ??
+									"",
+								leader: member.id === game?.social?.leader
+							}) )
+						} );
+						endWindow( admission, "reverse-party" );
+					} else {
+						const admission = beginWindow(),
+							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
+						blocks.push( full );
+						paths.push( ...partyProposalAssets() );
+						quads.push(
+							...frameRing(
+								box.frame,
+								MESSAGE_FRAME,
+								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								full
+							)
 						);
-					} );
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						"reverse-window-close",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "reverse-party" );
+						quads.push(
+							...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full )
+						);
+						quads.push(
+							...text.quads(
+								hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
+								box.title,
+								full,
+								white,
+								{
+									hAlign: 1,
+									vAlign: 0
+								}
+							)
+						);
+						members.forEach( ( member, index ) => {
+							authoredLabeledButton(
+								reverseReturnButton( box.points[index]! ),
+								0,
+								0,
+								"reverse-party:" + member.id,
+								member.name
+							);
+						} );
+						authoredLabeledButton(
+							reverseReturnButton( box.refuse ),
+							0,
+							0,
+							"reverse-window-close",
+							hudCopy( "UIIT_CTL_CANCEL" )
+						);
+						endWindow( admission, "reverse-party" );
+					}
 				}
 				// Later-native (#3903): the user settings window the box's
 				// user row opens (v1.696 CNIFReversePortalUserSave, 0x2cb).
@@ -23057,7 +23265,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				================
 				*/
 				function exchangeWindow() {
-					const state = game?.exchange, root = hudData?.root.GDR_EXCHANGE, page = hudData?.windows.ifexchange;
+					const state = game?.exchange;
+					// Port-only, not native (v1.696 interface, #5118): the later
+					// window's size and page: the v1.696 ginterface root
+					// (GDR_EXCHANGE, 365x500) with the later resinfo page
+					// (resinfo\ifexchange.txt) when both are loaded, else the
+					// v1.150 pair unchanged. Asked for only while an exchange
+					// is open.
+					const later = state?.open && interfaceSkin.v1696() ? v1696Resources.window( "ifexchange" ) : null,
+						laterRoot = later ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
+						laterPage = !!(later && laterRoot);
+					const root = laterPage ? laterRoot : hudData?.root.GDR_EXCHANGE,
+						page = laterPage ? later : hudData?.windows.ifexchange;
 					if ( !state?.open || !root || !page ) {
 						exchangeHud.reset();
 						if ( goldDialog === "exchange" ) {
@@ -23086,7 +23305,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( root.text ) + (partner ? " - " + partner.name : ""),
 						"exchange-close"
 					);
-					nativePage( page, px, py, [ 11, 12, 15 ] );
+					// Port-only, not native (v1.696 interface, #5118): under the
+					// later page also skip its two runtime-state arts, records 153
+					// (GDR_EXCHANGE_USER_NAME, effect\icon\icon_effect1) and 155
+					// (GDR_EXCHANGE_USER_VISUAL_EFFECT, ch_red 128x128): their
+					// trigger is not traced, so the port leaves them out. The
+					// visual boxes and the text box draw as their authored
+					// chrome, empty (Open item).
+					nativePage( page, px, py, laterPage ? [ 11, 12, 15, 153, 155 ] : [ 11, 12, 15 ] );
 					for ( const id of [ 13, 14 ] ) authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
 					for (
 						const [rows, base, mine, locked] of [

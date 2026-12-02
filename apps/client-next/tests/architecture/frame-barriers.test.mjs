@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {verifyExecution} from '../../tools/verify-execution.mjs';
+import {verifyExecution} from '../../tools/check/verify-execution.mjs';
 test('native frame barriers require source seals, evidence and tests; unrelated async work stays forbidden',()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'sro-frame-barrier-'));
  const file='src/engine/runtime/runtime.ts',id=file+'#frame',source='async function frame() {}';

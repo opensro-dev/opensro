@@ -19,6 +19,13 @@ The ledger is void when the generators or this module's code change, and
 a portable entry on Windows is always read, since D3DX may replace it.
 SRO_BUILD_HASH_CACHE=0 reads everything, as before.
 
+A source whose stat moved but whose bytes did not (a re-extraction, a copy,
+a fresh checkout of the same archive) keeps its verdict once its bytes are
+read: the verdict is keyed by those bytes, so re-reading and re-validating
+its entry proves nothing new (#5204 item 7: run 9 spent 46.5 s here and
+generated nothing). The sweep says what it did and, when the ledger was
+void, why.
+
 ===========================================================================
 */
 import fs from "node:fs";
@@ -71,6 +78,8 @@ const LEDGER_VERSION = 1;
 const LEDGER_PATH = buildStatePath( "native-character-texture-ledger.json" );
 const HASH_CACHE_PATH = buildStatePath( "native-character-texture-hash-cache.json" );
 // The validation rules live in this file, so its bytes void the ledger.
+// The sweep's outcomes for one source, counted for its report line.
+const SWEEP_OUTCOMES = [ "byStat", "byDigest", "validated", "missing", "plain", "duplicate" ];
 const MODULE_DIGEST = createHash( "sha256" ).update( fs.readFileSync( fileURLToPath( import.meta.url ) ) ).digest(
 	"hex"
 );
@@ -296,13 +305,42 @@ bypassed.
 ================
 */
 export async function openTextureLedger( ledgerPath ) {
-	if ( fileHashCacheDisabled() ) return Object.create( null );
+	return (await readTextureLedger( ledgerPath )).verdicts;
+}
+
+/*
+================
+readTextureLedger
+
+The verdicts and, when they are void, why (ledgerVoidReason).
+================
+*/
+async function readTextureLedger( ledgerPath ) {
+	const verdicts = Object.create( null );
+	if ( fileHashCacheDisabled() ) return { verdicts, reason: "hash cache disabled" };
 	const parsed = await readJsonOrUndefined( ledgerPath );
-	if (
-		parsed?.format !== LEDGER_FORMAT || parsed?.version !== LEDGER_VERSION || !parsed.verdicts ||
-		parsed.module !== MODULE_DIGEST || JSON.stringify( parsed.generators ) !== JSON.stringify( GENERATOR_HASHES )
-	) return Object.create( null );
-	return Object.assign( Object.create( null ), parsed.verdicts );
+	const reason = ledgerVoidReason( parsed );
+	if ( !reason ) Object.assign( verdicts, parsed.verdicts );
+	return { verdicts, reason };
+}
+
+/*
+================
+ledgerVoidReason
+
+Why a parsed ledger cannot be used, or null when it can.
+================
+*/
+export function ledgerVoidReason( parsed ) {
+	if ( !parsed ) return "no ledger";
+	if ( parsed.format !== LEDGER_FORMAT || parsed.version !== LEDGER_VERSION || !parsed.verdicts ) {
+		return "another ledger format";
+	}
+	if ( parsed.module !== MODULE_DIGEST ) return "this module's code changed";
+	const moved = Object.keys( GENERATOR_HASHES ).filter( kind =>
+		parsed.generators?.[kind] !== GENERATOR_HASHES[kind]
+	);
+	return moved.length ? "generator code changed: " + moved.join( ", " ) : null;
 }
 
 /*
@@ -378,6 +416,95 @@ export async function pruneUnnamedTextures( verdicts, root = cacheRoot, now = Da
 
 /*
 ================
+heldVerdict
+
+A recorded verdict that still stands (verdictHolds), or null.
+================
+*/
+async function heldVerdict( verdict, sweep ) {
+	if ( !verdict ) return null;
+	return (await verdictHolds( verdict, sweep.hashCache, sweep.root )) ? verdict : null;
+}
+
+/*
+================
+sweepSource
+
+One DDJ's verdict for this sweep, and how it was reached: by its stat
+(not read), by its digest after a read (its stat moved, its bytes did
+not), validated against its entry, missing an entry, not a compressed
+source, or a duplicate of a source already seen. sweep holds the hash
+cache, the old verdicts, the new ones, the entries to generate, the
+digests seen and the cache folder.
+================
+*/
+export async function sweepSource( source, sweep ) {
+	const { hashCache, known, verdicts, seen } = sweep;
+	const sourceStat = await fs.promises.stat( source );
+	const knownDigest = hashCache.peekFileHash( source, sourceStat );
+	const byStat = knownDigest ? await heldVerdict( known[knownDigest], sweep ) : null;
+	if ( byStat ) {
+		verdicts[knownDigest] = byStat;
+		seen.add( knownDigest );
+		return "byStat";
+	}
+	const bytes = await fs.promises.readFile( source );
+	const digest = hashCache.noteFileBytes( source, sourceStat, bytes );
+	const byDigest = await heldVerdict( known[digest], sweep );
+	if ( byDigest ) {
+		verdicts[digest] = byDigest;
+		seen.add( digest );
+		return "byDigest";
+	}
+	if ( !compressedSource( bytes ) ) {
+		verdicts[digest] = { plain: true };
+		return "plain";
+	}
+	if ( seen.has( digest ) ) return "duplicate";
+	seen.add( digest );
+	return validateSource( source, bytes, digest, sweep );
+}
+
+/*
+================
+validateSource
+
+A compressed source with no standing verdict: validate its cached entry
+when there is one, and queue it for generation when there is none or it
+is a portable entry on Windows (pendingTextures decides).
+================
+*/
+async function validateSource( source, bytes, digest, sweep ) {
+	const cached = cachedEntry( bytes );
+	if ( cached ) {
+		const entry = await fs.promises.readFile( cached.target );
+		validateCharacterTexture( bytes, entry );
+		const targetStat = await fs.promises.stat( cached.target );
+		const targetSha256 = sweep.hashCache.noteFileBytes( cached.target, targetStat, entry );
+		sweep.verdicts[digest] = { kind: cached.kind, target: path.basename( cached.target ), targetSha256 };
+		// Only an entry that may be regenerated keeps its bytes in memory.
+		if ( cached.kind === D3DX || process.platform !== "win32" ) return "validated";
+	}
+	sweep.entries.push( { item: { source, bytes }, cached: cached?.kind ?? null } );
+	return cached ? "validated" : "missing";
+}
+
+/*
+================
+sweepReport
+
+The sweep's line: how many sources each path took, and why the ledger was
+void when it was. A slow sweep that generated nothing names its cause.
+================
+*/
+export function sweepReport( total, counts, ledgerReason ) {
+	const parts = SWEEP_OUTCOMES.filter( outcome => counts[outcome] ).map( outcome => counts[outcome] + " " + outcome );
+	return "Native character textures: " + total + " sources (" + (parts.join( ", " ) || "none") + "); ledger " +
+		(ledgerReason ?? "current");
+}
+
+/*
+================
 buildNativeCharacterTextures
 
 Generate missing content-addressed entries in one generator session (D3DX
@@ -392,48 +519,19 @@ cache and ledger files (tests and proofs).
 export async function buildNativeCharacterTextures( options = {} ) {
 	const hashCache = await openFileHashCache( options.hashCachePath ?? HASH_CACHE_PATH );
 	const ledgerPath = options.ledgerPath ?? LEDGER_PATH;
-	const known = await openTextureLedger( ledgerPath );
+	const { verdicts: known, reason: ledgerReason } = await readTextureLedger( ledgerPath );
 	const verdicts = Object.create( null );
 	await fs.promises.mkdir( cacheRoot, { recursive: true } );
 	const staging = await fs.promises.mkdtemp( path.join( cacheRoot, ".build-" ) );
 	try {
-		const entries = [], seen = new Set();
-		for ( const source of await listFiles( dataRoot, { extensions: [ ".ddj" ] } ) ) {
-			if ( !source.toLowerCase().endsWith( ".ddj" ) ) continue;
-			const sourceStat = await fs.promises.stat( source );
-			const knownDigest = hashCache.peekFileHash( source, sourceStat );
-			const verdict = knownDigest && known[knownDigest];
-			if ( verdict && (await verdictHolds( verdict, hashCache )) ) {
-				verdicts[knownDigest] = verdict;
-				seen.add( knownDigest );
-				continue;
-			}
-			const bytes = await fs.promises.readFile( source );
-			const digest = hashCache.noteFileBytes( source, sourceStat, bytes );
-			if ( !compressedSource( bytes ) ) {
-				verdicts[digest] = { plain: true };
-				continue;
-			}
-			if ( seen.has( digest ) ) continue;
-			seen.add( digest );
-			const cached = cachedEntry( bytes );
-			if ( cached ) {
-				const entry = await fs.promises.readFile( cached.target );
-				validateCharacterTexture( bytes, entry );
-				verdicts[digest] = {
-					kind: cached.kind,
-					target: path.basename( cached.target ),
-					targetSha256: hashCache.noteFileBytes(
-						cached.target,
-						await fs.promises.stat( cached.target ),
-						entry
-					)
-				};
-				// Only an entry that may be regenerated keeps its bytes in memory.
-				if ( cached.kind === D3DX || process.platform !== "win32" ) continue;
-			}
-			entries.push( { item: { source, bytes }, cached: cached?.kind ?? null } );
-		}
+		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot };
+		const counts = Object.fromEntries( SWEEP_OUTCOMES.map( outcome => [ outcome, 0 ] ) );
+		const sources = (await listFiles( dataRoot, { extensions: [ ".ddj" ] } )).filter( source =>
+			source.toLowerCase().endsWith( ".ddj" )
+		);
+		for ( const source of sources ) counts[await sweepSource( source, sweep )]++;
+		console.log( sweepReport( sources.length, counts, ledgerReason ) );
+		const entries = sweep.entries;
 		const pending = await pendingTextures( entries, process.platform, selectMipGenerator );
 		await saveSweep( { hashCache, ledgerPath, verdicts } );
 		const pruned = await pruneUnnamedTextures( verdicts );

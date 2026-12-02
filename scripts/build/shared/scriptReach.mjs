@@ -203,7 +203,7 @@ function parseModule( file, text ) {
 			const bindings = clause.namedBindings;
 			if ( bindings && ts.isNamespaceImport( bindings ) ) {
 				module.imports.set( bindings.name.text, { statement: index, target: from, imported: NAMESPACE } );
-			} else if ( bindings ) {
+			} else if ( bindings && ts.isNamedImports( bindings ) ) {
 				for ( const element of bindings.elements ) {
 					module.imports.set( element.name.text, {
 						statement: index,

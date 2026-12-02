@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { verifyOwnership } from "../../tools/verify-ownership.mjs";
+import { verifyOwnership } from "../../tools/check/verify-ownership.mjs";
 
 const bootstrap = "src/bootstrap.ts", root = "src/engine/runtime/root.ts";
 const child = "src/engine/runtime/child.ts", contract = "src/engine/runtime/private/types.ts";

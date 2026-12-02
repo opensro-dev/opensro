@@ -9,7 +9,8 @@ report under temp/artifacts/<name>. This module owns what they share: the
 report folder, the digest, loading a client source module the way Node
 runs it (type stripping through tests/helpers/native-source-loader.mjs,
 never a private esbuild bundle that could drift from what ships), running
-a verification check with its log, and writing the report.
+a verification check with its log, asking a native oracle (tools/native)
+for its answer to a check's cases, and writing the report.
 
 ===========================================================================
 */
@@ -26,6 +27,8 @@ export const CLIENT_ROOT = path.resolve( import.meta.dirname, "..", ".." );
 
 const ARTIFACTS = "temp/artifacts";
 const CHECK_TIMEOUT_MS = 120000;
+// A native oracle runs the original bytes over a check's cases under Unicorn.
+const ORACLE_TIMEOUT_MS = 60000;
 
 /*
 ================
@@ -90,6 +93,28 @@ export function runCheck( { args, python = false, folder, log } ) {
 		error: result.error?.message,
 		output
 	};
+}
+
+/*
+================
+runOracle
+
+Runs one tools/native Python oracle from the client root with input as
+JSON on stdin and returns its stdout parsed. A failed oracle throws with
+its stderr: a check without its oracle's answer proves nothing.
+================
+*/
+export function runOracle( script, input, args = [] ) {
+	const runner = pythonExecutable();
+	const result = spawnSync( runner.command, [ ...runner.args, script, ...args ], {
+		cwd: CLIENT_ROOT,
+		input: JSON.stringify( input ),
+		encoding: "utf8",
+		timeout: ORACLE_TIMEOUT_MS,
+		windowsHide: true
+	} );
+	if ( result.status !== 0 ) throw new Error( script + ": " + (result.error?.message ?? result.stderr) );
+	return JSON.parse( result.stdout );
 }
 
 /*

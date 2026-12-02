@@ -184,6 +184,10 @@ export function resolveSharedCacheRoot( env = process.env ) {
 }
 
 export const SHARED_CACHE_ROOT = resolveSharedCacheRoot();
+// The content caches named so far (sharedCachePath), as folded roots.
+const contentCacheRoots = new Set();
+// process.platform where two spellings name one folder.
+const WINDOWS = "win32";
 
 /*
 ================
@@ -197,7 +201,45 @@ key.
 ================
 */
 export function sharedCachePath( name, treeLocal, sharedRoot = SHARED_CACHE_ROOT ) {
-	return sharedRoot ? path.join( sharedRoot, name ) : treeLocal;
+	const root = sharedRoot ? path.join( sharedRoot, name ) : treeLocal;
+	contentCacheRoots.add( foldedPath( root ) );
+	return root;
+}
+
+/*
+================
+insideContentCache
+
+Whether file lies in a content cache this process has named
+(sharedCachePath). A build step's read tracker asks (build/graph/
+reads.mjs): what such a cache holds is decided by the key it is named
+by, and the step derived that key from its real inputs, so the cache's
+own files tell the step nothing more. Recorded as inputs they tied a
+lane's record to where the cache sits and to its pruning: 12,649 of two
+lanes' recorded reads were action store objects by absolute path
+(2026-12-02), so moving the store out of a staging, or pruning an
+object by age, would have run both lanes again (#5087).
+================
+*/
+export function insideContentCache( file ) {
+	const folded = foldedPath( file );
+	for ( const root of contentCacheRoots ) {
+		if ( folded === root || folded.startsWith( root + path.sep ) ) return true;
+	}
+	return false;
+}
+
+/*
+================
+foldedPath
+
+An absolute path as two spellings of one folder compare equal: lower
+case on Windows.
+================
+*/
+function foldedPath( file ) {
+	const resolved = path.resolve( file );
+	return process.platform === WINDOWS ? resolved.toLowerCase() : resolved;
 }
 
 /*

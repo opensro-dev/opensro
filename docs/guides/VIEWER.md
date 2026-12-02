@@ -89,7 +89,7 @@ so the viewer is a second start-up path inside the same tree:
   monster entity through the character presentation, so the model resolves and loads
   exactly as in the world. It frames the model, draws it as the inventory doll, reads the
   doll back, encodes the PNG and reports to the embedding page. It is a declared async and
-  `OffscreenCanvas` owner (`tools/verify-capabilities.mjs`), and its calls into the
+  `OffscreenCanvas` owner (`tools/check/verify-capabilities.mjs`), and its calls into the
   renderer and the presentation are declared in `execution-contract.json`.
 - Pure helpers: `foundation/ui/viewer-request.ts` (query and reasons),
   `foundation/rendering/viewer-camera.ts` (the camera that fits a box's eight corners to

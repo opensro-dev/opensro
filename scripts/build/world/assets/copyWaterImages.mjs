@@ -7,7 +7,7 @@ copyWaterImages.mjs - native asset compilation
 */
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { runPython } from "../../shared/pythonRun.mjs";
+import { runDeclaredPython } from "../../shared/pythonRun.mjs";
 import { rebuildRoot } from "../paths.mjs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -41,11 +41,13 @@ copyReferencedWaterImages
 export async function copyReferencedWaterImages( waterTextures ) {
 	const bumpTarget = path.join( imagePublicRoot, "Map_extracted", "water", "reflection-bump.png" );
 	await mkdir( path.dirname( bumpTarget ), { recursive: true } );
-	await runPython( [
-		path.join( rebuildRoot, "scripts/build/world/assets/water_bump.py" ),
-		path.join( imageSourceRoot, "Map_extracted", "skybox", "waterbump3.png" ),
-		bumpTarget
-	], { task: "native water bump conversion" } );
+	const bumpSource = path.join( imageSourceRoot, "Map_extracted", "skybox", "waterbump3.png" );
+	// The script reads the one source it is given.
+	await runDeclaredPython(
+		[ path.join( rebuildRoot, "scripts/build/world/assets/water_bump.py" ), bumpSource, bumpTarget ],
+		{ task: "native water bump conversion" },
+		{ reads: [ bumpSource ] }
+	);
 	// The Python step writes the bump map; this step owns it.
 	claimPublicFile( bumpTarget );
 	const publicPaths = [

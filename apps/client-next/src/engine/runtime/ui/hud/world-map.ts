@@ -63,18 +63,19 @@ import {
 	GUIDE_MONSTER,
 	GUIDE_TREE_ART,
 	MAP_CHROME_ART,
-	MAP_WINDOW_EXTENT,
+	MAP_CHROME_V1696_ART,
 	MAP_WINDOW_HEIGHT,
 	MAP_WINDOW_WIDTH,
 	createMapToolsHud,
+	mapFootDepth,
 	mapLeftReach,
 	mapPanel
 } from "./map-tools";
 
 // The M window is the v1.188 client's (worldmapguide.2dt, map-chrome.ts):
-// 650 x 422 with its foot frame reaching 34 below.
+// 650 x 422 with its foot frame reaching 34 below (53 under the v1.696
+// skin's deeper renewal foot).
 const WORLD_MAP_WIDTH = MAP_WINDOW_WIDTH, WORLD_MAP_HEIGHT = MAP_WINDOW_HEIGHT;
-const MAP_FOOT_DEPTH = MAP_WINDOW_EXTENT - MAP_WINDOW_HEIGHT;
 // Port-only, not native (screens below the native 800x600 minimum): the map
 // window shrinks to the screen, less this margin per side, and keeps the map
 // at native scale for panning; the generic window fit would otherwise draw
@@ -166,6 +167,10 @@ interface MapPaint {
 		hide(): void;
 	};
 	reverseScrollHud: { mapping(): boolean; menu(): number | null; };
+	// Port-only, not native (v1.696 interface, #5118): the renewal chrome
+	// (worldmapguide_renewal.2dt) with its quest row's note; null or
+	// undefined keeps the v1.188 chrome.
+	later?: { readonly questNote: string; } | null;
 	text: MapText;
 	resources: MapImages;
 	paths: string[];
@@ -585,13 +590,17 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				mapCenter = null;
 			}
 			const area: UiRect = input.bounds ?? [ 0, 0, w, h ];
+			// Port-only, not native (v1.696 interface, #5118): the renewal
+			// foot is deeper, so every reach below the window follows the
+			// skin's own depth (worldmapguide_renewal.2dt record 26).
+			const footDepth = mapFootDepth( !!input.later );
 			const mapWidth = Math.min(
 					mapSmall ? 268 : WORLD_MAP_WIDTH,
 					Math.max( 0, area[2] - COMPACT_MAP_MARGIN * 2 )
 				),
 				mapHeight = Math.min(
 					mapSmall ? 296 : WORLD_MAP_HEIGHT,
-					Math.max( 0, area[3] - COMPACT_MAP_MARGIN * 2 - MAP_FOOT_DEPTH )
+					Math.max( 0, area[3] - COMPACT_MAP_MARGIN * 2 - footDepth )
 				);
 			// The side tab, and the guide while it is open, stand left of
 			// the window: keep them on the screen where the area allows.
@@ -601,7 +610,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					Math.max( area[0], mapRight )
 				);
 			const mapLeft = Math.max( mapLeftMost, Math.min( mapX, mapRight ) ),
-				mapTop = Math.max( area[1], Math.min( mapY, area[1] + area[3] - mapHeight - MAP_FOOT_DEPTH ) );
+				mapTop = Math.max( area[1], Math.min( mapY, area[1] + area[3] - mapHeight - footDepth ) );
 			mapX = mapLeft;
 			mapY = mapTop;
 			if ( mapPage !== 0 && hover?.startsWith( HUNTING_AREA_PREFIX ) ) hover = null;
@@ -1102,7 +1111,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// frame demands. So all of the window's art, in every state, is
 			// demanded in the world, shut or open; demand is a set, so repeats
 			// are free. Chrome only: tiles stay out of the warm set (window-warm.ts).
+			// Port-only, not native (v1.696 interface, #5118): the renewal
+			// chrome's one new piece is demanded only while the skin is on.
 			if ( pose ) paths.push( ...MAP_CHROME_ART, ...GUIDE_TREE_ART );
+			if ( pose && input.later ) paths.push( ...MAP_CHROME_V1696_ART );
 			if ( panel === "Map" && hudData ) {
 				// Map tiles and icons stream in as a pan reveals them (demanded above, and
 				// absent textures simply do not draw). Gating admission on them disabled
@@ -1193,6 +1205,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					strings: hudData.strings,
 					levelNote: input.caveMaps?.monsterLevelNote,
 					offerUniqueSpawns: experimental.state().saved.uniqueSpawnPoints,
+					later: input.later,
 					icons: (mapProjection?.hits ?? []).map( hit => hit.rect ),
 					doors: pageIcons,
 					text,
@@ -1222,7 +1235,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				}
 				// The page tiles reach past the window through mapClip; the
 				// window rect is what the compact fit must measure.
-				endWindow( admission, "primary", [ mx, my, mw, mh + MAP_FOOT_DEPTH ] );
+				endWindow( admission, "primary", [ mx, my, mw, mh + footDepth ] );
 			}
 			return hover;
 		},

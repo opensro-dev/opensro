@@ -24,9 +24,9 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { createLimiter } from "../shared/asyncUtils.mjs";
-import { defineAction, outputPath } from "./action.mjs";
+import { defineAction, inputPath, outputPath } from "./action.mjs";
 import { dropRecord, keyOf, materialize, readRecord, storeOutputs } from "./store.mjs";
-import { trackReads } from "./reads.mjs";
+import { runDeclared, trackReads } from "./reads.mjs";
 
 /*
 ================
@@ -76,6 +76,27 @@ export function orderActions( specs ) {
 
 /*
 ================
+declaredReads
+
+What an action's run may read, for the scopes around it (reads.mjs
+runDeclared): its declared inputs and every file of its code closure,
+the Python a child process runs included. Its key covers exactly these
+(action.mjs), so a lane that ran the action depends on them whether it
+hit or ran. An action that discovers its reads does not contain its
+children: its record names only what its own readers saw.
+================
+*/
+async function declaredReads( store, action ) {
+	const code = [];
+	for ( const entry of action.code ) code.push( ...await store.codeFiles( entry ) );
+	return {
+		reads: [ ...action.inputs.map( name => inputPath( action, name ) ), ...code ],
+		contain: !action.discoverRoots
+	};
+}
+
+/*
+================
 runGraph
 
 Runs every action. options:
@@ -107,7 +128,7 @@ export async function runGraph( specs, options ) {
 			await earlier;
 			return reuse( action, key );
 		}
-		const done = (async () => {
+		const done = runDeclared( async () => {
 			const record = await readRecord( store, key, action );
 			if ( record ) {
 				return { hit: true, placed: await materialize( store, action, record ), result: record.result };
@@ -129,7 +150,7 @@ export async function runGraph( specs, options ) {
 				{ reads: undefined, result: await action.run( context ) };
 			await storeOutputs( store, action, key, { reads, result } );
 			return { hit: false, placed: action.outputs.length, result };
-		})();
+		}, await declaredReads( store, action ) );
 		byKey.set( key, done );
 		const outcome = await done;
 		return { key, ...outcome };

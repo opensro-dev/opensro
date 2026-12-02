@@ -32,7 +32,7 @@ import { exists, resolveOnDiskPath } from "../io.mjs";
 import { noteRead } from "../../graph/reads.mjs";
 import { generatedRoot } from "../paths.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
-import { runPython } from "../../shared/pythonRun.mjs";
+import { runDeclaredPython } from "../../shared/pythonRun.mjs";
 import { applyObjectTextureLevels } from "./objectTextureLevels.mjs";
 import { NTX_HEADER_BYTES, NTX_MAGIC, ntxContainer } from "../../textures/textureContainers.mjs";
 import { removeIdleEntries } from "../../shared/cacheRetention.mjs";
@@ -471,12 +471,13 @@ async function drainPendingJobs() {
 			);
 			await writeFile( manifestPath, JSON.stringify( manifest ), "utf8" );
 			try {
-				await runPython( [ ENCODER_PATH, "-Manifest", manifestPath ], {
+				// The encoder reads the manifest's sources, which this step hashed already.
+				await runDeclaredPython( [ ENCODER_PATH, "-Manifest", manifestPath ], {
 					task: "Encode block textures to NTX1 containers",
 					context: [
 						"Sources are authored DXT power-of-two DDJ/DDS files; targets are staged cache temporaries."
 					]
-				} );
+				}, { reads: manifest.map( item => item.source ) } );
 			} finally {
 				await rm( manifestPath, { force: true } );
 			}

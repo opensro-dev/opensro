@@ -41,7 +41,7 @@ import { buildSiegeFortressDataAsset } from "./data/buildSiegeFortressDataAsset.
 import { buildMissionPresentationAsset } from "./data/buildMissionPresentationAsset.mjs";
 import { buildNameFilterAsset } from "./data/buildNameFilterAsset.mjs";
 import { buildStallNetworkAssets } from "./data/buildStallNetworkAssets.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
+import { identifyImageDataRoots, runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildNativeLensResources } from "./shared/nativeLensResources.mjs";
 import { buildNativeCharacterTextures } from "./shared/nativeCharacterTextures.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
@@ -112,6 +112,7 @@ import {
 import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { pruneSharedActionStore } from "./graph/store.mjs";
+import { timedStep } from "./shared/timedStep.mjs";
 import { dailySweep } from "./shared/cacheSweep.mjs";
 import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
 
@@ -120,10 +121,10 @@ import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArch
 pruneBuildCachesStep
 
 The build's last step, once a day (shared/cacheSweep.mjs): the shared
-action store keeps only what a build used in the retention period, and
-this checkout's archive of superseded output
-(temp/archives/generated-artifacts) loses its day folders older than
-that.
+action store keeps only what a build used in the retention period (the
+store also sweeps at most once a day, #5204), and this checkout's
+archive of superseded output (temp/archives/generated-artifacts) loses
+its day folders older than that.
 ================
 */
 function pruneBuildCachesStep() {
@@ -224,6 +225,40 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 
 /*
 ================
+viewerPackPass
+
+The early pack pass, run at most once and only when a family asks for it.
+The production viewer (the monster portraits) reads packed assets even on
+a cold build, so the producers' output is published through the canonical
+pack pipeline before it starts. A build whose portraits all come from
+their cache starts no viewer and pays nothing: run 9 (2026-12-03) spent
+66 s on this pass every build (#5204 item 9). The families have not
+claimed their output yet, so the pass neither audits incomplete claims
+nor retires sidecars; the final pass lists their new art and rebuilds the
+changed packs. groupInputs are the pass's lists but the preload paths,
+which it reads from the tree as it stands when asked.
+================
+*/
+function viewerPackPass( steps, timed, groupInputs ) {
+	let pass = null;
+	return () => pass ??= publishForViewer( steps, timed, groupInputs );
+}
+
+/*
+================
+publishForViewer
+================
+*/
+async function publishForViewer( steps, timed, groupInputs ) {
+	const preload = await timed( "viewerUiImagePreload", () => steps.buildUiImagePreloadManifest() );
+	await steps.packTree( {
+		timed,
+		groupInputs: { ...groupInputs, uiImagePreloadPaths: preload.images.map( ( image ) => image.path ) }
+	} );
+}
+
+/*
+================
 buildSroResources
 
 Runs every producer in dependency order and returns their results.
@@ -236,21 +271,10 @@ after the publication. Without it every lane runs, as tests and focused callers 
 export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options = {} ) {
 	const log = options.log ?? console.log;
 	const stepTimings = [];
-	const timed = async ( label, task ) => {
-		const startedAt = performance.now();
-		log( `[resource-build] ${label}: start` );
-		try {
-			const result = await task();
-			const seconds = (performance.now() - startedAt) / 1000;
-			stepTimings.push( [ label, seconds ] );
-			log( `[resource-build] ${label}: done (${seconds.toFixed( 1 )}s)` );
-			return result;
-		} catch ( error ) {
-			const seconds = (performance.now() - startedAt) / 1000;
-			console.error( `[resource-build] ${label}: failed after ${seconds.toFixed( 1 )}s` );
-			throw error;
-		}
-	};
+	const timed = timedStep( "resource-build", {
+		log,
+		record: ( step, seconds ) => stepTimings.push( [ step, seconds ] )
+	} );
 	const resourceLaneCount = options.laneCount ?? buildJobs();
 	const runResourceTasks = ( tasks ) => mapWithConcurrency( tasks, resourceLaneCount, ( task ) => task() );
 	log( `[resource-build] worker lanes: ${resourceLaneCount}` );
@@ -263,6 +287,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// narrower duplicate passes below.
 	// The start-up steps always run; what they publish is part of every lane's
 	// upstream, so their claims are recorded for the lane memo.
+	// The full image pass is skipped while nothing it reads or writes has
+	// moved (imagePassStamp.mjs); this build's fingerprint says what moved.
+	identifyImageDataRoots( dataRootsHash );
 	const startupClaims = new Set();
 	const startup = ( task ) => options.laneMemo ? recordClaims( startupClaims, task ) : task();
 	await startup( () => timed( "nativeLensResources", () => steps.buildNativeLensResources() ) );
@@ -410,27 +437,18 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// EnterWorld v2 sends semantic ids only. This client projection is generated
 	// after NPC/item builders settle and owns every presentation resource path.
 	const missionPresentation = steps.buildMissionPresentationAsset();
-	// Portrait families render through the production viewer, which reads
-	// packed assets even on a cold build. Publish the current producer output
-	// through the canonical pack pipeline before starting that consumer. The
-	// families have not claimed their output yet, so this pass must neither
-	// audit incomplete claims nor retire sidecars. The final pass below lists
-	// their new art and rebuilds the changed packs.
-	const viewerUiImagePreload = await timed( "viewerUiImagePreload", () => steps.buildUiImagePreloadManifest() );
-	await steps.packTree( {
-		timed,
-		groupInputs: {
-			uiImagePreloadPaths: viewerUiImagePreload.images.map( ( image ) => image.path ),
-			missionMinimapTilePaths: missionMinimapTiles.map( ( tile ) => tile.publicPath ),
-			includeOutdoorWorld: Boolean( outdoorWorldRegion )
-		}
-	} );
 	// The focused families extend every producer's output (code-selected art,
 	// catalog patches, effect closures, world sky state) and read the data
 	// planes above (effect records and programs, skill and mastery data), so
 	// they run after all of them, each as its own ledger owner. One full build
-	// therefore makes a complete tree (families/looseFamilies.mjs).
-	const families = await timed( "families", () => steps.produceAllFamilies() );
+	// therefore makes a complete tree (families/looseFamilies.mjs). A family
+	// that starts the production viewer asks for the early pack pass first
+	// (viewerPackPass).
+	const ensureViewerPacks = viewerPackPass( steps, timed, {
+		missionMinimapTilePaths: missionMinimapTiles.map( ( tile ) => tile.publicPath ),
+		includeOutdoorWorld: Boolean( outdoorWorldRegion )
+	} );
+	const families = await timed( "families", () => steps.produceAllFamilies( log, { ensureViewerPacks } ) );
 	// Port-only: every native texture is published, so its ASTC variant for
 	// devices without BC is encoded now, before the packs are listed
 	// (textures/buildTextureVariants.mjs; cached by source digest).
