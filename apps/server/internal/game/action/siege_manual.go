@@ -39,6 +39,15 @@ guild.
 While a guild's camp stands, its members revive at it
 (fortress_revival.go). The camps go when the war ends.
 
+A destroyed camp no longer counts. The reference server's headquarters
+destruction looks the fallen camp's codename up in
+siegestructupgradedata and queues its third column on the same zone
+(STRUCTURE_HEADQUARTERS_01 becomes STRUCTURE_HEADQUARTERS_00, the site)
+with owner guild 0, the camp manual's own structure-add queue with the
+guild left empty. The guild's headquarters search (a headquarters type
+test, then the structure record's owner guild) then finds no camp of the
+guild: its members revive at a field gate and 0x18E8 no longer refuses.
+
 INFERENCE: the port does not stand the hit-point-less headquarters site
 as an object (enterworld/fortress_structures.go), so a vacant site zone
 is the native standing site, and a site whose camp the upgrade table
@@ -436,7 +445,8 @@ guildCamp
 
 The guild's standing camp in a fortress world (the native camp search
 walks the fortress's structures for a headquarters the guild owns, as
-the attackers' revival position does).
+the attackers' revival position does). A destroyed camp is skipped: the
+reference server turns it back into the guild-less site (file banner).
 ================
 */
 func (rt *Runtime) guildCamp(division string, fortressID uint32, guild int64) (monster.Instance, bool) {
