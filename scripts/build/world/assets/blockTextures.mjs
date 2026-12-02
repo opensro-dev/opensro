@@ -32,7 +32,7 @@ import { exists, resolveOnDiskPath } from "../io.mjs";
 import { noteRead } from "../../graph/reads.mjs";
 import { generatedRoot } from "../paths.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
-import { runDeclaredPython } from "../../shared/pythonRun.mjs";
+import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { applyObjectTextureLevels } from "./objectTextureLevels.mjs";
 import { NTX_HEADER_BYTES, NTX_MAGIC, ntxContainer } from "../../textures/textureContainers.mjs";
 import { removeIdleEntries } from "../../shared/cacheRetention.mjs";

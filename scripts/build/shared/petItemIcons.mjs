@@ -11,7 +11,7 @@ Full CIF builds and the focused pet-loot family share this publication step.
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runDeclaredPython } from "./pythonRun.mjs";
+import { runDeclaredPython } from "./declaredPython.mjs";
 import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
 import { publicRoot, rebuildRoot } from "../world/paths.mjs";
 import { PORT_ITEMS } from "./portItemRows.mjs";
