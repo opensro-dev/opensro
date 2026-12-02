@@ -18,14 +18,14 @@ changes a few browser types in src/; src/ is checked by `pnpm typecheck`.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { root } from "./project.mjs";
-import { publishWarmCaches, seedWarmCaches } from "./warm-cache.mjs";
+import { root } from "../project.mjs";
+import { publishWarmCaches, seedWarmCaches } from "../warm-cache.mjs";
 
 const TSC = path.join( root, "node_modules", "typescript", "bin", "tsc" );
 const LEDGER = path.join( root, "tests", "architecture", "test-type-debt.txt" );
 const LEDGER_HEADER = [
 	"# Node-side test files that still have type errors under tsconfig.tests.json.",
-	"# This ledger only shrinks: fix a file, then run `node tools/verify-test-types.mjs --update`."
+	"# This ledger only shrinks: fix a file, then run `node tools/check/verify-test-types.mjs --update`."
 ];
 
 /*
@@ -102,7 +102,7 @@ function main() {
 	}
 	if ( !update && cleared.length > 0 ) {
 		problems.push(
-			`${cleared.length} ledger entr(ies) are now clean or gone; run \`node tools/verify-test-types.mjs --update\`:\n` +
+			`${cleared.length} ledger entr(ies) are now clean or gone; run \`node tools/check/verify-test-types.mjs --update\`:\n` +
 				cleared.map( ( file ) => `\t${file}` ).join( "\n" )
 		);
 	}

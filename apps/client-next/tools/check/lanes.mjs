@@ -43,8 +43,8 @@ export const GATES = [
 	// The joint-longest gate: keys its own inputs (ui.ts's import closure,
 	// the tool, the committed census, the built assets) and reuses the
 	// last pass while they are unchanged (ui-action-census-gate.mjs).
-	[ "verify:ui-action-census", [ "tools/ui-action-census-gate.mjs" ] ],
-	[ "verify:test-types", [ "tools/verify-test-types.mjs" ] ],
+	[ "verify:ui-action-census", [ "tools/census/ui-action-census-gate.mjs" ] ],
+	[ "verify:test-types", [ "tools/check/verify-test-types.mjs" ] ],
 	[ "typecheck", [
 		path.join( clientRoot, "node_modules", "typescript", "bin", "tsc" ),
 		"--noEmit",
@@ -58,12 +58,12 @@ export const GATES = [
 		"tools/ui-gallery/tsconfig.json"
 	] ],
 	[ "verify:execution", [ "tools/execution/map.mjs" ] ],
-	[ "verify:ownership", [ "tools/verify-ownership.mjs" ] ],
-	[ "verify:dependencies", [ "tools/verify-dependencies.mjs" ] ],
+	[ "verify:ownership", [ "tools/check/verify-ownership.mjs" ] ],
+	[ "verify:dependencies", [ "tools/check/verify-dependencies.mjs" ] ],
 	[ "verify:allocations", [ "--expose-gc", "tools/perf/bench/ui-allocation-gauge.mjs" ] ],
-	[ "verify:ui-census", [ "tools/ui-census.mjs" ] ],
-	[ "verify:capabilities", [ "tools/verify-capabilities.mjs" ] ],
-	[ "verify:layout", [ "tools/verify-layout.mjs" ] ],
+	[ "verify:ui-census", [ "tools/census/ui-census.mjs" ] ],
+	[ "verify:capabilities", [ "tools/check/verify-capabilities.mjs" ] ],
+	[ "verify:layout", [ "tools/check/verify-layout.mjs" ] ],
 	[ "verify:retail-panels", [ "tools/audit/retail-panels.mjs" ] ],
 	[ "verify:delivery", [ "../../scripts/checks/check_asset_delivery.mjs" ] ],
 	[ "verify:item-sounds", [ "tools/generate/item-sounds.mjs" ] ],

@@ -4,7 +4,7 @@
 ui-action-census.mjs - every published control id, activated and recorded
 
 The action half of the ui.ts wave-0 census (#2515; the static half is
-tools/ui-census.mjs). For every scene in the catalogue below - the world
+tools/census/ui-census.mjs). For every scene in the catalogue below - the world
 HUD, every registered panel, and the service windows the panel sweep
 opens - the census settles a fresh fixture, reads the published control
 ids, and activates each one, recording the outcome: the session commands
@@ -30,8 +30,8 @@ checked-in table, `--check` (the default) rebuilds it and fails on any
 difference. On an expanded build (scripts/lib/expandedBuild.mjs: the
 Alexandria variant, Arabia's map guide rows) the published controls hold
 more than the native table, so the check there requires every committed
-scene, control and row to survive unchanged and lets added ones pass. Scenes build in parallel worker processes (`--scene <name>`
-runs one scene and prints its row), capped by census/workers.mjs so two
+scene, control and row to survive unchanged and lets added ones pass. Scenes build on long-lived worker processes (`--worker` takes scene
+names on stdin; `--scene <name>` runs one and prints its row), capped by census/workers.mjs so two
 checks on one PC cannot fan out into memory exhaustion (#2766); nothing
 in ui.ts moves under this tool.
 
@@ -42,23 +42,24 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
-import { pngSize } from "./census-reads.mjs";
-import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
-import "../tests/helpers/native-source-loader.mjs";
-import { censusWorkerCount } from "./census/workers.mjs";
-import { root } from "./project.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { pngSize } from "./reads.mjs";
+import { censusTable, censusText, censusVerdict } from "./verdict.mjs";
+import "../../tests/helpers/native-source-loader.mjs";
+import { censusWorkerCount } from "./workers.mjs";
+import { root } from "../project.mjs";
 
-const { createUi } = await import( "../src/engine/runtime/ui/ui.ts" );
-const { uiPanels } = await import( "../src/engine/foundation/ui/panels.ts" );
-const { emptyStall, stallRequest } = await import( "../src/engine/foundation/gameplay/stall.ts" );
-const { fortressPacket } = await import( "../src/engine/foundation/gameplay/fortress.ts" );
+const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
+const { uiPanels } = await import( "../../src/engine/foundation/ui/panels.ts" );
+const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
+const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import(
-	"../src/engine/foundation/gameplay/fortress-production.ts"
+	"../../src/engine/foundation/gameplay/fortress-production.ts"
 );
-const { academyBootstrap } = await import( "../src/engine/foundation/gameplay/academy.ts" );
+const { academyBootstrap } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 
 const CENSUS_PATH = path.join( root, "tests/runtime/ui-action-census.json" );
 const KEYS = [ "Escape", "Enter", "F1", "F2", "F3", "F4", "KeyR" ];
@@ -69,6 +70,104 @@ const WORKERS = censusWorkerCount();
 // the census gate keys each scene on them, and a build that moves only
 // other files reuses the scene (#4337).
 const requested = new Set();
+
+// Published bytes by path, null for a miss. Every fixture rebuild asked
+// the disk again for the same few hundred files, and those reads were
+// most of a scene's time; the build does not change under a census run,
+// so one read per process is the same bytes.
+const publishedBytes = new Map();
+
+const WORKER_FLAG = "--worker";
+const WORKER_ERROR_TAIL = 2000; // characters of a failed worker's stderr kept
+const FIXTURE_ASSET_SLOTS = 8; // requests the fixture admits at once
+const DELIVERED_AS_BYTES = [ ".json", ".txt", ".texture" ];
+const IMAGE_SUFFIX = ".png";
+const JSON_SUFFIX = ".json";
+
+/*
+================
+readPublished
+
+Loose or packed, as the client would load it; null for a miss.
+================
+*/
+function readPublished( file ) {
+	if ( publishedBytes.has( file ) ) return publishedBytes.get( file );
+	let bytes = null;
+	try {
+		const read = readPublishedAssetBytesSync( file );
+		bytes = Buffer.from( read.buffer.slice( read.byteOffset, read.byteOffset + read.byteLength ) );
+	} catch {
+		bytes = null;
+	}
+	publishedBytes.set( file, bytes );
+	return bytes;
+}
+
+/*
+================
+delivery
+
+What the fixture hands the UI for one path: the bytes, a PNG's size
+(the census never decodes pixels), an absent marker for a missing JSON
+file, or undefined for anything the UI is never given.
+================
+*/
+function delivery( file ) {
+	const bytes = readPublished( file );
+	if ( bytes === null ) return file.endsWith( JSON_SUFFIX ) ? { absent: true } : undefined;
+	if ( DELIVERED_AS_BYTES.some( suffix => file.endsWith( suffix ) ) ) return bytes;
+	if ( file.endsWith( IMAGE_SUFFIX ) ) return imageOf( bytes );
+	return undefined;
+}
+
+/*
+================
+imageOf
+
+A PNG's size as an image the UI can close; undefined when the header does
+not read, which the fixture treats like a missing image.
+================
+*/
+function imageOf( bytes ) {
+	try {
+		return { image: { ...pngSize( bytes ), close() {} } };
+	} catch {
+		return undefined;
+	}
+}
+
+/*
+================
+requestAsset
+================
+*/
+function requestAsset( deliveries, url ) {
+	const id = ++deliveries.nextId, file = decodeURIComponent( new URL( url ).pathname );
+	requested.add( file );
+	const value = delivery( file );
+	if ( value !== undefined ) deliveries.pending.set( id, value );
+	return id;
+}
+
+/*
+================
+takeAsset
+
+Every fixture gets the same ArrayBuffer for the same file, as nothing in
+the UI writes into what it takes. That identity is what lets the HUD's
+byte-keyed decode memo (hud/resources.ts catalogueByBytes) serve a
+rebuilt fixture instead of decoding the skill catalogue again.
+================
+*/
+function takeAsset( deliveries, id ) {
+	const value = deliveries.pending.get( id );
+	deliveries.pending.delete( id );
+	if ( !value ) return null;
+	if ( value.absent ) return { kind: "error", id, error: "absent", absent: true };
+	if ( value.image ) return { kind: "image", id, image: value.image };
+	return { kind: "bytes", id, buffer: value.buffer };
+}
 
 // ============================================================================
 // The fixture: ui-fixture.mjs's asset delivery without the text-run
@@ -85,56 +184,16 @@ the session commands it sends.
 ================
 */
 function censusFixture( commands ) {
-	const pending = new Map();
-	let nextId = 0;
+	const deliveries = { pending: new Map(), nextId: 0 };
 	const ui = createUi( {
 		assets: {
-			available: () => 8,
+			available: () => FIXTURE_ASSET_SLOTS,
 			// The census inventories the published build's full UI; the HD
 			// row (#2800) is listed while a set is published, as here.
 			hdAvailable: () => true,
-			take: id => {
-				const bytes = pending.get( id );
-				pending.delete( id );
-				return bytes?.absent ?
-					{ kind: "error", id, error: "absent", absent: true } :
-					bytes?.image ?
-					{ kind: "image", id, image: bytes.image } :
-					bytes ?
-					{
-						kind: "bytes",
-						id,
-						buffer: bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength )
-					} :
-					null;
-			},
-			request: url => {
-				const id = ++nextId, path = decodeURIComponent( new URL( url ).pathname );
-				requested.add( path );
-				try {
-					// Loose or packed, as the client would load it; a miss throws.
-					const bytes = readPublishedAssetBytesSync( path );
-					if ( path.endsWith( ".json" ) || path.endsWith( ".txt" ) || path.endsWith( ".texture" ) ) {
-						pending.set( id, bytes );
-					} else if ( path.endsWith( ".png" ) ) {
-						pending.set( id, {
-							image: {
-								...pngSize( bytes ),
-								/*
-								================
-								close
-								================
-								*/
-								close() {}
-							}
-						} );
-					}
-				} catch {
-					if ( path.endsWith( ".json" ) ) pending.set( id, { absent: true } );
-				}
-				return id;
-			},
-			cancel: id => pending.delete( id )
+			take: id => takeAsset( deliveries, id ),
+			request: url => requestAsset( deliveries, url ),
+			cancel: id => deliveries.pending.delete( id )
 		},
 		commands,
 		publish: () => {},
@@ -588,53 +647,91 @@ function censusScene( name ) {
 ================
 buildScenes
 
-{ name: { census, reads } } for the named scenes, WORKERS at a time.
+{ name: { census, reads } } for the named scenes, on at most WORKERS
+long-lived worker processes.
 ================
 */
 async function buildScenes( names ) {
-	const scenes = {};
-	let next = 0;
-	async function worker() {
-		while ( next < names.length ) {
-			const name = names[next++];
-			scenes[name] = await runSceneWorker( name );
-		}
-	}
-	await Promise.all( Array.from( { length: Math.min( WORKERS, names.length ) }, worker ) );
+	const scenes = {}, queue = [ ...names ];
+	const count = Math.min( WORKERS, names.length );
+	await Promise.all( Array.from( { length: count }, () => runWorker( queue, scenes ) ) );
 	return scenes;
 }
 
 /*
 ================
-runSceneWorker
+runWorker
 
-One scene in a child process, so scenes build in parallel and one
-scene's cost never serialises the rest.
+One worker process that takes scenes from the shared queue one at a time
+until it is empty. A worker keeps its loaded UI modules and its published
+bytes between scenes: loading them was a cold second per scene, and the
+reads were most of a scene's time. Each result is one line of JSON.
 ================
 */
-function runSceneWorker( name ) {
+function runWorker( queue, scenes ) {
 	return new Promise( ( resolvePromise, rejectPromise ) => {
-		const child = spawn(
-			process.execPath,
-			[ fileURLToPath( import.meta.url ), "--scene", name ],
-			{ stdio: [ "ignore", "pipe", "pipe" ] }
-		);
-		let out = "", err = "";
-		child.stdout.on( "data", chunk => out += chunk );
-		child.stderr.on( "data", chunk => err += chunk );
+		const child = spawn( process.execPath, [ fileURLToPath( import.meta.url ), WORKER_FLAG ], {
+			stdio: [ "pipe", "pipe", "pipe" ]
+		} );
+		const pool = { child, queue, scenes, current: null, err: "" };
+		child.stderr.on( "data", chunk => pool.err = (pool.err + chunk).slice( -WORKER_ERROR_TAIL ) );
+		readline.createInterface( { input: child.stdout } ).on( "line", line => acceptScene( pool, line ) );
 		child.on( "error", rejectPromise );
 		child.on( "close", code => {
-			if ( code !== 0 ) {
-				rejectPromise( new Error( `scene ${name} failed (${code}): ${err.slice( -2000 )}` ) );
-				return;
-			}
-			try {
-				resolvePromise( JSON.parse( out ) );
-			} catch {
-				rejectPromise( new Error( `scene ${name} printed no census: ${out.slice( -500 )}` ) );
-			}
+			if ( code === 0 && pool.current === null ) resolvePromise();
+			else rejectPromise( new Error( `scene ${pool.current} failed (${code}): ${pool.err}` ) );
 		} );
+		dispatch( pool );
 	} );
+}
+
+/*
+================
+dispatch
+
+Hand the worker the next scene, or close its input when none is left.
+================
+*/
+function dispatch( pool ) {
+	if ( !pool.queue.length ) {
+		pool.current = null;
+		pool.child.stdin.end();
+		return;
+	}
+	pool.current = pool.queue.shift();
+	pool.child.stdin.write( pool.current + "\n" );
+}
+
+/*
+================
+acceptScene
+================
+*/
+function acceptScene( pool, line ) {
+	try {
+		pool.scenes[pool.current] = JSON.parse( line );
+	} catch {
+		pool.child.kill();
+		return;
+	}
+	dispatch( pool );
+}
+
+/*
+================
+serveScenes
+
+The worker side: census each scene named on stdin. The reads are this
+scene's alone: the set restarts with every scene, and a cached file is
+still recorded each time a fixture requests it.
+================
+*/
+async function serveScenes() {
+	for await ( const name of readline.createInterface( { input: process.stdin } ) ) {
+		requested.clear();
+		const census = censusScene( name );
+		process.stdout.write( JSON.stringify( { census, reads: [ ...requested ].sort() } ) + "\n" );
+	}
 }
 
 /*
@@ -644,6 +741,10 @@ main
 */
 async function main() {
 	const args = process.argv.slice( 2 );
+	if ( args.includes( WORKER_FLAG ) ) {
+		await serveScenes();
+		return;
+	}
 	const sceneAt = args.indexOf( "--scene" );
 	if ( sceneAt >= 0 ) {
 		const name = args[sceneAt + 1];

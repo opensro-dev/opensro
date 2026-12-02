@@ -3,7 +3,7 @@
 
 ui-census-refresh.test.mjs - the daily census refresh's decisions
 
-#4337 item 21: the refresh runner (tools/ui-action-census-refresh.mjs)
+#4337 item 21: the refresh runner (tools/census/ui-action-census-refresh.mjs)
 keeps the committed census from ever being found stale at release time.
 These tests pin its decision table on synthetic facts - no census run,
 no git, no GitHub: a gate pass does nothing, an open refresh PR
@@ -22,7 +22,7 @@ import {
 	refreshBranchName,
 	refreshPrBody,
 	refreshPrTitle
-} from "../../tools/ui-action-census-refresh.mjs";
+} from "../../tools/census/ui-action-census-refresh.mjs";
 
 test("decision: a gate pass means the census is current, whatever else holds", () => {
 	assert.equal(
