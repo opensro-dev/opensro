@@ -324,7 +324,7 @@ describe( "the test runner", { concurrency: true }, () => {
 		}
 	});
 
-	test("worker counts keep the key, and a key with no records names what moved", async () => {
+	test("worker counts and unnamed variables keep the key, and a key with no records names what moved", async () => {
 		// r204l's release added SRO_CENSUS_JOBS=10: under a fresh key all 910
 		// client test files reran (637 s) and the log said only "0 reused".
 		const suite = path.join( root, "temp", `test-cache-speed-${process.pid}` );
@@ -339,6 +339,13 @@ describe( "the test runner", { concurrency: true }, () => {
 				await runSuite( suite, { SRO_CENSUS_JOBS: "10", SRO_BUILD_JOBS: "3" } ),
 				{ status: 0, reused: 1, ran: 0, failed: 0 },
 				"a worker count is no test input"
+			);
+			// An operator machine's folder variable, named by no checked-in
+			// file (built here at run time so this file does not name it).
+			assert.deepEqual(
+				await runSuite( suite, { ["SRO_" + "UNNAMED_MACHINE_FOLDER"]: "D:/elsewhere" } ),
+				{ status: 0, reused: 1, ran: 0, failed: 0 },
+				"a variable no code names is no test input"
 			);
 			const flagged = await runRunner( suite, { SRO_ARABIA: "on" } );
 			assert.match(

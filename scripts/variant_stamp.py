@@ -59,6 +59,7 @@ import tree_scan
 import variant_settle
 from prepare_client_resources import file_digest
 from sro_paths import REPO_ROOT, tree_state_root, trees_overlap
+from named_variables import is_named_variable
 import build_env
 
 STAMP_FORMAT = "sro-variant-stamp"
@@ -85,8 +86,8 @@ IGNORED_ENV = SPEED_VARIABLES | frozenset(("SRO_GENERATED_ROOT", "SRO_SERVER_GAM
 ENV_PREFIX = "SRO_"
 # The importers' source variables, by their naming convention:
 # SRO_VSRO_ROOT, SRO_V1696_ROOT, SRO_AVATARS_ZIP, SRO_*_DATABASE,
-# SRO_ARABIA_NESTS. A machine variable such as SRO_HOME names the whole
-# project folder and is never walked.
+# SRO_ARABIA_NESTS. A machine variable (the project folder) is named by no
+# checked-in code and is never walked.
 SOURCE_VARIABLE = re.compile(r"SRO_\w+_(?:ROOT|ZIP|DATABASE|NESTS)")
 # The roots that name the asset build's trees and caches, not the variant's sources.
 OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", SHARED_CACHE_ROOT_ENV))
@@ -275,7 +276,8 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 		"code": code_hash() if code is None else code,
 		"env": {
 			key: hashlib.sha256(environ[key].encode("utf-8")).hexdigest()
-			for key in sorted(environ) if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV
+			for key in sorted(environ)
+			if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV and is_named_variable(REPO_ROOT, key)
 		},
 		"arguments": {
 			"native": str(Path(native).resolve()),

@@ -27,6 +27,9 @@ MANIFEST = ".opensro-alexandria-variant.json"
 # A later time than any file in the scratch tree, in nanoseconds.
 LATER_NS = 4_000_000_000_000_000_000
 SECRET = "webhook-secret-value"
+# An operator machine's folder variable. Built at run time: spelled here as
+# one literal, this file would name it and make it a key input.
+MACHINE_VARIABLE = "SRO_" + "UNNAMED_MACHINE_FOLDER"
 
 
 class Stamp(unittest.TestCase):
@@ -51,7 +54,7 @@ class Stamp(unittest.TestCase):
 			arabia_import.NESTS_ENV: str(self.write(root / "nests.json", b"[]")),
 			"SRO_GAME_ROOT": str(self.variant),
 			"SRO_X_WEBHOOK": SECRET,
-			"SRO_HOME": str(self.write(root / "home" / "notes.txt", b"machine").parent),
+			MACHINE_VARIABLE: str(self.write(root / "home" / "notes.txt", b"machine").parent),
 			"SRO_BUILD_JOBS": "15"
 		}
 		variant_settle.settle(self.variant, 2)
@@ -112,7 +115,15 @@ class Stamp(unittest.TestCase):
 	def test_only_importer_source_variables_are_walked(self):
 		sources = self.inputs()["sources"]
 		self.assertIn(str(Path(self.env["SRO_V1696_ROOT"]).resolve()), sources)
-		self.assertNotIn(str(Path(self.env["SRO_HOME"]).resolve()), sources)
+		self.assertNotIn(str(Path(self.env[MACHINE_VARIABLE]).resolve()), sources)
+
+	# A variable no checked-in code names cannot change the variant: a new
+	# or moved machine folder never makes it stale (#5038), a named flag does.
+	def test_only_named_variables_are_inputs(self):
+		moved = {**self.env, MACHINE_VARIABLE: str(Path(self.temp.name) / "elsewhere")}
+		self.assertEqual(self.stale(moved), [])
+		self.assertNotIn(MACHINE_VARIABLE, self.inputs()["env"])
+		self.assertIn("SRO_ALEXANDRIA", self.inputs()["env"])
 
 	# The asset build's content cache is written by every build; walking
 	# it as a source rebuilt r203's variant on each release.

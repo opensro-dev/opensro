@@ -50,7 +50,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pe_image import PEImage
-from revtool_paths import DATA_DIR, DEFAULT_BINARY
+from revtool_paths import DATA_DIR, DEFAULT_BINARY, project_path
 import revtool_pipe
 
 SEED_FORMAT = "sro-revtool-seed"
@@ -677,7 +677,8 @@ def cmd_seed_apply(args, con):
 		raise SystemExit(
 			f"error: binary sha256 {digest} != seed {payload['binary_sha256']}; "
 			"the seed only describes its own binary")
-	rzdb = args.rzdb or os.path.splitext(args.seed)[0] + ".rzdb"
+	# A bare name, and the default (the seed's name), live in DATA_DIR.
+	rzdb = project_path(args.rzdb or os.path.splitext(os.path.basename(args.seed))[0] + ".rzdb")
 	if os.path.exists(rzdb) and not args.force:
 		raise SystemExit(f"error: {rzdb} exists; pass --force to replace it")
 	started = time.monotonic()

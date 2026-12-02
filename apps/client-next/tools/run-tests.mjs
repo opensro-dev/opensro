@@ -48,6 +48,7 @@ import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
+import { isNamedVariable } from "../../../scripts/lib/namedVariables.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
 // 3: ids relative to the built tree and the other location roots, whose
@@ -225,7 +226,10 @@ function cacheKey() {
 		// A fresh lock token must not discard every unchanged test pass.
 		Object.keys( process.env ).filter( key =>
 			(key.startsWith( "SRO_" ) && key !== "SRO_CHECK_FORCE" && !key.startsWith( "SRO_TEST_" ) &&
-					!key.startsWith( "SRO_REBUILD_LOCK_" ) && !SPEED_VARIABLES.has( key ) ||
+					!key.startsWith( "SRO_REBUILD_LOCK_" ) && !SPEED_VARIABLES.has( key ) &&
+					// A variable no checked-in code names is a machine's, never a
+					// test input (scripts/lib/namedVariables.mjs).
+					isNamedVariable( repoRoot, key ) ||
 				ENV_KEYS.includes( key )) &&
 			// A blank location variable is unset, and an unset one has no entry.
 			!(LOCATION_VARIABLES.has( key ) && !locationPresence( process.env[key] ))

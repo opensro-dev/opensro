@@ -24,8 +24,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
+
+// upgradeBackupPattern names the full copy each committed upgrade keeps.
+const upgradeBackupPattern = "state.before-upgrade-*.db"
+
+// upgradeBackupsKept is how many of those copies survive a successful
+// upgrade, the new one included. Without a bound every release added one:
+// the owner's shard held 22 (172 MB, the oldest from October) when #5038
+// found them, and the owner kept the newest three.
+const upgradeBackupsKept = 3
 
 // UpgradeFromVersion is the oldest schema the offline upgrade converts.
 // Release admission treats it as an inclusive lower bound, not one version.
@@ -110,7 +120,8 @@ var ErrAuthorityCurrent = errors.New("authority upgrade: already in the current 
 UpgradeAuthority
 
 Without commit this validates the source and its exclusive ownership only.
-With commit it returns the retained backup path, including on a later failure.
+With commit it returns the retained backup path, including on a later failure;
+a validated commit keeps only the newest upgradeBackupsKept such copies.
 Account currencies start absent (zero); no character or inventory is rewritten.
 An authority already in the current format answers ErrAuthorityCurrent after
 the same validation, never a second upgrade.
@@ -175,7 +186,7 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 		return "", nil
 	}
 	// A unique, restrictive file prevents replacing any prior recovery copy.
-	backup, err := os.CreateTemp(dir, "state.before-upgrade-*.db")
+	backup, err := os.CreateTemp(dir, upgradeBackupPattern)
 	if err != nil {
 		return "", err
 	}
@@ -231,5 +242,46 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if _, err := loadDB(db, CurrentVersion, CurrentLayoutVersion, 0); err != nil {
 		return backupPath, fmt.Errorf("authority upgrade committed, validation failed; retain backup %s: %w", backupPath, err)
 	}
+	pruneUpgradeBackups(dir, backupPath)
 	return backupPath, nil
+}
+
+/*
+================
+pruneUpgradeBackups
+
+Keeps the newest upgradeBackupsKept pre-upgrade copies, the one just made
+always among them, and removes the older ones. It runs only after a
+validated commit, so a failed upgrade never loses a recovery copy. A copy
+that cannot be removed now is removed by the next upgrade: the cleanup
+never fails a committed upgrade.
+================
+*/
+func pruneUpgradeBackups(dir, current string) {
+	paths, err := filepath.Glob(filepath.Join(dir, upgradeBackupPattern))
+	if err != nil {
+		return
+	}
+	type backupFile struct {
+		path     string
+		modified time.Time
+	}
+	older := make([]backupFile, 0, len(paths))
+	for _, path := range paths {
+		if path == current {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		older = append(older, backupFile{path, info.ModTime()})
+	}
+	sort.Slice(older, func(i, j int) bool { return older[i].modified.After(older[j].modified) })
+	for i, file := range older {
+		if i < upgradeBackupsKept-1 {
+			continue
+		}
+		_ = os.Remove(file.path)
+	}
 }

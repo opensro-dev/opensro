@@ -114,6 +114,26 @@ def resolve_default_binary():
 
 
 
+def project_path(name):
+	"""
+	Where a rizin project named on the command line lives. A bare file
+	name is revtool's own data and goes to DATA_DIR: the quick start's
+	`--rzdb SRO_Client.rzdb`, run from the main checkout, left two 64 MB
+	projects in its root (#5038). A name with a folder, or an absolute
+	one, is taken as given. A project still sitting under the bare name
+	in the current folder is refused with where to move it, rather than
+	silently replaced by a fresh analysis.
+	"""
+	if not name or os.path.isabs(name) or os.path.dirname(name):
+		return name
+	target = os.path.join(DATA_DIR, name)
+	if not os.path.exists(target) and os.path.exists(name):
+		raise SystemExit(f"error: {os.path.abspath(name)} is a project outside revtool's data; "
+			f"move it to {target}")
+	os.makedirs(DATA_DIR, exist_ok=True)
+	return target
+
+
 DEFAULT_BINARY = resolve_default_binary()
 
 REVTOOL_SCHEMA_VERSION = 2
