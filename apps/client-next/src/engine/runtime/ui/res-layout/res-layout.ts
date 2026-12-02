@@ -33,6 +33,7 @@ import {
 	resLayoutFrameParts,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
+	RES_LAYOUT_V1696_IMAGE_ROOT,
 	type ResLayout,
 	type ResLayoutImages,
 	type ResLayoutControl
@@ -513,9 +514,14 @@ function drawFramed( draw: ControlDraw ) {
 drawStatic
 
 CNIFStatic: the text in the owner's tint, else the authored colour.
+Port-only, not native (v1.696 interface, #5118): a later CNIFStatic
+draws its texture under its text.
 ================
 */
 function drawStatic( draw: ControlDraw ) {
+	if ( draw.images?.root === RES_LAYOUT_V1696_IMAGE_ROOT ) {
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
+	}
 	const value = controlText( draw );
 	if ( !value ) return;
 	const color = draw.tint ?? controlColor( draw.control.color );

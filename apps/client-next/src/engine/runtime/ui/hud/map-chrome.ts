@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-map-chrome.ts - the v1.188 M window's chrome
+map-chrome.ts - the M window's chrome
 
 The later native client draws its world map window from
 res_ui/worldmapguide.2dt (the pinned v1.188 archive): a 650 x 422
@@ -12,6 +12,13 @@ globe and the follow pin at the panel's top right, the floor spinner
 under them, and the side tab that opens the guide panel at the
 window's left. This module places and paints all of it; the map tools
 own the state each piece shows (follow mode, filter, floor, guide).
+
+Under the v1.696 interface the same pieces take the renewal's own
+geometry (worldmapguide_renewal.2dt, root 610 at 334,123): a deeper
+foot frame with a quest row under the monster row, the globe, pin and
+spinner one row lower, and the guide tabs at their authored place.
+Both geometries are this module's top constant pair; the paint record
+carries the one its caller chose.
 
 Positions are the layout's own, relative to the window's top left. A
 window narrower or shorter than 650 x 422 (the compact phone layout)
@@ -58,36 +65,80 @@ const WHITE = [ 1, 1, 1, 1 ] as const;
 const BLACK = [ 0, 0, 0, 1 ] as const;
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 
+// The renewal foot frame's own art (worldmapguide_renewal.2dt id 26,
+// wmap_wnd_bottom_bigframe), the one chrome piece the later client
+// republishes; every other texture keeps the v1.188 path.
+const V1696_WMAP = "/assets/images/v1696/interface/worldmap/";
+const FOOT_FRAME_V1696 = V1696_WMAP + "wmap_wnd_bottom_bigframe.png";
 // The window (CNIFWorldMap id 28) and its map panel.
 export const MAP_WINDOW_WIDTH = 650;
 export const MAP_WINDOW_HEIGHT = 422;
 const PANEL_LEFT = 5, PANEL_TOP = 33, PANEL_RIGHT = 5, PANEL_BOTTOM = 5;
-// The foot frame (id 26) at 0,412, 652 x 44: two wider than the window
-// and 34 below it, so the window with its foot spans 456.
-const FOOT: UiRect = [ 0, 412, 652, 44 ];
-export const MAP_WINDOW_EXTENT = FOOT[1] + FOOT[3];
-// The level note (id 30) and its checkbox (id 31) on the foot. The note
-// stands one row below its layout rect, as map1 shows the text (our
-// glyphs centre one higher than the client's in the same rect).
-const NOTE: UiRect = [ 23, 429, 583, 10 ];
-const CHECK: UiRect = [ 614, 426, 16, 16 ];
+// Port-only, not native (v1.696 interface, #5118): the renewal geometry
+// beside the v1.188 one; the caller's paint record picks its own.
+export const V1188_CHROME: MapChromeGeometry = {
+	// The foot frame (id 26) at 0,412, 652 x 44: two wider than the window
+	// and 34 below it, so the window with its foot spans 456.
+	foot: [ 0, 412, 652, 44 ],
+	footArt: FOOT_FRAME,
+	// The level note (id 30) and its checkbox (id 31). The note stands one
+	// row below its layout rect 428, as map1 shows the text (our glyphs
+	// centre one higher than the client's in the same rect).
+	note: [ 23, 429, 583, 10 ],
+	check: [ 614, 426, 16, 16 ],
+	// No quest row: the v1.188 foot lists monsters alone.
+	quest: null,
+	// The globe (id 6) and the pin (id 20).
+	globe: [ 567, 39, 36, 36 ],
+	pin: [ 605, 39, 36, 36 ],
+	// The floor spinner (id 4): its black box, up (22), label (27), down
+	// (24). The layout gives the box 611,89 29x47; map2 shows black only
+	// from the up arrow's top row to the down arrow's bottom row, 28 wide.
+	spinBox: [ 611, 90, 28, 45 ],
+	spinUp: [ 612, 90, 28, 12 ],
+	spinLabel: [ 615, 106, 23, 17 ],
+	spinDown: [ 612, 123, 28, 12 ],
+	// The renewal's guide tabs (worldmapguide_renewal ids 335 and 336)
+	// stand at 17 and 77; v1.188 builds them in code three to the right
+	// (20 and 80), where map1 shows them.
+	areaTab: [ 20, 8, 56, 24 ],
+	monsterTab: [ 80, 8, 56, 24 ],
+	extent: 456
+};
+export const V1696_CHROME: MapChromeGeometry = {
+	// The renewal foot (id 26, wmap_wnd_bottom_bigframe) at 0,412, 650 x
+	// 63: the window's own width and 53 below it, so the window with its
+	// foot spans 475.
+	foot: [ 0, 412, 650, 63 ],
+	footArt: FOOT_FRAME_V1696,
+	// The monster row keeps the v1.188 rects (records 30 and 31, authored
+	// at the same numbers as v1.188's 428 and 614,426).
+	note: [ 23, 429, 583, 10 ],
+	check: [ 614, 426, 16, 16 ],
+	// The quest row: record 27's note (layout 23,449, drawn one row lower
+	// like the monster note) and record 28's checkbox at 614,447.
+	quest: { note: [ 23, 450, 583, 10 ], check: [ 614, 447, 16, 16 ] },
+	// The globe (id 6) and the pin (id 20), one row lower and eight left.
+	globe: [ 555, 47, 36, 36 ],
+	pin: [ 594, 47, 36, 36 ],
+	// The spinner (id 4, layout box 602,93 29x47) takes the same corrected
+	// 28 x 45 box v1.188's does, moved with the buttons.
+	spinBox: [ 602, 94, 28, 45 ],
+	spinUp: [ 603, 94, 28, 12 ],
+	spinLabel: [ 606, 110, 23, 17 ],
+	spinDown: [ 603, 127, 28, 12 ],
+	areaTab: [ 17, 8, 56, 24 ],
+	monsterTab: [ 77, 8, 56, 24 ],
+	extent: 475
+};
+export const MAP_WINDOW_EXTENT = V1188_CHROME.foot[1] + V1188_CHROME.foot[3];
 // Port-only, not native: the unique spawns switch at the foot's left
 // end, in the level filter's checkbox faces, shown only while the
 // Experimental row is on. The level note then starts after its label.
 const SPAWN_CHECK: UiRect = [ 23, 426, 16, 16 ];
 const SPAWN_LABEL: UiRect = [ 43, 429, 96, 10 ];
-const SPAWN_REACH = SPAWN_LABEL[0] + SPAWN_LABEL[2] - NOTE[0] + 4;
+const SPAWN_REACH = SPAWN_LABEL[0] + SPAWN_LABEL[2] - V1188_CHROME.note[0] + 4;
 export const UNIQUE_SPAWNS_LABEL = "Unique spawns";
-// The globe (id 6) and the pin (id 20).
-const GLOBE_RECT: UiRect = [ 567, 39, 36, 36 ];
-const PIN_RECT: UiRect = [ 605, 39, 36, 36 ];
-// The floor spinner (id 4): its black box, up (22), label (27), down (24).
-// The layout gives the box 611,89 29x47; map2 shows black only from the
-// up arrow's top row to the down arrow's bottom row, 28 wide.
-const SPIN_BOX: UiRect = [ 611, 90, 28, 45 ];
-const SPIN_UP: UiRect = [ 612, 90, 28, 12 ];
-const SPIN_LABEL: UiRect = [ 615, 106, 23, 17 ];
-const SPIN_DOWN: UiRect = [ 612, 123, 28, 12 ];
 // The corner (id 30, wmap_wnd_corner_02) and the side tab (id 13) with
 // its handle (id 15), left of the window. The layout file says -18,1 and
 // -12,97; map1 and map2 show the client draws them at -19,0 and -15,96
@@ -99,16 +150,13 @@ const EDGE_SIZE = 4;
 // The guide panel (CNIFWorldMapGuide id 11) and its layers, relative to
 // the panel: the int_window_ frame, the tile (id 12), the inner
 // equip_window_ frame (id 16) and the black tile (id 21) the tree
-// stands on. The tabs are v1.696's (worldmapguide_renewal ids 335 and
-// 336): v1.188 builds them in code, three to the right of v1.696's place
-// (17 and 77), where map1 shows them.
+// stands on. The tabs are the renewal's own (worldmapguide_renewal ids
+// 335 and 336); v1.188 builds them in code.
 export const GUIDE_WIDTH = 298;
 export const GUIDE_HEIGHT = 296;
 const GUIDE_TILE_RECT: UiRect = [ 16, 16, 270, 264 ];
 const GUIDE_INNER_RECT: UiRect = [ 11, 32, 279, 258 ];
 const GUIDE_BLACK_RECT: UiRect = [ 22, 43, 257, 235 ];
-const GUIDE_AREA_TAB: UiRect = [ 20, 8, 56, 24 ];
-const GUIDE_MONSTER_TAB: UiRect = [ 80, 8, 56, 24 ];
 
 /*
 ================
@@ -148,6 +196,36 @@ export const MAP_CHROME_ART: readonly string[] = [
 	...Object.values( GUIDE_TABS ).flatMap( tab => [ tab.on, tab.off ] )
 ];
 
+// Port-only, not native (v1.696 interface, #5118): the renewal chrome's
+// one new piece, demanded beside MAP_CHROME_ART while the skin is on.
+export const MAP_CHROME_V1696_ART: readonly string[] = [ FOOT_FRAME_V1696 ];
+
+/*
+================
+MapChromeGeometry
+
+One skin's chrome rects, window-relative. `quest` is the renewal foot's
+quest row, null on the v1.188 foot; `extent` is how far the window
+reaches with its foot, from the window frame's top.
+================
+*/
+interface MapChromeGeometry {
+	readonly foot: UiRect;
+	readonly footArt: string;
+	readonly note: UiRect;
+	readonly check: UiRect;
+	readonly quest: { readonly note: UiRect; readonly check: UiRect; } | null;
+	readonly globe: UiRect;
+	readonly pin: UiRect;
+	readonly spinBox: UiRect;
+	readonly spinUp: UiRect;
+	readonly spinLabel: UiRect;
+	readonly spinDown: UiRect;
+	readonly areaTab: UiRect;
+	readonly monsterTab: UiRect;
+	readonly extent: number;
+}
+
 /*
 ================
 MapChromeText
@@ -164,11 +242,12 @@ interface MapChromeText {
 MapChromePaint
 
 One frame's paint target: the window rect (its frame, not the foot),
-the screen clip and the output lists.
+the chosen skin's geometry, the screen clip and the output lists.
 ================
 */
 export interface MapChromePaint {
 	window: UiRect;
+	chrome: MapChromeGeometry;
 	full: UiRect;
 	quads: UiQuad[];
 	controls: UiControl[];
@@ -225,6 +304,19 @@ export function mapPanel( box: UiRect ): UiRect {
 
 /*
 ================
+mapFootDepth
+
+How far the foot reaches below the window frame: 34 on the v1.188
+chrome, 53 on the renewal's deeper foot (worldmapguide_renewal.2dt).
+The map HUD's size clamps and its end rect follow the skin's own depth.
+================
+*/
+export function mapFootDepth( later: boolean ): number {
+	return (later ? V1696_CHROME : V1188_CHROME).extent - MAP_WINDOW_HEIGHT;
+}
+
+/*
+================
 windowCorners
 
 The corner the side tab hangs from and the map panel's four edges,
@@ -253,7 +345,7 @@ was put. The press lands on the map HUD's own follow state.
 ================
 */
 export function followPin( paint: MapChromePaint, followed: boolean ) {
-	const rect = place( paint.window, PIN_RECT );
+	const rect = place( paint.window, paint.chrome.pin );
 	image( paint, followed ? PIN_AUTO : PIN_PASSIVE, rect );
 	paint.paths.push( PIN_AUTO, PIN_PASSIVE );
 	paint.controls.push( {
@@ -278,7 +370,7 @@ page but the world.
 ================
 */
 export function globeButton( paint: MapChromePaint ) {
-	const rect = place( paint.window, GLOBE_RECT );
+	const rect = place( paint.window, paint.chrome.globe );
 	image( paint, GLOBE, rect );
 	paint.controls.push( {
 		id: "map-globe",
@@ -304,10 +396,10 @@ export function floorSpinner(
 	text: MapChromeText,
 	spin: { label: string; upOff: boolean; downOff: boolean; }
 ) {
-	const box = place( paint.window, SPIN_BOX ),
-		up = place( paint.window, SPIN_UP ),
-		label = place( paint.window, SPIN_LABEL ),
-		down = place( paint.window, SPIN_DOWN );
+	const box = place( paint.window, paint.chrome.spinBox ),
+		up = place( paint.window, paint.chrome.spinUp ),
+		label = place( paint.window, paint.chrome.spinLabel ),
+		down = place( paint.window, paint.chrome.spinDown );
 	paint.paths.push( FLOOR_UP, FLOOR_UP_OFF, FLOOR_DOWN, FLOOR_DOWN_OFF );
 	paint.quads.push( { texture: "", rect: box, uv: FULL_UV, color: BLACK, clip: paint.full } );
 	image( paint, spin.upOff ? FLOOR_UP_OFF : FLOOR_UP, up );
@@ -338,21 +430,26 @@ mapFoot
 The foot frame (id 26) with the monster level note (id 30) right
 against its checkbox (id 31), on the world and a dungeon page alike.
 The note is the client's UIIT_STT_WORLDMAP_LEVEL_MONSTER_LIST text.
+The renewal geometry adds the quest row under it (records 27 and 28),
+whose note is the caller's UIIT_STT_WORLDMAP_LEVEL_QUEST_LIST line.
 ================
 */
 export function mapFoot(
 	paint: MapChromePaint,
 	text: MapChromeText,
-	foot: { note: string | undefined; checked: boolean; spawns?: boolean; }
+	foot: { note: string | undefined; checked: boolean; spawns?: boolean; questNote?: string; }
 ) {
+	const chrome = paint.chrome;
 	const extra = paint.window[2] - MAP_WINDOW_WIDTH;
-	const frame = place( paint.window, FOOT ), note = place( paint.window, NOTE ), check = place( paint.window, CHECK );
+	const frame = place( paint.window, chrome.foot ),
+		note = place( paint.window, chrome.note ),
+		check = place( paint.window, chrome.check );
 	const footRect: UiRect = [ frame[0], frame[1], frame[2] + extra, frame[3] ];
 	const noteShift = foot.spawns === undefined ? 0 : SPAWN_REACH;
 	// The foot reaches below the window frame: its surface keeps clicks
 	// off the world as the window's own does.
 	paint.controls.push( { id: "map-foot", label: "Map foot", kind: "region", rect: footRect } );
-	image( paint, FOOT_FRAME, footRect );
+	image( paint, chrome.footArt, footRect );
 	if ( foot.note ) {
 		paint.quads.push(
 			// The note never leaves its box: the small window's foot is
@@ -384,6 +481,37 @@ export function mapFoot(
 		rect: check,
 		selected: foot.checked
 	} );
+	// Port-only, not native (v1.696 interface, #5118): the renewal foot's
+	// quest row. The port has no quest-level map filter (BACKLOG), so the
+	// checkbox stays in its off face and its control is inert.
+	if ( chrome.quest ) {
+		const questNote = place( paint.window, chrome.quest.note ),
+			questCheck = place( paint.window, chrome.quest.check );
+		if ( foot.questNote ) {
+			paint.quads.push(
+				...text.quads(
+					foot.questNote,
+					[ questNote[0], questNote[1], questNote[2] + extra, questNote[3] ],
+					[ questNote[0], footRect[1], Math.max( 0, questNote[2] + extra ), footRect[3] ],
+					WHITE,
+					{
+						hAlign: 2,
+						vAlign: 1
+					}
+				)
+			);
+		}
+		image( paint, CHECK_OFF, questCheck );
+		paint.controls.push( {
+			id: "map-quest-filter",
+			kind: "button",
+			label: "Quest level filter",
+			helpText: foot.questNote,
+			rect: questCheck,
+			selected: false,
+			disabled: true
+		} );
+	}
 	if ( foot.spawns !== undefined ) {
 		const box = place( paint.window, SPAWN_CHECK ), label = place( paint.window, SPAWN_LABEL );
 		image( paint, foot.spawns ? CHECK_ON : CHECK_OFF, box );
@@ -483,9 +611,9 @@ export function guidePanel(
 	ring( GUIDE_INNER, at( GUIDE_INNER_RECT ) );
 	tile( GUIDE_BLACK, at( GUIDE_BLACK_RECT ) );
 	for (
-		const [tab, rel, label] of [ [ "area", GUIDE_AREA_TAB, "Field" ], [
+		const [tab, rel, label] of [ [ "area", paint.chrome.areaTab, "Field" ], [
 			"monster",
-			GUIDE_MONSTER_TAB,
+			paint.chrome.monsterTab,
 			"Monster"
 		] ] as const
 	) {

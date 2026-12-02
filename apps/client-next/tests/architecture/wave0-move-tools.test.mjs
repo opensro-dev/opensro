@@ -21,7 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normaliseAdded, normaliseRemoved, proveMove, readCensusFields } from "../../tools/move-identity.mjs";
-import { verifyDependencies } from "../../tools/verify-dependencies.mjs";
+import { verifyDependencies } from "../../tools/check/verify-dependencies.mjs";
 import { compareSceneRows } from "../../tools/perf/bench/ui-allocation-gauge.mjs";
 
 // ============================================================================

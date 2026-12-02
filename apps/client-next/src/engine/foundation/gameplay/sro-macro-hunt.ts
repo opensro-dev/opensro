@@ -131,7 +131,8 @@ export type MacroHuntAction =
 	| { readonly kind: "spirit-use"; }
 	| { readonly kind: "berserk"; }
 	| { readonly kind: "pickup"; readonly gid: number; }
-	| { readonly kind: "select"; readonly gid: number; };
+	| { readonly kind: "select"; readonly gid: number; }
+	| { readonly kind: "basic-attack"; readonly gid: number; };
 
 /*
 ================
@@ -147,6 +148,9 @@ export interface MacroHuntFacts {
 	readonly nowMs: number;
 	readonly berserkGauge: number;
 	readonly potionOn: boolean;
+	// The Auto-Skills master switch: the hunt fights only through the
+	// skill lane's contract, so skill-off means no attacks of any kind.
+	readonly skillOn: boolean;
 	readonly hpPotionCount: number;
 	readonly mpPotionCount: number;
 	readonly hasReturnScroll: boolean;
@@ -158,6 +162,10 @@ export interface MacroHuntFacts {
 	readonly usageTimeEnded: boolean;
 	// Port Spirit wake (byte 9): a dormant Devil's/Angel's Spirit is in the bag.
 	readonly hasSpiritToWake: boolean;
+	// An attack-list entry the skill lane can cast exists (learned,
+	// catalogued, not ground-target or a basic-attack entry). Cooldown
+	// and weapon gates still apply per cast inside the lane.
+	readonly hasAttackSkill: boolean;
 	readonly targetGid: number | undefined;
 	readonly targetLivingMonster: boolean;
 	readonly nearestMonsterGid: number | undefined;
@@ -320,7 +328,8 @@ follows the native support table's priorities where they are read
 (resurrect → return timer → potion empty → repair → Energy of Life →
 berserk → pickup → select). A step that needs an item the bag lacks is
 skipped so a later step can still run; the native often returns to town
-instead — the port keeps hunting until a return scroll is present.
+instead — the port keeps hunting until a return scroll is present. A
+living target the skill lane cannot hit is basic-attacked last.
 ================
 */
 export function pickMacroHuntAction(
@@ -393,6 +402,21 @@ export function pickMacroHuntAction(
 
 	if ( !facts.targetLivingMonster && facts.nearestMonsterGid !== undefined ) {
 		return { kind: "select", gid: facts.nearestMonsterGid };
+	}
+
+	// 006de280 in SRO_V1696_ROOT's sro_client.exe (sha256
+	// 52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34):
+	// the hunt combat step falls back to the weapon's basic attack when
+	// no attack entry passes its weapon admission (006e2bd0) — 006e26f0
+	// names the equipped weapon class's basic skill for the range check
+	// and 0087a5d0 case 1002 starts the attack on the current target
+	// (0087d170), re-armed 0xbb8 ms. An empty attack list is the plain
+	// case (#5170).
+	if (
+		facts.targetLivingMonster && facts.skillOn && !facts.hasAttackSkill &&
+		facts.targetGid !== undefined
+	) {
+		return { kind: "basic-attack", gid: facts.targetGid };
 	}
 
 	return { kind: "none" };

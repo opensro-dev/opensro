@@ -7,7 +7,7 @@
 	//   and noUncheckedIndexedAccess (assertions index fixtures constantly).
 	//   strictNullChecks stays on: it finds real bugs.
 	// - Node types are loaded for the tests. That changes a few browser types
-	//   in src/ (timer handles), so tools/verify-test-types.mjs judges only
+	//   in src/ (timer handles), so tools/check/verify-test-types.mjs judges only
 	//   errors inside tests/; src/ is checked by `pnpm typecheck`.
 	// - Browser tests are included: tests/browser/types/page-globals.d.ts
 	//   declares the probes their page.evaluate bodies read and the /src/...

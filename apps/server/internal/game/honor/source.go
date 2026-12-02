@@ -23,8 +23,8 @@ Wallet
 
 The in-door currency an activity shop purchase spends (Engine): checked and
 debited inside the purchase's own door, so the payment and the goods
-commit together. The native camp source has none and keeps its
-post-commit spend.
+commit together. The native camp source has none; its points debit
+through the Source's SpendInDoor instead.
 ================
 */
 type Wallet interface {
@@ -36,8 +36,11 @@ type Wallet interface {
 ================
 Source
 
-  - Points / Spend: the Honor Shop's balance and its post-commit debit
-    (the native Academy member row). Spend is unused when Wallet is set.
+  - Points: the Honor Shop's balance (the native Academy member row;
+    under Activity Honor the currency, capped to the shop's range).
+  - SpendInDoor / NotifySpent: the native shop's debit, made inside the
+    purchase's own door so the payment commits with the goods, and its
+    camp notice once committed. Both unused when Wallet is set.
   - Rankings: the Honor Ranking window's rows.
   - BuffRank: the honor buff tier a character is entitled to.
   - Wallet: the in-door currency (Activity Honor only; nil keeps the native shop).
@@ -48,7 +51,8 @@ Source
 */
 type Source struct {
 	Points       func(division string, c *domain.Character) uint32
-	Spend        func(division string, c *domain.Character, cost uint32) bool
+	SpendInDoor  func(division string, c *domain.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool)
+	NotifySpent  func(division string, c *domain.Character, remaining uint32, members []domain.TrainingCampMemberRecord)
 	Rankings     func(division string) []domain.TrainingCampHonorRanking
 	BuffRank     func(division string, charID int64) uint8
 	Wallet       Wallet
@@ -68,10 +72,6 @@ func (e *Engine) Source() Source {
 	return Source{
 		Points: func(_ string, c *domain.Character) uint32 {
 			return uint32(min(e.Balance(c), uint64(^uint32(0))))
-		},
-		Spend: func(string, *domain.Character, uint32) bool {
-			// activity never spends after the commit: the Wallet does it inside.
-			return false
 		},
 		Rankings: func(string) []domain.TrainingCampHonorRanking {
 			return e.Rankings()

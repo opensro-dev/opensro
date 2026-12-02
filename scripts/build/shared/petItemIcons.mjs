@@ -8,12 +8,16 @@ Full CIF builds and the focused pet-loot family share this publication step.
 
 ===========================================================================
 */
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runPython } from "./pythonRun.mjs";
+import { runDeclaredPython } from "./declaredPython.mjs";
 import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
-import { publicRoot } from "../world/paths.mjs";
+import { publicRoot, rebuildRoot } from "../world/paths.mjs";
 import { PORT_ITEMS } from "./portItemRows.mjs";
+
+// The painted sources pet_item_icons.py opens (pet-gear-<slot>[-10].png).
+const PET_ART_ROOT = path.join( rebuildRoot, "docs", "pet-expansion", "assets" );
 
 /*
 ================
@@ -22,7 +26,12 @@ buildPetItemIcons
 */
 export async function buildPetItemIcons() {
 	const script = fileURLToPath( new URL( "./pet_item_icons.py", import.meta.url ) );
-	const { stdout } = await runPython( [ script ], { task: "Pet gear icon export" } );
+	// Every file of the art folder is declared: the script opens some of them.
+	const art = (await readdir( PET_ART_ROOT )).map( name => path.join( PET_ART_ROOT, name ) );
+	const { stdout } = await runDeclaredPython( [ script ], { task: "Pet gear icon export" }, {
+		reads: art,
+		listings: [ PET_ART_ROOT ]
+	} );
 	const icons = JSON.parse( stdout );
 	const paths = new Set( PORT_ITEMS.map( item => item.icon ) );
 	const files = [];

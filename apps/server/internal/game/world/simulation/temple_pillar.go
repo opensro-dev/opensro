@@ -29,7 +29,7 @@ says (forgotten-world-envy-aggression-v1188.md claim 3).
 */
 func templeTacticsNest(controls monster.TacticsControls) *monster.NestRow {
 	return &monster.NestRow{Controls: controls, HasControls: true,
-		SightRange: float64(controls.SightRange), Aggressive: controls.AggressType == 0,
+		SightRange: float64(controls.SightRange), Aggressive: monster.SightAggressive(controls, nil),
 		TargetPolicy: controls.ChangeTarget, NativeTacticsFlags: controls.Flags}
 }
 

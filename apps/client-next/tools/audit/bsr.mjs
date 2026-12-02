@@ -63,20 +63,20 @@ const VERIFY_TESTS = [
 	"tests/runtime/native-unavailable-effects.test.mjs"
 ];
 const NATIVE_NODE_CHECKS = [
-	"tools/verify-modifier-keys.mjs",
-	"tools/verify-animation-dispatch.mjs",
-	"tools/verify-deferred-alpha.mjs",
-	"tools/verify-entity-model-publication.mjs"
+	"tools/audit/checks/modifier-keys.mjs",
+	"tools/audit/checks/animation-dispatch.mjs",
+	"tools/audit/checks/deferred-alpha.mjs",
+	"tools/audit/checks/entity-model-publication.mjs"
 ];
 // The one native check that can read the packs too.
-const PACK_AWARE_CHECK = "tools/verify-entity-model-publication.mjs";
-const TRANSFORM_CHECK = "tools/verify-bsr-transforms.mjs";
+const PACK_AWARE_CHECK = "tools/audit/checks/entity-model-publication.mjs";
+const TRANSFORM_CHECK = "tools/audit/checks/bsr-transforms.mjs";
 // The archive check is a scripts/ module that core/run.py runs (runCheck's
 // pythonScriptArgs), named by its absolute path; the native check is the
 // client tools' own script.
 const NATIVE_PYTHON_CHECKS = [
 	path.resolve( CLIENT_ROOT, "..", "..", "scripts", "analysis", "verify_particle_archive.py" ),
-	"tools/verify-native-bsr.py"
+	"tools/native/verify-native-bsr.py"
 ];
 
 const PACKED = process.argv.includes( "--packed" );

@@ -1225,16 +1225,22 @@ type Runtime struct {
 	// (the reference server's Training Camp member record, [member+0x34]+0x54). Nil reports 0.
 	HonorPoints func(divisionID string, c *enterworld.Character) uint32
 
-	// SpendHonorPoints deducts cost from Training Camp honor points and broadcasts
-	// 0x3AC5 status 5 flag 3 (as the reference server's shop payment commit does).
+	// SpendHonorPointsInDoor debits cost Training Camp honor points from
+	// inside the purchase's own door and reports the new balance and the
+	// camp's members; the door's commit lands the debit with the goods.
 	// Nil refuses honor deductions.
-	SpendHonorPoints func(divisionID string, c *enterworld.Character, cost uint32) bool
+	SpendHonorPointsInDoor func(divisionID string, c *enterworld.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool)
+
+	// NotifyHonorPointsSpent broadcasts a committed honor debit
+	// (0x3AC5 status 5 flag 3, as the reference server's shop payment does) to the
+	// buyer's camp members. Nil skips the notice.
+	NotifyHonorPointsSpent func(divisionID string, c *enterworld.Character, remaining uint32, members []domain.TrainingCampMemberRecord)
 
 	// HonorWallet is the Activity Honor currency (port-only, not native:
 	// SRO_ACTIVITY_HONOR, game/honor): set, an honor purchase checks and debits
 	// it inside the purchase's own door, so the payment and the goods
-	// commit together, and SpendHonorPoints is not called. Nil (the
-	// native default) keeps the Academy member row's post-commit spend.
+	// commit together, and SpendHonorPointsInDoor is not called. Nil (the
+	// native default) debits the Academy member row inside the same door.
 	HonorWallet honor.Wallet
 
 	// HonorBuffRank is the Activity Honor buff entitlement (port-only,
@@ -1255,7 +1261,7 @@ type Runtime struct {
 	jobWarGoodsLifetime atomic.Int64
 
 	// honorMu serializes shop purchases against HonorPoints + SettleTrade +
-	// SpendHonorPoints so concurrent 0x7034 requests cannot double-spend a
+	// the in-door honor debit so concurrent 0x7034 requests cannot double-spend a
 	// mentor's honor balance across the store door boundary. Always acquired
 	// outside store.mu.
 	honorMu sync.Mutex
