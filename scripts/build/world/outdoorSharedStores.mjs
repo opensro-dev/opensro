@@ -65,6 +65,9 @@ const COLLISION_RESOURCES_FORMAT = "sro-title-sector-object-resources";
 // Which water blocks take the animated normal map: block type 0 with a
 // nonzero wave type.
 const WATER_NORMAL_BLOCK_TYPE = 0;
+// How many objects of a kept object store a build converts again to hold
+// the byte code's seed list to its claim (assertKeptObjectStoreRegenerates).
+const BYTE_CODE_SAMPLE_OBJECTS = 8;
 
 /*
 ================
@@ -320,6 +323,7 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 	) {
 		const existing = JSON.parse( await readFile( sharedRenderPath, "utf8" ) );
 		validateSharedRenderResources( existing );
+		await assertKeptRenderStoreRegenerates( record );
 		await claimKeptOutput( sharedRenderPath );
 		return existing;
 	}
@@ -553,6 +557,11 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		const index = JSON.parse( await readFile( objectIndexPath, "utf8" ) );
 		validateObjectResourceIndex( index );
 		if ( outdoorObjectIndexMatchesDefinitions( index, objectDefinitions ) ) {
+			// An injected resource builder is a test's: its bytes are not
+			// the production byte code's to vouch for.
+			if ( !options.buildObjectResources ) {
+				await assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage );
+			}
 			await claimKeptOutput( objectIndexPath );
 			return {
 				index,
@@ -795,6 +804,71 @@ export function objectResourceIndex( resources, meshFiles ) {
 		version: OBJECT_INDEX_VERSION,
 		meshFiles
 	};
+}
+
+// ============================================================================
+//
+// The stores' byte code held to its claim. A kept store is reused because
+// its record names this builder hash; the hash covers what
+// OUTDOOR_BYTE_CODE reaches (outdoorRegionLedger.mjs), a list people
+// maintain. A byte-deciding function left out of it would keep every
+// record and ship stale files without a word, so a kept store is made
+// again in part and compared.
+//
+// ============================================================================
+
+/*
+================
+assertKeptRenderStoreRegenerates
+
+The render document made again from the sources must hash to the kept
+record. It is one small document, so it is compared whole.
+================
+*/
+async function assertKeptRenderStoreRegenerates( record ) {
+	const { sky, waterTextures } = await publishSharedRenderImages();
+	const bytes = Buffer.from( JSON.stringify( sharedRenderResources( sky, waterTextures ) ), "utf8" );
+	if ( sha256Hex( bytes ) === record.outputSha256 ) return;
+	throw new Error(
+		`${OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH}: the kept render store is not what this code generates. ` +
+			byteCodeDriftAdvice()
+	);
+}
+
+/*
+================
+assertKeptObjectStoreRegenerates
+
+BYTE_CODE_SAMPLE_OBJECTS objects, at even steps through the usage order,
+are converted again; every mesh they yield must be the mesh file the
+kept index names for that source.
+================
+*/
+async function assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage ) {
+	const count = Math.min( BYTE_CODE_SAMPLE_OBJECTS, objectDefinitions.length );
+	const sample = Array.from(
+		{ length: count },
+		( _, step ) => objectDefinitions[Math.floor( step * objectDefinitions.length / count )]
+	);
+	const resources = await buildTitleSectorObjectResources( outdoorObjectResourceRequest( options, sample, usage ) );
+	const kept = new Map( index.meshFiles.map( ( row ) => [ normalizeAssetPath( row.sourcePath ), row.sha256 ] ) );
+	for ( const mesh of resources.meshes ) {
+		if ( objectMeshPublication( mesh ).sha256 === kept.get( normalizeAssetPath( mesh.sourcePath ) ) ) continue;
+		throw new Error(
+			`${mesh.sourcePath}: the kept object store's mesh is not what this code generates. ` +
+				byteCodeDriftAdvice()
+		);
+	}
+}
+
+/*
+================
+byteCodeDriftAdvice
+================
+*/
+function byteCodeDriftAdvice() {
+	return "Something that decides the store's bytes changed outside the builder's byte code: name it in " +
+		"OUTDOOR_BYTE_CODE (outdoorRegionLedger.mjs), which rebuilds the outdoor world under the new identity.";
 }
 
 /*
