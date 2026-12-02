@@ -109,7 +109,7 @@ function staticImage(
 ) {
 	const control = window.control( key )!;
 	if ( !control.texture ) return;
-	const path = resLayoutImagePath( control.texture, window.layout.imageRoot );
+	const path = resLayoutImagePath( control.texture, window.layout.images );
 	frame.paths.push( path );
 	if ( !frame.resources.has( path ) ) return;
 	frame.quads.push( {
