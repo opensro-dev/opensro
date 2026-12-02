@@ -59,7 +59,6 @@ expendable refuses the build: the pool never pays an item with no lane.
 ===========================================================================
 """
 import json
-import os
 import re
 from contextlib import ExitStack
 from pathlib import Path
@@ -81,9 +80,9 @@ import published_ids
 import sro_pk2
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_MAGIC_POP_V1696"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-magic-pop.json"
 FORMAT = "opensro-magic-pop-v1"
 # The mall bands run gears 190000, Nasrun 190001, honor goods 190002 and
@@ -96,7 +95,6 @@ SKILL_SHARD = "skilldata_190004.txt"
 NAME_TABLE = "textdataname.txt"
 UI_TABLE = "textuisystem.txt"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
-FLAG_OFF = ("0", "off", "false", "no")
 
 # The v1.696 source tables (Media.pk2 server_dep/silkroad/textdata).
 SOURCE_POOL = "gachaitemset.txt"
@@ -185,10 +183,10 @@ MAX_DEGREE = 10
 # ================
 # flag_enabled
 #
-# The port's default: unset is on.
+# Unset takes the registry's Default (on).
 # ================
-def flag_enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() not in FLAG_OFF
+def flag_enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -481,7 +479,7 @@ def stage_flowers(native, output, read, text_root, prior, archives):
 
 
 # ================
-def add_magic_pop(native, output, v1696_root=None, env=os.environ):
+def add_magic_pop(native, output, v1696_root=None, env=None):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("Magic POP overlay must be separate from native extraction")
@@ -493,10 +491,10 @@ def add_magic_pop(native, output, v1696_root=None, env=os.environ):
 	# import's own text rows.
 	nasrun.strip_texts(name_path, set(prior.get("texts", [])))
 	avatars.strip_text_rows(output, set(prior.get("uiTexts", [])))
-	named = str(v1696_root or "").strip() or env.get(ROOT_ENV, "").strip()
+	named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not flag_enabled(env) or not named:
 		remove_import(output, prior, marker, text_root)
-		reason = f"{FLAG} is off" if not flag_enabled(env) else f"{ROOT_ENV} is not set"
+		reason = f"{FLAG} is off" if not flag_enabled(env) else f"{build_env.V1696_ROOT_ENV} is not set"
 		return {"enabled": False, "reason": reason}
 	root = Path(named)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))

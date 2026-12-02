@@ -31,7 +31,6 @@ marker and nothing is read.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import cap110_monsters as cap110
@@ -40,6 +39,7 @@ import import_vsro_alexandria as tables
 import later_tables
 import later_world_import
 from prepare_client_resources import write_atomically
+import build_env  # noqa: E402
 
 MARKER = ".opensro-tomb-general-skills.json"
 TEXT_ROOT = later_world_import.TEXT_ROOT
@@ -80,7 +80,7 @@ def add_tomb_general_skills(vsro_root, native, out):
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	if not vsro_root:
 		reap(text_root, marker, prior)
-		return {"enabled": False, "reason": f"no VSRO client ({tables.ROOT_ENV})"}
+		return {"enabled": False, "reason": f"no VSRO client ({build_env.VSRO_ROOT_ENV})"}
 	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, ("Media",))
 	_, handle, media = tables.open_archive(vsro_root, "Media")
@@ -107,7 +107,7 @@ def add_tomb_general_skills(vsro_root, native, out):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--vsro-root", default=os.environ.get(tables.ROOT_ENV))
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()

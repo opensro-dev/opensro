@@ -73,7 +73,8 @@ import variant_reuse  # noqa: E402
 from build_parallelism import build_jobs  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
 from sro_paths import EXTRACTED_ROOT  # noqa: E402
-from variant_files import build_switch, link_file, log  # noqa: E402
+from variant_files import link_file, log  # noqa: E402
+import build_env  # noqa: E402
 
 VARIANT_MANIFEST = ".opensro-alexandria-variant.json"
 # Game-root files the build reads besides extracted/: the doctor and the
@@ -423,7 +424,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 # degree goods.
 # ================
 def port_stock_enabled(environ=None):
-	return build_switch(PORT_STOCK_FLAG, environ)
+	return build_env.switch(PORT_STOCK_FLAG, environ)
 
 
 # ================
@@ -471,7 +472,7 @@ def stamped_build(args, vsro_root, imported, variant):
 
 def main():
 	parser = argparse.ArgumentParser(description="Build the v1.150 + Alexandria game root (port-only, not native).")
-	parser.add_argument("--vsro-root", default=os.environ.get(stage1.ROOT_ENV), help="VSRO client folder")
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help="VSRO client folder")
 	parser.add_argument("--variant-root", required=True, help="the new game root to create")
 	parser.add_argument("--imported-root", type=Path, help="isolated stage-1 import instead of the native extraction's import folder")
 	parser.add_argument("--force", action="store_true", help="rebuild even when the stamp says nothing changed")
@@ -483,7 +484,7 @@ def main():
 	if not stage1.flag_enabled():
 		raise SystemExit(f"{stage1.FLAG_ENV} is not on. Alexandria is port-only, not native.")
 	if not args.vsro_root:
-		raise SystemExit(f"Pass --vsro-root or set {stage1.ROOT_ENV}.")
+		raise SystemExit(f"Pass --vsro-root or set {build_env.VSRO_ROOT_ENV}.")
 	variant = Path(args.variant_root).resolve()
 	if variant == EXTRACTED_ROOT.parent.resolve() or EXTRACTED_ROOT.resolve() in variant.parents:
 		raise SystemExit("The variant root must be a different folder from the native game root.")

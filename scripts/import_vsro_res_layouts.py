@@ -24,7 +24,6 @@ retail art is committed to Git.
 
 import argparse
 import json
-import os
 from pathlib import Path
 
 import res_ui_layout
@@ -33,6 +32,7 @@ from convert_images import save_image_payload
 from import_vsro_alexandria import verify_vsro_archive
 from import_vsro_tomb_minimap import ddj_payload, entry_name
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
 LAYOUTS = (
 	"questlist",
@@ -130,7 +130,7 @@ def public_image(entry):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument(
-		"--vsro-root", default=os.environ.get("SRO_VSRO_ROOT"),
+		"--vsro-root", default=build_env.setting("SRO_VSRO_ROOT") or None,
 		help="the pinned VSRO client folder (else SRO_VSRO_ROOT)"
 	)
 	args = parser.parse_args()

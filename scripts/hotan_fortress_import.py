@@ -25,11 +25,11 @@ The 300000 identity band: one importer owns one shard file in a build
 
 ===========================================================================
 """
-import os
 from pathlib import Path
 
 import import_vsro_alexandria as tables  # noqa: E402
 import later_fortress_import as fortress  # noqa: E402
+import build_env  # noqa: E402
 
 FLAG = "SRO_FORT_HOTAN"
 MARKER = ".opensro-hotan-fortress.json"
@@ -44,10 +44,10 @@ ARCHIVES = ("Map", "Media", "Data", "Particles")
 # The pinned client the variant build names; a switch on without it
 # stops the build by name.
 # ================
-def vsro_root(env=os.environ):
-	configured = env.get(tables.ROOT_ENV, "").strip()
+def vsro_root(env=None):
+	configured = build_env.setting(build_env.VSRO_ROOT_ENV, env)
 	if not configured:
-		raise SystemExit(f"{FLAG} is on: set {tables.ROOT_ENV} to the VSRO client folder.")
+		raise SystemExit(f"{FLAG} is on: set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
 	return Path(configured)
 
 

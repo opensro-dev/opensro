@@ -43,7 +43,6 @@ cut and freshness check:
 ===========================================================================
 """
 import argparse
-import os
 from pathlib import Path
 
 
@@ -53,11 +52,11 @@ from import_vsro_alexandria import records  # noqa: E402
 from pin_file import require_pinned_archive  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
 from sro_paths import MAIN_CHECKOUT_ROOT  # noqa: E402
+import build_env  # noqa: E402
 
 REF_TITLE_TABLE = "RefTitle.txt"
 SPEECH_TABLE = "textquest_speech&name.txt"
 FORMAT = "opensro-titles-v1"
-SOURCE_ENV = "SRO_V1696_ROOT"
 PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # The variant's server textdata (build_alexandria_variant's TEXTDATA,
@@ -173,7 +172,7 @@ def generate(media_path):
 # the tests name a folder of their own.
 # ================
 def named_client_root(env, default_root=None):
-	configured = env.get(SOURCE_ENV, "").strip()
+	configured = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if configured:
 		return Path(configured)
 	default = default_root if default_root is not None else MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"
@@ -188,13 +187,13 @@ def named_client_root(env, default_root=None):
 # Media.pk2 fails the build instead of shipping a table-less release
 # whose titles all print plain - vsroImportPlan's named-folder rule.
 # ================
-def title_plan(env=os.environ, default_root=None):
+def title_plan(env=None, default_root=None):
 	root = named_client_root(env, default_root)
 	if root is None:
 		return False, None
 	if not (root / "Media.pk2").is_file():
 		raise SystemExit(f"Titles: {root} names the later client but holds no Media.pk2; "
-			f"restore that folder or unset {SOURCE_ENV} (a release without the title table "
+			f"restore that folder or unset {build_env.V1696_ROOT_ENV} (a release without the title table "
 			"prints every title plain)")
 	return True, root
 
@@ -207,7 +206,7 @@ def title_plan(env=os.environ, default_root=None):
 # of it is read.
 # ================
 def verify_media(root):
-	return require_pinned_archive(PIN_FILE, PIN_FORMAT, root, "Media", f"{SOURCE_ENV} must name the pinned v1.696 client folder")
+	return require_pinned_archive(PIN_FILE, PIN_FORMAT, root, "Media", f"{build_env.V1696_ROOT_ENV} must name the pinned v1.696 client folder")
 
 
 # ================
@@ -220,7 +219,7 @@ def verify_media(root):
 # reused variant root left behind - the file is this stage's alone.
 # Later-native, so there is no off switch and no marker to reap by.
 # ================
-def add_titles(native, out, env=os.environ, default_root=None):
+def add_titles(native, out, env=None, default_root=None):
 	target = Path(out) / TEXT_ROOT / "titles.txt"
 	run, root = title_plan(env, default_root)
 	if not run:

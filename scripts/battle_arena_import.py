@@ -46,9 +46,9 @@ from pathlib import Path
 
 import later_npc_kinds
 import later_world_import
+import build_env  # noqa: E402
 
 FLAG = "SRO_BATTLE_ARENA"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-battle-arena.json"
 # The layer's own NPC kinds stage into these shards (later_npc_kinds);
 # the engine's reap removes them by name. The 360000 band, after the
@@ -128,7 +128,7 @@ def arena_regions(rows):
 SPEC = later_world_import.WorldImport(
 	label="battle-arena",
 	flag=FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,

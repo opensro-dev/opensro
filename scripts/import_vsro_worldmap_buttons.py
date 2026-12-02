@@ -19,7 +19,6 @@ No retail art is committed to Git.
 ===========================================================================
 """
 import argparse
-import os
 from pathlib import Path
 
 import sro_pk2
@@ -27,6 +26,7 @@ from convert_images import save_image_payload
 from import_vsro_alexandria import verify_vsro_archive
 from import_vsro_tomb_minimap import ddj_payload, entry_name
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
 ARCHIVE_ROOT = "interface/"
 # One image each, by its path under interface/: the globe, the follow
@@ -79,7 +79,7 @@ BUTTONS = (
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument(
-		"--vsro-root", default=os.environ.get("SRO_VSRO_ROOT"),
+		"--vsro-root", default=build_env.setting("SRO_VSRO_ROOT") or None,
 		help="the pinned VSRO client folder (else SRO_VSRO_ROOT)"
 	)
 	args = parser.parse_args()

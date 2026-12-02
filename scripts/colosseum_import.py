@@ -29,9 +29,9 @@ archive.
 from pathlib import Path
 
 import later_world_import
+import build_env  # noqa: E402
 
 FLAG = "SRO_SOOK_SURVIVAL_ARENA"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-colosseum.json"
 # The engine's reap removes these by name; this layer never writes them
 # (the arena has no kinds of its own), so the names only keep its shard
@@ -69,7 +69,7 @@ def colosseum_regions(rows):
 SPEC = later_world_import.WorldImport(
 	label="colosseum",
 	flag=FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,

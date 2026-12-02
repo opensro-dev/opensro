@@ -59,8 +59,8 @@ import published_ids
 import import_vsro_alexandria as tables
 import nasrun_import as nasrun
 import sro_pk2
-from variant_files import build_switch
 from prepare_client_resources import safe_target, write_atomically
+import build_env  # noqa: E402
 
 FLAG = "SRO_HONOR_GOODS"
 MARKER = ".opensro-honor-goods.json"
@@ -101,7 +101,7 @@ HONOR_EFFECT = "_honor.efp"
 # enabled
 # ================
 def enabled(environ=None):
-	return build_switch(FLAG, environ)
+	return build_env.switch(FLAG, environ)
 
 
 # ================

@@ -34,15 +34,14 @@ as the temple itself is.
 
 ===========================================================================
 """
-import os
 from pathlib import Path
 
 import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
+import build_env  # noqa: E402
 
 FLAG = "SRO_PHARAOH_TEMPLE"
-ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_PHARAOH_TEMPLE_DATABASE"
 MARKER = ".opensro-pharaoh-temple.json"
 # The 270000 identity band, after the export-world areas' 250000 and
@@ -100,9 +99,9 @@ HAROERIS_KIND = "MOB_SD_HAROERIS"
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_PHARAOH_TEMPLE names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -235,7 +234,7 @@ SPEC = later_world_import.WorldImport(
 	label="pharaoh temple",
 	flag=FLAG,
 	requires=None,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,
 	source_sha256=POPULATION_SOURCE_SHA256,
@@ -270,6 +269,6 @@ def add_pharaoh_temple_monsters(native, out, v1696_root=None, source_root=None):
 	"""
 	enabled = flag_enabled()
 	if enabled:
-		v1696_root = later_world_import.client_root(v1696_root, ROOT_ENV)
+		v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False,
 		archive_pins)

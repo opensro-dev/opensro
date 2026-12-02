@@ -79,7 +79,6 @@ marker strips its previous rows before a rebuild lists them again.
 import collections
 from contextlib import ExitStack
 import json
-import os
 import re
 from pathlib import Path
 
@@ -93,6 +92,7 @@ import cap110_items as items
 import gears_stone_import as gears
 import later_tables
 import shard_switch
+import build_env  # noqa: E402
 
 MARKER = ".opensro-later-mall.json"
 FORMAT = "opensro-later-mall-v1"
@@ -117,10 +117,6 @@ MALL_TAB = "MALL_"
 # EnvAboveDegree9GoodsOff) is read there at load.
 NO_SALE_DEGREE = 10
 GOODS_OFF_FLAG = "SRO_ABOVE_DEGREE9_GOODS_OFF"
-# Its on words are the server reader's (tables.FLAG_ON, the words
-# commerce's switchFromEnv accepts): shard_switch takes them from the
-# caller, so the build and the server cannot read the switch apart.
-GOODS_ON_WORDS = tables.FLAG_ON
 # Later tabs the tree lacks that are placed in an existing tab rather
 # than carried over (the banner above): the miscellaneous alchemy tab
 # lands in the last tab of its own alchemy group. A PRE_MALL_ tab is
@@ -540,14 +536,12 @@ def item_degree(row):
 # unless the build env names the switch itself. Reading the bare env
 # alone would list the degree 10+ goods on any build whose shell did
 # not export the profile: the #2024 shape, so the step asks
-# shard_switch, the profile's own reader.
+# build_env.deployed_switch, the profile's one reader.
 # ================
 def goods_off(env=None, server_root=None):
-	if env is None:
-		env = os.environ
 	if server_root is None:
-		return shard_switch.switch_enabled(GOODS_OFF_FLAG, GOODS_ON_WORDS, env)
-	return shard_switch.switch_enabled(GOODS_OFF_FLAG, GOODS_ON_WORDS, env, server_root)
+		return build_env.deployed_switch(GOODS_OFF_FLAG, env)
+	return build_env.deployed_switch(GOODS_OFF_FLAG, env, server_root)
 
 
 # ================

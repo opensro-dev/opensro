@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import pharaoh_temple_import as temple  # noqa: E402
+import build_env  # noqa: E402
 
 CONTROLS = {"SightRange": 100, "ChangeTarget": 2, "AggressType": 0}
 
@@ -164,8 +165,8 @@ class PharaohTempleSwitchTest(unittest.TestCase):
 
 	def test_on_without_a_client_refuses_by_its_variable(self):
 		with tempfile.TemporaryDirectory() as temp, \
-				mock.patch.dict(os.environ, {temple.FLAG: "on", temple.ROOT_ENV: ""}):
-			with self.assertRaisesRegex(SystemExit, temple.ROOT_ENV):
+				mock.patch.dict(os.environ, {temple.FLAG: "on", build_env.V1696_ROOT_ENV: ""}):
+			with self.assertRaisesRegex(SystemExit, build_env.V1696_ROOT_ENV):
 				temple.add_pharaoh_temple_monsters(Path(temp), Path(temp) / "out")
 
 

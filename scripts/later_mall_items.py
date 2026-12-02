@@ -66,7 +66,6 @@ exactly what the marker records.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -83,8 +82,8 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-later-mall-items.json"
 TEXT_ROOT = shared.TEXT_ROOT
 NAME_TABLE = "textdataname.txt"
@@ -315,17 +314,17 @@ def remove_import(native, output, prior, marker):
 # with their later English texts and icons, or (no v1.696 client
 # named) reap a previous import.
 # ================
-def add_later_mall_items(native, output, v1696_root=None, env=os.environ):
+def add_later_mall_items(native, output, v1696_root=None, env=None):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("later mall items output must be separate from the native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	text_root = output / TEXT_ROOT
-	root_named = str(v1696_root or "").strip() or env.get(ROOT_ENV, "").strip()
+	root_named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not root_named:
 		remove_import(native, output, prior, marker)
-		return {"enabled": False, "reason": f"{ROOT_ENV} is not set"}
+		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	root = Path(root_named)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	item_codes = [code for code, _ in ITEMS]

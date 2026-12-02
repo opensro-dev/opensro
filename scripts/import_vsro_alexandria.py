@@ -54,10 +54,9 @@ from pin_file import read_pin_field  # noqa: E402
 import state_document  # noqa: E402
 from prepare_client_resources import log, safe_target, write_atomically  # noqa: E402
 from sro_paths import EXTRACTED_ROOT, shared_cache_path  # noqa: E402
+import build_env  # noqa: E402
 
 FLAG_ENV = "SRO_ALEXANDRIA"
-ROOT_ENV = "SRO_VSRO_ROOT"
-FLAG_ON = ("1", "on", "true")
 # The archives the Alexandria chain opens from a VSRO root (#1745):
 # stage 1 reads Map, Media and Data; stage 2 adds Music and Particles;
 # the cap-110 importers read Media, Data and Particles between them.
@@ -125,9 +124,9 @@ HASH_CHUNK = 1 << 20
 #============================================================================
 
 
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_ALEXANDRIA names an on value; unset is native."""
-	return env.get(FLAG_ENV, "").strip().lower() in FLAG_ON
+	return build_env.switch(FLAG_ENV, env)
 
 
 def decode_table(raw):
@@ -552,10 +551,10 @@ def admit_verified_archives(folder, pins=None):
 # the export's alone, so it still refuses without one.
 # ================
 def field_seed_regions(vsro_root):
-	if os.environ.get("SRO_CAP110_MONSTERS", "").lower() not in FLAG_ON:
+	if not build_env.switch("SRO_CAP110_MONSTERS"):
 		return set()
 	from cap110_monsters import SOURCE_ENV, client_outdoor_regions, outdoor_regions, tomb_enabled
-	source = os.environ.get(SOURCE_ENV, "")
+	source = build_env.setting(SOURCE_ENV)
 	if source:
 		# The Pharaoh Tomb regions seed their own components the same way.
 		return outdoor_regions(source, tomb_enabled())
@@ -818,7 +817,7 @@ def add_output_root_argument(parser, folder):
 
 def main():
 	parser = argparse.ArgumentParser(description="Import Alexandria's map from a VSRO client (port-only, not native).")
-	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help=f"VSRO client folder (else {build_env.VSRO_ROOT_ENV})")
 	parser.add_argument("--native-mapinfo", type=Path,
 		help="the native v1.150 mapinfo.mfo (default: the one under this game root's extraction)")
 	add_output_root_argument(parser, OUTPUT_FOLDER)
@@ -826,7 +825,7 @@ def main():
 	if not flag_enabled():
 		raise SystemExit(f"{FLAG_ENV} is not on. Alexandria is port-only, not native; set {FLAG_ENV}=1 to import it.")
 	if not args.vsro_root:
-		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
+		raise SystemExit(f"Pass --vsro-root or set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
 	# parents: an isolated stage 1 root starts empty.
 	args.output_root.mkdir(parents=True, exist_ok=True)
 	manifest = import_alexandria(Path(args.vsro_root), args.output_root, args.native_mapinfo)

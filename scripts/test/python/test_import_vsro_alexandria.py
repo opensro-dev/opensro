@@ -145,8 +145,10 @@ class OutputRootTests(unittest.TestCase):
 
 class FlagTests(unittest.TestCase):
 	def test_unset_and_off_values_are_native(self):
-		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}, {alex.FLAG_ENV: "no"}):
+		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}):
 			self.assertFalse(alex.flag_enabled(env), env)
+		with self.assertRaisesRegex(ValueError, alex.FLAG_ENV):
+			alex.flag_enabled({alex.FLAG_ENV: "no"})
 
 	def test_on_values_enable(self):
 		for value in ("1", "on", "ON", "true", " True "):

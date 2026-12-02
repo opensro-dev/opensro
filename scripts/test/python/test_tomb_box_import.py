@@ -20,6 +20,7 @@ from unittest import mock
 import import_vsro_alexandria as tables  # noqa: E402
 import tomb_box_import as tomb  # noqa: E402
 from test_hunting2_import import archive_bytes, later_row, skill_row, utf16  # noqa: E402
+import build_env  # noqa: E402
 
 NATIVE_CODE = "MOB_TQ_TOMBARCHER"
 NATIVE_SYMBOL = "SN_" + NATIVE_CODE
@@ -105,9 +106,11 @@ class TombBoxImportTest(unittest.TestCase):
 	def test_flag_values(self):
 		for value in ("1", "on", "true", " ON "):
 			self.assertTrue(tomb.flag_enabled({tomb.FLAG: value}), value)
-		for value in ("", "0", "off", "yes"):
+		for value in ("", "0", "off"):
 			self.assertFalse(tomb.flag_enabled({tomb.FLAG: value}), value)
 		self.assertFalse(tomb.flag_enabled({}))
+		with self.assertRaisesRegex(ValueError, tomb.FLAG):
+			tomb.flag_enabled({tomb.FLAG: "yes"})
 
 	# ================
 	# test_on_stages_the_two_guards
@@ -236,8 +239,8 @@ class TombBoxImportTest(unittest.TestCase):
 	def test_on_without_the_client_root_refuses(self):
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, text_root = self.fixture(Path(root))
-			with self.assertRaisesRegex(SystemExit, tables.ROOT_ENV):
-				tomb.add_tomb_boxes(None, native, output, {tomb.FLAG: "on", tables.ROOT_ENV: str(vsro)})
+			with self.assertRaisesRegex(SystemExit, build_env.VSRO_ROOT_ENV):
+				tomb.add_tomb_boxes(None, native, output, {tomb.FLAG: "on", build_env.VSRO_ROOT_ENV: str(vsro)})
 
 
 if __name__ == "__main__":

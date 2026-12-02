@@ -34,12 +34,12 @@ for their own slices.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import content_archive
 import import_vsro_alexandria as tables
 from prepare_client_resources import write_atomically
+import build_env  # noqa: E402
 
 FLAG = "SRO_EXPORT_WORLD"
 ZIP_ENV = "SRO_CONTENT_ZIP"
@@ -58,9 +58,9 @@ CHARACTER_SHARD = "characterdata_250000.txt"
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_EXPORT_WORLD names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -72,8 +72,8 @@ def flag_enabled(env=os.environ):
 # a named archive that fails verification refuses the build inside
 # content_archive, by name.
 # ================
-def open_pinned_archive(env=os.environ):
-	named = env.get(ZIP_ENV, "").strip()
+def open_pinned_archive(env=None):
+	named = build_env.setting(ZIP_ENV, env)
 	if not named or not PIN_FILE.is_file():
 		return None
 	return content_archive.open_archive(named, PIN_FILE)
@@ -255,7 +255,7 @@ def variant_bytes(variant, path):
 # ================
 # add_export_world
 # ================
-def add_export_world(native, out, env=os.environ):
+def add_export_world(native, out, env=None):
 	"""
 	Merge every area the pinned content archive packs into the
 	variant (or, off, reap a previous on build). Port-only, not

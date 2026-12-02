@@ -30,12 +30,6 @@ from prepare_client_resources import log, safe_target, write_atomically
 TEXTDATA = stage1.TEXTDATA
 
 
-# A build switch's values: the on values are stage 1's (FLAG_ON), the one
-# list every importer's flag reads.
-SWITCH_OFF_VALUES = ("", "0", "off", "false")
-SWITCH_ON_VALUES = stage1.FLAG_ON
-
-
 MFO_SIGNATURE = b"JMXVMFO 1000"
 
 
@@ -297,21 +291,6 @@ def copy_vsro_file(vsro_root, archive, name, target):
 	replace_file(target, read_vsro_file(vsro_root, archive, name))
 	return {"file": name}
 
-
-# ================
-# build_switch
-#
-# An on/off build flag: unset or an off value is False (native), an on
-# value True. Anything else is refused, as the server refuses a value it
-# does not know.
-# ================
-def build_switch(flag, environ=None):
-	value = (os.environ if environ is None else environ).get(flag, "").strip().lower()
-	if value in SWITCH_OFF_VALUES:
-		return False
-	if value in SWITCH_ON_VALUES:
-		return True
-	raise ValueError(f"{flag} must be off, on or unset, not {value!r}")
 
 
 # ================

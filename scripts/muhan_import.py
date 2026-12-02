@@ -54,7 +54,6 @@ level admission, the wave and NPC projections.
 """
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -67,9 +66,9 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_MUHAN"
-ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_MUHAN_DATABASE"
 MARKER = ".opensro-muhan.json"
 # The 220000 identity band: 120000 is the cap-110 family's, 130000 the
@@ -114,9 +113,9 @@ GRADE = 0
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_MUHAN names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 #============================================================================
@@ -308,7 +307,7 @@ def family_admits(code, row, levels):
 SPEC = later_world_import.WorldImport(
 	label="muhan",
 	flag=FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -367,9 +366,9 @@ def add_monsters(v1696_root, native, output, source_root=None):
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
 	if not v1696_root:
-		raise SystemExit(f"Pass the v1.696 client folder or set {ROOT_ENV}.")
+		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
 	require_v1696_pin(v1696_root, ("Media",))
-	source_root = Path(source_root or os.environ[SOURCE_ENV])
+	source_root = Path(source_root or build_env.require_path(SOURCE_ENV, "the Muhan population export folder"))
 	export = read_population(source_root)
 	levels = needed_levels(export)
 	waves = project_waves(export)
@@ -477,8 +476,8 @@ def add_muhan(native, out, v1696_root=None, source_root=None):
 	if not flag_enabled():
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	v1696_root = later_world_import.client_root(v1696_root, ROOT_ENV)
-	source_root = source_root or os.environ.get(SOURCE_ENV, "")
+	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
+	source_root = source_root or build_env.setting(SOURCE_ENV)
 	if not source_root:
 		raise later_world_import.missing_export(FLAG, SOURCE_ENV, "its wave export folder")
 	require_v1696_pin(v1696_root, later_world_import.MERGE_ARCHIVES)
@@ -494,10 +493,10 @@ def add_muhan(native, out, v1696_root=None, source_root=None):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--v1696-root", default=os.environ.get(ROOT_ENV))
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
-	parser.add_argument("--source-root", default=os.environ.get(SOURCE_ENV))
+	parser.add_argument("--source-root", default=build_env.setting(SOURCE_ENV) or None)
 	args = parser.parse_args()
 	# Off, add_monsters only removes its owned outputs and reads no archive.
 	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output, args.source_root), indent=2))

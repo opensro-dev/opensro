@@ -14,12 +14,12 @@ skipped by name.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
-import os
 import unittest
 from pathlib import Path
 
 import import_vsro_alexandria as tables
 import later_tables
+import build_env  # noqa: E402
 
 CENSUS = Path(__file__).resolve().parents[2] / "data" / "later-table-indexes.json"
 CLIENTS = ("v1.150", "v1.696", "vsro")
@@ -73,14 +73,14 @@ class LiveCensusTests(unittest.TestCase):
 		self.check("v1.150", later_tables.Archive.tree(root))
 
 	def test_the_v1696_client(self):
-		root = os.environ.get(V1696_ENV, "").strip()
+		root = build_env.setting(V1696_ENV).strip()
 		if not root or not (Path(root) / "Media.pk2").is_file():
 			self.skipTest(f"{V1696_ENV} names no v1.696 client")
 		with later_tables.Archive.open(root) as source:
 			self.check("v1.696", source)
 
 	def test_the_vsro_client(self):
-		root = os.environ.get(VSRO_ENV, "").strip()
+		root = build_env.setting(VSRO_ENV).strip()
 		if not root or not (Path(root) / "Media.pk2").is_file():
 			self.skipTest(f"{VSRO_ENV} names no VSRO client")
 		with later_tables.Archive.open(root) as source:

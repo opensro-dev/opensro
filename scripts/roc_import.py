@@ -90,7 +90,6 @@ the later client, the switch is the port's until the chain is whole.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -104,6 +103,7 @@ import published_ids
 import roc_rewards
 import later_tables
 from prepare_client_resources import write_atomically
+import build_env  # noqa: E402
 
 FLAG = "SRO_ROC"
 MARKER = ".opensro-roc.json"
@@ -180,7 +180,7 @@ KINDS = {
 SPEC = later_world_import.WorldImport(
 	label="roc",
 	flag=FLAG,
-	root_env=tables.ROOT_ENV,
+	root_env=build_env.VSRO_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -321,9 +321,9 @@ def add_gates(read, text_root):
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_ROC names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -502,7 +502,7 @@ def add_roc(vsro_root, native, output):
 		later_world_import.reap_world(SPEC, native, output)
 		return {"enabled": False}
 	if not vsro_root:
-		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {tables.ROOT_ENV}.")
+		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {build_env.VSRO_ROOT_ENV}.")
 	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, MERGE_ARCHIVES)
 	return later_world_import.merge_world(SPEC, native, output, vsro_root, [WAIT_REGION],
@@ -576,7 +576,7 @@ def stage(vsro_root, native, output):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--vsro-root", default=os.environ.get(tables.ROOT_ENV))
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()

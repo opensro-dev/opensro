@@ -86,7 +86,6 @@ tables on every run.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters  # noqa: E402
@@ -127,9 +126,9 @@ from skytemple_import import (  # noqa: E402
 from build.isror_nest_table import require_native_nest_table  # noqa: E402
 from later_world_import import missing_export  # noqa: E402
 from sro_paths import trees_overlap  # noqa: E402
+import build_env  # noqa: E402
 
 FLAG = "SRO_ARABIA"
-SOURCE_ENV = "SRO_V1696_ROOT"
 NESTS_ENV = "SRO_ARABIA_NESTS"
 MARKER = ".opensro-arabia.json"
 MAPINFO_TABLE = "worldmap_mapinfo.txt"
@@ -197,8 +196,8 @@ ROW_KEYS = {
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -209,8 +208,8 @@ def enabled(env=os.environ):
 # default into ../research only exists on a maintainer's machine, and a
 # contributor met it as a FileNotFoundError deep in the variant build.
 # ================
-def nests_path(env=os.environ):
-	configured = env.get(NESTS_ENV, "").strip()
+def nests_path(env=None):
+	configured = build_env.setting(NESTS_ENV, env)
 	if not configured:
 		raise missing_export(FLAG, NESTS_ENV, "the Arabia nest extraction (arabia-population.json)")
 	return Path(configured)

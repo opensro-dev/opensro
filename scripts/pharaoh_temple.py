@@ -41,6 +41,7 @@ from pathlib import Path
 import import_vsro_alexandria as stage1
 import later_tables
 import variant_files
+import build_env  # noqa: E402
 
 FLAG = "SRO_PHARAOH_TEMPLE"
 
@@ -97,7 +98,7 @@ def temple_enabled(environ=None):
 	native build; anything else is refused, as the server refuses a value it
 	does not know, so a typo cannot silently build the native tables.
 	"""
-	return variant_files.build_switch(FLAG, environ)
+	return build_env.switch(FLAG, environ)
 
 
 # ================

@@ -52,8 +52,8 @@ from import_vsro_alexandria import archive_index
 from import_vsro_tomb_minimap import ddj_payload
 from pin_file import require_pinned_archive
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
-V1696_ENV = "SRO_V1696_ROOT"
 PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 CATALOG = PUBLIC_ROOT / "assets" / "data" / "worldmap-guide.json"
@@ -111,7 +111,7 @@ ART = (
 # The v1.696 Media.pk2 against its pin, before a byte of it is read.
 # ================
 def verify_media(root):
-	return require_pinned_archive(PIN_FILE, PIN_FORMAT, root, "Media", f"{V1696_ENV} must be the pinned v1.696 client folder")
+	return require_pinned_archive(PIN_FILE, PIN_FORMAT, root, "Media", f"{build_env.V1696_ROOT_ENV} must be the pinned v1.696 client folder")
 
 
 # ================
@@ -450,11 +450,11 @@ def build_catalog(archive):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--v1696-root", default=os.environ.get(V1696_ENV),
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None,
 		help="the pinned v1.696 client folder (else SRO_V1696_ROOT)")
 	args = parser.parse_args()
 	if not args.v1696_root:
-		raise SystemExit(f"Pass --v1696-root or set {V1696_ENV} to the pinned v1.696 client folder.")
+		raise SystemExit(f"Pass --v1696-root or set {build_env.V1696_ROOT_ENV} to the pinned v1.696 client folder.")
 	path = verify_media(args.v1696_root)
 	with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
 		catalog, written, missing = build_catalog(Archive(data))
