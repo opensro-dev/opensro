@@ -53,6 +53,19 @@ import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
 
 export { OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH };
 
+// The documents the two stores publish, and the one a kept index is read
+// back as for the region bundles.
+const SHARED_RENDER_FORMAT = "sro-world-shared-render-resources";
+const SHARED_RENDER_VERSION = 1;
+const OBJECT_MESH_FORMAT = "sro-world-object-mesh-resource";
+const OBJECT_MESH_VERSION = 1;
+const OBJECT_INDEX_FORMAT = "sro-world-object-resource-index";
+const OBJECT_INDEX_VERSION = 1;
+const COLLISION_RESOURCES_FORMAT = "sro-title-sector-object-resources";
+// Which water blocks take the animated normal map: block type 0 with a
+// nonzero wave type.
+const WATER_NORMAL_BLOCK_TYPE = 0;
+
 /*
 ================
 sharedStorePaths
@@ -372,12 +385,12 @@ resolved.
 */
 export function sharedRenderResources( sky, waterTextures ) {
 	return {
-		format: "sro-world-shared-render-resources",
-		version: 1,
+		format: SHARED_RENDER_FORMAT,
+		version: SHARED_RENDER_VERSION,
 		sky,
 		water: {
 			normalBlockCondition: {
-				type: 0,
+				type: WATER_NORMAL_BLOCK_TYPE,
 				nonzeroWaveType: true
 			},
 			normalFrameDurationMs: WATER_NORMAL_FRAME_DURATION_MS,
@@ -701,8 +714,8 @@ newline-less form, with no raw copy beside it (#5038).
 */
 export function objectMeshPublication( mesh ) {
 	const wrapper = {
-		format: "sro-world-object-mesh-resource",
-		version: 1,
+		format: OBJECT_MESH_FORMAT,
+		version: OBJECT_MESH_VERSION,
 		mesh
 	};
 	const bytes = Buffer.from( `${JSON.stringify( wrapper )}\n`, "utf8" );
@@ -778,8 +791,8 @@ export function objectResourceIndex( resources, meshFiles ) {
 	return {
 		...resourceIndexFields,
 		bsr: resourceIndexFields.bsr.map( withoutPlacementCount ),
-		format: "sro-world-object-resource-index",
-		version: 1,
+		format: OBJECT_INDEX_FORMAT,
+		version: OBJECT_INDEX_VERSION,
 		meshFiles
 	};
 }
@@ -1090,7 +1103,7 @@ the builder's identity, as the region bundles embed it.
 export function collisionResourcesFromIndex( index ) {
 	return {
 		...index,
-		format: "sro-title-sector-object-resources",
+		format: COLLISION_RESOURCES_FORMAT,
 		meshes: index.meshFiles.map( objectCollisionMesh )
 	};
 }
@@ -1102,7 +1115,7 @@ validateSharedRenderResources
 */
 function validateSharedRenderResources( resources ) {
 	if (
-		resources?.format !== "sro-world-shared-render-resources" ||
+		resources?.format !== SHARED_RENDER_FORMAT ||
 		!resources.sky ||
 		!resources.water
 	) {
@@ -1117,7 +1130,7 @@ validateObjectResourceIndex
 */
 function validateObjectResourceIndex( index ) {
 	if (
-		index?.format !== "sro-world-object-resource-index" ||
+		index?.format !== OBJECT_INDEX_FORMAT ||
 		!Array.isArray( index.bsr ) ||
 		!Array.isArray( index.materialSets ) ||
 		!Array.isArray( index.meshFiles ) ||

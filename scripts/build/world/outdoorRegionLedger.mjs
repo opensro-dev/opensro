@@ -78,6 +78,41 @@ const OUTDOOR_STORE_NAME = "outdoor-actions.sqlite";
 // migrateOutdoorActionStore, never as an implicit shape drift.
 const OUTDOOR_SCHEMA_VERSION = 1;
 
+// The outdoor builder's byte code: the exports every region bundle and
+// both shared stores are a function of, by file beside this one. The
+// builder's identity is what these reach (codeStamp.mjs exportsCodeHash)
+// and nothing else of the pass: its records, claims, locks, archives and
+// logging change without rebuilding a region. A function that decides a
+// byte of a bundle, a mesh file, an index or a record's derived fields
+// belongs to one of these, or is named here.
+const OUTDOOR_BYTE_CODE = [
+	// A region: its bundle and published bytes, and the tiles and public
+	// paths its record keeps of them.
+	[ "buildOutdoorWorldRegionResources.mjs", [ "generateOutdoorRegionBundle", "outdoorRegionRecordFields" ] ],
+	// The catalogues every bundle and the object store resolve through.
+	[ "jmx/index.mjs", [ "readJmxMapObjectInfo", "readJmxMapTileCatalog" ] ],
+	// The render store: its textures and its document.
+	[ "outdoorSharedStores.mjs", [ "publishSharedRenderImages", "sharedRenderResources" ] ],
+	// The object store: which objects the sectors place, what is asked of
+	// the resource builder, and the mesh files, index and collision
+	// resources made of its answer.
+	[
+		"outdoorSharedStores.mjs",
+		[
+			"collectOutdoorObjectUsage",
+			"outdoorObjectDefinitions",
+			"outdoorObjectResourceRequest",
+			"objectMeshPublication",
+			"objectMeshFileRow",
+			"objectCollisionMesh",
+			"builtCollisionResources",
+			"objectResourceIndex",
+			"collisionResourcesFromIndex"
+		]
+	],
+	[ "objects/buildTitleSectorObjectResources.mjs", [ "buildTitleSectorObjectResources" ] ]
+];
+
 // Open stores by records root: one connection a process and root.
 const stores = new Map();
 const writerContext = new AsyncLocalStorage();
@@ -1066,41 +1101,6 @@ export async function readTerrainTileLedger( recordsRoot ) {
 	}
 	return tiles;
 }
-
-// The outdoor builder's byte code: the exports every region bundle and
-// both shared stores are a function of, by file beside this one. The
-// builder's identity is what these reach (codeStamp.mjs exportsCodeHash)
-// and nothing else of the pass: its records, claims, locks, archives and
-// logging change without rebuilding a region. A function that decides a
-// byte of a bundle, a mesh file, an index or a record's derived fields
-// belongs to one of these, or is named here.
-const OUTDOOR_BYTE_CODE = [
-	// A region: its bundle and published bytes, and the tiles and public
-	// paths its record keeps of them.
-	[ "buildOutdoorWorldRegionResources.mjs", [ "generateOutdoorRegionBundle", "outdoorRegionRecordFields" ] ],
-	// The catalogues every bundle and the object store resolve through.
-	[ "jmx/index.mjs", [ "readJmxMapObjectInfo", "readJmxMapTileCatalog" ] ],
-	// The render store: its textures and its document.
-	[ "outdoorSharedStores.mjs", [ "publishSharedRenderImages", "sharedRenderResources" ] ],
-	// The object store: which objects the sectors place, what is asked of
-	// the resource builder, and the mesh files, index and collision
-	// resources made of its answer.
-	[
-		"outdoorSharedStores.mjs",
-		[
-			"collectOutdoorObjectUsage",
-			"outdoorObjectDefinitions",
-			"outdoorObjectResourceRequest",
-			"objectMeshPublication",
-			"objectMeshFileRow",
-			"objectCollisionMesh",
-			"builtCollisionResources",
-			"objectResourceIndex",
-			"collisionResourcesFromIndex"
-		]
-	],
-	[ "objects/buildTitleSectorObjectResources.mjs", [ "buildTitleSectorObjectResources" ] ]
-];
 
 /*
 ================

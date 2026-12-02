@@ -100,6 +100,10 @@ export {
 } from "./outdoorRegionLedger.mjs";
 export { outdoorObjectIndexMatchesDefinitions } from "./outdoorSharedStores.mjs";
 
+// An outdoor bundle carries its own sector's terrain alone: neighbours
+// stream as their own bundles (a title scene bakes a margin in).
+const OUTDOOR_TERRAIN_SECTOR_MARGIN = 0;
+
 /*
 ================
 bundleTerrainTiles
@@ -138,7 +142,7 @@ export async function generateOutdoorRegionBundle( sector, context ) {
 		sectorId: sector.regionId,
 		sectorX: sector.sectorX,
 		sectorY: sector.sectorY,
-		terrainSectorMargin: 0,
+		terrainSectorMargin: OUTDOOR_TERRAIN_SECTOR_MARGIN,
 		extractedRoot: context.extractedRoot,
 		gameRoot: context.gameRoot,
 		objectInfo: context.objectInfo,
