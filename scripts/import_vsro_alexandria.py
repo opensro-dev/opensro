@@ -663,19 +663,19 @@ def require_pins_with_cache(vsro_root, names, cache, pins=None):
 # ================
 # import_alexandria
 #
-# native_mapinfo is the v1.150 mapinfo.mfo; by default the one under
-# extracted. The variant build passes the native tree's file, because its
+# Writes the stage 1 import into output. native_mapinfo is the v1.150
+# mapinfo.mfo, an input: by default the one under this game root's
+# extraction. The release road passes the native tree's file, because its
 # isolated stage 1 root holds no native extraction.
 # ================
-def import_alexandria(vsro_root, extracted, native_mapinfo=None):
+def import_alexandria(vsro_root, output, native_mapinfo=None):
 	"""Run the import; returns the manifest dict it also writes."""
 	if native_mapinfo is None:
-		native_mapinfo = extracted / NATIVE_MAPINFO
+		native_mapinfo = EXTRACTED_ROOT / NATIVE_MAPINFO
 	cache = shared_cache_path(CACHE_NAME)
 	require_pins_with_cache(vsro_root, STAGE1_ARCHIVES, cache)
 	# Every archive matched its pin just now, so the pin is its sha256.
 	pins = archive_pins()
-	output = extracted / OUTPUT_FOLDER
 	writes = OutputPool()
 	map_path, map_handle, map_data = open_archive(vsro_root, "Map")
 	media_path, media_handle, media_data = open_archive(vsro_root, "Media")
@@ -739,7 +739,7 @@ def import_alexandria(vsro_root, extracted, native_mapinfo=None):
 			writes.put(output / "Map" / "tile2d", name, sro_pk2.payload(map_data, entry))
 			copied.append("Map/tile2d/" + name)
 
-		catalogs = catalog_report(extracted, catalog_raw, tile_ids)
+		catalogs = catalog_report(EXTRACTED_ROOT, catalog_raw, tile_ids)
 		tables = write_tables(output, media_data, media_index, regions)
 		# Every entry is on disk before the manifest says the import is whole.
 		writes.close()
@@ -820,22 +820,36 @@ def write_tables(output, media, index, regions):
 #============================================================================
 
 
+# ================
+# add_output_root_argument
+#
+# --output-root for a VSRO import: where it writes, by default its folder
+# beside the v1.150 extraction. The one definition every VSRO importer
+# shares, so a caller that isolates an import (the release road's stage
+# 1) names the folder instead of steering a game root (#5038).
+# ================
+def add_output_root_argument(parser, folder):
+	parser.add_argument("--output-root", type=Path, default=EXTRACTED_ROOT / folder,
+		help=f"where the import writes (default: extracted/{folder} of this game root)")
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Import Alexandria's map from a VSRO client (port-only, not native).")
 	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
 	parser.add_argument("--native-mapinfo", type=Path,
 		help="the native v1.150 mapinfo.mfo (default: the one under this game root's extraction)")
+	add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not flag_enabled():
 		raise SystemExit(f"{FLAG_ENV} is not on. Alexandria is port-only, not native; set {FLAG_ENV}=1 to import it.")
 	if not args.vsro_root:
 		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
-	# parents: the variant build's isolated stage 1 game root starts empty.
-	EXTRACTED_ROOT.mkdir(parents=True, exist_ok=True)
-	manifest = import_alexandria(Path(args.vsro_root), EXTRACTED_ROOT, args.native_mapinfo)
-	write_verified_archives(EXTRACTED_ROOT / OUTPUT_FOLDER)
+	# parents: an isolated stage 1 root starts empty.
+	args.output_root.mkdir(parents=True, exist_ok=True)
+	manifest = import_alexandria(Path(args.vsro_root), args.output_root, args.native_mapinfo)
+	write_verified_archives(args.output_root)
 	log(f"{len(manifest['files'])} files copied, {len(manifest['missing'])} absent from the archives")
-	log(f"extracted/{OUTPUT_FOLDER}/{MANIFEST_NAME} written")
+	log(f"{args.output_root / MANIFEST_NAME} written")
 
 
 if __name__ == "__main__":
