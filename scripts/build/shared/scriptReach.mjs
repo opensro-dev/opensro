@@ -309,6 +309,14 @@ export async function reachScripts( files, entries ) {
 		if ( !module || whole.has( file ) ) return;
 		whole.add( file );
 		module.statements.forEach( ( _, index ) => keep( file, index ) );
+		// A re-export declares no local name, so the statement walk below
+		// never follows it: reached whole, a module reaches what it relays
+		// too. Without this, a barrel entry (a lane's world/index.mjs) keyed
+		// none of the builders it relays.
+		for ( const entry of module.exports.values() ) {
+			if ( entry.target ) reachExport( entry.target, entry.imported );
+		}
+		for ( const star of module.stars ) reachAll( star );
 	};
 	const reachExport = ( file, name, seen = new Set() ) => {
 		const module = modules.get( file );

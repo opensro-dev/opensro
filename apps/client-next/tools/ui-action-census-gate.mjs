@@ -85,6 +85,8 @@ export const ACTION_CENSUS_FILES = [
 	"scripts/build/assetPackAliases.mjs",
 	"scripts/build/shared/textOrder.mjs",
 	"scripts/build/shared/packFormat.mjs",
+	// publishedAsset reads a .json published as .json.gz alone (#5059).
+	"scripts/build/shared/compressionUtils.mjs",
 	"scripts/build/shared/hash.mjs",
 	"scripts/lib/expandedBuild.mjs",
 	"scripts/build/shared/clientInputs.mjs",

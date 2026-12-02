@@ -2,6 +2,7 @@ import { ASSET_TASKS } from "./assets.mjs";
 import { BUILD_TASKS } from "./build.mjs";
 import { CHECK_PIPELINES, CHECK_TASKS } from "./checks.mjs";
 import { MISC_TASKS } from "./misc.mjs";
+import { RELEASE_TASKS } from "./release.mjs";
 import { TEST_TASKS } from "./tests.mjs";
 import { SUITES } from "../test/suites/index.mjs";
 import { compareText } from "../build/shared/textOrder.mjs";
@@ -13,6 +14,7 @@ export const TASKS = Object.freeze( [
 	...BUILD_TASKS,
 	...ASSET_TASKS,
 	...MISC_TASKS,
+	...RELEASE_TASKS,
 	...TEST_TASKS,
 	...CHECK_TASKS
 ] );

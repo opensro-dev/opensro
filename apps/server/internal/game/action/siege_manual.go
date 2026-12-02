@@ -7,8 +7,11 @@ The two siege manuals (TID 3/3/3/8, ITEM_FORT_MANUAL_BARRICADE and
 ITEM_FORT_MANUAL_BATTLECAMP) raise a structure on the event zone the user
 targets. The v1.150 client appends {fortress, zone} to the use:
 its war-participation fortress, then the targeted structure's zone
-(client 696F8A). The v1.188 server's expendable use sends TID4 8 to its siege
-summon check, which judges, in order:
+(client 696F8A). Like every item with a COOLTIME, a manual is first
+refused 0x185B while its group's reuse delay runs on the character (both
+manuals declare group 0: 30 s after a barricade, 30 min after a camp);
+a successful use starts it. The v1.188 server's expendable use then sends
+TID4 8 to its siege summon check, which judges, in order:
 
   - no fortress war running: 0x18E2
   - an unknown zone, or a zone whose structure has no reference: 2
@@ -136,12 +139,19 @@ A refusal spends nothing.
 ================
 */
 func (rt *Runtime) finishSiegeManualUse(division string, c *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, use *siegeManualUse, result *OpResult) {
+	// The v1.188 server's use handler gates every item with a COOLTIME
+	// before its own case: 0x185B while the character's group still runs
+	// (the manuals declare group 0 in Param4/Desc4).
+	if group, _, has := nativeItemCooltime(ref); has && c.ItemGroupCooldowns[group] > use.nowMs {
+		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
+		return
+	}
 	plan, code := rt.judgeSiegeManual(division, c, ref, use)
 	if code != 0 {
 		*result = itemUseFailure(code)
 		return
 	}
-	if !rt.spendQueuedItemUse(c, request, ref, "item-use-siege-manual", result) {
+	if !rt.spendQueuedItemUse(c, request, ref, "item-use-siege-manual", use.nowMs, result) {
 		log.Warnf("action: siege manual for %q in %s passed its checks but its item row is gone; left unspent", c.Name, division)
 		*result = itemUseFailure(wire.ErrCodeInvalidRequest)
 		result.DiagnosticRefusal = "item-use: siege manual judged but its row vanished before it could be spent"
