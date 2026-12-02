@@ -83,6 +83,11 @@ const READ_KEY_PARTS = [ "knobs", "roots" ];
 // A knob line names its variable between its kind and "=" ("env SRO_X=1",
 // "posture SRO_X=true", resourceBuildFingerprint.mjs buildKnobLines).
 const KNOB_LINE = /^\w+ (\w+)=/;
+// The quotes a prefix scan's literal sits in ("SRO_", npcModelRoster.mjs
+// EXPORT_ENV_PREFIXES).
+const PREFIX_QUOTES = [ '"', "'", "`" ];
+// The character a scanned prefix ends on: a knob name's word boundary.
+const PREFIX_END = "_";
 // The one code key of a lane: what its seeds reach.
 const LANE_CODE = "lane";
 // The part only a record from before the reach keys holds: the whole
@@ -420,9 +425,14 @@ laneKnobsHash
 The sha256 of the knob lines whose variable is named in a file the
 lane's seeds reach (codeStamp.mjs exportsReach). A variable read under a
 computed name still has its literal in a reached module: shardSwitch.mjs
-reads the names its callers pass, npcModelRoster.mjs loops over its own
-list. Naming a variable is enough; reading it is not required, so the
-filter can only keep too much, never too little.
+reads the names its callers pass. A module that reads variables by
+prefix (npcModelRoster.mjs hashes every SRO_ variable into the server
+export's key, since the Go exporter reads knobs no JS names) names them
+with the quoted prefix, which counts for every knob it starts
+(namedIn). The assumption: a reached module reads a build knob only
+under its name or a quoted prefix of it ending in "_". Naming a variable
+is enough; reading it is not required, so the filter can only keep too
+much, never too little.
 ================
 */
 async function laneKnobsHash( memo, seeds ) {
@@ -437,11 +447,35 @@ async function laneKnobsHash( memo, seeds ) {
 ================
 namedIn
 
-Whether any text names the variable; a line with no variable is kept.
+Whether any text names the variable, whole or as a quoted prefix ending
+in "_" ("SRO_" names every SRO_ knob); a line with no variable is kept.
 ================
 */
 function namedIn( texts, name ) {
-	return name === undefined || texts.some( text => text.includes( name ) );
+	if ( name === undefined ) return true;
+	const quoted = quotedPrefixes( name );
+	return texts.some( text => text.includes( name ) || quoted.some( prefix => text.includes( prefix ) ) );
+}
+
+/*
+================
+quotedPrefixes
+
+Every quoted literal a prefix scan for the variable could use: each
+proper prefix ending in "_", in each quote ("SRO_" for SRO_MUHAN).
+================
+*/
+function quotedPrefixes( name ) {
+	const quoted = [];
+	for (
+		let end = name.indexOf( PREFIX_END );
+		end >= 0 && end < name.length - 1;
+		end = name.indexOf( PREFIX_END, end + 1 )
+	) {
+		const prefix = name.slice( 0, end + 1 );
+		quoted.push( ...PREFIX_QUOTES.map( quote => quote + prefix + quote ) );
+	}
+	return quoted;
 }
 
 /*
