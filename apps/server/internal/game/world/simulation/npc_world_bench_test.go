@@ -33,30 +33,24 @@ the tick does.
 ================
 */
 func BenchmarkTickWithWorldGate(b *testing.B) {
-	spawn := Spawn{RegionID: 25163, X: 1000, Z: 99}
-	roster := make([]NpcDef, benchWorldRoster)
-	published := make([]uint32, 0, benchWorldRoster+1)
+	roster := worldNpcTestRoster(benchWorldRoster)
 	for i := range roster {
-		roster[i] = NpcDef{ObjectID: 200001 + uint32(i), RefObjID: 7524, AuthoredSpawn: true, Spawn: spawn}
-		published = append(published, roster[i].ObjectID)
+		roster[i].Spawn = worldNpcNear
 	}
-	gate := NpcDef{ObjectID: 252094, RefObjID: 2094, AuthoredSpawn: true, Spawn: spawn, Teleport: &TeleportGateBounds{Radius: 100, Height: 200}}
-	published = append(published, gate.ObjectID)
+	gate := worldNpcTestGate(worldNpcGateObjectID, worldNpcNear, 0)
+	published := objectIDs(roster, []NpcDef{gate})
 	sessions := make([]SessionSnapshot, benchWorldSessions)
 	for i := range sessions {
-		sessions[i] = SessionSnapshot{
-			SessionID: "bench" + strconv.Itoa(i) + ":1", DivisionID: "A", CharacterID: int64(i + 1),
-			NpcsEnabled: true, PublishedObjects: published,
-			World: WorldState{Spawn: spawn},
-		}
+		id := "bench" + strconv.Itoa(i) + ":1"
+		sessions[i] = worldNpcTestSession(id, int64(i+1), worldNpcTestWorld, worldNpcNear, published)
 	}
 	ticker := NewTicker(&fakeSource{sessions: sessions}, &countingCrowdPusher{})
 	ticker.Roster = roster
 	ticker.WorldNpcs = func(string, uint32) []NpcDef { return []NpcDef{gate} }
-	ticker.RunTick(100)
+	ticker.RunTick(worldNpcTickMs)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ticker.RunTick(int64(200 + 100*i))
+		ticker.RunTick(worldNpcTickMs * int64(i+2))
 	}
 }

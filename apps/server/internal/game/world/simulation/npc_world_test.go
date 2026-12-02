@@ -17,6 +17,7 @@ package simulation
 
 import (
 	"bytes"
+	"fmt"
 	"runtime"
 	"slices"
 	"strconv"
@@ -30,16 +31,48 @@ const (
 	worldNpcTestDivision = "A"
 	worldNpcTestWorld    = uint32(5)
 	worldNpcOtherWorld   = uint32(9)
-	worldNpcGateOwner    = int64(77)
+	worldNpcTestRegion   = uint16(25163)
+	worldNpcNearX        = 1000.0
+	worldNpcFarX         = 0.0
+	worldNpcZ            = 99.0
+	worldNpcTickMs       = int64(100)
+
 	// worldNpcRosterRows is past the scope pass's index threshold, so the
 	// roster takes the indexed path while a world's few NPCs take the
 	// flat one.
-	worldNpcRosterRows = 24
+	worldNpcRosterRows     = 24
+	worldNpcFirstObjectID  = uint32(200001)
+	worldNpcRosterRefObjID = uint32(7524)
+
+	worldNpcGateObjectID    = uint32(252094)
+	worldNpcOwnedGateID     = uint32(252095)
+	worldNpcFarGateID       = uint32(252096)
+	worldNpcRaisedGateID    = uint32(252097)
+	worldNpcGateRefObjID    = uint32(2094)
+	worldNpcGateRadius      = 100.0
+	worldNpcGateHeight      = 200.0
+	worldNpcMovedGateRadius = 150.0
+
+	// The viewers of worldNpcTestSessions, by character.
+	worldNpcArrivingCharacter  = int64(1)
+	worldNpcSettledCharacter   = int64(2)
+	worldNpcFarCharacter       = int64(3)
+	worldNpcElsewhereCharacter = int64(4)
+	worldNpcSilencedCharacter  = int64(6)
+	worldNpcGateOwner          = int64(77)
+
+	worldNpcAskTicks = 3
+
+	// The roster-copy bound's shape: one gate in a world of costViewers
+	// settled sessions over a roster of costRosterRows.
+	costRosterRows = 800
+	costViewers    = 40
+	costTicks      = 20
 )
 
 var (
-	worldNpcNear = Spawn{RegionID: 25163, X: 1000, Z: 99}
-	worldNpcFar  = Spawn{RegionID: 25163, X: 0, Z: 99}
+	worldNpcNear = Spawn{RegionID: worldNpcTestRegion, X: worldNpcNearX, Z: worldNpcZ}
+	worldNpcFar  = Spawn{RegionID: worldNpcTestRegion, X: worldNpcFarX, Z: worldNpcZ}
 )
 
 /*
@@ -57,25 +90,36 @@ func worldNpcTestRoster(rows int) []NpcDef {
 		if i%2 == 1 {
 			spawn = worldNpcFar
 		}
-		roster[i] = NpcDef{ObjectID: 200001 + uint32(i), RefObjID: 7524, AuthoredSpawn: true, Spawn: spawn}
+		roster[i] = NpcDef{ObjectID: worldNpcFirstObjectID + uint32(i), RefObjID: worldNpcRosterRefObjID, AuthoredSpawn: true, Spawn: spawn}
 	}
 	return roster
 }
 
 /*
 ================
+worldNpcTestGate
+================
+*/
+func worldNpcTestGate(objectID uint32, at Spawn, owner int64) NpcDef {
+	return NpcDef{
+		ObjectID: objectID, RefObjID: worldNpcGateRefObjID, AuthoredSpawn: true, Spawn: at, OnlyCharacterID: owner,
+		Teleport: &TeleportGateBounds{Radius: worldNpcGateRadius, Height: worldNpcGateHeight},
+	}
+}
+
+/*
+================
 worldNpcTestGates
 
-One world's own NPCs: a gate everyone sees, a gate only its owner sees,
-and a gate at the far place.
+One world's own NPCs, in ObjectID order: a gate everyone sees, a gate
+only its owner sees, and a gate at the far place.
 ================
 */
 func worldNpcTestGates() []NpcDef {
-	bounds := &TeleportGateBounds{Radius: 100, Height: 200}
 	return []NpcDef{
-		{ObjectID: 252094, RefObjID: 2094, AuthoredSpawn: true, Spawn: worldNpcNear, Teleport: bounds},
-		{ObjectID: 252095, RefObjID: 2094, AuthoredSpawn: true, Spawn: worldNpcNear, Teleport: bounds, OnlyCharacterID: worldNpcGateOwner},
-		{ObjectID: 252096, RefObjID: 2094, AuthoredSpawn: true, Spawn: worldNpcFar, Teleport: bounds},
+		worldNpcTestGate(worldNpcGateObjectID, worldNpcNear, 0),
+		worldNpcTestGate(worldNpcOwnedGateID, worldNpcNear, worldNpcGateOwner),
+		worldNpcTestGate(worldNpcFarGateID, worldNpcFar, 0),
 	}
 }
 
@@ -94,6 +138,11 @@ type worldNpcSource struct {
 	calls   map[uint32]int
 }
 
+/*
+================
+worldNpcSource.worldNpcs
+================
+*/
 func (source *worldNpcSource) worldNpcs(_ string, world uint32) []NpcDef {
 	if source.calls == nil {
 		source.calls = make(map[uint32]int)
@@ -108,6 +157,33 @@ func (source *worldNpcSource) worldNpcs(_ string, world uint32) []NpcDef {
 
 /*
 ================
+worldNpcTestSession
+================
+*/
+func worldNpcTestSession(id string, character int64, world uint32, at Spawn, published []uint32) SessionSnapshot {
+	return SessionSnapshot{
+		SessionID: id, DivisionID: worldNpcTestDivision, CharacterID: character, WorldInstance: world,
+		NpcsEnabled: true, PublishedObjects: published, World: WorldState{Spawn: at},
+	}
+}
+
+/*
+================
+objectIDs
+================
+*/
+func objectIDs(lists ...[]NpcDef) []uint32 {
+	var ids []uint32
+	for _, list := range lists {
+		for _, npc := range list {
+			ids = append(ids, npc.ObjectID)
+		}
+	}
+	return ids
+}
+
+/*
+================
 worldNpcTestSessions
 
 Viewers that between them cross every arm of the pass: nothing admitted,
@@ -116,27 +192,15 @@ owner, and NPCs switched off.
 ================
 */
 func worldNpcTestSessions(roster, gates []NpcDef) []SessionSnapshot {
-	var everything []uint32
-	for _, npc := range roster {
-		everything = append(everything, npc.ObjectID)
-	}
-	for _, npc := range gates {
-		everything = append(everything, npc.ObjectID)
-	}
-	session := func(id string, character int64, world uint32, at Spawn, published []uint32) SessionSnapshot {
-		return SessionSnapshot{
-			SessionID: id, DivisionID: worldNpcTestDivision, CharacterID: character, WorldInstance: world,
-			NpcsEnabled: true, PublishedObjects: published, World: WorldState{Spawn: at},
-		}
-	}
-	silenced := session("silenced:1", 6, worldNpcTestWorld, worldNpcNear, everything)
+	everything := objectIDs(roster, gates)
+	silenced := worldNpcTestSession("silenced:1", worldNpcSilencedCharacter, worldNpcTestWorld, worldNpcNear, everything)
 	silenced.NpcsEnabled = false
 	return []SessionSnapshot{
-		session("arriving:1", 1, worldNpcTestWorld, worldNpcNear, []uint32{}),
-		session("settled:1", 2, worldNpcTestWorld, worldNpcNear, everything),
-		session("far:1", 3, worldNpcTestWorld, worldNpcFar, everything),
-		session("elsewhere:1", 4, worldNpcOtherWorld, worldNpcNear, []uint32{}),
-		session("owner:1", worldNpcGateOwner, worldNpcTestWorld, worldNpcNear, []uint32{}),
+		worldNpcTestSession("arriving:1", worldNpcArrivingCharacter, worldNpcTestWorld, worldNpcNear, []uint32{}),
+		worldNpcTestSession("settled:1", worldNpcSettledCharacter, worldNpcTestWorld, worldNpcNear, everything),
+		worldNpcTestSession("far:1", worldNpcFarCharacter, worldNpcTestWorld, worldNpcFar, everything),
+		worldNpcTestSession("elsewhere:1", worldNpcElsewhereCharacter, worldNpcOtherWorld, worldNpcNear, []uint32{}),
+		worldNpcTestSession("owner:1", worldNpcGateOwner, worldNpcTestWorld, worldNpcNear, []uint32{}),
 		silenced,
 	}
 }
@@ -161,6 +225,84 @@ func npcFramesOf(frames []Frame) []Frame {
 
 /*
 ================
+frameDifference
+
+How got departs from want, or "" when they are the same frames in the
+same order.
+================
+*/
+func frameDifference(got, want []Frame) string {
+	if len(got) != len(want) {
+		return fmt.Sprintf("%d NPC frames, the joined roster gives %d", len(got), len(want))
+	}
+	for i := range want {
+		same := got[i].Opcode == want[i].Opcode && got[i].ScopeGID == want[i].ScopeGID &&
+			got[i].ScopeVisible == want[i].ScopeVisible && bytes.Equal(got[i].Payload, want[i].Payload)
+		if !same {
+			return fmt.Sprintf("frame %d: %+v, the joined roster gives %+v", i, got[i], want[i])
+		}
+	}
+	return ""
+}
+
+/*
+================
+spawnsAndDespawns
+================
+*/
+func spawnsAndDespawns(frames []Frame) (spawns, despawns int) {
+	for _, frame := range frames {
+		if frame.ScopeVisible {
+			spawns++
+			continue
+		}
+		despawns++
+	}
+	return spawns, despawns
+}
+
+/*
+================
+worldNpcOracle
+
+The comparison against the code this replaced: every viewer's NPC
+frames must be the pass over one joined list (the roster, then the
+viewer's world NPCs).
+================
+*/
+type worldNpcOracle struct {
+	roster   []NpcDef
+	source   *worldNpcSource
+	sessions []SessionSnapshot
+	push     *countingCrowdPusher
+}
+
+/*
+================
+worldNpcOracle.compare
+
+One tick's comparison. Returns the spawns and despawns the tick
+crossed, so the caller can tell a fixture that emits nothing.
+================
+*/
+func (oracle *worldNpcOracle) compare(t *testing.T, label string, nowMs int64) (spawns, despawns int) {
+	t.Helper()
+	for _, session := range oracle.sessions {
+		joined := append([]NpcDef(nil), oracle.roster...)
+		joined = append(joined, oracle.source.byWorld[session.WorldInstance]...)
+		want := NpcScopeFrames(joined, session, nowMs)
+		if difference := frameDifference(npcFramesOf(oracle.push.sessionFrames[session.SessionID]), want); difference != "" {
+			t.Fatalf("%s, %s: %s", label, session.SessionID, difference)
+		}
+		wantSpawns, wantDespawns := spawnsAndDespawns(want)
+		spawns += wantSpawns
+		despawns += wantDespawns
+	}
+	return spawns, despawns
+}
+
+/*
+================
 TestWorldNpcScopeEmitsWhatTheJoinedRosterDid
 
 The oracle is the pass over one joined list, the code this replaced.
@@ -178,11 +320,9 @@ func TestWorldNpcScopeEmitsWhatTheJoinedRosterDid(t *testing.T) {
 	ticker := NewTicker(&fakeSource{sessions: sessions}, push)
 	ticker.Roster = roster
 	ticker.WorldNpcs = source.worldNpcs
+	oracle := &worldNpcOracle{roster: roster, source: source, sessions: sessions, push: push}
 
-	raised := append(append([]NpcDef(nil), gates...), NpcDef{
-		ObjectID: 252097, RefObjID: 2094, AuthoredSpawn: true, Spawn: worldNpcNear,
-		Teleport: &TeleportGateBounds{Radius: 100, Height: 200},
-	})
+	raised := append(append([]NpcDef(nil), gates...), worldNpcTestGate(worldNpcRaisedGateID, worldNpcNear, 0))
 	hidden := append([]NpcDef(nil), raised...)
 	hidden[0].Hidden = true
 
@@ -198,28 +338,11 @@ func TestWorldNpcScopeEmitsWhatTheJoinedRosterDid(t *testing.T) {
 	} {
 		source.byWorld[worldNpcTestWorld] = tick.gates
 		clear(push.sessionFrames)
-		nowMs := int64(100 * (step + 1))
+		nowMs := worldNpcTickMs * int64(step+1)
 		ticker.RunTick(nowMs)
-		for _, session := range sessions {
-			joined := append([]NpcDef(nil), roster...)
-			joined = append(joined, source.byWorld[session.WorldInstance]...)
-			want := NpcScopeFrames(joined, session, nowMs)
-			got := npcFramesOf(push.sessionFrames[session.SessionID])
-			if len(got) != len(want) {
-				t.Fatalf("%s, %s: %d NPC frames, the joined roster gives %d", tick.name, session.SessionID, len(got), len(want))
-			}
-			for i := range want {
-				if got[i].Opcode != want[i].Opcode || got[i].ScopeGID != want[i].ScopeGID ||
-					got[i].ScopeVisible != want[i].ScopeVisible || !bytes.Equal(got[i].Payload, want[i].Payload) {
-					t.Fatalf("%s, %s, frame %d: %+v, the joined roster gives %+v", tick.name, session.SessionID, i, got[i], want[i])
-				}
-				if want[i].ScopeVisible {
-					spawns++
-				} else {
-					despawns++
-				}
-			}
-		}
+		tickSpawns, tickDespawns := oracle.compare(t, tick.name, nowMs)
+		spawns += tickSpawns
+		despawns += tickDespawns
 	}
 	// A fixture that emits nothing would pass the comparison above.
 	if spawns == 0 || despawns == 0 {
@@ -243,13 +366,12 @@ func TestWorldNpcsAreAskedOncePerWorldPerTick(t *testing.T) {
 	ticker.Roster = roster
 	ticker.WorldNpcs = source.worldNpcs
 
-	const ticks = 3
-	for tick := 1; tick <= ticks; tick++ {
-		ticker.RunTick(int64(100 * tick))
+	for tick := int64(1); tick <= worldNpcAskTicks; tick++ {
+		ticker.RunTick(worldNpcTickMs * tick)
 	}
 	for _, world := range []uint32{worldNpcTestWorld, worldNpcOtherWorld} {
-		if source.calls[world] != ticks {
-			t.Fatalf("world %d was asked %d times in %d ticks; once a tick is owed", world, source.calls[world], ticks)
+		if source.calls[world] != worldNpcAskTicks {
+			t.Fatalf("world %d was asked %d times in %d ticks; once a tick is owed", world, source.calls[world], worldNpcAskTicks)
 		}
 	}
 }
@@ -259,9 +381,10 @@ func TestWorldNpcsAreAskedOncePerWorldPerTick(t *testing.T) {
 TestWorldNpcListKeepsItsIdentityWhileUnchanged
 
 The scope pass reads the list's identity as "the roster changed". An
-equal answer on a later tick must be the same slice, a different one
-(a row added, or one field of one row) a new slice, and a world no
-session stands in any more is forgotten.
+equal answer on a later tick must be the same slice, in whatever order
+the source gave it; a different one (a row added, or one field of one
+row) a new slice; and a world no session stands in any more is
+forgotten.
 ================
 */
 func TestWorldNpcListKeepsItsIdentityWhileUnchanged(t *testing.T) {
@@ -270,37 +393,39 @@ func TestWorldNpcListKeepsItsIdentityWhileUnchanged(t *testing.T) {
 	ticker := NewTicker(&fakeSource{}, &fakePusher{})
 	ticker.WorldNpcs = source.worldNpcs
 	state := &divisionTickState{}
-	ask := func(tick int64) []NpcDef {
+	tick := int64(0)
+	ask := func() []NpcDef {
+		tick++
 		return ticker.worldNpcs(state, worldNpcTestDivision, worldNpcTestWorld, tick)
 	}
 
-	first := ask(1)
+	first := ask()
 	if len(first) != len(gates) {
 		t.Fatalf("the world's list has %d NPCs, want %d", len(first), len(gates))
 	}
 	// The second answer holds the same NPCs back to front.
-	if again := ask(2); &again[0] != &first[0] {
+	if again := ask(); &again[0] != &first[0] {
 		t.Fatal("the same NPCs in another order came back as another slice")
 	}
-	if again := ask(3); &again[0] != &first[0] {
+	if again := ask(); &again[0] != &first[0] {
 		t.Fatal("an equal answer on a later tick came back as another slice")
 	}
 
 	// One field of one row, behind a pointer: compared by value.
 	moved := append([]NpcDef(nil), gates...)
-	moved[1].Teleport = &TeleportGateBounds{Radius: 150, Height: 200}
+	moved[1].Teleport = &TeleportGateBounds{Radius: worldNpcMovedGateRadius, Height: worldNpcGateHeight}
 	source.byWorld[worldNpcTestWorld] = moved
-	changed := ask(4)
-	if &changed[0] == &first[0] || changed[1].Teleport.Radius != 150 {
+	changed := ask()
+	if &changed[0] == &first[0] || changed[1].Teleport.Radius != worldNpcMovedGateRadius {
 		t.Fatal("a changed gate kept the old list")
 	}
 
 	source.byWorld[worldNpcTestWorld] = nil
-	if gone := ask(5); len(gone) != 0 {
+	if gone := ask(); len(gone) != 0 {
 		t.Fatalf("a world whose NPCs left still lists %d", len(gone))
 	}
 
-	state.dropIdleWorlds(6)
+	state.dropIdleWorlds(tick + 1)
 	if len(state.worldNpcs) != 0 {
 		t.Fatalf("%d worlds kept after a tick no session stood in them", len(state.worldNpcs))
 	}
@@ -315,14 +440,35 @@ to settle every scratch buffer.
 ================
 */
 func tickBytes(ticker *Ticker, ticks int) uint64 {
-	ticker.RunTick(100)
+	ticker.RunTick(worldNpcTickMs)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	for tick := 0; tick < ticks; tick++ {
-		ticker.RunTick(int64(200 + 100*tick))
+		ticker.RunTick(worldNpcTickMs * int64(tick+2))
 	}
 	runtime.ReadMemStats(&after)
 	return (after.TotalAlloc - before.TotalAlloc) / uint64(ticks)
+}
+
+/*
+================
+costTickBytes
+
+Bytes a tick allocates for costViewers settled sessions over the roster,
+with the given world NPC source.
+================
+*/
+func costTickBytes(roster, gates []NpcDef, source func(string, uint32) []NpcDef) uint64 {
+	everything := objectIDs(roster, gates)
+	sessions := make([]SessionSnapshot, costViewers)
+	for i := range sessions {
+		id := "viewer" + strconv.Itoa(i) + ":1"
+		sessions[i] = worldNpcTestSession(id, int64(i+1), worldNpcTestWorld, worldNpcNear, everything)
+	}
+	ticker := NewTicker(&fakeSource{sessions: sessions}, &countingCrowdPusher{})
+	ticker.Roster = roster
+	ticker.WorldNpcs = source
+	return tickBytes(ticker, costTicks)
 }
 
 /*
@@ -332,42 +478,19 @@ TestWorldNpcsCostNoRosterCopy
 The regression this file exists for: with one gate in the world, a tick
 must not allocate a roster's worth of memory per session. The bound is a
 single roster copy for the whole tick; the old code took one per
-session, here forty.
+session, here costViewers of them.
 ================
 */
 func TestWorldNpcsCostNoRosterCopy(t *testing.T) {
-	const (
-		rosterRows = 800
-		viewers    = 40
-		ticks      = 20
-	)
-	roster := worldNpcTestRoster(rosterRows)
+	roster := worldNpcTestRoster(costRosterRows)
 	gates := worldNpcTestGates()[:1]
-	var everything []uint32
-	for _, npc := range roster {
-		everything = append(everything, npc.ObjectID)
-	}
-	everything = append(everything, gates[0].ObjectID)
-	sessions := make([]SessionSnapshot, viewers)
-	for i := range sessions {
-		sessions[i] = SessionSnapshot{
-			SessionID: "viewer" + strconv.Itoa(i) + ":1", DivisionID: worldNpcTestDivision, CharacterID: int64(i + 1),
-			WorldInstance: worldNpcTestWorld, NpcsEnabled: true, PublishedObjects: everything,
-			World: WorldState{Spawn: worldNpcNear},
-		}
-	}
-	measure := func(source func(string, uint32) []NpcDef) uint64 {
-		ticker := NewTicker(&fakeSource{sessions: sessions}, &countingCrowdPusher{})
-		ticker.Roster = roster
-		ticker.WorldNpcs = source
-		return tickBytes(ticker, ticks)
-	}
+	source := &worldNpcSource{byWorld: map[uint32][]NpcDef{worldNpcTestWorld: gates}}
 
-	bare := measure(nil)
-	withGate := measure((&worldNpcSource{byWorld: map[uint32][]NpcDef{worldNpcTestWorld: gates}}).worldNpcs)
-	rosterBytes := uint64(rosterRows) * uint64(unsafe.Sizeof(NpcDef{}))
+	bare := costTickBytes(roster, gates, nil)
+	withGate := costTickBytes(roster, gates, source.worldNpcs)
+	rosterBytes := uint64(costRosterRows) * uint64(unsafe.Sizeof(NpcDef{}))
 	if withGate > bare+rosterBytes {
 		t.Fatalf("a gate in the world costs %d bytes a tick over %d without it; one roster is %d bytes and %d viewers shared the tick",
-			withGate-bare, bare, rosterBytes, viewers)
+			withGate-bare, bare, rosterBytes, costViewers)
 	}
 }
