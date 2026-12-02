@@ -420,3 +420,28 @@ func TestHotProbeReadsVerdictsWhereTheySit(t *testing.T) {
 
 	}
 }
+
+/*
+================
+TestStorageKeepsACampsGuild
+
+A camp's guild survives the resident row, its reads and a freeze, which
+keeps the camp awake rather than archive it without its owner; removal
+retires it.
+================
+*/
+func TestStorageKeepsACampsGuild(t *testing.T) {
+	s := &monsterStorage{archive: &monsterArchive{}}
+	camp := monster.Instance{Gid: 4, CurrentHP: 9, Ref: monster.MonsterRef{Structure: true, MaxHP: 9},
+		Owner: &monster.StructureOwner{GuildID: 90, GuildName: "Ramparts"}}
+	s.set(camp.Gid, camp)
+	s.freeze(camp.Gid)
+	if row, ok := s.lookup(camp.Gid); !ok || row.Owner == nil || *row.Owner != (monster.StructureOwner{GuildID: 90, GuildName: "Ramparts"}) {
+		t.Fatalf("the camp read back as %+v (ok %v)", row, ok)
+	}
+	s.remove(camp.Gid)
+	s.set(camp.Gid, monster.Instance{Gid: camp.Gid, CurrentHP: 9, Ref: camp.Ref})
+	if row, _ := s.lookup(camp.Gid); row.Owner != nil {
+		t.Fatalf("a removed camp's guild came back: %+v", row)
+	}
+}

@@ -12,6 +12,7 @@ through the item-use command as the client sends them (client 696F8A).
 package action
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ const (
 	testBarricadeSlot     = 21
 	testCampSlot          = 22
 	testAttackerGuild     = 90
+	testGuildName         = "Ramparts"
 	testBarricadeRoleMask = 7 // ITEM_FORT_MANUAL_BARRICADE Param5
 	testCampRoleMask      = 3 // ITEM_FORT_MANUAL_BATTLECAMP Param5
 	// The manuals' COOLTIME (Param4, Desc4 "COOLTIME:0x00000000"): one group.
@@ -96,7 +98,24 @@ Puts c in guild with the fortress role.
 */
 func joinSiegeGuild(rt *Runtime, c *enterworld.Character, guild int64, role uint8) {
 	c.GuildID = &guild
-	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: guild}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: role}}}
+	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: guild, Name: testGuildName}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: role}}}
+}
+
+/*
+================
+assertCampNamesGuild
+
+The camp's spawn row, as a viewer in range or one arriving later decodes
+it, ends with the attacker guild's id and name.
+================
+*/
+func assertCampNamesGuild(t *testing.T, camp monster.Instance) {
+	t.Helper()
+	row := simulation.BuildMonsterCreateRow(simulation.MonsterWireDefFromInstance(camp, 0), camp.Gid, simulation.Spawn{})
+	tail := append([]byte{testAttackerGuild, 0, 0, 0, byte(len(testGuildName)), 0}, testGuildName...)
+	if !bytes.HasSuffix(row, tail) {
+		t.Fatalf("the camp's spawn row ends %x, want its guild %x", row[max(0, len(row)-len(tail)):], tail)
+	}
 }
 
 /*
@@ -329,6 +348,7 @@ func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
 	if row := store.rows[testCampZone]; row.RefObjID != testCampRef || row.OwnerGuildID != testAttackerGuild {
 		t.Fatalf("the camp's row: %+v", row)
 	}
+	assertCampNamesGuild(t, camp)
 	standBy(rt, c, 400)
 	endManualDelay(c)
 	if out := useManual(rt, c, testCampSlot, jangan, testSecondCampZone); itemUseFailureCode(out) != siegeManualGuildCampStands {
@@ -400,11 +420,13 @@ func TestCampKeepsItsGuildAcrossSavesAndRestarts(t *testing.T) {
 	}
 	restarted.Fortresses.Capture(testDivision, jangan, 77, 0)
 	restarted.FortressStore = store
-	restarted.advanceFortressStructures(restarted.Now().UnixMilli())
 	joinSiegeGuild(restarted, rc, testAttackerGuild, fortressRoleCommander)
-	if _, has := restarted.guildCamp(testDivision, jangan, testAttackerGuild); !has {
+	restarted.advanceFortressStructures(restarted.Now().UnixMilli())
+	restored, has := restarted.guildCamp(testDivision, jangan, testAttackerGuild)
+	if !has {
 		t.Fatal("a restart lost the guild's camp")
 	}
+	assertCampNamesGuild(t, restored)
 }
 
 /*
