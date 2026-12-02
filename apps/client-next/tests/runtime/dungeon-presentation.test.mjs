@@ -147,17 +147,19 @@ test( "all twelve well-formed retail DOFs retain exact water ownership, transfor
 							} ]
 					),
 					// The publisher renames the oracle's channels: color0/1/2
-					// are diffuse/ambient/specular, the first scalar is the
-					// exported range, and (float2, float1) the (constant,
-					// linear) attenuation pair (buildDungeonResources.mjs).
+					// are diffuse/ambient/specular, the range is the client's
+					// constant 99999 (not an authored scalar), and the oracle's
+					// three trailing scalars are the (constant, linear) pair
+					// and the separate quadratic term (buildDungeonResources.mjs).
 					lights: block.lights.map( ( light ) => ({
 						name: light.name,
 						position: light.position,
 						diffuse: light.color0,
 						ambient: light.color1,
 						specular: light.color2,
-						range: light.attenuation,
-						attenuation: [ light.float2, light.float1 ]
+						range: 99999,
+						attenuation: [ light.attenuation, light.float1 ],
+						attenuationQuadratic: light.float2
 					}) ),
 					connectedBlocks: block.connectedBlocks,
 					visibleBlocks: block.visibleBlocks

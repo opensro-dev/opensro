@@ -191,10 +191,13 @@ One authored Light1 point light of a dungeon block (DunBlockLightEntry,
 CRTDunBlock_ReadFromArchive 0x00AD8090), in the region's own coordinate
 frame: the position CRTDunBlock_FindNearestPointLight (0x00AD3C30)
 measures against, the authored diffuse/ambient/specular triplets, the
-range the character channel does not consume, and the attenuation pair
-[constant, linear]. The ambient triplet is authored; the 1/1.67 divisor
-RenderLight_ApplyLight1 (0x00A5A7F0) applies is taken when a light is
-bound to an actor, not here.
+range the character channel does not consume (the entry's builder
+0xAD19F0 stores the constant 99999.0 in D3DLIGHT9::Range; no DOF scalar
+is a range), the attenuation pair [constant, linear], and the quadratic
+term kept separate so a tab that checks a two-element pair keeps loading.
+The falloff is 1 / (constant + linear * d + quadratic * d * d). The
+ambient triplet is authored; the 1/1.67 divisor RenderLight_ApplyLight1
+(0x00A5A7F0) applies is taken when a light is bound to an actor, not here.
 ================
 */
 export interface DungeonBlockLight {
@@ -205,6 +208,7 @@ export interface DungeonBlockLight {
 	readonly specular: readonly [number, number, number];
 	readonly range: number;
 	readonly attenuation: readonly [number, number];
+	readonly attenuationQuadratic?: number;
 }
 /*
 ================
