@@ -120,6 +120,56 @@ function bundleTerrainTiles( bundle ) {
 
 /*
 ================
+generateOutdoorRegionBundle
+
+One region's bundle and its published bytes, from its sector and the
+shared context the build resolved: everything a region's bytes are a
+function of besides its input files. A seed of the outdoor builder's
+identity (outdoorRegionLedger.mjs OUTDOOR_BYTE_CODE): what this function
+reaches keys every region record, and nothing around the call does, so
+it holds no record, claim or lock. Returns { bundle, json, bytes }; the
+bytes are the published .json.gz form, the one form a bundle is stored
+in.
+================
+*/
+export async function generateOutdoorRegionBundle( sector, context ) {
+	const bundle = await buildJmxWorldRegionBundle( {
+		area: OUTDOOR_WORLD_AREA,
+		sectorId: sector.regionId,
+		sectorX: sector.sectorX,
+		sectorY: sector.sectorY,
+		terrainSectorMargin: 0,
+		extractedRoot: context.extractedRoot,
+		gameRoot: context.gameRoot,
+		objectInfo: context.objectInfo,
+		tileCatalog: context.tileCatalog,
+		objectResources: context.collisionResources,
+		objectResourceIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+		sharedRenderResourcesPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
+		skyResources: context.sky,
+		waterResources: context.water
+	} );
+	assertIndependentOutdoorBundle( bundle, sector );
+	const json = JSON.stringify( bundle );
+	return { bundle, json, bytes: publishedGzipJson( Buffer.from( json, "utf8" ) ) };
+}
+
+/*
+================
+outdoorRegionRecordFields
+
+What a region's record keeps of its bundle beside the bytes' hash: the
+terrain tiles it references and the public paths its text names. A seed
+of the builder's identity too: a record made under another rule for
+either would describe its bundle wrongly.
+================
+*/
+export function outdoorRegionRecordFields( bundle, json ) {
+	return { tiles: bundleTerrainTiles( bundle ), references: namedPublicPaths( json ) };
+}
+
+/*
+================
 refreshCachedTerrainTileBundle
 
 Publish and validate migrated dependencies before changing the persisted
@@ -477,8 +527,9 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		};
 	}
 
-	// The builder hash (code closure plus the seasonal layer table, whose
-	// bytes change the bundles' layer tags without touching any code) keys
+	// The builder hash (what the byte code reaches, outdoorRegionLedger.mjs
+	// OUTDOOR_BYTE_CODE, plus the seasonal layer table, whose bytes change
+	// the bundles' layer tags without touching any code) keys
 	// every region's record in the ledger: a region this hash does not
 	// vouch for rebuilds, and no other does. The old single code stamp was
 	// deleted here before anything built, so one interrupted run with
@@ -701,23 +752,15 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			}
 		}
 
-		const bundle = await buildJmxWorldRegionBundle( {
-			area: OUTDOOR_WORLD_AREA,
-			sectorId: sector.regionId,
-			sectorX: sector.sectorX,
-			sectorY: sector.sectorY,
-			terrainSectorMargin: 0,
+		const { bundle, json, bytes } = await generateOutdoorRegionBundle( sector, {
 			extractedRoot: sourceExtractedRoot,
 			gameRoot: sourceGameRoot,
 			objectInfo,
 			tileCatalog,
-			objectResources: sharedObjects.collisionResources,
-			objectResourceIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
-			sharedRenderResourcesPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
-			skyResources: sharedRender.sky,
-			waterResources: sharedRender.water
+			collisionResources: sharedObjects.collisionResources,
+			sky: sharedRender.sky,
+			water: sharedRender.water
 		} );
-		assertIndependentOutdoorBundle( bundle, sector );
 		// Generate, store, materialize, verify, commit - in that order.
 		// Nothing before the record commit is believed by any later run:
 		// the blob is immutable and unreferenced until a record names it,
@@ -725,8 +768,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		// is about to replace it, never the other way round.
 		// The blob, the record's digest and the public file are all the
 		// published .json.gz form: one form of the bundle, stored once.
-		const json = JSON.stringify( bundle );
-		const bytes = publishedGzipJson( Buffer.from( json, "utf8" ) );
 		const outputSha256 = await storeBundleBlob( recordsRoot, bytes );
 		// The whole build runs under the publication lock, so
 		// materialize, verify, stat and commit cannot interleave with
@@ -745,8 +786,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			outputSha256,
 			outputSize: info.size,
 			outputMtimeMs: info.mtimeMs,
-			tiles: bundleTerrainTiles( bundle ),
-			references: namedPublicPaths( json )
+			...outdoorRegionRecordFields( bundle, json )
 		};
 		record.referenceDigests = await fingerprintRegionReferences(
 			record.references,

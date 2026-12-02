@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 import { generatedPath } from "../../lib/generatedRoot.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { rebuildRoot } from "../world/paths.mjs";
-import { scriptKeys } from "./scriptReach.mjs";
+import { reachScripts, scriptKeys } from "./scriptReach.mjs";
 import { sourceText } from "./sourceText.mjs";
 
 // Static and dynamic imports with a relative specifier.
@@ -199,7 +199,9 @@ any file imports, are walked without the scripts they name. pythonImport is
 the pattern a Python file's followed imports match. A file reached first
 by import and later as run code is walked again for its scripts.
 entries, when given, collects the Node scripts a Python file that ran
-names: the scripts the closure's code may run.
+names: the scripts the closure's code may run. namedPython false leaves
+out the Python files a Node module names: exportsCodeHash follows only
+those its reached text names.
 ================
 */
 async function walkClosure(
@@ -209,7 +211,8 @@ async function walkClosure(
 	{ python, scripts },
 	pythonImport,
 	importsRun,
-	entries = new Set()
+	entries = new Set(),
+	namedPython = true
 ) {
 	// file -> whether it was walked as code that ran.
 	const seen = new Map();
@@ -254,6 +257,7 @@ async function walkClosure(
 		for ( const match of source.matchAll( RELATIVE_IMPORT ) ) {
 			pending.push( [ path.resolve( directory, match[1] ), true ] );
 		}
+		if ( !namedPython ) continue;
 		for ( const match of source.matchAll( PYTHON_LITERAL ) ) {
 			pending.push( [ resolveNamed( match[1], { file, directory, repositoryRoot, index: python } ), true ] );
 		}
@@ -372,6 +376,85 @@ export async function codeHash( entry, repositoryRoot = rebuildRoot ) {
 	const indexes = await sourceIndexes( repositoryRoot );
 	const files = await walkClosure( [ entryFile ], [], repositoryRoot, indexes, PYTHON_IMPORT, true, entries );
 	const reached = await scriptKeys( files, [ ...entries ] );
+	for ( const file of files ) {
+		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
+		if ( !Object.hasOwn( reached, file ) ) {
+			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
+			continue;
+		}
+		const key = reached[file];
+		if ( key === null ) continue;
+		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
+	}
+	return hash.digest( "hex" );
+}
+
+/*
+================
+exportsCodeHash
+
+codeHash for a cache whose bytes come from named functions, not from a
+whole program: seeds are { file, names }, and the hash covers what those
+exports can reach and nothing else of the files they live in. The pass
+around them (records, claims, locks, archives, logging) may change
+without moving it. On 2026-12-02 a fix to the claim audit's path walker
+(namedPathsLedger.mjs), reached by the outdoor builder but unable to
+change one bundle byte, rebuilt all 2,123 outdoor regions (#5087).
+
+A Python file counts, with what it imports and runs, only when reached
+text names it; under codeHash any module of the closure naming one
+brings it in. Reaching more code can name more Python, so the two are
+settled together.
+
+The seeds are a claim: every byte of the cache is a function of what
+they reach. A caller keeps its seeds beside the code that fills the
+cache and names each one's part.
+================
+*/
+export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
+	const indexes = await sourceIndexes( repositoryRoot );
+	const named = seeds.map( ( seed ) => ({ file: path.resolve( seed.file ), names: [ ...seed.names ] }) );
+	const scripts = await walkClosure(
+		named.map( ( seed ) => seed.file ),
+		[],
+		repositoryRoot,
+		indexes,
+		PYTHON_IMPORT,
+		true,
+		new Set(),
+		false
+	);
+	const python = new Set();
+	let files, entries;
+	for ( ;; ) {
+		entries = new Set();
+		const behindPython = await walkClosure(
+			[ ...python ],
+			[],
+			repositoryRoot,
+			indexes,
+			PYTHON_IMPORT,
+			true,
+			entries
+		);
+		files = [ ...new Set( [ ...scripts, ...behindPython ] ) ].sort();
+		const before = python.size;
+		for ( const [file, text] of await reachScripts( files, [ ...entries ], named ) ) {
+			for ( const match of text.replace( COMMENTS, "" ).matchAll( PYTHON_LITERAL ) ) {
+				python.add(
+					resolveNamed( match[1], {
+						file,
+						directory: path.dirname( file ),
+						repositoryRoot,
+						index: indexes.python
+					} )
+				);
+			}
+		}
+		if ( python.size === before ) break;
+	}
+	const reached = await scriptKeys( files, [ ...entries ], named );
+	const hash = createHash( "sha256" );
 	for ( const file of files ) {
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {

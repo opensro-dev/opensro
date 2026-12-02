@@ -311,29 +311,8 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 		return existing;
 	}
 
-	const { result: rendered, reads } = await trackReads( async () => {
-		const sky = resolveSkyTextures();
-		const waterTextures = resolveWaterTextures();
-		await settleAll( [ copyReferencedSkyImages( sky ), copyReferencedWaterImages( waterTextures ) ] );
-		return { sky, waterTextures };
-	}, { complete: true } );
-	const { sky, waterTextures } = rendered;
-	const shared = {
-		format: "sro-world-shared-render-resources",
-		version: 1,
-		sky,
-		water: {
-			normalBlockCondition: {
-				type: 0,
-				nonzeroWaveType: true
-			},
-			normalFrameDurationMs: WATER_NORMAL_FRAME_DURATION_MS,
-			normalFramePublicPaths: waterTextures.normalFramePublicPaths,
-			reflectionBumpPublicPath: waterTextures.reflectionBumpPublicPath,
-			specialTexturePublicPath: waterTextures.specialTexturePublicPath,
-			waveTexturePublicPaths: waterTextures.waveTexturePublicPaths
-		}
-	};
+	const { result: rendered, reads } = await trackReads( publishSharedRenderImages, { complete: true } );
+	const shared = sharedRenderResources( rendered.sky, rendered.waterTextures );
 	const bytes = Buffer.from( JSON.stringify( shared ), "utf8" );
 	await publishBytesAtomically( sharedRenderPath, bytes );
 	if ( sha256Hex( await readFile( sharedRenderPath ) ) !== sha256Hex( bytes ) ) {
@@ -363,6 +342,51 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 		]
 	} );
 	return shared;
+}
+
+/*
+================
+publishSharedRenderImages
+
+The sky and water textures the render store names, resolved and
+published. With sharedRenderResources below, a seed of the outdoor
+builder's identity (outdoorRegionLedger.mjs OUTDOOR_BYTE_CODE): the two
+hold everything the render store's bytes come from, and no record or
+lock.
+================
+*/
+export async function publishSharedRenderImages() {
+	const sky = resolveSkyTextures();
+	const waterTextures = resolveWaterTextures();
+	await settleAll( [ copyReferencedSkyImages( sky ), copyReferencedWaterImages( waterTextures ) ] );
+	return { sky, waterTextures };
+}
+
+/*
+================
+sharedRenderResources
+
+The shared render document, from the textures publishSharedRenderImages
+resolved.
+================
+*/
+export function sharedRenderResources( sky, waterTextures ) {
+	return {
+		format: "sro-world-shared-render-resources",
+		version: 1,
+		sky,
+		water: {
+			normalBlockCondition: {
+				type: 0,
+				nonzeroWaveType: true
+			},
+			normalFrameDurationMs: WATER_NORMAL_FRAME_DURATION_MS,
+			normalFramePublicPaths: waterTextures.normalFramePublicPaths,
+			reflectionBumpPublicPath: waterTextures.reflectionBumpPublicPath,
+			specialTexturePublicPath: waterTextures.specialTexturePublicPath,
+			waveTexturePublicPaths: waterTextures.waveTexturePublicPaths
+		}
+	};
 }
 
 /*
@@ -493,15 +517,7 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		);
 	}
 
-	const objectDefinitions = usage.objectIds.map( ( objectId ) => {
-		const entry = objectInfo.entriesById[String( objectId )];
-		return {
-			objectId,
-			flags: entry.flags,
-			sourcePath: entry.sourcePath,
-			placementCount: usage.placementCountsByObjectId.get( objectId )
-		};
-	} );
+	const objectDefinitions = outdoorObjectDefinitions( objectInfo, usage );
 	// Precise transitive dependencies: the object catalogue bytes, the
 	// usage aggregate, and - from the previous build's tracked reads -
 	// the content of every BSR/BMS/material/texture file the resource
@@ -537,29 +553,17 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 	// so isolated tests drive the store without retail object data
 	// (the same seam copyReferencedSkyImages takes for its lens build).
 	const buildObjectResources = options.buildObjectResources ?? buildTitleSectorObjectResources;
-	const { result: resources, reads } = await trackReads( () =>
-		buildObjectResources( {
-			area: OUTDOOR_WORLD_AREA,
-			extractedRoot: options.extractedRoot,
-			gameRoot: options.gameRoot,
-			objectDefinitions,
-			placements: [],
-			placementCountsByObjectId: usage.placementCountsByObjectId
-		} ), { complete: true } );
+	const { result: resources, reads } = await trackReads(
+		() => buildObjectResources( outdoorObjectResourceRequest( options, objectDefinitions, usage ) ),
+		{ complete: true }
+	);
 
 	const meshes = resources.meshes;
 	const collisionMeshes = [];
 	const meshFiles = [];
 	for ( let index = 0; index < meshes.length; index += 1 ) {
 		const mesh = meshes[index];
-		const wrapper = {
-			format: "sro-world-object-mesh-resource",
-			version: 1,
-			mesh
-		};
-		const bytes = Buffer.from( `${JSON.stringify( wrapper )}\n`, "utf8" );
-		const sha256 = sha256Hex( bytes );
-		const publicPath = `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/${sha256}.json`;
+		const { sha256, publicPath, published } = objectMeshPublication( mesh );
 		const outputPath = publishedFile( publicPath, outputPublicRoot );
 		// Content-addressed: the file's name is the hash of the newline
 		// form, and the disk holds the gzip of publishedJson's
@@ -568,7 +572,6 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		// form - never accepted by existence - and corrupt bytes are
 		// repaired by rewriting. Identical bytes are left alone, so
 		// their mtimes and pack hashes stay fresh.
-		const published = publishedGzipJson( publishedJson( bytes ) );
 		await retireRawJson( outputPath );
 		if (
 			options.force || !(await exists( outputPath )) ||
@@ -580,36 +583,14 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 			throw new Error( `Mesh output does not hold its published bytes: ${outputPath}` );
 		}
 
-		meshFiles.push( {
-			sourcePath: mesh.sourcePath,
-			publicPath,
-			sha256,
-			byteLength: mesh.byteLength,
-			vertexCount: mesh.vertexCount,
-			triangleCount: mesh.triangleCount,
-			bounds: mesh.bounds
-		} );
-		collisionMeshes.push( {
-			sourcePath: mesh.sourcePath,
-			bounds: mesh.bounds
-		} );
+		meshFiles.push( objectMeshFileRow( mesh, publicPath, sha256 ) );
+		collisionMeshes.push( objectCollisionMesh( mesh ) );
 		// Deliberate memory release once the mesh is serialized; the JSDoc cast keeps the
 		// array's element type intact for the reads above (the loop never revisits an index).
 		meshes[index] = /** @type {any} */ (undefined);
 	}
 
-	const { meshes: _discardedMeshes, ...resourceIndexFields } = resources;
-	const index = {
-		...resourceIndexFields,
-		// Placement counts are world usage, not a property of the shared
-		// object resources (no client reads them): an index that carried
-		// them republished, and an identity that hashed them rebuilt, every
-		// mesh and material whenever one sector added or moved a placement.
-		bsr: resourceIndexFields.bsr.map( withoutPlacementCount ),
-		format: "sro-world-object-resource-index",
-		version: 1,
-		meshFiles
-	};
+	const index = objectResourceIndex( resources, meshFiles );
 	// Atomic rename, as the shared render store: a kill mid-publish
 	// leaves the previous index whole; no record commits for bytes that
 	// were never laid down whole.
@@ -655,11 +636,151 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 
 	return {
 		index,
-		collisionResources: {
-			...resources,
-			meshes: collisionMeshes
-		},
+		collisionResources: builtCollisionResources( resources, collisionMeshes ),
 		sectorUsage: usage.sectorUsage
+	};
+}
+
+// ============================================================================
+//
+// The object store's byte code: what its index and mesh files are a
+// function of. Each is a seed of the outdoor builder's identity
+// (outdoorRegionLedger.mjs OUTDOOR_BYTE_CODE), so none holds a record, a
+// claim or a lock; the store's transaction around them may change
+// without rebuilding anything.
+//
+// ============================================================================
+
+/*
+================
+outdoorObjectDefinitions
+
+The catalogue rows of the objects the outdoor sectors place, in usage
+order, with how often each is placed.
+================
+*/
+export function outdoorObjectDefinitions( objectInfo, usage ) {
+	return usage.objectIds.map( ( objectId ) => {
+		const entry = objectInfo.entriesById[String( objectId )];
+		return {
+			objectId,
+			flags: entry.flags,
+			sourcePath: entry.sourcePath,
+			placementCount: usage.placementCountsByObjectId.get( objectId )
+		};
+	} );
+}
+
+/*
+================
+outdoorObjectResourceRequest
+
+What the resource builder is asked for: every object the outdoor sectors
+place, with no placements of its own.
+================
+*/
+export function outdoorObjectResourceRequest( options, objectDefinitions, usage ) {
+	return {
+		area: OUTDOOR_WORLD_AREA,
+		extractedRoot: options.extractedRoot,
+		gameRoot: options.gameRoot,
+		objectDefinitions,
+		placements: [],
+		placementCountsByObjectId: usage.placementCountsByObjectId
+	};
+}
+
+/*
+================
+objectMeshPublication
+
+One mesh's content-addressed file: its name is the hash of the wrapper's
+newline form, and its published bytes are the gzip of publishedJson's
+newline-less form, with no raw copy beside it (#5038).
+================
+*/
+export function objectMeshPublication( mesh ) {
+	const wrapper = {
+		format: "sro-world-object-mesh-resource",
+		version: 1,
+		mesh
+	};
+	const bytes = Buffer.from( `${JSON.stringify( wrapper )}\n`, "utf8" );
+	const sha256 = sha256Hex( bytes );
+	return {
+		sha256,
+		publicPath: `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/${sha256}.json`,
+		published: publishedGzipJson( publishedJson( bytes ) )
+	};
+}
+
+/*
+================
+objectMeshFileRow
+
+A mesh's row in the object index.
+================
+*/
+export function objectMeshFileRow( mesh, publicPath, sha256 ) {
+	return {
+		sourcePath: mesh.sourcePath,
+		publicPath,
+		sha256,
+		byteLength: mesh.byteLength,
+		vertexCount: mesh.vertexCount,
+		triangleCount: mesh.triangleCount,
+		bounds: mesh.bounds
+	};
+}
+
+/*
+================
+objectCollisionMesh
+
+What the region bundles keep of a mesh: its source and bounds.
+================
+*/
+export function objectCollisionMesh( mesh ) {
+	return {
+		sourcePath: mesh.sourcePath,
+		bounds: mesh.bounds
+	};
+}
+
+/*
+================
+builtCollisionResources
+
+The collision resources of a store just built: what
+collisionResourcesFromIndex gives back from its index later.
+================
+*/
+export function builtCollisionResources( resources, collisionMeshes ) {
+	return {
+		...resources,
+		meshes: collisionMeshes
+	};
+}
+
+/*
+================
+objectResourceIndex
+
+The object index document. Placement counts are world usage, not a
+property of the shared object resources (no client reads them): an
+index that carried them republished, and an identity that hashed them
+rebuilt, every mesh and material whenever one sector added or moved a
+placement.
+================
+*/
+export function objectResourceIndex( resources, meshFiles ) {
+	const { meshes: _discardedMeshes, ...resourceIndexFields } = resources;
+	return {
+		...resourceIndexFields,
+		bsr: resourceIndexFields.bsr.map( withoutPlacementCount ),
+		format: "sro-world-object-resource-index",
+		version: 1,
+		meshFiles
 	};
 }
 
@@ -712,7 +833,7 @@ or does not verify - reconstructs the aggregate from the verified
 usage established in this pass rather than adjusting a lie.
 ================
 */
-async function collectOutdoorObjectUsage( sectors, options ) {
+export async function collectOutdoorObjectUsage( sectors, options ) {
 	// The cache always applies: the records root resolves to the
 	// default store when the caller names none (the old truthiness
 	// gate silently disabled the cache for exactly the default root).
@@ -960,16 +1081,17 @@ function withoutPlacementCount( resource ) {
 /*
 ================
 collisionResourcesFromIndex
+
+The collision resources a kept index stands for: what a fresh build
+hands the region bundles, rebuilt from the published index. A seed of
+the builder's identity, as the region bundles embed it.
 ================
 */
-function collisionResourcesFromIndex( index ) {
+export function collisionResourcesFromIndex( index ) {
 	return {
 		...index,
 		format: "sro-title-sector-object-resources",
-		meshes: index.meshFiles.map( ( mesh ) => ({
-			sourcePath: mesh.sourcePath,
-			bounds: mesh.bounds
-		}) )
+		meshes: index.meshFiles.map( objectCollisionMesh )
 	};
 }
 
