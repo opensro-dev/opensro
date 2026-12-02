@@ -404,12 +404,14 @@ export function pickMacroHuntAction(
 		return { kind: "select", gid: facts.nearestMonsterGid };
 	}
 
-	// 006de280 (v1.696 sro_client.exe 52118aaf...): the hunt combat step
-	// falls back to the weapon's basic attack when no attack entry passes
-	// its weapon admission (006e2bd0) — 006e26f0 names the equipped
-	// weapon class's basic skill for the range check and 0087a5d0 case
-	// 1002 starts the attack on the current target (0087d170), re-armed
-	// 0xbb8 ms. An empty attack list is the plain case (#5170).
+	// 006de280 in SRO_V1696_ROOT's sro_client.exe (sha256
+	// 52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34):
+	// the hunt combat step falls back to the weapon's basic attack when
+	// no attack entry passes its weapon admission (006e2bd0) — 006e26f0
+	// names the equipped weapon class's basic skill for the range check
+	// and 0087a5d0 case 1002 starts the attack on the current target
+	// (0087d170), re-armed 0xbb8 ms. An empty attack list is the plain
+	// case (#5170).
 	if (
 		facts.targetLivingMonster && facts.skillOn && !facts.hasAttackSkill &&
 		facts.targetGid !== undefined

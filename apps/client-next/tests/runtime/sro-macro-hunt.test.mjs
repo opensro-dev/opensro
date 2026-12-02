@@ -395,8 +395,8 @@ test("pickup then select when no living monster is targeted", () => {
 });
 
 test("basic attack covers a targeted monster when the skill lane has no attack to cast", () => {
-	// v1.696 (sro_client.exe 52118aaf...) 006de280: the hunt combat step
-	// falls back to the weapon's basic attack when no attack entry passes
+	// SRO_V1696_ROOT's sro_client.exe (sha256 52118aaf...) 006de280: the
+	// hunt combat step falls back to the weapon's basic attack when no attack entry passes
 	// 006e2bd0; an empty attack list is the plain case (#5170).
 	assert.deepEqual(
 		pickMacroHuntAction(
@@ -628,6 +628,14 @@ test("Auto-Hunt basic-attacks the selected monster when no attack skill is set (
 		sent.filter( frame => frame.opcode === ATTACK_OPCODE ).length,
 		1,
 		"with no attack skill configured the hunt basic-attacks its target"
+	);
+	sent.length = 0;
+	g.step( 200, local );
+	g.step( 2_000, local );
+	assert.equal(
+		sent.filter( frame => frame.opcode === ATTACK_OPCODE ).length,
+		0,
+		"two ticks inside the 0xbb8 re-arm send no further attack"
 	);
 	g.dispose();
 });

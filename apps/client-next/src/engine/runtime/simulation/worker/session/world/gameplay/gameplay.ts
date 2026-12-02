@@ -757,6 +757,10 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
 
+// 006de280 (v1.696): the hunt combat step re-arms its basic-attack
+// fallback 0xbb8 ms after firing, not on the port's 1 s retry.
+const MACRO_HUNT_BASIC_ATTACK_REARM_MS = 0xbb8;
+
 /*
 ================
 createGameplay
@@ -8249,14 +8253,14 @@ Send 0x7554 OFF for a kind that is currently on (006865e0 / 006861c0).
 ================
 macroHuntRepeats
 
-True while the same Auto-Hunt request went out less than
-MACRO_HUNT_RETRY_MS ago (port-only pacing: the native loop waits on its
-own request state, which the worker has no mirror of). Otherwise records
-this request and returns false.
+True while the same Auto-Hunt request went out less than windowMs ago
+(port-only pacing: the native loop waits on its own request state, which
+the worker has no mirror of). Otherwise records this request and
+returns false.
 ================
 	*/
-	function macroHuntRepeats( key: string, now: number ): boolean {
-		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < MACRO_HUNT_RETRY_MS ) return true;
+	function macroHuntRepeats( key: string, now: number, windowMs: number ): boolean {
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < windowMs ) return true;
 		macroHuntLastAction = key;
 		macroHuntLastActionAtMs = now;
 		return false;
@@ -8303,7 +8307,7 @@ native combat step's own fallback (006de280, #5170).
 		// the 0x3057 state-11 latch, 1 while a teleport is under way. A region
 		// id change alone is a walk across a 192 m cell, not a teleport.
 		if ( teleportMode === 1 ) {
-			if ( !macroHuntRepeats( "teleport-off", now ) ) {
+			if ( !macroHuntRepeats( "teleport-off", now, MACRO_HUNT_RETRY_MS ) ) {
 				api.notice( { key: MACRO_NOTICE_TELEPORT_OFF, value: 0, nativeType: 5 } );
 				requestMacroOff( MACRO_HUNT );
 				dirty = true;
@@ -8401,7 +8405,10 @@ native combat step's own fallback (006de280, #5170).
 
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
-			if ( macroHuntRepeats( key, now ) ) return;
+			const windowMs = action.kind === "basic-attack" ?
+				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
+				MACRO_HUNT_RETRY_MS;
+			if ( macroHuntRepeats( key, now, windowMs ) ) return;
 		}
 
 		try {
