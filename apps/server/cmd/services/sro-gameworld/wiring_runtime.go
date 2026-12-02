@@ -73,7 +73,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// whole action hook and not only what crossed 100 ms.
 	game.items.Steps.Total = func(name string, elapsed time.Duration) {
 		if ticker != nil {
-			ticker.Zones.AddStep(name, elapsed)
+			ticker.AddStep(name, elapsed)
 		}
 	}
 	// A slow publication-gate hold names its holder there too

@@ -662,7 +662,7 @@ func (t *Ticker) RunTick(nowMs int64) {
 	tick, work := t.prepareTick()
 	prepare.End()
 	span := t.zone(ZoneKindPhase, "before_hooks")
-	t.runHookList(t.BeforeHooks, nowMs, work)
+	t.runHookList(t.BeforeHooks, ZoneKindBeforeHook, nowMs, work)
 	span.End()
 	t.watch.phase.Store(tickPhaseDivisions)
 	t.clock.enterDivisions(t.timingNow())
@@ -699,7 +699,7 @@ func (t *Ticker) runScheduledTick(ctx context.Context, nowMs int64, inboxes []ch
 	tick, work := t.prepareTick()
 	prepare.End()
 	span := t.zone(ZoneKindPhase, "before_hooks")
-	t.runHookList(t.BeforeHooks, nowMs, work)
+	t.runHookList(t.BeforeHooks, ZoneKindBeforeHook, nowMs, work)
 	span.End()
 	t.watch.phase.Store(tickPhaseDivisions)
 	t.clock.enterDivisions(t.timingNow())
@@ -846,19 +846,23 @@ runHooks
 ================
 */
 func (t *Ticker) runHooks(nowMs int64, work []divisionTickWork) {
-	t.runHookList(t.Hooks, nowMs, work)
+	t.runHookList(t.Hooks, ZoneKindHook, nowMs, work)
 }
 
 /*
 ================
 runHookList
+
+Runs one hook list, each hook a zone of kind: ZoneKindBeforeHook for
+the hooks that run inside phase:before_hooks, ZoneKindHook for those
+inside phase:hooks, so a zone's key says which phase holds it.
 ================
 */
-func (t *Ticker) runHookList(hooks []NamedTickHook, nowMs int64, work []divisionTickWork) {
+func (t *Ticker) runHookList(hooks []NamedTickHook, kind string, nowMs int64, work []divisionTickWork) {
 	for _, hook := range hooks {
 		func() {
 			defer recoverTickPanic("hook")
-			defer t.zone(ZoneKindHook, hook.Name).End()
+			defer t.zone(kind, hook.Name).End()
 			t.watch.enterHook(hook.Name)
 			defer t.watch.leaveHook()
 			// The hook's routing and pushes below are part of its time.
