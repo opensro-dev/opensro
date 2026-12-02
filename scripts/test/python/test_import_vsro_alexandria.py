@@ -123,6 +123,23 @@ class RecordTests(unittest.TestCase):
 		self.assertEqual(alex.records("1\tA\n2\tB"), ["1\tA", "2\tB"])
 
 
+class OutputRootTests(unittest.TestCase):
+	"""--output-root, the one output argument every VSRO importer shares (#5038)."""
+
+	def parser(self):
+		import argparse
+		parser = argparse.ArgumentParser()
+		alex.add_output_root_argument(parser, "Some_extracted")
+		return parser
+
+	def test_the_default_is_the_folder_beside_this_game_roots_extraction(self):
+		self.assertEqual(self.parser().parse_args([]).output_root, alex.EXTRACTED_ROOT / "Some_extracted")
+
+	def test_a_named_folder_wins_so_a_caller_isolates_an_import_without_a_game_root(self):
+		named = Path(tempfile.gettempdir()) / "stage1-output"
+		self.assertEqual(self.parser().parse_args(["--output-root", str(named)]).output_root, named)
+
+
 class FlagTests(unittest.TestCase):
 	def test_unset_and_off_values_are_native(self):
 		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}, {alex.FLAG_ENV: "no"}):

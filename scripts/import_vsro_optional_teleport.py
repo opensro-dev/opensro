@@ -41,7 +41,6 @@ import import_vsro_alexandria as stage1  # noqa: E402
 import later_tables  # noqa: E402
 import alexandria_npcs as characters
 from prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402
-from sro_paths import EXTRACTED_ROOT  # noqa: E402
 
 ROOT_ENV = "SRO_VSRO_ROOT"
 OUTPUT_FORMAT = "opensro-vsro-optional-teleport-v1"
@@ -202,6 +201,7 @@ main
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.split("\n")[3])
 	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
+	stage1.add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not args.vsro_root:
 		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
@@ -211,7 +211,7 @@ def main():
 	# The payload pins below were taken from one VSRO client; the archive
 	# itself must be that client before any payload is read (#1745).
 	stage1.verify_vsro_archive(Path(args.vsro_root), "Media")
-	output = EXTRACTED_ROOT / OUTPUT_FOLDER
+	output = args.output_root
 	rows = import_optional_teleport(media, output)
 	print(f"[vsro-optional-teleport] wrote {len(rows)} row(s) to {output / OUTPUT_NAME}")
 

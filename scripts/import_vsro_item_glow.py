@@ -33,7 +33,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as stage1  # noqa: E402
 import sro_pk2  # noqa: E402
 from prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402
-from sro_paths import EXTRACTED_ROOT  # noqa: E402
 
 ROOT_ENV = "SRO_VSRO_ROOT"
 MANIFEST_FORMAT = "opensro-vsro-item-glow-v1"
@@ -85,6 +84,7 @@ main
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.split("\n")[3])
 	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
+	stage1.add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not args.vsro_root:
 		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
@@ -94,7 +94,7 @@ def main():
 	# The tables below were taken from one VSRO client; the archive itself
 	# must be that client before any table is read (#1745).
 	stage1.verify_vsro_archive(Path(args.vsro_root), "Media")
-	output = EXTRACTED_ROOT / OUTPUT_FOLDER
+	output = args.output_root
 	files = import_item_glow(media, output)
 	print(f"[vsro-item-glow] copied {len(files)} table(s) to {output}")
 
