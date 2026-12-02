@@ -3,7 +3,7 @@
 
 treeIdentityScale.mjs - the original stat walk against the producer's index
 
-  node scripts/bench/treeIdentityScale.mjs <scratch-folder> [count ...]
+  node scripts/probes/treeIdentityScale.mjs <scratch-folder> [count ...]
 
 For each count (default 10000 100000 1000000) a synthetic variant root
 under the scratch folder: extracted/ with that many small files (1,000 per
@@ -32,6 +32,7 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stateRootOf } from "../lib/generatedRoot.mjs";
+import { VARIANT_STAMP_FORMAT, variantStampPath } from "../build/shared/treeIdentity.mjs";
 
 const SCRIPTS_ROOT = fileURLToPath( new URL( "../", import.meta.url ) );
 const FILES_PER_FOLDER = 1000;
@@ -86,8 +87,8 @@ async function fixture( scratch, count ) {
 	await rm( stateRootOf( root ), { recursive: true, force: true } );
 	const cold = settle( root, null );
 	await writeFile(
-		path.join( stateRootOf( root ), "variant-stamp.json" ),
-		JSON.stringify( { format: "sro-variant-stamp", inputs: { count }, version: 1 } )
+		variantStampPath( root ),
+		JSON.stringify( { format: VARIANT_STAMP_FORMAT, inputs: { count }, version: 1 } )
 	);
 	return { root, cold };
 }
@@ -246,7 +247,7 @@ async function measure( scratch, count ) {
 
 const [scratch, ...counts] = process.argv.slice( 2 );
 if ( !scratch ) {
-	console.error( "usage: node scripts/bench/treeIdentityScale.mjs <scratch-folder> [count ...]" );
+	console.error( "usage: node scripts/probes/treeIdentityScale.mjs <scratch-folder> [count ...]" );
 	process.exit( 2 );
 }
 for ( const count of counts.length > 0 ? counts.map( Number ) : DEFAULT_COUNTS ) {

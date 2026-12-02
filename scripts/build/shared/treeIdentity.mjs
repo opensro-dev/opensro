@@ -31,17 +31,20 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { stateRootOf } from "../../lib/stateLayout.mjs";
+
 const run = promisify( execFile );
-// The variant build's state beside the tree it describes (sro_paths
-// tree_state_root, variant_settle.ledger_path, variant_stamp.stamp_path).
-const VARIANT_STATE = ".state";
+// The variant build's records in the state beside the tree it describes
+// (sro_paths tree_state_root, variant_settle.ledger_path,
+// variant_stamp.stamp_path): fixed paths, not layout entries
+// (stateLayout.mjs). This module is their one JS owner.
 const VARIANT_LEDGER_FOLDER = "variant-content";
 const VARIANT_INDEX = "index.json";
 const VARIANT_PENDING = "pending.json";
 const VARIANT_INDEX_FORMAT = "sro-variant-content-index";
 const VARIANT_LEDGER_VERSION = 2;
 const VARIANT_STAMP = "variant-stamp.json";
-const VARIANT_STAMP_FORMAT = "sro-variant-stamp";
+export const VARIANT_STAMP_FORMAT = "sro-variant-stamp";
 const GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 // The pack tail's outputs below assets/ (publicationLedger PACK_TAIL_*).
 const PACK_MANIFEST = "manifest.json";
@@ -247,6 +250,18 @@ export async function gitRootLines( root ) {
 
 /*
 ================
+variantStampPath
+
+Where the variant build at variant keeps its stamp (variant_stamp.py
+stamp_path): the one place a JS reader names it.
+================
+*/
+export function variantStampPath( variant ) {
+	return path.join( stateRootOf( variant ), VARIANT_STAMP );
+}
+
+/*
+================
 producedTreeLines
 
 A produced tree's lines from the index its producer committed
@@ -269,10 +284,11 @@ SRO_VERIFY_VARIANT_TREE=1).
 ================
 */
 export async function producedTreeLines( root ) {
-	const state = path.join( path.dirname( root.absolutePath ), VARIANT_STATE );
+	const variant = path.dirname( root.absolutePath );
+	const state = stateRootOf( variant );
 	let stampFormat, index;
 	try {
-		stampFormat = JSON.parse( await readFile( path.join( state, VARIANT_STAMP ), "utf8" ) ).format;
+		stampFormat = JSON.parse( await readFile( variantStampPath( variant ), "utf8" ) ).format;
 		const document = JSON.parse(
 			await readFile( path.join( state, VARIANT_LEDGER_FOLDER, VARIANT_INDEX ), "utf8" )
 		);

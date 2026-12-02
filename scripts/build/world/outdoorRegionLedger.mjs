@@ -61,7 +61,8 @@ import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, OUTDOOR_WORLD_SHARED_RENDER_PUB
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
 import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
-import { stateRootOf } from "../../lib/generatedRoot.mjs";
+import { preparationRecordPath } from "../shared/clientInputs.mjs";
+import { variantStampPath } from "../shared/treeIdentity.mjs";
 
 // The action store's home: the SQLite index, the set record inside it,
 // and the bundle blob store beside it.
@@ -178,8 +179,8 @@ so identities established before it ran no longer bind.
 */
 function producerGeneration( extractedRootPath ) {
 	const records = [
-		path.join( extractedRootPath, ".opensro-preparation.json" ),
-		path.join( stateRootOf( path.dirname( extractedRootPath ) ), "variant-stamp.json" )
+		preparationRecordPath( extractedRootPath ),
+		variantStampPath( path.dirname( extractedRootPath ) )
 	];
 	return records.map( ( file ) => {
 		try {
