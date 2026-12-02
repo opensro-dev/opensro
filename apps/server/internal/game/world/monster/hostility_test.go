@@ -2,6 +2,28 @@ package monster
 
 import "testing"
 
+func TestSiegeObjectCandidateMask(t *testing.T) {
+	// TID 1/2/4 packs as bits 2-4 = 1, bits 5-6 = 2, bits 7-10 = 4.
+	const siegeWord = 0x02 | 1<<2 | 2<<5 | 4<<7
+	for _, tc := range []struct {
+		name string
+		ref  MonsterRef
+		want bool
+	}{
+		{"guard tid4 1", MonsterRef{TidWord: siegeWord, TypeID4: 1}, true},
+		{"tablet monster tid4 3", MonsterRef{TidWord: siegeWord, TypeID4: 3}, true},
+		{"guard tid4 4", MonsterRef{TidWord: siegeWord, TypeID4: 4}, true},
+		{"siege flag tid4 2", MonsterRef{TidWord: siegeWord, TypeID4: 2}, false},
+		{"no tid4", MonsterRef{TidWord: siegeWord}, false},
+		{"structure tid3 5", MonsterRef{TidWord: 1<<2 | 2<<5 | 5<<7, TypeID4: 1}, false},
+		{"ordinary monster", MonsterRef{TidWord: 0xc6, TypeID4: 1}, false},
+	} {
+		if got := SiegeObjectCandidate(tc.ref); got != tc.want {
+			t.Fatalf("%s: SiegeObjectCandidate = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestHostilityStatusBranches(t *testing.T) {
 	for status := 0; status < 256; status++ {
 		for _, tid := range []uint16{0xc6, 0x8c6, 0x1c6, 0xc4, 0x86} {

@@ -49,3 +49,25 @@ func (rt *Runtime) SiegeObjectHostile(division string, ownerGuildID, playerGID u
 	_, atWar := rt.GuildWars.Find(division, owner, guild)
 	return atWar
 }
+
+/*
+================
+SiegeObjectHostileMonster
+
+The same rule toward another siege object, by owner guilds. Only the
+war branch knows monster candidates: the candidate must pass the
+body-status test (bodyAdmits), and it is hostile unless its owner guild
+is the seeker's guild or stands in the seeker's union. A candidate
+whose owner guild cannot be named (zero) is no target, as is a seeker
+without one; in peace no siege object fights another.
+================
+*/
+func (rt *Runtime) SiegeObjectHostileMonster(division string, ownerGuildID, candidateGuildID uint32, bodyAdmits bool) bool {
+	if ownerGuildID == 0 || candidateGuildID == 0 || candidateGuildID == ownerGuildID {
+		return false
+	}
+	if !rt.Fortresses.WarActive(division) || !bodyAdmits {
+		return false
+	}
+	return rt.Unions == nil || !rt.Unions.Allied(division, int64(ownerGuildID), int64(candidateGuildID))
+}

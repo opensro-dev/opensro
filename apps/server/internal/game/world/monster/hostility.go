@@ -104,6 +104,28 @@ func AllowsBodyStatus(actor HostilityObserver, target HostilityTarget) bool {
 
 /*
 ================
+SiegeObjectCandidate
+
+Whether a monster reference answers the siege-object bit (0x10) of the
+tactics query's type mask: TID 1/2/4 with TID4 1, 3 or 4 - the fortress
+guards and tablet monsters. A siege flag (TID4 2) and the fortress
+structures (TID3 5) never answer, so they are no siege object's target.
+================
+*/
+func SiegeObjectCandidate(ref MonsterRef) bool {
+	tid := NativeTypeWord(ref)
+	if tid&2 == 0 || tid&0x1c != 4 || tid&0x60 != 0x40 || tid&0x780 != 0x200 {
+		return false
+	}
+	switch tid & 0xf800 {
+	case 0x800, 0x1800, 0x2000: // TID4 1, 3, 4
+		return true
+	}
+	return false
+}
+
+/*
+================
 FirstAttackProtected
 
 The protection branch at the end of the native hostility decision: a

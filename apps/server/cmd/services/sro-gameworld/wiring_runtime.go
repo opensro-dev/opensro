@@ -374,6 +374,8 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// Fortress guards and tablet monsters judge players by their
 			// owner guild (target selector 5).
 			SiegeObjectHostile: game.items.SiegeObjectHostile,
+			// And the enemy guild's siege objects at fortress war (#5095).
+			SiegeObjectHostileMonster: game.items.SiegeObjectHostileMonster,
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}

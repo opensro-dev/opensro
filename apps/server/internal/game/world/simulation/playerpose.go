@@ -76,6 +76,15 @@ type playerPose struct {
 	// Mounted: whether the player is mounted on a COS when
 	// acquisition chooses a companion.
 	Mounted bool
+	// SiegeMonster marks a candidate projected from a monster instance
+	// (a siege object in the selector-5 view, monsteracquisition.go),
+	// not a player. Only the siege query may choose it; the player
+	// selectors skip it, and the chase/attack lookup finds it by GID
+	// like the temptation foes.
+	SiegeMonster bool
+	// SiegeGuildID is a SiegeMonster candidate's owner guild, the guild
+	// its hostility is judged against. Zero for players and companions.
+	SiegeGuildID uint32
 }
 
 /*
