@@ -10,7 +10,7 @@ local gate (ui-action-census-gate.mjs) only runs where the data is. This
 runner is the daily bridge, meant for the operator's scheduled task on
 the data-holding PC:
 
-  node apps/client-next/tools/ui-action-census-refresh.mjs [--dry-run]
+  node apps/client-next/tools/census/ui-action-census-refresh.mjs [--dry-run]
 
 Once a day it checks the census at origin/main in a throwaway worktree
 cut in the running tree's ignored temp/ (never the hub checkout, never
@@ -50,7 +50,7 @@ export const REFRESH_BRANCH_PREFIX = "chore/ui-action-census-refresh";
 export const CENSUS_REPO_PATH = "apps/client-next/tests/runtime/ui-action-census.json";
 
 const TOOLS_DIR = path.dirname( fileURLToPath( import.meta.url ) );
-const REPO_ROOT = path.resolve( TOOLS_DIR, "../../.." );
+const REPO_ROOT = path.resolve( TOOLS_DIR, "../../../.." );
 // The scratch worktree's parent: the running tree's ignored temp/.
 const SCRATCH_FOLDER = "temp";
 const SCRATCH_PREFIX = "census-refresh-";
@@ -132,9 +132,9 @@ export function refreshPrBody( facts ) {
 	return [
 		"Refs #4337 (item 21: a stale committed UI action census is only found at release time)",
 		"",
-		"The daily census refresh (`apps/client-next/tools/ui-action-census-refresh.mjs`) ran the",
+		"The daily census refresh (`apps/client-next/tools/census/ui-action-census-refresh.mjs`) ran the",
 		"census gate at origin/main on the data-holding PC: the gate failed, and",
-		"`node tools/ui-action-census.mjs --write` moved the committed census. This PR is",
+		"`node tools/census/ui-action-census.mjs --write` moved the committed census. This PR is",
 		"that write and nothing else, so the release never finds the stale census first.",
 		"",
 		`\`git diff --numstat\` for the census file (added/deleted lines):`,
@@ -288,12 +288,12 @@ async function main() {
 		git( [ "worktree", "add", "-q", "--detach", scratch, "origin/main" ], REPO_ROOT );
 		installScratch( scratch );
 		const clientDir = path.join( scratch, "apps/client-next" );
-		const gateExit = await runNodeTool( clientDir, "ui-action-census-gate.mjs" );
+		const gateExit = await runNodeTool( clientDir, "census/ui-action-census-gate.mjs" );
 		const facts = { gatePassed: gateExit === 0, openRefreshPr: false, writeExitCode: 0, writeChanged: false };
 		if ( !facts.gatePassed ) {
 			facts.openRefreshPr = openRefreshPrExists( scratch );
 			if ( !facts.openRefreshPr ) {
-				facts.writeExitCode = await runNodeTool( clientDir, "ui-action-census.mjs", [ "--write" ] );
+				facts.writeExitCode = await runNodeTool( clientDir, "census/ui-action-census.mjs", [ "--write" ] );
 				facts.writeChanged = git( [ "status", "--porcelain", "--", CENSUS_REPO_PATH ], scratch ) !== "";
 			}
 		}
