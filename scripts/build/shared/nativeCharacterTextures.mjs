@@ -32,9 +32,8 @@ import { writeStateJson } from "./stateFile.mjs";
 import { convertedTexturePath, dataAssetPathOnDisk, dataRoot } from "./jmxAssetIO.mjs";
 import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot } from "../world/paths.mjs";
-import { listFiles, isMainScript } from "./fsUtils.mjs";
+import { listFiles } from "./fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
-import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
 import {
 	candidateGenerators,
@@ -460,8 +459,4 @@ export async function buildNativeCharacterTextures( options = {} ) {
 	} finally {
 		await fs.promises.rm( staging, { recursive: true, force: true } );
 	}
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await withGeneratedAssetsLock( "native character textures", buildNativeCharacterTextures );
 }

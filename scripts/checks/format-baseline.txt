@@ -251,17 +251,11 @@ apps/client-next/tools/verify-deferred-alpha.mjs
 apps/client-next/tools/verify-layout.mjs
 apps/client-next/tools/verify-modifier-keys.mjs
 scripts/build/char/avatarVisualOverrides.mjs
-scripts/build/char/buildSkillEffectRecords.mjs
 scripts/build/char/compileBanTimeline.mjs
 scripts/build/char/defaultWearPolicy.mjs
 scripts/build/char/materialVariants.mjs
 scripts/build/char/native/scriptObjAnimationRegistry.ts
 scripts/build/char/weatherEvents.mjs
-scripts/build/data/buildActionWndDataAsset.mjs
-scripts/build/data/buildCharacterDataCountryAsset.mjs
-scripts/build/data/buildGInterfaceSectionsAsset.mjs
-scripts/build/data/buildSiegeFortressDataAsset.mjs
-scripts/build/data/buildSkillMasteryDataAsset.mjs
 scripts/build/world/assets/dungeonWater.mjs
 scripts/build/world/assets/environment/environmentTracks.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs

@@ -20,9 +20,7 @@ so Walk=col(bsr)-6, Run=col(bsr)-5, Berserk=col(bsr)-4. Verified across EU/CH/CO
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
@@ -221,18 +219,3 @@ export function resolveRoster( textdataDir, codenames = TITLE_CROWD_ROSTER ) {
 }
 
 // ---- CLI: print the resolved roster as a table ----
-if ( isMainScript( import.meta.url ) ) {
-	const { retailTextdataRoot } = await import( "../world/paths.mjs" );
-	const textdataDir = process.argv[2] ?? retailTextdataRoot;
-	const { resolved, missing } = resolveRoster( textdataDir );
-	for ( const m of resolved ) {
-		console.log(
-			`${m.codename.padEnd( 28 )} ${String( m.refObjId ).padStart( 6 )}  ${m.region.padEnd( 6 )} ` +
-				`walk=${m.walkSpeed} run=${m.runSpeed}${m.isMount ? " [mount]" : ""}  ${m.bsrPath}`
-		);
-	}
-	console.log(
-		`\nresolved ${resolved.length}/${resolved.length + missing.length}` +
-			(missing.length ? `  MISSING: ${missing.join( ", " )}` : "")
-	);
-}

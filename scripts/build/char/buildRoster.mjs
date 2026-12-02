@@ -54,7 +54,6 @@ import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { gameRoot, modelReadRoots, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
@@ -458,11 +457,4 @@ export async function buildRoster( options = {} ) {
 			`manifest -> ${path.relative( gameRoot, manifestPath )}`
 	);
 	return { built, stored, modelCount: models.length, missing, manifestPath, removed: removed.length };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const args = process.argv.slice( 2 );
-	await buildRoster( {
-		skipTextures: args.includes( "--skip-textures" )
-	} );
 }

@@ -1,17 +1,25 @@
-// Build animated world-object GLBs + per-area manifests.
-//
-// Native placed .o2 objects whose BSR carries a skeleton (.bsk) + clips (.ban)
-// animate automatically in the client: the compound object resolves its
-// "default" animation set and loops it (CRTBranch_FindAnimationSetEntry has an
-// explicit "default" fallback). The browser's static thin-instance pipeline
-// cannot represent that, so this step bakes each animated BSR into a skinned
-// GLB (reusing the character avatar pipeline, like buildCharacterSelectLizard)
-// and emits a per-area manifest the runtime uses to route those placements to
-// the AnimatedWorldObjectController instead of StaticObjectRenderer.
-//
-// Outputs:
-//   .generated/client-public/assets/world/animated-objects/<slug>.glb   (shared)
-//   .generated/client-public/assets/world/<area>/animated-objects.json  (per area)
+/*
+===========================================================================
+
+buildWorldAnimatedObjects.mjs - animated world-object GLBs and per-area manifests
+
+Build animated world-object GLBs + per-area manifests.
+
+Native placed .o2 objects whose BSR carries a skeleton (.bsk) + clips (.ban)
+animate automatically in the client: the compound object resolves its
+"default" animation set and loops it (CRTBranch_FindAnimationSetEntry has an
+explicit "default" fallback). The browser's static thin-instance pipeline
+cannot represent that, so this step bakes each animated BSR into a skinned
+GLB (reusing the character avatar pipeline, like buildCharacterSelectLizard)
+and emits a per-area manifest the runtime uses to route those placements to
+the AnimatedWorldObjectController instead of StaticObjectRenderer.
+
+Outputs:
+  .generated/client-public/assets/world/animated-objects/<slug>.glb   (shared)
+  .generated/client-public/assets/world/<area>/animated-objects.json  (per area)
+
+===========================================================================
+*/
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
@@ -19,18 +27,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { runConvertImages, textureConversionSkipped } from "../shared/convertImagesRunner.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { fileURLToPath } from "node:url";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
 import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan, parseCharacterBsr } from "../char/formats.mjs";
 import { parseJmxResourceBsr } from "./objects/formats.mjs";
 import { dataAssetPathOnDisk, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 
-const isCli = isMainScript( import.meta.url );
-
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 const worldAssetsRoot = path.join( CLIENT_PUBLIC_ROOT, "assets", "world" );
 const glbOutputDir = path.join( worldAssetsRoot, "animated-objects" );
 const GLB_PUBLIC_PREFIX = "/assets/world/animated-objects";
@@ -89,6 +91,11 @@ export function pickDefaultWorldObjectClip( bsr ) {
 	return bsr.animationPaths[0] ?? null;
 }
 
+/*
+================
+classifyBsr
+================
+*/
 async function classifyBsr( bsrGamePath ) {
 	const buffer = await loadDataAsset( bsrGamePath );
 	const bsr = parseCharacterBsr( buffer, bsrGamePath );
@@ -109,6 +116,11 @@ async function classifyBsr( bsrGamePath ) {
 	return { bsr, resource, skinnedMeshPaths, staticMeshPaths, clipPath };
 }
 
+/*
+================
+listAreaRegionBundles
+================
+*/
 function listAreaRegionBundles() {
 	const areas = new Map();
 	if ( !fs.existsSync( worldAssetsRoot ) ) return areas;
@@ -124,6 +136,11 @@ function listAreaRegionBundles() {
 	return areas;
 }
 
+/*
+================
+collectBundleBsrPaths
+================
+*/
 function collectBundleBsrPaths( bundlePath ) {
 	const bundle = JSON.parse( fs.readFileSync( bundlePath, "utf8" ) );
 	const paths = new Set();
@@ -135,6 +152,11 @@ function collectBundleBsrPaths( bundlePath ) {
 	return paths;
 }
 
+/*
+================
+convertMissingTextures
+================
+*/
 async function convertMissingTextures( missingTexturePaths ) {
 	if ( missingTexturePaths.length === 0 ) return { converted: 0, skipped: true };
 	// convert_images.py filters are case-insensitive substrings of the
@@ -148,6 +170,11 @@ async function convertMissingTextures( missingTexturePaths ) {
 	return { converted: filters.length, skipped: false };
 }
 
+/*
+================
+buildWorldAnimatedObjects
+================
+*/
 export async function buildWorldAnimatedObjects( { skipTextures = false } = {} ) {
 	const areas = listAreaRegionBundles();
 	const bsrPathsByArea = new Map();
@@ -256,15 +283,5 @@ export async function buildWorldAnimatedObjects( { skipTextures = false } = {} )
 		glbBytes,
 		areas: areaSummaries
 	};
-	if ( isCli ) {
-		console.log(
-			`[animated-objects] OK ${summary.animatedResourceCount} GLB(s), ${glbBytes} B total; ` +
-				areaSummaries.map( ( s ) => `${s.area}: ${s.animatedResourceCount}` ).join( ", " )
-		);
-	}
 	return summary;
-}
-
-if ( isCli ) {
-	await buildWorldAnimatedObjects( { skipTextures: process.argv.slice( 2 ).includes( "--skip-textures" ) } );
 }

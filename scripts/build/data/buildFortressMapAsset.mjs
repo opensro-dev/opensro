@@ -35,7 +35,6 @@ import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { parseObjectStringIfo } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
 import { mapExtractedRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 
@@ -262,5 +261,3 @@ export async function buildFortressMapAsset( options = {} ) {
 		imageReferences: fortressMapImageReferences( structures )
 	};
 }
-
-if ( isMainScript( import.meta.url ) ) await buildFortressMapAsset();

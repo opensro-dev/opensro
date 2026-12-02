@@ -23,7 +23,6 @@ import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { publicRoot, rebuildRoot, retailTextdataRoot } from "../world/paths.mjs";
 
 const FORMAT = "sro-unique-nests";
@@ -102,5 +101,3 @@ export async function buildUniqueNestsAsset( options = {} ) {
 	console.log( `[unique-nests] wrote ${table.nests.length} nest(s)` );
 	return { outPath, nests: table.nests.length };
 }
-
-if ( isMainScript( import.meta.url ) ) await buildUniqueNestsAsset();

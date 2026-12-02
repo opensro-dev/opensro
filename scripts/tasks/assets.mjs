@@ -116,6 +116,16 @@ export const ASSET_TASKS = [
 		args: [ "scripts/build/assetCommands.mjs", "files" ]
 	} ),
 	commandTask( {
+		name: "assets:step",
+		description: "Run one producer of the full build by its RESOURCE_BUILD_STEPS name (--skip-textures optional)",
+		kind: "assets",
+		ci: false,
+		requires: [ "generated-assets" ],
+		timeoutClass: "medium",
+		command: "node",
+		args: [ "scripts/build/assetCommands.mjs", "step" ]
+	} ),
+	commandTask( {
 		name: "assets:repack",
 		description: "Rebuild every asset pack from the published loose tree",
 		kind: "assets",

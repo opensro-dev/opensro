@@ -58,7 +58,6 @@ import {
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
 import { openStore } from "../graph/store.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
@@ -569,12 +568,4 @@ async function publishNpcModels( options, store ) {
 		manifestPath,
 		animationCatalogPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const rootFlag = process.argv.find( arg => arg.startsWith( "--public-assets-root=" ) );
-	await buildNpcModelAssets( {
-		skipTextures: process.argv.includes( "--skip-textures" ),
-		...(rootFlag ? { publicAssetsRoot: path.resolve( rootFlag.slice( "--public-assets-root=".length ) ) } : {})
-	} );
 }

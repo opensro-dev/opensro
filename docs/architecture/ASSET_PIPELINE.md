@@ -42,7 +42,7 @@ BC support receives temporary RGBA uploads from the shared block decoder.
 Terrain DDS fallback uses that decoder too.
 
 For a standalone character publisher after changing retail texture inputs,
-first run `node scripts/build/shared/nativeCharacterTextures.mjs`. Both this
+first run `pnpm task assets:step -- buildNativeCharacterTextures`. Both this
 prerequisite and the full build acquire the generated-asset lock. The cache
 lives in `.generated/intermediate/images/native-character/`. A missing or
 mismatched entry fails publication rather than silently switching formats.
@@ -72,7 +72,8 @@ release.
 | `pnpm assets build world-outdoor -- --region=0x6a48 --force --jobs=1` | Rebuild one outdoor region |
 | `pnpm assets refresh <family>` | Re-publish one family into an existing tree (`pnpm task list --kind assets` lists them) |
 | `pnpm assets refresh delivery` | Regenerate the web manifest and stale precompressed sidecars |
-| `pnpm task assets:refresh:files -- <paths>` | Repack only the named published files (a rebaked `assets/data/teleportData.json`, a re-converted image) into the groups that hold them: seconds, where `repack` takes minutes. It packs, never produces: run the file's builder first. A JSON resolves to its packed `.json.gz` twin, derived again from the JSON. Write paths without the leading slash under Git Bash |
+| `pnpm task assets:refresh:files -- <paths>` | Repack only the named published files (a rebaked `assets/data/teleportData.json`, a re-converted image) into the groups that hold them: seconds, where `repack` takes minutes. It packs, never produces: run the file's builder first (`pnpm task assets:step -- <step>`). A JSON resolves to its packed `.json.gz` twin, derived again from the JSON. Write paths without the leading slash under Git Bash |
+| `pnpm task assets:step -- <step> [--skip-textures]` | Run one producer of the full build by its `RESOURCE_BUILD_STEPS` name (`buildSkillDataAsset`, `buildNpcVatAssets`, ...) under the generated-asset lock; a step that takes another step's output is refused. It publishes loose files: repack them with `assets:refresh:files` |
 | `pnpm assets repack` | Rebuild every pack from the published loose tree |
 | `pnpm assets gc` | Report asset-pack outputs the published index no longer uses; `-- --apply` soft-archives them to `temp/archives/` (publishers also do this after every index publish) |
 | `pnpm assets check integrity` | Verify pack manifests and artifacts |
