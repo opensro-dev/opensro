@@ -13,11 +13,29 @@ its sort-button drawing through the same view.
 ===========================================================================
 */
 import { frameRing } from "@/engine/foundation/ui/frame-ring";
-import { mainPopupGeometry, type MainPopupPage } from "@/engine/foundation/ui/main-popup";
+import { mainPopupGeometry, isMainPopupPage, type MainPopupPage } from "@/engine/foundation/ui/main-popup";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
+import type { UiPanel } from "@/engine/foundation/ui/panels";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
+
+// Popup drag bar left inset.
+const DRAG_LEFT_INSET = 10;
+// Popup drag bar and title width.
+const DRAG_WIDTH = 367;
+// Popup drag bar height.
+const DRAG_HEIGHT = 34;
+// Close and sort button horizontal inset.
+const CLOSE_LEFT_INSET = 362;
+// Close and sort button vertical inset.
+const CLOSE_TOP_INSET = 10;
+// Popup title vertical inset.
+const TITLE_TOP_INSET = 12;
+// Popup title height.
+const TITLE_HEIGHT = 12;
 
 /*
 ================
@@ -31,6 +49,7 @@ export interface MainPopupHudDeps {
 	FRAME: string;
 	/** Window frame skin part names (ui.ts's PARTS). */
 	PARTS: readonly string[];
+	setPanel( panel: UiPanel | "" ): void;
 }
 
 /*
@@ -39,6 +58,7 @@ createMainPopupHud
 ================
 */
 export function createMainPopupHud( deps: MainPopupHudDeps ) {
+	let rememberedMainPopup: MainPopupPage = "Character";
 	const { authoredImage, authoredButton, closeButton } = deps.draw;
 	const { hudCopy, FRAME, PARTS } = deps;
 
@@ -67,20 +87,26 @@ export function createMainPopupHud( deps: MainPopupHudDeps ) {
 			label: hudCopy( caption ),
 			kind: "button",
 			draggable: true,
-			rect: [ px + 10, py, 367, 34 ]
+			rect: [ px + DRAG_LEFT_INSET, py, DRAG_WIDTH, DRAG_HEIGHT ]
 		} );
 		closeButton(
 			drawFrame,
-			px + 362,
-			py + 10,
+			px + CLOSE_LEFT_INSET,
+			py + CLOSE_TOP_INSET,
 			page === "Inventory" && panel !== "Inventory" ? "companion-close" : panelCloseId( page )
 		);
-		if ( page === "Inventory" ) inventorySortButton( px + 362, py + 10, "bag" );
+		if ( page === "Inventory" ) inventorySortButton( px + CLOSE_LEFT_INSET, py + CLOSE_TOP_INSET, "bag" );
 		quads.push(
-			...text.quads( hudCopy( caption ), [ px + 10, py + 12, 367, 12 ], full, white, {
-				hAlign: 1,
-				vAlign: 0
-			} )
+			...text.quads(
+				hudCopy( caption ),
+				[ px + DRAG_LEFT_INSET, py + TITLE_TOP_INSET, DRAG_WIDTH, TITLE_HEIGHT ],
+				full,
+				white,
+				{
+					hAlign: 1,
+					vAlign: 0
+				}
+			)
 		);
 		authoredImage( drawFrame, main.GDR_MAINPOPUP_LEFT_DECO_STATIC!, px, py );
 		if ( backing ) authoredImage( drawFrame, backing, px, py );
@@ -96,5 +122,23 @@ export function createMainPopupHud( deps: MainPopupHudDeps ) {
 			] as const
 		) authoredButton( drawFrame, main["GDR_BTN_" + name]!, px, py, "select-window:" + destination, destination );
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string, panel: UiPanel | "" ): HudActivation {
+		if ( id === "hud-menu" ) deps.setPanel( isMainPopupPage( panel ) ? "" : rememberedMainPopup );
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	remember
+	================
+	*/
+	function remember( page: MainPopupPage ) {
+		rememberedMainPopup = page;
+	}
+	return { draw, activate, remember };
 }

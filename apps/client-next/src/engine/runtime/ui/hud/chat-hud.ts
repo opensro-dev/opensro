@@ -12,7 +12,7 @@ message and region banner owners) come once as deps.
 
 ===========================================================================
 */
-import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
@@ -25,6 +25,87 @@ import type { createRegionBanner } from "./region-banner";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
+
+// Initial chat and status row counts.
+const INITIAL_VISIBLE_ROWS = 2;
+// Rectangle tuple width component.
+const RECT_WIDTH = 2;
+// Vertical space reserved above the compact chat.
+const COMPACT_CHAT_RESERVED_HEIGHT = 100;
+// Compact chat height used to determine row capacity.
+const COMPACT_CHAT_ROW_HEIGHT = 56;
+// Maximum chat rows above the scaled underbar.
+const SCALED_CHAT_MAX_ROWS = 6;
+// Caret height added to the font height.
+const CHAT_CARET_EXTRA_HEIGHT = 2;
+// Compact status panel vertical offset.
+const COMPACT_STATUS_TOP_OFFSET = 90;
+// Maximum compact status panel width.
+const COMPACT_STATUS_MAX_WIDTH = 353;
+// Compact status panel horizontal inset.
+const COMPACT_STATUS_SIDE_INSET = 8;
+// Font index used by the region banner.
+const REGION_FONT_INDEX = 4;
+// Minimum compact popup top.
+const COMPACT_POPUP_MIN_TOP = 80;
+// Compact popup offset from the top of the underbar.
+const COMPACT_POPUP_TOP_OFFSET = 200;
+// Whisper heading top inset.
+const WHISPER_HEADING_TOP = 7;
+// Chat popup text row height.
+const CHAT_ROW_HEIGHT = 14;
+// Whisper chat channel.
+const WHISPER_CHANNEL = 2;
+// Maximum remembered whisper names shown.
+const WHISPER_MAX_NAMES = 6;
+// Popup text left inset.
+const POPUP_TEXT_LEFT = 8;
+// Whisper first row top inset.
+const WHISPER_FIRST_ROW_TOP = 38;
+// Whisper name row width.
+const WHISPER_ROW_WIDTH = 110;
+// Status filter distance from the right edge.
+const STATUS_FILTER_RIGHT_INSET = 357;
+// Status filter bottom offset.
+const STATUS_FILTER_BOTTOM_OFFSET = 90;
+// Status filter position change per message row.
+const STATUS_FILTER_ROW_HEIGHT = 42;
+// Status filter bottom margin.
+const STATUS_FILTER_BOTTOM_MARGIN = 33;
+// Status filter heading top inset.
+const STATUS_FILTER_HEADING_TOP = 16;
+// Status filter heading width.
+const STATUS_FILTER_HEADING_WIDTH = 131;
+// Status filter checkbox left inset.
+const STATUS_FILTER_CHECK_LEFT = 114;
+// Status filter checkbox vertical inset.
+const STATUS_FILTER_CHECK_TOP_INSET = 2;
+// Status filter checkbox width and height.
+const STATUS_FILTER_CHECK_SIZE = 16;
+// Status filter row label left inset.
+const STATUS_FILTER_LABEL_LEFT = 16;
+// Status filter row label width.
+const STATUS_FILTER_LABEL_WIDTH = 93;
+// Gain filter row top.
+const STATUS_FILTER_GAIN_Y = 46;
+// Fight filter row top.
+const STATUS_FILTER_FIGHT_Y = 67;
+// Status filter row top.
+const STATUS_FILTER_STATUS_Y = 87;
+// Party filter row top.
+const STATUS_FILTER_PARTY_Y = 107;
+// Game filter row top.
+const STATUS_FILTER_GAME_Y = 128;
+// Whisper route prefix length.
+const WHISPER_NAME_PREFIX_LENGTH = 13;
+// Status filter route prefix length.
+const STATUS_FILTER_PREFIX_LENGTH = 14;
+// Number of status row settings.
+const STATUS_ROW_CYCLE = 6;
+// Number of chat row settings.
+const CHAT_ROW_CYCLE = 7;
 
 /*
 ================
@@ -73,7 +154,7 @@ export interface ChatHudDeps {
 		): readonly { value: string; colorArgb: number; }[];
 	};
 	regionBanner: ReturnType<typeof createRegionBanner>;
-	statusFilters: ReadonlySet<string>;
+	beginWhisper( name: string ): void;
 	ROOT: string;
 }
 
@@ -83,6 +164,47 @@ createChatHud
 ================
 */
 export function createChatHud( deps: ChatHudDeps ) {
+	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
+	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
+	let chatRows = INITIAL_VISIBLE_ROWS, statusRows = INITIAL_VISIBLE_ROWS, chatPage = 0;
+	const state = {
+		get chatHidden() {
+			return chatHidden;
+		},
+		set chatHidden( value: boolean ) {
+			chatHidden = value;
+		},
+		get whispersOpen() {
+			return whispersOpen;
+		},
+		set whispersOpen( value: boolean ) {
+			whispersOpen = value;
+		},
+		get statusFilterOpen() {
+			return statusFilterOpen;
+		},
+		set statusFilterOpen( value: boolean ) {
+			statusFilterOpen = value;
+		},
+		get chatRows() {
+			return chatRows;
+		},
+		set chatRows( value: number ) {
+			chatRows = value;
+		},
+		get statusRows() {
+			return statusRows;
+		},
+		set statusRows( value: number ) {
+			statusRows = value;
+		},
+		get chatPage() {
+			return chatPage;
+		},
+		set chatPage( value: number ) {
+			chatPage = value;
+		}
+	};
 	const { rect, authoredImage } = deps.draw;
 	const {
 		text,
@@ -97,294 +219,399 @@ export function createChatHud( deps: ChatHudDeps ) {
 		chatWrapCache,
 		hudMessages,
 		regionBanner,
-		statusFilters,
 		ROOT
 	} = deps;
 
+	/*
+	================
+	drawChat
+	================
+	*/
+	function drawChat( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const {
+			game,
+			compact,
+			layoutResourcesRevision,
+			chatText,
+			chatTab,
+			caretVisible,
+			composing,
+			selection,
+			underbarScale,
+			underbarHeight
+		} = view;
+		const hudData = view.hudData!;
+		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
+		const lines = game?.chat?.lines ?? [],
+			key: unknown[] = [
+				hudData,
+				layoutResourcesRevision,
+				w,
+				h,
+				chatRows,
+				compact?.bottom,
+				chatTab,
+				chatText,
+				hover,
+				pressed,
+				chatScroll.offset(),
+				chatHidden,
+				caretVisible,
+				focus === "chat-text",
+				selection[0] ?? 0,
+				selection[1] ?? 0,
+				composing
+			];
+		key.push( experimental.state().saved.noticeLinks );
+		key.push( experimental.state().saved.eventChatTab );
+		// Port-only (#3358): the contributor roster retags lines.
+		key.push( ...(game?.contributorTitles ?? []) );
+		// Port-only (staff-roster.ts): a grant or role edit retags lines.
+		for ( const entry of game?.staffRoster ?? [] ) key.push( entry.name, entry.tag, entry.chatColor );
+		// Port-only item links: the row and the input's labels change the layout.
+		key.push( chatLinksOn() );
+		key.push( ...chatLinkHud.labels( "chat-text" ) );
+		for ( const line of lines ) {
+			key.push(
+				line.channel,
+				line.name,
+				line.gid,
+				line.text,
+				line.outgoing,
+				line.notice?.name,
+				line.notice?.item,
+				line.links
+			);
+		}
+		const output = chatLayoutCache.read(
+			key,
+			() =>
+				chatLayout( {
+					chatTimestamps: experimental.state().saved.chatTimestamps,
+					contributorTitles: game?.contributorTitles,
+					staffRoster: game?.staffRoster,
+					noticeLinks: experimental.state().saved.noticeLinks,
+					chatItemLinks: chatLinksOn(),
+					inputLabels: chatLinkHud.labels( "chat-text" ),
+					eventTab: experimental.state().saved.eventChatTab,
+					compact: compact ?
+						{
+							bottom: compact.bottom,
+							maxRows: Math.max(
+								1,
+								Math.floor(
+									(h - compact.bottom - COMPACT_CHAT_RESERVED_HEIGHT) / COMPACT_CHAT_ROW_HEIGHT
+								)
+							)
+						} :
+						underbarScale < 1 ?
+						// The chat bottom rides the scaled underbar; this compact
+						// branch only re-anchors it, the width stays the native
+						// 399 whenever the window holds it.
+						{ bottom: underbarHeight, maxRows: SCALED_CHAT_MAX_ROWS } :
+						undefined,
+					layout: hudData.chat,
+					width: w,
+					height: h,
+					rows: chatRows,
+					tab: chatTab,
+					input: chatText,
+					lines,
+					welcome: hudCopy( "UIIT_STT_STARTING_MSG" ),
+					copy: hudCopy,
+					size: resources.size,
+					text: ( value, r, c, color, style ) => text.quads( value, r, c, color, style ),
+					hover,
+					pressed,
+					offset: chatScroll.offset(),
+					hidden: chatHidden,
+					measure: ( value, style ) => text.run( value, style?.fontStyle ?? 0 ).width,
+					wrapCache: chatWrapCache,
+					editState: {
+						caretVisible,
+						caretHeight: text.height() + CHAT_CARET_EXTRA_HEIGHT,
+						focused: focus === "chat-text",
+						start: selection[0] ?? 0,
+						end: selection[1] ?? 0,
+						composing
+					}
+				} )
+		);
+		chatScroll.geometry( output.scrolling );
+		quads.push( ...output.quads );
+		paths.push( ...output.paths );
+		controls.push( ...output.controls );
+		blocks.push( ...output.blocks );
+	}
+	/*
+	================
+	drawStatus
+	================
+	*/
+	function drawStatus(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		lines: readonly { value: string; colorArgb: number; }[]
+	) {
+		const { compact, layoutResourcesRevision, options } = view;
+		const hudData = view.hudData!;
+		const { w, h, hover, pressed, quads, controls, blocks, paths, resources } = drawFrame;
+		const output = statusLayoutCache.read(
+			[
+				hudData,
+				layoutResourcesRevision,
+				w,
+				h,
+				compact?.top,
+				statusRows,
+				hover,
+				pressed,
+				statusScroll.offset(),
+				!!compact || statusFilterOpen || !options.hideSystemMessages,
+				...lines.flatMap( row => [ row.value, row.colorArgb ] )
+			],
+			() =>
+				systemMessageLayout(
+					hudData.status,
+					w,
+					compact ? compact.top + COMPACT_STATUS_TOP_OFFSET : h,
+					compact ? Math.min( statusRows, 1 ) : statusRows,
+					lines,
+					resources.size,
+					( value, r, c, color ) =>
+						text.quads( value, r, c, color, {
+							fontIndex: 0,
+							fontStyle: 0,
+							hAlign: 0,
+							vAlign: 0
+						} ),
+					hover,
+					pressed,
+					statusScroll.offset(),
+					value => text.run( value ).width,
+					!!compact || statusFilterOpen || !options.hideSystemMessages,
+					compact ? { width: Math.min( COMPACT_STATUS_MAX_WIDTH, w - COMPACT_STATUS_SIDE_INSET ) } : {}
+				)
+		);
+		statusScroll.geometry( output.scrolling );
+		quads.push( ...output.quads );
+		paths.push( ...output.paths );
+		controls.push( ...output.controls );
+		blocks.push( ...output.blocks );
+	}
+	/*
+	================
+	drawMessages
+	================
+	*/
+	function drawMessages( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { game, compact, character, options, now, regionReady, transientBanners: drawTransientBanners } = view;
+		const hudData = view.hudData!;
+		const { w, h, quads, paths } = drawFrame;
+		if ( !compact ) drawTransientBanners();
+		const regionArt = hudData.root.GDR_REGION_INFO_VIEW;
+		if ( regionArt?.texture ) paths.push( regionArt.texture );
+		const banner = regionBanner.value();
+		if ( banner && regionReady ) {
+			quads.push(
+				...regionBannerQuads(
+					banner,
+					regionBanner.alpha(),
+					w,
+					h,
+					text.quads,
+					text.extentHeight( REGION_FONT_INDEX ),
+					regionArt
+				)
+			);
+		}
+		const lines = hudMessages.step(
+			now,
+			hudData.tips,
+			game?.progression?.level ?? character?.level ?? 1,
+			game?.guide?.country,
+			game?.notices ?? [],
+			hudCopy,
+			options.guide,
+			statusFilters
+		);
+		if ( !compact || compact.overlay === "status" ) drawStatus( drawFrame, view, lines );
+	}
 	/*
 	================
 	draw
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ) {
-		const {
-			hudData,
-			game,
-			compact,
-			character,
-			panel,
-			options,
-			now,
-			layoutResourcesRevision,
-			chatText,
-			chatTab,
-			chatRows,
-			chatHidden,
-			caretVisible,
-			composing,
-			selection,
-			statusRows,
-			statusFilterOpen,
-			underbarScale,
-			underbarHeight,
-			regionReady,
-			transientBanners: drawTransientBanners
-		} = view;
-		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
+		const { hudData, panel, compact } = view;
 		// The chat is part of the native HUD a fine pointer keeps, so it
 		// stays drawn under the scaled underbar. In the touch layout it
 		// stays behind the "chat" overlay, exactly as before #2406:
 		// showing it without the overlay would be a product change,
 		// not a degradation of the native layout.
-		if ( hudData && panel !== "Chat" && (!compact || compact.overlay === "chat") ) {
-			const lines = game?.chat?.lines ?? [],
-				key: unknown[] = [
-					hudData,
-					layoutResourcesRevision,
-					w,
-					h,
-					chatRows,
-					compact?.bottom,
-					chatTab,
-					chatText,
-					hover,
-					pressed,
-					chatScroll.offset(),
-					chatHidden,
-					caretVisible,
-					focus === "chat-text",
-					selection[0] ?? 0,
-					selection[1] ?? 0,
-					composing
-				];
-			key.push( experimental.state().saved.noticeLinks );
-			key.push( experimental.state().saved.eventChatTab );
-			// Port-only (#3358): the contributor roster retags lines.
-			key.push( ...(game?.contributorTitles ?? []) );
-			// Port-only (staff-roster.ts): a grant or role edit retags lines.
-			for ( const entry of game?.staffRoster ?? [] ) key.push( entry.name, entry.tag, entry.chatColor );
-			// Port-only item links: the row and the input's labels change the layout.
-			key.push( chatLinksOn() );
-			key.push( ...chatLinkHud.labels( "chat-text" ) );
-			for ( const line of lines ) {
-				key.push(
-					line.channel,
-					line.name,
-					line.gid,
-					line.text,
-					line.outgoing,
-					line.notice?.name,
-					line.notice?.item,
-					line.links
-				);
-			}
-			const output = chatLayoutCache.read(
-				key,
-				() =>
-					chatLayout( {
-						chatTimestamps: experimental.state().saved.chatTimestamps,
-						contributorTitles: game?.contributorTitles,
-						staffRoster: game?.staffRoster,
-						noticeLinks: experimental.state().saved.noticeLinks,
-						chatItemLinks: chatLinksOn(),
-						inputLabels: chatLinkHud.labels( "chat-text" ),
-						eventTab: experimental.state().saved.eventChatTab,
-						compact: compact ?
-							{
-								bottom: compact.bottom,
-								maxRows: Math.max( 1, Math.floor( (h - compact.bottom - 100) / 56 ) )
-							} :
-							underbarScale < 1 ?
-							// The chat bottom rides the scaled underbar; this compact
-							// branch only re-anchors it, the width stays the native
-							// 399 whenever the window holds it.
-							{ bottom: underbarHeight, maxRows: 6 } :
-							undefined,
-						layout: hudData.chat,
-						width: w,
-						height: h,
-						rows: chatRows,
-						tab: chatTab,
-						input: chatText,
-						lines,
-						welcome: hudCopy( "UIIT_STT_STARTING_MSG" ),
-						copy: hudCopy,
-						size: resources.size,
-						text: ( value, r, c, color, style ) => text.quads( value, r, c, color, style ),
-						hover,
-						pressed,
-						offset: chatScroll.offset(),
-						hidden: chatHidden,
-						measure: ( value, style ) => text.run( value, style?.fontStyle ?? 0 ).width,
-						wrapCache: chatWrapCache,
-						editState: {
-							caretVisible,
-							caretHeight: text.height() + 2,
-							focused: focus === "chat-text",
-							start: selection[0] ?? 0,
-							end: selection[1] ?? 0,
-							composing
-						}
-					} )
-			);
-			chatScroll.geometry( output.scrolling );
-			quads.push( ...output.quads );
-			paths.push( ...output.paths );
-			controls.push( ...output.controls );
-			blocks.push( ...output.blocks );
-		}
-		if ( hudData ) {
-			if ( !compact ) drawTransientBanners();
-			const regionArt = hudData.root.GDR_REGION_INFO_VIEW;
-			if ( regionArt?.texture ) paths.push( regionArt.texture );
-			const banner = regionBanner.value();
-			if ( banner && regionReady ) {
-				quads.push(
-					...regionBannerQuads(
-						banner,
-						regionBanner.alpha(),
-						w,
-						h,
-						text.quads,
-						text.extentHeight( 4 ),
-						regionArt
-					)
-				);
-			}
-			const lines = hudMessages.step(
-				now,
-				hudData.tips,
-				game?.progression?.level ?? character?.level ?? 1,
-				game?.guide?.country,
-				game?.notices ?? [],
-				hudCopy,
-				options.guide,
-				statusFilters
-			);
-			if ( !compact || compact.overlay === "status" ) {
-				const output = statusLayoutCache.read(
-					[
-						hudData,
-						layoutResourcesRevision,
-						w,
-						h,
-						compact?.top,
-						statusRows,
-						hover,
-						pressed,
-						statusScroll.offset(),
-						!!compact || statusFilterOpen || !options.hideSystemMessages,
-						...lines.flatMap( row => [ row.value, row.colorArgb ] )
-					],
-					() =>
-						systemMessageLayout(
-							hudData.status,
-							w,
-							compact ? compact.top + 90 : h,
-							compact ? Math.min( statusRows, 1 ) : statusRows,
-							lines,
-							resources.size,
-							( value, r, c, color ) =>
-								text.quads( value, r, c, color, {
-									fontIndex: 0,
-									fontStyle: 0,
-									hAlign: 0,
-									vAlign: 0
-								} ),
-							hover,
-							pressed,
-							statusScroll.offset(),
-							value => text.run( value ).width,
-							!!compact || statusFilterOpen || !options.hideSystemMessages,
-							compact ? { width: Math.min( 353, w - 8 ) } : {}
-						)
-				);
-				statusScroll.geometry( output.scrolling );
-				quads.push( ...output.quads );
-				paths.push( ...output.paths );
-				controls.push( ...output.controls );
-				blocks.push( ...output.blocks );
-			}
-		}
+		if ( hudData && panel !== "Chat" && (!compact || compact.overlay === "chat") ) drawChat( drawFrame, view );
+		if ( hudData ) drawMessages( drawFrame, view );
 	}
 
+	/*
+	================
+	drawWhispers
+	================
+	*/
+	function drawWhispers( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { game, compact, underbarHeight, chatStrip } = view;
+		const hudData = view.hudData!;
+		const { h, full, white, quads, controls, blocks } = drawFrame;
+		const wx = 0,
+			wy = compact ?
+				Math.max( COMPACT_POPUP_MIN_TOP, compact.top - COMPACT_POPUP_TOP_OFFSET ) :
+				h - underbarHeight - chatStrip,
+			node = hudData.chat.GDR_WHISPERLIST!;
+		authoredImage( drawFrame, node, wx, wy );
+		const r = authoredRect( node, wx, wy );
+		blocks.push( r );
+		quads.push(
+			...text.quads(
+				hudCopy( "UIIT_CTL_WHISPER_LIST" ),
+				[ r[0], r[1] + WHISPER_HEADING_TOP, r[RECT_WIDTH], CHAT_ROW_HEIGHT ],
+				full,
+				white,
+				{
+					hAlign: 1
+				}
+			)
+		);
+		const names = [
+			...new Set(
+				(game?.chat?.lines ?? []).filter( line => line.channel === WHISPER_CHANNEL && line.name ).map( line =>
+					line.name!
+				)
+			)
+		].slice( -WHISPER_MAX_NAMES );
+		names.forEach( ( name, i ) => {
+			const row: UiRect = [
+				r[0] + POPUP_TEXT_LEFT,
+				r[1] + WHISPER_FIRST_ROW_TOP + i * CHAT_ROW_HEIGHT,
+				WHISPER_ROW_WIDTH,
+				CHAT_ROW_HEIGHT
+			];
+			quads.push( ...text.quads( name, row, r, white ) );
+			controls.push( { id: "whisper-name:" + name, label: name, rect: row, kind: "button" } );
+		} );
+	}
+	/*
+	================
+	drawStatusFilter
+	================
+	*/
+	function drawStatusFilter( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { compact } = view;
+		const hudData = view.hudData!;
+		const { w, h, white, paths, quads, controls, blocks, resources } = drawFrame;
+		const sx = w - STATUS_FILTER_RIGHT_INSET,
+			sy = compact ?
+				Math.max( COMPACT_POPUP_MIN_TOP, compact.top - COMPACT_POPUP_TOP_OFFSET ) :
+				h - STATUS_FILTER_BOTTOM_OFFSET - (statusRows * STATUS_FILTER_ROW_HEIGHT + STATUS_FILTER_BOTTOM_MARGIN),
+			node = hudData.status.GDR_SYETEM_MESSAGE_OPTBOARD!,
+			r = authoredRect( node, sx, sy );
+		authoredImage( drawFrame, node, sx, sy );
+		blocks.push( r );
+		quads.push(
+			...text.quads(
+				hudCopy( "UIIT_PAG_CHATTING_SYS_MSG_FILTER" ),
+				[
+					r[0] + POPUP_TEXT_LEFT,
+					r[1] + STATUS_FILTER_HEADING_TOP,
+					STATUS_FILTER_HEADING_WIDTH,
+					CHAT_ROW_HEIGHT
+				],
+				r,
+				white
+			)
+		);
+		const keys = [ "GAIN", "BATTLE", "STATE", "PARTY", "GAME_SYS" ],
+			categories = [ "gain", "fight", "status", "party", "game" ],
+			ys = [
+				STATUS_FILTER_GAIN_Y,
+				STATUS_FILTER_FIGHT_Y,
+				STATUS_FILTER_STATUS_Y,
+				STATUS_FILTER_PARTY_Y,
+				STATUS_FILTER_GAME_Y
+			];
+		categories.forEach( ( category, i ) => {
+			const ty = r[1] + ys[i]!,
+				check: UiRect = [
+					r[0] + STATUS_FILTER_CHECK_LEFT,
+					ty - STATUS_FILTER_CHECK_TOP_INSET,
+					STATUS_FILTER_CHECK_SIZE,
+					STATUS_FILTER_CHECK_SIZE
+				],
+				path = ROOT + "interface/ifcommon/com_checkbutton_" +
+					(statusFilters.has( category ) ? "on" : "off") + ".png";
+			paths.push( path );
+			if ( resources.has( path ) ) rect( drawFrame, check, white, path );
+			quads.push(
+				...text.quads(
+					hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
+					[ r[0] + STATUS_FILTER_LABEL_LEFT, ty, STATUS_FILTER_LABEL_WIDTH, CHAT_ROW_HEIGHT ],
+					r,
+					white
+				)
+			);
+			controls.push( {
+				id: "status-filter:" + category,
+				label: hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
+				rect: check,
+				kind: "button",
+				selected: statusFilters.has( category )
+			} );
+		} );
+	}
 	/*
 	================
 	drawPopups
 	================
 	*/
 	function drawPopups( drawFrame: UiAuthoredFrame, view: HudView ) {
-		const { hudData, game, compact, whispersOpen, statusFilterOpen, statusRows, underbarHeight, chatStrip } = view;
-		const { w, h, full, white, paths, quads, controls, blocks, resources } = drawFrame;
-		if ( hudData && whispersOpen && (!compact || compact.overlay === "chat") ) {
-			const wx = 0,
-				wy = compact ?
-					Math.max( 80, compact.top - 200 ) :
-					h - underbarHeight - chatStrip,
-				node = hudData.chat.GDR_WHISPERLIST!;
-			authoredImage( drawFrame, node, wx, wy );
-			const r = authoredRect( node, wx, wy );
-			blocks.push( r );
-			quads.push(
-				...text.quads( hudCopy( "UIIT_CTL_WHISPER_LIST" ), [ r[0], r[1] + 7, r[2], 14 ], full, white, {
-					hAlign: 1
-				} )
-			);
-			const names = [
-				...new Set(
-					(game?.chat?.lines ?? []).filter( line => line.channel === 2 && line.name ).map( line =>
-						line.name!
-					)
-				)
-			].slice( -6 );
-			names.forEach( ( name, i ) => {
-				const row: UiRect = [ r[0] + 8, r[1] + 38 + i * 14, 110, 14 ];
-				quads.push( ...text.quads( name, row, r, white ) );
-				controls.push( { id: "whisper-name:" + name, label: name, rect: row, kind: "button" } );
-			} );
-		}
+		const { hudData, compact } = view;
+		if ( hudData && whispersOpen && (!compact || compact.overlay === "chat") ) drawWhispers( drawFrame, view );
 		if ( hudData && statusFilterOpen && (!compact || compact.overlay === "status") ) {
-			const sx = w - 357,
-				sy = compact ? Math.max( 80, compact.top - 200 ) : h - 90 - (statusRows * 42 + 33),
-				node = hudData.status.GDR_SYETEM_MESSAGE_OPTBOARD!,
-				r = authoredRect( node, sx, sy );
-			authoredImage( drawFrame, node, sx, sy );
-			blocks.push( r );
-			quads.push(
-				...text.quads(
-					hudCopy( "UIIT_PAG_CHATTING_SYS_MSG_FILTER" ),
-					[ r[0] + 8, r[1] + 16, 131, 14 ],
-					r,
-					white
-				)
-			);
-			const keys = [ "GAIN", "BATTLE", "STATE", "PARTY", "GAME_SYS" ],
-				categories = [ "gain", "fight", "status", "party", "game" ],
-				ys = [ 46, 67, 87, 107, 128 ];
-			categories.forEach( ( category, i ) => {
-				const ty = r[1] + ys[i]!,
-					check: UiRect = [ r[0] + 114, ty - 2, 16, 16 ],
-					path = ROOT + "interface/ifcommon/com_checkbutton_" +
-						(statusFilters.has( category ) ? "on" : "off") + ".png";
-				paths.push( path );
-				if ( resources.has( path ) ) rect( drawFrame, check, white, path );
-				quads.push(
-					...text.quads(
-						hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
-						[ r[0] + 16, ty, 93, 14 ],
-						r,
-						white
-					)
-				);
-				controls.push( {
-					id: "status-filter:" + category,
-					label: hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
-					rect: check,
-					kind: "button",
-					selected: statusFilters.has( category )
-				} );
-			} );
+			drawStatusFilter( drawFrame, view );
 		}
 	}
-	return { draw, drawPopups };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string, controls: readonly UiControl[] ): HudActivation {
+		if ( id === "chat-hide" ) chatHidden = !chatHidden;
+		else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
+		else if ( id.startsWith( "whisper-name:" ) ) {
+			deps.beginWhisper( id.slice( WHISPER_NAME_PREFIX_LENGTH ) );
+		} else if ( id.startsWith( "chat-line:" ) || id.startsWith( "notice-name:" ) ) {
+			// A named line, or a notice's linked player (port-only, notice-links.ts).
+			const recipient = controls.find( control => control.id === id && !control.disabled )?.whisperTarget;
+			if ( recipient ) deps.beginWhisper( recipient );
+		} else if ( id === "status-filter" ) statusFilterOpen = !statusFilterOpen;
+		else if ( id.startsWith( "status-filter:" ) ) {
+			const key = id.slice( STATUS_FILTER_PREFIX_LENGTH );
+			if ( statusFilters.has( key ) ) statusFilters.delete( key );
+			else statusFilters.add( key );
+		} else if ( id === "status-size" ) statusRows = statusRows % STATUS_ROW_CYCLE + 1;
+		else if ( id === "chat-size" ) chatRows = (chatRows + 1) % CHAT_ROW_CYCLE;
+		else if ( id === "chat-older" ) chatPage++;
+		else if ( id === "chat-newer" ) chatPage = Math.max( 0, chatPage - 1 );
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	chatState
+	================
+	*/
+	function chatState() {
+		return state;
+	}
+	return { draw, drawPopups, activate, state: chatState };
 }

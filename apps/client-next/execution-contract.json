@@ -5309,28 +5309,28 @@
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "chatScroll.offset",
-			"function": "draw",
+			"function": "drawChat",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls chatScroll.offset, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "experimental.state",
-			"function": "draw",
+			"function": "drawChat",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls experimental.state, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "chatLinksOn",
-			"function": "draw",
+			"function": "drawChat",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls chatLinksOn, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "chatLinkHud.labels",
-			"function": "draw",
+			"function": "drawChat",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls chatLinkHud.labels, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5393,35 +5393,14 @@
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "chatScroll.geometry",
-			"function": "draw",
+			"function": "drawChat",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls chatScroll.geometry, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
-			"expression": "drawTransientBanners",
-			"function": "draw",
-			"kind": "callback",
-			"reason": "chat-hud.ts calls drawTransientBanners, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
-			"expression": "text.extentHeight",
-			"function": "draw",
-			"kind": "callback",
-			"reason": "chat-hud.ts calls text.extentHeight, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
-			"expression": "hudMessages.step",
-			"function": "draw",
-			"kind": "callback",
-			"reason": "chat-hud.ts calls hudMessages.step, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "statusScroll.offset",
-			"function": "draw",
+			"function": "drawStatus",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls statusScroll.offset, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5449,21 +5428,42 @@
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "statusScroll.geometry",
-			"function": "draw",
+			"function": "drawStatus",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls statusScroll.geometry, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "drawTransientBanners",
+			"function": "drawMessages",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls drawTransientBanners, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "text.extentHeight",
+			"function": "drawMessages",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls text.extentHeight, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "hudMessages.step",
+			"function": "drawMessages",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls hudMessages.step, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "text.quads",
-			"function": "drawPopups",
+			"function": "drawWhispers",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "hudCopy",
-			"function": "drawPopups",
+			"function": "drawWhispers",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls hudCopy, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5473,6 +5473,20 @@
 			"function": "callback:forEach:0",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "text.quads",
+			"function": "drawStatusFilter",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"expression": "hudCopy",
+			"function": "drawStatusFilter",
+			"kind": "callback",
+			"reason": "chat-hud.ts calls hudCopy, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
@@ -5802,6 +5816,13 @@
 			"function": "drawRow",
 			"kind": "callback",
 			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-board-hud.ts",
+			"expression": "deps.caravanHireLeadRequest",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "party-board-hud.ts calls deps.caravanHireLeadRequest, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",

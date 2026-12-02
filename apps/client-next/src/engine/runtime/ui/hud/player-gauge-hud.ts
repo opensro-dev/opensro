@@ -24,6 +24,8 @@ import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createGaugePresentation } from "./progression-bars";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -90,6 +92,7 @@ createPlayerGaugeHud
 ================
 */
 export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
+	let abilityDetails = false;
 	const { retainedHud, authoredImage, authoredText, authoredButton, rect, buffViewer } = deps.draw;
 	const {
 		gauges,
@@ -187,7 +190,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	function drawAbilities( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
 		const { game, character } = view, p = view.hudData!.player;
 		const { blocks } = drawFrame;
-		if ( !view.abilityDetails ) return;
+		if ( !abilityDetails ) return;
 		authoredImage( drawFrame, p.GDR_PMI_STA_CINFOBG!, px, py );
 		blocks.push( authoredRect( p.GDR_PMI_STA_CINFOBG!, px, py ) );
 		const stats = game?.progression?.stats,
@@ -631,7 +634,6 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			options,
 			now,
 			layoutResourcesRevision,
-			abilityDetails,
 			berserkActor,
 			berserkFrame,
 			petBuffState
@@ -794,5 +796,23 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		}
 		return targetBottom;
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( id === "ability-details" ) abilityDetails = !abilityDetails;
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	resetAbilityDetails
+	================
+	*/
+	function resetAbilityDetails() {
+		abilityDetails = false;
+	}
+	return { draw, activate, resetAbilityDetails };
 }

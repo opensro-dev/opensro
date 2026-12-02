@@ -17,6 +17,19 @@ import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE } from "./hud-view";
+import type { HudActivation } from "./hud-view";
+
+// Guild tab displaying the mailbox.
+const MAILBOX_GUILD_TAB = 5;
+// Guide icon distance from the right edge.
+const GUIDE_RIGHT_INSET = 46;
+// Letter and event guide icon size.
+const GUIDE_ICON_SIZE = 40;
+// Event guide vertical position.
+const EVENT_GUIDE_Y = 179;
+// Rectangle tuple height component.
+const RECT_HEIGHT = 3;
 
 /*
 ================
@@ -66,7 +79,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		// underbar; the mailbox view itself puts the light out, so
 		// an arrival that lands while it is viewed never lights.
 		const letterAlarm = game?.letters?.alarm ?? false,
-			mailboxViewed = panel === "Guild" && guildTab === 5;
+			mailboxViewed = panel === "Guild" && guildTab === MAILBOX_GUILD_TAB;
 		if ( letterAlarm && mailboxViewed && !letterAlarmAcked ) {
 			letterAlarmAcked = true;
 			sendGameplay( { kind: "letter-view" } );
@@ -74,7 +87,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			letterAlarmAcked = false;
 		}
 		if ( letterAlarm && !mailboxViewed && hudData?.root.GDR_LETTER_ALARM_GUIDE ) {
-			authoredImage( drawFrame, hudData.root.GDR_LETTER_ALARM_GUIDE, w - 46, h - 40 );
+			authoredImage( drawFrame, hudData.root.GDR_LETTER_ALARM_GUIDE, w - GUIDE_RIGHT_INSET, h - GUIDE_ICON_SIZE );
 		}
 	}
 
@@ -87,7 +100,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		const { worldVisible, options, guidePending, panel } = view;
 		const { w, controls, blocks } = drawFrame;
 		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
-			const path = ROOT + "icon/etc/eventguide_1.png", r: UiRect = [ Math.max( 0, w - 46 ), 179, 40, 40 ];
+			const path = ROOT + "icon/etc/eventguide_1.png",
+				r: UiRect = [ Math.max( 0, w - GUIDE_RIGHT_INSET ), EVENT_GUIDE_Y, GUIDE_ICON_SIZE, GUIDE_ICON_SIZE ];
 			image( drawFrame, r, path );
 			controls.push( { id: "guide-indicator", label: "Open Event Guide", kind: "button", rect: r } );
 			blocks.push( r );
@@ -114,7 +128,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 				const macroIconRect = macroGuideIconRect(
 					w,
 					macroIconSize,
-					gaugeSlot && gaugeSlot[1] + gaugeSlot[3]
+					gaugeSlot && gaugeSlot[1] + gaugeSlot[RECT_HEIGHT]
 				);
 				rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
 				controls.push( {
@@ -126,5 +140,13 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			}
 		}
 	}
-	return { drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( _id: string ): HudActivation {
+		return ACTIVATION_NONE;
+	}
+	return { drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm, activate };
 }

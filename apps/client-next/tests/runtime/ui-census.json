@@ -3,20 +3,6 @@
 	"fields": [
 		{
 			"buckets": {
-				"ability": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "abilityDetails",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"academy": {
 					"reads": 1,
 					"writes": 1
@@ -1146,52 +1132,6 @@
 		{
 			"buckets": {
 				"chat": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "chatHidden",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"chat": {
-					"reads": 1,
-					"writes": 3
-				},
-				"panel:Chat": {
-					"reads": 3,
-					"writes": 1
-				},
-				"step": {
-					"reads": 0,
-					"writes": 1
-				}
-			},
-			"name": "chatPage",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"chat": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 3,
-					"writes": 1
-				}
-			},
-			"name": "chatRows",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"chat": {
 					"reads": 12,
 					"writes": 1
 				},
@@ -1625,10 +1565,6 @@
 					"reads": 2,
 					"writes": 0
 				},
-				"chat": {
-					"reads": 1,
-					"writes": 0
-				},
 				"comboPopupList": {
 					"reads": 2,
 					"writes": 0
@@ -1678,6 +1614,10 @@
 					"writes": 0
 				},
 				"grantPanel#anon2": {
+					"reads": 1,
+					"writes": 0
+				},
+				"guide": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2851,78 +2791,6 @@
 		},
 		{
 			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 3,
-					"writes": 0
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 2,
-					"writes": 0
-				}
-			},
-			"name": "extDouble",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"ext": {
-					"reads": 9,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extDraft",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 1,
-					"writes": 1
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extOpen",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"ext": {
-					"reads": 1,
-					"writes": 3
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extOptions",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"ext": {
 					"reads": 1,
 					"writes": 1
@@ -2949,98 +2817,6 @@
 				}
 			},
 			"name": "extPosition",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 3,
-					"writes": 0
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extPositionLock",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 2,
-					"writes": 0
-				},
-				"hotbar": {
-					"reads": 3,
-					"writes": 0
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extSlotLock",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 2,
-					"writes": 0
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 1,
-					"writes": 0
-				}
-			},
-			"name": "extTransparent",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"event": {
-					"reads": 0,
-					"writes": 1
-				},
-				"ext": {
-					"reads": 1,
-					"writes": 2
-				},
-				"persistQuickslots": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step": {
-					"reads": 2,
-					"writes": 0
-				}
-			},
-			"name": "extVertical",
 			"shared": true
 		},
 		{
@@ -3959,24 +3735,6 @@
 		},
 		{
 			"buckets": {
-				"event": {
-					"reads": 1,
-					"writes": 1
-				},
-				"hotbar": {
-					"reads": 2,
-					"writes": 3
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "hotbarPage",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"comboPopupList": {
 					"reads": 3,
 					"writes": 0
@@ -4528,45 +4286,11 @@
 		{
 			"buckets": {
 				"step": {
-					"reads": 2,
-					"writes": 2
-				}
-			},
-			"name": "minimapLast",
-			"shared": false
-		},
-		{
-			"buckets": {
-				"step": {
 					"reads": 1,
 					"writes": 2
 				}
 			},
 			"name": "minimapQueryKey",
-			"shared": false
-		},
-		{
-			"buckets": {
-				"minimap": {
-					"reads": 2,
-					"writes": 2
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "minimapTarget",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"step": {
-					"reads": 3,
-					"writes": 2
-				}
-			},
-			"name": "minimapZoom",
 			"shared": false
 		},
 		{
@@ -4778,7 +4502,7 @@
 					"writes": 0
 				},
 				"guide": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				},
 				"guild": {
@@ -4786,10 +4510,6 @@
 					"writes": 0
 				},
 				"hit": {
-					"reads": 1,
-					"writes": 0
-				},
-				"hud": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -6117,24 +5837,6 @@
 		},
 		{
 			"buckets": {
-				"hud": {
-					"reads": 1,
-					"writes": 0
-				},
-				"setPanel": {
-					"reads": 0,
-					"writes": 1
-				},
-				"step": {
-					"reads": 0,
-					"writes": 1
-				}
-			},
-			"name": "rememberedMainPopup",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"createUi": {
 					"reads": 1,
 					"writes": 0
@@ -7103,34 +6805,6 @@
 		},
 		{
 			"buckets": {
-				"status": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "statusFilterOpen",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"status": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "statusRows",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -7447,10 +7121,6 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"caravan": {
-					"reads": 1,
-					"writes": 0
-				},
 				"chat": {
 					"reads": 4,
 					"writes": 0
@@ -7572,7 +7242,7 @@
 					"writes": 0
 				},
 				"guide": {
-					"reads": 4,
+					"reads": 5,
 					"writes": 0
 				},
 				"guild": {
@@ -7893,24 +7563,6 @@
 		},
 		{
 			"buckets": {
-				"beginWhisper": {
-					"reads": 0,
-					"writes": 1
-				},
-				"chat": {
-					"reads": 1,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 1
-				}
-			},
-			"name": "whispersOpen",
-			"shared": true
-		},
-		{
-			"buckets": {
 				"panel:Shop": {
 					"reads": 1,
 					"writes": 0
@@ -7951,12 +7603,6 @@
 		}
 	],
 	"routes": [
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ability-details"
-		},
 		{
 			"fn": "activate",
 			"kind": "exact",
@@ -8321,24 +7967,6 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
-			"pattern": "chat-hide"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "chat-newer"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "chat-older"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
 			"pattern": "chat-send"
 		},
 		{
@@ -8364,24 +7992,6 @@
 			"kind": "exact",
 			"ordinal": 5,
 			"pattern": "chat-send"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "chat-size"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "chat-whispers"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "clear-target"
 		},
 		{
 			"fn": "activate",
@@ -8682,78 +8292,6 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "experimental-scroll-up"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-double"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-horizontal"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-open"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-options"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-options-apply"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-options-close"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-options-ok"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 2,
-			"pattern": "ext-options-ok"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-position-lock"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-slot-lock"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-transparent"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "ext-vertical"
 		},
 		{
 			"fn": "activate",
@@ -9251,24 +8789,6 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
-			"pattern": "hotbar-next"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "hotbar-prev"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "hud-menu"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
 			"pattern": "instance-accept"
 		},
 		{
@@ -9540,18 +9060,6 @@
 			"kind": "exact",
 			"ordinal": 1,
 			"pattern": "mall-notice-enter"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "minimap-in"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "minimap-out"
 		},
 		{
 			"fn": "activate",
@@ -10655,18 +10163,6 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
-			"pattern": "status-filter"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
-			"pattern": "status-size"
-		},
-		{
-			"fn": "activate",
-			"kind": "exact",
-			"ordinal": 1,
 			"pattern": "storage-gold"
 		},
 		{
@@ -11087,19 +10583,7 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
-			"pattern": "caravan-lead:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
 			"pattern": "chat-channel:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
-			"pattern": "chat-line:"
 		},
 		{
 			"fn": "activate",
@@ -11489,12 +10973,6 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
-			"pattern": "notice-name:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
 			"pattern": "npc-choice:"
 		},
 		{
@@ -11736,12 +11214,6 @@
 			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "party-setting:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
-			"pattern": "party-target:"
 		},
 		{
 			"fn": "activate",
@@ -12017,12 +11489,6 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
-			"pattern": "status-filter:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
 			"pattern": "toggle-window:"
 		},
 		{
@@ -12048,12 +11514,6 @@
 			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "war-members"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
-			"pattern": "whisper-name:"
 		},
 		{
 			"fn": "activate",
@@ -13384,8 +12844,8 @@
 	],
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
-		"fields": 306,
-		"routes": 905,
-		"sharedFields": 249
+		"fields": 286,
+		"routes": 873,
+		"sharedFields": 231
 	}
 }

@@ -105,7 +105,6 @@ import {
 	SPIRIT_SKILL_STRIP_RECT,
 	SPIRIT_SOCKET_RECT
 } from "@/engine/foundation/gameplay/spirit-skills";
-import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import {
 	FRIEND_LIST_LIMIT,
@@ -164,7 +163,6 @@ import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
-import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
@@ -869,7 +867,7 @@ import {
 	type LoadingRequest
 } from "@/engine/foundation/ui/loading-presentation";
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
-import { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
+import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
 import { verticalSpinChrome } from "@/engine/foundation/ui/vertical-spin";
 import { stretchRing } from "@/engine/foundation/ui/stretch-ring";
 import {
@@ -879,7 +877,8 @@ import {
 	POPUP_LIST_PRESSED_TEXT,
 	popupListRowBar
 } from "@/engine/foundation/ui/combo-box";
-import { chatLayout, sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
+import type { chatLayout } from "@/engine/foundation/ui/chat-layout";
+import { sunDropChatColor } from "@/engine/foundation/ui/chat-layout";
 import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
@@ -948,7 +947,8 @@ import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import * as frameDraw from "./frame/frame";
-import { createHudView } from "./hud/hud-view";
+import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view";
+import type { HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
 import { createHotbarHud } from "./hud/hotbar-hud";
@@ -2079,7 +2079,6 @@ export function createUi( ports: UiPorts ) {
 	const guideGroups = new Set<number>();
 	let guideEvent = 0, guideObserved = 0, guideRequested = 0, guidePending = 0, guideScroll = 0;
 	let guideOrigin: { regionId: number; x: number; z: number; } | null = null;
-	let rememberedMainPopup: MainPopupPage = "Character";
 	const compactHud = createCompactHud();
 	// Read once, as the renderer does for the phone display class: the primary
 	// pointer's coarseness does not change while the interface lives. The
@@ -2106,11 +2105,8 @@ export function createUi( ports: UiPorts ) {
 	const hudView = createHudView();
 	const hudDraw = createHudDraw( frameDraw, gauges );
 	let layoutResourcesRevision = 0;
-	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
-	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
-	let chatRows = 2, chatTab = 0, statusRows = 2;
-	let minimapZoom = 160, minimapTarget = 160, minimapLast: number | null = null;
-	let abilityDetails = false, mapWorldLoading = false;
+	let chatTab = 0;
+	let mapWorldLoading = false;
 	const title = createTitleUi( assets, base );
 	let serverList = false,
 		serverDraft = "",
@@ -2403,20 +2399,12 @@ export function createUi( ports: UiPorts ) {
 	// it, as the native window's per-tab mastery map does (5910F0 records
 	// it, 591020 restores it or falls back to the tab's first mastery).
 	const masteryByTab = new Map<number, number>();
-	let selectedSkill = 0, skillPage = 0, hotbarPage = 0, trainingMode = false, clearHotbar = false;
+	let selectedSkill = 0, skillPage = 0, trainingMode = false, clearHotbar = false;
 	let carriedShortcut: { id: string; x: number; y: number; } | null = null;
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
 	let carriedMacroPotion: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
 	let quickslotTime = 0, quickslotTick = -1;
-	let extVertical = true,
-		extDouble = true,
-		extOpen = true,
-		extTransparent = true,
-		extSlotLock = false,
-		extPositionLock = false,
-		extOptions = false;
 	let extPosition: readonly [number, number] | null = null;
-	let extDraft = [ true, false, false, true ];
 	/*
 	================
 	askPetTrainingState
@@ -2450,12 +2438,12 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function persistQuickslots() {
 		saveQuickslots( {
-			open: extOpen,
-			vertical: extVertical,
-			double: extDouble,
-			transparent: extTransparent,
-			slotLock: extSlotLock,
-			positionLock: extPositionLock,
+			open: extendedQuickslotHud.state().extOpen,
+			vertical: extendedQuickslotHud.state().extVertical,
+			double: extendedQuickslotHud.state().extDouble,
+			transparent: extendedQuickslotHud.state().extTransparent,
+			slotLock: extendedQuickslotHud.state().extSlotLock,
+			positionLock: extendedQuickslotHud.state().extPositionLock,
 			position: extPosition
 		} );
 	}
@@ -2559,7 +2547,7 @@ export function createUi( ports: UiPorts ) {
 		if ( remembered ) extensions.saveWindowPositions?.( remembered );
 	}
 	const expandedQuests = new Set<number>();
-	let selectedQuest = 0, trackedQuest = 0, confirmAbandon = false, questPage = 0, chatPage = 0;
+	let selectedQuest = 0, trackedQuest = 0, confirmAbandon = false, questPage = 0;
 	// The reward window's pick (chosen item RefObjIDs) and its take-reward
 	// confirm (#3920), plus the refusal line last answered.
 	let rewardPicks: readonly number[] = [], confirmReward = false, rewardRefusalKey = "";
@@ -2605,9 +2593,17 @@ export function createUi( ports: UiPorts ) {
 		pictureClip,
 		ROOT,
 		PICTURE_CLIP_QUICK_PARTY,
-		PARTY_BAND_MAX_WIDTH
+		PARTY_BAND_MAX_WIDTH,
+		sendGameplay,
+		caravanHireLeadRequest
 	} );
-	const targetWindowHud = createTargetWindowHud( { draw: hudDraw, hudCopy, skillsOf, structureRemoveAction } );
+	const targetWindowHud = createTargetWindowHud( {
+		draw: hudDraw,
+		hudCopy,
+		skillsOf,
+		structureRemoveAction,
+		sendGameplay
+	} );
 	const minimapHud = createMinimapHud( { draw: hudDraw, minimapResources, experimental, mapHud, ROOT } );
 	const hotbarHud = createHotbarHud( {
 		localization,
@@ -2624,7 +2620,8 @@ export function createUi( ports: UiPorts ) {
 		hotbar: hotbarHud,
 		hudCopy,
 		extendedOrigin,
-		compactWindowDrag
+		compactWindowDrag,
+		persistQuickslots
 	} );
 	const chatHud = createChatHud( {
 		draw: hudDraw,
@@ -2640,7 +2637,7 @@ export function createUi( ports: UiPorts ) {
 		chatWrapCache,
 		hudMessages,
 		regionBanner,
-		statusFilters,
+		beginWhisper,
 		ROOT
 	} );
 	const guideIconsHud = createGuideIconsHud( {
@@ -2650,7 +2647,7 @@ export function createUi( ports: UiPorts ) {
 		experimental,
 		serverEventLayout
 	} );
-	const mainPopupHud = createMainPopupHud( { draw: hudDraw, hudCopy, FRAME, PARTS } );
+	const mainPopupHud = createMainPopupHud( { draw: hudDraw, hudCopy, FRAME, PARTS, setPanel } );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a
 	// window does not wait on them. A storage that waited on a deposited
@@ -3081,7 +3078,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		const wasOpen = !!panel;
 		panel = next;
-		if ( isMainPopupPage( next ) ) rememberedMainPopup = next;
+		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
 		if ( next === "Option" ) {
@@ -3608,7 +3605,7 @@ export function createUi( ports: UiPorts ) {
 		if ( !name || name === view?.session?.character || /\s/.test( name ) ) return;
 		chatTarget = name;
 		chatChannel = 2;
-		whispersOpen = false;
+		chatHud.state().whispersOpen = false;
 		chatText = "$" + name + " ";
 		focusAtEnd( "chat-text", chatText );
 		dirty = true;
@@ -4292,7 +4289,25 @@ export function createUi( ports: UiPorts ) {
 	// The caravan hire window's filter, page and pending hire (port-only).
 	const caravanHireHud = createCaravanHireHud();
 	const arenaDiscard = { chestID: "" };
+	/*
+	================
+	activateHud
+	================
+	*/
+	function activateHud(
+		id: string,
+		currentPanel: UiPanel | "",
+		game: UiView["gameplay"],
+		currentControls: readonly UiControl[]
+	): HudActivation {
+		return underBarHud.activate( id ) || hotbarHud.activate( id ) || extendedQuickslotHud.activate( id ) ||
+			playerGaugeHud.activate( id ) || buffBoardHud.activate( id ) ||
+			partyBoardHud.activate( id, game ) ||
+			targetWindowHud.activate( id ) || minimapHud.activate( id ) || chatHud.activate( id, currentControls ) ||
+			guideIconsHud.activate( id ) || mainPopupHud.activate( id, currentPanel );
+	}
 	function activate( id: string ) {
+		let routed: HudActivation;
 		if ( caravanHireHud.activate( id, view?.gameplay?.caravanHire, sendGameplay ) ) {
 			dirty = true;
 			return;
@@ -6175,26 +6190,12 @@ export function createUi( ports: UiPorts ) {
 			guideIndexScroll = Math.max( 0, guideIndexScroll - 1 );
 		} else if ( id === "guide-down" ) guideScroll += 100;
 		else if ( id === "guide-up" ) guideScroll = Math.max( 0, guideScroll - 100 );
-		else if ( id === "hud-menu" ) setPanel( isMainPopupPage( panel ) ? "" : rememberedMainPopup );
-		else if ( id.startsWith( "compact-" ) ) {
+		else if ( (routed = activateHud( id, panel, view.gameplay, controls )) !== ACTIVATION_NONE ) {
+			if ( routed === ACTIVATION_CLEAN ) return;
+		} else if ( id.startsWith( "compact-" ) ) {
 			compactHud.toggle( id.slice( 8 ) );
 			focus = null;
-		} else if ( id === "chat-hide" ) chatHidden = !chatHidden;
-		else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
-		else if ( id.startsWith( "whisper-name:" ) ) {
-			beginWhisper( id.slice( 13 ) );
-		} else if ( id.startsWith( "chat-line:" ) || id.startsWith( "notice-name:" ) ) {
-			// A named line, or a notice's linked player (port-only, notice-links.ts).
-			const recipient = controls.find( control => control.id === id && !control.disabled )?.whisperTarget;
-			if ( recipient ) beginWhisper( recipient );
-		} else if ( id === "status-filter" ) statusFilterOpen = !statusFilterOpen;
-		else if ( id.startsWith( "status-filter:" ) ) {
-			const key = id.slice( 14 );
-			if ( statusFilters.has( key ) ) statusFilters.delete( key );
-			else statusFilters.add( key );
-		} else if ( id === "status-size" ) statusRows = statusRows % 6 + 1;
-		else if ( id === "chat-size" ) chatRows = (chatRows + 1) % 7;
-		else if ( id.startsWith( "chat-tab:" ) ) {
+		} else if ( id.startsWith( "chat-tab:" ) ) {
 			chatTab = Number( id.slice( 9 ) );
 			chatText = selectChatTab( chatText, chatTab );
 			chatScroll.reset();
@@ -6203,53 +6204,22 @@ export function createUi( ports: UiPorts ) {
 			if ( view?.berserkGauge?.displayed === 5 ) {
 				sendGameplay( { kind: "berserk" } );
 			}
-		} else if ( id === "ability-details" ) abilityDetails = !abilityDetails;
-		else if ( id === "minimap-in" ) minimapTarget = minimapZoomTarget( minimapTarget, 1 );
-		else if ( id === "minimap-out" ) minimapTarget = minimapZoomTarget( minimapTarget, -1 );
-		else if ( id === "hotbar-prev" ) hotbarPage = (hotbarPage + 3) % 4;
-		else if ( id === "hotbar-next" ) hotbarPage = (hotbarPage + 1) % 4;
-		else if ( id === "skill-cast" && view.gameplay?.skills?.includes( selectedSkill ) ) {
+		} else if ( id === "skill-cast" && view.gameplay?.skills?.includes( selectedSkill ) ) {
 			sendGameplay( {
 				kind: "skill",
 				skillId: selectedSkill,
 				...(view.gameplay.target ? { gid: view.gameplay.target } : {})
 			} );
-		} else if ( id === "ext-open" ) {
-			extOpen = !extOpen;
-			persistQuickslots();
-		} else if ( id === "ext-horizontal" ) {
-			extVertical = false;
-			persistQuickslots();
-		} else if ( id === "ext-vertical" ) {
-			extVertical = true;
-			persistQuickslots();
-		} else if ( id === "ext-options" ) {
-			extOptions = !extOptions;
-			extDraft = [ extTransparent, extSlotLock, extPositionLock, extDouble ];
-		} else if ( id === "ext-double" ) extDraft[3] = !extDraft[3];
-		else if ( id === "ext-transparent" ) extDraft[0] = !extDraft[0];
-		else if ( id === "ext-slot-lock" ) extDraft[1] = !extDraft[1];
-		else if ( id === "ext-position-lock" ) extDraft[2] = !extDraft[2];
-		else if ( id === "ext-options-close" ) extOptions = false;
-		else if ( id === "ext-options-ok" || id === "ext-options-apply" ) {
-			[extTransparent, extSlotLock, extPositionLock, extDouble] = extDraft as [
-				boolean,
-				boolean,
-				boolean,
-				boolean
-			];
-			persistQuickslots();
-			if ( id === "ext-options-ok" ) extOptions = false;
 		} else if ( id.startsWith( "hotbar:" ) ) {
 			const slot = Number( id.slice( 7 ) ), game = view.gameplay;
 			if ( !Number.isInteger( slot ) || slot < 0 || slot >= 51 ) return;
 			if ( clearHotbar ) {
-				if ( slot >= 41 && extSlotLock ) return;
+				if ( slot >= 41 && extendedQuickslotHud.state().extSlotLock ) return;
 				sendGameplay( { kind: "quickslot-bind", slot, skillId: 0 } );
 			} else {
 				const binding = game?.quickSlots?.find( row => row.slot === slot );
 				if ( binding?.kind === 0x4e ) {
-					hotbarPage = binding.payload;
+					hotbarHud.setPage( binding.payload );
 					dirty = true;
 					return;
 				}
@@ -6295,8 +6265,6 @@ export function createUi( ports: UiPorts ) {
 				questPage + 1
 			);
 		} else if ( id === "quest-prev" ) questPage = Math.max( 0, questPage - 1 );
-		else if ( id === "chat-older" ) chatPage++;
-		else if ( id === "chat-newer" ) chatPage = Math.max( 0, chatPage - 1 );
 		else if ( id.startsWith( "quest:" ) ) {
 			const refId = Number( id.slice( 6 ) ), quest = view.gameplay?.quests?.find( q => q.refId === refId );
 			if ( quest && [ 1, 2, 7, 8 ].includes( quest.u10 ?? 0 ) ) {
@@ -6606,7 +6574,7 @@ export function createUi( ports: UiPorts ) {
 			focusRequest = { id: "chat-text", revision: ++focusRevision, caret: chatText.length };
 		} else if ( id.startsWith( "chat-channel:" ) ) {
 			chatChannel = Number( id.slice( 13 ) );
-			chatPage = 0;
+			chatHud.state().chatPage = 0;
 		} else if ( id === "native:servers" ) {
 			if ( !serverList ) sound( "open" );
 			serverList = true;
@@ -7331,22 +7299,13 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "pickup", gid: view.gameplay.target } );
 		} else if ( id === "attack" && view.gameplay?.target ) {
 			sendGameplay( { kind: "attack", gid: view.gameplay.target } );
-		} else if ( id.startsWith( "party-target:" ) ) {
-			sendGameplay( { kind: "select", gid: Number( id.slice( 13 ) ) } );
 		} else if ( id === "npc-caravan-hire" ) {
 			// The NPC menu's hire row (npc-talk.ts) opens the hire window.
 			sendGameplay( caravanHireOpenRequest() );
-		} else if ( id.startsWith( "caravan-lead:" ) ) {
-			// A toggle: the lit mark hands the lead back (a Trader's to the
-			// hirer, the hirer's to its first hired Trader).
-			const lead = view.gameplay?.caravanLead, name = id.slice( 13 );
-			const target = lead ? caravanLeadToggle( lead, name ) : name;
-			if ( target ) sendGameplay( caravanHireLeadRequest( target ) );
 		} else if ( id === "self-target" && view.gameplay?.localGid ) {
 			sendGameplay( { kind: "select", gid: view.gameplay.localGid } );
 			requestRebirthPrompt( view.gameplay.localGid );
-		} else if ( id === "clear-target" ) sendGameplay( { kind: "release-target" } );
-		else if ( id === "target-structure-remove" ) {
+		} else if ( id === "target-structure-remove" ) {
 			// 517750 asks before 517CA0 sends anything.
 			const game = view.gameplay, target = view.entities.find( row => row.gid === game?.target );
 			const action = target ? structureRemoveAction( target ) : 0, fortress = fortressStaffView().fortress;
@@ -9253,12 +9212,12 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "quickslot-preferences" ) {
 				const row = extendedQuickslotOptions( event.value );
-				extOpen = row.open;
-				extVertical = row.vertical;
-				extDouble = row.double;
-				extTransparent = row.transparent;
-				extSlotLock = row.slotLock;
-				extPositionLock = row.positionLock;
+				extendedQuickslotHud.state().extOpen = row.open;
+				extendedQuickslotHud.state().extVertical = row.vertical;
+				extendedQuickslotHud.state().extDouble = row.double;
+				extendedQuickslotHud.state().extTransparent = row.transparent;
+				extendedQuickslotHud.state().extSlotLock = row.slotLock;
+				extendedQuickslotHud.state().extPositionLock = row.positionLock;
 				dirty = true;
 				return;
 			}
@@ -9432,8 +9391,15 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "drag" && event.id === "ext-drag" && view && !extPositionLock ) {
-				const extended = hud.data()?.extended[Number( extVertical ) * 2 + Number( extDouble )],
+			if (
+				event.kind === "drag" && event.id === "ext-drag" && view &&
+				!extendedQuickslotHud.state().extPositionLock
+			) {
+				const extended = hud.data()
+						?.extended[
+							Number( extendedQuickslotHud.state().extVertical ) * 2 +
+							Number( extendedQuickslotHud.state().extDouble )
+						],
 					header = extended ? Object.values( extended ).find( node => node.id === 10 ) : undefined,
 					compactLayout = compactHudLayout( view.width, view.height, displayClass.coarsePointer ),
 					origin = compactLayout && header ?
@@ -9619,7 +9585,7 @@ export function createUi( ports: UiPorts ) {
 						source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
 					if (
 						(source || carried) &&
-						!(extSlotLock &&
+						!(extendedQuickslotHud.state().extSlotLock &&
 							(slot >= 41 || event.id.startsWith( "hotbar:" ) && Number( event.id.slice( 7 ) ) >= 41))
 					) {
 						for ( const binding of quickSlotDrop( event.id, slot, view.gameplay ) ) {
@@ -9640,7 +9606,7 @@ export function createUi( ports: UiPorts ) {
 					const slot = Number( event.id.slice( 7 ) ),
 						source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
 					if (
-						(source || carried) && !(slot >= 41 && extSlotLock) &&
+						(source || carried) && !(slot >= 41 && extendedQuickslotHud.state().extSlotLock) &&
 						view.gameplay.quickSlots?.some( row => row.slot === slot && row.kind !== 0 )
 					) sendGameplay( { kind: "quickslot-set", binding: { slot, kind: 0, payload: 0 } } );
 					dirty = true;
@@ -11175,7 +11141,7 @@ export function createUi( ports: UiPorts ) {
 						return;
 					}
 					if ( binding < 0 && /^F[1-4]$/.test( event.code ) ) {
-						hotbarPage = Number( event.code.slice( 1 ) ) - 1;
+						hotbarHud.setPage( Number( event.code.slice( 1 ) ) - 1 );
 						dirty = true;
 						return;
 					}
@@ -11185,7 +11151,9 @@ export function createUi( ports: UiPorts ) {
 					// F1-F4 page; a bare digit stays on the page.
 					if ( /^Digit[0-9]$/.test( event.code ) ) {
 						const key = Number( event.code.slice( 5 ) ) || 10;
-						activate( "hotbar:" + (event.space ? extendedSlot( key - 1 ) : hotbarSlot( hotbarPage, key )) );
+						activate(
+							"hotbar:" + (event.space ? extendedSlot( key - 1 ) : hotbarSlot( hotbarHud.page(), key ))
+						);
 						return;
 					}
 					const names: Record<number, UiPanel> = {
@@ -11614,13 +11582,7 @@ export function createUi( ports: UiPorts ) {
 			// Every frame, unlike chat() below, which runs only when the HUD is
 			// assembled: a running bug recording's timer and cap.
 			bugReport?.recordingFrame();
-			const minimapDelta = minimapLast === null ? 0 : Math.max( 0, now - minimapLast );
-			minimapLast = now;
-			const zoom = advanceMinimapZoom( minimapZoom, minimapTarget, minimapDelta );
-			if ( zoom !== minimapZoom ) {
-				minimapZoom = zoom;
-				dirty = true;
-			}
+			if ( minimapHud.advance( now ) ) dirty = true;
 			const consoleDelta = consoleLast ? Math.max( 0, (now - consoleLast) / 1000 ) : 0;
 			consoleLast = now;
 			if ( consolePhase === 1 || consolePhase === 2 ) dirty = true;
@@ -12378,18 +12340,17 @@ export function createUi( ports: UiPorts ) {
 					speech.reset();
 					academyWasVisible = false;
 					academyHud.reset();
-					rememberedMainPopup = "Character";
+					mainPopupHud.remember( "Character" );
 					chatScroll.reset();
 					statusScroll.reset();
-					chatHidden = false;
-					whispersOpen = false;
-					statusFilterOpen = false;
-					minimapZoom = minimapTarget = 160;
-					minimapLast = null;
-					abilityDetails = false;
-					chatRows = 2;
+					chatHud.state().chatHidden = false;
+					chatHud.state().whispersOpen = false;
+					chatHud.state().statusFilterOpen = false;
+					minimapHud.reset();
+					playerGaugeHud.resetAbilityDetails();
+					chatHud.state().chatRows = 2;
 					chatTab = 0;
-					statusRows = 2;
+					chatHud.state().statusRows = 2;
 					mapHud.reset();
 					guideObserved = 0;
 					guideRequested = 0;
@@ -12424,7 +12385,7 @@ export function createUi( ports: UiPorts ) {
 					confirmSocial = "";
 					selectedSkill = 0;
 					skillPage = 0;
-					hotbarPage = 0;
+					hotbarHud.setPage( 0 );
 					trainingMode = false;
 					clearHotbar = false;
 					selectedQuest = 0;
@@ -12432,7 +12393,7 @@ export function createUi( ports: UiPorts ) {
 					minimapQueryKey = "";
 					confirmAbandon = false;
 					questPage = 0;
-					chatPage = 0;
+					chatHud.state().chatPage = 0;
 					chatText = "";
 					chatTarget = "";
 					inventoryPage = 0;
@@ -12449,7 +12410,11 @@ export function createUi( ports: UiPorts ) {
 					guideX = Math.trunc( next.width / 2 ) - 210;
 					guideY = Math.trunc( next.height / 2 ) - 226;
 				}
-				const extended = hud.data()?.extended[Number( extVertical ) * 2 + Number( extDouble )];
+				const extended = hud.data()
+					?.extended[
+						Number( extendedQuickslotHud.state().extVertical ) * 2 +
+						Number( extendedQuickslotHud.state().extDouble )
+					];
 				if ( extPosition && extended ) {
 					// 548490 sizes the widget root from header ID10, not the protruding slots.
 					const header = Object.values( extended ).find( node => node.id === 10 )!;
@@ -12570,7 +12535,9 @@ export function createUi( ports: UiPorts ) {
 			// always has). The underbar's scale is the width's (its art is
 			// exactly UNDERBAR_WIDTH wide), so the chat and the party reserve
 			// follow the scaled bar without waiting for its measurement.
-			const visibleChatRows = compact ? (compact.overlay === "chat" ? chatRows : 0) : chatRows,
+			const visibleChatRows = compact ?
+					(compact.overlay === "chat" ? chatHud.state().chatRows : 0) :
+					chatHud.state().chatRows,
 				chatStrip = compact && compact.overlay !== "chat" ?
 					0 :
 					visibleChatRows > 0 ?
@@ -13614,6 +13581,7 @@ export function createUi( ports: UiPorts ) {
 			*/
 			function mainPopup( page: MainPopupPage, popup: ReturnType<typeof mainPopupGeometry> ) {
 				hudView.panel = panel;
+				hudView.hudData = hud.data();
 				hudView.inventorySortButton = inventorySortButton;
 				mainPopupHud.draw( drawFrame, hudView, page, popup );
 			}
@@ -13834,7 +13802,6 @@ export function createUi( ports: UiPorts ) {
 				hudView.options = options;
 				hudView.now = now;
 				hudView.layoutResourcesRevision = layoutResourcesRevision;
-				hudView.abilityDetails = abilityDetails;
 				hudView.berserkActor = berserkActor;
 				hudView.berserkFrame = berserkFrame;
 				hudView.berserkStarted = berserkStarted;
@@ -13906,13 +13873,9 @@ export function createUi( ports: UiPorts ) {
 				hudView.panel = panel;
 				hudView.chatText = chatText;
 				hudView.chatTab = chatTab;
-				hudView.chatRows = chatRows;
-				hudView.chatHidden = chatHidden;
 				hudView.caretVisible = caretVisible;
 				hudView.composing = composing;
 				hudView.selection = selection;
-				hudView.statusRows = statusRows;
-				hudView.statusFilterOpen = statusFilterOpen;
 				hudView.underbarScale = underbarScale;
 				hudView.underbarHeight = underbarHeight;
 				hudView.regionReady = regionReady;
@@ -13945,7 +13908,7 @@ export function createUi( ports: UiPorts ) {
 				hudView.game = game;
 				hudView.compact = compact;
 				hudView.layoutResourcesRevision = layoutResourcesRevision;
-				hudView.hotbarPage = hotbarPage;
+				hudView.hotbarPage = hotbarHud.page();
 				underBarHud.draw( drawFrame, hudView );
 				hudView.guildTab = guildTab;
 				guideIconsHud.drawLetterAlarm( drawFrame, hudView );
@@ -13974,7 +13937,6 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				hudView.whispersOpen = whispersOpen;
 				hudView.chatStrip = chatStrip;
 				chatHud.drawPopups( drawFrame, hudView );
 				hudView.quickslotTime = quickslotTime;
@@ -14010,14 +13972,6 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				hudView.extVertical = extVertical;
-				hudView.extDouble = extDouble;
-				hudView.extOpen = extOpen;
-				hudView.extTransparent = extTransparent;
-				hudView.extSlotLock = extSlotLock;
-				hudView.extPositionLock = extPositionLock;
-				hudView.extOptions = extOptions;
-				hudView.extDraft = extDraft;
 				extendedQuickslotHud.draw( drawFrame, hudView );
 				if ( clearHotbar ) {
 					button(
@@ -14062,7 +14016,6 @@ export function createUi( ports: UiPorts ) {
 				} );
 				// No earlier branch assigns hudCorner; the minimap returns its only value.
 				hudView.pose = pose;
-				hudView.minimapZoom = minimapZoom;
 				hudView.trackedQuest = trackedQuest;
 				hudView.targetBottom = targetBottom;
 				hudCorner = minimapHud.draw( drawFrame, hudView );
@@ -23685,8 +23638,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							line.channel === chatChannel ||
 							(chatChannel === 1 && (line.channel === 3 || line.channel === 6))
 						) ?? [];
-						chatPage = Math.min( chatPage, Math.max( 0, Math.ceil( history.length / 7 ) - 1 ) );
-						const end = history.length - chatPage * 7,
+						chatHud.state().chatPage = Math.min(
+							chatHud.state().chatPage,
+							Math.max( 0, Math.ceil( history.length / 7 ) - 1 )
+						);
+						const end = history.length - chatHud.state().chatPage * 7,
 							visible = history.slice( Math.max( 0, end - 7 ), end );
 						visible.forEach( ( line, i ) => {
 							const sender = line.name || next.entities.find( e => e.gid === line.gid )?.name ||
@@ -23703,7 +23659,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} );
 						if ( history.length > 7 ) {
 							button( "chat-older", "Older", px + 22, py + 244, 160, end <= 7 );
-							button( "chat-newer", "Newer", px + 195, py + 244, 160, chatPage === 0 );
+							button( "chat-newer", "Newer", px + 195, py + 244, 160, chatHud.state().chatPage === 0 );
 						}
 						/*
 						================
@@ -24539,6 +24495,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			hudView.worldVisible = worldVisible;
 			hudView.guidePending = guidePending;
+			hudView.options = options;
 			hudView.panel = panel;
 			guideIconsHud.drawEventGuide( drawFrame, hudView );
 			if ( worldVisible && panel === "Game Guide" && guideData ) {
@@ -30994,6 +30951,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			hudView.hudCorner = hudCorner;
+			hudView.game = game;
 			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			const preConsoleQuads = quads.length,

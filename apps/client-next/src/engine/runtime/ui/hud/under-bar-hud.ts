@@ -14,6 +14,8 @@ import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createSkillGauge } from "./progression-bars";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 
 // Authored underbar extents, from the GDR_UNDERBAR layout.
@@ -281,5 +283,13 @@ export function createUnderBarHud( deps: UnderBarHudDeps ) {
 			} );
 		}
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( _id: string ): HudActivation {
+		return ACTIVATION_NONE;
+	}
+	return { draw, activate };
 }

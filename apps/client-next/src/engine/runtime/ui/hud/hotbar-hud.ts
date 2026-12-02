@@ -28,6 +28,8 @@ import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import type { createIconPaths } from "@/engine/foundation/ui/icon";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 
 // Native quickslot binding kind for learned skills.
@@ -65,6 +67,11 @@ const RECT_HEIGHT = 3;
 // Shortcut cell 1 carries the queued skill indicator.
 const QUEUE_SLOT_INDEX = 1;
 
+// Number of native quickslot pages.
+const HOTBAR_PAGE_COUNT = 4;
+// Previous page offset in the wraparound cycle.
+const HOTBAR_PREVIOUS_OFFSET = 3;
+
 /*
 ================
 HotbarHudDeps
@@ -88,6 +95,7 @@ createHotbarHud
 */
 export function createHotbarHud( deps: HotbarHudDeps ) {
 	const { rect, image, button, authoredImage, itemEffects, itemCount } = deps.draw;
+	let hotbarPage = 0;
 	/*
 	================
 	appendTexturePaths
@@ -251,7 +259,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
-		const { hudData, game, compact, hotbarPage, barX, barY, quickslotTime } = view;
+		const { hudData, game, compact, barX, barY, quickslotTime } = view;
 		const training = view.training!;
 		const { iconPath, resources } = deps;
 		const { controls, blocks, quads, paths, full, white } = frame;
@@ -359,5 +367,32 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 			quads.push( ...chip.over );
 		}
 	}
-	return { draw, quickSlotCell };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( id === "hotbar-prev" ) hotbarPage = (hotbarPage + HOTBAR_PREVIOUS_OFFSET) % HOTBAR_PAGE_COUNT;
+		else if ( id === "hotbar-next" ) hotbarPage = (hotbarPage + 1) % HOTBAR_PAGE_COUNT;
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	page
+	================
+	*/
+	function page() {
+		return hotbarPage;
+	}
+	/*
+	================
+	setPage
+	================
+	*/
+	function setPage( value: number ) {
+		hotbarPage = value;
+	}
+	return { draw, quickSlotCell, activate, page, setPage };
 }

@@ -11,6 +11,8 @@ import { extendedSlot } from "@/engine/foundation/gameplay/quickslots";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 
 // Asset root for extended options checkbox art.
@@ -63,6 +65,11 @@ const COLOR_ALPHA_INDEX = 3;
 // Block-array offset in a window admission mark.
 const WINDOW_MARK_BLOCKS_INDEX = 2;
 
+// Position lock index in the extended options draft.
+const DRAFT_POSITION_LOCK_INDEX = 2;
+// Double-row index in the extended options draft.
+const DRAFT_DOUBLE_INDEX = 3;
+
 /*
 ================
 ExtendedQuickslotHudDeps
@@ -83,6 +90,7 @@ export interface ExtendedQuickslotHudDeps {
 	hudCopy( key: string ): string;
 	extendedOrigin( w: number, h: number, header: AuthoredControl, compact: boolean ): readonly [number, number];
 	compactWindowDrag( control: UiControl ): boolean;
+	persistQuickslots(): void;
 }
 
 /*
@@ -91,6 +99,52 @@ createExtendedQuickslotHud
 ================
 */
 export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
+	let extVertical = true,
+		extDouble = true,
+		extOpen = true,
+		extTransparent = true,
+		extSlotLock = false,
+		extPositionLock = false,
+		extOptions = false;
+	let extDraft = [ true, false, false, true ];
+	const state = {
+		get extVertical() {
+			return extVertical;
+		},
+		set extVertical( value: boolean ) {
+			extVertical = value;
+		},
+		get extDouble() {
+			return extDouble;
+		},
+		set extDouble( value: boolean ) {
+			extDouble = value;
+		},
+		get extOpen() {
+			return extOpen;
+		},
+		set extOpen( value: boolean ) {
+			extOpen = value;
+		},
+		get extTransparent() {
+			return extTransparent;
+		},
+		set extTransparent( value: boolean ) {
+			extTransparent = value;
+		},
+		get extSlotLock() {
+			return extSlotLock;
+		},
+		set extSlotLock( value: boolean ) {
+			extSlotLock = value;
+		},
+		get extPositionLock() {
+			return extPositionLock;
+		},
+		set extPositionLock( value: boolean ) {
+			extPositionLock = value;
+		}
+	};
 	const { beginWindow, authoredImage, authoredButton, nativeFrame, image, authoredLabeledButton, authoredChrome } =
 		deps.draw;
 	/*
@@ -108,7 +162,6 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		ey: number,
 		alpha: number
 	): void {
-		const { extOpen, extSlotLock, extTransparent } = view;
 		const { quads } = frame;
 		// 548700 sets alpha 0x6E on the bar's own boards and on its slot
 		// proxies (ids 100-109), but a proxy draws nothing itself: 548E70
@@ -173,7 +226,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		ex: number,
 		ey: number
 	): void {
-		const { hudData, extVertical, extDraft } = view;
+		const { hudData } = view;
 		if ( !hudData ) return;
 		const { w, h, controls } = frame;
 		const option = hudData.windows.ifextquickslotoption!,
@@ -232,15 +285,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
-		const {
-			hudData,
-			compact,
-			extVertical,
-			extDouble,
-			extTransparent,
-			extPositionLock,
-			extOptions
-		} = view;
+		const { hudData, compact } = view;
 		const { w, h, quads, controls, blocks, full } = frame;
 		if ( !hudData || (compact && compact.overlay !== "extra") ) return;
 		const compactMark = beginWindow( frame );
@@ -278,5 +323,49 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			);
 		}
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( id === "ext-open" ) {
+			extOpen = !extOpen;
+			deps.persistQuickslots();
+		} else if ( id === "ext-horizontal" ) {
+			extVertical = false;
+			deps.persistQuickslots();
+		} else if ( id === "ext-vertical" ) {
+			extVertical = true;
+			deps.persistQuickslots();
+		} else if ( id === "ext-options" ) {
+			extOptions = !extOptions;
+			extDraft = [ extTransparent, extSlotLock, extPositionLock, extDouble ];
+		} else if ( id === "ext-double" ) extDraft[DRAFT_DOUBLE_INDEX] = !extDraft[DRAFT_DOUBLE_INDEX];
+		else if ( id === "ext-transparent" ) extDraft[0] = !extDraft[0];
+		else if ( id === "ext-slot-lock" ) extDraft[1] = !extDraft[1];
+		else if ( id === "ext-position-lock" ) {
+			extDraft[DRAFT_POSITION_LOCK_INDEX] = !extDraft[DRAFT_POSITION_LOCK_INDEX];
+		} else if ( id === "ext-options-close" ) extOptions = false;
+		else if ( id === "ext-options-ok" || id === "ext-options-apply" ) {
+			[extTransparent, extSlotLock, extPositionLock, extDouble] = extDraft as [
+				boolean,
+				boolean,
+				boolean,
+				boolean
+			];
+			deps.persistQuickslots();
+			if ( id === "ext-options-ok" ) extOptions = false;
+		} else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	options
+	================
+	*/
+	function options() {
+		return state;
+	}
+	return { draw, activate, state: options };
 }

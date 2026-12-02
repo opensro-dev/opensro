@@ -12,6 +12,8 @@ import { petStackQuads } from "@/engine/foundation/ui/pet-skill-icons";
 import { admittanceOverlay } from "@/engine/foundation/ui/buff-viewer";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 
 // Native buff slot dimensions.
@@ -224,5 +226,13 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 			drawIcon( drawFrame, icon, origin );
 		}
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( _id: string ): HudActivation {
+		return ACTIVATION_NONE;
+	}
+	return { draw, activate };
 }

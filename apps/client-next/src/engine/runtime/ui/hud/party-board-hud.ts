@@ -5,6 +5,8 @@ party-board-hud.ts - draw the quick party board and caravan lead badges
 
 ===========================================================================
 */
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
@@ -26,6 +28,8 @@ import { caravanLeadCaption } from "./caravan-hire-window";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -58,6 +62,11 @@ const BADGE_SELF_GAP = 2;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
 
+// Party target route prefix length.
+const PARTY_TARGET_PREFIX_LENGTH = 13;
+// Caravan lead route prefix length.
+const CARAVAN_LEAD_PREFIX_LENGTH = 13;
+
 /*
 ================
 PartyBoardHudDeps
@@ -72,6 +81,8 @@ export interface PartyBoardHudDeps {
 	ROOT: string;
 	PICTURE_CLIP_QUICK_PARTY: string;
 	PARTY_BAND_MAX_WIDTH: number;
+	sendGameplay( command: GameplayCommand ): void;
+	caravanHireLeadRequest( name: string ): Extract<GameplayCommand, { kind: "caravan-hire"; }>;
 }
 
 /*
@@ -381,5 +392,22 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		}
 		return targetBottom;
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string, game: HudView["game"] ): HudActivation {
+		if ( id.startsWith( "party-target:" ) ) {
+			deps.sendGameplay( { kind: "select", gid: Number( id.slice( PARTY_TARGET_PREFIX_LENGTH ) ) } );
+		} else if ( id.startsWith( "caravan-lead:" ) ) {
+			// A toggle: the lit mark hands the lead back (a Trader's to the
+			// hirer, the hirer's to its first hired Trader).
+			const lead = game?.caravanLead, name = id.slice( CARAVAN_LEAD_PREFIX_LENGTH );
+			const target = lead ? caravanLeadToggle( lead, name ) : name;
+			if ( target ) deps.sendGameplay( deps.caravanHireLeadRequest( target ) );
+		} else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	return { draw, activate };
 }

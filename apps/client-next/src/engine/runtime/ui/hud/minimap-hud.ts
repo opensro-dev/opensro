@@ -30,9 +30,12 @@ import {
 } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
 import { minimapAreaName, minimapCoordinates, minimapRotation } from "@/engine/foundation/ui/hud-readouts";
+import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -48,6 +51,9 @@ const PLAYER_MARKER_OFFSET = 8;
 const PLAYER_MARKER_SIZE = 16;
 // Index of the blocks length in a [quads, controls, blocks] draw mark.
 const MARK_BLOCKS = 2;
+
+// Initial and reset minimap zoom.
+const INITIAL_MINIMAP_ZOOM = 160;
 
 /*
 ================
@@ -78,6 +84,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 	// The last dungeon room name the area-name control showed; native
 	// keeps it when the current room has none (865690 returns null).
 	let minimapRoomName = "";
+	let minimapZoom = INITIAL_MINIMAP_ZOOM, minimapTarget = INITIAL_MINIMAP_ZOOM, minimapLast: number | null = null;
 	/*
 	================
 	addWaypoint
@@ -101,7 +108,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		inner: UiRect,
 		mask: NonNullable<UiQuad["mask"]>
 	) {
-		const { pose: localPose, game, minimapZoom, trackedQuest, next: nextView } = view;
+		const { pose: localPose, game, trackedQuest, next: nextView } = view;
 		const pose = localPose!, next = nextView!;
 		const { paths, quads, resources, white } = drawFrame;
 		const cx = inner[0] + inner[RECT_WIDTH] / HALF_DIVISOR, cy = inner[1] + inner[RECT_HEIGHT] / HALF_DIVISOR;
@@ -262,5 +269,40 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		}
 		return hudCorner;
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( id === "minimap-in" ) minimapTarget = minimapZoomTarget( minimapTarget, 1 );
+		else if ( id === "minimap-out" ) minimapTarget = minimapZoomTarget( minimapTarget, -1 );
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	advance
+	================
+	*/
+	function advance( now: number ): boolean {
+		const minimapDelta = minimapLast === null ? 0 : Math.max( 0, now - minimapLast );
+		minimapLast = now;
+		const zoom = advanceMinimapZoom( minimapZoom, minimapTarget, minimapDelta );
+		if ( zoom !== minimapZoom ) {
+			minimapZoom = zoom;
+			return true;
+		}
+		return false;
+	}
+	/*
+	================
+	reset
+	================
+	*/
+	function reset() {
+		minimapZoom = minimapTarget = INITIAL_MINIMAP_ZOOM;
+		minimapLast = null;
+	}
+	return { draw, activate, advance, reset };
 }

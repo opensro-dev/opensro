@@ -17,6 +17,19 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 
 /*
 ================
+HudActivation
+
+NONE leaves the id to the caller; DIRTY consumes it and reaches the tail;
+CLEAN consumes it and skips the tail.
+================
+*/
+export type HudActivation = 0 | 1 | 2;
+export const ACTIVATION_NONE: HudActivation = 0;
+export const ACTIVATION_DIRTY: HudActivation = 1;
+export const ACTIVATION_CLEAN: HudActivation = 2;
+
+/*
+================
 HudItemSlotContext
 ================
 */
@@ -71,8 +84,6 @@ export interface HudView {
 	};
 	/** Frame clock for gauge animation. */
 	now: number;
-	/** Whether player ability details are open. */
-	abilityDetails: boolean;
 	/** Actor driving the berserk animation. */
 	berserkActor: number;
 	/** Berserk animation frame used in the retained key. */
@@ -87,8 +98,6 @@ export interface HudView {
 	targetBottom: number;
 	/** Local pose used to draw the minimap. */
 	pose: NonNullable<UiView["gameplay"]>["pose"] | undefined;
-	/** Current interpolated minimap zoom. */
-	minimapZoom: number;
 	/** Quest tracked on the minimap. */
 	trackedQuest: number;
 	/** Lower edge available to the party board. */
@@ -121,22 +130,6 @@ export interface HudView {
 	itemSlots: HudItemSlotContext | null;
 	/** Skill catalogue and training lookup for this frame. */
 	training: { skill( id: number | undefined ): SkillMetadata | undefined; } | null;
-	/** Extended bar orientation. */
-	extVertical: boolean;
-	/** Extended bar row count setting. */
-	extDouble: boolean;
-	/** Whether extended slots are open. */
-	extOpen: boolean;
-	/** Whether extended bar chrome is translucent. */
-	extTransparent: boolean;
-	/** Whether extended slots are locked. */
-	extSlotLock: boolean;
-	/** Whether the extended bar position is locked. */
-	extPositionLock: boolean;
-	/** Whether extended options are visible. */
-	extOptions: boolean;
-	/** Draft extended quickslot option values. */
-	extDraft: boolean[];
 	/** Underbar horizontal origin. */
 	barX: number;
 	/** Underbar vertical origin. */
@@ -147,22 +140,12 @@ export interface HudView {
 	chatText: string;
 	/** Selected chat tab index. */
 	chatTab: number;
-	/** Visible chat row count. */
-	chatRows: number;
-	/** Whether the chat is hidden. */
-	chatHidden: boolean;
 	/** Caret blink visibility. */
 	caretVisible: boolean;
 	/** Whether an IME composition holds the chat input. */
 	composing: boolean;
 	/** Text selection range, [start, end]. */
 	selection: number[];
-	/** System message row count. */
-	statusRows: number;
-	/** Whether the system message filter board is open. */
-	statusFilterOpen: boolean;
-	/** Whether the whisper list is open. */
-	whispersOpen: boolean;
 	/** Underbar height at the current scale. */
 	underbarHeight: number;
 	/** Underbar width scale below the native width. */
@@ -205,7 +188,6 @@ export function createHudView(): HudView {
 			hideSystemMessages: false
 		},
 		now: 0,
-		abilityDetails: false,
 		berserkActor: 0,
 		berserkFrame: -1,
 		berserkStarted: 0,
@@ -213,7 +195,6 @@ export function createHudView(): HudView {
 		pet: null,
 		targetBottom: 0,
 		pose: undefined,
-		minimapZoom: 0,
 		trackedQuest: 0,
 		partyFloor: 0,
 		partyBuffStates: new Map(),
@@ -230,27 +211,14 @@ export function createHudView(): HudView {
 		quickslotTime: 0,
 		itemSlots: null,
 		training: null,
-		extVertical: false,
-		extDouble: false,
-		extOpen: false,
-		extTransparent: false,
-		extSlotLock: false,
-		extPositionLock: false,
-		extOptions: false,
-		extDraft: [],
 		barX: 0,
 		barY: 0,
 		panel: "",
 		chatText: "",
 		chatTab: 0,
-		chatRows: 2,
-		chatHidden: false,
 		caretVisible: true,
 		composing: false,
 		selection: [ 0, 0 ],
-		statusRows: 2,
-		statusFilterOpen: false,
-		whispersOpen: false,
 		underbarHeight: 0,
 		underbarScale: 1,
 		chatStrip: 0,

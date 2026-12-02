@@ -5,6 +5,7 @@ target-window-hud.ts - draw the current target window and its buffs
 
 ===========================================================================
 */
+import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { EntityState } from "@/engine/contracts/world";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
@@ -17,6 +18,8 @@ import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/fo
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
+import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
+import type { HudActivation } from "./hud-view";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -60,6 +63,7 @@ export interface TargetWindowHudDeps {
 	hudCopy: ( key: string ) => string;
 	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
 	structureRemoveAction: ( target: EntityState ) => number;
+	sendGameplay( command: GameplayCommand ): void;
 }
 
 /*
@@ -315,5 +319,15 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 		view.compactTelemetryTop = compactTelemetryTop;
 		return targetBottom;
 	}
-	return { draw };
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( id === "clear-target" ) deps.sendGameplay( { kind: "release-target" } );
+		else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	return { draw, activate };
 }
