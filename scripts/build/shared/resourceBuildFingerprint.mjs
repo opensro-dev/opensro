@@ -87,9 +87,12 @@ const MOVED_ROOTS_SHOWN = 12;
 // keying themselves at once never race the pack builder's.
 const SOURCE_HASH_CACHE_PATH = buildStatePath( "source-hash-cache.json" );
 // The code closure under the checkout's identity (codeEntriesClosure). The
-// path holds the checkout's name: worktrees share the build state.
+// file name holds the checkout's name: worktrees share the build state, so
+// each checkout keeps one file inside the one code-closure entry
+// (state-layout.json).
 const CODE_CLOSURE_CACHE_PATH = buildStatePath(
-	`code-closure-${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
+	"code-closure",
+	`${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
 );
 const CODE_CLOSURE_CACHE_VERSION = 1;
 // What the lanes read from .generated/intermediate: the image conversion,

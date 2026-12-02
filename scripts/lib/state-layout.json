@@ -20,6 +20,7 @@
 		"check-stamps": "cache",
 		"client-test-cache": "cache",
 		"client-warm-cache": "cache",
+		"code-closure": "cache",
 		"equipment-plain": "cache",
 		"file-hash-cache.json": "cache",
 		"json-minify-cache.json": "cache",
