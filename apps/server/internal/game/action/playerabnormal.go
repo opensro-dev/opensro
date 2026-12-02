@@ -747,6 +747,22 @@ func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Charac
 	cost := rt.settleDeathCostInDoor(division, c, killer, now)
 	effects = append(effects, cost.public...)
 	progression = cost.actor
+	// The death's cost reads the interaction state the player died in
+	// (an open exchange or stall latches the penalty drop, #4490
+	// U6-08); only then does the death write the state 0 over the rest
+	// of it, as it already does over the warehouse above: a kept or
+	// visited stall, an NPC function window and an exchange end here.
+	// Movement weighs that state (PlayerMovementInteractionLocked),
+	// so one left standing refuses every ground command after the
+	// rebirth (#5167).
+	rt.AbandonStall(division, c.Name)
+	if rt.Selected != nil {
+		rt.Selected.Clear(division, c.Name)
+	}
+	if rt.NpcDialogs != nil {
+		rt.NpcDialogs.Clear(division, c.Name)
+	}
+	rt.AbandonExchange(division, c.Name)
 	// Port-only, not native: any death clears the streak (mostwanted.go).
 	wantedPrivate, wantedPublic := rt.clearMostWantedInDoor(division, c, "death", now)
 	effects = append(effects, wantedPublic...)
