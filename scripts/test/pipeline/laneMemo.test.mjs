@@ -528,3 +528,20 @@ test("a read-keyed record from before the knobs part replays under the same envi
 	assert.equal( counter.runs, 1, "the whole environment it was built under still stands" );
 	assert.ok( "knobs" in JSON.parse( readFileSync( recordFile, "utf8" ) ).parts, "the record learns the knobs part" );
 });
+
+test("a lane that reads knobs by a quoted prefix reruns for any knob it starts", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	await writeFile( module, 'export const step = [ "SRO_" ];\n' );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 2, "a prefix scan reads every knob it starts" );
+	assert.match( runLine( logs ), /knobs changed/ );
+});

@@ -757,6 +757,10 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
 
+// 006de280 (v1.696): the hunt combat step re-arms its basic-attack
+// fallback 0xbb8 ms after firing, not on the port's 1 s retry.
+const MACRO_HUNT_BASIC_ATTACK_REARM_MS = 0xbb8;
+
 /*
 ================
 createGameplay
@@ -8264,14 +8268,14 @@ Send 0x7554 OFF for a kind that is currently on (006865e0 / 006861c0).
 ================
 macroHuntRepeats
 
-True while the same Auto-Hunt request went out less than
-MACRO_HUNT_RETRY_MS ago (port-only pacing: the native loop waits on its
-own request state, which the worker has no mirror of). Otherwise records
-this request and returns false.
+True while the same Auto-Hunt request went out less than windowMs ago
+(port-only pacing: the native loop waits on its own request state, which
+the worker has no mirror of). Otherwise records this request and
+returns false.
 ================
 	*/
-	function macroHuntRepeats( key: string, now: number ): boolean {
-		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < MACRO_HUNT_RETRY_MS ) return true;
+	function macroHuntRepeats( key: string, now: number, windowMs: number ): boolean {
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < windowMs ) return true;
 		macroHuntLastAction = key;
 		macroHuntLastActionAtMs = now;
 		return false;
@@ -8287,7 +8291,9 @@ accepted Auto-Hunt ON. Survival steps (resurrect, return, repair, Energy
 of Life, berserk) run first; then pickup / nearest-monster select inside
 the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 (sro-macro-notices.ts). Attack after select is the Auto-Skill tick
-(006882e0 needs skill-on).
+(006882e0 needs skill-on); with no castable attack entry the hunt
+basic-attacks its target through the attack command instead — the
+native combat step's own fallback (006de280, #5170).
 ================
 	*/
 	function checkMacroHunt( now: number, local: EntityState | undefined ) {
@@ -8316,7 +8322,7 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 		// the 0x3057 state-11 latch, 1 while a teleport is under way. A region
 		// id change alone is a walk across a 192 m cell, not a teleport.
 		if ( teleportMode === 1 ) {
-			if ( !macroHuntRepeats( "teleport-off", now ) ) {
+			if ( !macroHuntRepeats( "teleport-off", now, MACRO_HUNT_RETRY_MS ) ) {
 				api.notice( { key: MACRO_NOTICE_TELEPORT_OFF, value: 0, nativeType: 5 } );
 				requestMacroOff( MACRO_HUNT );
 				dirty = true;
@@ -8384,6 +8390,7 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			nowMs: now,
 			berserkGauge: feedback.gauge(),
 			potionOn: settings.potionOn,
+			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),
 			mpPotionCount: countRef( mpRef ),
 			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
@@ -8393,6 +8400,13 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			hasSpiritToWake: spiritSlot !== undefined,
+			// 006de280's scan, in the lane's vocabulary: an entry counts
+			// only when the skill lane could cast it at all.
+			hasAttackSkill: settings.attack.some( entry => {
+				const metadata = catalog.find( row => row.id === entry.skill );
+				return !!metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					castableSkill( entry.skill );
+			} ),
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
@@ -8406,7 +8420,10 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
-			if ( macroHuntRepeats( key, now ) ) return;
+			const windowMs = action.kind === "basic-attack" ?
+				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
+				MACRO_HUNT_RETRY_MS;
+			if ( macroHuntRepeats( key, now, windowMs ) ) return;
 		}
 
 		try {
@@ -8461,6 +8478,14 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 				case "select": {
 					const monster = readEntity( action.gid );
 					if ( !monster || !api.command( { kind: "select", gid: action.gid }, now, monster, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+				case "basic-attack": {
+					const monster = readEntity( action.gid );
+					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
 						return;
 					}
 					dirty = true;
