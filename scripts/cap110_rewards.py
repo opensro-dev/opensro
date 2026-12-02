@@ -26,7 +26,6 @@ import argparse
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -39,6 +38,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 MARKER = ".opensro-cap110-rewards.json"
 REWARDS_FILE = "cap110-rewards.txt"
@@ -231,12 +231,12 @@ def add_rewards(vsro_root, native, output, source_root=None):
 			raise ValueError("output already owns an unmarked reward item shard")
 		if sro_pk2.digest(shard.read_bytes()) != prior.get("shardSha256"):
 			raise ValueError("refusing to replace a locally changed reward item shard")
-	if os.environ.get(monsters.FLAG, "").lower() not in tables.FLAG_ON:
+	if not build_env.switch(monsters.FLAG):
 		if marker.exists():
 			remove_owned(text_root, prior)
 			marker.unlink()
 		return {"enabled": False}
-	named = source_root or os.environ.get(monsters.SOURCE_ENV, "")
+	named = source_root or build_env.setting(monsters.SOURCE_ENV)
 	if not named:
 		# Client-only build (#3246): no database rewards exist to carry,
 		# so this step imports no items and writes no rewards file; the
@@ -330,7 +330,7 @@ def main():
 		help=f"the monster database export (else {monsters.SOURCE_ENV}, else the client alone)")
 	args = parser.parse_args()
 	# Off, add_rewards only removes its owned outputs and reads no archive.
-	if os.environ.get(monsters.FLAG, "").lower() in tables.FLAG_ON:
+	if build_env.switch(monsters.FLAG):
 		tables.require_vsro_pin(args.vsro_root, tuple(item_import.FOLDERS))
 	summary = add_rewards(args.vsro_root, args.native_extracted, args.output, args.source_root)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))

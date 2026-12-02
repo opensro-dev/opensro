@@ -27,7 +27,6 @@ marker itself.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -44,9 +43,9 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_MAGIC_CUBE"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-magic-cubes.json"
 # The 190003 shard sits beside gears (190000), Nasrun (190001) and the
 # honor goods (190002); one importer owns one shard file (a layer's off
@@ -93,8 +92,8 @@ CUBES = (
 #
 # True only when SRO_MAGIC_CUBE names an on value; unset is native.
 # ================
-def flag_enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def flag_enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -205,7 +204,7 @@ def add_magic_cubes(native, output, v1696_root=None):
 	if not flag_enabled():
 		remove_import(output, prior, marker, shard, manifest)
 		return {"enabled": False}
-	root = later_world_import.client_root(v1696_root, ROOT_ENV)
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	codes = cube_codenames()
 	shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "Magic Cube")

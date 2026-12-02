@@ -43,7 +43,6 @@ one importer owns one shard.
 import argparse
 import json
 import mmap
-import os
 from pathlib import Path
 
 import cap110_item_import as shared
@@ -58,6 +57,7 @@ import mall_avatar_import as avatars
 import sro_pk2
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import PUBLIC_ROOT, build_state_path, trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_CAP110_TEMPLE"
 MARKER = ".opensro-temple-talismans.json"
@@ -282,7 +282,7 @@ def reap_catalog(output):
 # import. The pin is the pass's own (v1696_archive_pins.json).
 # ================
 def read_archive_book(v1696_root):
-	root = later_world_import.client_root(v1696_root, later_items_import.ROOT_ENV)
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	with later_tables.Archive.open(root) as source:
 		themes, entries, keys, icons = read_book(source)
@@ -340,7 +340,7 @@ def public_image(path):
 def publish_collection_book(v1696_root=None):
 	if not later_items_import.flag_enabled(SPEC):
 		return {"enabled": False, "files": []}
-	root = later_world_import.client_root(v1696_root, later_items_import.ROOT_ENV)
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	with later_tables.Archive.open(root) as source:
 		themes, entries, keys, _ = read_book(source)
@@ -376,7 +376,7 @@ def publish_collection_book(v1696_root=None):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--publish", action="store_true", help="publish the client's book data and art")
-	parser.add_argument("--v1696-root", default=os.environ.get(later_items_import.ROOT_ENV))
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
 	args = parser.parse_args()
 	if not args.publish:
 		parser.error("nothing to do without --publish")

@@ -26,7 +26,6 @@ retail art or table is committed to Git.
 """
 import argparse
 import json
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -40,6 +39,7 @@ from convert_images import save_image_payload
 from import_vsro_alexandria import records, verify_vsro_archive
 from import_vsro_tomb_minimap import ddj_payload, entry_name
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
 CATALOG_FORMAT = "sro-later-dungeon-map"
 CATALOG_VERSION = 2
@@ -208,7 +208,7 @@ def stitch_page(row, read_tile, target):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument(
-		"--vsro-root", default=os.environ.get("SRO_VSRO_ROOT"),
+		"--vsro-root", default=build_env.setting("SRO_VSRO_ROOT") or None,
 		help="the pinned VSRO client folder (else SRO_VSRO_ROOT)"
 	)
 	args = parser.parse_args()

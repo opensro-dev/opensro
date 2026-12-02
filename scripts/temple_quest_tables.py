@@ -53,7 +53,6 @@ import argparse
 from dataclasses import dataclass
 import json
 import mmap
-import os
 from pathlib import Path
 import re
 
@@ -120,7 +119,7 @@ SWITCHES = {"alexandria": tables.flag_enabled, "items": item_import.enabled}
 # The talisman import's own switch test (SRO_CAP110_TEMPLE): the quests ship
 # exactly when the Collection Book they complete does.
 # ================
-def enabled(env=os.environ):
+def enabled(env=None):
 	return later_items_import.flag_enabled(temple.SPEC, env)
 
 
@@ -129,7 +128,7 @@ def enabled(env=os.environ):
 #
 # The quests this build imports: every one whose own switches are all on.
 # ================
-def selected(env=os.environ):
+def selected(env=None):
 	return tuple(quest for quest in QUESTS if all(SWITCHES[name](env) for name in quest.requires))
 
 

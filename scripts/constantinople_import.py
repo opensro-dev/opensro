@@ -54,7 +54,6 @@ Muhan's. 210000 is this fortress's.
 """
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -97,7 +96,7 @@ SPEC = fortress.FortressSpec(
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
+def enabled(env=None):
 	return fortress.enabled(SPEC, env)
 
 

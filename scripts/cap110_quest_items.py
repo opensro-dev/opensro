@@ -29,7 +29,6 @@ import argparse
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -42,6 +41,7 @@ import import_vsro_alexandria as tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
+import build_env  # noqa: E402
 
 MARKER = ".opensro-cap110-quest-items.json"
 OUTPUT_SHARD = "itemdata_110002.txt"
@@ -57,9 +57,8 @@ QUEST_ITEM_KIND = ("3", "3", "9", "0")
 #
 # The item switch and the expansion level cap; the quest switch is not asked.
 # ================
-def enabled(env=os.environ):
-	cap = env.get(variant_gates.LEVEL_CAP_FLAG, "").strip().lower()
-	return item_import.enabled(env) and cap in variant_gates.LEVEL_CAP_EXPANSION_VALUES
+def enabled(env=None):
+	return item_import.enabled(env) and variant_gates.gate_level_cap(env) == variant_gates.EXPANSION_LEVEL_CAP
 
 
 # ================

@@ -22,7 +22,6 @@ Witch's Lighthouse). Nothing here places a player or a monster.
 
 ===========================================================================
 """
-import os
 
 # (sectorX, sectorY) of each arena: region id = (sectorY << 8) | sectorX.
 CHINESE_ARENA = (182, 89)
@@ -37,6 +36,6 @@ ARENA_REGIONS = (CHINESE_ARENA, EUROPEAN_ARENA)
 # quests are on (cap110_quest_monsters owns the one switch), none otherwise.
 # The import is lazy: cap110_quest_monsters reads import_vsro_alexandria.
 # ================
-def arena_seeds(env=os.environ):
+def arena_seeds(env=None):
 	from cap110_quest_monsters import enabled
 	return set(ARENA_REGIONS) if enabled(env) else set()

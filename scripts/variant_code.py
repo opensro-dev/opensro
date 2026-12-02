@@ -22,7 +22,9 @@ import re
 import sysconfig
 from pathlib import Path
 
-FLAG_LITERAL = re.compile(r"SRO_[A-Z0-9_]+")
+import build_env
+
+FLAG_LITERAL = re.compile(r"\bSRO_[A-Z0-9_]+")
 # Where interpreter and package code lives: never a step's own code.
 INSTALLED_CODE = tuple(
 	str(Path(path).resolve()) for path in {sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib", "platlib")}
@@ -67,6 +69,23 @@ def code_location(path: Path, repository_root: Path) -> str:
 def code_path(location: str, repository_root: Path) -> Path:
 	path = Path(location)
 	return path if path.is_absolute() else repository_root / location
+
+
+# ================
+# flag_key
+#
+# A flag's part of the key: its value, else its registry Default. An
+# unset switch builds as the registry says (build_env.switch), so a step
+# reruns when that Default moves, not only when the shell's value does.
+# ================
+def flag_key(name: str, environ) -> str:
+	value = environ.get(name)
+	if value is None or not value.strip():
+		default = build_env.registry_default(name)
+		if default is None:
+			return "" if value is None else hashlib.sha256(value.encode("utf-8")).hexdigest()
+		value = "default:" + default
+	return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 # ================
@@ -123,8 +142,7 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 			# made all 49 steps stale on "code" (#4337).
 			names = FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))
 		for name in names:
-			value = environ.get(name)
-			flags[name] = hashlib.sha256(value.encode("utf-8")).hexdigest() if value is not None else ""
+			flags[name] = flag_key(name, environ)
 	for name in sorted(flags):
 		digest.update(f"flag\0{name}\0{flags[name]}\n".encode("utf-8"))
 	return digest.hexdigest()

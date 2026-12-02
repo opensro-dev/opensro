@@ -31,7 +31,6 @@ files copied from the later client and, with the last scroll, the marker.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -49,8 +48,8 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-reset-scrolls.json"
 # The 300000 shard band: no other importer writes this file (one importer
 # owns one shard: a layer's off path unlinks its shard).
@@ -80,8 +79,8 @@ SCROLLS = (
 #
 # The scrolls whose switch names an on value; unset is native.
 # ================
-def enabled_scrolls(env=os.environ):
-	return [scroll for scroll in SCROLLS if env.get(scroll[0], "").strip().lower() in tables.FLAG_ON]
+def enabled_scrolls(env=None):
+	return [scroll for scroll in SCROLLS if build_env.switch(scroll[0], env)]
 
 
 # ================
@@ -149,7 +148,7 @@ def add_reset_scrolls(native, output, v1696_root=None):
 	if not scrolls:
 		remove_import(output, prior, marker, shard, manifest)
 		return {"enabled": False}
-	root = later_world_import.client_root(v1696_root, ROOT_ENV)
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	codes = [code for _, code, _, _ in scrolls]
 	shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "reset scroll")

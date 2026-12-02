@@ -49,6 +49,7 @@ import state_document
 from build_parallelism import build_jobs
 from rebuild_lock import generated_assets_lock
 from sro_paths import EXTRACTED_ROOT, GAME_ROOT, GENERATED_ROOT
+import build_env
 
 
 SOURCE_ROOTS = [
@@ -76,6 +77,11 @@ CONVERT_CHUNK = 32
 # ================
 # ImageAsset
 # ================
+FORCE_CONVERT_FLAG = "SRO_FORCE_IMAGE_CONVERT"
+# Build-only: unset converts only what changed.
+FORCE_CONVERT_DEFAULT = "off"
+
+
 @dataclass(frozen=True)
 class ImageAsset:
     source: Path
@@ -113,7 +119,7 @@ def main() -> int:
     failed: list[tuple[ImageAsset, str]] = []
     # Incremental by default: a target PNG that is newer than its source is not re-decoded.
     # SRO_FORCE_IMAGE_CONVERT=1 restores the old always-convert behavior.
-    force_convert = os.environ.get("SRO_FORCE_IMAGE_CONVERT") == "1"
+    force_convert = build_env.switch(FORCE_CONVERT_FLAG, default=FORCE_CONVERT_DEFAULT)
     jobs = build_jobs()
     print(f"Conversion processes: {jobs} (SRO_BUILD_JOBS)")
 

@@ -39,7 +39,6 @@ retail table is committed to Git.
 import argparse
 import json
 import mmap
-import os
 import re
 from pathlib import Path
 
@@ -50,12 +49,12 @@ import import_vsro_alexandria as tables
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import MAIN_CHECKOUT_ROOT
+import build_env  # noqa: E402
 
 MARKER = ".opensro-arabia-quest-tables.json"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-arabia-quest-tables-v1"
 FLAG = "SRO_ARABIA"
-SOURCE_ENV = "SRO_V1696_ROOT"
 QUEST_CODE = re.compile(r"QNO_AR_")
 TEXT_FILE = "textquest.txt"
 TEXT_FAMILIES = ("textquest_queststring", "textquest_otherstring", "textquest_speech&name")
@@ -162,8 +161,8 @@ QUEST_ENGLISH = {
 #
 # The continent's switch, as arabia_import.enabled reads it.
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -172,8 +171,8 @@ def enabled(env=os.environ):
 # The staged v1.696 client (SRO_V1696_ROOT, defaulting to inputs/sro_1696
 # beside the game root), resolved as skytemple_import.source_root does.
 # ================
-def source_root(env=os.environ):
-	configured = env.get(SOURCE_ENV, "").strip()
+def source_root(env=None):
+	configured = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if configured:
 		return Path(configured)
 	return MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"

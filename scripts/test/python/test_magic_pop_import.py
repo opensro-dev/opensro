@@ -15,7 +15,6 @@ earlier steps wrote it.
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +27,7 @@ import magic_pop_import as pop  # noqa: E402
 import mall_avatar_import as avatars  # noqa: E402
 import sro_pk2  # noqa: E402
 from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+import build_env  # noqa: E402
 
 # Native ids the output tree holds (v1.150 rows) and the later ids of the
 # fixture's v1.696 rows; the import must never keep a later id.
@@ -342,7 +342,7 @@ class MagicPopImportTest(unittest.TestCase):
 	def test_default_is_on(self):
 		self.assertTrue(pop.flag_enabled({}))
 		self.assertTrue(pop.flag_enabled({pop.FLAG: "on"}))
-		for value in ("0", "off", "false", "no", " OFF "):
+		for value in ("0", "off", "false", " OFF "):
 			self.assertFalse(pop.flag_enabled({pop.FLAG: value}))
 
 	# ================
@@ -552,7 +552,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# test_off_reaps_every_output
 	# ================
 	def test_off_reaps_every_output(self):
-		for env in ({pop.FLAG: "off"}, {pop.ROOT_ENV: ""}):
+		for env in ({pop.FLAG: "off"}, {build_env.V1696_ROOT_ENV: ""}):
 			with tempfile.TemporaryDirectory() as root:
 				later, native, output, text_root = self.fixture(Path(root))
 				summary = self.run_import(later, native, output, {})

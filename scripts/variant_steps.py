@@ -71,6 +71,7 @@ import variant_codec
 import variant_snapshot
 from variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from sro_paths import REPO_ROOT, tree_state_root
+import build_env
 
 JOURNAL_FORMAT = "sro-variant-steps"
 # 2: a step's code is what it ran, keyed by repository-relative path (#4251).
@@ -340,7 +341,7 @@ class Runner:
 	def __init__(self, variant_root: Path, roots: list[Path], environ=None, repository_root: Path | None = None):
 		self.variant = Path(variant_root)
 		self.roots = [Path(root).resolve() for root in roots]
-		self.environ = os.environ if environ is None else environ
+		self.environ = build_env.environment(environ)
 		# The checkout code closures are taken from; None lets the code
 		# stamp resolve this checkout itself (the step tests key a
 		# scratch repository instead).

@@ -59,6 +59,7 @@ import tree_scan
 import variant_settle
 from prepare_client_resources import file_digest
 from sro_paths import REPO_ROOT, tree_state_root, trees_overlap
+import build_env
 
 STAMP_FORMAT = "sro-variant-stamp"
 STAMP_VERSION = 1
@@ -269,7 +270,7 @@ def source_fingerprint(root: Path, native=None, imported=None) -> str:
 # passes it).
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
-	environ = os.environ if environ is None else environ
+	environ = build_env.environment(environ)
 	return {
 		"code": code_hash() if code is None else code,
 		"env": {

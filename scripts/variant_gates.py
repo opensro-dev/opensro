@@ -15,7 +15,6 @@ step moved here too, so its key is this module's code (#4251).
 
 ===========================================================================
 """
-import os
 
 import import_vsro_alexandria as stage1
 import later_tables
@@ -25,6 +24,7 @@ from variant_files import TEXTDATA, log, log_omitted_links, replace_file
 import pharaoh_temple as temple
 import published_ids
 from alexandria_map_tables import append_rows, native_text_row
+import build_env  # noqa: E402
 
 # Port-only, not native: the city's gates and ferry, plus the two authored
 # outdoor crossings: Delta East is Abundance Ground; Delta West is Forbidden Plain.
@@ -337,7 +337,7 @@ def gate_level_cap(environ=None):
 	the server's own values: 90 unless "110"; anything else is refused, as the
 	server refuses to start on it.
 	"""
-	value = (os.environ if environ is None else environ).get(LEVEL_CAP_FLAG, "").strip().lower()
+	value = build_env.setting(LEVEL_CAP_FLAG, environ).lower()
 	if value in LEVEL_CAP_NATIVE_VALUES:
 		return NATIVE_LEVEL_CAP
 	if value in LEVEL_CAP_EXPANSION_VALUES:

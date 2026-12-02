@@ -53,7 +53,6 @@ from the native tables on every run.
 import argparse
 import json
 import mmap
-import os
 import struct
 import sys
 from pathlib import Path
@@ -73,9 +72,9 @@ from alexandria_map_tables import later_zone_rows, native_text_row  # noqa: E402
 from prepare_client_resources import safe_target, write_atomically  # noqa: E402
 from skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates  # noqa: E402
 from sro_paths import MAIN_CHECKOUT_ROOT, trees_overlap  # noqa: E402
+import build_env  # noqa: E402
 
 FLAG = "SRO_SKYTEMPLE"
-SOURCE_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-skytemple.json"
 CHARACTER_SHARD = "characterdata_160000.txt"
 SKILL_SHARD = "skilldata_160000.txt"
@@ -124,8 +123,8 @@ NVM_LINK_EDGE_BYTES = 6
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -135,8 +134,8 @@ def enabled(env=os.environ):
 # the game root (the parent of the main checkout, so a variant build
 # whose SRO_GAME_ROOT names the variant still finds the one input).
 # ================
-def source_root(env=os.environ):
-	configured = env.get(SOURCE_ENV, "").strip()
+def source_root(env=None):
+	configured = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if configured:
 		return Path(configured)
 	return MAIN_CHECKOUT_ROOT.parent / "inputs" / "sro_1696"
@@ -168,7 +167,7 @@ def verify_archives(root):
 def open_archive(root, name):
 	path = Path(root) / f"{name}.pk2"
 	if not path.is_file():
-		raise ValueError(f"{path} not found; {SOURCE_ENV} must name the v1.696 client folder")
+		raise ValueError(f"{path} not found; {build_env.V1696_ROOT_ENV} must name the v1.696 client folder")
 	handle = open(path, "rb")
 	return path, handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
 

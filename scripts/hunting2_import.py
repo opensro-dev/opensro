@@ -53,7 +53,6 @@ export-driven monster pass.
 """
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -65,9 +64,9 @@ from prepare_client_resources import write_atomically
 import shard_switch
 import later_tables
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_HUNTING2"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-hunting2.json"
 CHARACTER_SHARD = "characterdata_180000.txt"
 SKILL_SHARD = "skilldata_180000.txt"
@@ -88,9 +87,9 @@ WORLD = 1
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_HUNTING2 names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -145,7 +144,6 @@ def hunting_placements(npcpos_raw, later, regions):
 # SRO_QINSHI_TOMB is on, which the shard registry defaults on. Five of the
 # set's MOB_TQ_* kinds are among them.
 QINSHI_TOMB_FLAG = "SRO_QINSHI_TOMB"
-QINSHI_TOMB_ON_WORDS = ("1", "on", "true", "yes")
 QINSHI_TOMB_CHARACTERS = "internal/game/world/monster/data/qinshi_tomb_characterdata.tsv"
 
 
@@ -157,9 +155,9 @@ QINSHI_TOMB_CHARACTERS = "internal/game/world/monster/data/qinshi_tomb_character
 # admits them. A kind standing here is placed on its row, never staged
 # again: one codename, one row (the bake's roster refuses a duplicate).
 # ================
-def standing_characters(text_root, env=os.environ):
+def standing_characters(text_root, env=None):
 	rows = cap110.tree_characters(text_root, CHARACTER_SHARD)
-	if shard_switch.switch_enabled(QINSHI_TOMB_FLAG, QINSHI_TOMB_ON_WORDS, env):
+	if build_env.deployed_switch(QINSHI_TOMB_FLAG, env):
 		rows += shard_switch.overlay_rows(QINSHI_TOMB_CHARACTERS)
 	return {row[2]: row for row in rows if len(row) > 2}
 
@@ -204,7 +202,7 @@ def synthesize_population(placements, kinds):
 SPEC = later_world_import.WorldImport(
 	label="hunting2",
 	flag=FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -259,7 +257,7 @@ def add_monsters(v1696_root, native, output):
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
 	if not v1696_root:
-		raise SystemExit(f"Pass the v1.696 client folder or set {ROOT_ENV}.")
+		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
 	require_v1696_pin(v1696_root, ("Media",))
 	with open(Path(v1696_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)
@@ -334,7 +332,7 @@ def add_hunting2(native, out, v1696_root=None):
 	if not flag_enabled():
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	v1696_root = later_world_import.client_root(v1696_root, ROOT_ENV)
+	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	require_v1696_pin(v1696_root, later_world_import.MERGE_ARCHIVES)
 	with open(v1696_root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		regions = hunting_regions(later_tables.Archive.media(media, tables.archive_index(media)).rows("regioncode.txt"))
@@ -350,7 +348,7 @@ def add_hunting2(native, out, v1696_root=None):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--v1696-root", default=os.environ.get(ROOT_ENV))
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()

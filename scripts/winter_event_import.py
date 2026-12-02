@@ -72,7 +72,6 @@ the later client removes exactly the rows and files the marker records
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -87,11 +86,11 @@ import skilldata_enc as skill_tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
+import build_env  # noqa: E402
 
 # The server's switch for the event these rows serve; it gates spawns and
 # gifts at boot, never the build.
 FLAG = "SRO_CHRISTMAS_EVENT"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-winter-event.json"
 # The 240000 identity band: 210000 is the Constantinople fortress's,
 # 220000 Muhan's and 230000 Styria's. One importer owns one shard file in
@@ -169,7 +168,7 @@ PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
 SPEC = later_world_import.WorldImport(
 	label="winter event",
 	flag=FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -198,19 +197,19 @@ def admits(row):
 # v1.696 client a previous import is reaped and no archive is read; with
 # it the rows are staged whatever the event switch says (#4925).
 # ================
-def add_winter_monsters(native, out, env=os.environ):
+def add_winter_monsters(native, out, env=None):
 	native, output = Path(native).resolve(), Path(out).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("winter event overlay must be separate from native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	text_root = output / later_world_import.TEXT_ROOT
-	root = env.get(ROOT_ENV, "").strip()
+	root = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not root:
 		reap_items(output, prior)
 		reap_sounds(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
-		return {"enabled": False, "reason": f"{ROOT_ENV} is not set"}
+		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	reap_sounds(output, prior)
 	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
 	with ExitStack() as stack:

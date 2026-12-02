@@ -161,7 +161,7 @@ class SwitchTests(unittest.TestCase):
 	# test_explicit_off_is_off
 	# ================
 	def test_explicit_off_is_off(self):
-		for value in ("off", "0", "false", "no", " OFF "):
+		for value in ("off", "0", "false", " OFF "):
 			self.assertFalse(importer.enabled({importer.FLAG: value}), value)
 
 	# ================
@@ -450,8 +450,8 @@ class MallTests(unittest.TestCase):
 	# test_list_all_switch_is_read
 	# ================
 	def test_list_all_switch_is_read(self):
-		self.assertTrue(importer.enabled({}, importer.LIST_ALL_FLAG))
-		self.assertFalse(importer.enabled({importer.LIST_ALL_FLAG: "off"}, importer.LIST_ALL_FLAG))
+		self.assertTrue(importer.list_all_enabled({}))
+		self.assertFalse(importer.list_all_enabled({importer.LIST_ALL_FLAG: "off"}))
 
 	# ================
 	# test_package_identity_clash_is_refused

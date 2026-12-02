@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 import tempfile
 
+import build_env  # noqa: E402
 import later_mall_goods as goods  # noqa: E402
-import shard_switch  # noqa: E402
 
 NONE = ["-1", "xxx"] * 4
 
@@ -155,12 +155,12 @@ class LaterMallGoodsTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			(base / "config").mkdir(parents=True)
-			(base / shard_switch.SHARD_REGISTRY).parent.mkdir(parents=True)
-			(base / shard_switch.SHARD_REGISTRY).write_text(registry, encoding="utf-8")
-			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}), encoding="utf-8")
+			(base / build_env.SHARD_REGISTRY).parent.mkdir(parents=True)
+			(base / build_env.SHARD_REGISTRY).write_text(registry, encoding="utf-8")
+			(base / build_env.SHARD_PROFILE).write_text(json.dumps({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}), encoding="utf-8")
 			self.assertTrue(goods.goods_off({}, base))
 			self.assertFalse(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "off"}, base))
-			(base / shard_switch.SHARD_PROFILE).write_text(json.dumps({}), encoding="utf-8")
+			(base / build_env.SHARD_PROFILE).write_text(json.dumps({}), encoding="utf-8")
 			self.assertFalse(goods.goods_off({}, base))
 			self.assertTrue(goods.goods_off({"SRO_ABOVE_DEGREE9_GOODS_OFF": "on"}, base))
 		self.assertFalse(goods.goods_off({}))

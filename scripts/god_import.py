@@ -50,7 +50,6 @@ the one population file and the per-area summary.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import cap110_monsters as cap110
@@ -58,8 +57,8 @@ import god_rewards
 import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_GOD_DATABASE"
 TEMPLE_FLAG = "SRO_CAP110_TEMPLE"
 # The Forgotten World's entry switch (temple_entry_import.py and
@@ -119,19 +118,19 @@ later_text_row = later_world_import.later_text_row
 # The same on-values the server reads (monster.TempleEnabled and its
 # cap-110 pairing): unset is the native state.
 # ================
-def temple_enabled(env=os.environ):
+def temple_enabled(env=None):
 	"""True only when SRO_CAP110_TEMPLE names an on value."""
-	return env.get(TEMPLE_FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(TEMPLE_FLAG, env)
 
 
-def entry_enabled(env=os.environ):
+def entry_enabled(env=None):
 	"""True only when SRO_FORGOTTEN_WORLD_ENTRY names an on value."""
-	return env.get(ENTRY_FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(ENTRY_FLAG, env)
 
 
-def monsters_enabled(env=os.environ):
+def monsters_enabled(env=None):
 	"""True only when SRO_CAP110_MONSTERS names an on value."""
-	return env.get(cap110.FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(cap110.FLAG, env)
 
 
 # ================
@@ -142,7 +141,7 @@ def monsters_enabled(env=os.environ):
 # (monster.AppendTemple): the kinds join the cap-110 template the
 # pairing builds.
 # ================
-def require_temple_pairing(env=os.environ):
+def require_temple_pairing(env=None):
 	later_world_import.require_pairing(SPEC, env)
 
 
@@ -247,7 +246,7 @@ SPEC = later_world_import.WorldImport(
 	label="god",
 	flag=TEMPLE_FLAG,
 	requires=cap110.FLAG,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,
 	source_sha256=POPULATION_SOURCE_SHA256,
@@ -350,10 +349,10 @@ def add_god(native, out, v1696_root=None, source_root=None):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--v1696-root", default=os.environ.get(ROOT_ENV))
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
-	parser.add_argument("--source-root", default=os.environ.get(SOURCE_ENV))
+	parser.add_argument("--source-root", default=build_env.setting(SOURCE_ENV) or None)
 	args = parser.parse_args()
 	# Off, add_monsters only removes its owned outputs and reads no archive.
 	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output, args.source_root), indent=2))
