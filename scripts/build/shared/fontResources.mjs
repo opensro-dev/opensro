@@ -19,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineAction, outputPath } from "../graph/action.mjs";
-import { pythonToolchain, runPublicActions } from "./publicActions.mjs";
+import { runPublicActions } from "./publicActions.mjs";
 
 import {
 	assertExists,
@@ -32,7 +32,7 @@ import {
 	toGameRelative,
 	writeJson
 } from "./resourceIo.mjs";
-import { runPython } from "./pythonRun.mjs";
+import { pythonToolchain, runPython } from "./pythonRun.mjs";
 
 // This module: the font repair actions' code closure (the repair script
 // below is part of it).

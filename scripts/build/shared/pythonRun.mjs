@@ -51,15 +51,19 @@ export function pythonEnvironment( env = process.env ) {
 // The one runner of scripts/ Python programs (core/run.py): the modules
 // carry no __main__ block; it imports one by package and calls its main().
 const SCRIPT_RUNNER = path.join( SCRIPTS_ROOT, "core", "run.py" );
-// Prints the interpreter's version, then "pip==version" for each package
-// named in argv ("missing" when it is not installed).
+// Prints "python <version>" and "<module> <version>" for each named module,
+// one per line; a module without __version__ prints its absence as "-".
 const TOOLCHAIN_PROBE = [
-	"import sys, importlib.metadata as m",
-	"def v(p):",
-	"\ttry: return m.version(p)",
-	"\texcept m.PackageNotFoundError: return 'missing'",
-	"print(' '.join(['python ' + sys.version.split()[0]] + [p + '==' + v(p) for p in sys.argv[1:]]))"
+	"import importlib, sys",
+	"print('python', sys.version.split()[0])",
+	"for name in sys.argv[1:]:",
+	"    module = importlib.import_module(name)",
+	"    print(name, getattr(module, '__version__', getattr(module, 'version', '-')))"
 ].join( "\n" );
+// The modules the resource build imports (clientInputs.mjs).
+// The repository root, where the probe runs (core/ is importable from scripts/).
+const REPOSITORY_ROOT = path.join( SCRIPTS_ROOT, ".." );
+const BUILD_MODULES = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.module );
 // Interpreter options that take the next argument as their value.
 const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
 // Interpreter options after which the rest is code or a module, not a script.
@@ -536,23 +540,30 @@ export async function runDeclaredPython( pythonArgs, options, declared = {} ) {
 ================
 pythonToolchain
 
-The installed interpreter and build packages (clientInputs.mjs
-PYTHON_BUILD_MODULES) as one line, probed once per process. A Python
-step's output can move with Pillow or fontTools while no file moves, and
-the build checks only that they import, not their versions; the graph
-store mixes this line into the code hash of every Python closure. The
-probe reads nothing a build scope tracks, so it runs declared with no
-reads and leaves the enclosing lane complete (graph/reads.mjs).
+The interpreter and the named modules' versions as one string
+("python 3.12.10; PIL 12.3.0"), probed once per process for each module
+list; modules defaults to every module the resource build imports
+(clientInputs.mjs PYTHON_BUILD_MODULES). The one owner of the probe: the
+graph store mixes the default into the code hash of every Python
+closure, and the font and cursor actions carry their own list as a key
+param. A Python step's output can move with Pillow or fontTools while
+no file moves, and the build checks only that they import, not their
+versions. The probe reads nothing a build scope tracks, so it runs
+declared with no reads and leaves the enclosing lane complete
+(graph/reads.mjs).
 ================
 */
-let toolchainProbe;
-export function pythonToolchain() {
-	const packages = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.pip );
-	toolchainProbe ??= runDeclared( () =>
-		runPython( [ "-c", TOOLCHAIN_PROBE, ...packages ], {
-			task: "[graph] Python toolchain",
-			context: [ "Actions that run Python are keyed on the installed interpreter and build packages." ]
-		} )
-	).then( probe => probe.stdout.trim() );
-	return toolchainProbe;
+const toolchains = new Map();
+export function pythonToolchain( modules = BUILD_MODULES ) {
+	const key = modules.join( "," );
+	if ( !toolchains.has( key ) ) {
+		const probe = runDeclared( () =>
+			runPython( [ "-c", TOOLCHAIN_PROBE, ...modules ], {
+				task: `Read the ${[ "python", ...modules ].join( ", " )} versions for the build's action keys`,
+				cwd: REPOSITORY_ROOT
+			} )
+		);
+		toolchains.set( key, probe.then( ( { stdout } ) => stdout.trim().split( /\r?\n/ ).join( "; " ) ) );
+	}
+	return toolchains.get( key );
 }
