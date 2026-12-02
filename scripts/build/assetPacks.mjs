@@ -25,7 +25,8 @@ import { validatePackedFontAtlases } from "./assetPackPublication.mjs";
 import { validateAssetPackIndex } from "./assetPackIndexValidation.mjs";
 export { validateAssetPackIndex };
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { writeStateFile } from "./shared/stateFile.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -596,7 +597,10 @@ async function buildOrReusePack(
 	}
 	await mkdir( outputRoot, { recursive: true } );
 
-	await writeFile( packPath, buffer );
+	// Replaced whole, never rewritten in place: the beta package hard-links
+	// every pack it ships unchanged (tools/beta/build.mjs), and a rewrite in
+	// place would write through that link into a package being archived.
+	await writeStateFile( packPath, buffer );
 	counters.built += 1;
 
 	const packEntry = {
