@@ -47,7 +47,7 @@ among them (a frame also asks for models and skill data).
 ================
 */
 function catalogueRequests( out ) {
-	const urls = ( out.requests ?? [] ).map( request => String( request[0] ) );
+	const urls = (out.requests ?? []).map( request => String( request[0] ) );
 	return CATALOGUES.filter( catalogue => urls.some( url => url.includes( catalogue ) ) );
 }
 
@@ -70,7 +70,9 @@ test("the first frames demand the whole catalogue set together, not one admissio
 		// shared load slots cap how many, not this test).
 		assert.ok(
 			first.length >= 2,
-			`first demanding frame started ${first.length} catalogue reads (${first.join( ", " )}); parallel demand starts more than one`
+			`first demanding frame started ${first.length} catalogue reads (${
+				first.join( ", " )
+			}); parallel demand starts more than one`
 		);
 		const demanded = new Set( first );
 		for ( let frame = firstFrame + 1; frame <= firstFrame + 3 && frame < frames.length; frame++ ) {
@@ -84,4 +86,4 @@ test("the first frames demand the whole catalogue set together, not one admissio
 	} finally {
 		harness.dispose();
 	}
-} );
+});
