@@ -189,7 +189,7 @@ function writeSizeLedger( entries ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const ledger = readLedger( sizeBaselinePath );
 	const unformatted = new Set( readLedger( formatBaselinePath ).keys() );
@@ -237,7 +237,7 @@ function main() {
 		process.stderr.write(
 			`${stale.length} size-baseline.txt entries no longer apply (missing, or formatted and within ` +
 				`${MAX_SOURCE_LINES} lines):\n${stale.map( ( file ) => `\t${file}` ).join( "\n" )}\n` +
-				"Run `node scripts/checks/check_source_file_size.mjs --update`.\n"
+				"Run `pnpm task check:source-size -- --update`.\n"
 		);
 		process.exit( 1 );
 	}
@@ -264,5 +264,3 @@ function main() {
 			`largest is ${largest.relativePath} (${largest.lines})\n`
 	);
 }
-
-main();

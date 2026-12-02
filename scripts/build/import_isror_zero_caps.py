@@ -102,7 +102,3 @@ def main():
 	]
 	args.output.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
 	print(f"Wrote {len(lines)} zero-cap nests with native caps")
-
-
-if __name__ == "__main__":
-	main()

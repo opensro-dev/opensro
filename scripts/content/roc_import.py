@@ -585,7 +585,3 @@ def main():
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
 	print(json.dumps(add_roc(args.vsro_root, args.native_extracted, args.output), indent=2))
-
-
-if __name__ == "__main__":
-	main()

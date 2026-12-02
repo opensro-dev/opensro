@@ -265,5 +265,8 @@ def add_jupiter(native, out, v1696_root=None, source_root=None):
 	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, temple_enabled())
 
 
-if __name__ == "__main__":
+# ================
+# main
+# ================
+def main():
 	later_world_import.monster_import_main(__doc__, add_monsters, SOURCE_ENV)

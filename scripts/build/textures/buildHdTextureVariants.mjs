@@ -34,7 +34,7 @@ load costs seconds; one process a texture would make the full set a
 multi-day encode). Results are cached by the source's SHA-256 under a
 cache name that carries every tool pin, so a pin change re-encodes.
 
-	node scripts/build/textures/buildHdTextureVariants.mjs
+	node scripts/lib/runMain.mjs scripts/build/textures/buildHdTextureVariants.mjs
 		[--jobs N] [--only /assets/world/prefix] [--limit N]
 		[--out DIR]
 
@@ -50,7 +50,6 @@ import { buildJobs } from "../shared/buildParallelism.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";
 import {
@@ -488,6 +487,13 @@ export async function buildHdTextureVariants( flags = {} ) {
 	return { textures: textures.length, encoded, cached, kept, masked, sourceBytes, variantBytes };
 }
 
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	await buildHdTextureVariants( options( process.argv.slice( 2 ) ) );
+/*
+================
+main
+
+One standalone pass with its options (--jobs, --only, --limit, --out).
+================
+*/
+export async function main( argv ) {
+	await buildHdTextureVariants( options( argv ) );
 }

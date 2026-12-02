@@ -908,7 +908,3 @@ def main():
 			print(f"  Report: {args.output_extracted / source['report']}")
 		elif "skipped" in summary:
 			print(f"  {summary['skipped']}")
-
-
-if __name__ == "__main__":
-	main()

@@ -18,7 +18,6 @@ exportGlb.mjs - character model container and authored texture publication
 // adapter in the client. Keep native yaw state raw; do not add per-screen
 // 180-degree fixes.
 
-import { clientPublicPath } from "../../lib/generatedRoot.mjs";
 import fs from "node:fs";
 import { readCharacterTexture } from "../shared/nativeCharacterTextures.mjs";
 import { noteRead } from "../graph/reads.mjs";
@@ -28,7 +27,6 @@ import { embedCharacterMultiTextures } from "../shared/characterMultiTexture.mjs
 import path from "node:path";
 import { assembleAvatar } from "./buildAvatar.mjs";
 import { compileBanTimeline } from "./compileBanTimeline.mjs";
-import { isMainScript } from "../../lib/fsUtils.mjs";
 import { mulMat4, quatToMat4 } from "./mat4.mjs";
 import { movableCloth } from "./movableCloth.mjs";
 
@@ -693,20 +691,3 @@ export function avatarToGlb( avatar ) {
 }
 
 // ---- CLI ----
-if ( isMainScript( import.meta.url ) ) {
-	const target = process.argv[2] ?? "res/char/europe/europeman_adventurer.bsr";
-	// Output mirrors the native data layout: res/char/europe/<name>.bsr -> assets/char/europe/<name>.glb
-	const baseName = path.basename( target ).replace( /\.bsr$/i, "" );
-	const region = target.replaceAll( "\\", "/" ).match( /char\/([^/]+)\// )?.[1] ?? "europe";
-	const publicOut = clientPublicPath( "assets", "char", region, `${baseName}.glb` );
-	const out = process.argv[3] ?? publicOut;
-	fs.mkdirSync( path.dirname( out ), { recursive: true } );
-	const avatar = await assembleAvatar( target );
-	const glb = avatarToGlb( avatar );
-	fs.writeFileSync( out, glb );
-	console.log(
-		`wrote ${out} (${glb.length} bytes)  nodes=${avatar.skeleton.boneCount}+mesh prims grouped by material; anim=${
-			avatar.clips.map( ( entry ) => entry.role ).join( "," ) || "none"
-		}`
-	);
-}

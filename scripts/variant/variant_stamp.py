@@ -71,8 +71,10 @@ STAMP_FORMAT = "sro-variant-stamp"
 STAMP_VERSION = 1
 STAMP_NAME = "variant-stamp.json"
 BUILDER = Path(__file__).with_name("build_alexandria_variant.py")
-CODE_STAMP = REPO_ROOT / "scripts" / "build" / "shared" / "codeStamp.mjs"
-CODE_STAMP_WORKER = CODE_STAMP.with_name("codeStampWorker.mjs")
+# The worker that answers codeStamp.mjs asks. Only the worker is named here:
+# a Node script a Python file names is keyed whole as code it runs, and
+# naming codeStamp.mjs itself took it whole into every key reaching this file.
+CODE_STAMP_WORKER = REPO_ROOT / "scripts" / "build" / "shared" / "codeStampWorker.mjs"
 # SRO_* variables the variant never reads: they name the asset build's own
 # outputs (sro_paths resolves them, the importers never open them) or set
 # how many workers run, not what they produce. SRO_CENSUS_JOBS is the UI
@@ -101,12 +103,6 @@ OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAM
 # The key prefix of a root inside the variant's staging (portable_path).
 STAGING_PREFIX = "@staging/"
 SMALL_FILE = 64 << 20
-# Calls one export of codeStamp.mjs and prints its result. Its arguments
-# (the entry - a file, or the files a step ran - and any after the
-# repository root) arrive as JSON on stdin, so a step that ran a hundred
-# files never meets the command line's length limit; the repository root
-# is passed only by callers keying a tree other than this checkout (the
-# variant step tests).
 
 
 # ================

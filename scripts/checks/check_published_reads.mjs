@@ -37,7 +37,7 @@ const BASELINE_PATH = path.join( REPO_ROOT, "scripts", "checks", "published-read
 const BASELINE_HEADER = [
 	"# Files that read the published tree by path, not through scripts/lib/publishedAsset.mjs.",
 	"# This ledger may only shrink: move a file to the reader, then run",
-	"# node scripts/checks/check_published_reads.mjs --update (#5005)."
+	"# pnpm task check:published-reads -- --update (#5005)."
 ];
 const ROOT_NAMES = /\b(?:CLIENT_PUBLIC_ROOT|publicAssetsRoot|clientPublicPath)\b/;
 // The same words as an object key or a member (a builder's option named
@@ -131,7 +131,7 @@ function readBaseline() {
 main
 ================
 */
-function main( argv ) {
+export function main( argv ) {
 	const readers = directReaders();
 	const baseline = readBaseline();
 	if ( argv.includes( "--update" ) ) {
@@ -159,8 +159,4 @@ function main( argv ) {
 	if ( added.length || stale.length ) return 1;
 	console.log( `published-reads: ${readers.length} ledger file(s) left to move to the reader; nothing new` );
 	return 0;
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	process.exitCode = main( process.argv.slice( 2 ) );
 }

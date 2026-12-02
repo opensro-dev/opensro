@@ -325,7 +325,3 @@ def main():
 	)
 	print(f"{sum(len(s) for s in sections.values())} renewal mall control(s) and {len(images)} image(s) written; "
 		"run pnpm assets repack")
-
-
-if __name__ == "__main__":
-	main()

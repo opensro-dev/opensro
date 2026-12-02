@@ -52,7 +52,6 @@ import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { dataAssetPathOnDisk, loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { isMainScript } from "../../lib/fsUtils.mjs";
 import { splitTextDataRow } from "../shared/textDataIo.mjs";
 import {
 	clientV150ResinfoRoot,
@@ -490,8 +489,4 @@ export async function buildLocomotionBanAssets() {
 		missing,
 		manifestPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildLocomotionBanAssets();
 }

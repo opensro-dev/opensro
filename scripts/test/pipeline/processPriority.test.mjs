@@ -17,6 +17,8 @@ import { yieldCpu } from "../../lib/processPriority.mjs";
 
 const helper = fileURLToPath( new URL( "../../lib/processPriority.mjs", import.meta.url ) );
 const repository = fileURLToPath( new URL( "../../../", import.meta.url ) );
+// run_if_changed.mjs exports main(); runMain.mjs runs it as the tasks do.
+const runMain = path.join( repository, "scripts", "lib", "runMain.mjs" );
 const wrapper = path.join( repository, "scripts", "checks", "run_if_changed.mjs" );
 
 /*
@@ -136,7 +138,7 @@ test("run_if_changed starts its gate below normal", t => {
 			[
 				"-e",
 				launch,
-				JSON.stringify( [ wrapper, name, "scripts/lib/processPriority.mjs", "--", "node", gate ] ),
+				JSON.stringify( [ runMain, wrapper, name, "scripts/lib/processPriority.mjs", "--", "node", gate ] ),
 				repository
 			],
 			{ cwd: repository, encoding: "utf8", env: { ...process.env, SRO_CHECK_FORCE: "1", SRO_CHECK_PRIORITY: "" } }

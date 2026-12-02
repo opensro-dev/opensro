@@ -972,7 +972,3 @@ def main():
 	parser.add_argument("--nests")
 	args = parser.parse_args()
 	print(json.dumps(add_arabia(args.native_extracted, args.output, args.source_root, args.nests), indent=2))
-
-
-if __name__ == "__main__":
-	main()

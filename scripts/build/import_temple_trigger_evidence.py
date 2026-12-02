@@ -332,7 +332,3 @@ def main():
 	parser.add_argument("backup", type=Path)
 	args = parser.parse_args()
 	OUTPUT.write_text(json.dumps(project(args.backup), indent=2) + "\n", encoding="utf-8")
-
-
-if __name__ == "__main__":
-	main()

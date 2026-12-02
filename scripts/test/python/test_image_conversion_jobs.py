@@ -75,7 +75,7 @@ def convert(jobs: str) -> tuple[bytes, dict[str, bytes]]:
 	os.environ["SRO_BUILD_JOBS"] = jobs
 	os.environ["SRO_FORCE_IMAGE_CONVERT"] = "1"
 	sys.argv = ["convert_images.py"]
-	if convert_images.main() != 0:
+	if convert_images.convert() != 0:
 		raise AssertionError(f"conversion failed with SRO_BUILD_JOBS={jobs}")
 	outputs = {
 		path.relative_to(convert_images.OUTPUT_ROOT).as_posix(): path.read_bytes()
@@ -128,7 +128,7 @@ class ImageConversionJobsTest(unittest.TestCase):
 		try:
 			os.environ["SRO_FORCE_IMAGE_CONVERT"] = "0"
 			sys.argv = ["convert_images.py"]
-			self.assertEqual(convert_images.main(), 0)
+			self.assertEqual(convert_images.convert(), 0)
 		finally:
 			convert_images.file_sha256 = original
 		self.assertEqual(read, [], "every kept output came from the digest cache")

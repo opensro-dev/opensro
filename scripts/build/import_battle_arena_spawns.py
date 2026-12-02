@@ -126,7 +126,3 @@ def main():
 	args = parser.parse_args()
 	write_table(OUTPUT, HEADER, read_spawns(args.vsro))
 	write_table(POLES_OUTPUT, POLE_HEADER, read_poles(args.vsro))
-
-
-if __name__ == "__main__":
-	main()

@@ -224,7 +224,3 @@ def main():
 	if arguments.json:
 		arguments.json.write_text(json.dumps(summary, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main())

@@ -217,7 +217,3 @@ def main():
 		parser.error("supply -SourceRoot and -OutputRoot, or -Manifest")
 	for source, target in pairs:
 		build_file(source, target)
-
-
-if __name__ == "__main__":
-	main()

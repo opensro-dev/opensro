@@ -937,7 +937,3 @@ def main():
 	for name, body in outputs.items():
 		(OUTPUT / name).write_text(body, encoding="utf-8", newline="\n")
 	print("%d projected, %d pending" % (len(specs), len(audit)))
-
-
-if __name__ == "__main__":
-	main()

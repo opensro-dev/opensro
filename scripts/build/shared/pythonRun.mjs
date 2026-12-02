@@ -45,6 +45,61 @@ export function pythonEnvironment( env = process.env ) {
 	return { ...env, PYTHONPATH: [ SCRIPTS_ROOT, ...rest ].join( path.delimiter ) };
 }
 
+// The one runner of scripts/ Python programs (core/run.py): the modules
+// carry no __main__ block; it imports one by package and calls its main().
+const SCRIPT_RUNNER = path.join( SCRIPTS_ROOT, "core", "run.py" );
+// Interpreter options that take the next argument as their value.
+const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
+// Interpreter options after which the rest is code or a module, not a script.
+const OPTIONS_ENDING_SCRIPT = new Set( [ "-c", "-m", "-" ] );
+// scripts/ folders that hold no programs (unittest runs the Python tests).
+const NOT_PROGRAMS = [ path.join( SCRIPTS_ROOT, "test" ) + path.sep ];
+
+/*
+================
+scriptsProgram
+
+Whether a script argument names a module under scripts/: an absolute
+path inside it, or a repository-relative "scripts/..." path (the form the
+launchers and tasks write, run from the repository root).
+================
+*/
+function scriptsProgram( script ) {
+	if ( !script.endsWith( ".py" ) ) return false;
+	let absolute = null;
+	if ( path.isAbsolute( script ) ) absolute = path.resolve( script );
+	else if ( /^scripts[\\/]/.test( script ) ) absolute = path.join( SCRIPTS_ROOT, script.slice( "scripts/".length ) );
+	if ( absolute === null || !absolute.startsWith( SCRIPTS_ROOT ) ) return false;
+	if ( absolute === SCRIPT_RUNNER ) return false;
+	return !NOT_PROGRAMS.some( folder => absolute.startsWith( folder ) );
+}
+
+/*
+================
+pythonScriptArgs
+
+The interpreter arguments with core/run.py in front of a scripts/ module
+named as the script: every launcher keeps naming the script by its path
+(the code keys read those literals), and the runner calls its main().
+Interpreter options before the script stay before the runner; -c and -m
+payloads and scripts outside scripts/ pass unchanged.
+================
+*/
+export function pythonScriptArgs( pythonArgs ) {
+	for ( let index = 0; index < pythonArgs.length; index++ ) {
+		const argument = String( pythonArgs[index] );
+		if ( OPTIONS_ENDING_SCRIPT.has( argument ) ) return [ ...pythonArgs ];
+		if ( OPTIONS_WITH_VALUE.has( argument ) ) {
+			index++;
+			continue;
+		}
+		if ( argument.startsWith( "-" ) ) continue;
+		if ( !scriptsProgram( argument ) ) return [ ...pythonArgs ];
+		return [ ...pythonArgs.slice( 0, index ), SCRIPT_RUNNER, ...pythonArgs.slice( index ) ];
+	}
+	return [ ...pythonArgs ];
+}
+
 /**
  * One finished interpreter attempt, successful or not. Never rejects; the
  * caller classifies.
@@ -224,10 +279,11 @@ export function pythonExecutable() {
  * Interpreter candidates in order: SRO_PYTHON when set, then `py -3` and
  * `python` on Windows, or `python3` and `python` elsewhere (macOS and Linux
  * ship no `py` launcher).
- * @param {string[]} pythonArgs
+ * @param {string[]} requestedArgs the interpreter arguments; a scripts/ program in them runs through core/run.py (pythonScriptArgs)
  * @returns {{ label: string, command: string, args: string[] }[]}
  */
-export function pythonAttempts( pythonArgs ) {
+export function pythonAttempts( requestedArgs ) {
+	const pythonArgs = pythonScriptArgs( requestedArgs );
 	const attempts = [];
 	if ( process.env.SRO_PYTHON ) {
 		attempts.push( { label: "SRO_PYTHON", command: process.env.SRO_PYTHON, args: [ ...pythonArgs ] } );

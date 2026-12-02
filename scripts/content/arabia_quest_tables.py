@@ -525,7 +525,3 @@ def main():
 
 		summary = add_quest_tables(read, tables.sha256_of(media), output)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("rows", "text", "quests", "ended")}, indent=2))
-
-
-if __name__ == "__main__":
-	main()

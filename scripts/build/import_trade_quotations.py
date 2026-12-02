@@ -146,7 +146,3 @@ def main():
 	}
 	args.output.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	print(f"Imported {len(rows)} quotation rows")
-
-
-if __name__ == "__main__":
-	main()

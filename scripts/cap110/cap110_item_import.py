@@ -653,7 +653,3 @@ def main():
 		print(f"Categories: {summary['categories']}")
 		print(f"Set items: {summary['setCatalogue']['setItems']}; set groups: {summary['setCatalogue']['groups']}; verified resources: {len(summary['assets'])}")
 		print(f"Report: {args.output_extracted / REPORT_NAME}")
-
-
-if __name__ == "__main__":
-	main()

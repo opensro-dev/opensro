@@ -15,7 +15,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../../lib/fsUtils.mjs";
 import { readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { retailTextdataRoot, publicRoot } from "../world/paths.mjs";
 
@@ -95,8 +94,4 @@ export async function buildLevelDataAsset() {
 	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[level-data] wrote ${rows} level rows -> ${path.relative( publicRoot, outPath )}` );
 	return { written: true, records: rows, outPath };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildLevelDataAsset();
 }

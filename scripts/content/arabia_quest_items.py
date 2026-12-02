@@ -226,7 +226,3 @@ def main():
 
 		summary = add_quest_items(read, root, native, output)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))
-
-
-if __name__ == "__main__":
-	main()

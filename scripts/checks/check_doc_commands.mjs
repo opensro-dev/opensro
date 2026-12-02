@@ -225,7 +225,7 @@ export function findCommands( text ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const packages = readPackages();
 	const files = execFileSync( "git", [ "ls-files", "-z", "--", "*.md" ], { cwd: REPO_ROOT, encoding: "utf8" } )
 		.split( "\0" )
@@ -248,5 +248,3 @@ function main() {
 	}
 	console.log( `doc-commands: ${checked} documented pnpm commands all resolve` );
 }
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) main();

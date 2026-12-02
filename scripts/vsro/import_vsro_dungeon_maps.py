@@ -275,7 +275,3 @@ def main():
 	path.parent.mkdir(parents=True, exist_ok=True)
 	path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
 	print(f"{len(rows)} floor page(s) imported")
-
-
-if __name__ == "__main__":
-	main()

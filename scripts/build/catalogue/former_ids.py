@@ -24,7 +24,3 @@ from core import published_ids
 # ================
 def main():
 	print(json.dumps(published_ids.former_ids("characters"), sort_keys=True))
-
-
-if __name__ == "__main__":
-	main()

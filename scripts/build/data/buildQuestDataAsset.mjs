@@ -1,121 +1,128 @@
-// Publish the questdata table as PROJECTED raw record rows plus the quest
-// text entries the rows reference: the native CGlobalDataManager boot loader
-// formats "%stextdata\questdata.txt" (fmt @0xc051c0) and hands the manifest
-// to the table dispatcher CGlobalDataManager_LoadTextDataFile(0xcec870, ..., kind=0x19, 0)
-// (@0x00723ac2); each line is parsed by CQuestData's CGlobalDataManager_ParseQuestData into the
-// record (GetData() = QuestReference_GetCodename = record+0x04) and inserted into the
-// data_cec870+0x3f0 by-id map (@0x007f458f) - gated on the payload+0x20
-// level byte <= 0x5a (@0x007f4552; a higher level deletes the record).
-//
-// The CIFQuestSlotMain live-row draw (CIFQuest_ShowQuestContent) consumes exactly two
-// payload fields: the +0x24 title codename resolved through the 0xcec800
-// localized-text manager (CTextStringManager_GetTextByWString @0x005c40aa - seeded natively from
-// "%stextdata\textquest.txt" via CTextStringManager_LoadTextDataFile @0x00726de2) for the
-// "%s (%d/%d)" title, and the +0x20 level byte (CIFQuest_UpdateContentViewButton's content-button
-// level-delta art pick against g_pLocalCICPlayer+0x820). Values stay RAW
-// strings (tab-joined, in source order); the browser bridge
-// (bridge/ui/panes/questPlane.ts) decodes them in exactly one place, the
-// buildSkillDataAsset.mjs precedent.
-//
-// VERSION 2 (the CIFQuestSlotSub detail expansion): the expanded sub-row
-// line (CIFQuest_ResolveContentsText @0x005c4941/0x005c48d2) resolves the WIRE-carried
-// SQuestContents+0x08 symbol (the 0x31ED flags&0x10 entries, SQuestContents_Deserialize)
-// through the SAME 0xcec800 manager - the server may reference ANY
-// textquest key, so the current v5 asset contains the FULL textquest table
-// (native loads the whole file at media boot, CTextStringManager_LoadTextDataFile @0x00726de2).
-//
-// VERSION 3 (the CIFQuestReward content-view popup, pinned 2026-07-28):
-// the quest row's content button (id 13) routes its msgmap handler
-// CIFQuestReward_OnContentButton (registered @0x00bb4125) into the CIFQuestReward window
-// (interface registry id 0x26, created @0x0069b134 from the 0xce9c90
-// factory), and the populate CIFQuestReward_ArmButtons consumes TWO more questdata
-// payload symbols through the 0xcec800 manager: payload+0x40 (source col
-// 6, the SN_PAY_* popup TITLE, @0x005c1ff3 onto child 0x11) and
-// payload+0x5c (source col 8, the SN_PAYCON_* popup BODY, @0x005c2026
-// onto the child 0x12 CIFPML). The current projection includes [6, 8].
-//
-// The populate also caches payload+0xb1 (@0x005c20a2 -> window+0x378):
-// NOT a questdata column - the media-boot loader joins
-// textdata\questcontentsdata.txt onto the SAME records by codename
-// (CGlobalDataManager_LoadTextDataFile case 0x1a @0x007f4599: codename map find @0x007f463f,
-// record body parse CGlobalDataManager_ParseQuestContentsData @0x007f4660; the +0xb1 byte parse
-// @0x008113d9 reads contents column 4). The give-up button (CIFQuestReward_ConfirmReward
-// @0x005c247e) picks the confirm body by it: 0 -> "type" 0x64
-// (UIIT_MSG_QUEST_GIVEUP_WINDOW_1), nonzero -> 0x65 (..._WINDOW_2).
-// Ships as `giveupWarnBytes`, PARALLEL to `rows` (unjoined rows keep the
-// SQuestReference_Construct ctor zero).
-//
-// VERSION 4 (the CIFQuestInfo level-up notify window, pinned 2026-07-28):
-// the guide-icon chain (CIFQuestInfo_Str_QuestInfoGuide @0x0069ccdb -> QuestReference_CountryAllowed walk ->
-// CGInterface_SetQuestInfoVisible window -> CIFQuestInfoGuide_Rebuild rebuild -> CIFQuestInfoGuide_InsertRow row ->
-// CIFQuestInfoGuideSlot_Populate slot populate) consumes TWO more questdata payload symbols
-// through the 0xcec800 manager: payload+0x78 (source col 9, the SN_NN_*
-// notify-NPC symbol, slot child id 4) and payload+0x94 (source col 10,
-// the SN_NC_* notify-condition symbol, slot child id 8). The current
-// projection includes [9, 10].
-//
-// The walk (QuestReference_CountryAllowed) also gates on payload+0xb0 - NOT a questdata
-// column: the questcontentsdata.txt join (CGlobalDataManager_LoadTextDataFile case 0x1a) parses
-// contents column 2 into record+0xb4 = payload+0xb0 (@0x00810fdb, the
-// int parse right after the col-1 string skip; col 4 -> payload+0xb1
-// @0x008113d9 is the v3 giveupWarnBytes sibling). The byte is the
-// COUNTRY gate: 3 = both, else it must equal the local player's
-// refobj +0x9c country byte (@0x007e604e/@0x007e6061) - the check is
-// skipped entirely when playerLevel > 0x28 (@0x007e603e). Ships as
-// `countryBytes`, PARALLEL to `rows` (unjoined rows keep the ctor zero).
-//
-// VERSION 5 (the enter-quest emission wave, 2026-07-29): the SQuestInfo_Deserialize
-// progress-sentinel fixup reads payload+0xc0 (record+0xc4) - the
-// CGlobalDataManager_ParseQuestContentsData @0x811439 CRT_Wtol byte parse of the token PAST the 8 name
-// columns (questcontentsdata "column 13"). The shipped v1.150 table
-// carries exactly 13 columns (0..12), so the trailing parse consumes no
-// authored token and EVERY row evaluates to 0 - shipped honestly as
-// `progressClearBytes` (parallel to `rows`) so the client's predicate
-// (questPlane QuestPlane_AccountClearsProgressSentinel) is a real data
-// lookup, not a hardcoded false. Computed from cols[13] when a future
-// table authors it.
-//
-// VERSION 6 (quest reward choices, #3920): a selection quest's window
-// (the later client's CIFQuestReward) lists the reward row's values and
-// the pickable items; the player picks SelectionCnt before claiming.
-// Ships as `rewards`, keyed by quest id: {selectionCount, gold, exp,
-// skillPoints, skillExp, ap, choices:[{item, refId, count}]}. The data
-// is the checked-in SQL snapshot the server catalog generator reads
-// (scripts/data/quest/sql-rewards-source.json: refqusetreward SelectionCnt
-// and refquestrewarditems rows) joined by codename; each choice's refId
-// resolves through the itemdata shards (column 1). Additive - format
-// version stays 5, as with the seasonal talk merge above.
-//
-// PINNED COLUMN MISS (the expansion audit, 2026-07-28): questdata.txt
-// has NO objective/description column the EXPANSION consumes -
-// CIFQuestSlotSub_ExpandDetail's text arrives on the wire (SQuestContents+0x08).
-//
-// Pinned column contract (source column index -> native parse offset; the
-// table loader consumes column 0 "Service" before CGlobalDataManager_ParseQuestData runs):
-//   col  1 -> +0x04 quest id     (CTextParser_ReadInt @0x810680; the parse return and
-//                                 the +0x3f0 map key)
-//   col  3 -> +0x24 level byte   (CTextParser_ReadInt @0x8106c9: payload+0x20, the
-//                                 <= 0x5a keep gate and the CIFQuest_UpdateContentViewButton pick)
-//   col  5 -> +0x28 title symbol (RefData_AssignResourceStringW @0x8106f7: payload+0x24, the
-//                                 SN_ codename CTextStringManager_GetTextByWString resolves; col 4 is
-//                                 the loader-discarded Korean debug name)
-//   col  6 -> +0x44 pay title    (RefData_AssignResourceStringW @0x810725: payload+0x40, the
-//                                 SN_PAY_* CIFQuestReward title symbol)
-//   col  8 -> +0x60 pay body     (RefData_AssignResourceStringW @0x810764: payload+0x5c, the
-//                                 SN_PAYCON_* CIFQuestReward body symbol;
-//                                 col 7 is loader-discarded)
-//   col  9 -> +0x7c notify npc   (RefData_AssignResourceStringW: payload+0x78, the SN_NN_*
-//                                 CIFQuestInfo slot child-4 symbol)
-//   col 10 -> +0x98 notify cond  (RefData_AssignResourceStringW: payload+0x94, the SN_NC_*
-//                                 CIFQuestInfo slot child-8 symbol)
-//
-// Output: .generated/client-public/assets/data/questData.json
-// Fetched lazily by the quest plane when the mission scene mounts.
+/*
+===========================================================================
+
+buildQuestDataAsset.mjs - the questdata table as projected raw rows
+
+Publish the questdata table as PROJECTED raw record rows plus the quest
+text entries the rows reference: the native CGlobalDataManager boot loader
+formats "%stextdata\questdata.txt" (fmt @0xc051c0) and hands the manifest
+to the table dispatcher CGlobalDataManager_LoadTextDataFile(0xcec870, ..., kind=0x19, 0)
+(@0x00723ac2); each line is parsed by CQuestData's CGlobalDataManager_ParseQuestData into the
+record (GetData() = QuestReference_GetCodename = record+0x04) and inserted into the
+data_cec870+0x3f0 by-id map (@0x007f458f) - gated on the payload+0x20
+level byte <= 0x5a (@0x007f4552; a higher level deletes the record).
+
+The CIFQuestSlotMain live-row draw (CIFQuest_ShowQuestContent) consumes exactly two
+payload fields: the +0x24 title codename resolved through the 0xcec800
+localized-text manager (CTextStringManager_GetTextByWString @0x005c40aa - seeded natively from
+"%stextdata\textquest.txt" via CTextStringManager_LoadTextDataFile @0x00726de2) for the
+"%s (%d/%d)" title, and the +0x20 level byte (CIFQuest_UpdateContentViewButton's content-button
+level-delta art pick against g_pLocalCICPlayer+0x820). Values stay RAW
+strings (tab-joined, in source order); the browser bridge
+(bridge/ui/panes/questPlane.ts) decodes them in exactly one place, the
+buildSkillDataAsset.mjs precedent.
+
+VERSION 2 (the CIFQuestSlotSub detail expansion): the expanded sub-row
+line (CIFQuest_ResolveContentsText @0x005c4941/0x005c48d2) resolves the WIRE-carried
+SQuestContents+0x08 symbol (the 0x31ED flags&0x10 entries, SQuestContents_Deserialize)
+through the SAME 0xcec800 manager - the server may reference ANY
+textquest key, so the current v5 asset contains the FULL textquest table
+(native loads the whole file at media boot, CTextStringManager_LoadTextDataFile @0x00726de2).
+
+VERSION 3 (the CIFQuestReward content-view popup, pinned 2026-07-28):
+the quest row's content button (id 13) routes its msgmap handler
+CIFQuestReward_OnContentButton (registered @0x00bb4125) into the CIFQuestReward window
+(interface registry id 0x26, created @0x0069b134 from the 0xce9c90
+factory), and the populate CIFQuestReward_ArmButtons consumes TWO more questdata
+payload symbols through the 0xcec800 manager: payload+0x40 (source col
+6, the SN_PAY_* popup TITLE, @0x005c1ff3 onto child 0x11) and
+payload+0x5c (source col 8, the SN_PAYCON_* popup BODY, @0x005c2026
+onto the child 0x12 CIFPML). The current projection includes [6, 8].
+
+The populate also caches payload+0xb1 (@0x005c20a2 -> window+0x378):
+NOT a questdata column - the media-boot loader joins
+textdata\questcontentsdata.txt onto the SAME records by codename
+(CGlobalDataManager_LoadTextDataFile case 0x1a @0x007f4599: codename map find @0x007f463f,
+record body parse CGlobalDataManager_ParseQuestContentsData @0x007f4660; the +0xb1 byte parse
+@0x008113d9 reads contents column 4). The give-up button (CIFQuestReward_ConfirmReward
+@0x005c247e) picks the confirm body by it: 0 -> "type" 0x64
+(UIIT_MSG_QUEST_GIVEUP_WINDOW_1), nonzero -> 0x65 (..._WINDOW_2).
+Ships as `giveupWarnBytes`, PARALLEL to `rows` (unjoined rows keep the
+SQuestReference_Construct ctor zero).
+
+VERSION 4 (the CIFQuestInfo level-up notify window, pinned 2026-07-28):
+the guide-icon chain (CIFQuestInfo_Str_QuestInfoGuide @0x0069ccdb -> QuestReference_CountryAllowed walk ->
+CGInterface_SetQuestInfoVisible window -> CIFQuestInfoGuide_Rebuild rebuild -> CIFQuestInfoGuide_InsertRow row ->
+CIFQuestInfoGuideSlot_Populate slot populate) consumes TWO more questdata payload symbols
+through the 0xcec800 manager: payload+0x78 (source col 9, the SN_NN_*
+notify-NPC symbol, slot child id 4) and payload+0x94 (source col 10,
+the SN_NC_* notify-condition symbol, slot child id 8). The current
+projection includes [9, 10].
+
+The walk (QuestReference_CountryAllowed) also gates on payload+0xb0 - NOT a questdata
+column: the questcontentsdata.txt join (CGlobalDataManager_LoadTextDataFile case 0x1a) parses
+contents column 2 into record+0xb4 = payload+0xb0 (@0x00810fdb, the
+int parse right after the col-1 string skip; col 4 -> payload+0xb1
+@0x008113d9 is the v3 giveupWarnBytes sibling). The byte is the
+COUNTRY gate: 3 = both, else it must equal the local player's
+refobj +0x9c country byte (@0x007e604e/@0x007e6061) - the check is
+skipped entirely when playerLevel > 0x28 (@0x007e603e). Ships as
+`countryBytes`, PARALLEL to `rows` (unjoined rows keep the ctor zero).
+
+VERSION 5 (the enter-quest emission wave, 2026-07-29): the SQuestInfo_Deserialize
+progress-sentinel fixup reads payload+0xc0 (record+0xc4) - the
+CGlobalDataManager_ParseQuestContentsData @0x811439 CRT_Wtol byte parse of the token PAST the 8 name
+columns (questcontentsdata "column 13"). The shipped v1.150 table
+carries exactly 13 columns (0..12), so the trailing parse consumes no
+authored token and EVERY row evaluates to 0 - shipped honestly as
+`progressClearBytes` (parallel to `rows`) so the client's predicate
+(questPlane QuestPlane_AccountClearsProgressSentinel) is a real data
+lookup, not a hardcoded false. Computed from cols[13] when a future
+table authors it.
+
+VERSION 6 (quest reward choices, #3920): a selection quest's window
+(the later client's CIFQuestReward) lists the reward row's values and
+the pickable items; the player picks SelectionCnt before claiming.
+Ships as `rewards`, keyed by quest id: {selectionCount, gold, exp,
+skillPoints, skillExp, ap, choices:[{item, refId, count}]}. The data
+is the checked-in SQL snapshot the server catalog generator reads
+(scripts/data/quest/sql-rewards-source.json: refqusetreward SelectionCnt
+and refquestrewarditems rows) joined by codename; each choice's refId
+resolves through the itemdata shards (column 1). Additive - format
+version stays 5, as with the seasonal talk merge above.
+
+PINNED COLUMN MISS (the expansion audit, 2026-07-28): questdata.txt
+has NO objective/description column the EXPANSION consumes -
+CIFQuestSlotSub_ExpandDetail's text arrives on the wire (SQuestContents+0x08).
+
+Pinned column contract (source column index -> native parse offset; the
+table loader consumes column 0 "Service" before CGlobalDataManager_ParseQuestData runs):
+  col  1 -> +0x04 quest id     (CTextParser_ReadInt @0x810680; the parse return and
+                                the +0x3f0 map key)
+  col  3 -> +0x24 level byte   (CTextParser_ReadInt @0x8106c9: payload+0x20, the
+                                <= 0x5a keep gate and the CIFQuest_UpdateContentViewButton pick)
+  col  5 -> +0x28 title symbol (RefData_AssignResourceStringW @0x8106f7: payload+0x24, the
+                                SN_ codename CTextStringManager_GetTextByWString resolves; col 4 is
+                                the loader-discarded Korean debug name)
+  col  6 -> +0x44 pay title    (RefData_AssignResourceStringW @0x810725: payload+0x40, the
+                                SN_PAY_* CIFQuestReward title symbol)
+  col  8 -> +0x60 pay body     (RefData_AssignResourceStringW @0x810764: payload+0x5c, the
+                                SN_PAYCON_* CIFQuestReward body symbol;
+                                col 7 is loader-discarded)
+  col  9 -> +0x7c notify npc   (RefData_AssignResourceStringW: payload+0x78, the SN_NN_*
+                                CIFQuestInfo slot child-4 symbol)
+  col 10 -> +0x98 notify cond  (RefData_AssignResourceStringW: payload+0x94, the SN_NC_*
+                                CIFQuestInfo slot child-8 symbol)
+
+Output: .generated/client-public/assets/data/questData.json
+Fetched lazily by the quest plane when the mission scene mounts.
+
+===========================================================================
+*/
 
 import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../../lib/fsUtils.mjs";
 import {
 	readTextDataRowsSync,
 	readLocalizedTextDataRowsSync,
@@ -182,11 +189,17 @@ const CONTENTS_COUNTRY_COLUMN = 2;
 // every retail row parses 0 (see the VERSION 5 banner note).
 const CONTENTS_PROGRESS_CLEAR_COLUMN = 13;
 
-// The guide publishes quests up to the shard's configured cap
-// (levelCap.mjs, the server's own vocabulary): the native 90 keeps the
-// v1.150 build's output unchanged; 110 admits the expansion's rows when
-// a variant build supplies them (#1749).
+/*
+================
+buildQuestDataAsset
 
+The guide publishes quests up to the shard's configured cap
+(levelCap.mjs, the server's own vocabulary): the native 90 keeps the
+v1.150 build's output unchanged; 110 admits the expansion's rows when
+a variant build supplies them (#1749). One step of the resource build;
+alone: pnpm task assets:step -- buildQuestDataAsset
+================
+*/
 export function buildQuestDataAsset() {
 	for (
 		const requiredPath of [
@@ -544,8 +557,4 @@ export function buildQuestDataAsset() {
 	};
 }
 
-// Run directly (node scripts/build/data/buildQuestDataAsset.mjs) or via the
-// resource build aggregator.
-if ( isMainScript( import.meta.url ) ) {
-	buildQuestDataAsset();
-}
+// The resource build runs it; alone: pnpm task assets:step -- buildQuestDataAsset

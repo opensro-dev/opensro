@@ -102,7 +102,3 @@ def main():
 		target.parent.mkdir(parents=True, exist_ok=True)
 		save_image_payload(ddj_payload(sro_pk2.payload(data, entries[entry])), target, target)
 	print(f"{len(BUTTONS)} world map image(s) imported")
-
-
-if __name__ == "__main__":
-	main()

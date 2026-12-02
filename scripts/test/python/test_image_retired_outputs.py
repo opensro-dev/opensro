@@ -54,7 +54,7 @@ def bind_roots():
 def convert(*arguments) -> None:
 	os.environ["SRO_BUILD_JOBS"] = "1"
 	sys.argv = ["convert_images.py", *arguments]
-	if convert_images.main() != 0:
+	if convert_images.convert() != 0:
 		raise AssertionError("conversion failed")
 
 
