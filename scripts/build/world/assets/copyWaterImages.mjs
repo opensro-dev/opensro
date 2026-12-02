@@ -7,7 +7,7 @@ copyWaterImages.mjs - native asset compilation
 */
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { runDeclaredPython } from "../../shared/pythonRun.mjs";
+import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { rebuildRoot } from "../paths.mjs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";

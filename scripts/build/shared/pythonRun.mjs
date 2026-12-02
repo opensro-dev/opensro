@@ -27,7 +27,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runDeclared } from "../graph/reads.mjs";
 import { PYTHON_BUILD_MODULES } from "./clientInputs.mjs";
-import { codeClosure } from "./codeStamp.mjs";
 
 // scripts/, the root the scripts tree's Python imports from (#5038): a root
 // module by name, a subfolder one by package (from build import x).
@@ -509,31 +508,6 @@ function trimOutputTail( output ) {
 		return trimmed;
 	}
 	return `[... ${trimmed.length - STDERR_TAIL_LIMIT} chars trimmed ...]\n${trimmed.slice( -STDERR_TAIL_LIMIT )}`;
-}
-
-/*
-================
-runDeclaredPython
-
-runPython for a script whose reads its caller can name: the script's own
-code closure and declared.reads (files) and declared.listings
-(directories) are reads of the enclosing build scopes, and the child
-leaves them complete (graph/reads.mjs runDeclared). A lane that starts it
-stays keyed on what it read instead of the whole data root (#5204 item
-11). pythonArgs[0] is the script.
-================
-*/
-/**
- * @param {string[]} pythonArgs
- * @param {{ task: string, context?: string[], cwd?: string }} options
- * @param {{ reads?: string[], listings?: string[] }} [declared]
- */
-export async function runDeclaredPython( pythonArgs, options, declared = {} ) {
-	const code = await codeClosure( pythonArgs[0] );
-	return runDeclared( () => runPython( pythonArgs, options ), {
-		reads: [ ...code, ...(declared.reads ?? []) ],
-		listings: declared.listings ?? []
-	} );
 }
 
 /*
