@@ -21,11 +21,14 @@ variant_steps.py with the journal (variant_journal.py, #5087).
 from __future__ import annotations
 
 import builtins
+import functools
 import os
 import sys
 from pathlib import Path
 
+from core import prepare_client_resources
 from core import published_ids
+from variant import variant_blobs
 from variant import variant_settle
 from variant import variant_snapshot
 from variant import variant_tree_reads
@@ -52,7 +55,7 @@ RUNNER_CODE = frozenset(str(Path(__file__).resolve().with_name(name)) for name i
 # cannot be known, if they cannot ("readsUnknown").
 _last_run: dict = {"writes": None}
 # The recorders of the run in progress, each None between runs.
-_recording: dict = {"reads": None, "tree": None, "writes": None}
+_recording: dict = {"reads": None, "tree": None, "writes": None, "store": None}
 _hook: dict = {"installed": False}
 
 
@@ -182,6 +185,39 @@ def own_code(paths) -> set[str]:
 
 
 # ================
+# content_store
+#
+# What the writer asks before it writes while a step runs: the variant's
+# blob store, for a file under its content root. None without a variant.
+# ================
+def content_store(variant_root):
+	if variant_root is None:
+		return None
+	content = os.path.normcase(os.path.abspath(Path(variant_root) / variant_settle.CONTENT_ROOT)) + os.sep
+	return functools.partial(lay_from_store, Path(variant_root), content)
+
+
+# ================
+# lay_from_store
+#
+# One content file laid as a link to bytes the store holds, with the
+# tree and write logs off while it happens: the link out of the store is
+# the runner's doing, not a read of the step's (a read under .state would
+# leave the step opaque, chained to every step before it). The write log
+# hears of the file from the writer's own event (WROTE_EVENT).
+# ================
+def lay_from_store(variant_root: Path, content: str, target, data) -> tuple[bool, str | None]:
+	if not os.path.normcase(os.path.abspath(target)).startswith(content):
+		return False, None
+	heard = {name: _recording[name] for name in ("tree", "writes")}
+	_recording.update({"tree": None, "writes": None})
+	try:
+		return variant_blobs.lay_stored(variant_root, Path(target), data)
+	finally:
+		_recording.update(heard)
+
+
+# ================
 # start_recording
 #
 # The recorders on, in the order they must come: the code log, then the
@@ -195,6 +231,7 @@ def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
 	log.start()
 	content = None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT
 	_recording.update({"reads": reads, "tree": tree, "writes": variant_snapshot.WriteLog(content)})
+	_recording["store"] = prepare_client_resources.use_content_store(content_store(variant_root))
 	builtins.__import__ = log.recording_import
 	if tree is not None:
 		tree.start()
@@ -214,8 +251,9 @@ def stop_recording(log: CodeLog, tree) -> None:
 	if tree is not None:
 		tree.stop()
 	builtins.__import__ = log.original_import
+	prepare_client_resources.use_content_store(_recording["store"])
 	_last_run["writes"] = _recording["writes"]
-	_recording.update({"reads": None, "tree": None, "writes": None})
+	_recording.update({"reads": None, "tree": None, "writes": None, "store": None})
 	_last_run["writes"].close()
 	log.stop()
 

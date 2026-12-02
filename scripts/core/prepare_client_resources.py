@@ -111,8 +111,12 @@ def safe_target(root, archive_path):
 
 
 # The audit event write_atomically raises once a file is in place, with
-# the file's path and the bytes it now holds.
+# the file's path, the bytes it now holds and their sha256 when a content
+# store already took it (use_content_store), else None.
 WROTE_EVENT = "opensro.content-written"
+
+# The content store write_atomically asks before it writes (use_content_store).
+_content_store = {"lay": None}
 
 # ================
 # write_atomically
@@ -131,14 +135,49 @@ def write_atomically(target, data):
 	except OSError:
 		pass
 	target.parent.mkdir(parents=True, exist_ok=True)
+	laid, sha = stored_bytes(target, data)
+	if not laid:
+		write_new(target, data)
+	# The writer holds the bytes, so it is the one that can name them for
+	# free. A listener (the variant runner's write log) takes the word and
+	# never reads the file back; with none, the event costs nothing.
+	sys.audit(WROTE_EVENT, os.fspath(target), data, sha)
+
+
+# ================
+# write_new
+# ================
+def write_new(target, data):
+	"""The bytes written under a temporary name and renamed into place."""
 	partial = target.with_name(target.name + ".partial")
 	with open(partial, "wb") as out:
 		out.write(data)
 	os.replace(partial, target)
-	# The writer holds the bytes, so it is the one that can name them for
-	# free. A listener (the variant runner's write log) takes the word and
-	# never reads the file back; with none, the event costs nothing.
-	sys.audit(WROTE_EVENT, os.fspath(target), data)
+
+
+# ================
+# use_content_store
+#
+# Names the store write_atomically asks before it writes, or with None
+# takes it away; returns the one it replaced, for the caller to put back.
+# lay(target, data) answers (whether it laid target from bytes it already
+# holds, their sha256 or None when it did not take the file). The variant
+# runner offers its blob store while a step runs: a step that writes
+# again bytes an earlier build left links to them and writes nothing.
+# ================
+def use_content_store(lay):
+	previous = _content_store["lay"]
+	_content_store["lay"] = lay
+	return previous
+
+
+# ================
+# stored_bytes
+# ================
+def stored_bytes(target, data) -> tuple[bool, str | None]:
+	"""Whether the content store laid target from bytes it holds, and the sha it gave them."""
+	lay = _content_store["lay"]
+	return (False, None) if lay is None else lay(target, data)
 
 
 #============================================================================

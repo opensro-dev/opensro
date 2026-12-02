@@ -23,6 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from core import prepare_client_resources
 from core.prepare_client_resources import write_atomically
 from variant import variant_blobs
 from variant import variant_recorder
@@ -109,7 +110,9 @@ class WriteOnceTest(unittest.TestCase):
 		target.unlink()
 		os.utime(blob, ns=(first_time, first_time))
 		self.view.rescan()
-		rows, tally = self.record(lambda: write_atomically(target, FIRST))
+		# Written around the writer, so the bytes land in a new file first:
+		# recording finds them stored and makes the file the stored one.
+		rows, tally = self.record(lambda: target.write_bytes(FIRST))
 		self.assertEqual(tally.relinked, ["extracted/Data_extracted/table.txt"])
 		self.assertTrue(os.path.samefile(blob, target))
 		self.assertEqual(target.stat().st_mtime_ns, first_time)
@@ -131,6 +134,26 @@ class WriteOnceTest(unittest.TestCase):
 		self.assertEqual((tally.named, tally.read_back), (1, 0))
 		self.assertEqual(old.read_bytes(), FIRST)
 		self.assertEqual(target.read_bytes(), SECOND)
+
+	def test_bytes_the_store_holds_are_linked_by_the_writer_not_written(self):
+		first, twin = self.tree / "table.txt", self.tree / "twin.txt"
+		rows, _ = self.record(lambda: write_atomically(first, FIRST))
+		blob = self.blob_of(rows, "table.txt")
+		with mock.patch.object(prepare_client_resources, "write_new", side_effect=AssertionError("the bytes were written again")):
+			rows, tally = self.record(lambda: write_atomically(twin, FIRST))
+		self.assertTrue(os.path.samefile(blob, twin))
+		self.assertEqual((tally.named, tally.read_back, tally.relinked), (1, 0, []))
+		# The link out of the store is the runner's, not a read of the
+		# step's: the step stays keyed by what it read.
+		self.assertIsNone(variant_recorder.last_run()["readsUnknown"])
+
+	def test_the_writer_asks_no_store_outside_a_step(self):
+		target = self.tree / "table.txt"
+		self.record(lambda: write_atomically(target, FIRST))
+		outside = self.tree / "outside.txt"
+		write_atomically(outside, FIRST)
+		self.assertFalse(os.path.samefile(outside, target))
+		self.assertEqual(outside.read_bytes(), FIRST)
 
 	def test_an_unchanged_file_written_again_is_no_effect_at_all(self):
 		target = self.tree / "table.txt"

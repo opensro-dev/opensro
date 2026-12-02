@@ -65,6 +65,7 @@ STAGED_IDLE_SECONDS = 24 * 60 * 60
 # What a staged name says its writer was doing.
 COPYING = "copying"
 RELINKING = "relinking"
+LAYING = "laying"
 # What joining a file to the store came to (link_blob).
 LINKED = "linked"
 PRESENT = "present"
@@ -159,6 +160,31 @@ def share_stored_bytes(source: Path, stat: os.stat_result, blob: Path) -> bool:
 		staged.unlink(missing_ok=True)
 		return False
 	return True
+
+
+# ================
+# lay_stored
+#
+# The writer's question before it writes (prepare_client_resources.
+# use_content_store): target laid as a link to the blob of these bytes
+# when the store holds them, by rename, so nothing is written. Returns
+# (whether it was laid, the bytes' sha256). A step that runs again and
+# extracts the files it extracted before pays one link a file, not the
+# bytes.
+# ================
+def lay_stored(variant_root: Path, target: Path, data) -> tuple[bool, str]:
+	sha = hashlib.sha256(data).hexdigest()
+	staged = staging_name(target, LAYING)
+	try:
+		os.link(blob_path(variant_root, sha), staged)
+	except OSError:
+		return False, sha
+	try:
+		os.replace(staged, target)
+	except OSError:
+		staged.unlink(missing_ok=True)
+		return False, sha
+	return True, sha
 
 
 # ================

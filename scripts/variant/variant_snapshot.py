@@ -260,7 +260,11 @@ class WriteLog:
 		if absolute is None:
 			return
 		stat = os.stat(absolute)
-		self.named[os.path.normcase(absolute)] = (hashlib.sha256(args[1]).hexdigest(), stat.st_size, stat.st_mtime_ns)
+		sha = args[2] if len(args) > 2 and args[2] else hashlib.sha256(args[1]).hexdigest()
+		# A file laid from the store raised no write event the log heard
+		# (variant_recorder.lay_from_store): the word is also its write.
+		self.paths.add(absolute)
+		self.named[os.path.normcase(absolute)] = (sha, stat.st_size, stat.st_mtime_ns)
 
 	# ================
 	# audit_write
