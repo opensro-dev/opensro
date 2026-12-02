@@ -275,6 +275,38 @@ export function pythonExecutable() {
 	return { command: first.command, args: first.args };
 }
 
+/*
+================
+spawnPythonScript
+
+Starts one scripts/ program with the first interpreter, its output on this
+process's console, and resolves { status } (null when it could not start).
+The program runs through core/run.py (pythonAttempts), which imports the
+scripts/ tree by package, so the environment always carries scripts/ on
+PYTHONPATH (pythonEnvironment) over whatever env the caller passes: a
+caller's own env once dropped it and failed the image conversion with
+"No module named 'core'".
+================
+*/
+export function spawnPythonScript( script, args = [], env = process.env ) {
+	return new Promise( ( resolve ) => {
+		const [{ command, args: pythonArgs }] = pythonAttempts( [ script, ...args ] );
+		const child = spawn( command, pythonArgs, {
+			stdio: "inherit",
+			windowsHide: true,
+			env: pythonEnvironment( env )
+		} );
+		let settled = false;
+		const settle = ( status ) => {
+			if ( settled ) return;
+			settled = true;
+			resolve( { status } );
+		};
+		child.on( "error", () => settle( null ) );
+		child.on( "close", ( code ) => settle( code ) );
+	} );
+}
+
 /**
  * Interpreter candidates in order: SRO_PYTHON when set, then `py -3` and
  * `python` on Windows, or `python3` and `python` elsewhere (macOS and Linux
