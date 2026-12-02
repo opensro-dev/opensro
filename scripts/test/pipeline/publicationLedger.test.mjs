@@ -387,7 +387,11 @@ test("a named baseline refuses a still-claimed path the new index drops", async 
 	assert.ok( message.includes( model( "c" ) ), "the refusal names the lost path" );
 	await claim( [ model( "a" ), model( "b" ) ] );
 	const built = await build( [ model( "a" ), model( "b" ) ] );
-	assert.equal( built.assetCount, 2, "once the owner retires the path the same build passes" );
+	assert.equal(
+		built.assetCount + built.aliasCount,
+		2,
+		"once the owner retires the path the same build passes"
+	);
 });
 
 test("an index that lost a claimed asset is refused, loose families aside", async () => {

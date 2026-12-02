@@ -30,7 +30,7 @@ they were drawn by an older renderer.
 */
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchProbeBrowser } from "../../lib/probeBrowser.mjs";
@@ -45,6 +45,7 @@ import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-me
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
 	effectProgramIndexFiles
@@ -63,7 +64,6 @@ const RENDERER_CLOSURE_FORMAT = "sro-portrait-renderer-closure";
 // produce is dropped once it has been idle this long: the age keeps a
 // concurrent build of an older branch (another fingerprint) from losing
 // stills it is still drawing (#5029, the block-texture rule of #5033).
-const PRUNE_MAX_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 // What a closure file that no longer exists hashes as.
 const MISSING_FILE = Buffer.from( "\0missing\0" );
 export const MONSTER_PORTRAIT_SIZE = 384;
@@ -313,7 +313,7 @@ async function recordRendererClosure( closure, manifest, fingerprint, outcomes )
 prunePortraitCache
 
 Drop the cache's stills whose key the current fingerprint and monster rows
-no longer produce, once a still has been idle for PRUNE_MAX_IDLE_MS
+no longer produce, once a still has been idle (cacheRetention.mjs)
 (#5029: 3,249 stills waited there for 226 published). A still this build
 can produce is kept and marked used, so the idle age only ever measures
 foreign keys; the guard keeps a concurrent build of an older branch,
@@ -324,21 +324,12 @@ folder (tests). Returns the removed file names.
 ================
 */
 export async function prunePortraitCache( keep, root = CACHE_ROOT, now = Date.now() ) {
-	const removed = [];
-	const names = await readdir( root ).catch( () => [] );
-	for ( const name of names ) {
-		if ( !name.endsWith( ".png" ) ) continue;
-		const entry = path.join( root, name );
-		if ( keep.has( name ) ) {
-			await utimes( entry, new Date( now ), new Date( now ) ).catch( () => {} );
-			continue;
-		}
-		const entryStat = await stat( entry ).catch( () => null );
-		if ( !entryStat?.isFile() || now - entryStat.mtimeMs <= PRUNE_MAX_IDLE_MS ) continue;
-		await rm( entry, { force: true } );
-		removed.push( name );
-	}
-	return removed;
+	return removeIdleEntries( root, {
+		accept: name => name.endsWith( ".png" ),
+		keep: name => keep.has( name ),
+		touchKept: true,
+		now
+	} );
 }
 
 /*

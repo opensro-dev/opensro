@@ -32,7 +32,8 @@ const { createPacks } = await load( "src/engine/runtime/assets/worker/packs/pack
 test("published manifest is admitted without importing the old runtime", () => {
 	const manifest = readPublishedAssetJsonSync( "/assets/packs/manifest.json" );
 	const index = createPackIndex().manifest( manifest );
-	assert.equal( index.assets.size, manifest.assets.length );
+	// Every served path: members and aliases (scripts/build/assetPackAliases.mjs).
+	assert.equal( index.assets.size, manifest.assets.length + (manifest.aliases?.length ?? 0) );
 	assert.equal( index.packs.size, manifest.groups.reduce( ( count, g ) => count + g.packs.length, 0 ) );
 });
 test("failed manifest admission is evicted; concurrent retries share fresh work", async () => {
@@ -915,4 +916,51 @@ test("native texture reads wait for the variant decision", async () => {
 	decide( "etc2" );
 	assert.deepEqual( [ ...await texture ], [ 7, 8, 9 ] );
 	packs.dispose();
+});
+
+/*
+================
+an alias serves its member's verified bytes
+
+#5038: a group stores each content once; another path of the same bytes
+is an alias row naming the member (scripts/build/assetPackAliases.mjs).
+The reader serves the alias from the member's range under the member's
+digest, and admits no alias that names a missing member, another alias,
+or a path already served.
+================
+*/
+test("an alias serves its member's verified bytes, and a bad alias is refused", async () => {
+	const f = fixture();
+	const manifest = {
+		...f.manifest,
+		version: 3,
+		aliases: [ { path: "/assets/c.bin", of: "/assets/a.bin", group: "test" } ]
+	};
+	const index = createPackIndex().manifest( manifest );
+	assert.equal( index.assets.get( "/assets/c.bin" ).sha256, index.assets.get( "/assets/a.bin" ).sha256 );
+	assert.equal( index.packs.get( f.pack.path ).entries.length, 2, "an alias is no pack entry" );
+
+	const packs = createPacks( async url =>
+		url.endsWith( "manifest.json" ) ?
+			new TextEncoder().encode( JSON.stringify( manifest ) ) :
+			f.bytes
+	);
+	const bytes = await packs.read( new URL( "http://localhost/assets/c.bin" ), 100, new AbortController().signal );
+	assert.deepEqual( [ ...bytes ], [ 1, 2, 3 ] );
+	packs.dispose();
+
+	const refused = aliases => () => createPackIndex().manifest( { ...manifest, aliases } );
+	assert.throws(
+		refused( [ { path: "/assets/c.bin", of: "/assets/missing.bin" } ] ),
+		/Invalid or duplicate asset alias/
+	);
+	assert.throws(
+		refused( [ { path: "/assets/a.bin", of: "/assets/b.json.gz" } ] ),
+		/Invalid or duplicate asset alias/
+	);
+	assert.throws(
+		refused( [ { path: "/assets/c.bin", of: "/assets/a.bin" }, { path: "/assets/d.bin", of: "/assets/c.bin" } ] ),
+		/Invalid or duplicate asset alias/
+	);
+	assert.throws( () => createPackIndex().manifest( { ...manifest, version: 4 } ), /Unsupported pack manifest/ );
 });

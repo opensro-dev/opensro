@@ -23,7 +23,7 @@ the cache first.
 ===========================================================================
 */
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishBytesAtomically, publishFileFromTemp } from "../../shared/atomicPublish.mjs";
@@ -35,6 +35,7 @@ import { sha256Hex } from "../../shared/hash.mjs";
 import { runPython } from "../../shared/pythonRun.mjs";
 import { applyObjectTextureLevels } from "./objectTextureLevels.mjs";
 import { NTX_HEADER_BYTES, NTX_MAGIC, ntxContainer } from "../../textures/textureContainers.mjs";
+import { removeIdleEntries } from "../../shared/cacheRetention.mjs";
 
 const DDJ_HEADER_SIZE = 20;
 const DDS_HEADER_BYTES = 148;
@@ -66,7 +67,6 @@ const BLOCK_TEXTURE_CACHE_DIR = path.join( generatedRoot, "intermediate", "block
 // encoder sat there unreadable). The age keeps a concurrent build of an
 // older branch safe.
 const GENERATION_NAME_HEX = 16;
-const GENERATION_MAX_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 // One python process per batch beats one per file; the window keeps a
 // steady producer stream batching while never delaying a lone file long.
 const DRAIN_DELAY_MS = 40;
@@ -342,25 +342,13 @@ prepareGeneration
 
 Per batch (a read of a few top-level entries): creates the current
 generation's folder, marks it used, and removes every other top-level entry
-idle past GENERATION_MAX_IDLE_MS.
+idle (cacheRetention.mjs).
 ================
 */
 async function prepareGeneration( generator ) {
-	{
-		const current = generator.slice( 0, GENERATION_NAME_HEX );
-		const folder = path.join( BLOCK_TEXTURE_CACHE_DIR, current );
-		await mkdir( folder, { recursive: true } );
-		const now = new Date();
-		await utimes( folder, now, now );
-		for ( const name of await readdir( BLOCK_TEXTURE_CACHE_DIR ) ) {
-			if ( name === current ) continue;
-			const entry = path.join( BLOCK_TEXTURE_CACHE_DIR, name );
-			const entryStat = await stat( entry ).catch( () => null );
-			if ( entryStat && now.getTime() - entryStat.mtimeMs > GENERATION_MAX_IDLE_MS ) {
-				await rm( entry, { recursive: true, force: true } );
-			}
-		}
-	}
+	const current = generator.slice( 0, GENERATION_NAME_HEX );
+	await mkdir( path.join( BLOCK_TEXTURE_CACHE_DIR, current ), { recursive: true } );
+	await removeIdleEntries( BLOCK_TEXTURE_CACHE_DIR, { keep: name => name === current, touchKept: true } );
 }
 
 /*

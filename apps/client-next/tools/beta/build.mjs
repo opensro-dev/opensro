@@ -18,6 +18,7 @@ pack reader. Only the few files the browser loads by URL itself
 */
 import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { requireRuntimeTextAssets } from "../../../../scripts/build/assetPackOwnership.mjs";
+import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
 import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationLedger.mjs";
 import {
 	decodeStoredMember,
@@ -286,7 +287,7 @@ export async function buildBeta(
 	// scripts/build/shared/publicationLedger.mjs).
 	const authority = await readFile( path.join( assetRoot, "assets/packs/manifest.json" ) );
 	const original = JSON.parse( authority ), index = publicIndex( original );
-	requireRuntimeTextAssets( index.assets.map( asset => asset.path ) );
+	requireRuntimeTextAssets( indexedPaths( index ) );
 	// The client reads one data format; packaging any other would ship a
 	// release whose code and data disagree.
 	if ( original.assetSchema !== ASSET_SCHEMA ) {
@@ -360,7 +361,7 @@ export async function buildBeta(
 	manifest.assetAuthorityHash = sha( authority );
 	manifest.excludedGroups = original.groups.filter( g => !index.groups.includes( g ) ).map( g => g.name );
 	const native = new Set( nativeAssetUrls() );
-	requireNativeAssets( applicationFiles, native, new Set( index.assets.map( a => a.path ) ) );
+	requireNativeAssets( applicationFiles, native, new Set( indexedPaths( index ) ) );
 	const memo = packMemo ?? await openPackMemo();
 	/*
 	================
@@ -378,6 +379,14 @@ export async function buildBeta(
 			vouched: false
 		};
 	};
+	// A browser-loaded path served by an alias is routed to its member's
+	// bytes (scripts/build/assetPackAliases.mjs).
+	const nativeAliases = new Map();
+	for ( const alias of index.aliases ?? [] ) {
+		if ( !native.has( alias.path ) ) continue;
+		const key = alias.of.toLowerCase();
+		nativeAliases.set( key, [ ...(nativeAliases.get( key ) ?? []), alias.path ] );
+	}
 	// Pack members are inspected even when no loose representation remains.
 	for ( const group of index.groups ) {
 		for ( const pack of group.packs ) {
@@ -411,15 +420,21 @@ export async function buildBeta(
 				// Members are read from the pack; only browser-loaded files get a URL,
 				// and the browser needs their plain bytes: a compressed member is
 				// published decoded as its own file.
-				if ( !native.has( a.path ) ) continue;
+				const urls = [
+					...(native.has( a.path ) ? [ a.path ] : []),
+					...(nativeAliases.get( a.path.toLowerCase() ) ?? [])
+				];
+				if ( urls.length === 0 ) continue;
 				if ( !a.stored ) {
-					route( { url: a.path, file, length: a.length, mime: a.mime, offset: start + a.offset } );
+					for ( const url of urls ) {
+						route( { url, file, length: a.length, mime: a.mime, offset: start + a.offset } );
+					}
 					continue;
 				}
 				const plain = decodeStoredMember( storedMemberBytes( bytes, start, a, pack.path ), a );
 				const plainFile = "payload/" + a.sha256 + path.extname( a.path ).toLowerCase();
 				await add( plainFile, plain, "data" );
-				route( { url: a.path, file: plainFile, length: plain.length, mime: a.mime } );
+				for ( const url of urls ) route( { url, file: plainFile, length: plain.length, mime: a.mime } );
 			}
 		}
 	}
@@ -479,7 +494,7 @@ export async function buildBeta(
 	// A loose development sidecar cannot be assumed to survive pack projection.
 	if ( !manifest.routes.some( row => row.url === BACKGROUND_INSTALL_PUBLIC_PATH ) ) {
 		const installBytes = Buffer.from(
-			JSON.stringify( backgroundInstallDocument( index.assets.map( a => a.path ) ) )
+			JSON.stringify( backgroundInstallDocument( indexedPaths( index ) ) )
 		);
 		const installFile = "payload/" + sha( installBytes ) + ".json";
 		await add( installFile, installBytes, "data" );

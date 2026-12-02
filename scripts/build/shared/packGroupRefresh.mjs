@@ -14,6 +14,7 @@ The caller holds the generated-assets lock.
 
 ===========================================================================
 */
+import { resolveIndexRows } from "../assetPackAliases.mjs";
 import { normalizePublicPath } from "./assetPaths.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -173,7 +174,8 @@ export async function refreshPackGroups( request ) {
 		updates.map( row => row.update ),
 		deltas.map( delta => delta.groupName )
 	);
-	const assets = new Map( next.assets.map( asset => [ asset.path.toLowerCase(), asset ] ) );
+	// Every served path, an alias resolved to its member (assetPackAliases.mjs).
+	const assets = resolveIndexRows( next );
 	for ( const { delta } of updates ) {
 		const missing = (delta.files ?? []).filter( file =>
 			assets.get( file.toLowerCase() )?.group !== delta.groupName

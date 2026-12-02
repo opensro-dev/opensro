@@ -18,7 +18,7 @@ too, so incompressible media is never tried twice.
 ===========================================================================
 */
 
-import { readdir, readFile, stat, unlink, utimes } from "node:fs/promises";
+import { readdir, readFile, utimes } from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -26,6 +26,7 @@ import { MEMBER_ENCODING_GZIP } from "./packFormat.mjs";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { sha256Hex } from "./hash.mjs";
+import { removeIdleEntries } from "./cacheRetention.mjs";
 
 // Named by the member's SHA-256, so trees may share it (sharedCachePath).
 const DEFAULT_CACHE_ROOT = sharedCachePath( "pack-member-gzip", buildStatePath( "pack-member-gzip" ) );
@@ -42,7 +43,6 @@ const GZIP_OPTIONS = { level: MEMBER_GZIP_LEVEL };
 // URLs) per build machine. 255 ("unknown") is valid and ignored by decoders.
 const GZIP_OS_BYTE = 9, GZIP_OS_UNKNOWN = 255;
 // Cache entries untouched this long are pruned by a full build.
-const CACHE_RETENTION_MS = 30 * 24 * 3600 * 1000;
 
 /*
 ================
@@ -186,7 +186,7 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 	================
 	prune
 
-	Removes cache entries no build has used for CACHE_RETENTION_MS. A full
+	Removes cache entries no build has used lately (cacheRetention.mjs). A full
 	build calls it; partial refreshes do not, since they touch only their own
 	members.
 	================
@@ -195,14 +195,7 @@ export function openMemberCompression( { cacheRoot = DEFAULT_CACHE_ROOT } = {} )
 		let removed = 0;
 		const root = path.join( cacheRoot, CACHE_VERSION );
 		for ( const shard of await readdir( root ).catch( () => [] ) ) {
-			for ( const name of await readdir( path.join( root, shard ) ).catch( () => [] ) ) {
-				const file = path.join( root, shard, name );
-				const info = await stat( file ).catch( () => null );
-				if ( info && now - info.mtimeMs > CACHE_RETENTION_MS ) {
-					await unlink( file ).catch( () => {} );
-					removed++;
-				}
-			}
+			removed += (await removeIdleEntries( path.join( root, shard ), { now } )).length;
 		}
 		return removed;
 	}

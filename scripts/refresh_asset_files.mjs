@@ -24,6 +24,7 @@ them unless their builder publishes them by then.
 
 ===========================================================================
 */
+import { indexedPaths } from "./build/assetPackAliases.mjs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { collectDedicatedModelGroups, imagePackGroup, isImageAsset } from "./build/assetPackOwnership.mjs";
@@ -149,7 +150,8 @@ async function main() {
 	// may be rewriting the pack index, a JSON or its twin at the same time.
 	const files = await withGeneratedAssetsLock( "Asset files refresh", async () => {
 		const index = JSON.parse( await readFile( PACK_INDEX_PATH, "utf8" ) );
-		const members = new Set( index.assets.map( row => row.path.toLowerCase() ) );
+		// Every served path, members and aliases (assetPackAliases.mjs).
+		const members = new Set( indexedPaths( index ).map( row => row.toLowerCase() ) );
 		const files = await publicFiles( process.argv.slice( 2 ), members );
 		const dedicated = await dedicatedOwners( files );
 		for ( const file of files.filter( file => file.toLowerCase().endsWith( ".json" + COMPRESSED_TWIN ) ) ) {

@@ -2,6 +2,9 @@ import type { PackEntry, PackDescriptor } from "../internal/pack-contract";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 // The pack layout version (scripts/build/shared/packFormat.mjs).
 export const PACK_MAGIC = "SROPACK2", PACK_VERSION = 2;
+// The pack index versions admitted (packFormat.mjs ASSET_PACK_INDEX_VERSIONS):
+// 3 may carry aliases, paths served by another member of the same group.
+const PACK_INDEX_VERSIONS: readonly number[] = [ 2, 3 ];
 export function createPackIndex() {
 	const object = ( v: unknown ): Record<string, unknown> => {
 		if ( !v || typeof v !== "object" || Array.isArray( v ) ) throw new Error( "Invalid pack object" );
@@ -74,7 +77,7 @@ export function createPackIndex() {
 	return {
 		manifest( value: unknown, root = "/assets" ) {
 			const v = object( value );
-			if ( v.version !== PACK_VERSION ) throw new Error( "Unsupported pack manifest" );
+			if ( !PACK_INDEX_VERSIONS.includes( v.version as number ) ) throw new Error( "Unsupported pack manifest" );
 			const packs = new Map<string, PackDescriptor>(),
 				assets = new Map<string, PackEntry>(),
 				groups = new Set<string>();
@@ -113,6 +116,18 @@ export function createPackIndex() {
 			for ( const pack of packs.values() ) {
 				if ( pack.entries.length !== pack.assetCount ) throw new Error( "Pack entry count mismatch" );
 				ranges( pack.entries, pack.bytes );
+			}
+			// An alias serves its member's bytes under its own path
+			// (scripts/build/assetPackAliases.mjs). It names a member, never
+			// another alias, and is no pack entry, so the counts and ranges
+			// above stay the members' alone.
+			const members = new Set( assets.keys() );
+			for ( const raw of v.aliases === undefined ? [] : array( v.aliases ) ) {
+				const row = object( raw ), key = path( row.path, root ), member = assets.get( path( row.of, root ) );
+				if ( !member || !members.has( member.path ) || assets.has( key ) ) {
+					throw new Error( "Invalid or duplicate asset alias" );
+				}
+				assets.set( key, { ...member, path: key, publicPath: text( row.path ) } );
 			}
 			const animationManifests = [ ...assets.values() ].filter( e =>
 				/^\/assets\/world\/[^/]+\/animated-objects\.json(?:\.gz)?$/.test( e.path )

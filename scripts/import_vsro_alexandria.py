@@ -51,9 +51,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sro_pk2  # noqa: E402
+import pin_file  # noqa: E402
 from pin_file import read_pin_field  # noqa: E402
 import state_document  # noqa: E402
-from prepare_client_resources import file_digest, log, safe_target, write_atomically  # noqa: E402
+from prepare_client_resources import log, safe_target, write_atomically  # noqa: E402
 from sro_paths import EXTRACTED_ROOT, shared_cache_path  # noqa: E402
 
 FLAG_ENV = "SRO_ALEXANDRIA"
@@ -425,10 +426,9 @@ def sha256_of(data):
 # of those gates. A process verifies each archive once.
 #============================================================================
 
-_verified_archives = set()
-# What this process verified, for the next step of the same build (#3590):
-# {resolved path: {"name", "size", "mtimeNs", "sha256"}}.
-_verified_digests = {}
+VSRO_CLIENT = pin_file.PinnedClient(
+	PIN_FILE, "--vsro-root must be the pinned VSRO client folder",
+	"Alexandria is built from one pinned VSRO client (#1745); its archives are never committed.")
 VERIFIED_ARCHIVES_NAME = "verified-archives.json"
 VERIFIED_ARCHIVES_FORMAT = "sro-verified-vsro-archives"
 
@@ -440,28 +440,10 @@ def archive_pins():
 
 def verify_vsro_archive(root, name, pins=None):
 	"""
-	One VSRO archive against its pin: it must exist under root and hash
-	to the pinned sha256, or the build stops before anything reads it.
-	pins is injectable for tests.
+	One VSRO archive against its pin, before anything reads it
+	(pin_file.verify_pinned_archive). pins is injectable for tests.
 	"""
-	path = Path(root) / f"{name}.pk2"
-	key = str(path.resolve())
-	if key in _verified_archives:
-		return
-	expected = (archive_pins() if pins is None else pins).get(name)
-	if expected is None:
-		raise SystemExit(f"{PIN_FILE.name} pins no {name}.pk2; pin the archive before reading it")
-	if not path.is_file():
-		raise SystemExit(f"{path} not found; --vsro-root must be the pinned VSRO client folder")
-	actual = file_digest(path)
-	if actual != expected:
-		raise SystemExit(
-			f"{path} does not match the pinned VSRO archive: sha256 is {actual}, pinned is {expected}. "
-			"Alexandria is built from one pinned VSRO client (#1745); its archives are never committed."
-		)
-	_verified_archives.add(key)
-	stat = path.stat()
-	_verified_digests[key] = {"name": name, "size": stat.st_size, "mtimeNs": stat.st_mtime_ns, "sha256": actual}
+	pin_file.verify_pinned_archive(VSRO_CLIENT, root, name, archive_pins() if pins is None else pins)
 
 
 def require_vsro_pin(root, names, pins=None):
@@ -478,7 +460,11 @@ def require_vsro_pin(root, names, pins=None):
 # them again (#3590).
 # ================
 def write_verified_archives(folder):
-	state_document.write_document(Path(folder) / VERIFIED_ARCHIVES_NAME, VERIFIED_ARCHIVES_FORMAT, "archives", _verified_digests)
+	# Every record, whichever pins it was checked against: admission
+	# matches name and digest to today's pin, so another client's record
+	# is never admitted.
+	records = pin_file.verified_records()
+	state_document.write_document(Path(folder) / VERIFIED_ARCHIVES_NAME, VERIFIED_ARCHIVES_FORMAT, "archives", records)
 
 
 # ================
@@ -504,9 +490,8 @@ def admit_verified_archives(folder, pins=None):
 			continue
 		if record.get("sha256") != expected.get(record.get("name")):
 			continue
-		_verified_archives.add(key)
 		# Kept with the ones hashed here, so a record written back holds both.
-		_verified_digests[key] = record
+		pin_file.admit_verified_record(key, record)
 		admitted += 1
 	return admitted
 
@@ -614,19 +599,19 @@ def require_pins_with_cache(vsro_root, names, cache, pins=None):
 # ================
 # import_alexandria
 #
-# native_mapinfo is the v1.150 mapinfo.mfo; by default the one under
-# extracted. The variant build passes the native tree's file, because its
+# Writes the stage 1 import into output. native_mapinfo is the v1.150
+# mapinfo.mfo, an input: by default the one under this game root's
+# extraction. The release road passes the native tree's file, because its
 # isolated stage 1 root holds no native extraction.
 # ================
-def import_alexandria(vsro_root, extracted, native_mapinfo=None):
+def import_alexandria(vsro_root, output, native_mapinfo=None):
 	"""Run the import; returns the manifest dict it also writes."""
 	if native_mapinfo is None:
-		native_mapinfo = extracted / NATIVE_MAPINFO
+		native_mapinfo = EXTRACTED_ROOT / NATIVE_MAPINFO
 	cache = shared_cache_path(CACHE_NAME)
 	require_pins_with_cache(vsro_root, STAGE1_ARCHIVES, cache)
 	# Every archive matched its pin just now, so the pin is its sha256.
 	pins = archive_pins()
-	output = extracted / OUTPUT_FOLDER
 	writes = OutputPool()
 	map_path, map_handle, map_data = open_archive(vsro_root, "Map")
 	media_path, media_handle, media_data = open_archive(vsro_root, "Media")
@@ -690,7 +675,7 @@ def import_alexandria(vsro_root, extracted, native_mapinfo=None):
 			writes.put(output / "Map" / "tile2d", name, sro_pk2.payload(map_data, entry))
 			copied.append("Map/tile2d/" + name)
 
-		catalogs = catalog_report(extracted, catalog_raw, tile_ids)
+		catalogs = catalog_report(EXTRACTED_ROOT, catalog_raw, tile_ids)
 		tables = write_tables(output, media_data, media_index, regions)
 		# Every entry is on disk before the manifest says the import is whole.
 		writes.close()
@@ -771,22 +756,36 @@ def write_tables(output, media, index, regions):
 #============================================================================
 
 
+# ================
+# add_output_root_argument
+#
+# --output-root for a VSRO import: where it writes, by default its folder
+# beside the v1.150 extraction. The one definition every VSRO importer
+# shares, so a caller that isolates an import (the release road's stage
+# 1) names the folder instead of steering a game root (#5038).
+# ================
+def add_output_root_argument(parser, folder):
+	parser.add_argument("--output-root", type=Path, default=EXTRACTED_ROOT / folder,
+		help=f"where the import writes (default: extracted/{folder} of this game root)")
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Import Alexandria's map from a VSRO client (port-only, not native).")
 	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
 	parser.add_argument("--native-mapinfo", type=Path,
 		help="the native v1.150 mapinfo.mfo (default: the one under this game root's extraction)")
+	add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not flag_enabled():
 		raise SystemExit(f"{FLAG_ENV} is not on. Alexandria is port-only, not native; set {FLAG_ENV}=1 to import it.")
 	if not args.vsro_root:
 		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
-	# parents: the variant build's isolated stage 1 game root starts empty.
-	EXTRACTED_ROOT.mkdir(parents=True, exist_ok=True)
-	manifest = import_alexandria(Path(args.vsro_root), EXTRACTED_ROOT, args.native_mapinfo)
-	write_verified_archives(EXTRACTED_ROOT / OUTPUT_FOLDER)
+	# parents: an isolated stage 1 root starts empty.
+	args.output_root.mkdir(parents=True, exist_ok=True)
+	manifest = import_alexandria(Path(args.vsro_root), args.output_root, args.native_mapinfo)
+	write_verified_archives(args.output_root)
 	log(f"{len(manifest['files'])} files copied, {len(manifest['missing'])} absent from the archives")
-	log(f"extracted/{OUTPUT_FOLDER}/{MANIFEST_NAME} written")
+	log(f"{args.output_root / MANIFEST_NAME} written")
 
 
 if __name__ == "__main__":

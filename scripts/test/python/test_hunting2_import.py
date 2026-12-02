@@ -9,6 +9,7 @@ exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import pin_file  # noqa: E402
 import later_tables
 import later_fixtures  # noqa: E402
 import hashlib
@@ -76,7 +77,7 @@ def skill_row(identity, code):
 # ================
 class Hunting2ImportTest(unittest.TestCase):
 	def setUp(self):
-		jupiter._verified_archives.clear()
+		pin_file.forget_verified_archives()
 
 	# ================
 	# fixture

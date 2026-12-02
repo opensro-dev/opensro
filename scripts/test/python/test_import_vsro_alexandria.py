@@ -17,9 +17,12 @@ import os
 import struct
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import import_vsro_alexandria as alex  # noqa: E402
+import pin_file  # noqa: E402
+import prepare_client_resources  # noqa: E402
 
 
 def utf16_table(rows):
@@ -121,6 +124,23 @@ class RecordTests(unittest.TestCase):
 		self.assertEqual("\r\n".join(alex.records(table)) + "\r\n", table)
 		self.assertEqual(alex.records(""), [])
 		self.assertEqual(alex.records("1\tA\n2\tB"), ["1\tA", "2\tB"])
+
+
+class OutputRootTests(unittest.TestCase):
+	"""--output-root, the one output argument every VSRO importer shares (#5038)."""
+
+	def parser(self):
+		import argparse
+		parser = argparse.ArgumentParser()
+		alex.add_output_root_argument(parser, "Some_extracted")
+		return parser
+
+	def test_the_default_is_the_folder_beside_this_game_roots_extraction(self):
+		self.assertEqual(self.parser().parse_args([]).output_root, alex.EXTRACTED_ROOT / "Some_extracted")
+
+	def test_a_named_folder_wins_so_a_caller_isolates_an_import_without_a_game_root(self):
+		named = Path(tempfile.gettempdir()) / "stage1-output"
+		self.assertEqual(self.parser().parse_args(["--output-root", str(named)]).output_root, named)
 
 
 class FlagTests(unittest.TestCase):
@@ -285,7 +305,7 @@ class CatalogTests(unittest.TestCase):
 
 class PinTests(unittest.TestCase):
 	def setUp(self):
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		self.vsro = Path(self.root.name)
@@ -317,7 +337,7 @@ class PinTests(unittest.TestCase):
 		pins = self.pin("Map", b"map") | self.pin("Media", b"media")
 		alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
 		(self.vsro / "Media.pk2").write_bytes(b"other media")
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		with self.assertRaises(SystemExit):
 			alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
 
@@ -331,17 +351,17 @@ class PinTests(unittest.TestCase):
 	# ================
 	def test_a_later_step_admits_an_unchanged_verified_archive(self):
 		pins = self.pin("Media", b"the pinned client")
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
 		alex.write_verified_archives(self.vsro)
 		archive = self.vsro / "Media.pk2"
 		stat = archive.stat()
 		archive.write_bytes(b"the pinned cliEnt")
 		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 1)
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
 		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 0)
 		with self.assertRaises(SystemExit):
@@ -349,10 +369,10 @@ class PinTests(unittest.TestCase):
 
 	def test_a_record_of_another_pin_is_not_admitted(self):
 		pins = self.pin("Media", b"the pinned client")
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
 		alex.write_verified_archives(self.vsro)
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.assertEqual(alex.admit_verified_archives(self.vsro, {"Media": "0" * 64}), 0)
 		self.assertEqual(alex.admit_verified_archives(self.vsro / "absent", pins), 0)
 
@@ -368,29 +388,25 @@ class CachedPinTests(unittest.TestCase):
 	"""require_pins_with_cache hashes an unchanged pinned archive once across runs."""
 
 	def setUp(self):
-		alex._verified_archives.clear()
-		alex._verified_digests.clear()
-		self.addCleanup(alex._verified_archives.clear)
-		self.addCleanup(alex._verified_digests.clear)
+		pin_file.forget_verified_archives()
+		self.addCleanup(pin_file.forget_verified_archives)
 		self.vsro = Path(self.enterContext(tempfile.TemporaryDirectory()))
 		self.cache = self.vsro / "cache"
 		payload = b"the pinned client"
 		(self.vsro / "Media.pk2").write_bytes(payload)
 		self.pins = {"Media": hashlib.sha256(payload).hexdigest()}
 		self.hashes = 0
-		original = alex.file_digest
+		original = prepare_client_resources.file_digest
 
 		def counting(path):
 			self.hashes += 1
 			return original(path)
 
-		alex.file_digest = counting
-		self.addCleanup(setattr, alex, "file_digest", original)
+		self.enterContext(mock.patch.object(prepare_client_resources, "file_digest", counting))
 
 	def run_once(self):
 		# A new process: only the cache's record carries over.
-		alex._verified_archives.clear()
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.require_pins_with_cache(self.vsro, ("Media",), self.cache, self.pins)
 
 	def test_an_unchanged_archive_is_hashed_once(self):

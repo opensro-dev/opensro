@@ -31,6 +31,7 @@ import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import {
 	ASSET_PACK_HEADER_FORMAT,
 	ASSET_PACK_INDEX_MAX_BYTES,
+	ASSET_PACK_INDEX_VERSIONS,
 	ASSET_PACK_MAGIC,
 	ASSET_PACK_VERSION,
 	decodeStoredMember,
@@ -42,6 +43,7 @@ import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileHashCacheDisabled, openFileHashCache } from "../build/shared/fileHashCache.mjs";
 import { sha256Hex } from "../build/shared/hash.mjs";
+import { validateAliases } from "../build/assetPackIndexValidation.mjs";
 
 const defaultPublicRoot = CLIENT_PUBLIC_ROOT;
 const manifestPath = path.resolve(
@@ -77,7 +79,7 @@ const assetsByPackPath = new Map();
 const groupStats = new Map();
 
 assertEqual( manifest.format, "sro-asset-pack-index", "manifest format" );
-assertEqual( manifest.version, ASSET_PACK_VERSION, "manifest version" );
+if ( !ASSET_PACK_INDEX_VERSIONS.includes( manifest.version ) ) fail( `manifest version ${manifest.version}` );
 assertArray( manifest.groups, "manifest groups" );
 assertArray( manifest.assets, "manifest assets" );
 
@@ -148,6 +150,14 @@ for ( const asset of manifest.assets ) {
 	}
 	stats.actualAssets += 1;
 	stats.actualBytes += normalizedAsset.length;
+}
+
+// Every other path of a member's bytes (assetPackAliases.mjs): the build's
+// own alias rules, so the gate and the builder cannot disagree.
+try {
+	validateAliases( manifest, "/assets", seenAssets );
+} catch ( error ) {
+	fail( error.message );
 }
 
 for ( const [groupName, stats] of groupStats ) {

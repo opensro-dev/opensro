@@ -6,7 +6,7 @@
  * pass this check: buildAssetPacks, the sparse group refresh, and
  * publishAssetPackManifest (the merge boundary for all incremental publishers).
  */
-import { storedLength, validStoredForm } from "./shared/packFormat.mjs";
+import { ASSET_PACK_INDEX_VERSION, storedLength, validStoredForm } from "./shared/packFormat.mjs";
 
 const MAX_CLIENT_PACK_BYTES = 64 << 20;
 
@@ -130,6 +130,46 @@ export function validateAssetPackIndex( index, root = "/assets" ) {
 				throw new Error( `Asset pack manifest pack ${packPath} has overlapping range for ${range.path}.` );
 			}
 			previousEnd = range.end;
+		}
+	}
+
+	validateAliases( index, root, seenAssets );
+}
+
+/*
+================
+validateAliases
+
+The alias rows (assetPackAliases.mjs): each serves one path from a member
+row of its own group. A path is served once, by a member or by an alias;
+an alias never names another alias; only an index of version 3 or later
+carries them. The client applies the same rules (packs/index/index.ts).
+================
+*/
+export function validateAliases( index, root, memberPaths ) {
+	const aliases = index.aliases ?? [];
+	if ( !Array.isArray( aliases ) ) throw new Error( "Asset pack manifest aliases is not a list." );
+	if ( aliases.length > 0 && !(index.version >= ASSET_PACK_INDEX_VERSION) ) {
+		throw new Error( `Asset pack manifest version ${index.version} cannot carry aliases.` );
+	}
+	const memberGroups = new Map( index.assets.map( asset => [ asset.path.toLowerCase(), asset.group ] ) );
+	const seen = new Set();
+	for ( const alias of aliases ) {
+		assertClientPath( alias?.path, "alias path", root );
+		assertClientPath( alias.of, "alias target", root );
+		const key = alias.path.toLowerCase();
+		if ( memberPaths.has( key ) || seen.has( key ) ) {
+			throw new Error( `Asset pack manifest serves ${alias.path} twice; one path has one row.` );
+		}
+		seen.add( key );
+		const group = memberGroups.get( alias.of.toLowerCase() );
+		if ( group === undefined ) {
+			throw new Error( `Asset pack manifest alias ${alias.path} names ${alias.of}, which is no member row.` );
+		}
+		if ( group !== alias.group ) {
+			throw new Error(
+				`Asset pack manifest alias ${alias.path} (group ${alias.group}) names a member of group ${group}; aliases stay in their group.`
+			);
 		}
 	}
 }

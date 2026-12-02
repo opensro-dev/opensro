@@ -16,7 +16,6 @@
 		"cap110-weapons": "cache",
 		"catalogue-file-cache": "cache",
 		"catalogue-webp-cache": "cache",
-		"census-file-hash-cache.json": "cache",
 		"check-stamps": "cache",
 		"client-test-cache": "cache",
 		"client-warm-cache": "cache",

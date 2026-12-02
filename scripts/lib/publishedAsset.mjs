@@ -3,8 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as zlib from "node:zlib";
 import { CLIENT_PUBLIC_ROOT } from "./generatedRoot.mjs";
+import { indexedPaths, resolveIndexRows } from "../build/assetPackAliases.mjs";
 import {
-	ASSET_PACK_VERSION,
+	ASSET_PACK_INDEX_VERSIONS,
 	decodeStoredMember,
 	parsePackHeader as parsePackTable,
 	sameStoredForm,
@@ -102,8 +103,8 @@ export function readPackManifestSync( publicRoot = defaultPublicRoot ) {
 export function listPublishedAssetPathsSync( prefix, publicRoot = defaultPublicRoot ) {
 	const normalizedPrefix = normalizePublicPath( prefix, publicRoot ).replace( /\/+$/, "/" ).toLowerCase();
 	const values = new Set();
-	for ( const asset of loadPackIndex( publicRoot ).manifest.assets ) {
-		if ( asset.path.toLowerCase().startsWith( normalizedPrefix ) ) values.add( asset.path );
+	for ( const publicPath of indexedPaths( loadPackIndex( publicRoot ).manifest ) ) {
+		if ( publicPath.toLowerCase().startsWith( normalizedPrefix ) ) values.add( publicPath );
 	}
 	return [ ...values ].sort();
 }
@@ -114,7 +115,7 @@ function loadPackIndex( publicRoot ) {
 	if ( cached ) return cached;
 	const manifest = JSON.parse( readFileSync( manifestPath, "utf8" ) );
 	if (
-		manifest.version !== ASSET_PACK_VERSION || !Array.isArray( manifest.groups ) ||
+		!ASSET_PACK_INDEX_VERSIONS.includes( manifest.version ) || !Array.isArray( manifest.groups ) ||
 		!Array.isArray( manifest.assets )
 	) {
 		throw new Error( `Invalid asset-pack manifest: ${manifestPath}.` );
@@ -129,11 +130,14 @@ function loadPackIndex( publicRoot ) {
 	}
 	const value = {
 		manifest,
-		assetsByPath: new Map( manifest.assets.map( ( asset ) => [ asset.path.toLowerCase(), asset ] ) ),
+		// Every served path, an alias resolved to its member's row
+		// (assetPackAliases.mjs); the row's own path finds the pack member.
+		assetsByPath: resolveIndexRows( manifest ),
 		assetsByPackPath,
 		packsByPath: new Map( packs.map( ( pack ) => [ pack.path.toLowerCase(), pack ] ) )
 	};
-	if ( value.assetsByPath.size !== manifest.assets.length || value.packsByPath.size !== packs.length ) {
+	const servedCount = manifest.assets.length + (manifest.aliases ?? []).length;
+	if ( value.assetsByPath.size !== servedCount || value.packsByPath.size !== packs.length ) {
 		throw new Error( `Asset-pack manifest contains duplicate asset or pack paths: ${manifestPath}.` );
 	}
 	indexCache.set( manifestPath, value );

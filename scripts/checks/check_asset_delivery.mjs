@@ -15,6 +15,7 @@ decodes every member and checks its length and SHA-256.
 ===========================================================================
 */
 import { isAnimationCatalog, validateAssetDelivery } from "../build/assetDelivery.mjs";
+import { indexedPaths } from "../build/assetPackAliases.mjs";
 import { validatePackedFontAtlases } from "../build/assetPackPublication.mjs";
 import { gunzipSync } from "node:zlib";
 import { readPackManifestSync, readPublishedAssetBytesSync } from "../lib/publishedAsset.mjs";
@@ -32,7 +33,8 @@ const RUNTIME_EFFECT_CATALOGS = [
 const index = readPackManifestSync();
 validateAssetDelivery( index );
 await validatePackedFontAtlases( index );
-const published = new Set( index.assets.map( e => e.path.toLowerCase() ) );
+// Every served path, members and aliases (assetPackAliases.mjs).
+const published = new Set( indexedPaths( index ).map( publicPath => publicPath.toLowerCase() ) );
 
 /*
 ================
