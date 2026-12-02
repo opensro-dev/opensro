@@ -11,16 +11,18 @@ so every new worktree started cold and paid minutes before its first gate.
 
 The caches are content-addressed, so they can be shared safely. tsc's
 .tsbuildinfo stores paths relative to its own location and revalidates
-every input hash before trusting it; the execution graph is stored under
-a key that hashes every input (execution/flow.mjs). This module copies
-them between a checkout's temp/cache and one shared store,
-<main checkout>/.state/client-warm-cache:
+every input hash before trusting it. tsc reads and rewrites its buildinfo
+inside the checkout, so this module copies it between a checkout's
+temp/cache and one shared store, <main checkout>/.state/client-warm-cache:
 
 - seedWarmCaches: shared -> local, only files the checkout lacks. Runs
-  before a type-check (the `typecheck` script, verify-test-types.mjs) and,
-  for the execution graph alone, inside executionFlow() on a cache miss.
+  before a type-check (the `typecheck` script, verify-test-types.mjs).
 - publishWarmCaches: local -> shared once a check has paid the cold cost,
   so the next fresh worktree starts warm.
+
+The execution facts and graphs live in the same store but are read and
+written there directly (execution/facts.mjs, execution/flow.mjs): no
+checkout holds a copy of them.
 
 The .tsbuildinfo store sits under a key hashing the TypeScript version,
 the tsconfigs and every file under src/, tests/ and tools/. A checkout
@@ -101,8 +103,8 @@ export function warmCacheKey( base = root ) {
 ================
 copyAtomically
 
-Write-then-rename, the execution-flow cache's pattern: concurrent checks
-may seed or publish the same file at once, and a reader must never see a
+Write-then-rename: concurrent checks may seed or publish the same file at
+once, and a reader must never see a
 half-written cache.
 ================
 */
@@ -110,31 +112,6 @@ function copyAtomically( from, to ) {
 	fs.mkdirSync( path.dirname( to ), { recursive: true } );
 	const temporary = `${to}.${process.pid}.tmp`;
 	fs.copyFileSync( from, temporary );
-	fs.renameSync( temporary, to );
-}
-
-/*
-================
-linkAtomically
-
-copyAtomically for a file nobody writes in place: a hard link, so a
-worktree's execution graphs (about 0.6 GB on 2026-12-02) are one file
-with the store's, not a second copy per worktree. Safe only because
-execution/flow.mjs writes a graph to a temporary and renames it over the
-old one, which replaces the link instead of writing through it; a
-.tsbuildinfo, which tsc rewrites in place, is always copied. Falls back
-to a copy where a link is refused (another volume, a file system without
-links).
-================
-*/
-function linkAtomically( from, to ) {
-	fs.mkdirSync( path.dirname( to ), { recursive: true } );
-	const temporary = `${to}.${process.pid}.tmp`;
-	try {
-		fs.linkSync( from, temporary );
-	} catch {
-		fs.copyFileSync( from, temporary );
-	}
 	fs.renameSync( temporary, to );
 }
 
@@ -216,44 +193,11 @@ export function seedWarmCaches( base = root, store = sharedWarmCacheRoot() ) {
 				seeded++;
 			}
 		}
-		const sharedGraphs = path.join( store, "execution-flow" );
-		if ( fs.existsSync( sharedGraphs ) ) {
-			for ( const file of fs.readdirSync( sharedGraphs ) ) {
-				if ( !file.endsWith( ".json" ) ) continue;
-				const to = path.join( base, "temp", "cache", "execution-flow", file );
-				if ( !fs.existsSync( to ) ) {
-					linkAtomically( path.join( sharedGraphs, file ), to );
-					seeded++;
-				}
-			}
-		}
 		if ( seeded > 0 ) console.error( `warm-cache: seeded ${seeded} cache file(s) from ${store}` );
 	} catch ( error ) {
 		console.error( `warm-cache: seed skipped (${error.message}); running cold` );
 	}
 	return seeded;
-}
-
-/*
-================
-seedExecutionGraph
-
-The execution graph for one key, copied from the shared store into this
-checkout's cache. Returns the parsed graph, or null on any miss or
-failure (the caller then computes it, exactly as before this module).
-================
-*/
-export function seedExecutionGraph( base, key ) {
-	try {
-		const store = sharedWarmCacheRoot();
-		const from = path.join( store, "execution-flow", `${key}.json` );
-		if ( !fs.existsSync( from ) ) return null;
-		const to = path.join( base, "temp", "cache", "execution-flow", `${key}.json` );
-		if ( !fs.existsSync( to ) ) linkAtomically( from, to );
-		return JSON.parse( fs.readFileSync( to, "utf8" ) );
-	} catch {
-		return null;
-	}
 }
 
 /*
@@ -275,18 +219,6 @@ export function publishWarmCaches( base = root, store = sharedWarmCacheRoot() ) 
 				copyAtomically( from, to );
 				published++;
 				pruneBuildinfos( store, name );
-			}
-		}
-		const localGraphs = path.join( base, "temp", "cache", "execution-flow" );
-		if ( fs.existsSync( localGraphs ) ) {
-			for ( const file of fs.readdirSync( localGraphs ) ) {
-				if ( !file.endsWith( ".json" ) ) continue;
-				const from = path.join( localGraphs, file );
-				const to = path.join( store, "execution-flow", file );
-				if ( isNewer( from, to ) ) {
-					linkAtomically( from, to );
-					published++;
-				}
 			}
 		}
 		if ( published > 0 ) console.error( `warm-cache: published ${published} cache file(s) to ${store}` );

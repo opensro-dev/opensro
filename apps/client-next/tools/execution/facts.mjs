@@ -428,18 +428,21 @@ function factsStore() {
 ================
 readStored
 
-The stored facts for a key, or null on a miss or an unreadable entry. A
-hit is a use of both the key and its facts: the prune rules evict by last
-use, not first write, so what every run reads is the last to go.
+The stored entry for a key, or null on a miss or an unreadable entry. A
+hit is a use of both the key and its entry: the prune rules evict by last
+use, not first write, so what every run reads is the last to go. With a
+file, the entry answers only for that file (a facts entry names it); the
+execution graph store (flow.mjs) reads without one.
 ================
 */
+/** @param {string} store @param {string} key @param {string} [file] */
 export function readStored( store, key, file ) {
 	try {
 		const pointer = path.join( store, KEYS_FOLDER, key );
 		const digest = fs.readFileSync( pointer, "utf8" );
 		const entry = path.join( store, FACTS_FOLDER, `${digest}.json` );
 		const facts = JSON.parse( fs.readFileSync( entry, "utf8" ) );
-		if ( facts?.file !== file ) return null;
+		if ( file !== undefined && facts?.file !== file ) return null;
 		const now = new Date();
 		fs.utimesSync( pointer, now, now );
 		fs.utimesSync( entry, now, now );

@@ -22,7 +22,8 @@ root).
   served through Playwright). Add an explicit instrumentation hook instead.
 - `execution-contract.json` is the reviewed source of truth for capabilities,
   frame order and disposal order. The resolved graph is a derived artifact
-  (`temp/artifacts/execution/execution-map.json`); never commit it.
+  (`node tools/execution/map.mjs --map` writes
+  `temp/artifacts/execution/execution-map.json`); never commit it.
 
 ## Degraded reports
 
