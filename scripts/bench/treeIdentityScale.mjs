@@ -31,6 +31,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stateRootOf } from "../lib/generatedRoot.mjs";
 
 const SCRIPTS_ROOT = fileURLToPath( new URL( "../", import.meta.url ) );
 const FILES_PER_FOLDER = 1000;
@@ -82,10 +83,10 @@ async function fixture( scratch, count ) {
 	}
 	// Any earlier ledger (an older format, a previous run) goes: the cold
 	// settle below is part of the fixture, not of a measurement.
-	await rm( path.join( root, ".state" ), { recursive: true, force: true } );
+	await rm( stateRootOf( root ), { recursive: true, force: true } );
 	const cold = settle( root, null );
 	await writeFile(
-		path.join( root, ".state", "variant-stamp.json" ),
+		path.join( stateRootOf( root ), "variant-stamp.json" ),
 		JSON.stringify( { format: "sro-variant-stamp", inputs: { count }, version: 1 } )
 	);
 	return { root, cold };

@@ -895,7 +895,7 @@ class Runner:
 	# ================
 	def begin(self, force: bool = False):
 		# Code keys, the tree check, repair and rollback: one action.
-		with action_deadline.Watch("begin", self.variant / ".state"):
+		with action_deadline.Watch("begin", tree_state_root(self.variant)):
 			return self.begin_action(force)
 
 	def begin_action(self, force: bool = False):
@@ -1094,7 +1094,7 @@ class Runner:
 			profiler = cProfile.Profile()
 			profiler.enable()
 		try:
-			with action_deadline.Watch(name, self.variant / ".state"):
+			with action_deadline.Watch(name, tree_state_root(self.variant)):
 				build_progress.begin_step(name)
 				try:
 					value, how = self.settle_step(index)
@@ -1265,7 +1265,7 @@ class Runner:
 	# ================
 	def finish(self):
 		# The journal, the settle and the content ledger's commit: one action.
-		with action_deadline.Watch("finish", self.variant / ".state"):
+		with action_deadline.Watch("finish", tree_state_root(self.variant)):
 			return self.finish_action()
 
 	def finish_action(self):
