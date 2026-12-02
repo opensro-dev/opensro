@@ -833,6 +833,74 @@ func TestCloneCharacterStagedSharesQuietInventoryRows(t *testing.T) {
 
 /*
 ================
+TestStagedInventoryRowEqualityAgreesWithDeepEqual
+
+The staged clone shares a row the compiled comparison (inventoryRowEqual)
+calls unmoved; that answer must be reflect.DeepEqual's, or a share can
+cross a write the clone was made to keep out. Every field DeepEqual
+reads is moved in turn, then the two children it reads through.
+================
+*/
+func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
+	base := InventoryRow{
+		RecordID: 9, Slot: 3, RefObjID: 44, Codename: "ITEM_BENCH", TypeFlags: 5,
+		Plus: 2, VarianceBits: "v", Durability: 30, StackCount: 4, Data: 6,
+		ForgeBound: true, EarnedBought: true, RentExpiresUnix: 77,
+		TradeOwner: "owner", MagicOptions: []uint64{1, 2},
+	}
+	moves := []func(*InventoryRow){
+		func(r *InventoryRow) { r.RecordID++ },
+		func(r *InventoryRow) { r.Slot++ },
+		func(r *InventoryRow) { r.RefObjID++ },
+		func(r *InventoryRow) { r.Codename = "ITEM_OTHER" },
+		func(r *InventoryRow) { r.TypeFlags++ },
+		func(r *InventoryRow) { r.Plus++ },
+		func(r *InventoryRow) { r.VarianceBits = "w" },
+		func(r *InventoryRow) { r.Durability++ },
+		func(r *InventoryRow) { r.StackCount++ },
+		func(r *InventoryRow) { r.Data++ },
+		func(r *InventoryRow) { r.ForgeBound = false },
+		func(r *InventoryRow) { r.EarnedBought = false },
+		func(r *InventoryRow) { r.RentExpiresUnix++ },
+		func(r *InventoryRow) { r.TradeOwner = "other" },
+		func(r *InventoryRow) { r.MagicOptions = nil },
+		func(r *InventoryRow) { r.MagicOptions = []uint64{} },
+		func(r *InventoryRow) { r.MagicOptions = []uint64{1, 3} },
+		func(r *InventoryRow) { r.MagicOptions = []uint64{1, 2, 3} },
+		func(r *InventoryRow) { r.Summon = &CharacterCOS{} },
+		func(r *InventoryRow) { r.LinkedStorage = &COSContainer{} },
+	}
+	for i, move := range moves {
+		other := base
+		other.MagicOptions = append([]uint64{}, base.MagicOptions...)
+		move(&other)
+		if got, want := inventoryRowEqual(&base, &other), reflect.DeepEqual(base, other); got != want {
+			t.Fatalf("move %d: compiled %v, DeepEqual %v", i, got, want)
+		}
+		if inventoryRowEqual(&base, &other) {
+			t.Fatalf("move %d: a moved row compares equal", i)
+		}
+	}
+	if !inventoryRowEqual(&base, &base) {
+		t.Fatal("a row differs from itself")
+	}
+	// A summon's insides ride the DeepEqual fallback, both ways.
+	summoned := base
+	summoned.Summon = &CharacterCOS{GID: 5}
+	twin := summoned
+	twin.Summon = &CharacterCOS{GID: 5}
+	if !inventoryRowEqual(&summoned, &twin) {
+		t.Fatal("rows with equal summons compare unequal")
+	}
+	changed := summoned
+	changed.Summon = &CharacterCOS{GID: 6}
+	if inventoryRowEqual(&summoned, &changed) {
+		t.Fatal("rows with different summons compare equal")
+	}
+}
+
+/*
+================
 BenchmarkCloneCharacterStagedInventoryChurn
 
 The staged copy of a 120-row bag when one row moved since the previous
