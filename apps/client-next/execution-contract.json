@@ -3035,9 +3035,36 @@
 			"consumer": "src/engine/runtime/ui/hud/v1696-resources.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",
 			"functions": ["request", "take"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-windows.ts",
+			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
+			"functions": ["createResLayoutWindow"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-windows.ts",
+			"provider": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",
+			"functions": ["request", "take"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-windows.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": ["v1696", "revision"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-windows.ts",
+			"provider": "src/engine/runtime/ui/hud/window-placement.ts",
+			"functions": ["frame"]
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/runtime/ui/hud/v1696-windows.ts",
+			"expression": "deps.skin.text",
+			"function": "window",
+			"kind": "callback",
+			"reason": "The layout window resolves its authored text through the interface skin owner."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/collection-book-view.ts",
 			"expression": "copy",
