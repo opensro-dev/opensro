@@ -25,6 +25,7 @@ import arabia_import as arabia  # noqa: E402
 import battle_arena_import as battle_arena  # noqa: E402
 import cap110_monsters as cap110  # noqa: E402
 import colosseum_import as colosseum  # noqa: E402
+from content_imports import require_native_tree  # noqa: E402
 import constantinople_import as constantinople  # noqa: E402
 import export_world_import as export_world  # noqa: E402
 import gears_stone_import as gears  # noqa: E402
@@ -135,6 +136,7 @@ class TestShardBands(unittest.TestCase):
 			self.assertIn(arabia.SKILL_SHARD, manifest)
 
 	def test_winter_off_leaves_the_muhan_shards(self):
+		require_native_tree(self)
 		# The winter layer runs after Muhan in variant_later_layers, so
 		# its off path must not touch what Muhan just staged. Since #4925
 		# that path is "no v1.696 client", not the event switch, so the

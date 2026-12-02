@@ -10,9 +10,9 @@ reason, instead of having their native numbers edited.
 
 ===========================================================================
 */
-import { EXPANDED_BUILD } from "../../../../scripts/lib/expandedBuild.mjs";
+import { CONTENT_IMPORTS, EXPANDED_BUILD } from "../../../../scripts/lib/expandedBuild.mjs";
 
-export { EXPANDED_BUILD };
+export { CONTENT_IMPORTS, EXPANDED_BUILD };
 export const NATIVE_ONLY = {
 	skip: EXPANDED_BUILD ? "native census: this build adds the Alexandria and cap-110 content" : false
 };
