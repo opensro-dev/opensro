@@ -88,17 +88,20 @@ const OUTDOOR_SCHEMA_VERSION = 1;
 const OUTDOOR_BYTE_CODE = [
 	// A region: its bundle and published bytes, and the tiles and public
 	// paths its record keeps of them.
-	[ "buildOutdoorWorldRegionResources.mjs", [ "generateOutdoorRegionBundle", "outdoorRegionRecordFields" ] ],
+	{
+		file: "buildOutdoorWorldRegionResources.mjs",
+		names: [ "generateOutdoorRegionBundle", "outdoorRegionRecordFields" ]
+	},
 	// The catalogues every bundle and the object store resolve through.
-	[ "jmx/index.mjs", [ "readJmxMapObjectInfo", "readJmxMapTileCatalog" ] ],
+	{ file: "jmx/index.mjs", names: [ "readJmxMapObjectInfo", "readJmxMapTileCatalog" ] },
 	// The render store: its textures and its document.
-	[ "outdoorSharedStores.mjs", [ "publishSharedRenderImages", "sharedRenderResources" ] ],
+	{ file: "outdoorSharedStores.mjs", names: [ "publishSharedRenderImages", "sharedRenderResources" ] },
 	// The object store: which objects the sectors place, what is asked of
 	// the resource builder, and the mesh files, index and collision
 	// resources made of its answer.
-	[
-		"outdoorSharedStores.mjs",
-		[
+	{
+		file: "outdoorSharedStores.mjs",
+		names: [
 			"collectOutdoorObjectUsage",
 			"outdoorObjectDefinitions",
 			"outdoorObjectResourceRequest",
@@ -109,8 +112,8 @@ const OUTDOOR_BYTE_CODE = [
 			"objectResourceIndex",
 			"collisionResourcesFromIndex"
 		]
-	],
-	[ "objects/buildTitleSectorObjectResources.mjs", [ "buildTitleSectorObjectResources" ] ]
+	},
+	{ file: "objects/buildTitleSectorObjectResources.mjs", names: [ "buildTitleSectorObjectResources" ] }
 ];
 
 // Open stores by records root: one connection a process and root.
@@ -1120,7 +1123,7 @@ the claim audit's path walker cost 2,123 regions (#5087).
 export async function outdoorBuilderHash( extractedRootPath ) {
 	const directory = path.dirname( fileURLToPath( import.meta.url ) );
 	const byteCode = await exportsCodeHash(
-		OUTDOOR_BYTE_CODE.map( ( [file, names] ) => ({ file: path.join( directory, file ), names }) )
+		OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( directory, file ), names }) )
 	);
 	const layerTable = await readFile( path.join( extractedRootPath, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
 		( error ) => {
