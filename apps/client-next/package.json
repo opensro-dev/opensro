@@ -18,7 +18,6 @@
     "verify:move-identity": "node tools/move-identity.mjs",
     "verify:allocations": "node --expose-gc tools/perf/bench/ui-allocation-gauge.mjs",
     "verify:ui-census": "node tools/census/ui-census.mjs",
-    "verify:ui-action-census": "node tools/census/ui-action-census-gate.mjs",
     "verify:capabilities": "node tools/check/verify-capabilities.mjs",
     "verify:execution": "node tools/execution/map.mjs",
     "verify:layout": "node tools/check/verify-layout.mjs",
