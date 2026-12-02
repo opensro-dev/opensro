@@ -74,7 +74,7 @@ makes the race step independent of how the gate was launched.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -136,6 +136,15 @@ const VULNERABILITY_DATABASE_KEY_MS = 15 * 60 * 1000;
 const vulnerabilityDatabaseKeyPath = checkoutStatePath( rebuildRoot, "check-stamps", "vulndb-index.json" );
 // Built on first use by goEnvironment().
 let goEnvironmentValue;
+// toolModules are the Go modules nested under the server module that carry
+// code and tests of their own (the lint tool module only pins a tool). A
+// `./...` pattern stops at a module boundary, so the module's own steps
+// never reach them: each gets a vet and a test step run inside it. Without
+// them the tick budget tool's tests ran in no gate, and a branch that
+// touched it failed the changed scope on "main module does not contain
+// package".
+const toolModules = [ "tools/tickbudget" ];
+const SERVER_MODULE = "apps/server";
 const racePackages = [
 	"./internal/agent/api",
 	"./internal/agent/server",
@@ -171,6 +180,7 @@ const stepEnvironment = "=env " +
 // Step file selections, as repository-relative paths.
 const isModuleGo = ( file ) => file.endsWith( ".go" ) || file === "apps/server/go.mod" || file === "apps/server/go.sum";
 const isLintTool = ( file ) => file.startsWith( "apps/server/tools/golangci-lint/" );
+const isToolModuleFile = ( module ) => ( file ) => file.startsWith( `${SERVER_MODULE}/${module}/` );
 const isFormatted = ( file ) =>
 	file.endsWith( ".go" ) && (file.startsWith( "apps/server/cmd/" ) || file.startsWith( "apps/server/internal/" ));
 const isScannedGo = ( file ) =>
@@ -274,7 +284,8 @@ const steps = selectSteps(
 			accept: matchesDeclaredServerContract,
 			select: ( file ) => isModuleGo( file ) || file === "apps/server/config/compatibility.json",
 			keys: [ toolchain, stepEnvironment ]
-		}
+		},
+		...toolModules.flatMap( toolModuleSteps )
 	] )
 );
 
@@ -478,11 +489,56 @@ function readBudgetLedger() {
 
 /*
 ================
+toolModuleSteps
+
+One nested tool module's own steps, run inside it. toolModule marks them
+for the changed scope, which keeps them only when that module changed.
+================
+*/
+function toolModuleSteps( module ) {
+	const step = ( label, args ) => ({
+		label: `${label} (${module})`,
+		command: "go",
+		args: [ "-C", module, ...args ],
+		select: isToolModuleFile( module ),
+		keys: [ toolchain, stepEnvironment ],
+		toolModule: module
+	});
+	return [
+		step( "tool vet", [ "vet", "./..." ] ),
+		step( "tool tests", [ "test", ...(testCache ? [] : [ "-count=1" ]), "./..." ] )
+	];
+}
+
+/*
+================
+nestedModuleOf
+
+The module nested under the server module that holds a repository-relative
+file, as a path relative to the server module; "" when the file is the
+server module's own. The nearest go.mod above the file decides.
+================
+*/
+function nestedModuleOf( file ) {
+	let directory = path.posix.dirname( file );
+	while ( directory.startsWith( `${SERVER_MODULE}/` ) ) {
+		if ( existsSync( path.join( rebuildRoot, directory, "go.mod" ) ) ) {
+			return directory.slice( SERVER_MODULE.length + 1 );
+		}
+		directory = path.posix.dirname( directory );
+	}
+	return "";
+}
+
+/*
+================
 changedGoPackages
 
 The module's packages (as ./dir) that hold a .go file changed since the
-merge base with origin/main, committed, staged, unstaged or untracked, and
-whether go.mod, go.sum or the lint tool module changed.
+merge base with origin/main, committed, staged, unstaged or untracked;
+the tool modules that hold one; and whether go.mod, go.sum or the lint
+tool module changed. A file of a nested module is never a package of the
+server module.
 ================
 */
 function changedGoPackages() {
@@ -497,18 +553,19 @@ function changedGoPackages() {
 		...git( [ "ls-files", "--others", "--exclude-standard", "--", "apps/server" ] )
 	] );
 	const packages = new Set();
+	const tools = new Set();
 	for ( const file of files ) {
-		if ( !file.endsWith( ".go" ) ) continue;
-		try {
-			statSync( path.join( rebuildRoot, file ) );
-		} catch {
-			continue; // deleted: its package's other files still count if changed
-		}
-		packages.add( "./" + path.posix.dirname( file.slice( "apps/server/".length ) ) );
+		// A deleted file is skipped: its package's other files still count
+		// if they changed.
+		if ( !file.endsWith( ".go" ) || !existsSync( path.join( rebuildRoot, file ) ) ) continue;
+		const nested = nestedModuleOf( file );
+		if ( nested === "" ) packages.add( "./" + path.posix.dirname( file.slice( `${SERVER_MODULE}/`.length ) ) );
+		if ( toolModules.includes( nested ) ) tools.add( nested );
 	}
 	return {
 		base,
 		packages: [ ...packages ].sort(),
+		tools: [ ...tools ].sort(),
 		goMod: files.has( "apps/server/go.mod" ) || files.has( "apps/server/go.sum" ),
 		lintTool: [ ...files ].some( isLintTool )
 	};
@@ -527,9 +584,11 @@ function scopeSteps( steps ) {
 	if ( !changedScope ) return steps;
 	const changed = changedGoPackages();
 	console.log(
-		`server gates: changed scope since ${changed.base.slice( 0, 9 )}: ${changed.packages.length} packages`
+		`server gates: changed scope since ${changed.base.slice( 0, 9 )}: ${changed.packages.length} packages` +
+			(changed.tools.length ? `, tool modules ${changed.tools.join( ", " )}` : "")
 	);
-	if ( changed.packages.length === 0 ) return [];
+	const toolSteps = steps.filter( ( step ) => changed.tools.includes( step.toolModule ) );
+	if ( changed.packages.length === 0 ) return toolSteps;
 	const testPackages = [ ...new Set( [ ...changed.packages, "./internal/gates" ] ) ];
 	const raced = racePackages.filter( ( pkg ) => changed.packages.includes( pkg ) );
 	const scoped = [ { label: "build", command: "go", args: [ "build", "./..." ], select: () => true, keys: [] } ];
@@ -566,7 +625,7 @@ function scopeSteps( steps ) {
 				break; // govulncheck and the release contract: the full gate's
 		}
 	}
-	return scoped;
+	return [ ...scoped, ...toolSteps ];
 }
 
 /*
