@@ -306,6 +306,7 @@ import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
+import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createCosHud } from "./hud/cos-hud";
@@ -2066,6 +2067,9 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (v1.696 interface, #5118): the later party summon
 	// window's view owner; nothing is built while its layout is away.
 	const partySummonV1696 = createPartySummonV1696Views();
+	// Port-only, not native (v1.696 interface, #5118): the later party move
+	// window's view owner; nothing is built while its layout is away.
+	const reversePartyV1696 = createReversePartyV1696Views();
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
@@ -11617,7 +11621,10 @@ export function createUi( ports: UiPorts ) {
 			const guideNeeded = next.session?.phase === "world";
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
-			if ( v1696Resources.step( skin.v1696() ) ) dirty = true;
+			// The skin under its own name: the skin window's state shadows
+			// `skin` inside the step's frame scope.
+			const interfaceSkin = skin;
+			if ( v1696Resources.step( interfaceSkin.v1696() ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -15673,6 +15680,12 @@ export function createUi( ports: UiPorts ) {
 					caveMaps: minimapResources.caveMaps(),
 					mapTeleport,
 					reverseScrollHud,
+					// Port-only, not native (v1.696 interface, #5118): the
+					// renewal world map chrome (worldmapguide_renewal.2dt),
+					// with its quest row's own note.
+					later: interfaceSkin.v1696() ?
+						{ questNote: interfaceSkin.text( "UIIT_STT_WORLDMAP_LEVEL_QUEST_LIST", "" ) } :
+						null,
 					text,
 					resources,
 					paths,
@@ -19688,42 +19701,77 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				if ( reverseScrollHud.party() ) {
 					controls = drawFrame.controls = [];
 					const members = (game?.social?.members ?? []).filter( member => member.id !== game?.localGid );
-					const admission = beginWindow(),
-						box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
-					blocks.push( full );
-					paths.push( ...partyProposalAssets() );
-					quads.push(
-						...frameRing(
-							box.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
-							full
-						)
-					);
-					quads.push( ...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
-					quads.push(
-						...text.quads( hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ), box.title, full, white, {
-							hAlign: 1,
-							vAlign: 0
-						} )
-					);
-					members.forEach( ( member, index ) => {
-						authoredLabeledButton(
-							reverseReturnButton( box.points[index]! ),
-							0,
-							0,
-							"reverse-party:" + member.id,
-							member.name
+					// Port-only, not native (v1.696 interface, #5118): the
+					// later party move window, ui_return.2dt (loaded by
+					// 0x809760, string ref 0x809787), centred and modal as
+					// the v1.150 posture is.
+					const later = interfaceSkin.v1696() ? v1696Resources.resUiWindow( "ui_return" ) : null;
+					if ( later ) {
+						const admission = beginWindow(), [, , width, height] = later.root.rect;
+						const x = Math.max( 0, Math.floor( (w - width) / 2 ) ),
+							y = Math.max( 0, Math.floor( (h - height) / 2 ) );
+						blocks.push( full );
+						reversePartyV1696.view( later ).draw( drawFrame, {
+							x,
+							y,
+							copy: ( key: string ) => interfaceSkin.text( key, hudCopy( key ) ),
+							rows: members.map( member => ({
+								gid: member.id,
+								name: member.name,
+								// The zone name the party matching window derives:
+								// the regioncode's zone text by sector key.
+								region: hudData?.zones[(hudData?.regionCodes[String( member.region )] ?? "") + "_01"] ??
+									"",
+								leader: member.id === game?.social?.leader
+							}) )
+						} );
+						endWindow( admission, "reverse-party" );
+					} else {
+						const admission = beginWindow(),
+							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
+						blocks.push( full );
+						paths.push( ...partyProposalAssets() );
+						quads.push(
+							...frameRing(
+								box.frame,
+								MESSAGE_FRAME,
+								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								full
+							)
 						);
-					} );
-					authoredLabeledButton(
-						reverseReturnButton( box.refuse ),
-						0,
-						0,
-						"reverse-window-close",
-						hudCopy( "UIIT_CTL_CANCEL" )
-					);
-					endWindow( admission, "reverse-party" );
+						quads.push(
+							...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full )
+						);
+						quads.push(
+							...text.quads(
+								hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_PARTY_MOVE" ),
+								box.title,
+								full,
+								white,
+								{
+									hAlign: 1,
+									vAlign: 0
+								}
+							)
+						);
+						members.forEach( ( member, index ) => {
+							authoredLabeledButton(
+								reverseReturnButton( box.points[index]! ),
+								0,
+								0,
+								"reverse-party:" + member.id,
+								member.name
+							);
+						} );
+						authoredLabeledButton(
+							reverseReturnButton( box.refuse ),
+							0,
+							0,
+							"reverse-window-close",
+							hudCopy( "UIIT_CTL_CANCEL" )
+						);
+						endWindow( admission, "reverse-party" );
+					}
 				}
 				// Later-native (#3903): the user settings window the box's
 				// user row opens (v1.696 CNIFReversePortalUserSave, 0x2cb).
@@ -23061,7 +23109,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				================
 				*/
 				function exchangeWindow() {
-					const state = game?.exchange, root = hudData?.root.GDR_EXCHANGE, page = hudData?.windows.ifexchange;
+					const state = game?.exchange;
+					// Port-only, not native (v1.696 interface, #5118): the later
+					// window's size and page: the v1.696 ginterface root
+					// (GDR_EXCHANGE, 365x500) with the later resinfo page
+					// (resinfo\ifexchange.txt) when both are loaded, else the
+					// v1.150 pair unchanged. Asked for only while an exchange
+					// is open.
+					const later = state?.open && interfaceSkin.v1696() ? v1696Resources.window( "ifexchange" ) : null,
+						laterRoot = later ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
+						laterPage = !!(later && laterRoot);
+					const root = laterPage ? laterRoot : hudData?.root.GDR_EXCHANGE,
+						page = laterPage ? later : hudData?.windows.ifexchange;
 					if ( !state?.open || !root || !page ) {
 						exchangeHud.reset();
 						if ( goldDialog === "exchange" ) {
@@ -23090,7 +23149,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( root.text ) + (partner ? " - " + partner.name : ""),
 						"exchange-close"
 					);
-					nativePage( page, px, py, [ 11, 12, 15 ] );
+					// Port-only, not native (v1.696 interface, #5118): under the
+					// later page also skip its two runtime-state arts, records 153
+					// (GDR_EXCHANGE_USER_NAME, effect\icon\icon_effect1) and 155
+					// (GDR_EXCHANGE_USER_VISUAL_EFFECT, ch_red 128x128): their
+					// trigger is not traced, so the port leaves them out. The
+					// visual boxes and the text box draw as their authored
+					// chrome, empty (Open item).
+					nativePage( page, px, py, laterPage ? [ 11, 12, 15, 153, 155 ] : [ 11, 12, 15 ] );
 					for ( const id of [ 13, 14 ] ) authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
 					for (
 						const [rows, base, mine, locked] of [

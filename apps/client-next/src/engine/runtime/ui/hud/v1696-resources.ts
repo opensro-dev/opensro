@@ -51,13 +51,17 @@ export const V1696_WINDOW_LAYOUTS = [
 	"ifitemmallusepoint",
 	"ifitemmallconfirmslot",
 	"ifghachaselectwnd",
-	"ifcosinfo"
+	"ifcosinfo",
+	// Port-only, not native (v1.696 interface, #5118): the later exchange window.
+	"ifexchange"
 ] as const;
 export const V1696_WINDOW_RES_UI = [
 	"stallnetwork",
 	"nifstallnetworkmsgbox",
 	// Port-only, not native (v1.696 interface, #5118): summon party layout.
-	"nifsummonpartyuserwnd"
+	"nifsummonpartyuserwnd",
+	// Port-only, not native (v1.696 interface, #5118): the later party move window.
+	"ui_return"
 ] as const;
 const FIRST_WINDOW_SLOT = FIRST_LAYOUT_SLOT + V1696_HUD_LAYOUTS.length;
 /*

@@ -18,8 +18,8 @@ a scan over the whole graph or contract.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { main, root } from "./project.mjs";
-import { executionFlow } from "./execution/flow.mjs";
+import { main, root } from "../project.mjs";
+import { executionFlow } from "../execution/flow.mjs";
 import { rules } from "./verify-capabilities.mjs";
 
 const RUNTIME = "src/engine/runtime/runtime.ts";

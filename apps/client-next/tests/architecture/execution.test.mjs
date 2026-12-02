@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { root, ts, visit } from "../../tools/project.mjs";
 import { executionFlow } from "../../tools/execution/flow.mjs";
-import { verifyExecution } from "../../tools/verify-execution.mjs";
+import { verifyExecution } from "../../tools/check/verify-execution.mjs";
 import { serializeExecutionMap } from "../../tools/execution/map.mjs";
 import { defined } from "../helpers/defined.mjs";
 let applicationGraph;

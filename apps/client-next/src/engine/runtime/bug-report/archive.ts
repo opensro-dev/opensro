@@ -15,6 +15,7 @@ media; saving a new report drops the oldest ones first.
 */
 import type { BugReportField } from "@/engine/contracts/bug-report";
 import { zipStore, type ZipFile } from "@/engine/foundation/archive/zip";
+import { DEVICE_PHASES, DEVICE_START_STAGES } from "@/engine/foundation/rendering/device-start";
 import { MAX_ERROR_FRAMES, MOVEMENT_ERROR_CODES, REFUSAL_OTHER, REFUSAL_REASONS, UI_CONTROL_PREFIX } from "./journal";
 import {
 	GPU_TOKEN_PATTERN,
@@ -113,6 +114,7 @@ const SHARED_ENVIRONMENT_FIELDS = [
 	"replay",
 	"gpu",
 	"gpuAllocations",
+	"renderer",
 	"previousPage"
 ] as const;
 const SHARED_MOVEMENT_FIELDS = [
@@ -334,7 +336,11 @@ const TECHNICAL_FIELDS = new Set( [
 	"bufferBytes",
 	"textures",
 	"textureBytes",
-	"secondsSinceLastBeat"
+	"secondsSinceLastBeat",
+	"devicePhase",
+	"startStage",
+	"devicesStarted",
+	"deviceAgeMs"
 ] );
 const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	kind: [
@@ -419,7 +425,10 @@ const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	refusal: [ ...new Set( [ ...REFUSAL_REASONS.map( ( [, reason] ) => reason ), REFUSAL_OTHER ] ) ],
 	// The adapter features and degraded compute pipelines gpu-facts.ts names.
 	features: reportedGpuFeatures(),
-	degradedPipelines: reportedDegradedPipelines()
+	degradedPipelines: reportedDegradedPipelines(),
+	// The renderer's device phase and start leg (device-start.ts, #5174).
+	devicePhase: DEVICE_PHASES,
+	startStage: DEVICE_START_STAGES
 };
 // Strings a field may carry by shape rather than by list: a UI control's
 // scheme prefix (journal.ts uiControl), never free text.

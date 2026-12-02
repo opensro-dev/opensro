@@ -4,7 +4,7 @@
 ui-action-census.mjs - every published control id, activated and recorded
 
 The action half of the ui.ts wave-0 census (#2515; the static half is
-tools/ui-census.mjs). For every scene in the catalogue below - the world
+tools/census/ui-census.mjs). For every scene in the catalogue below - the world
 HUD, every registered panel, and the service windows the panel sweep
 opens - the census settles a fresh fixture, reads the published control
 ids, and activates each one, recording the outcome: the session commands
@@ -31,7 +31,7 @@ difference. On an expanded build (scripts/lib/expandedBuild.mjs: the
 Alexandria variant, Arabia's map guide rows) the published controls hold
 more than the native table, so the check there requires every committed
 scene, control and row to survive unchanged and lets added ones pass. Scenes build in parallel worker processes (`--scene <name>`
-runs one scene and prints its row), capped by census/workers.mjs so two
+runs one scene and prints its row), capped by workers.mjs so two
 checks on one PC cannot fan out into memory exhaustion (#2766); nothing
 in ui.ts moves under this tool.
 
@@ -44,21 +44,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
-import { pngSize } from "./census-reads.mjs";
-import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
-import "../tests/helpers/native-source-loader.mjs";
-import { censusWorkerCount } from "./census/workers.mjs";
-import { root } from "./project.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { pngSize } from "./reads.mjs";
+import { censusTable, censusText, censusVerdict } from "./verdict.mjs";
+import "../../tests/helpers/native-source-loader.mjs";
+import { censusWorkerCount } from "./workers.mjs";
+import { root } from "../project.mjs";
 
-const { createUi } = await import( "../src/engine/runtime/ui/ui.ts" );
-const { uiPanels } = await import( "../src/engine/foundation/ui/panels.ts" );
-const { emptyStall, stallRequest } = await import( "../src/engine/foundation/gameplay/stall.ts" );
-const { fortressPacket } = await import( "../src/engine/foundation/gameplay/fortress.ts" );
+const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
+const { uiPanels } = await import( "../../src/engine/foundation/ui/panels.ts" );
+const { emptyStall, stallRequest } = await import( "../../src/engine/foundation/gameplay/stall.ts" );
+const { fortressPacket } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { fortressProductionQuery } = await import(
-	"../src/engine/foundation/gameplay/fortress-production.ts"
+	"../../src/engine/foundation/gameplay/fortress-production.ts"
 );
-const { academyBootstrap } = await import( "../src/engine/foundation/gameplay/academy.ts" );
+const { academyBootstrap } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 
 const CENSUS_PATH = path.join( root, "tests/runtime/ui-action-census.json" );
 const KEYS = [ "Escape", "Enter", "F1", "F2", "F3", "F4", "KeyR" ];

@@ -333,7 +333,8 @@
     "src/engine/runtime/ui/hud/v1696-resources.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/res-layout/res-layout.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/party-summon-v1696.ts": "src/engine/runtime/ui/ui.ts"
+    "src/engine/runtime/ui/hud/party-summon-v1696.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/reverse-party-v1696.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",
