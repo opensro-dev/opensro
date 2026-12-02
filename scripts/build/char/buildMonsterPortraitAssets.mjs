@@ -65,6 +65,9 @@ const RENDERER_CLOSURE_FORMAT = "sro-portrait-renderer-closure";
 // What a closure file that no longer exists hashes as.
 const MISSING_FILE = Buffer.from( "\0missing\0" );
 export const MONSTER_PORTRAIT_SIZE = 384;
+// A cached or published still at or under this many bytes is a torn write,
+// not a PNG: the family and its cache check treat it as absent.
+const MIN_STILL_BYTES = 100;
 const STILL_TIMEOUT_MS = 45000;
 // Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
 // page's rate with identical bytes, and eight no faster (#4337).
@@ -632,15 +635,41 @@ async function readJsonOrNull( file ) {
 
 /*
 ================
-buildMonsterPortraitAssets
+portraitsNeedViewer
 
-options.beforeViewer runs once before the viewer starts, which is only on
-the first still the cache cannot serve: the full build passes its early
-pack pass (the viewer reads packed assets), so a fully cached build packs
-nothing early. A focused run passes none; the last build's packs stand.
+Whether this tree has a drawable reference whose still the cache cannot
+serve under the current fingerprint: only then does the family start the
+viewer, which reads packed assets, so only then does the full build pack
+early (looseFamilies.mjs produceAllFamilies). Asked right before the
+family runs, over the same inputs it reads.
 ================
 */
-export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
+export async function portraitsNeedViewer() {
+	const manifest = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
+	const closure = await readRendererClosure();
+	const fingerprint = await monsterPortraitRendererFingerprint( manifest, readPortraitAsset, { closure } );
+	for ( const row of monsterPortraitReferences( manifest ).filter( portraitRowDrawable ) ) {
+		if ( !await cachedStillExists( fingerprint, row.refObjId ) ) return true;
+	}
+	return false;
+}
+
+/*
+================
+cachedStillExists
+================
+*/
+async function cachedStillExists( fingerprint, refObjId ) {
+	const file = path.join( CACHE_ROOT, monsterPortraitCacheKey( fingerprint, refObjId ) + ".png" );
+	return stat( file ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false );
+}
+
+/*
+================
+buildMonsterPortraitAssets
+================
+*/
+export async function buildMonsterPortraitAssets() {
 	const manifestData = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
 	const references = monsterPortraitReferences( manifestData );
 	const closure = await readRendererClosure();
@@ -660,7 +689,6 @@ export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
 	================
 	*/
 	async function startViewer() {
-		await beforeViewer?.();
 		// The workspace's one Vite (the root package declares it). A literal
 		// specifier: a computed one made the code key take this module whole
 		// (scriptReach.mjs), so any unused export here reran every caller.
@@ -715,7 +743,7 @@ export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
 					CACHE_ROOT,
 					monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png"
 				);
-				return await stat( cacheFile ).then( value => value.size > 100 ).catch( () => false ) ?
+				return await stat( cacheFile ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ?
 					await readFile( cacheFile ) :
 					null;
 			},
@@ -736,7 +764,7 @@ export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
 				const published = publishedIndex.get( row.refObjId );
 				if ( !published ) return null;
 				const file = containedPublicFile( publicRoot, published );
-				return await stat( file ).then( value => value.size > 100 ).catch( () => false ) ?
+				return await stat( file ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ?
 					await readFile( file ) :
 					null;
 			}
@@ -754,7 +782,7 @@ export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
 		for ( const outcome of collected.outcomes ) {
 			const output = monsterPortraitPublishedPath( outcome.bytes ),
 				target = path.join( publicRoot, output.slice( 1 ) );
-			if ( await stat( target ).then( value => value.size > 100 ).catch( () => false ) ) {
+			if ( await stat( target ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ) {
 				claimPublicFile( target );
 			} else await writeIntoPublicTree( target, outcome.bytes );
 			rows.push( [ outcome.refObjId, output ] );

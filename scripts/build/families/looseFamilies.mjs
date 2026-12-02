@@ -488,11 +488,15 @@ export const LOOSE_FAMILIES = {
 		label: "Native monster portrait stills",
 		packFolder: "npc",
 		defaultGroup: file => file.endsWith( ".png" ) ? "game-images" : "game-data",
-		// context.ensureViewerPacks: the full build's early pack pass, asked
-		// for only when a still must be drawn (resourceBuild.mjs viewerPackPass).
-		async produce( _flags, context = {} ) {
+		// Whether a still must be drawn: the full build publishes its early
+		// pack pass first (produceAllFamilies, resourceBuild.mjs viewerPackPass).
+		async needsViewer() {
+			const { portraitsNeedViewer } = await import( "../char/buildMonsterPortraitAssets.mjs" );
+			return portraitsNeedViewer();
+		},
+		async produce() {
 			const { buildMonsterPortraitAssets } = await import( "../char/buildMonsterPortraitAssets.mjs" );
-			return buildMonsterPortraitAssets( { beforeViewer: context.ensureViewerPacks } );
+			return buildMonsterPortraitAssets();
 		}
 	},
 	// The characterInfo plane and the skill catalogue are published by one build
@@ -918,17 +922,27 @@ recorded as its own ledger owner (family-<name>), after the builders whose
 outputs the families extend and before the pack tail, which packs their
 files with everything else. One full build therefore makes a complete
 tree; `pnpm assets publish <family>` reruns one family for iteration.
-context is handed to every produce() (the build's ensureViewerPacks). A
-family's note (what it drew, reused or skipped) is printed with its time:
-the portraits' "N rendered" was computed and dropped before (#5204).
+context.ensureViewerPacks is the build's early pack pass: a family whose
+needsViewer() answers true gets it first, asked here between families and
+outside every family's publication, so the packs it writes stay the
+resource build's claims (a pass inside a family's withPublication would
+claim the packs for that family). The check runs after the families
+before it, which patch the viewer's manifests (pet-loot). A family's note
+(what it drew, reused or skipped) is printed with its time: the
+portraits' "N rendered" was computed and dropped before (#5204).
+seams replaces the family table and the publication runner (tests).
 ================
 */
-export async function produceAllFamilies( log = console.log, context = {} ) {
+export async function produceAllFamilies( log = console.log, context = {}, seams = {} ) {
+	const { families = LOOSE_FAMILIES, publish = withPublication } = seams;
 	const results = [];
-	for ( const [name, family] of Object.entries( LOOSE_FAMILIES ) ) {
+	for ( const [name, family] of Object.entries( families ) ) {
 		const startedAt = performance.now();
-		const output = await withPublication( `family-${name}`, async () => {
-			const produced = await family.produce( new Set(), context );
+		if ( family.needsViewer && context.ensureViewerPacks && await family.needsViewer() ) {
+			await context.ensureViewerPacks();
+		}
+		const output = await publish( `family-${name}`, async () => {
+			const produced = await family.produce( new Set() );
 			claimPublicPaths( produced.files );
 			return produced;
 		} );
