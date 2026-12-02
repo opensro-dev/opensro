@@ -72,10 +72,11 @@ the port asks the monster spawn's ground sampler, the test every spawn
 lands through. Natively the monster stands in the world at the point; the
 port raises it in the user's own population, the world the point is in.
 
-Not ported: the siege object's own countdown and its dismissal (the 0x705E
-siege action), and its database row (the siege object add query stores it),
-all tracked by #5094. A tablet monster or a guard here stands until it is
-killed.
+The raised object is a summoned siege object: the tablet monster
+carries its kind's 20-minute countdown (the guards stand without
+one), its guild can dismiss it (action 0x16), and its stored row is
+written with the summon and released when it leaves
+(fortress_siege_objects.go).
 
 ===========================================================================
 */
@@ -231,8 +232,13 @@ func (rt *Runtime) finishSiegeTabletUse(division string, c *enterworld.Character
 	}
 	spawn := simulation.QuestMonsterSpawn{Codename: row.Codename, Position: use.at, FixedPosition: true,
 		SiegeGuildID: uint32(*c.GuildID), SiegeGuildName: rt.guildName(division, *c.GuildID)}
-	if !rt.SpawnQuestMonster(division, c, spawn) {
+	gid, landed := rt.SpawnQuestMonsterGID(division, c, spawn)
+	if !landed {
 		log.Warnf("action: siege summon for %q in %s spent but %s did not land", c.Name, division, row.Codename)
+	} else {
+		rt.storeSiegeObject(division, domain.FortressSiegeObjectRecord{
+			FortressID: use.fortress, GID: gid, Codename: row.Codename, GuildID: *c.GuildID,
+			RegionID: use.at.RegionID, X: use.at.X, Y: use.at.Y, Z: use.at.Z})
 	}
 	rt.publishItemUseVisual(c, ref, 0, result)
 }

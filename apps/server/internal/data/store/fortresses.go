@@ -46,6 +46,18 @@ CREATE TABLE IF NOT EXISTS fortress_requests (
 );
 `
 
+// fortressSiegeObjectSchema is layout 19's addition (layout_steps.go
+// adds it to older authorities at boot).
+const fortressSiegeObjectSchema = `
+CREATE TABLE IF NOT EXISTS fortress_siege_objects (
+  division    TEXT    NOT NULL,
+  fortress_id INTEGER NOT NULL,
+  gid         INTEGER NOT NULL,
+  record      TEXT    NOT NULL,
+  PRIMARY KEY (division, fortress_id, gid)
+);
+`
+
 var errFortressUnavailable = errors.New("fortress: authority unavailable")
 
 /*
@@ -361,6 +373,105 @@ func (door storeFortressDoor) SaveFortressStructure(divisionID string, structure
 	}
 	if err != nil {
 		s.recordWriteFailureLocked("fortress-structure", err)
+	}
+	return err
+}
+
+/*
+================
+FortressSiegeObjects
+================
+*/
+func (door storeFortressDoor) FortressSiegeObjects(divisionID string) ([]domain.FortressSiegeObjectRecord, error) {
+	door.s.mu.RLock()
+	defer door.s.mu.RUnlock()
+	if door.s.db == nil {
+		return nil, errFortressUnavailable
+	}
+	rows, err := door.s.syncDBLocked().Query("SELECT fortress_id, gid, record FROM fortress_siege_objects WHERE division = ? ORDER BY fortress_id, gid", divisionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.FortressSiegeObjectRecord
+	for rows.Next() {
+		var fortressID, gid uint32
+		var raw string
+		if err := rows.Scan(&fortressID, &gid, &raw); err != nil {
+			return nil, err
+		}
+		object, err := decodeFortressSiegeObject(fortressID, gid, raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, object)
+	}
+	return out, rows.Err()
+}
+
+/*
+================
+decodeFortressSiegeObject
+
+A row's JSON must name the row's own fortress and gid, a monster and
+the guild that summoned it.
+================
+*/
+func decodeFortressSiegeObject(fortressID, gid uint32, raw string) (domain.FortressSiegeObjectRecord, error) {
+	var object domain.FortressSiegeObjectRecord
+	// Unknown top-level fields stay on disk: SaveFortressSiegeObject
+	// reads them back before replacing the row.
+	if _, err := decodeRecordFields([]byte(raw), &object); err != nil {
+		return object, fmt.Errorf("fortress %d siege object %d: %w", fortressID, gid, err)
+	}
+	if object.FortressID != fortressID || object.GID != gid || object.Codename == "" || object.GuildID <= 0 {
+		return object, fmt.Errorf("fortress %d siege object %d: inconsistent record", fortressID, gid)
+	}
+	return object, nil
+}
+
+/*
+================
+SaveFortressSiegeObject
+================
+*/
+func (door storeFortressDoor) SaveFortressSiegeObject(divisionID string, object domain.FortressSiegeObjectRecord, present bool) error {
+	s := door.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil || divisionID == "" || object.FortressID == 0 || object.GID == 0 {
+		return errFortressUnavailable
+	}
+	// A direct write lands only after the tick's deferred rows (tickbatch.go).
+	if err := s.flushDeferredLocked(); err != nil {
+		return err
+	}
+	var err error
+	if present {
+		if object.Codename == "" || object.GuildID <= 0 {
+			return fmt.Errorf("fortress %d siege object %d: inconsistent record", object.FortressID, object.GID)
+		}
+		// The replaced row's unknown fields are written again (json.go).
+		var unknown unknownFields
+		unknown, err = storedUnknownFields[domain.FortressSiegeObjectRecord](s.syncDBLocked(),
+			"SELECT record FROM fortress_siege_objects WHERE division = ? AND fortress_id = ? AND gid = ?",
+			divisionID, object.FortressID, object.GID)
+		if err != nil {
+			return err
+		}
+		var raw []byte
+		if raw, err = encodeRecordFields(object, unknown); err != nil {
+			return err
+		}
+		_, err = s.syncDBLocked().Exec(
+			"INSERT INTO fortress_siege_objects (division, fortress_id, gid, record) VALUES (?, ?, ?, ?) ON CONFLICT(division, fortress_id, gid) DO UPDATE SET record = excluded.record",
+			divisionID, object.FortressID, object.GID, string(raw))
+	} else {
+		_, err = s.syncDBLocked().Exec("DELETE FROM fortress_siege_objects WHERE division = ? AND fortress_id = ? AND gid = ?",
+			divisionID, object.FortressID, object.GID)
+	}
+	if err != nil {
+		s.recordWriteFailureLocked("fortress-siege-object", err)
 	}
 	return err
 }

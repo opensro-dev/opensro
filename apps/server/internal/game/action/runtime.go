@@ -434,6 +434,14 @@ type Runtime struct {
 	// fortressCamps owns which guild placed each standing camp
 	// (siege_manual.go).
 	fortressCamps fortressCampLedger
+	// siegeObjects is the stored-row registry of the summoned siege
+	// objects standing in the world (fortress_siege_objects.go): which
+	// stored row each live gid answers to. Guarded by fortressPersistMu,
+	// with the structures' saved rows it is written beside.
+	siegeObjects map[siegeObjectKey]domain.FortressSiegeObjectRecord
+	// siegeRestored marks the divisions whose stored guards the startup
+	// rebuild has stood back up. Guarded by fortressPersistMu.
+	siegeRestored map[string]bool
 
 	// GachaCatalog is the strict gachaitemset/gachanpcmap authority: the
 	// v1.150 tables, or the v1.696 ones under EnvMagicPopV1696. The

@@ -190,6 +190,10 @@ type MonsterState struct {
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain
+	// siegeExits holds the siege objects Defeat removed since the last
+	// TakeSiegeObjectExits (monsterlifetime.go); the stored row's owner
+	// drains it. Guarded by mu.
+	siegeExits []SiegeObjectExit
 	// muhanChain owns the Muhan wave runs (#3273); installed by
 	// bootstrap only while SRO_MUHAN is on, nil otherwise.
 	muhanChain *MuhanChain
