@@ -2145,6 +2145,23 @@ export function createUi( ports: UiPorts ) {
 	const chatWrapCache = new Map<string, readonly string[]>();
 	/*
 	================
+	wheelClaimedByPopup
+
+	The wheel belongs to the topmost window at the pointer. While a
+	main-popup page is open, a wheel turn over its frame is the
+	popup's (its own list gates answer further down the chain), never
+	the chat's behind it. Everywhere else the chat and status strips
+	claim the wheel by their own bounds, whatever page is open: any
+	open panel used to starve the wheel over the chat outright, even
+	where the panel nowhere covers it (#5165).
+	================
+	*/
+	function wheelClaimedByPopup( x: number, y: number ): boolean {
+		if ( !panel || !isMainPopupPage( panel ) || !view ) return false;
+		return containsPoint( mainPopupFrame( view.width, view.height, popupPosition ), x, y );
+	}
+	/*
+	================
 	HudSection
 	================
 	*/
@@ -10376,7 +10393,8 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				view?.session?.phase === "world" && (event.kind === "drag" || event.kind === "scroll" && !panel) &&
+				view?.session?.phase === "world" &&
+				(event.kind === "drag" || event.kind === "scroll" && !wheelClaimedByPopup( event.x, event.y )) &&
 				((controls.some( c => c.id === "chat-text" ) && chatScroll.event( event )) ||
 					(controls.some( c => c.id === "status-panel" ) && statusScroll.event( event )))
 			) {
