@@ -11,7 +11,7 @@ says how its files are produced and which pack group a new file joins.
 produce() only writes files: it never reads the published pack index, so it
 runs on a fresh tree. packFiles( output, index ), when a row has it, picks
 which representations a focused republish repacks; the full build packs by
-sweep and does not need it. scripts/refresh_asset_family.mjs runs one row
+sweep and does not need it. scripts/build/assetCommands.mjs family runs one row
 under the generated-assets lock and hands the result to the one pack owner
 (shared/looseFamilyPublication.mjs). kind names the row's task:
 assets:refresh:<name> or assets:publish:<name>.
@@ -695,7 +695,7 @@ export const LOOSE_FAMILIES = {
 	},
 	// CIFWorldMap_InitPageResources 576bd0 acquires its five marker sprites by
 	// literal path, so neither resinfo\ifworldmap.txt nor the data-driven
-	// worldmap_*.txt closure (refresh_world_map_asset_packs.mjs) reaches them.
+	// worldmap_*.txt closure (assetCommands.mjs world-map) reaches them.
 	"world-map-markers": {
 		kind: "refresh",
 		label: "native world-map marker textures",

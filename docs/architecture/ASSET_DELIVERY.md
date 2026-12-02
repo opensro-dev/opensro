@@ -112,8 +112,8 @@ Every file under `client-public/assets/` is produced by exactly one owner:
 | --- | --- | --- |
 | Outdoor world (every region) | `pnpm assets build world-outdoor` (`scripts/build_outdoor_world_resources.mjs`) | `outdoor-world` |
 | Resource build (everything else the full build makes) | `pnpm assets build` (`scripts/build_sro_resources.mjs`) | `resource-build` |
-| Focused families (code-selected images, rebuilt catalogs) | `pnpm assets refresh <family>` (`scripts/refresh_asset_family.mjs`) | `family-<family>` |
-| Publishing families (skill UI, dungeon worlds, flares, ...) | `pnpm assets publish <family>` (`scripts/refresh_asset_family.mjs`) | `family-<family>` |
+| Focused families (code-selected images, rebuilt catalogs) | `pnpm assets refresh <family>` (`scripts/build/assetCommands.mjs family`) | `family-<family>` |
+| Publishing families (skill UI, dungeon worlds, flares, ...) | `pnpm assets publish <family>` (`scripts/build/assetCommands.mjs family`) | `family-<family>` |
 | World-map refresh (optional; files the resource build also writes) | `pnpm assets refresh world-map` | `world-map` |
 
 A family's record is named after its task (`assets:refresh:<family>` or
@@ -145,7 +145,7 @@ row of `scripts/build/families/looseFamilies.mjs`:
 }
 ```
 
-`scripts/refresh_asset_family.mjs <family>` takes the generated-assets lock,
+`scripts/build/assetCommands.mjs family <family>` takes the generated-assets lock,
 runs `produce`, and hands the files to `publishLooseFamily`
 (`scripts/build/shared/looseFamilyPublication.mjs`). That picks the group
 of each file and republishes only those groups through
@@ -265,7 +265,7 @@ gate: it refuses to package unless every expected owner has a record and
 every asset in the pack index is claimed, with no local-only file
 (`verifyIndexClaims`).
 
-`pnpm assets ledger` (`scripts/report_publication_ledger.mjs`) prints the
+`pnpm assets ledger` (`scripts/build/assetCommands.mjs ledger`) prints the
 same check read-only for the installed pack index (`-- --json` for the full
 list) and exits 1 unless it is empty. Run it before packaging, and after a
 pull to see what the next build will archive.

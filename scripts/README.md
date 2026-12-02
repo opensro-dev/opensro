@@ -12,10 +12,7 @@ in [tasks/](tasks/README.md). The pipeline itself is described in
 | --- | --- |
 | `build_sro_resources.mjs` | `pnpm assets build` |
 | `build_outdoor_world_resources.mjs` | `pnpm assets build world-outdoor` |
-| `refresh_asset_family.mjs <family>` | `pnpm assets refresh <family>` and `pnpm assets publish <family>`: one row of `build/families/looseFamilies.mjs` (the build runs them all) |
-| `refresh_{native_font,title_crowd,outdoor,world_map}_asset_packs.mjs` | `pnpm assets refresh fonts`, `title-crowd`, `outdoor`, `world-map` |
-| `refresh_asset_delivery.mjs` | `pnpm assets refresh delivery` |
-| `rebuild_asset_packs_from_public.mjs` | `pnpm assets repack` |
+| `build/assetCommands.mjs <command>` | The pack maintenance outside the full build: `pnpm assets refresh <family>` / `publish <family>` (one row of `build/families/looseFamilies.mjs`), `refresh files`, `delivery`, `fonts`, `title-crowd`, `outdoor`, `world-map`, `pnpm assets repack`, `gc`, `ledger` |
 | `rebuildLock.mjs`, `rebuild_lock.py` | The generated-asset lock shared by the JS and Python steps; `pnpm assets lock` |
 | `convert_images.py` | Spawned by the build: DDJ/DDS to browser images |
 | `extract_client_cursors.py` | Spawned by the build: client cursors |

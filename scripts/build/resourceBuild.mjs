@@ -20,14 +20,14 @@ import { produceAllFamilies } from "./families/looseFamilies.mjs";
 import { buildTextureVariants } from "./textures/buildTextureVariants.mjs";
 import { buildHdTextureVariants } from "./textures/buildHdTextureVariants.mjs";
 import { buildHdTexturePacks, hdTexturesEnabled } from "./textures/buildHdTexturePacks.mjs";
-import { buildAudioResources } from "./audio.mjs";
-import { buildCifResources } from "./cif.mjs";
-import { buildConfigResources } from "./config.mjs";
-import { buildFontResources } from "./fonts.mjs";
-import { buildLauncherResources, copyLauncherAssets } from "./launcher.mjs";
-import { buildTextResources } from "./text.mjs";
+import { buildAudioResources } from "./shared/audioResources.mjs";
+import { buildCifResources } from "./shared/cifResources.mjs";
+import { buildConfigResources } from "./shared/configResources.mjs";
+import { buildFontResources } from "./shared/fontResources.mjs";
+import { buildLauncherResources, copyLauncherAssets } from "./shared/launcherResources.mjs";
+import { buildTextResources } from "./shared/textResources.mjs";
 import { extractRetailCursors } from "./cursors.mjs";
-import { buildTitleResources } from "./title.mjs";
+import { buildTitleResources } from "./shared/titleResources.mjs";
 import { buildUiImagePreloadManifest } from "./uiImagePreload.mjs";
 import { buildBackgroundInstallAsset } from "./data/buildBackgroundInstallAsset.mjs";
 import { buildCrowdVatAssets } from "./char/buildCrowdVatAssets.mjs";
@@ -160,7 +160,11 @@ async function buildHdTexturePacksStep() {
 // about 1.8 s (mostly the GDI atlas); audio's copies confirm unchanged files
 // by digest, about 1.9 s warm; text parses its catalogs in 0.3 s.
 const LANE_MODULES = {
-	interfaceImages: [ "./cif.mjs", "./launcher.mjs", "./world/assets/copyMissionMinimapTileImages.mjs" ],
+	interfaceImages: [
+		"./shared/cifResources.mjs",
+		"./shared/launcherResources.mjs",
+		"./world/assets/copyMissionMinimapTileImages.mjs"
+	],
 	titleCharacters: [
 		"./char/buildRoster.mjs",
 		"./char/buildCrowdVatAssets.mjs",
@@ -168,11 +172,11 @@ const LANE_MODULES = {
 		"./char/buildDropModelAssets.mjs"
 	],
 	npc: [ "./char/buildNpcModelAssets.mjs", "./char/buildNpcVatAssets.mjs" ],
-	text: [ "./text.mjs", "./launcher.mjs", "./config.mjs" ],
-	fonts: [ "./fonts.mjs" ],
-	audio: [ "./audio.mjs" ],
+	text: [ "./shared/textResources.mjs", "./shared/launcherResources.mjs", "./shared/configResources.mjs" ],
+	fonts: [ "./shared/fontResources.mjs" ],
+	audio: [ "./shared/audioResources.mjs" ],
 	cursors: [ "./cursors.mjs" ],
-	world: [ "./title.mjs", "./world/index.mjs" ]
+	world: [ "./shared/titleResources.mjs", "./world/index.mjs" ]
 };
 
 /*

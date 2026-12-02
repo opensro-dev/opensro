@@ -3,7 +3,7 @@
 
 refreshAssetFiles.test.mjs - the focused file repack names, places and derives
 
-assets:refresh:files (scripts/refresh_asset_files.mjs) repacks a few
+assets:refresh:files (scripts/build/assetCommands.mjs files) repacks a few
 published files without the full repack. These pin what it accepts, where
 a new file goes, and that a JSON the packs carry as its gzip twin ships
 its new content, not the stale twin.
@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { newFileGroup, publicFiles, refreshCompressedTwin } from "../../refresh_asset_files.mjs";
+import { newFileGroup, publicFiles, refreshCompressedTwin } from "../../build/assetCommands.mjs";
 
 /*
 ================
