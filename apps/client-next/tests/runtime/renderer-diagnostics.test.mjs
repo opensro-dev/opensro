@@ -73,6 +73,10 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 		devices.push( row );
 		return {
 			phase: () => row.phase,
+			// A device still building its pipelines: the longest leg of a
+			// start (device-start.ts), so the recovery waits these tests
+			// step the clock through never read as a stalled start.
+			startStage: () => "pipelines",
 			recoverable: () => true,
 			error: () => null,
 			textureOptions() {},
