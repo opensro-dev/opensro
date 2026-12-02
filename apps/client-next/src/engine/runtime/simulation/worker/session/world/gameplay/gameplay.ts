@@ -8272,7 +8272,9 @@ accepted Auto-Hunt ON. Survival steps (resurrect, return, repair, Energy
 of Life, berserk) run first; then pickup / nearest-monster select inside
 the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 (sro-macro-notices.ts). Attack after select is the Auto-Skill tick
-(006882e0 needs skill-on).
+(006882e0 needs skill-on); with no castable attack entry the hunt
+basic-attacks its target through the attack command instead — the
+native combat step's own fallback (006de280, #5170).
 ================
 	*/
 	function checkMacroHunt( now: number, local: EntityState | undefined ) {
@@ -8369,6 +8371,7 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			nowMs: now,
 			berserkGauge: feedback.gauge(),
 			potionOn: settings.potionOn,
+			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),
 			mpPotionCount: countRef( mpRef ),
 			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
@@ -8378,6 +8381,13 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			hasSpiritToWake: spiritSlot !== undefined,
+			// 006de280's scan, in the lane's vocabulary: an entry counts
+			// only when the skill lane could cast it at all.
+			hasAttackSkill: settings.attack.some( entry => {
+				const metadata = catalog.find( row => row.id === entry.skill );
+				return !!metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					castableSkill( entry.skill );
+			} ),
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
@@ -8446,6 +8456,14 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 				case "select": {
 					const monster = readEntity( action.gid );
 					if ( !monster || !api.command( { kind: "select", gid: action.gid }, now, monster, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+				case "basic-attack": {
+					const monster = readEntity( action.gid );
+					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
 						return;
 					}
 					dirty = true;
