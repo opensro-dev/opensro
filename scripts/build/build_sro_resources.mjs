@@ -9,6 +9,9 @@ and output matches the last successful build, checks the Python modules the
 build needs, runs buildSroResources (build/resourceBuild.mjs) and prints its
 summary, then records the new fingerprint.
 
+The build takes no arguments. It used to ignore them, so `--help` started
+a full build of the shared generated tree.
+
 ===========================================================================
 */
 
@@ -24,22 +27,33 @@ import {
 	writeRecordedFingerprint
 } from "./shared/resourceBuildFingerprint.mjs";
 import { buildSroResources } from "./resourceBuild.mjs";
+import { FORCE_ENV, resourceBuildPosture } from "./shared/resourceBuildPosture.mjs";
 import { formatResourceBuildSummary } from "./resourceBuildSummary.mjs";
 import { beginPublication, commitPublication, ownerUnfinished } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 
-// Fail fast when the Python side of the pipeline is missing. convert_images.py
-// (Pillow) only soft-warns at its call sites, which yields silently untextured
-// assets; the font steps (Pillow + fontTools) throw late, deep in the build.
-// Runs only when the fingerprint gate has already decided a rebuild is needed.
-// runPython owns the py -3 -> python fallback and picks the remediation hint
-// from what actually failed (no interpreter vs missing module) instead of a
-// fixed "install the deps" line the evidence may contradict.
+// The publication ledger's name for what this build writes.
+const LEDGER_OWNER = "resource-build";
+// process.argv holds node and this script before any argument.
+const OWN_ARGUMENTS = 2;
+// Exit status for a command line the build refuses.
+const EXIT_USAGE = 2;
+// How much of a fingerprint a log line shows.
+const SHORT_HASH_LENGTH = 12;
+const MS_PER_SECOND = 1000;
+
 /*
 ================
 checkPythonBuildDeps
 
-Fail before publication when required image or font dependencies are missing.
+Fail before publication when required image or font dependencies are
+missing. convert_images.py (Pillow) only soft-warns at its call sites,
+which yields silently untextured assets; the font steps (Pillow +
+fontTools) throw late, deep in the build. Runs only when the fingerprint
+gate has already decided a rebuild is needed. runPython owns the py -3 ->
+python fallback and picks the remediation hint from what actually failed
+(no interpreter vs missing module) instead of a fixed "install the deps"
+line the evidence may contradict.
 ================
 */
 async function checkPythonBuildDeps() {
@@ -58,61 +72,85 @@ async function checkPythonBuildDeps() {
 	console.log( `[resource-preflight] ${probe.command}: ${probe.stdout.trim()}` );
 }
 
-// The build takes no arguments. It used to ignore them, so `--help` started
-// a full build of the shared generated tree.
-if ( process.argv.length > 2 ) {
+/*
+================
+refuseArguments
+================
+*/
+function refuseArguments( given ) {
+	if ( given.length === 0 ) return;
 	console.error(
-		`build_sro_resources: takes no arguments; got ${process.argv.slice( 2 ).join( " " )}\n` +
+		`build_sro_resources: takes no arguments; got ${given.join( " " )}
+` +
 			"Settings are environment variables: SRO_BUILD_JOBS, SRO_BUILD_MEMORY_MB, SRO_FORCE_RESOURCE_BUILD, SRO_LANE_MEMO."
 	);
-	process.exit( 2 );
+	process.exit( EXIT_USAGE );
 }
 
-await withGeneratedAssetsLock( "SRO resource build", async () => {
-	assertClientInputs( "asset build" );
-	// Skip the whole pipeline when nothing it reads or writes has changed since
-	// the last successful build. The fingerprint is stat-level (path, size,
-	// mtime) over inputs AND outputs, recorded only after a build completes, so
-	// a skip can never hide a change - at worst a bare timestamp touch causes an
-	// unnecessary (and internally incremental) rebuild.
-	// An unfinished earlier run (its ledger marker) may have overwritten
-	// outputs the fingerprint recorded: never skip past it.
-	const force = process.env.SRO_FORCE_RESOURCE_BUILD === "1" || ownerUnfinished( "resource-build" );
-	const recorded = force ? null : await readRecordedFingerprint();
+/*
+================
+upToDate
 
-	if ( recorded !== null ) {
-		const current = await computeResourceBuildFingerprint();
-		if ( current.hash === recorded.hash ) {
-			console.log(
-				`SRO resources up to date: fingerprint ${current.hash.slice( 0, 12 )} over ` +
-					`${current.fileCount} files matches the last successful build ` +
-					`(verified in ${(current.elapsedMs / 1000).toFixed( 1 )}s); skipping. ` +
-					`Set SRO_FORCE_RESOURCE_BUILD=1 to rebuild anyway.`
-			);
-			return;
-		}
+Whether nothing the pipeline reads or writes has changed since the last
+successful build, said either way. The fingerprint is stat-level (path,
+size, mtime) over inputs AND outputs, recorded only after a build
+completes, so a skip can never hide a change - at worst a bare timestamp
+touch causes an unnecessary (and internally incremental) rebuild.
+================
+*/
+async function upToDate( recorded ) {
+	const current = await computeResourceBuildFingerprint();
+	const seconds = (current.elapsedMs / MS_PER_SECOND).toFixed( 1 );
+	if ( current.hash !== recorded.hash ) {
 		console.log(
 			`SRO resource inputs/outputs changed since the last build ` +
-				`(fingerprint miss over ${current.fileCount} files, ${
-					(current.elapsedMs / 1000).toFixed( 1 )
-				}s; moved: ${describeMovedRoots( movedRoots( recorded, current ) )}); building.`
+				`(fingerprint miss over ${current.fileCount} files, ${seconds}s; moved: ${
+					describeMovedRoots( movedRoots( recorded, current ) )
+				}); building.`
 		);
+		return false;
 	}
+	console.log(
+		`SRO resources up to date: fingerprint ${current.hash.slice( 0, SHORT_HASH_LENGTH )} over ` +
+			`${current.fileCount} files matches the last successful build ` +
+			`(verified in ${seconds}s); skipping. ` +
+			`Set ${FORCE_ENV}=1 to rebuild anyway.`
+	);
+	return true;
+}
+
+/*
+================
+build
+
+One resource build under the generated-assets lock.
+================
+*/
+async function build() {
+	assertClientInputs( "asset build" );
+	// An unfinished earlier run (its ledger marker) may have overwritten
+	// outputs the fingerprint recorded: never skip past it. That is all
+	// it costs: the lanes it finished still replay
+	// (resourceBuildPosture.mjs).
+	const posture = resourceBuildPosture( process.env, ownerUnfinished( LEDGER_OWNER ) );
+	const recorded = posture.trustFingerprint ? await readRecordedFingerprint() : null;
+	if ( recorded !== null && await upToDate( recorded ) ) return;
 
 	await checkPythonBuildDeps();
 	// Everything this run writes or keeps is claimed for the resource build;
 	// a failed run throws before the commit and leaves the old record.
-	beginPublication( "resource-build" );
+	beginPublication( LEDGER_OWNER );
 	// A lane whose inputs did not change replays its last result
 	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane. After an unfinished
 	// run only the lanes that ran in it rerun (their running markers): the
 	// rest did not write, and replay checks their outputs.
-	const laneMemo = process.env.SRO_LANE_MEMO === "0" ? undefined : { force };
-	const results = await buildSroResources( undefined, { laneMemo } );
+	const results = await buildSroResources( undefined, { laneMemo: posture.laneMemo } );
 	await commitPublication();
 	await results.laneMemo?.commit();
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
 
-	const after = await computeResourceBuildFingerprint();
-	await writeRecordedFingerprint( after );
-} );
+	await writeRecordedFingerprint( await computeResourceBuildFingerprint() );
+}
+
+refuseArguments( process.argv.slice( OWN_ARGUMENTS ) );
+await withGeneratedAssetsLock( "SRO resource build", build );
