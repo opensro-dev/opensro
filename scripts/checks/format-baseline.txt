@@ -80,7 +80,6 @@ apps/client-next/src/engine/foundation/ui/extended-quickslot.ts
 apps/client-next/src/engine/foundation/ui/frame-ring.ts
 apps/client-next/src/engine/foundation/ui/input-options.ts
 apps/client-next/src/engine/foundation/ui/loading-presentation.ts
-apps/client-next/src/engine/foundation/ui/main-popup.ts
 apps/client-next/src/engine/foundation/ui/mastery-tooltip.ts
 apps/client-next/src/engine/foundation/ui/matching-slots.ts
 apps/client-next/src/engine/foundation/ui/message-box.ts

@@ -2309,7 +2309,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 84
+					"writes": 86
 				},
 				"executeAction": {
 					"reads": 0,
@@ -7306,7 +7306,7 @@
 					"writes": 0
 				},
 				"main": {
-					"reads": 5,
+					"reads": 9,
 					"writes": 0
 				},
 				"mall": {
@@ -7394,7 +7394,7 @@
 					"writes": 0
 				},
 				"persistWindowPositions": {
-					"reads": 9,
+					"reads": 11,
 					"writes": 0
 				},
 				"pet": {
