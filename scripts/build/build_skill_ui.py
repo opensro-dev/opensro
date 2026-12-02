@@ -19,6 +19,7 @@ fingerprints and sidecar checks stay fresh.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -203,9 +204,17 @@ def project(skill_data: Path, mastery_data: Path) -> str:
 """
 ================
 main
+
+Writes the projection into the shared generated tree, so it parses its
+arguments first: --help prints the usage and an unknown argument
+refuses, both before anything is read or written.
 ================
 """
-def main() -> None:
+def main(argv=None) -> None:
+	argparse.ArgumentParser(
+		description="Project skillData.json and skillMasteryData.json into assets/data/skillUi.json "
+		"(writes the generated tree; the skill-ui family runs it).",
+	).parse_args(argv)
 	text = project(SKILL_DATA, MASTERY_DATA)
 	if not SKILL_UI.exists() or SKILL_UI.read_text(encoding="utf-8") != text:
 		SKILL_UI.write_text(text, encoding="utf-8")
