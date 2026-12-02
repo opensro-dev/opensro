@@ -70,7 +70,7 @@ func TestHonorSourceOffKeepsTheNativeHooks(t *testing.T) {
 		if game.deps.ActivityHonor {
 			t.Fatalf("SRO_ACTIVITY_HONOR=%q told the client to list honor prices", value)
 		}
-		if game.items.HonorPoints == nil || game.items.SpendHonorPoints == nil || game.mentorInvites.SyncMasterHonorBuffs == nil {
+		if game.items.HonorPoints == nil || game.items.SpendHonorPointsInDoor == nil || game.items.NotifyHonorPointsSpent == nil || game.mentorInvites.SyncMasterHonorBuffs == nil {
 			t.Fatalf("SRO_ACTIVITY_HONOR=%q left a native hook unset", value)
 		}
 	}

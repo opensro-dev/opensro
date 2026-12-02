@@ -468,6 +468,39 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	remaining, members, ok := door.spendHonorPointsLocked(divisionID, charID, cost)
+	if ok && cost > 0 {
+		campID, _ := door.campOfCharacterLocked(divisionID, charID)
+		s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
+	}
+	return remaining, members, ok
+}
+
+/*
+================
+SpendHonorPointsInDoor
+
+SpendHonorPoints for a caller already inside a store door: the debit
+lands under the caller's lock and the caller's commit persists it, so
+a shop's honor payment and its goods commit together or not at all.
+================
+*/
+func (door storeCampDoor) SpendHonorPointsInDoor(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	return door.spendHonorPointsLocked(divisionID, charID, cost)
+}
+
+/*
+================
+spendHonorPointsLocked
+
+The debit itself, under the store lock the caller holds: false (and
+nothing changed) when the character is in no camp or the camp row
+cannot cover the cost.
+================
+*/
+func (door storeCampDoor) spendHonorPointsLocked(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	s := door.s
+
 	campID, joined := door.campOfCharacterLocked(divisionID, charID)
 	if !joined {
 		return 0, nil, false
@@ -492,7 +525,6 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	next[memberIdx].HonorPoints -= cost
 	s.campMembers[divisionID][campID] = next
 	s.changes.camps[campKey{division: divisionID, campID: campID}] = true
-	s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
 
 	return next[memberIdx].HonorPoints, cloneCampMembers(next), true
 }
