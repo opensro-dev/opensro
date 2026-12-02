@@ -42,6 +42,7 @@ import temple_entry_import
 import temple_talisman_import
 import temple_trigger_import
 import tomb_box_import
+import tomb_general_skills_import
 import winter_event_import
 
 # (variant manifest key, layer entry point taking (native, out)), in
@@ -111,6 +112,10 @@ LATER_LAYERS = (
 	# summons, from the pinned VSRO client, in their own band (350000),
 	# no placement.
 	("tombBoxes", tomb_box_import.add_tomb_boxes),
+	# The Ch'in Tomb generals' fourth skill (#2960) has no animation set in
+	# v1.150: its eight sets stage from the pinned VSRO client whenever the
+	# build names it (#5009); the tomb switch decides at boot what casts.
+	("tombGeneralSkills", tomb_general_skills_import.add_tomb_general_skills),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).
@@ -145,7 +150,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes", "templeEntry", "templeTriggers"})
+VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "templeEntry", "templeTriggers"})
 
 
 # ================

@@ -422,6 +422,7 @@ actually produces the zero-HP pair.
 ================
 */
 func TestGatePulleyStateSurvivesSaveAndRestore(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	for _, dead := range []bool{false, true} {
 		t.Run(fmt.Sprint(dead), func(t *testing.T) {
 			rt, fortressID, gate := gateFixture(t)

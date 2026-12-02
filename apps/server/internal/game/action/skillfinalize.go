@@ -192,7 +192,9 @@ func (rt *Runtime) clearSkillFinalizes(divisionID, characterName string) {
 	delete(rt.currentSkillCommands, ownerKey)
 	monsters := rt.pendingMonsterCasts[:0]
 	for _, pending := range rt.pendingMonsterCasts {
-		if !pending.selfEffect && simulation.WorldKey(pending.division, pending.characterName) == ownerKey {
+		// A fitp cast is a ground cast: its target leaving does
+		// not end it, so it stays for the players on its stored line.
+		if !pending.selfEffect && !pending.fixed && simulation.WorldKey(pending.division, pending.characterName) == ownerKey {
 			name := monsterCastOwner(pending.instance.Gid)
 			entry := newPendingSkillFinalize(pending.division, name)
 			entry.sourceGID = pending.instance.Gid

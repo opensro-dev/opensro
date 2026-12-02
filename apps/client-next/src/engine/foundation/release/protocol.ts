@@ -44,6 +44,10 @@ checks) reads the same numbers the client ships.
 // the current protocol unbumped the same way: a tab that predates it drops
 // the frame and draws every rostered name plain, and only a client that
 // knows /NAMEPLATE sends its 0x75B6 subcommand 0xFD.
+// The port-only 0x3FD5 honor points column (academy.ts, SRO_ACTIVITY_HONOR)
+// rides the current protocol unbumped the same way: only a shard running
+// Activity Honor sends it, before each 0xB2D0, and a tab that predates
+// it drops the frame and keeps the native "Graduation" head.
 // Protocol 20 admits the port-only skill reset control (opcode 21,
 // commerce-controls.ts SKILL_RECALL_CONTROL; SRO_SKILL_RESET_SCROLL), which
 // 19's world gate ended the session on.

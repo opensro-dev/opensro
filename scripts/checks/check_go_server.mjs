@@ -78,8 +78,9 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { publicAssetsRoot, retailTextdataRoot, serverGameDataRoot } from "../build/world/paths.mjs";
+import { retailTextdataRoot, serverGameDataRoot } from "../build/world/paths.mjs";
 import { checkoutStatePath } from "../lib/generatedRoot.mjs";
+import { packManifestFile } from "../lib/publishedAsset.mjs";
 import { sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
 import { findPass, fingerprintOf, recordPass, snapshotAsync } from "./checkStamps.mjs";
 import {
@@ -881,7 +882,7 @@ function gameDataIdentity() {
 		hash.update( `textdata ${error.code ?? error}\n` );
 	}
 	try {
-		hash.update( readFileSync( path.join( publicAssetsRoot, "packs", "manifest.json" ) ) );
+		hash.update( readFileSync( packManifestFile() ) );
 	} catch ( error ) {
 		hash.update( `packs ${error.code ?? error}\n` );
 	}

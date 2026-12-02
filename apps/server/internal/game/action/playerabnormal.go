@@ -267,6 +267,10 @@ type playerAbnormalOwner struct {
 	endedEffects  []statuseffect.Effect
 	endedPublic   []wire.Frame
 	endedActor    []wire.Frame
+
+	// petrifyBefore is slot 12 as it stood when this owner began: the
+	// attached-effect instance a teardown in this change must retire.
+	petrifyBefore abnormal.Slot
 }
 
 /*
@@ -286,6 +290,7 @@ func (rt *Runtime) newPlayerAbnormalOwner(division string, c *enterworld.Charact
 		o.block = &abnormal.Block{}
 	}
 	o.maskBefore = o.block.Mask
+	o.petrifyBefore = o.block.Slots[abnormal.Petrify]
 	return o
 }
 
@@ -797,6 +802,7 @@ func (rt *Runtime) playerAbnormalPublication(division string, c *enterworld.Char
 	out.actor = append(out.actor, o.endedActor...)
 	gid := enterworld.ObjectIDForCharacter(c)
 	out.sourceGID = gid
+	out.public = append(out.public, rt.playerPetrifyFrames(o, gid)...)
 	if o.cancel {
 		rt.ClearCombatIntent(division, c.Name)
 		finals := rt.cancelPreparingProjectile(division, c.Name)

@@ -22,7 +22,6 @@ entries it asks for must then write what it writes from whole palettes.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createCharacterPose, createCharacterPoseInputs } = await import(
@@ -45,7 +44,7 @@ const BODIES = [
 const ROTATED_BONE = "Bip01 Spine1";
 const CLOTH_FRAMES = 300;
 
-const read = path => readPublishedAssetBytesSync( path, CLIENT_PUBLIC_ROOT );
+const read = path => readPublishedAssetBytesSync( path );
 const roster = JSON.parse( new TextDecoder().decode( read( "/assets/char/roster.json" ) ) );
 const decoder = createModelDecoder();
 

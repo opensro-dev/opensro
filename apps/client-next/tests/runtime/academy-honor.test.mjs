@@ -30,6 +30,7 @@ const {
 } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 const {
 	academyHonorBadge,
+	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
 	academySlotAction
@@ -189,6 +190,21 @@ test("0x72D0 / 0xB2D0 Honor Ranking wire codec and pagination (703070, 771750, 6
 	// Refusal [2, code] leaves honorRanks untouched and routes through category 0x1D in gameplay.
 	const refused = academyPacket( next, { opcode: 0xb2d0, payload: Uint8Array.of( 2, 0x05 ) } );
 	assert.equal( refused?.honorRanks?.sequence, 1 );
+});
+
+test("Activity Honor 0x3FD5 heads the count column Honor Points; native keeps Graduation (port-only)", () => {
+	const base = defined( academyBootstrap( { academyMember: false } ) );
+	assert.equal( base.honorPointsColumn, undefined );
+	assert.equal( academyHonorHeadText( 24, "Graduation", false ), "Graduation" );
+	const marked = defined( academyPacket( base, { opcode: 0x3fd5, payload: Uint8Array.of( 1 ) } ) );
+	assert.equal( marked.honorPointsColumn, true );
+	assert.equal( academyHonorHeadText( 24, "Graduation", true ), "Honor Points" );
+	assert.equal( academyHonorHeadText( 22, "Guardian", true ), "Guardian", "only the count column is renamed" );
+	const rows = [ { ranking: 1, rank: 1, name: "WeeklyTop", level: 80, maxLevel: 80, graduates: 1234, guild: "" } ];
+	const ranked = defined( academyPacket( marked, { opcode: 0xb2d0, payload: encodeHonorList( rows ) } ) );
+	assert.equal( ranked.honorPointsColumn, true );
+	assert.equal( ranked.honorRanks?.rows[0]?.graduates, 1234 );
+	assert.throws( () => academyPacket( base, { opcode: 0x3fd5, payload: Uint8Array.of( 1, 0 ) } ) );
 });
 
 test("storage keeper always lists Honor Ranking (0x2E); clicking sends 0x72D0 and 0xB2D0 opens the window", () => {

@@ -10,6 +10,7 @@ package action
 
 import (
 	"bytes"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -156,6 +157,7 @@ now occupied zone is refused 2.
 ================
 */
 func TestFortressConstructionBuildsTheBarricade(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, c, store, jangan := constructionFixture(t)
 	world := instance.Pack(2, 1)
 	if _, stands := rt.structureOnZone(testDivision, world, testBarricadeZone); stands {

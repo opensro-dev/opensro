@@ -13,8 +13,7 @@ roster (the flag off) draws exactly the native stack and plain lines.
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createContributorTitles, OP_CONTRIBUTOR_TITLES, OP_CONTRIBUTOR_PROMPT } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/contributor-titles/contributor-titles.ts"
@@ -158,7 +157,7 @@ test("no roster, no title: the native stack is untouched", () => {
 });
 
 const chatFixtureLayout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 );
 
 /*

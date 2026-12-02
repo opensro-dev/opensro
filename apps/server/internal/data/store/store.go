@@ -374,6 +374,12 @@ type Store struct {
 	// trades holds the trade rows noted by committed trades until the
 	// commit that writes them (trade_history.go).
 	trades tradeHistoryState
+	// honor holds Activity Honor ledger rows noted by committed
+	// doors until the commit that writes them (activity_honor.go).
+	honor honorLedgerState
+	// campHonorFrozen stops graduations from accruing Academy honor and
+	// evaluation points while Activity Honor is on (FreezeCampHonor).
+	campHonorFrozen bool
 
 	// defaultSkills is Options.DefaultSkills and serves current-schema
 	// character creation.

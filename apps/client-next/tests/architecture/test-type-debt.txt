@@ -177,7 +177,6 @@ tests/runtime/character-shadows.test.mjs
 tests/runtime/character-state-plan.test.mjs
 tests/runtime/chat-presentation.test.mjs
 tests/runtime/clock-backlog.test.mjs
-tests/runtime/combat-followup.test.mjs
 tests/runtime/combat-presentation.test.mjs
 tests/runtime/combat-results.test.mjs
 tests/runtime/combat-stance.test.mjs
@@ -185,7 +184,6 @@ tests/runtime/crests-war-buffs.test.mjs
 tests/runtime/damage-visuals.test.mjs
 tests/runtime/effect-billboard.test.mjs
 tests/runtime/effect-material.test.mjs
-tests/runtime/effect-script.test.mjs
 tests/runtime/effective-hp.test.mjs
 tests/runtime/entity-material.test.mjs
 tests/runtime/entry-consumers.test.mjs

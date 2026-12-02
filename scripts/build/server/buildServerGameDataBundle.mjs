@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { VARIANT_MANIFEST } from "../../lib/expandedBuild.mjs";
+import { PREPARATION_MANIFEST } from "../shared/clientInputs.mjs";
 import {
 	dataExtractedRoot,
 	extractedRoot,
@@ -47,6 +48,8 @@ const SCHEMA_VERSION = 1;
 const GAME_VERSION = "1.150";
 const PROJECTION = "server";
 const PROTOCOL_VERSION = 2;
+// An importer's marker in extracted/ (appliedContentImports).
+const CONTENT_IMPORT_MARKER = /^\.opensro-(.+)\.json$/;
 const WORLD_PUBLIC_ROOT = path.join( publicRoot, "assets", "world" );
 // CObjectStringIfo_Load (98C7F0) reads this Data.pk2 file.
 const OBJECT_STRING_FILE = path.join( dataExtractedRoot, "navmesh", "objectstring.ifo" );
@@ -114,6 +117,7 @@ export async function buildServerGameDataBundle( options ) {
 			gameVersion: GAME_VERSION,
 			dataVersion,
 			sourceRevision,
+			imports: await appliedContentImports( options.extractedRoot ?? extractedRoot ),
 			projection: PROJECTION,
 			protocolVersion: PROTOCOL_VERSION,
 			contentDigest: contentDigest( files ),
@@ -274,6 +278,27 @@ export async function buildAlexandriaOverlayProjection( bundleRoot, variantManif
 		teleports: [ ...teleports ].sort(),
 		buildings: [ ...buildings ].sort()
 	} );
+}
+
+/*
+================
+appliedContentImports
+
+The content imports the extraction holds, as the manifest's "imports": an
+importer (scripts/*_import.py and its kin) writes .opensro-<name>.json into
+extracted/ while its SRO_* switch is on and reaps it when off, so the markers
+name exactly what the tree carries. The preparation record shares the prefix
+but is not an import. Sorted, so the manifest is stable; empty for a native
+tree. The Go data tests read it (clientdata.RequireNativeGameData).
+================
+*/
+export async function appliedContentImports( root ) {
+	const entries = await readdir( root, { withFileTypes: true } );
+	return entries
+		.filter( ( entry ) => entry.isFile() && entry.name !== path.basename( PREPARATION_MANIFEST ) )
+		.map( ( entry ) => CONTENT_IMPORT_MARKER.exec( entry.name )?.[1] )
+		.filter( Boolean )
+		.sort( compareText );
 }
 
 /*

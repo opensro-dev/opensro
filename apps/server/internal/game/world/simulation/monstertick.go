@@ -210,6 +210,9 @@ type MonsterMoverOps struct {
 	// FirstAttackGuard reads a player's live first-attack protection (the
 	// Bard's Noise) from the effect owner. nil protects nobody.
 	FirstAttackGuard func(divisionID string, playerGID uint32, nowMs int64) monster.FirstAttackGuard
+	// PlayerStoneCursed reports a standing stone curse (abnormal slot 12,
+	// native char+0xC44). nil curses nobody.
+	PlayerStoneCursed func(divisionID string, playerGID uint32) bool
 	// Companions lists a player's summoned, living, unmounted companions in
 	// its owner's container order.
 	// nil means no companion is ever a target.

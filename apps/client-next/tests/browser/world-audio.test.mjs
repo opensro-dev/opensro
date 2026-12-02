@@ -9,25 +9,24 @@ asset owner. Needs the published assets and the extraction.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { join } from "node:path";
 import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 
 test( "published movement, Manyang and Jangan ambience WAVs decode intact through the production asset owner", {
 	timeout: 90000
 }, async () => {
-	const rules = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json", "utf8" ) ).rules;
-	const profiles = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/audio/effectenvsnd.json", "utf8" ) )
+	const rules = readPublishedAssetJsonSync( "/assets/audio/effectsound.json" ).rules;
+	const profiles = readPublishedAssetJsonSync( "/assets/audio/effectenvsnd.json" )
 		.profiles;
-	const regions =
-		JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/audio/regioninfo.json", "utf8" ) ).regions;
+	const regions = readPublishedAssetJsonSync( "/assets/audio/regioninfo.json" ).regions;
 	const names = regions.filter( r => r.entries.some( e => e.sectorX === 168 && e.sectorY === 97 ) ).map( r =>
 		r.name
 	);

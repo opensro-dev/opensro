@@ -9,13 +9,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( file ) {
 	return import( sourceFileUrl( "src/engine/" + file + ".ts" ).href );
 }
@@ -23,10 +22,8 @@ const { decodeSoundTerrain, sampleSoundTerrain } = await load( "foundation/audio
 const { createCharacterSounds } = await load( "runtime/characters/sounds/sounds" );
 test("retail pickup cue selects ITEM once for any picker, without positional attenuation", () => {
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ) );
-	const catalog = JSON.parse(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json", "utf8" )
-	);
-	const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/anim/manifest.json", "utf8" ) );
+	const catalog = readPublishedAssetJsonSync( "/assets/audio/effectsound.json" );
+	const manifest = readPublishedAssetJsonSync( "/assets/anim/manifest.json" );
 	sounds.catalog( catalog.rules );
 	const pick = manifest.models.CHAR_CH_MAN_ADVENTURER.pick;
 	sounds.advance(
@@ -69,7 +66,7 @@ test("retail pickup cue selects ITEM once for any picker, without positional att
 test("Manyang authored attack cues select only their physical attack rows", () => {
 	const heard = [],
 		sounds = createCharacterSounds( e => heard.push( e ) ),
-		catalog = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json", "utf8" ) );
+		catalog = readPublishedAssetJsonSync( "/assets/audio/effectsound.json" );
 	sounds.catalog( catalog.rules );
 	for ( const [n, expected] of [ [ 1, "battswordhit2n.wav" ], [ 2, "bataxehit2n.wav" ] ] ) {
 		const skill = "MSKILL_CH_MANGNYANG_ATTACK0" + n;
@@ -183,9 +180,7 @@ test("buff retirement uses the published positional cue without a variant RNG dr
 	audio.dispose();
 });
 test("published Jangan surface and player animation select authored movement sounds", () => {
-	const bundle = JSON.parse(
-			readFileSync( CLIENT_PUBLIC_ROOT + "/assets/world/outdoor/regions/region-61a8.json", "utf8" )
-		),
+	const bundle = readPublishedAssetJsonSync( "/assets/world/outdoor/regions/region-61a8.json" ),
 		terrain = decodeSoundTerrain( bundle );
 	assert.ok( terrain.length > 0 );
 	const row = terrain.find( row => row.regionId === 0x61a8 ), index = row.types.indexOf( 3 );
@@ -199,9 +194,9 @@ test("published Jangan surface and player animation select authored movement sou
 	assert.equal( sampleSoundTerrain( [], {} ), undefined );
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ), () => 0 );
 	sounds.catalog(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json", "utf8" ) ).rules
+		readPublishedAssetJsonSync( "/assets/audio/effectsound.json" ).rules
 	);
-	const run = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/anim/manifest.json", "utf8" ) ).models
+	const run = readPublishedAssetJsonSync( "/assets/anim/manifest.json" ).models
 		.CHAR_CH_MAN_ADVENTURER.run;
 	sounds.advance(
 		1,

@@ -63,7 +63,7 @@ import type { Bundle, Material, Mesh, ObjectBranch } from "./internal/resource-c
 import { validDungeonBlocks } from "./internal/dungeon-block-publication";
 import { unboundSceneryMaterial } from "@/engine/foundation/rendering/scenery-modifiers";
 import { holderSphere, placeSceneryEmitters, sceneryParticles } from "@/engine/foundation/rendering/scenery-particles";
-import { worldObjectMaterial } from "@/engine/foundation/rendering/world-material";
+import { dungeonLightmapStates, worldObjectMaterial } from "@/engine/foundation/rendering/world-material";
 import { finiteNumbers } from "@/engine/foundation/rendering/geometry-validation";
 
 /*
@@ -512,7 +512,7 @@ noteMaterial
 									// lightmaps doubled town buildings' light; until the object-batch
 									// path (A5C930) is ported, outdoor objects keep their lit look.
 									...(mesh.lightmap && p.dungeonBlock !== undefined ?
-										{ objectLightmap: mesh.lightmap.texturePublicPath } :
+										dungeonLightmapStates( mesh.lightmap.texturePublicPath ) :
 										{}),
 									fog: p.dungeonBlock === undefined ?
 										undefined :

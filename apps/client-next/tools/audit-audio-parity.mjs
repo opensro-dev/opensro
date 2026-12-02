@@ -10,7 +10,6 @@ claim: native edges it cannot see stay open rather than being assumed.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -22,18 +21,23 @@ import { itemSoundCatalogCurrent } from "./generate-item-sounds.mjs";
 import { gameRoot } from "../../../scripts/build/world/paths.mjs";
 import { pythonExecutable } from "../../../scripts/build/shared/pythonRun.mjs";
 import { readEffectCatalogSync } from "../../../scripts/lib/effectCatalog.mjs";
+import {
+	publishedAssetExistsSync,
+	readPackManifestSync,
+	readPublishedAssetBytesSync
+} from "../../../scripts/lib/publishedAsset.mjs";
 import { EFFECT_PROGRAM_INDEX } from "../src/engine/foundation/assets/effect-programs.ts";
 
 // A published sound resource, as the authored data names one.
 const SOUND_FILE = /\.(wav|mp3|ogg)$/i;
 export const root = path.resolve( import.meta.dirname, ".." );
 const hash = b => createHash( "sha256" ).update( b ).digest( "hex" );
-// resolve, not join: the asset paths are absolute (CLIENT_PUBLIC_ROOT).
+// Repository files, relative to the client app.
 const read = p => fs.readFileSync( path.resolve( root, p ) );
-// The input label of the published effect-program closure (its index).
-const EFFECT_PROGRAMS = CLIENT_PUBLIC_ROOT + EFFECT_PROGRAM_INDEX;
 const json = p => JSON.parse( read( p ) );
-const publicRoot = CLIENT_PUBLIC_ROOT;
+// Published files, by public path, loose or packed: the reader owns where
+// they live. Report inputs are keyed by public path, never a machine path.
+const published = p => readPublishedAssetBytesSync( p );
 const norm = s => s.replaceAll( "\\", "/" ).toUpperCase();
 
 /*
@@ -210,15 +214,15 @@ SRO_Client.exe, and records a regression if either fails.
 export async function audit(
 	{
 		verify = false,
-		assetExists = p => fs.existsSync( path.join( publicRoot, p ) ),
+		assetExists = p => publishedAssetExistsSync( p ),
 		sourceRead = p => fs.readFileSync( p, "utf8" )
 	} = {}
 ) {
 	const native = json( "../../scripts/build/reference/native-audio-surface.json" ),
 		oracle = json( "tests/fixtures/native/item-sound-selector-cases.json" );
-	const catalogBytes = read( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json" ),
+	const catalogBytes = published( "/assets/audio/effectsound.json" ),
 		catalog = JSON.parse( catalogBytes ),
-		animation = json( CLIENT_PUBLIC_ROOT + "/assets/anim/manifest.json" );
+		animation = JSON.parse( published( "/assets/anim/manifest.json" ) );
 	const { createUiSoundCatalog } = await load( "foundation/ui/sound-catalog.ts" );
 	const { itemSoundCategory } = await load( "foundation/audio/item-sounds.ts" );
 	const sourceCandidates = [], inputs = {}, issues = [];
@@ -289,17 +293,17 @@ export async function audit(
 	const resources = [];
 	for (
 		const file of [
-			CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json",
-			EFFECT_PROGRAMS,
-			CLIENT_PUBLIC_ROOT + "/assets/audio/effectenvsnd.json",
-			CLIENT_PUBLIC_ROOT + "/assets/audio/skilleffectsound.json",
-			CLIENT_PUBLIC_ROOT + "/assets/audio/catalog.json"
+			"/assets/skill/effectRecords.json",
+			EFFECT_PROGRAM_INDEX,
+			"/assets/audio/effectenvsnd.json",
+			"/assets/audio/skilleffectsound.json",
+			"/assets/audio/catalog.json"
 		]
 	) {
 		// The effect programs are one file per effect: walk the whole closure,
 		// as the value the reader already parsed (no text round trip).
-		const catalogValue = file === EFFECT_PROGRAMS ? readEffectCatalogSync( CLIENT_PUBLIC_ROOT ) : undefined;
-		const bytes = catalogValue ? Buffer.from( JSON.stringify( catalogValue ) ) : read( file );
+		const catalogValue = file === EFFECT_PROGRAM_INDEX ? readEffectCatalogSync() : undefined;
+		const bytes = catalogValue ? Buffer.from( JSON.stringify( catalogValue ) ) : published( file );
 		inputs[file] = hash( bytes );
 		for ( const found of soundResources( catalogValue ?? JSON.parse( bytes ), file ) ) resources.push( found );
 	}
@@ -331,7 +335,7 @@ export async function audit(
 				status: closed.has( r.va ) ? "declared-regression-not-run" : "unresolved-or-separately-evidenced"
 			}) )
 		);
-	const pack = json( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json" ),
+	const pack = readPackManifestSync(),
 		packed = new Set( pack.assets.map( r => r.path ) );
 	const directFiles = native.strings.filter( s => /^prim[\\/]snd[\\/].+\.wav$/i.test( s.value ) ).map( s => {
 		const publicPath = "/assets/audio/sfx/" + s.value.replaceAll( "\\", "/" ).toLowerCase();

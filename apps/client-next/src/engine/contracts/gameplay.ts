@@ -261,6 +261,8 @@ export type GameplayCommand =
 	}
 	| import("@/engine/foundation/gameplay/party-matching").PartyMatchCommand
 	| { readonly kind: "gm-command"; readonly line: string; }
+	// Job war: teleport onto the Behemoth (0x7FC8, empty body).
+	| { readonly kind: "jobwar-teleport"; }
 	// The debug console's weather rows: a mode to set (mode 1 releases the
 	// console hold; absent only tunes the live amount) and the amount,
 	// into the worker's console weather slot (event-environment.ts).
@@ -929,6 +931,8 @@ export interface GameplayState extends MoverPublication {
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market's view.
 	readonly market?: import("./market").MarketState;
 	readonly betaPlayers?: readonly BetaMapPlayer[];
+	// Job war (port-only, not native): the caravan Behemoth's map position.
+	readonly jobWar?: readonly BetaMapPlayer[];
 	// Port-only (#2958): the 5-star caravan transport gids (caravan-stars.ts).
 	readonly caravanStars?: readonly number[];
 	// Port-only (#3358): the shown Contributor character names
@@ -1080,6 +1084,13 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
+	// lists one price row per currency (merchantPriceRows); absent is native.
+	readonly activityHonor?: boolean;
+
+	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
+	// Job War articles (job-war-guide.ts); absent is native.
+	readonly jobWarGuide?: boolean;
 	// The Experimental "Homing projectiles" row (port-only, default off):
 	// target-bone projectiles re-read the victim's socket in flight instead of
 	// flying to the launch-captured endpoint (effects.ts).

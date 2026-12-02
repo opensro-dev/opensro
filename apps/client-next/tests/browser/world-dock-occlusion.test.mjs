@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,8 +8,7 @@ import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
 test( "fading harbor stall cannot erase the dock submitted before it", { timeout: 60000 }, async () => {
-	const base = CLIENT_PUBLIC_ROOT + "/";
-	const bundle = read( "/assets/world/constantinople/region-694e.json", decodeURI( base ) ),
+	const bundle = read( "/assets/world/constantinople/region-694e.json" ),
 		resources = bundle.objects.resources;
 	const refs = bundle.objects.resources.bsr.filter( r => [ 1630, 1285 ].includes( r.objectId ) );
 	assert.equal( refs.length, 2 );
@@ -27,10 +25,10 @@ test( "fading harbor stall cannot erase the dock submitted before it", { timeout
 	const materials = resources.materialSets.flatMap( s => s.materials ).map( m => ({
 		...m,
 		png: m.texturePublicPath ?
-			Buffer.from( bytes( m.texturePublicPath, decodeURI( base ) ) ).toString( "base64" ) :
+			Buffer.from( bytes( m.texturePublicPath ) ).toString( "base64" ) :
 			null
 	}) );
-	const camera = read( "/assets/title/constantinople/manifest.json", decodeURI( base ) ).camera;
+	const camera = read( "/assets/title/constantinople/manifest.json" ).camera;
 	const { browser, page } = await launchProbeBrowser();
 	const errors = [];
 	page.on( "pageerror", e => errors.push( e.message ) );

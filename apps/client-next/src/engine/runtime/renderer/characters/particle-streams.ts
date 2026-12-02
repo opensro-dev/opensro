@@ -137,15 +137,14 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 	const slots = emission.capacity ?? emission.births.length;
 	let graphPalette: Float32Array | undefined;
 	if ( model.particleGraph ) {
-		graphPalette = new Float32Array( 16 );
 		// The graph's holder transform already carries the program's header
-		// scale (characters.ts graphHolderTransform), so a mesh element's
-		// record matrix is scaled. A billboard cancels its record matrix
-		// (effect-billboard.ts faceEffectMesh) and takes its size from this
-		// palette alone, so it keeps the scale here.
-		const scaled = primitive.billboard !== undefined;
-		for ( let axis = 0; axis < 3; axis++ ) graphPalette[axis * 5] = scaled ? model.nodes[0]!.scale[axis]! : 1;
-		graphPalette[15] = 1;
+		// scale (characters.ts graphHolderTransform), so every element's
+		// record matrix is scaled, a billboard's too: faceEffectMesh replaces
+		// the record's rotation but keeps its column lengths. The palette is
+		// the identity, so the scale applies once, as the native render sets
+		// it once (v1.188 CEFEffect render 0xcabda0: D3D world = diag of the
+		// instance scale, the header float the loader keeps at +0x264).
+		graphPalette = Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 	}
 	return {
 		rows,

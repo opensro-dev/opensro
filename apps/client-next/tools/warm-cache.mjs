@@ -122,6 +122,31 @@ function copyAtomically( from, to ) {
 
 /*
 ================
+linkAtomically
+
+copyAtomically for a file nobody writes in place: a hard link, so a
+worktree's execution graphs (about 0.6 GB on 2026-12-02) are one file
+with the store's, not a second copy per worktree. Safe only because
+execution-flow.mjs writes a graph to a temporary and renames it over the
+old one, which replaces the link instead of writing through it; a
+.tsbuildinfo, which tsc rewrites in place, is always copied. Falls back
+to a copy where a link is refused (another volume, a file system without
+links).
+================
+*/
+function linkAtomically( from, to ) {
+	fs.mkdirSync( path.dirname( to ), { recursive: true } );
+	const temporary = `${to}.${process.pid}.tmp`;
+	try {
+		fs.linkSync( from, temporary );
+	} catch {
+		fs.copyFileSync( from, temporary );
+	}
+	fs.renameSync( temporary, to );
+}
+
+/*
+================
 isNewer
 ================
 */
@@ -204,7 +229,7 @@ export function seedWarmCaches( base = root, store = sharedWarmCacheRoot() ) {
 				if ( !file.endsWith( ".json" ) ) continue;
 				const to = path.join( base, "temp", "cache", "execution-flow", file );
 				if ( !fs.existsSync( to ) ) {
-					copyAtomically( path.join( sharedGraphs, file ), to );
+					linkAtomically( path.join( sharedGraphs, file ), to );
 					seeded++;
 				}
 			}
@@ -231,7 +256,7 @@ export function seedExecutionGraph( base, key ) {
 		const from = path.join( store, "execution-flow", `${key}.json` );
 		if ( !fs.existsSync( from ) ) return null;
 		const to = path.join( base, "temp", "cache", "execution-flow", `${key}.json` );
-		if ( !fs.existsSync( to ) ) copyAtomically( from, to );
+		if ( !fs.existsSync( to ) ) linkAtomically( from, to );
 		return JSON.parse( fs.readFileSync( to, "utf8" ) );
 	} catch {
 		return null;
@@ -266,7 +291,7 @@ export function publishWarmCaches( base = root, store = sharedWarmCacheRoot() ) 
 				const from = path.join( localGraphs, file );
 				const to = path.join( store, "execution-flow", file );
 				if ( isNewer( from, to ) ) {
-					copyAtomically( from, to );
+					linkAtomically( from, to );
 					published++;
 				}
 			}

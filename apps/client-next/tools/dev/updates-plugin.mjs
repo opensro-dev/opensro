@@ -1,4 +1,4 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { packManifestFile } from "../../../../scripts/lib/publishedAsset.mjs";
 import { readFileSync, statSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,8 @@ export function devUpdates() {
 	const sessionId = randomUUID(), history = [], tracked = new Map();
 	let generation = 0, server;
 	const endpoint = "/__client-next-dev-session", client = "/__client-next-dev-updates.js";
-	const manifest = CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json";
+	// The pack manifest changes whenever any published resource does.
+	const manifest = packManifestFile();
 	let manifestStamp, manifestDigest;
 	const digest = value => createHash( "sha256" ).update( value ).digest( "hex" );
 	function resources() {

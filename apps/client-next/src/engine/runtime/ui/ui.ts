@@ -172,12 +172,13 @@ import {
 	minimapMarkers,
 	minimapOffset,
 	minimapEdge,
+	minimapJobWar,
 	minimapHunting,
 	minimapWaypoint,
 	questMarkerTargets
 } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
-import { createWorldMapHud } from "./hud/world-map";
+import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createSkillTrainingCache } from "./hud/skill-training";
 import {
 	createWithdrawalDialog,
@@ -277,6 +278,9 @@ import {
 	MERCHANT_NOTICE_CATEGORY,
 	merchantCommand,
 	merchantQuote,
+	merchantPriceRows,
+	merchantPriceLabel,
+	MERCHANT_PRICE_ROW_STEP,
 	merchantSaleQuantity,
 	merchantPage,
 	merchantDialogPage,
@@ -636,6 +640,7 @@ import {
 	ACADEMY_HONOR_PANEL,
 	ACADEMY_JUDGE_OPTIONS,
 	academyHonorBadge,
+	academyHonorHeadText,
 	academyHonorPage,
 	academyHonorPages,
 	academyIsLeader,
@@ -1137,6 +1142,7 @@ import {
 	inventorySlots
 } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
+import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
@@ -6309,6 +6315,21 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "reverse-window-close" ) {
 			reverseScrollHud.back();
 			dirty = true;
+		} else if ( id.startsWith( JOB_WAR_MAP_ID ) ) {
+			// Job war: the Behemoth's map sign asks to teleport onto it.
+			const target = view.gameplay?.jobWar?.find( row =>
+				row.gid === Number( id.slice( JOB_WAR_MAP_ID.length ) )
+			);
+			if ( target ) {
+				mapTeleport.choose( {
+					regionId: target.regionId,
+					x: target.x,
+					z: target.z,
+					name: "Caravan",
+					jobWar: true
+				} );
+			}
+			dirty = true;
 		} else if ( id.startsWith( REVERSE_MAP_POINT ) || id.startsWith( REVERSE_MAP_FLOOR ) ) {
 			const floor = id.startsWith( REVERSE_MAP_FLOOR );
 			const point = reverseScrollHud.mapping() ?
@@ -8475,6 +8496,14 @@ export function createUi( ports: UiPorts ) {
 							mapTeleport.clear();
 							dirty = true;
 						}
+						return;
+					}
+					if ( teleportTarget.jobWar ) {
+						// Job war: the server checks the job suit.
+						mapTeleport.clear();
+						dirty = true;
+						if ( view?.session?.phase === "world" ) sendGameplay( { kind: "jobwar-teleport" } );
+						setPanel( "" );
 						return;
 					}
 					mapTeleport.clear();
@@ -15665,6 +15694,8 @@ export function createUi( ports: UiPorts ) {
 							if ( offset ) markers.push( minimapEdge( offset, "quest" ) );
 						}
 						markers.push( ...minimapHunting( pose, game, next.entities, minimapZoom ) );
+						// Job war (port-only, not native): the Behemoth's marker.
+						markers.push( ...minimapJobWar( pose, game, minimapZoom ) );
 						// Port-only, not native (#3394): the M map guide's
 						// picked hunting ground also on the minimap.
 						if ( experimental.state().saved.guideWaypoint ) {
@@ -21420,11 +21451,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 20-24 on the gil_subj_button plates) beside the Guild bar (25).
 					// No handler of the window reads them, so they draw as plates
 					// with their captions and take no input.
+					// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the count column heads
+					// "Honor Points" while the rows carry weekly honor.
+					const pointsColumn = game?.academy?.honorPointsColumn === true;
 					for ( const id of ACADEMY_HONOR_HEADER_IDS ) {
 						const head = byId( id );
 						if ( !head ) continue;
 						authoredImage( head, px, py );
-						authoredText( head, px, py, hudCopy( head.text ) );
+						authoredText( head, px, py, academyHonorHeadText( id, hudCopy( head.text ), pointsColumn ) );
 					}
 					const confirm = byId( 3 );
 					if ( confirm ) {
@@ -26340,7 +26374,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							a => ({ id: a.id, title: a.title, depth: 1 })
 						) :
 						guideTab === "general" ?
-						guideData.general.filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
+						withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).filter( a =>
+							a.depth === 0 || guideGroups.has( a.parent )
+						) :
 						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
 					guideIndexScroll = Math.min( guideIndexScroll, Math.max( 0, rows.length - 11 ) );
 					rows.slice( Math.round( guideIndexScroll ), Math.round( guideIndexScroll ) + 11 ).forEach(
@@ -26419,7 +26455,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const article = guideTab === "events" ?
 					guideData.articles.find( a => a.id === guideEvent ) :
 					guideTab === "general" ?
-					guideData.general.find( a => a.id === guideEvent ) :
+					withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).find( a =>
+						a.id === guideEvent
+					) :
 					questRows.find( a => a.id === guideEvent );
 				if ( guideEvent === 0 ) {
 					authoredImage( nodes.GDR_GUIDE_STARTPGDECO!, gx, gy );
@@ -27202,8 +27240,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible && shopDialog && panel === "Shop" && game?.shop && hud.data() ) {
 				const admission = beginWindow(),
 					confirm = shopChoice?.kind !== "buy",
-					layout = messageBox( w, h, 327, confirm ? 175 : 177, shopPosition ),
-					[mx, my] = layout.frame,
 					shop = game.shop,
 					quote = merchantQuote(
 						shopChoice,
@@ -27212,7 +27248,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						shopQuantity,
 						game.progression?.gold
 					),
-					item = quote?.item;
+					item = quote?.item,
+					// A package priced in several currencies (gold and honor)
+					// stacks one 22px row per price; the box grows to fit them. Under
+					// Activity Honor only; off is the native single gold row.
+					priceRows = confirm ? [] : merchantPriceRows(
+						item,
+						quote?.quantity ?? 0,
+						quote?.total ?? null,
+						game.activityHonor === true
+					),
+					extraRows = Math.max( 0, priceRows.length - 1 ) * MERCHANT_PRICE_ROW_STEP,
+					layout = messageBox( w, h, 327, confirm ? 175 : 177 + extraRows, shopPosition ),
+					[mx, my] = layout.frame;
 				const page = confirm ?
 						merchantDialogPage( hud.data()!.windows.ifmessagebox!, true ) :
 						hud.data()!.windows.ifitemmallconfirmbuy!,
@@ -27223,7 +27271,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile(
-						confirm ? layout.background : [ mx + 16, my + 40, 295, 128 ],
+						confirm ? layout.background : [ mx + 16, my + 40, 295, 128 + extraRows ],
 						MESSAGE_TILE,
 						resources.size( MESSAGE_TILE ),
 						full
@@ -27282,17 +27330,29 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				} else {
 					const row = hud.data()!.windows.ifitemmallconfirmslot!;
-					nativePage( row, mx, my + 100, [ 3, 4, 5, 10 ] );
 					// 6BD2FD supplies L"%d" to the currency-row editor. Inventory's grouped,
 					// threshold-colored money control is a different native presentation.
-					authoredText( row.GDR_ITEMMALL_CONFIRM_EDIT!, mx, my + 100, quote?.total?.toString() ?? "" );
-					authoredText(
-						row.GDR_ITEMMALL_CONFIRM_STA_1!,
-						mx,
-						my + 100,
-						hudCopy( "UIIT_CTL_WARENETWORK_RESULT_PRICE" )
-					);
-					authoredText( row.GDR_ITEMMALL_CONFIRM_STA_2!, mx, my + 100, hudCopy( "UIIT_STT_GOLD" ) );
+					// One row per price (merchantPriceRows): "Price" heads the first.
+					const rows = priceRows.length ? priceRows : [ { currency: 0, amount: null } ];
+					for ( const [index, price] of rows.entries() ) {
+						const ry = my + 100 + index * MERCHANT_PRICE_ROW_STEP;
+						nativePage( row, mx, ry, [ 3, 4, 5, 10 ] );
+						authoredText( row.GDR_ITEMMALL_CONFIRM_EDIT!, mx, ry, price.amount?.toString() ?? "" );
+						if ( index === 0 ) {
+							authoredText(
+								row.GDR_ITEMMALL_CONFIRM_STA_1!,
+								mx,
+								ry,
+								hudCopy( "UIIT_CTL_WARENETWORK_RESULT_PRICE" )
+							);
+						}
+						authoredText(
+							row.GDR_ITEMMALL_CONFIRM_STA_2!,
+							mx,
+							ry,
+							merchantPriceLabel( price.currency, hudCopy( "UIIT_STT_GOLD" ) )
+						);
+					}
 					authoredText( page.GDR_ITEMMALL_CONFIRM_STA_COUNT!, mx, my, hudCopy( "UIIT_STT_AMOUNT" ) );
 				}
 				const icon = iconPath( item?.icon );
@@ -27374,10 +27434,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				const ok = confirm ?
 						page.GDR_MBS_CONFIRM_BTN_SELL! :
-						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_BUY!, rect: [ 82, 137, 0, 0 ] as UiRect },
+						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_BUY!, rect: [ 82, 137 + extraRows, 0, 0 ] as UiRect },
 					cancel = confirm ?
 						page.GDR_MBS_CONFIRM_BTN_CANCEL! :
-						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_CANCEL!, rect: [ 170, 137, 0, 0 ] as UiRect },
+						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_CANCEL!, rect: [ 170, 137 + extraRows, 0, 0 ] as UiRect },
 					caption = hudCopy(
 						shopChoice?.kind === "sell" ?
 							"UIIT_STT_SELL" :

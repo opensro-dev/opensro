@@ -10,12 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createQuestTimers } = await import( "../../src/engine/runtime/ui/hud/quest-timers.ts" );
 const { questDurationText, decrementQuestMinute } = await import( "../../src/engine/foundation/ui/quest-time.ts" );
 const { createGameplay } = await import(
@@ -25,8 +25,7 @@ const { createQuestBanner } = await import( "../../src/engine/runtime/ui/hud/que
 const { createNoticeBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
 const { npcInteractionMask } = await import( "../../src/engine/foundation/gameplay/npc-dialogue.ts" );
 const { decodeQuestPresentation } = await import( "../../src/engine/foundation/ui/quest-presentation.ts" );
-const copyEntries =
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+const copyEntries = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 const copy = k => copyEntries[k] ?? "";
 const row = ( p, flags = 4 ) => ({
 	refId: 19,
@@ -83,7 +82,7 @@ test("ordinary world countdown has no second notices and content deltas do not r
 });
 
 test("authored progress-clear metadata changes only the unlimited sentinel and admits through the catalog owner", () => {
-	const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" ) );
+	const raw = readPublishedAssetJsonSync( "/assets/data/questData.json" );
 	const at = raw.rows.findIndex( s => s.startsWith( "19\t" ) );
 	for ( const byte of [ 0, 1, 255 ] ) {
 		const metadata = decodeQuestPresentation( {
@@ -162,8 +161,7 @@ test("unlimited replacement preserves native timer retirement differences; zero 
 
 test("server production timer packets enter gameplay, correct the HUD and publish authored expiry through quest chrome", () => {
 	const fixture = JSON.parse( readFileSync( "../server/internal/game/quest/timed_quest_wire_fixture.json", "utf8" ) );
-	const entries =
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" ) ).textEntries;
+	const entries = readPublishedAssetJsonSync( "/assets/data/questData.json" ).textEntries;
 	const game = createGameplay( () => {} ),
 		timer = createQuestTimers(),
 		banner = createQuestBanner( createNoticeBanner() );

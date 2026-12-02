@@ -657,6 +657,24 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 
 /*
 ================
+onlyJobWarGoods
+
+Whether every row of a loaded cargo is a marked Job War good (D7: the
+event's goods are never honor's stake). A cargo holding anything else
+stakes the kill as natively.
+================
+*/
+func onlyJobWarGoods(rows []domain.InventoryRow) bool {
+	for _, row := range rows {
+		if !jobWarMarked(row.TradeOwner) {
+			return false
+		}
+	}
+	return len(rows) > 0
+}
+
+/*
+================
 honorKillStake
 
 Whether a job-kill victim had anything at stake: trade goods loaded
@@ -668,11 +686,12 @@ func (rt *Runtime) honorKillStake(victim *enterworld.Character, at time.Time) bo
 	if victim == nil {
 		return false
 	}
-	if rt.loadedTransport(victim.ActiveCOS) {
+	// Port-only (D7, jobwar_goods.go): marked event goods are no stake.
+	if rt.loadedTransport(victim.ActiveCOS) && !onlyJobWarGoods(victim.ActiveCOS.Container.Rows) {
 		return true
 	}
 	for _, row := range victim.MissionInventory {
-		if inventory.IsTradeGoods(row.TypeFlags) {
+		if inventory.IsTradeGoods(row.TypeFlags) && !jobWarMarked(row.TradeOwner) {
 			return true
 		}
 	}

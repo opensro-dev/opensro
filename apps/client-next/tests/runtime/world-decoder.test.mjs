@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -297,8 +296,7 @@ test("terrain association masks match the reference at each sampled grid resolut
 });
 test("installed city bundle fits the decoded scene admission budget", () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/world/china/region-62a8.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/china/region-62a8.json"
 	);
 	const scene = createWorldDecoder().decode( bytes );
 	assert.ok( scene.groups.length > 0 );
@@ -311,8 +309,7 @@ test("installed city bundle fits the decoded scene admission budget", () => {
 
 test("published Constantinople sidewalk placements preserve native rotation and visible bounds", async () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/world/constantinople/region-694e.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/constantinople/region-694e.json"
 	);
 	const bundle = JSON.parse( new TextDecoder().decode( bytes ) );
 	const resources = bundle.objects.resources;
@@ -395,7 +392,7 @@ test("published Constantinople sidewalk placements preserve native rotation and 
 
 test("streamed outdoor region resolves its neighborhood and only referenced meshes", async () => {
 	const decoder = createWorldDecoder(),
-		read = path => readPublishedAssetBytesSync( path, CLIENT_PUBLIC_ROOT );
+		read = path => readPublishedAssetBytesSync( path );
 	const resolved = await decoder.resolve(
 		read( "/assets/world/outdoor/regions/region-62a9.json" ),
 		async path => read( path )
@@ -501,7 +498,7 @@ test("normal water is the native depth mask times the 180/255 factor; special wa
 
 test("complete mission Constantinople fits unchanged admission with shared cell heights and lean lightmaps", async () => {
 	const decoder = createWorldDecoder(),
-		read = p => readPublishedAssetBytesSync( p, CLIENT_PUBLIC_ROOT );
+		read = p => readPublishedAssetBytesSync( p );
 	const bundle = await decoder.resolve(
 		read( "/assets/world/outdoor/regions/region-694f.json" ),
 		async p => read( p )
@@ -555,8 +552,7 @@ test("complete mission Constantinople fits unchanged admission with shared cell 
 
 test("a cave region's bundle draws no sky or lens flares, an outdoor one does (#1793 plane feature sky)", () => {
 	const bundle = JSON.parse( new TextDecoder().decode( readPublishedAssetBytesSync(
-		"/assets/world/china/region-62a8.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/world/china/region-62a8.json"
 	) ) );
 	bundle.terrain = { blocks: [] };
 	bundle.objects.placements = [];

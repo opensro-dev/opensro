@@ -4,15 +4,14 @@ scenery-uv.test.mjs - missing retail UVs must not reject valid world geometry
 Exercises publication, legacy GLB admission and static JSON scenery together.
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { avatarToGlb } from "../../../../scripts/build/char/exportGlb.mjs";
-import { readPackedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { packManifestFile, readPackedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { existsSync } from "node:fs";
 const { createModelDecoder } = await import( "../../src/engine/runtime/assets/worker/model/model.ts" );
 const { createWorldDecoder } = await import( "../../src/engine/runtime/assets/worker/world/world.ts" );
 const { textureCoordinate } = await import( "../../src/engine/foundation/rendering/geometry-validation.ts" );
@@ -139,9 +138,8 @@ test("static JSON and animated GLB scenery share the same missing UV policy", ()
 	assert.deepEqual( mesh.uvs, [ null, 0.25, 0.75, null, -0.5, 2 ], "source resource remains immutable" );
 });
 
-const publicRoot = CLIENT_PUBLIC_ROOT;
 test( "all three published boat resources decode from unchanged verified packs", {
-	skip: !existsSync( path.join( publicRoot, "assets/packs/manifest.json" ) )
+	skip: !existsSync( packManifestFile() )
 }, () => {
 	const decoder = createModelDecoder();
 	for (
@@ -151,7 +149,7 @@ test( "all three published boat resources decode from unchanged verified packs",
 			"npc-npc-chinasystem_boatman2"
 		]
 	) {
-		const bytes = readPackedAssetBytesSync( `/assets/world/animated-objects/${name}.glb`, publicRoot );
+		const bytes = readPackedAssetBytesSync( `/assets/world/animated-objects/${name}.glb` );
 		const model = decoder.character( decoder.decode( bytes ) );
 		assert.ok( model.primitives.length > 0 );
 		for ( const primitive of model.primitives ) {

@@ -124,10 +124,17 @@ type objectNavMesh struct {
 	// eventNames is the payload's event-name list; cellEvents gives each
 	// cell's index into it, or noCellEvent (nil when the mesh has none).
 	// cellEventBytes keeps the raw extra byte, whose direction bits decide
-	// which event the crossing may fire (event_zone_gate.go).
-	eventNames     []string
-	cellEvents     []int8
-	cellEventBytes []byte
+	// which event the crossing may fire (event_zone_gate.go). eventZones is
+	// the zone each name itself carries: a "_r<digits>" yaw suffix stripped
+	// and upper cased, "" for a generic name or any other name;
+	// genericEvents marks the generic "event"/"EVENT" entries, and
+	// namedEventZones says any eventZones entry is set (resolveEventZones).
+	eventNames      []string
+	eventZones      []string
+	genericEvents   []bool
+	namedEventZones bool
+	cellEvents      []int8
+	cellEventBytes  []byte
 
 	minX, minY, minZ float64
 	maxX, maxY, maxZ float64
@@ -460,6 +467,10 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 			mesh.eventNames = append(mesh.eventNames, string(c.raw[c.off:c.off+int(length)]))
 			c.off += int(length)
 		}
+		// 4b. Event-name classes: the generic "event"/"EVENT" and a named
+		// doorway's own codename (the v1.188 server's name loader; the Wreck and Flame room
+		// meshes). Classify once here, never on the per-chord path.
+		resolveEventZones(mesh)
 	}
 
 	// 5. Outline-edge grid tail (client CRTNavMeshObj_ReadEdges): 20-byte header then per tile
@@ -841,7 +852,8 @@ type resolvedObjectNav struct {
 	cosYaw, sinYaw float64 // immutable outdoor placement rotation, computed at cache construction
 	// gateZone is the structure-zone codename this placement's objectstring
 	// row names, or "" when it is no gate (event_zone_gate.go). A mesh cell
-	// named "event"/"EVENT" then carries this zone.
+	// named "event"/"EVENT" then carries this zone; a cell named
+	// "<codename>_r<yaw>" carries its own.
 	gateZone string
 	// reach bounds everything the chord scans consult for this placement
 	// (objectnav_reach.go): a chord that misses it can find nothing here.

@@ -11,9 +11,8 @@ character. Native screenshots are still required for a complete pixel comparison
 */
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { guideTokens, guideContent } = await import( "../../src/engine/foundation/ui/guide-content.ts" );
 const { decodeUiFont } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
@@ -28,7 +27,7 @@ published
 ================
 */
 function published( path ) {
-	return JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + path, "utf8" ) );
+	return readPublishedAssetJsonSync( "/assets/" + path );
 }
 
 const atlas = decodeUiFont( published( "fonts/native-ui-font-atlas.json" ) );

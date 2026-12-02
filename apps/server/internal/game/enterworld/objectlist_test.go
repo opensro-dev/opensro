@@ -171,3 +171,32 @@ func TestNpcLookRefRidesTheSnapshot(t *testing.T) {
 		t.Fatal("no look: the native snapshot and roster")
 	}
 }
+
+/*
+================
+TestRuntimeGateKindRidesTheSnapshot
+
+A runtime gate kind stands in no roster, yet its row rides the client's
+reference mirror as a teleport with its bounds: the browser seeds that
+mirror once per session and drops a spawn whose reference it lacks, which
+left every quest-instance exit and Forgotten World Hole gate invisible.
+================
+*/
+func TestRuntimeGateKindRidesTheSnapshot(t *testing.T) {
+	gate := simulation.NpcDef{RefObjID: 19076, TidWord: 0x0150, Codename: "INS_QUEST_TELEPORT",
+		Teleport: &simulation.TeleportGateBounds{Radius: 10, Height: 16}}
+	config := NpcSpawnConfig{Enabled: true, Roster: simulation.DefaultNpcRoster(), GateKinds: []simulation.NpcDef{gate}}
+	var found *RefObjRow
+	for _, row := range config.NpcRefObjSnapshot() {
+		if row.RefObjID == gate.RefObjID {
+			found = &row
+		}
+	}
+	if found == nil || found.Kind != "teleport" || found.Teleport == nil || found.Teleport.Radius != 10 ||
+		found.Teleport.Height != 16 || found.Codename != "INS_QUEST_TELEPORT" {
+		t.Fatalf("runtime gate row = %+v", found)
+	}
+	if rows := config.NpcObjectListRows(&LocalPlayerEntry{}); len(rows) != len(config.Roster) {
+		t.Fatalf("a runtime gate kind spawned: %d object-list rows for %d roster NPCs", len(rows), len(config.Roster))
+	}
+}

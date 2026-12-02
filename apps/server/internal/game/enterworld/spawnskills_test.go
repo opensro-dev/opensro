@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/tier"
 	"opensro.online/server/internal/transport"
 	"os"
@@ -93,6 +94,7 @@ func TestShippedSpawnSkillReferencesPublishThroughBootstrap(t *testing.T) {
 	}
 }
 func TestSpawnSkillStatusMatchesOriginalExecutableForEveryShippedRow(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	raw, err := os.ReadFile("testdata/native-spawn-skill-reference.json")
 	if err != nil {
 		t.Fatal(err)

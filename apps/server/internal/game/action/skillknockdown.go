@@ -182,10 +182,19 @@ committedSkillImpact
 
 Publication uses the committed hit amount, HP outcome and displacement. Native
 hit records pack full damage; clamping the display to HP would hide killing blows.
+
+Job war (port-only, not native, SRO_JOB_WAR): the Behemoth (an EventActor
+ref) shows the HP its debit removed (jobwar_actor.go), not the rolled hit,
+so the damage percent, group scale and immunity read on screen (owner
+decision D11). Every other victim keeps the native full hit.
 ================
 */
 func committedSkillImpact(formula combat.Result, result simulation.MonsterDamageResult) wire.SkillCastTargetImpact {
-	impact := wire.SkillCastTargetImpact{ResultFlags: formula.ResultFlags, Damage: result.Damage, Fatal: result.Fatal, Blocked: formula.Blocked}
+	shown := result.Damage
+	if result.Instance.Ref.EventActor {
+		shown = result.Applied
+	}
+	impact := wire.SkillCastTargetImpact{ResultFlags: formula.ResultFlags, Damage: shown, Fatal: result.Fatal, Blocked: formula.Blocked}
 	if result.Knockdown != nil {
 		pose := result.Knockdown.Pose
 		point, ok := wire.NewSkillCastFacingPoint(pose.RegionID, pose.X, pose.Y, pose.Z)

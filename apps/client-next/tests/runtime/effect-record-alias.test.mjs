@@ -14,7 +14,6 @@ skill with no record: no swing, no damage, no death on the client.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
@@ -65,7 +64,7 @@ test("the decoder decodes an original once and lends it to its aliases", () => {
 });
 
 test("every levelled wolf attack draws the first wolf attack's swing", () => {
-	const raw = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json", CLIENT_PUBLIC_ROOT );
+	const raw = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" );
 	const published = JSON.parse( new TextDecoder().decode( raw ) );
 	for ( const id of LEVELLED_WOLF_ATTACKS ) {
 		assert.deepEqual( published[id], { remapOf: ORIGINAL_WOLF_ATTACK }, String( id ) );

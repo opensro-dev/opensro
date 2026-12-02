@@ -12,13 +12,10 @@ reskin that keeps their sizes leaves every scene's census alone (#4337).
 
 ===========================================================================
 */
-import { closeSync, openSync, readSync } from "node:fs";
-
 // The IHDR chunk's width and height, big-endian after the 8-byte
 // signature and the chunk's length and type (PNG specification 11.2.2).
 const PNG_WIDTH_OFFSET = 16;
 const PNG_HEIGHT_OFFSET = 20;
-const PNG_SIZE_BYTES = 24;
 
 /*
 ================
@@ -34,19 +31,13 @@ export function pngSize( bytes ) {
 
 /*
 ================
-pngSizeDigest
+pngDigest
 
-The census digest of a PNG on disk: its size, read from the first
-PNG_SIZE_BYTES only. Throws when the file cannot be read or is short.
+The census digest of a PNG's bytes: its size, as the fixture reports it.
+Throws on bytes too short to hold one, as a read failure.
 ================
 */
-export function pngSizeDigest( file ) {
-	const bytes = Buffer.alloc( PNG_SIZE_BYTES ), handle = openSync( file, "r" );
-	try {
-		const read = readSync( handle, bytes, 0, PNG_SIZE_BYTES, 0 );
-		const { width, height } = pngSize( bytes.subarray( 0, read ) );
-		return `png ${width}x${height}`;
-	} finally {
-		closeSync( handle );
-	}
+export function pngDigest( bytes ) {
+	const { width, height } = pngSize( bytes );
+	return `png ${width}x${height}`;
 }

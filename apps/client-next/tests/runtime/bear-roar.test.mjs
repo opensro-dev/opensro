@@ -12,7 +12,6 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createModelDecoder } = await import( "../../src/engine/runtime/assets/worker/model/model.ts" );
@@ -25,8 +24,7 @@ for ( const rig of [ "p_bear01", "p_bear02" ] ) {
 	test(`${rig}: a separate roar stands up, opens its jaw and plants its hind feet`, () => {
 		const decoder = createModelDecoder();
 		const decoded = decoder.character( decoder.decode( readPublishedAssetBytesSync(
-			`/assets/npc/cos/${rig}.glb`,
-			CLIENT_PUBLIC_ROOT
+			`/assets/npc/cos/${rig}.glb`
 		) ) );
 		const original = { ...decoded, images: [] };
 		const model = withBearRoar( original );

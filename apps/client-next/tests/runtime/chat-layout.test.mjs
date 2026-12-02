@@ -11,13 +11,12 @@ smaller viewport cannot leave input geometry behind the visible artwork.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
 const { decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 );
 
 /*

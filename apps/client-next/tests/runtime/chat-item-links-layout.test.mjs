@@ -15,8 +15,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
 const { tooltipItems } = await import( "../../src/engine/foundation/ui/tooltip-target.ts" );
@@ -28,7 +27,7 @@ const M = CHAT_LINK_MARKER;
 const BLADE =
 	/** @type {any} */ ({ slot: 6, refObjId: 11459, typeFlags: 0, quantity: 1, plus: 7, name: "Blade", magic: [] });
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifchatviewer.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/ifchatviewer.json" )
 );
 const LINE = { channel: 4, name: "Berk", text: "wts " + M + " ok", outgoing: false, sequence: 5, links: [ BLADE ] };
 

@@ -36,6 +36,10 @@ type NpcSpawnConfig struct {
 	// npcarenakinds.go): the runtime spawns a match's objects at their
 	// identities, and their rows ride the client's mirror below.
 	ArenaKinds simulation.ArenaKinds
+	// GateKinds are the gate buildings no table places, raised at run
+	// time (simulation.LoadRuntimeGateKinds: INS_QUEST_TELEPORT). No
+	// roster spawns them; only their rows ride the client's mirror below.
+	GateKinds []simulation.NpcDef
 	// Look, when set, dresses one NPC as another reference for a window
 	// (port-only, not native; simulation/npc_looks.go). The bootstrap
 	// resolves it into Looks once the roster is loaded.
@@ -142,13 +146,17 @@ func (c NpcSpawnConfig) NpcRefObjSnapshot() []RefObjRow {
 	// client seeds its mirror once per session, so its row rides here too.
 	// So do the arena kinds a match spawns (the Flag worlds' poles and
 	// dropped flag): no roster places them, yet any session may meet one.
+	// A runtime gate (a quest instance's exit, a Forgotten World Hole's
+	// gate) streams to whoever stands near it, and a reference the mirror
+	// was not seeded with is dropped on the spawn, so its kind rides too.
 	arenaKinds := c.ArenaKinds.Defs()
-	if len(c.WorldNpcs) > 0 || len(arenaKinds) > 0 {
-		roster = append(make([]simulation.NpcDef, 0, len(roster)+len(c.WorldNpcs)+len(arenaKinds)), roster...)
+	if len(c.WorldNpcs) > 0 || len(arenaKinds) > 0 || len(c.GateKinds) > 0 {
+		roster = append(make([]simulation.NpcDef, 0, len(roster)+len(c.WorldNpcs)+len(arenaKinds)+len(c.GateKinds)), roster...)
 		for _, worldNpc := range c.WorldNpcs {
 			roster = append(roster, worldNpc.Npc)
 		}
 		roster = append(roster, arenaKinds...)
+		roster = append(roster, c.GateKinds...)
 	}
 	rows := make([]RefObjRow, 0, len(roster))
 	seen := make(map[uint32]bool)

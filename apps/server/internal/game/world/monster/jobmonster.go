@@ -117,6 +117,9 @@ the native state, as JobTargetRefused.
 */
 func (i Instance) JobAttackerRefused(job uint8) bool {
 	switch {
+	case i.Ref.EventActor:
+		// Job war (jobwar.go): only a dressed thief may strike the Behemoth.
+		return job != jobStateThief
 	case i.HunterMonster():
 		return job != jobStateThief
 	case i.ThiefMonster():

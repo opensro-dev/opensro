@@ -15,6 +15,7 @@ package clientdata
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,5 +211,60 @@ func TestExplicitClientRootOutsideCheckout(t *testing.T) {
 	t.Setenv("SRO_SERVER_GAME_DATA_ROOT", "")
 	if got, err := ClientPublicRoot(); err != nil || got != filepath.Join(workspace, "shared", "client-public") {
 		t.Fatalf("external client root = %q, %v", got, err)
+	}
+}
+
+/*
+================
+TestImportVerdict
+
+The manifest's "imports" decide whether a test that pins native data, or
+one that needs a switch's import, may run (#4992). Each manifest is read
+from disk, so an absent field (a tree built before the record) stays
+apart from an empty list (a native tree). A mismatch skips naming it, or
+fails under SRO_REQUIRE_GAME_DATA=1; a manifest that cannot be read fails.
+================
+*/
+func TestImportVerdict(t *testing.T) {
+	root := t.TempDir()
+	manifests := map[string]string{
+		"native":   `{"format":"sro-game-data-bundle","imports":[]}`,
+		"imported": `{"format":"sro-game-data-bundle","imports":["battle-arena","styria"]}`,
+		"unknown":  `{"format":"sro-game-data-bundle"}`,
+	}
+	for name, body := range manifests {
+		if err := os.WriteFile(filepath.Join(root, name+".json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		manifest string
+		want     string
+		require  bool
+		verdict  int
+		names    string
+	}{
+		{"native", "", false, gameDataReady, ""},
+		{"native", "battle-arena", false, gameDataSkip, "battle-arena"},
+		{"native", "battle-arena", true, gameDataFail, "battle-arena"},
+		{"imported", "", false, gameDataSkip, "battle-arena, styria"},
+		{"imported", "", true, gameDataFail, "battle-arena, styria"},
+		{"imported", "styria", false, gameDataReady, ""},
+		{"imported", "arabia", false, gameDataSkip, "arabia"},
+		{"unknown", "", false, gameDataSkip, "does not record"},
+		{"unknown", "styria", true, gameDataFail, "does not record"},
+		{"absent", "", false, gameDataFail, "absent.json"},
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%s/%q/require=%v", c.manifest, c.want, c.require), func(t *testing.T) {
+			imports, err := readManifestImports(filepath.Join(root, c.manifest+".json"))
+			verdict, reason := importVerdict(imports, err, c.want, c.require)
+			if verdict != c.verdict {
+				t.Fatalf("verdict %d, want %d (%s)", verdict, c.verdict, reason)
+			}
+			if !strings.Contains(reason, c.names) {
+				t.Fatalf("reason %q does not name %q", reason, c.names)
+			}
+		})
 	}
 }

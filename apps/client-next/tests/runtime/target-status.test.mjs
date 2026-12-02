@@ -9,12 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 const { targetStatus, targetDifficulty, monsterMaximumHp, fortressTargetKind } = await import(
 		"../../src/engine/foundation/ui/target-status.ts"
 	),
@@ -32,9 +31,7 @@ const layouts = Object.fromEntries(
 			async name => [
 				name,
 				decodeAuthoredLayout(
-					JSON.parse(
-						await readFile( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/" + name + ".json", "utf8" )
-					)
+					await readPublishedAssetJson( "/assets/cif/layouts/" + name + ".json" )
 				)
 			]
 		)

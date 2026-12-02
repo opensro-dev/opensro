@@ -3,13 +3,16 @@
 
 event_zone_gate.go - the event-zone doorway rule on placed object cells
 
-A gate mesh's own nav cells carry one generic event name ("event" /
-"EVENT"): natively the object's placement in navmesh\objectstring.ifo gives
-that name its zone codename, so the cell walker's event callback can find
-the zone's state: the v1.188 server's nav loader collapses the generic
-name, binds it to the placement's codename, and routes each change of
-event area to the registered callback
-(../research/findings/event-zone-gate-blocking-v1188.md). The port's structure-zones projection keeps
+A gate mesh's nav cells name the doorway's event zone, so the cell
+walker's event callback can find the zone's state. The gate meshes' own
+cells carry one generic event name ("event" / "EVENT"), and natively the
+object's placement in navmesh\objectstring.ifo gives that name its zone
+codename; the Wreck and Flame room meshes instead name the zone in the
+cell's own event name with the gate's yaw as a suffix ("..._r30"). The
+v1.188 server's nav loader strips that suffix, binds the generic name to
+the placement, and routes each change of event area to the registered
+callback (../research/findings/event-zone-gate-blocking-v1188.md,
+../research/findings/forgotten-world-named-gate-doorways-v1188.md). The port's structure-zones projection keeps
 those placements (world-authority/structure-zones.json); this file matches
 a decoded nav placement to one and answers whether the doorway may be
 crossed, from the rule the action lane injects.
@@ -143,9 +146,13 @@ type structureZonePlacement struct {
 zoneForPlacement
 
 The zone codename of the objectstring placement this nav placement is, or
-"". A placement names at most one zone (the object id and the position
-agree); when several rows sit within the tolerance, an exact object id
-wins over the nearest position.
+"". Native binds a generic "event" by the placement's object id alone,
+`region << 16 | uid` (the v1.188 server's event registration), whatever the row's authored
+position; an exact id match answers at once. A row whose id does not match
+this bundle's placement id falls back to the position test: within the
+tolerance, nearest wins (port choice, for rows the bundle renumbers); the
+0xffff rows of the Wreck and Flame zones name no map placement and match
+nothing here.
 ================
 */
 func (z *structureZones) zoneForPlacement(placement objectNavPlacement, seedRegionID uint16) string {
@@ -153,6 +160,11 @@ func (z *structureZones) zoneForPlacement(placement objectNavPlacement, seedRegi
 		return ""
 	}
 	objectID := uint32(placement.regionID)<<16 | uint32(placement.localUID)
+	for i := range z.zones {
+		if z.zones[i].objectID == objectID {
+			return z.zones[i].name
+		}
+	}
 	// The placement's position is in its bundle's seed frame; the
 	// objectstring row is in its own region's frame.
 	best, bestDistance := "", math.Inf(1)
@@ -164,9 +176,6 @@ func (z *structureZones) zoneForPlacement(placement objectNavPlacement, seedRegi
 		if dx > structureZoneMatchTolerance || dz > structureZoneMatchTolerance {
 			continue
 		}
-		if zone.objectID == objectID {
-			return zone.name
-		}
 		if distance := dx + dz; distance < bestDistance {
 			best, bestDistance = zone.name, distance
 		}
@@ -176,22 +185,102 @@ func (z *structureZones) zoneForPlacement(placement objectNavPlacement, seedRegi
 
 /*
 ================
+namedEventZone
+
+The event zone a mesh cell's own event name carries, when the name ends in
+a "_r<digits>" yaw suffix (the digits may be empty: "x_r" is the zero-yaw
+doorway "X"): the name without the suffix, upper case. The v1.188
+server's name loader scans the name from its end over decimal digits,
+accepts none, requires "r" then "_" before them, and erases from the "_"
+(finding forgotten-world-named-gate-doorways-v1188.md claim 3). The upper
+case is an inference: the mesh names are lower case and the _RefEventZone
+codenames upper case, the shipped data only binds if the zone lookup
+folds case, and the folding hash was not traced. A generic "event", a walk-in
+name or any name without "_r" before the end answers "", false.
+================
+*/
+func namedEventZone(name string) (string, bool) {
+	end := len(name)
+	digits := end
+	for digits > 0 && name[digits-1] >= '0' && name[digits-1] <= '9' {
+		digits--
+	}
+	// "r" then "_" precede the digits, of which there may be none, and the
+	// codename precedes the "_".
+	if digits < 2 || name[digits-1] != 'r' || name[digits-2] != '_' {
+		return "", false
+	}
+	stem := name[:digits-2]
+	if stem == "" {
+		return "", false
+	}
+	return strings.ToUpper(stem), true
+}
+
+/*
+================
+resolveEventZones
+
+Precomputes a decoded mesh's event-name classes once: genericEvents marks
+the "event"/"EVENT" entries, eventZones carries the stripped codename of a
+"_r<digits>" name, and namedEventZones says any entry is set. Every mesh
+that carries event names calls this at decode; the per-chord path reads
+only the slices.
+================
+*/
+func resolveEventZones(mesh *objectNavMesh) {
+	if mesh.eventNames == nil {
+		return
+	}
+	mesh.genericEvents = make([]bool, len(mesh.eventNames))
+	mesh.eventZones = make([]string, len(mesh.eventNames))
+	for i, name := range mesh.eventNames {
+		if strings.ToUpper(name) == genericEventName {
+			mesh.genericEvents[i] = true
+			continue
+		}
+		if zone, ok := namedEventZone(name); ok {
+			mesh.eventZones[i] = zone
+			mesh.namedEventZones = true
+		}
+	}
+}
+
+/*
+================
 meshEventZone
 
-The event zone a mesh cell's event index names for this placement: with a
-bound structure zone, a generic "event"/"EVENT" takes that zone's
-codename. Every other name (the walk-in triggers such as
-GATE_DUNGEON_DH_IN) is not this rule's and answers "".
+The event zone a mesh cell's event index names for this placement, read
+from the slices resolveEventZones precomputed. A generic "event"/"EVENT"
+takes the placement's bound zone codename, which may be "" when no
+objectstring row names it; a "_r<digits>" name carries its own zone in the
+stripped codename (the v1.188 server's name loader); every other name (the
+walk-in triggers such as GATE_DUNGEON_DH_IN) is not this rule's and
+answers "".
 ================
 */
 func meshEventZone(mesh *objectNavMesh, index int8, placementZone string) string {
-	if placementZone == "" || index < 0 || int(index) >= len(mesh.eventNames) {
+	if index < 0 || int(index) >= len(mesh.eventZones) {
 		return ""
 	}
-	if strings.ToUpper(mesh.eventNames[index]) != genericEventName {
-		return ""
+	if mesh.genericEvents[index] {
+		return placementZone
 	}
-	return placementZone
+	return mesh.eventZones[index]
+}
+
+/*
+================
+meshMayNameGate
+
+Whether this mesh and placement can name an event zone for the doorway
+rule at all: the placement bound to an objectstring row (a generic
+"event"), or the mesh's own named cells. A mesh with neither is never
+asked, and its edges keep the ordinary wall rules.
+================
+*/
+func meshMayNameGate(mesh *objectNavMesh, gateZone string) bool {
+	return gateZone != "" || mesh.namedEventZones
 }
 
 /*

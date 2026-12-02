@@ -632,6 +632,8 @@ func clonePopulatedCharacter() *Character {
 		SookChest:          &ArenaChest{ID: "run", Items: []InventoryRow{{RefObjID: 1, MagicOptions: []uint64{2}}}},
 		EnterEventGroupIds: []uint32{1},
 		BlockedWhisperers:  []string{"a"},
+		JobWarPaid:         &JobWarPaidKeys{"20261124-2000-r|1|hunter-base|1"},
+		JobKept:            &KeptJobs{{Type: JobHunter, Grade: 2, Exp: 30, Alias: "Hawk"}},
 		Friends:            []FriendRecord{{ID: 1}},
 		RaceIndex:          i64p(1),
 		Gender:             i64p(1),

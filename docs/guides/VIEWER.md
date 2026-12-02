@@ -137,7 +137,7 @@ so the viewer is a second start-up path inside the same tree:
 `viewer.html` is a build input beside `index.html`. Both load the one `bootstrap`
 bundle, which branches on `data-page`. Checked 2026-10-11: `vite build` emits
 `dist/viewer.html`, and `vite preview` of that build draws the same look still as
-the dev server. The beta package builder (`pnpm build:beta`) does not list the page
+the dev server. The beta package builder (`pnpm --filter @sro/client-next build:beta`) does not list the page
 yet. Adding it there is the step that puts the viewer on the live site.
 
 ## Tests

@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { collectAssetPackGroups } from "../../build/assetPackGroups.mjs";
+import { imagePackGroup } from "../../build/assetPackOwnership.mjs";
 import { LOOSE_FAMILIES } from "../../build/families/looseFamilies.mjs";
 import { publicIndex } from "../../../apps/client-next/tools/beta/policy.mjs";
 import { ASSET_PACK_VERSION } from "../../build/shared/packFormat.mjs";
@@ -36,6 +37,15 @@ test("focused publishers give new images their full-build group", () => {
 	);
 });
 
+test("every minimap tile is a mission-minimap image, whichever step published it", () => {
+	assert.equal( imagePackGroup( "/assets/images/Media_extracted/minimap/12x93.png" ), "mission-minimap" );
+	assert.equal(
+		imagePackGroup( "/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.png" ),
+		"mission-minimap"
+	);
+	assert.equal( imagePackGroup( "/assets/images/Media_extracted/interface/minimap/frame.png" ), "game-images" );
+});
+
 test("new dungeon textures do not inherit the provider's data group", () => {
 	const provider = "/assets/world/dungeon/dungeon-resources.json";
 	const index = { assets: [ { path: provider, group: "game-data" } ] };
@@ -54,6 +64,8 @@ test("image collection folds family paths and preserves explicit owners", async 
 		[ "/assets/images/particles_extracted/TEXTURES/spark.png", "particle-textures" ],
 		[ "/assets/images/media_extracted/ICON/preload.png", "native-ui" ],
 		[ "/assets/images/map_extracted/TILE2D/minimap.png", "mission-minimap" ],
+		// A tile no explicit list names (the later client's tomb floors): the path rule.
+		[ "/assets/images/media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.png", "mission-minimap" ],
 		[ "/assets/images/media_extracted/interface/chrome.png", "game-images" ],
 		[ "/assets/world/outdoor/ground.texture", "outdoor-world" ]
 	] );

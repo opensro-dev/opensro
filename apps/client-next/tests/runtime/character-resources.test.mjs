@@ -9,12 +9,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
 ================
 load
@@ -99,7 +99,7 @@ test("a BAN whose clip name is in the retail codepage still decodes", () => {
 	assert.equal( clip.channels[0].bone, "root" );
 });
 test("published player skill BANs decode with native set/state identity and valid named tracks", () => {
-	const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/anim/manifest.json", "utf8" ) ),
+	const manifest = readPublishedAssetJsonSync( "/assets/anim/manifest.json" ),
 		paths = new Set();
 	assert.equal( skillMotionRole( 0xccccdc, "ANI_SKILL_1" ), "native:sword:26" );
 	assert.equal( skillMotionRole( 0xcccd84, "ANI_SKILL_1" ), "native:twohand_sword:26" );
@@ -117,7 +117,7 @@ test("published player skill BANs decode with native set/state identity and vali
 			for ( const row of Object.values( states ) ) {
 				if ( paths.has( row.url ) ) continue;
 				paths.add( row.url );
-				const bytes = readFileSync( CLIENT_PUBLIC_ROOT + row.url ),
+				const bytes = readPublishedAssetBytesSync( row.url ),
 					clip = decodeNativeClip( bytes );
 				assert.equal( clip.duration, row.durationMs / 1000, row.url );
 				assert.ok( clip.channels.length, row.url );

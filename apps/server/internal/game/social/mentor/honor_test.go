@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/mentor"
@@ -351,6 +352,25 @@ func TestAcademyHonorLifecycleGraduationRankKickLeaveDisband(t *testing.T) {
 	if len(rankAns) < 2 || rankAns[0] != 1 || rankAns[1] != 1 {
 		t.Fatalf("0xB2D0 = % X, want status=1 and count=1", rankAns)
 	}
+	// Native mode sends the camp ranking's bytes exactly: no activity mark.
+	if want := mentor.EncodeHonorRankB2D0(env.authority.TrainingCamps().HonorRankings(campE2EDivision)); !bytes.Equal(rankAns, want) {
+		t.Fatalf("native 0xB2D0 = % X, want % X", rankAns, want)
+	}
+	// The Activity Honor source answers through the same window, its
+	// weekly points in the count column, after the points-column frame.
+	activityRows := []domain.TrainingCampHonorRanking{{Ranking: 1, Rank: domain.HonorTierKing, MasterCharID: 9, MasterName: "WeeklyTop", Level: 80, MaxLevel: 80, GraduateCount: 1234}}
+	env.mentorInv.HonorRankRows = func(string) []domain.TrainingCampHonorRanking { return activityRows }
+	env.mentorInv.HonorRankPointsColumn = true
+	campSendFrame(t, wsM, mentor.OpTCHonorRankRequest, campU32(0))
+	if mark := campExpectFrame(t, wsM, mentor.OpHonorPointsColumn, "0x3FD5 points column"); !bytes.Equal(mark, []byte{1}) {
+		t.Fatalf("0x3FD5 = % X, want 01", mark)
+	}
+	activityAns := campExpectFrame(t, wsM, mentor.OpTCHonorRankAnswer, "0xB2D0 activity ranking")
+	if want := mentor.EncodeHonorRankB2D0(activityRows); !bytes.Equal(activityAns, want) {
+		t.Fatalf("activity 0xB2D0 = % X, want % X", activityAns, want)
+	}
+	env.mentorInv.HonorRankRows = nil
+	env.mentorInv.HonorRankPointsColumn = false
 
 	// 5. Compulsory graduation (0x736D -> 0xB36D):
 	//   - At level 40 (< 41), Master receives 0xB36D {2, 0x22} (ErrTCPossible41L).

@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -19,14 +18,14 @@ import {
 	readEffectIndexSync,
 	readEffectProgramSync
 } from "../../../scripts/lib/effectCatalog.mjs";
-const root = path.resolve( import.meta.dirname, ".." ), publicRoot = CLIENT_PUBLIC_ROOT;
+const root = path.resolve( import.meta.dirname, ".." );
 const output = path.join( root, "temp/artifacts/bsr-parity" );
 fs.mkdirSync( output, { recursive: true } );
 const hash = bytes => createHash( "sha256" ).update( bytes ).digest( "hex" );
 const read = url =>
 	process.argv.includes( "--packed" ) ?
-		readPackedAssetBytesSync( url, publicRoot ) :
-		readPublishedAssetBytesSync( url, publicRoot );
+		readPackedAssetBytesSync( url ) :
+		readPublishedAssetBytesSync( url );
 async function load( relative, name ) {
 	const outfile = path.join( output, name + ".mjs" );
 	await build( {
@@ -45,7 +44,7 @@ const { modelAnimationParticles } = await load(
 );
 const { createEffectDecoder } = await load( "src/engine/runtime/assets/worker/effects/effects.ts", "decoder" );
 const decoder = createEffectDecoder(),
-	programs = readEffectIndexSync( CLIENT_PUBLIC_ROOT );
+	programs = readEffectIndexSync();
 /*
 ================
 compileEffect
@@ -54,7 +53,7 @@ One effect through the worker's own parse and compile.
 ================
 */
 function compileEffect( resource ) {
-	const { bytes, meshes } = readEffectProgramSync( resource, CLIENT_PUBLIC_ROOT );
+	const { bytes, meshes } = readEffectProgramSync( resource );
 	return decoder.model( decoder.program( bytes ), meshes, resource );
 }
 const report = {
@@ -62,7 +61,7 @@ const report = {
 	qualification:
 		"v1.150 original BSR -> published metadata -> production decoder; admission is not native pixel equivalence",
 	// Every effect, mesh and texture of the closure, not only its index.
-	inputs: { programs: hash( JSON.stringify( readEffectCatalogSync( CLIENT_PUBLIC_ROOT ) ) ) },
+	inputs: { programs: hash( JSON.stringify( readEffectCatalogSync() ) ) },
 	models: [],
 	// Port-owned GLBs (ownedModels.mjs): no retail BSR to compare against.
 	owned: [],

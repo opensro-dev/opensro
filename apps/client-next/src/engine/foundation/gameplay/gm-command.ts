@@ -16,6 +16,7 @@ resolve.
 */
 import type { WireFrame } from "@/engine/contracts/network";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF } from "@/engine/foundation/gameplay/jobwar";
 
 const OP_GM_COMMAND = 0x75b6;
 const MAX_REFERENCE_ROWS = 65536;
@@ -72,6 +73,12 @@ const GM_WEATHER = 0xfc;
 // moderation text reply.
 const GM_NAMEPLATE = 0xfd;
 const GM_NAMEPLATE_SWITCH = { ON: 1, OFF: 0 } as const;
+// The port's /HONOR eval | <name> [points] (GM tooling for the port-only
+// Activity Honor, SRO_ACTIVITY_HONOR): subcommand 0xFE and the u16-sized
+// rejoined tail, printable ASCII within the server decoder's bound. The
+// server parses the words; the reply is the moderation text reply.
+const GM_HONOR = 0xfe;
+const MAX_HONOR_TEXT_BYTES = 160;
 const GM_WEATHER_KINDS = { CLEAR: 1, RAIN: 2, SNOW: 3 } as const;
 const GM_WEATHER_MAX_AMOUNT = 255;
 const GM_WEATHER_MAX_MINUTES = 120;
@@ -429,11 +436,11 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 	}
 	if (
 		(code >= GM_CHAT_MUTE && code <= GM_ALLOW_LOGOUT) || code === GM_NOTICE || code === GM_WEATHER ||
-		code === GM_NAMEPLATE
+		code === GM_NAMEPLATE || code === GM_HONOR
 	) {
-		// The port's moderation, notice, weather and nameplate answers carry the
-		// server's text on both results (gmcommand/moderation.go, notice.go,
-		// admin.go, nameplate.go), so the GM always reads why.
+		// The port's moderation, notice, weather, nameplate and honor answers
+		// carry the server's text on both results (gmcommand/moderation.go,
+		// notice.go, admin.go, nameplate.go, honor.go), so the GM always reads why.
 		const text = (result === 1 ? "-> " : "Failed. -> ") + string();
 		return code === GM_WEATHER && result === 1 ?
 			{ console: true, text, weatherSet: true } :
@@ -591,6 +598,74 @@ function warpFrame( region: number, x: number, y: number, z: number, heading: nu
 	return { opcode: OP_GM_COMMAND, payload };
 }
 
+// Job war (port-only, not native): the GM console rides /LOADMONSTER of the
+// Behemoth's reference, the operation in the type byte and its value in the
+// count byte (the server's jobwar_gm.go owns the table).
+const JOB_WAR_MAX_VALUE = 255;
+const JOB_WAR_OPS = {
+	start: 1,
+	here: 2,
+	stop: 3,
+	heal: 4,
+	"aoe on": 5,
+	"aoe off": 6,
+	status: 7,
+	mark: 8,
+	reload: 9,
+	"record on": 10,
+	"record off": 11,
+	ferry: 12,
+	"immune on": 13,
+	"immune off": 14,
+	who: 15,
+	settle: 16,
+	animal: 17
+} as const;
+// The tuning operations carry their value in the count byte.
+const JOB_WAR_TUNING = {
+	damage: 20,
+	heaps: 21,
+	qty: 22,
+	cooldown: 23,
+	radius: 24,
+	contribution: 25
+} as const;
+
+/*
+================
+jobWarFrame
+
+/JOBWAR start [route], here, stop, heal, aoe on|off, status, mark, reload,
+record on|off, ferry, immune on|off, who, settle, animal <0-4> (the next
+caravans' animal: 1 Behemoth, 2 Dark Lizard, 3 White Elephant,
+4 Rhinoceros, 0 drawn), or
+/JOBWAR tune damage|heaps|qty|cooldown|radius|contribution <0-255>.
+Anything else, or a value past a byte, is refused (null).
+================
+*/
+function jobWarFrame( tokens: readonly string[] ): WireFrame | null {
+	const rest = tokens.slice( 1 ).join( " " ).toLowerCase();
+	let op: number | undefined, value = 0;
+	const tuning = /^tune ([a-z]+) ([0-9]{1,3})$/.exec( rest ), start = /^start(?: ([0-9]{1,3}))?$/.exec( rest );
+	const animal = /^animal ([0-9]{1,3})$/.exec( rest );
+	if ( animal ) {
+		op = JOB_WAR_OPS.animal;
+		value = Number( animal[1] );
+	} else if ( tuning ) {
+		op = (JOB_WAR_TUNING as Readonly<Record<string, number>>)[tuning[1]!];
+		value = Number( tuning[2] );
+	} else if ( start ) {
+		op = JOB_WAR_OPS.start;
+		value = Number( start[1] ?? 0 );
+	} else {
+		op = (JOB_WAR_OPS as Readonly<Record<string, number>>)[rest];
+	}
+	if ( op === undefined || value > JOB_WAR_MAX_VALUE ) return null;
+	const payload = Uint8Array.of( 6, 0, 0, 0, 0, value, op );
+	new DataView( payload.buffer ).setUint32( 1, JOB_WAR_REF, true );
+	return { opcode: OP_GM_COMMAND, payload };
+}
+
 /*
 ================
 gmRequest
@@ -623,6 +698,8 @@ export function gmRequest(
 			undefined;
 		return point ? warpFrame( point[0], point[1], point[2], point[3], heading ) : null;
 	}
+	// Job war: rides /LOADMONSTER of the Behemoth's reference.
+	if ( name?.toUpperCase() === "/JOBWAR" ) return jobWarFrame( tokens );
 	// Port-only: dedicated dummy references exist only with SRO_GM_TRAINING_DUMMY on.
 	if ( name?.toUpperCase() === "/TRAININGDUMMY" && tokens.length <= 2 ) {
 		const level = tokens.length === 1 ? 1 : /^\d+$/.test( arg ?? "" ) ? Number( arg ) : 0;
@@ -732,6 +809,18 @@ export function gmRequest(
 		const on = (GM_NAMEPLATE_SWITCH as Readonly<Record<string, number>>)[arg.toUpperCase()];
 		if ( on === undefined || tokens.length !== 2 ) return null;
 		return { opcode: OP_GM_COMMAND, payload: Uint8Array.of( GM_NAMEPLATE, on ) };
+	}
+	// Any case: the command is port-only. The words are rejoined with one
+	// space; a tail outside the decoder's bounds never leaves.
+	if ( name?.toUpperCase() === "/HONOR" ) {
+		const tail = tokens.slice( 1 ).join( " " );
+		if ( !tail || !/^[ -~]+$/.test( tail ) ) return null;
+		const text = sizedText( tail );
+		if ( text.length - 2 > MAX_HONOR_TEXT_BYTES ) return null;
+		const payload = new Uint8Array( 1 + text.length );
+		payload[0] = GM_HONOR;
+		payload.set( text, 1 );
+		return { opcode: OP_GM_COMMAND, payload };
 	}
 	if ( name?.toUpperCase() === "/NOTICE" ) {
 		const text = sizedText( tokens.slice( 1 ).join( " " ) );

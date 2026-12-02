@@ -54,9 +54,12 @@ var subcommandCapability = map[uint8]staff.Capability{
 	SubMobKill:     staff.KillMonster,
 	SubZoe:         staff.KillMonster,
 	SubGrantSilk:   staff.GrantSilk,
-	SubForge:       staff.Forge,
-	SubSetBerserk:  staff.Berserk,
-	SubSetGauge:    staff.Berserk,
+	// /HONOR grants honor currency (and runs an evaluation): the same
+	// economy grant as /SILK.
+	SubHonor:      staff.GrantSilk,
+	SubForge:      staff.Forge,
+	SubSetBerserk: staff.Berserk,
+	SubSetGauge:   staff.Berserk,
 
 	SubInitQ:   staff.Quests,
 	SubResetQ:  staff.Quests,
