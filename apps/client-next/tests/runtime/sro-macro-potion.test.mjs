@@ -457,8 +457,7 @@ test("a scroll cast does not stop the loop, and it resumes after arrival", () =>
 	g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 1 ) }, 0 );
 	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
 	assert.ok( g.take()?.returnScroll, "the scroll cast is in flight" );
-	const consumed = ( left ) =>
-		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 9 ) }, 0 );
+	const consumed = ( left ) => g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 9 ) }, 0 );
 	g.step( 100, local );
 	assert.equal( uses().length, 1, "starts drinking during the cast" );
 	consumed( 9 );

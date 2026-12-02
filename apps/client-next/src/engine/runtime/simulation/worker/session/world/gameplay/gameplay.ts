@@ -2078,7 +2078,7 @@ tests the macro-on byte and the rows' vitals/abnormal words, never an
 in-flight cast, so a return scroll does not latch it (#5176). The dialog
 keeps the scroll latch, as before.
 ================
-*/
+	*/
 	function useAutomaticItem(
 		slot: number,
 		now: number,
