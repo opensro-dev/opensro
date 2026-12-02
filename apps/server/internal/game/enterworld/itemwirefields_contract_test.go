@@ -5,7 +5,7 @@ itemwirefields_contract_test.go - the server's list matches the client's
 
 wireItemFieldNames is checked against itemwirefields.json, the copy
 of the client's ITEM_WIRE_FIELDS tuple that
-apps/client-next/tools/generate-item-wire-fields.mjs writes (#4448).
+apps/client-next/tools/generate/item-wire-fields.mjs writes (#4448).
 The client owns the read set; this side fails when the two drift.
 ===========================================================================
 */

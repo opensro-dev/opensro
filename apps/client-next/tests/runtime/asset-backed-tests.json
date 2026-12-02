@@ -67,6 +67,7 @@
 		"exchange-click-shortcuts.test.mjs",
 		"exchange-lock-wash.test.mjs",
 		"exchange-tooltip.test.mjs",
+		"exchange-v1696.test.mjs",
 		"experimental-ui.test.mjs",
 		"extended-bar-compact.test.mjs",
 		"external-item-effects.test.mjs",
@@ -179,6 +180,7 @@
 		"race-switch.test.mjs",
 		"region-banner.test.mjs",
 		"restriction-notices.test.mjs",
+		"reverse-party-v1696.test.mjs",
 		"reverse-return-scroll.test.mjs",
 		"samarkand-platform.test.mjs",
 		"scenery-modifiers.test.mjs",
@@ -236,6 +238,7 @@
 		"world-map-monster-list.test.mjs",
 		"world-map-open.test.mjs",
 		"world-map-tools.test.mjs",
+		"world-map-v1696.test.mjs",
 		"world-music.test.mjs",
 		"world-surfaces.test.mjs"
 	]

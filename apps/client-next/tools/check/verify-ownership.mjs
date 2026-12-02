@@ -1,4 +1,4 @@
-import { project, imports, resolve, root, main, ts } from "./project.mjs";
+import { project, imports, resolve, root, main, ts } from "../project.mjs";
 import path from "node:path";
 /*
 ================

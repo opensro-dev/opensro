@@ -3,7 +3,7 @@
 
 ui-action-census-gate.mjs - the action census, reusing a table whose inputs did not change
 
-tools/ui-action-census.mjs re-drives every scene from a fresh fixture: it
+tools/census/ui-action-census.mjs re-drives every scene from a fresh fixture: it
 is the joint-longest gate in the client check (8-26 min), and through
 heavy.py every agent on the machine queues behind it. But the census is a
 pure function of a small input set - ui.ts and the TypeScript closure it
@@ -12,7 +12,7 @@ the tool's own files and the built asset tree - so a table built from
 them stands until one of those moves.
 
 The committed census is not one of them: it is only what the table is
-judged against (census-verdict.mjs, milliseconds). Keyed into the build,
+judged against (verdict.mjs, milliseconds). Keyed into the build,
 a census refresh commit (#4603) made r204n rebuild for 468 s a table
 that could not have changed. Nor is the whole asset tree: keyed on its
 pack manifest, any asset build reran every scene (r204n: 582 s), while
@@ -30,7 +30,7 @@ each scene reads a few published files. So this wrapper:
   - judges the assembled table against the committed census on every run.
 
 SRO_CHECK_FORCE=1 ignores recorded tables, so the gate builds afresh.
-`--write` still goes to tools/ui-action-census.mjs directly.
+`--write` still goes to tools/census/ui-action-census.mjs directly.
 
 ===========================================================================
 */
@@ -40,14 +40,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { findResult, fingerprintOf, recordResult, snapshot } from "../../../scripts/checks/checkStamps.mjs";
-import { MISSING_DIGEST } from "../../../scripts/build/graph/action.mjs";
-import { sha256Hex } from "../../../scripts/build/shared/hash.mjs";
-import { buildStatePath } from "../../../scripts/lib/generatedRoot.mjs";
-import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
-import { pngDigest } from "./census-reads.mjs";
-import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
-import { imports, project, resolve, root } from "./project.mjs";
+import { findResult, fingerprintOf, recordResult, snapshot } from "../../../../scripts/checks/checkStamps.mjs";
+import { MISSING_DIGEST } from "../../../../scripts/build/graph/action.mjs";
+import { sha256Hex } from "../../../../scripts/build/shared/hash.mjs";
+import { buildStatePath } from "../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { pngDigest } from "./reads.mjs";
+import { censusTable, censusText, censusVerdict } from "./verdict.mjs";
+import { imports, project, resolve, root } from "../project.mjs";
 
 export const ACTION_CENSUS_STAMP = "client-ui-action-census";
 
@@ -70,11 +70,11 @@ export const ACTION_CENSUS_ROOTS = [
 // through, the loader that strips types, the asset-root resolver, the
 // stamp keeper itself, and the lockfile that pins the toolchain the model
 // parses with. Not the committed census: the table is judged against it
-// afresh every run (census-verdict.mjs).
+// afresh every run (verdict.mjs).
 export const ACTION_CENSUS_FILES = [
-	"apps/client-next/tools/ui-action-census.mjs",
-	"apps/client-next/tools/census-verdict.mjs",
-	"apps/client-next/tools/census-reads.mjs",
+	"apps/client-next/tools/census/ui-action-census.mjs",
+	"apps/client-next/tools/census/verdict.mjs",
+	"apps/client-next/tools/census/reads.mjs",
 	"apps/client-next/tools/census/expanded.mjs",
 	"apps/client-next/tools/census/workers.mjs",
 	"apps/client-next/tools/replaced-windows.mjs",
@@ -90,7 +90,7 @@ export const ACTION_CENSUS_FILES = [
 	"scripts/build/shared/hash.mjs",
 	"scripts/lib/expandedBuild.mjs",
 	"scripts/build/shared/clientInputs.mjs",
-	"apps/client-next/tools/ui-action-census-gate.mjs",
+	"apps/client-next/tools/census/ui-action-census-gate.mjs",
 	"apps/client-next/tools/project.mjs",
 	// project.mjs lists the source tree through it.
 	"scripts/lib/fsUtils.mjs",
@@ -185,7 +185,7 @@ console).
 function buildParts( names ) {
 	const directory = fs.mkdtempSync( path.join( os.tmpdir(), "sro-census-" ) );
 	const out = path.join( directory, "parts.json" );
-	const argv = [ path.join( root, "tools/ui-action-census.mjs" ), "--parts", out ];
+	const argv = [ path.join( root, "tools/census/ui-action-census.mjs" ), "--parts", out ];
 	if ( names ) argv.push( "--scenes", names.join( "," ) );
 	return new Promise( ( resolvePromise ) => {
 		const child = spawn( process.execPath, argv, { cwd: root, stdio: "inherit", windowsHide: true } );
@@ -276,7 +276,7 @@ export async function censusGate( { key, committed, cache, build, digest, verdic
 publishedDigest
 
 A digest function over the published tree: what the fixture sees of a
-file (a PNG's size, census-reads.mjs; any other file's sha256), read
+file (a PNG's size, reads.mjs; any other file's sha256), read
 through the reader as the fixture reads it, loose or packed;
 MISSING_DIGEST for one the fixture could not read (the census treats
 any read failure as absent). No cache: the scenes' 380 non-PNG files
