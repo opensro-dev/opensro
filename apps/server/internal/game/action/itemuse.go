@@ -531,7 +531,13 @@ func (rt *Runtime) handleItemUse(
 		if family == itemUseSiegeManual {
 			// The fortress authority and the guild store take their own
 			// locks: admit here, judge and raise after the door closes.
+			// A use without the client's {fortress, zone} tail is refused
+			// here, like the other queued admissions refuse a bad tail:
+			// an unanswered use would leave the client waiting on 0xB5BD.
 			siegeManual = admitSiegeManualUse(tail, nowMs)
+			if siegeManual == nil {
+				result = itemUseFailure(wire.ErrCodeInvalidRequest)
+			}
 			return false
 		}
 		if family == itemUseGuildRecall {

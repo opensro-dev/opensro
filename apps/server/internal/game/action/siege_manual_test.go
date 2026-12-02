@@ -213,6 +213,33 @@ func TestSiegeManualRefusalOrder(t *testing.T) {
 
 /*
 ================
+TestSiegeManualWithoutTailRefuses
+
+A manual use without the client's {fortress, zone} tail (what the
+browser sends until it appends one) is refused with code 2 and spends
+nothing, instead of leaving the use unanswered.
+================
+*/
+func TestSiegeManualWithoutTailRefuses(t *testing.T) {
+	rt, c, store, _, _ := siegeManualFixture(t)
+	standBy(rt, c, 180)
+	var typeWord uint16
+	for _, row := range c.MissionInventory {
+		if row.Slot == int64(testBarricadeSlot) {
+			typeWord = row.TypeFlags
+		}
+	}
+	out := rt.HandleItemUse(testDivision, c, wire.NewWriter(3).U8(uint8(testBarricadeSlot)).U16(typeWord).Payload())
+	if !itemUseRefused(out) || itemUseFailureCode(out) != 2 {
+		t.Fatalf("answered %+v, want refusal 2", out.Frames)
+	}
+	if manualStack(c, testBarricadeSlot) != 3 || len(store.rows) != 0 {
+		t.Fatalf("a tail-less use spent the manual or stored a row: stack %d rows %+v", manualStack(c, testBarricadeSlot), store.rows)
+	}
+}
+
+/*
+================
 TestBarricadeManualRaisesTheZonesBarricade
 
 The holder's member raises the zone's own authored barricade, owned by
