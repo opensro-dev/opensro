@@ -5,7 +5,7 @@ test_import_vsro_arena_maps.py - the later regional M pages and their signs
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import import_vsro_arena_maps as importer

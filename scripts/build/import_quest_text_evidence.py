@@ -23,10 +23,8 @@ import argparse
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from import_vsro_alexandria import records  # noqa: E402
 

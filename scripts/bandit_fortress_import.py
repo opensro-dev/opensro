@@ -29,10 +29,8 @@ The 290000 identity band: one importer owns one shard file in a build
 ===========================================================================
 """
 import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as tables  # noqa: E402
 import later_fortress_import as fortress  # noqa: E402
 

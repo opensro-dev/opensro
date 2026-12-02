@@ -141,6 +141,16 @@ export const CHECK_TASKS = [
 		args: [ "scripts/checks/check_generated_root.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:python-imports",
+		description: "Refuse sys.path edits in the scripts tree's Python: it imports from scripts/",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/checks/check_python_imports.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:later-table-reads",
 		description:
 			"Refuse later-client textdata reads outside scripts/later_tables.py (an index read as rows drops them)",
@@ -368,6 +378,7 @@ const sourceTasks = [
 	"check:doc-commands",
 	"check:published-reads",
 	"check:generated-root",
+	"check:python-imports",
 	"check:later-table-reads",
 	"check:world-space",
 	"check:plane-branches",
@@ -418,6 +429,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "doc-commands", task: "check:doc-commands", after: [] },
 		{ id: "published-reads", task: "check:published-reads", after: [] },
 		{ id: "generated-root", task: "check:generated-root", after: [] },
+		{ id: "python-imports", task: "check:python-imports", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },

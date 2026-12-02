@@ -20,7 +20,7 @@ import copy
 import json
 from pathlib import Path
 
-from loot_class_map import class_for
+from build.loot_class_map import class_for
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "scripts/data/loot"

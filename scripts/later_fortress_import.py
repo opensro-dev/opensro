@@ -49,12 +49,10 @@ What a source authors, and what the engine does with it:
 """
 import json
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alexandria_npcs as characters  # noqa: E402
 import variant_files as variant  # noqa: E402
 import cap110_monsters as monsters  # noqa: E402

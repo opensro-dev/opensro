@@ -11,10 +11,8 @@ converter cannot express and republishes only images that already exist
 """
 from pathlib import Path
 import json
-import sys
 from io import BytesIO
 from PIL import Image
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from convert_images import decode_native_rgb16, extract_ddj_payload
 from sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT
 from rebuild_lock import generated_assets_lock

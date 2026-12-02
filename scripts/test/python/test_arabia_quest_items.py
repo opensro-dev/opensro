@@ -8,7 +8,7 @@ They follow the continent's switch, inside its layer.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import arabia_quest_items as quest_items  # noqa: E402

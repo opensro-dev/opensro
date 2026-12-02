@@ -13,7 +13,7 @@ template family on a new model, levels and scrolls included.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import alexandria_npcs as characters  # noqa: E402

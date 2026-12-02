@@ -18,7 +18,7 @@ import io, json, os, struct, sys
 
 from PIL import Image
 
-from webp_pool import encode_pairs
+from build.catalogue.webp_pool import encode_pairs
 
 NTX_MAGIC = b"NTX1"
 NTX_HEADER_BYTES = 20

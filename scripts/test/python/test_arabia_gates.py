@@ -14,7 +14,7 @@ PORT-ONLY, NOT NATIVE: SRO_ARABIA.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest  # noqa: E402
 
 import arabia_gates as gates  # noqa: E402

@@ -8,7 +8,7 @@ They follow the item switch and the level cap, not the quest switch.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import cap110_items as items  # noqa: E402

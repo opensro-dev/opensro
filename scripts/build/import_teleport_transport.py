@@ -20,7 +20,7 @@ import pathlib
 import struct
 import subprocess
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 # Restrict kind 2: refused while a transport is summoned (513B1A).
 TRANSPORT_RESTRICT = 2

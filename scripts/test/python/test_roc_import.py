@@ -24,7 +24,7 @@ Step 5d: the eight ARCHEMY exchanges (source ids 377-384) ride the same
 two lists, and their trophies' drops join the rewards file's fixed rules.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib

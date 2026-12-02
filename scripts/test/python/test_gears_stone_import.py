@@ -10,7 +10,7 @@ the marker, and a native collision, a miscast row or a nameless stone
 refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib

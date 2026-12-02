@@ -123,6 +123,9 @@ jobs:
       - name: Generated root
         if: ${{ !cancelled() }}
         run: node scripts/task.mjs check:generated-root
+      - name: Python imports
+        if: ${{ !cancelled() }}
+        run: node scripts/task.mjs check:python-imports
       - name: Shared fixtures
         if: ${{ !cancelled() }}
         run: node scripts/task.mjs check:shared-fixtures
