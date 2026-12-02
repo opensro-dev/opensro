@@ -7,9 +7,10 @@ Every importer that reads a later client's archives checks them against a
 pin file committed beside it first (the supply chain is pinned, never
 guessed): vsro_archive_pins.json, v1696_archive_pins.json, the avatar and
 content archive pins. Seven importers read those files, each with its own
-copy of the same checks. They read them here, and an importer that checks
-one archive of a pinned client against its pin before reading it calls
-require_pinned_archive rather than writing that check again.
+copy of the same checks. They read them here, and every check of an
+archive against its pin is verify_pinned_archive: one rule, one refusal
+wording and one per-process record of what was verified, where three
+verifiers used to keep their own (#5038).
 
 A pin file is the opposite contract of a build-state file
 (state_document.py): a cache that cannot be read counts as empty and costs
@@ -21,6 +22,7 @@ reading an unchecked archive is exactly what the pin exists to prevent.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -43,25 +45,94 @@ def read_pin_field(path, format: str, field: str, kind: type = dict):
 
 
 # ================
-# require_pinned_archive
+# PinnedClient
 #
-# The archive `name`.pk2 in the client folder `root`, checked against the
-# `archives` table of the pin file before any of it is read: the pin
-# must name it, the file must exist and its sha256 must match. `where`
-# says what `root` must be (the variable or flag that names it) for the
-# missing-file message. Returns the archive's path.
+# What a refusal names for one pinned client: its pin file, what the
+# root must be (the flag or variable that names it) and the sentence
+# that says why the client is pinned.
 # ================
-def require_pinned_archive(pin_path, format: str, root, name: str, where: str) -> Path:
+@dataclass(frozen=True)
+class PinnedClient:
+	pin_file: Path
+	where: str
+	sentence: str = ""
+
+
+# Every archive this process verified, by resolved path:
+# {"name", "size", "mtimeNs", "sha256"}. A record is trusted only while
+# its sha256 is the pin asked for now, so one record serves every client
+# without letting one client's archive pass for another's.
+_verified = {}
+
+
+# ================
+# verify_pinned_archive
+#
+# The archive `name`.pk2 under root against pins (name -> sha256) before
+# any of it is read: the pins must name it, the file must exist and its
+# sha256 must match. A process hashes each archive once. Returns the path.
+# ================
+def verify_pinned_archive(client: PinnedClient, root, name: str, pins) -> Path:
+	path = Path(root) / f"{name}.pk2"
+	expected = pins.get(name)
+	if expected is None:
+		raise SystemExit(f"{Path(client.pin_file).name} pins no {name}.pk2; pin the archive before reading it")
+	key = str(path.resolve())
+	record = _verified.get(key)
+	if record is not None and record.get("sha256") == expected:
+		return path
+	if not path.is_file():
+		raise SystemExit(f"{path} not found; {client.where}")
 	# Imported here: prepare_client_resources loads the pk2 reader and its
 	# cipher, which a caller of read_pin_field alone must not need.
 	from prepare_client_resources import file_digest
-	archives = read_pin_field(pin_path, format, "archives")
-	if name not in archives:
-		raise SystemExit(f"{pin_path} pins no {name}.pk2")
-	path = Path(root) / f"{name}.pk2"
-	if not path.is_file():
-		raise SystemExit(f"{path} not found; {where}")
 	actual = file_digest(path)
-	if actual != archives[name]:
-		raise SystemExit(f"{path} does not match its pin in {Path(pin_path).name} (sha256 {actual})")
+	if actual != expected:
+		raise SystemExit(
+			f"{path} does not match its pin in {Path(client.pin_file).name}: sha256 is {actual}, pinned is {expected}. "
+			+ client.sentence
+		)
+	stat = path.stat()
+	_verified[key] = {"name": name, "size": stat.st_size, "mtimeNs": stat.st_mtime_ns, "sha256": actual}
 	return path
+
+
+# ================
+# require_pinned_archives
+#
+# Every archive in names against pins, before any of them is read.
+# ================
+def require_pinned_archives(client: PinnedClient, root, names, pins):
+	for name in names:
+		verify_pinned_archive(client, root, name, pins)
+
+
+# ================
+# verified_records / admit_verified_record / forget_verified_archives
+#
+# The per-process record, for a later step of the same build that trusts
+# this one's hashes (import_vsro_alexandria's record, #3590), and for a
+# test that starts from nothing verified.
+# ================
+def verified_records():
+	return dict(_verified)
+
+
+def admit_verified_record(key: str, record):
+	_verified[key] = record
+
+
+def forget_verified_archives():
+	_verified.clear()
+
+
+# ================
+# require_pinned_archive
+#
+# One archive of the client a pin file in `format` pins, against that
+# file's `archives` table. `where` says what root must be. Returns the
+# archive's path.
+# ================
+def require_pinned_archive(pin_path, format: str, root, name: str, where: str) -> Path:
+	pins = read_pin_field(pin_path, format, "archives")
+	return verify_pinned_archive(PinnedClient(Path(pin_path), where), root, name, pins)

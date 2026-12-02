@@ -51,9 +51,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sro_pk2  # noqa: E402
+import pin_file  # noqa: E402
 from pin_file import read_pin_field  # noqa: E402
 import state_document  # noqa: E402
-from prepare_client_resources import file_digest, log, safe_target, write_atomically  # noqa: E402
+from prepare_client_resources import log, safe_target, write_atomically  # noqa: E402
 from sro_paths import EXTRACTED_ROOT, shared_cache_path  # noqa: E402
 
 FLAG_ENV = "SRO_ALEXANDRIA"
@@ -474,10 +475,9 @@ def sha256_of(data):
 # of those gates. A process verifies each archive once.
 #============================================================================
 
-_verified_archives = set()
-# What this process verified, for the next step of the same build (#3590):
-# {resolved path: {"name", "size", "mtimeNs", "sha256"}}.
-_verified_digests = {}
+VSRO_CLIENT = pin_file.PinnedClient(
+	PIN_FILE, "--vsro-root must be the pinned VSRO client folder",
+	"Alexandria is built from one pinned VSRO client (#1745); its archives are never committed.")
 VERIFIED_ARCHIVES_NAME = "verified-archives.json"
 VERIFIED_ARCHIVES_FORMAT = "sro-verified-vsro-archives"
 
@@ -489,28 +489,10 @@ def archive_pins():
 
 def verify_vsro_archive(root, name, pins=None):
 	"""
-	One VSRO archive against its pin: it must exist under root and hash
-	to the pinned sha256, or the build stops before anything reads it.
-	pins is injectable for tests.
+	One VSRO archive against its pin, before anything reads it
+	(pin_file.verify_pinned_archive). pins is injectable for tests.
 	"""
-	path = Path(root) / f"{name}.pk2"
-	key = str(path.resolve())
-	if key in _verified_archives:
-		return
-	expected = (archive_pins() if pins is None else pins).get(name)
-	if expected is None:
-		raise SystemExit(f"{PIN_FILE.name} pins no {name}.pk2; pin the archive before reading it")
-	if not path.is_file():
-		raise SystemExit(f"{path} not found; --vsro-root must be the pinned VSRO client folder")
-	actual = file_digest(path)
-	if actual != expected:
-		raise SystemExit(
-			f"{path} does not match the pinned VSRO archive: sha256 is {actual}, pinned is {expected}. "
-			"Alexandria is built from one pinned VSRO client (#1745); its archives are never committed."
-		)
-	_verified_archives.add(key)
-	stat = path.stat()
-	_verified_digests[key] = {"name": name, "size": stat.st_size, "mtimeNs": stat.st_mtime_ns, "sha256": actual}
+	pin_file.verify_pinned_archive(VSRO_CLIENT, root, name, archive_pins() if pins is None else pins)
 
 
 def require_vsro_pin(root, names, pins=None):
@@ -527,7 +509,11 @@ def require_vsro_pin(root, names, pins=None):
 # them again (#3590).
 # ================
 def write_verified_archives(folder):
-	state_document.write_document(Path(folder) / VERIFIED_ARCHIVES_NAME, VERIFIED_ARCHIVES_FORMAT, "archives", _verified_digests)
+	# Every record, whichever pins it was checked against: admission
+	# matches name and digest to today's pin, so another client's record
+	# is never admitted.
+	records = pin_file.verified_records()
+	state_document.write_document(Path(folder) / VERIFIED_ARCHIVES_NAME, VERIFIED_ARCHIVES_FORMAT, "archives", records)
 
 
 # ================
@@ -553,9 +539,8 @@ def admit_verified_archives(folder, pins=None):
 			continue
 		if record.get("sha256") != expected.get(record.get("name")):
 			continue
-		_verified_archives.add(key)
 		# Kept with the ones hashed here, so a record written back holds both.
-		_verified_digests[key] = record
+		pin_file.admit_verified_record(key, record)
 		admitted += 1
 	return admitted
 
