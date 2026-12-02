@@ -488,9 +488,11 @@ export const LOOSE_FAMILIES = {
 		label: "Native monster portrait stills",
 		packFolder: "npc",
 		defaultGroup: file => file.endsWith( ".png" ) ? "game-images" : "game-data",
-		async produce() {
+		// context.ensureViewerPacks: the full build's early pack pass, asked
+		// for only when a still must be drawn (resourceBuild.mjs viewerPackPass).
+		async produce( _flags, context = {} ) {
 			const { buildMonsterPortraitAssets } = await import( "../char/buildMonsterPortraitAssets.mjs" );
-			return buildMonsterPortraitAssets();
+			return buildMonsterPortraitAssets( { beforeViewer: context.ensureViewerPacks } );
 		}
 	},
 	// The characterInfo plane and the skill catalogue are published by one build
@@ -916,19 +918,23 @@ recorded as its own ledger owner (family-<name>), after the builders whose
 outputs the families extend and before the pack tail, which packs their
 files with everything else. One full build therefore makes a complete
 tree; `pnpm assets publish <family>` reruns one family for iteration.
+context is handed to every produce() (the build's ensureViewerPacks). A
+family's note (what it drew, reused or skipped) is printed with its time:
+the portraits' "N rendered" was computed and dropped before (#5204).
 ================
 */
-export async function produceAllFamilies( log = console.log ) {
+export async function produceAllFamilies( log = console.log, context = {} ) {
 	const results = [];
 	for ( const [name, family] of Object.entries( LOOSE_FAMILIES ) ) {
 		const startedAt = performance.now();
 		const output = await withPublication( `family-${name}`, async () => {
-			const produced = await family.produce( new Set() );
+			const produced = await family.produce( new Set(), context );
 			claimPublicPaths( produced.files );
 			return produced;
 		} );
 		const seconds = ((performance.now() - startedAt) / 1000).toFixed( 1 );
-		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s` );
+		const note = output.note ? ` - ${output.note}` : "";
+		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s${note}` );
 		results.push( { name, files: output.files.length } );
 	}
 	return results;

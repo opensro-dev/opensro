@@ -70,6 +70,13 @@ const STILL_TIMEOUT_MS = 45000;
 // page's rate with identical bytes, and eight no faster (#4337).
 const PORTRAIT_DRAW_LANES = 4;
 const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
+// The renderer fingerprint's parts, in the order the key hashes them
+// (monsterPortraitFingerprintParts).
+const FINGERPRINT_PARTS = [ "code", "viewerData", "effects", "models", "builder" ];
+// The last build's parts, so a redraw can name the part that moved.
+const FINGERPRINT_RECORD = path.join( CACHE_ROOT, "fingerprint-parts.json" );
+// The viewer page's own files, keyed beside its code closure.
+const VIEWER_PAGE_FILES = [ "src/bootstrap.ts", "viewer.html" ];
 const VIEWER_MANIFESTS = [
 	"assets/char/roster.json",
 	"assets/npc/manifest.json",
@@ -157,58 +164,144 @@ r204m's six UI files (#4356) redrew all 1,102 stills, 89 s of a no-asset
 freeze. The client has no import.meta.glob and no computed import(), so a
 module can only join the viewer's graph through a change to a file already
 in it, which misses the key and records the new closure.
+
+The key is the digest of named parts (monsterPortraitFingerprintParts), so
+a build that redraws can say which part moved (#5204: run 9 redrew every
+still and logged no reason).
 ================
 */
-export async function monsterPortraitRendererFingerprint(
+export async function monsterPortraitRendererFingerprint( manifest, readAsset = readPortraitAsset, options = {} ) {
+	return fingerprintOfParts( await monsterPortraitFingerprintParts( manifest, readAsset, options ) );
+}
+
+/*
+================
+monsterPortraitFingerprintParts
+
+The fingerprint's parts, each a sha256: the viewer's code, the viewer's
+data manifests, the effect programs and textures, the NPC models, and
+this builder.
+================
+*/
+export async function monsterPortraitFingerprintParts(
 	manifest,
 	readAsset = readPortraitAsset,
 	{ client = CLIENT, closure = null } = {}
 ) {
+	return {
+		code: await viewerCodeHash( client, closure ),
+		viewerData: await assetsHash( VIEWER_MANIFESTS.map( file => "/" + file ), readAsset ),
+		effects: await effectsHash( readAsset ),
+		models: await assetsHash( portraitModelPaths( manifest ), readAsset ),
+		builder: sha256Hex( await readFile( import.meta.filename ) )
+	};
+}
+
+/*
+================
+fingerprintOfParts
+================
+*/
+function fingerprintOfParts( parts ) {
 	const hash = createHash( "sha256" );
-	/*
-	================
-	visit
-	================
-	*/
-	async function visit( directory ) {
-		for (
-			const entry of (await readdir( directory, { withFileTypes: true } )).sort( ( a, b ) =>
-				compareText( a.name, b.name )
-			)
-		) {
-			const file = path.join( directory, entry.name );
-			if ( entry.isDirectory() ) await visit( file );
-			else hash.update( path.relative( client, file ) ).update( await readFile( file ) );
-		}
-	}
+	for ( const name of FINGERPRINT_PARTS ) hash.update( name ).update( "\0" ).update( parts[name] ).update( "\0" );
+	return hash.digest( "hex" );
+}
+
+/*
+================
+movedParts
+
+The parts that differ from the last build's, or null when none was
+recorded.
+================
+*/
+export function movedParts( previous, parts ) {
+	if ( !previous ) return null;
+	return FINGERPRINT_PARTS.filter( name => previous[name] !== parts[name] );
+}
+
+/*
+================
+viewerCodeHash
+
+The recorded closure plus the lockfile, or the whole src/engine tree when
+no closure is recorded; with the page entry and its HTML either way.
+================
+*/
+async function viewerCodeHash( client, closure ) {
+	const hash = createHash( "sha256" );
 	if ( closure ) {
 		hash.update( "closure\n" );
 		for ( const file of [ ...closure, "../../pnpm-lock.yaml" ] ) {
 			hash.update( file ).update( await readOrMissing( path.join( client, file ) ) );
 		}
-	} else await visit( path.join( client, "src/engine" ) );
-	for ( const file of [ "src/bootstrap.ts", "viewer.html" ] ) {
-		hash.update( await readFile( path.join( client, file ) ) );
+	} else await hashTree( hash, path.join( client, "src/engine" ), client );
+	for ( const file of VIEWER_PAGE_FILES ) hash.update( await readFile( path.join( client, file ) ) );
+	return hash.digest( "hex" );
+}
+
+/*
+================
+hashTree
+
+Every file under directory, by its path relative to client, in name order.
+================
+*/
+async function hashTree( hash, directory, client ) {
+	const entries = (await readdir( directory, { withFileTypes: true } )).sort( ( a, b ) =>
+		compareText( a.name, b.name )
+	);
+	for ( const entry of entries ) {
+		const file = path.join( directory, entry.name );
+		if ( entry.isDirectory() ) await hashTree( hash, file, client );
+		else hash.update( path.relative( client, file ) ).update( await readFile( file ) );
 	}
-	for ( const file of VIEWER_MANIFESTS ) hash.update( await readAsset( "/" + file ) );
-	// The effect programs are one file per effect and per mesh (#3951).
+}
+
+/*
+================
+assetsHash
+
+Published assets by path and bytes, in the order given.
+================
+*/
+async function assetsHash( paths, readAsset ) {
+	const hash = createHash( "sha256" );
+	for ( const file of paths ) hash.update( file ).update( await readAsset( file ) );
+	return hash.digest( "hex" );
+}
+
+/*
+================
+effectsHash
+
+The effect programs are one file per effect and per mesh (#3951); the
+index, every program and every texture they name.
+================
+*/
+async function effectsHash( readAsset ) {
 	const indexBytes = await readAsset( EFFECT_PROGRAM_INDEX );
-	hash.update( EFFECT_PROGRAM_INDEX ).update( indexBytes );
 	const effects = JSON.parse( indexBytes.toString( "utf8" ) );
-	for ( const file of effectProgramIndexFiles( effects ) ) hash.update( file ).update( await readAsset( file ) );
-	for ( const texture of [ ...new Set( Object.values( effects.textures ?? {} ) ) ].sort() ) {
-		hash.update( texture ).update( await readAsset( texture ) );
-	}
+	const textures = [ ...new Set( Object.values( effects.textures ?? {} ) ) ].sort();
+	return assetsHash( [ EFFECT_PROGRAM_INDEX, ...effectProgramIndexFiles( effects ), ...textures ], readAsset );
+}
+
+/*
+================
+portraitModelPaths
+
+Every NPC model and material variant, sorted: a riding unique's still
+depends on its mount's bytes.
+================
+*/
+function portraitModelPaths( manifest ) {
 	const models = new Set();
 	for ( const row of Object.values( npcManifestModels( manifest ) ) ) {
 		if ( row.glb ) models.add( row.glb );
 		for ( const glb of Object.values( row.materialVariants ?? {} ) ) models.add( glb );
 	}
-	for ( const glb of [ ...models ].sort() ) {
-		hash.update( glb ).update( await readAsset( glb ) );
-	}
-	hash.update( await readFile( import.meta.filename ) );
-	return hash.digest( "hex" );
+	return [ ...models ].sort();
 }
 
 /*
@@ -511,16 +604,49 @@ export async function collectPortraitRows( references, ports, lanes = 1 ) {
 
 /*
 ================
-buildMonsterPortraitAssets
+redrawReason
+
+Why stills were drawn, for the family's note: the fingerprint parts that
+moved since the last build, or that none did (a new monster, a pruned
+cache).
 ================
 */
-export async function buildMonsterPortraitAssets() {
+function redrawReason( drawn, moved ) {
+	if ( drawn === 0 ) return "every still cached";
+	if ( moved === null ) return "no fingerprint recorded before";
+	return moved.length > 0 ? "fingerprint moved: " + moved.join( ", " ) : "fingerprint unchanged, stills not cached";
+}
+
+/*
+================
+readJsonOrNull
+================
+*/
+async function readJsonOrNull( file ) {
+	try {
+		return JSON.parse( await readFile( file, "utf8" ) );
+	} catch {
+		return null;
+	}
+}
+
+/*
+================
+buildMonsterPortraitAssets
+
+options.beforeViewer runs once before the viewer starts, which is only on
+the first still the cache cannot serve: the full build passes its early
+pack pass (the viewer reads packed assets), so a fully cached build packs
+nothing early. A focused run passes none; the last build's packs stand.
+================
+*/
+export async function buildMonsterPortraitAssets( { beforeViewer } = {} ) {
 	const manifestData = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
 	const references = monsterPortraitReferences( manifestData );
 	const closure = await readRendererClosure();
-	const fingerprint = await monsterPortraitRendererFingerprint( manifestData, readPortraitAsset, { closure } ),
-		rows = [],
-		files = [];
+	const parts = await monsterPortraitFingerprintParts( manifestData, readPortraitAsset, { closure } );
+	const fingerprint = fingerprintOfParts( parts ), rows = [], files = [];
+	const moved = movedParts( await readJsonOrNull( FINGERPRINT_RECORD ), parts );
 	const publishedIndex = await readFile( path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) ), "utf8" )
 		.then( text => portraitManifestIndex( JSON.parse( text ) ) ).catch( () => new Map() );
 	// The viewer starts on the first still the cache cannot serve, so a
@@ -534,6 +660,7 @@ export async function buildMonsterPortraitAssets() {
 	================
 	*/
 	async function startViewer() {
+		await beforeViewer?.();
 		// The workspace's one Vite (the root package declares it). A literal
 		// specifier: a computed one made the code key take this module whole
 		// (scriptReach.mjs), so any unused export here reran every caller.
@@ -652,7 +779,13 @@ export async function buildMonsterPortraitAssets() {
 		await prunePortraitCache(
 			new Set( references.map( row => monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png" ) )
 		);
-		const note = `${rows.length} native references (${collected.drawn} rendered), ${missing.length} missing models`;
+		await mkdir( CACHE_ROOT, { recursive: true } );
+		await writeJsonIfChanged( FINGERPRINT_RECORD, parts );
+		const note =
+			`${rows.length} native references (${collected.drawn} rendered: ${
+				redrawReason( collected.drawn, moved )
+			}), ` +
+			`${missing.length} missing models`;
 		return {
 			files,
 			note: collected.down ?
