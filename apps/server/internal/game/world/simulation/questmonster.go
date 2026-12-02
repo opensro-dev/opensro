@@ -329,7 +329,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 			actor.Nest.Controls, actor.Nest.HasControls = tactics.Controls, true
 			actor.Nest.ConditionalSkills = tactics.ConditionalSkills
 			actor.Nest.SightRange = float64(tactics.Controls.SightRange)
-			actor.Nest.Aggressive = tactics.Controls.AggressType == 0
+			actor.Nest.Aggressive = monster.SightAggressive(tactics.Controls, s.randomWord)
 		}
 	}
 	if from := request.TacticsFrom; from != nil {
@@ -337,6 +337,11 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		actor.Nest.Controls, actor.Nest.HasControls = from.Controls, from.HasControls
 		actor.Nest.ConditionalSkills = from.ConditionalSkills
 		actor.Nest.SightRange, actor.Nest.Aggressive = from.SightRange, from.Aggressive
+		if from.HasControls {
+			// The spawn is the activation: a carried row rolls its
+			// type-2 AggressData here, not on the template nest.
+			actor.Nest.Aggressive = monster.SightAggressive(from.Controls, s.randomWord)
+		}
 	}
 	if request.Inert {
 		// A summon flower is scenery with a field, not an actor: no
