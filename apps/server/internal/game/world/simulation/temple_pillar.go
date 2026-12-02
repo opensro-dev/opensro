@@ -19,6 +19,22 @@ import (
 
 /*
 ================
+templeTacticsNest
+
+The nest a temple spawn takes its default tactics from: the pillar row a
+pillar is created with, or the Envy kinds' original reference row. Both hand
+the whole native row, so the spawn is as hostile and as sighted as the shard
+says (forgotten-world-envy-aggression-v1188.md claim 3).
+================
+*/
+func templeTacticsNest(controls monster.TacticsControls) *monster.NestRow {
+	return &monster.NestRow{Controls: controls, HasControls: true,
+		SightRange: float64(controls.SightRange), Aggressive: controls.AggressType == 0,
+		TargetPolicy: controls.ChangeTarget, NativeTacticsFlags: controls.Flags}
+}
+
+/*
+================
 SpawnTemplePillar
 
 Claim 1.3 of forgotten-world-entry-v1188.md: one pillar on p=0.001, rolled
@@ -41,9 +57,7 @@ func (s *MonsterState) SpawnTemplePillar(request QuestMonsterSpawn) bool {
 	if !isPillar {
 		return false
 	}
-	request.TacticsFrom = &monster.NestRow{Controls: controls, HasControls: true,
-		SightRange: float64(controls.SightRange), Aggressive: controls.AggressType == 0,
-		TargetPolicy: controls.ChangeTarget, NativeTacticsFlags: controls.Flags}
+	request.TacticsFrom = templeTacticsNest(controls)
 	// The trigger row's NUM_INPUT_1 is 0 for every pillar: the monster
 	// spawns at rarity 0, which is the rarity a blocked point drops.
 	request.HasRarity, request.Rarity = true, 0
@@ -76,6 +90,11 @@ placing each child on the ordinary skill-summon ring around the pillar
 (the summon path's own banded distance and angle, forgotten-world-entry
 claim 2.2), with independent children (port choice: they must outlive the
 corpse rather than inherit the ordinary live-summoner control binding).
+
+Each child takes its original reference's default tactics, an aggressive row
+with sight 400, so it attacks the first player it sees without being hit
+first (the fallback key is inferred; forgotten-world-envy-aggression-v1188.md
+claims 2-4).
 ================
 */
 func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill monster.SummonSkill, nowMs int64) int {
@@ -120,11 +139,18 @@ func (s *MonsterState) SpawnTemplePillarDeath(division string, gid uint32, skill
 			if !valid {
 				continue
 			}
-			requests = append(requests, QuestMonsterSpawn{
+			request := QuestMonsterSpawn{
 				Division: division, Population: state.lease, Codename: ref.Codename,
 				Position: Spawn{RegionID: point.RegionID, X: point.X, Y: point.Y, Z: point.Z}, FixedPosition: true, NowMs: nowMs,
 				HasRarity: true, Rarity: entry.Grade & 15, TacticsGrade: entry.Grade,
-			})
+			}
+			// The child keeps no master or target from the corpse; only its
+			// own default tactics row (inferred: the dead pillar fails the
+			// native summoner test; finding claim 4).
+			if controls, governed := s.template.TempleSummonControls[ref.RefObjID]; governed {
+				request.TacticsFrom = templeTacticsNest(controls)
+			}
+			requests = append(requests, request)
 		}
 	}
 	s.mu.Unlock()

@@ -24,6 +24,7 @@ import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
+import { itemTooltipHole } from "./item-tooltip-hole";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -225,6 +226,7 @@ export function itemTooltip(
 		rows.push( ...itemTooltipStats( item, text ) );
 	}
 	rows.push( ...itemTooltipRecovery( item, text ) );
+	rows.push( ...itemTooltipHole( item, text ) );
 	const requirements: TooltipRow[] = [];
 	/*
 	================

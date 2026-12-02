@@ -17,7 +17,7 @@
 - id Software style: file and function banners, named constants, few parameters (AGENTS.md).
 - Source: the POC is commit `8d8cda210` on `spike/caravan-poc` (worktree `C:\Users\cedri\Dev\dev-opensro\opensro-caravan-poc`; files `*caravan_event*`, the `caravan-route` tool, `apps/client-next/.../caravan-event.ts`). Read it, never modify it.
 - Do not carry the POC's PR #4216 commit (`movement.ts`, `movement-position-resync.test.mjs`, the `core.ts` hunk).
-- Run Go tests from `apps/server`: `go test ./internal/game/jobwar/ -run <Test> -count=1`. Before each commit of server code: `pnpm task check:server:changed`. Client: `pnpm verify:quick` and `node tools/run-tests.mjs <test>` from `apps/client-next`; `pnpm task check:format`.
+- Run Go tests from `apps/server`: `go test ./internal/game/jobwar/ -run <Test> -count=1`. Before each commit of server code: `pnpm task check:server:changed`. Client: `pnpm --filter @sro/client-next verify:quick` and `node tools/run-tests.mjs <test>` from `apps/client-next`; `pnpm task check:format`.
 - Commit per task on `feature/jobwar` (owner approved 2026-11-24). Never push.
 - Radius default 600 world units; thresholds 11/14 min; kills cap 5, victim cooldown 300 s; thief load stars 5, cap 2, sale window 60 min; teleport cooldown 60 s; load defaults 10 % / 30 s / 3 heaps / 8 max / 20 qty / 45 s; speed 35; ferry wait 20 s, grace 60 s; arrival 60 s; flush 30 s.
 
@@ -198,7 +198,7 @@ func TestMarkerNeverAnAlias(t *testing.T)             // every alias the job-ali
 **Interfaces:** `JOB_WAR_REF = 22476`, `JOB_WAR_SCALE = 2`, `jobWarBehemoth(entity)` (kind "cos", ref 22476, no owner); GM `/jobwar` with the Task 10 op table; command `{ kind: "jobwar-teleport" }`; opcodes 0x3FD6 / 0x7FC8.
 
 - [ ] **Step 1: Failing test** additions: the Task 10 op table maps every word (`start 1` gives type 1 count 1, `tune radius 60` gives type 24 count 60); a player-owned 22476 COS is not scaled.
-- [ ] **Step 2:** `node tools/run-tests.mjs jobwar`: FAIL.  **Step 3:** Port.  **Step 4:** PASS; `pnpm verify:quick` and `pnpm task check:format`: PASS.
+- [ ] **Step 2:** `node tools/run-tests.mjs jobwar`: FAIL.  **Step 3:** Port.  **Step 4:** PASS; `pnpm --filter @sro/client-next verify:quick` and `pnpm task check:format`: PASS.
 - [ ] **Step 5:** Commit `feat(client): job war map sign, teleport and GM console`.
 
 ### Task 12: Local playtest and balancing

@@ -19,6 +19,7 @@ convert_images therefore refuses to run unless its roots sit in SCRATCH.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import atexit
 import importlib
 import os
 import shutil
@@ -30,6 +31,9 @@ from pathlib import Path
 from PIL import Image
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-convert-"))
+# Removed at exit even when no test here runs: discover imports this module
+# for every filtered or sharded run, and tearDownClass runs only with the class.
+atexit.register(shutil.rmtree, SCRATCH, True)
 SCRATCH_ENV = {"SRO_GAME_ROOT": str(SCRATCH / "game"), "SRO_GENERATED_ROOT": str(SCRATCH / "generated")}
 TOUCHED_ENV = [*SCRATCH_ENV, "SRO_BUILD_JOBS", "SRO_FORCE_IMAGE_CONVERT"]
 import sro_paths  # noqa: E402

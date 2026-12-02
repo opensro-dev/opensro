@@ -1,0 +1,432 @@
+/*
+===========================================================================
+
+siege_manual_test.go - the barricade and camp manuals of a fortress war
+
+Uses the construction fixture's Jangan world (guild 77 holds it) with two
+headquarters sites and a second barricade site, and drives the manuals
+through the item-use command as the client sends them (client 696F8A).
+
+===========================================================================
+*/
+package action
+
+import (
+	"testing"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/social/union"
+	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
+)
+
+const (
+	testCampRef           = 19559 // STRUCTURE_HEADQUARTERS_01
+	testCampZone          = 127
+	testSecondCampZone    = 128
+	testSecondBarricade   = 111
+	testBarricadeManual   = 19231
+	testCampManual        = 19230
+	testBarricadeSlot     = 21
+	testCampSlot          = 22
+	testAttackerGuild     = 90
+	testBarricadeRoleMask = 7 // ITEM_FORT_MANUAL_BARRICADE Param5
+	testCampRoleMask      = 3 // ITEM_FORT_MANUAL_BATTLECAMP Param5
+)
+
+/*
+================
+siegeManualFixture
+
+The construction fixture at war, with both manuals in the bag and the
+user standing on zone's site.
+================
+*/
+func siegeManualFixture(t *testing.T) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *fakeClock) {
+	t.Helper()
+	// A camp site's nest names the camp it becomes (enterworld/fortress_structures.go).
+	refs := map[uint32]monster.MonsterRef{
+		testCampRef: {RefObjID: testCampRef, Codename: "STRUCTURE_HEADQUARTERS_01", MaxHP: 300000, ScaleDenom: 100, Structure: true, TypeID4: structureKindHeadquarters},
+	}
+	site := func(ref, zone uint32, x float64) monster.NestRow {
+		return monster.NestRow{WorldCode: "INS_FORT_JA", SpawnPoint: monster.SpawnPoint{RefObjID: ref, RegionID: 0x62aa, X: x, Y: 20, Z: 100},
+			PolicyPinned: true, MaxCount: 1, EventStructID: zone, StartVacant: true}
+	}
+	rt, c, store, jangan, clock := constructionFixtureWith(t, refs, []monster.NestRow{
+		site(testCampRef, testCampZone, 300), site(testCampRef, testSecondCampZone, 400),
+		site(testBarricadeRef, testSecondBarricade, 500),
+	})
+	items := testItems()
+	for _, ref := range []*enterworld.ItemRef{
+		{RefObjID: testBarricadeManual, Codename: "ITEM_FORT_MANUAL_BARRICADE", Country: 3, TypeIDs: siegeManualTypeIDs,
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testBarricadeRoleMask, "actionRange23c": 100})},
+		{RefObjID: testCampManual, Codename: "ITEM_FORT_MANUAL_BATTLECAMP", Country: 3, TypeIDs: siegeManualTypeIDs,
+			NativeFields: enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam5_2ac": testCampRoleMask, "actionRange23c": 200})},
+	} {
+		items[ref.Codename] = ref
+	}
+	rt.deps.(*enterworld.Deps).Items = items
+	barricade, camp := items["ITEM_FORT_MANUAL_BARRICADE"], items["ITEM_FORT_MANUAL_BATTLECAMP"]
+	c.MissionInventory = []enterworld.InventoryRow{
+		{Slot: testBarricadeSlot, RefObjID: barricade.RefObjID, Codename: barricade.Codename, TypeFlags: barricade.TypeFlags(), StackCount: 3},
+		{Slot: testCampSlot, RefObjID: camp.RefObjID, Codename: camp.Codename, TypeFlags: camp.TypeFlags(), StackCount: 3},
+	}
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	return rt, c, store, jangan, clock
+}
+
+/*
+================
+joinSiegeGuild
+
+Puts c in guild with the fortress role.
+================
+*/
+func joinSiegeGuild(rt *Runtime, c *enterworld.Character, guild int64, role uint8) {
+	c.GuildID = &guild
+	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: guild}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: role}}}
+}
+
+/*
+================
+standBy
+
+Moves c to x along the sites' row of the Jangan world.
+================
+*/
+func standBy(rt *Runtime, c *enterworld.Character, x float64) {
+	rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+		w.Spawn = simulation.Spawn{RegionID: 0x62aa, X: x, Y: 20, Z: 100}
+		w.MoveSegment = nil
+	})
+}
+
+/*
+================
+useManual
+
+One manual use as the client sends it: slot, type word, fortress, zone.
+================
+*/
+func useManual(rt *Runtime, c *enterworld.Character, slot int, fortressID, zone uint32) OpResult {
+	var typeWord uint16
+	for _, row := range c.MissionInventory {
+		if row.Slot == int64(slot) {
+			typeWord = row.TypeFlags
+		}
+	}
+	return rt.HandleItemUse(testDivision, c, wire.NewWriter(11).U8(uint8(slot)).U16(typeWord).U32(fortressID).U32(zone).Payload())
+}
+
+/*
+================
+manualStack
+================
+*/
+func manualStack(c *enterworld.Character, slot int) int64 {
+	for _, row := range c.MissionInventory {
+		if row.Slot == int64(slot) {
+			return row.StackCount
+		}
+	}
+	return 0
+}
+
+/*
+================
+TestSiegeManualRefusalOrder
+
+The server's siege summon checks in order, each with its native code; a refusal spends nothing and raises nothing.
+================
+*/
+func TestSiegeManualRefusalOrder(t *testing.T) {
+	cases := []struct {
+		name  string
+		slot  int
+		zone  uint32
+		setup func(t *testing.T, rt *Runtime, c *enterworld.Character, jangan *uint32)
+		want  uint8
+	}{
+		{"no war", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, rt *Runtime, _ *enterworld.Character, _ *uint32) {
+			rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
+		}, 0xe2},
+		{"unknown zone", testBarricadeSlot, 999, nil, 2},
+		{"out of range", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			standBy(rt, c, 180+101)
+		}, 0xd8},
+		{"zone without a reference", testBarricadeSlot, testUnknownZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			standBy(rt, c, 220)
+		}, 2},
+		{"not a siege structure", testBarricadeSlot, 85, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			standBy(rt, c, 140)
+		}, 0xd6},
+		{"no guild", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, _ *Runtime, c *enterworld.Character, _ *uint32) {
+			c.GuildID = nil
+		}, 2},
+		{"barricade without a fortress", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+		}, 0xe5},
+		{"camp by a holder", testCampSlot, testCampZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			standBy(rt, c, 300)
+		}, 0xe3},
+		{"not a member", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: 77}}
+		}, 2},
+		{"role outside the mask", testCampSlot, testCampZone, func(_ *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			joinSiegeGuild(rt, c, testAttackerGuild, 0x04)
+			standBy(rt, c, 300)
+		}, 0xe6},
+		{"another fortress", testBarricadeSlot, testBarricadeZone, func(_ *testing.T, _ *Runtime, _ *enterworld.Character, jangan *uint32) {
+			*jangan++
+		}, 0xd7},
+		{"camp by the holder's ally", testCampSlot, testCampZone, func(t *testing.T, rt *Runtime, c *enterworld.Character, _ *uint32) {
+			joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+			standBy(rt, c, 300)
+			rt.Unions = union.New()
+			if _, err := rt.Unions.Join(testDivision, 77, testAttackerGuild); err != nil {
+				t.Fatal(err)
+			}
+		}, 0xe3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, c, store, jangan, _ := siegeManualFixture(t)
+			standBy(rt, c, 180)
+			if tc.setup != nil {
+				tc.setup(t, rt, c, &jangan)
+			}
+			out := useManual(rt, c, tc.slot, jangan, tc.zone)
+			if !itemUseRefused(out) || itemUseFailureCode(out) != tc.want {
+				t.Fatalf("answered %+v, want refusal %#x", out.Frames, tc.want)
+			}
+			if manualStack(c, tc.slot) != 3 || len(store.rows) != 0 {
+				t.Fatalf("a refusal spent the manual or stored a row: stack %d rows %+v", manualStack(c, tc.slot), store.rows)
+			}
+		})
+	}
+}
+
+/*
+================
+TestSiegeManualWithoutTailRefuses
+
+A manual use without the client's {fortress, zone} tail (what the
+browser sends until it appends one) is refused with code 2 and spends
+nothing, instead of leaving the use unanswered.
+================
+*/
+func TestSiegeManualWithoutTailRefuses(t *testing.T) {
+	rt, c, store, _, _ := siegeManualFixture(t)
+	standBy(rt, c, 180)
+	var typeWord uint16
+	for _, row := range c.MissionInventory {
+		if row.Slot == int64(testBarricadeSlot) {
+			typeWord = row.TypeFlags
+		}
+	}
+	out := rt.HandleItemUse(testDivision, c, wire.NewWriter(3).U8(uint8(testBarricadeSlot)).U16(typeWord).Payload())
+	if !itemUseRefused(out) || itemUseFailureCode(out) != 2 {
+		t.Fatalf("answered %+v, want refusal 2", out.Frames)
+	}
+	if manualStack(c, testBarricadeSlot) != 3 || len(store.rows) != 0 {
+		t.Fatalf("a tail-less use spent the manual or stored a row: stack %d rows %+v", manualStack(c, testBarricadeSlot), store.rows)
+	}
+}
+
+/*
+================
+TestBarricadeManualRaisesTheZonesBarricade
+
+The holder's member raises the zone's own authored barricade, owned by
+its guild; a standing barricade refuses 0x18F4, the fortress's cap 0x18EF.
+================
+*/
+func TestBarricadeManualRaisesTheZonesBarricade(t *testing.T) {
+	rt, c, store, jangan, _ := siegeManualFixture(t)
+	world := instance.Pack(2, 1)
+	standBy(rt, c, 180)
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testBarricadeZone); itemUseRefused(out) || manualStack(c, testBarricadeSlot) != 2 {
+		t.Fatalf("the barricade manual was refused: %+v", out.Frames)
+	}
+	built, stands := rt.structureOnZone(testDivision, world, testBarricadeZone)
+	if !stands || built.Ref.RefObjID != testBarricadeRef || built.CurrentHP != 80000 {
+		t.Fatalf("no barricade stands: %+v", built)
+	}
+	if row := store.rows[testBarricadeZone]; row.RefObjID != testBarricadeRef || row.OwnerGuildID != 77 || row.FortressID != jangan {
+		t.Fatalf("the barricade's row: %+v", row)
+	}
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testBarricadeZone); itemUseFailureCode(out) != siegeManualBarricadeStands {
+		t.Fatalf("a standing barricade answered %+v", out.Frames)
+	}
+
+	// Jangan's cap is the row's +0x7D: 25 in the shipped data.
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range catalog {
+		if catalog[i].CodeName == "FORTRESS_JANGAN" && catalog[i].MaxBarricades != 25 {
+			t.Fatalf("Jangan's barricade cap = %d, want 25", catalog[i].MaxBarricades)
+		}
+		catalog[i].MaxBarricades = 1
+	}
+	rt.Fortresses = fortress.New(catalog)
+	rt.Fortresses.Capture(testDivision, jangan, 77, 0)
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	standBy(rt, c, 500)
+	if out := useManual(rt, c, testBarricadeSlot, jangan, testSecondBarricade); itemUseFailureCode(out) != siegeManualBarricadeCap {
+		t.Fatalf("a barricade past the cap answered %+v", out.Frames)
+	}
+}
+
+/*
+================
+TestCampManualRaisesTheGuildsCamp
+
+An attacker's member turns the headquarters site into the camp, its
+guild's; the guild's second camp refuses 0x18E8, a taken site 0x18F1.
+Its members revive at it while it stands, at a field gate once it falls,
+and the war's end takes it down.
+================
+*/
+func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
+	rt, c, store, jangan, clock := siegeManualFixture(t)
+	world := instance.Pack(2, 1)
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	standBy(rt, c, 300)
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseRefused(out) || manualStack(c, testCampSlot) != 2 {
+		t.Fatalf("the camp manual was refused: %+v", out.Frames)
+	}
+	camp, stands := rt.structureOnZone(testDivision, world, testCampZone)
+	if !stands || camp.Ref.RefObjID != testCampRef || camp.CurrentHP != 300000 {
+		t.Fatalf("no camp stands: %+v", camp)
+	}
+	if row := store.rows[testCampZone]; row.RefObjID != testCampRef || row.OwnerGuildID != testAttackerGuild {
+		t.Fatalf("the camp's row: %+v", row)
+	}
+	standBy(rt, c, 400)
+	if out := useManual(rt, c, testCampSlot, jangan, testSecondCampZone); itemUseFailureCode(out) != siegeManualGuildCampStands {
+		t.Fatalf("a second camp answered %+v", out.Frames)
+	}
+	other := int64(testAttackerGuild + 1)
+	joinSiegeGuild(rt, c, other, fortressRoleCommander)
+	standBy(rt, c, 300)
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseFailureCode(out) != siegeManualSiteTaken {
+		t.Fatalf("a taken site answered %+v", out.Frames)
+	}
+
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	rt.RevivalRoll = func() (uint32, error) { return 0, nil }
+	point, ok := rt.fortressRevival(testDivision, c)
+	if !ok || point.world != world || point.spawn.RegionID != 0x62aa || point.spawn.X != 300 {
+		t.Fatalf("the attacker revived at %+v, want its camp", point)
+	}
+	rt.Monsters.RestoreStructure(testDivision, camp.Gid, 0, structureDestroyedMask)
+	if point, ok = rt.fortressRevival(testDivision, c); !ok || point.world != instance.Pack(1, portalWorldLayer) {
+		t.Fatalf("with its camp destroyed the attacker revived at %+v, want a field gate", point)
+	}
+
+	rt.finishFortressWar(testDivision, clock.NowMs())
+	if _, stands := rt.structureOnZone(testDivision, world, testCampZone); stands {
+		t.Fatal("the camp outlived its war")
+	}
+	if row := store.rows[testCampZone]; row.RefObjID != 0 {
+		t.Fatalf("the war's end left the camp's row: %+v", row)
+	}
+	if _, has := rt.guildCamp(testDivision, jangan, testAttackerGuild); has {
+		t.Fatal("the war's end left the guild a camp")
+	}
+}
+
+/*
+================
+TestCampKeepsItsGuildAcrossSavesAndRestarts
+
+The periodic save writes the camp's row with its attacker, not the
+holder, and a restart gives the standing camp back to that guild.
+================
+*/
+func TestCampKeepsItsGuildAcrossSavesAndRestarts(t *testing.T) {
+	rt, c, store, jangan, _ := siegeManualFixture(t)
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	standBy(rt, c, 300)
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseRefused(out) {
+		t.Fatalf("the camp manual was refused: %+v", out.Frames)
+	}
+	camp, _ := rt.structureOnZone(testDivision, instance.Pack(2, 1), testCampZone)
+	rt.Monsters.RestoreStructure(testDivision, camp.Gid, camp.CurrentHP-structureHPSaveDelta, 0)
+	rt.saveFortressStructures(testDivision)
+	if row := store.rows[testCampZone]; row.HP != camp.CurrentHP-structureHPSaveDelta || row.OwnerGuildID != testAttackerGuild {
+		t.Fatalf("the periodic save wrote %+v, want the attacker's camp", row)
+	}
+
+	restarted, rc, _, _, _ := siegeManualFixture(t)
+	// The restore waits for every fortress world's structures; only
+	// Jangan's are populated here.
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range catalog {
+		if row.ID == jangan {
+			restarted.Fortresses = fortress.New([]fortress.Catalog{row})
+		}
+	}
+	restarted.Fortresses.Capture(testDivision, jangan, 77, 0)
+	restarted.FortressStore = store
+	restarted.advanceFortressStructures(restarted.Now().UnixMilli())
+	joinSiegeGuild(restarted, rc, testAttackerGuild, fortressRoleCommander)
+	if _, has := restarted.guildCamp(testDivision, jangan, testAttackerGuild); !has {
+		t.Fatal("a restart lost the guild's camp")
+	}
+}
+
+/*
+================
+TestOwnCampRefusesItsGuild
+
+The server's attack check refuses a headquarters of the attacker's own
+guild (0x303E); anyone else may strike it.
+================
+*/
+func TestOwnCampRefusesItsGuild(t *testing.T) {
+	textdataDir := gamedatatest.TextdataDir(t)
+	rt := NewRuntime(&enterworld.Deps{
+		Items:  enterworld.NewTextdataItems(textdataDir),
+		Skills: enterworld.NewTextdataSkills(textdataDir),
+	}, nil)
+	if err := rt.ConfigurePortals(textdataDir); err != nil {
+		t.Fatal(err)
+	}
+	c := shippedEuropeanSwordsman()
+	basic, _, why := rt.resolveBasicAttack(c)
+	if why != "" {
+		t.Fatalf("no basic attack: %s", why)
+	}
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	var jangan uint32
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, 77)
+	camp := monster.Instance{Gid: 9, Ref: monster.MonsterRef{Structure: true, TypeID4: structureKindHeadquarters},
+		Nest: monster.NestRow{WorldCode: "INS_FORT_JA", EventStructID: testCampZone}}
+	rt.fortressCamps.set(fortressCampKey{testDivision, jangan, testCampZone}, testAttackerGuild)
+	for _, tc := range []struct {
+		guild int64
+		want  uint16
+	}{{testAttackerGuild, structureRefusedOwnHQ}, {testAttackerGuild + 1, 0}, {77, 0}} {
+		guild := tc.guild
+		c.GuildID = &guild
+		if code := rt.structureAttackRefusal(testDivision, c, camp, basic.ID, 0); code != tc.want {
+			t.Errorf("guild %d striking the camp = %#x, want %#x", tc.guild, code, tc.want)
+		}
+	}
+}

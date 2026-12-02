@@ -13,6 +13,7 @@ import { sha256Hex } from "./hash.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
+import { untracked } from "../graph/reads.mjs";
 
 const defaultCachePath = buildStatePath( "file-hash-cache.json" );
 
@@ -26,7 +27,12 @@ export function fileHashCacheDisabled() {
 export async function openFileHashCache( cachePath = defaultCachePath ) {
 	let entries = Object.create( null );
 	if ( !fileHashCacheDisabled() ) {
-		const parsed = await readJsonOrUndefined( cachePath );
+		// The cache is no input of whatever step opens it: it only answers
+		// digests that its (size, mtime) check confirms, and the build
+		// rewrites it as it goes. Read inside a tracked step, it became one
+		// of that step's recorded reads, and the outdoor render store failed
+		// as stale whenever a later copy saved the cache (#4337 bench).
+		const parsed = await untracked( () => readJsonOrUndefined( cachePath ) );
 		if ( parsed?.format === CACHE_FORMAT && parsed?.version === CACHE_VERSION && parsed.entries ) {
 			entries = parsed.entries;
 		}

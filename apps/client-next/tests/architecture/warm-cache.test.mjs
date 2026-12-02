@@ -140,6 +140,29 @@ test("different input content gets the newest buildinfo, an exact key wins", ( t
 	);
 });
 
+test("a seeded graph is the store's own file, a buildinfo a copy, and a rewritten graph leaves the store", ( t ) => {
+	const { a, b, store } = fixture( t, "links" );
+	makeCheckout( a, "same" );
+	makeCheckout( b, "same" );
+	writeCaches( a, "paid" );
+	publishWarmCaches( a, store );
+	seedWarmCaches( b, store );
+
+	const storeGraph = path.join( store, "execution-flow", "graphkey.json" );
+	const seededGraph = path.join( b, "temp", "cache", "execution-flow", "graphkey.json" );
+	assert.equal( fs.statSync( seededGraph ).ino, fs.statSync( storeGraph ).ino, "one file, not a second copy" );
+	const storeInfo = path.join( store, "tsc", warmCacheKey( b ), "client.tsbuildinfo" );
+	const seededInfo = path.join( b, "temp", "cache", "tsc", "client.tsbuildinfo" );
+	assert.notEqual( fs.statSync( seededInfo ).ino, fs.statSync( storeInfo ).ino, "tsc rewrites it in place" );
+
+	// execution-flow.mjs replaces a graph by write-then-rename, which swaps
+	// the link out instead of writing through it.
+	const temporary = `${seededGraph}.tmp`;
+	fs.writeFileSync( temporary, '{"graph":"recomputed"}' );
+	fs.renameSync( temporary, seededGraph );
+	assert.equal( fs.readFileSync( storeGraph, "utf8" ), '{"graph":"paid"}' );
+});
+
 test("the store keeps a bounded number of keys per program", ( t ) => {
 	const { a, store } = fixture( t, "prune" );
 	for ( let i = 0; i < 12; i++ ) {
