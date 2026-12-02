@@ -3,14 +3,14 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { noteRead } from "../graph/reads.mjs";
 import { foldAssetCase } from "../shared/assetPaths.mjs";
-import { GZIP_SUFFIX } from "../shared/compressionUtils.mjs";
+import { GZIP_SUFFIX, publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { pathExists } from "../../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { GENERATED_ROOT } from "../../lib/generatedRoot.mjs";
 import { gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
-import { GZIP_PRIMARY_PUBLIC_ROOTS } from "./constants.mjs";
+import { isGzipPrimaryJson } from "./constants.mjs";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
 
 /**
@@ -293,9 +293,45 @@ through this, so none has to know which folders dropped the raw form.
 */
 export function publishedFile( publicPath, root = publicRoot ) {
 	const file = publicPathToFile( publicPath, root );
-	const gzipPrimary = publicPath.toLowerCase().endsWith( ".json" ) &&
-		GZIP_PRIMARY_PUBLIC_ROOTS.some( ( primary ) => publicPath.startsWith( primary + "/" ) );
-	return gzipPrimary ? file + GZIP_SUFFIX : file;
+	return isGzipPrimaryJson( publicPath ) ? file + GZIP_SUFFIX : file;
+}
+
+/*
+================
+writeGzipPrimaryJson
+
+Publishes one gzip-only JSON document (isGzipPrimaryJson) at its .json.gz,
+from the raw .json path a writer would have used. The bytes are the ones
+the sidecar pass made from the raw file (publishedGzipJson of the compact
+JSON), so no pack member changes.
+================
+*/
+export async function writeGzipPrimaryJson( rawPath, value ) {
+	return writeGzipPrimaryBytes( rawPath, publishedGzipJson( Buffer.from( JSON.stringify( value ), "utf8" ) ) );
+}
+
+/*
+================
+writeGzipPrimaryBytes
+
+Publishes already-compressed .json.gz bytes for a raw .json path. A raw
+copy left by an earlier build is removed; unchanged bytes are left alone
+so their mtime and pack hash stay. The write goes through the public tree
+writer (temp file and rename). Returns the .gz path.
+================
+*/
+export async function writeGzipPrimaryBytes( rawPath, published ) {
+	const gzipPath = rawPath + GZIP_SUFFIX;
+	await retireRawJson( gzipPath );
+	let current = null;
+	try {
+		current = await readFile( gzipPath );
+	} catch {
+		// No earlier copy: write it.
+	}
+	if ( current && current.equals( published ) ) claimPublicFile( gzipPath, published );
+	else await writeIntoPublicTree( gzipPath, published );
+	return gzipPath;
 }
 
 /*

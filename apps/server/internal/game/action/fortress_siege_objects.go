@@ -190,7 +190,8 @@ func (rt *Runtime) restoreSiegeObjects(division string, nowMs int64) {
 		gid, spawned := rt.Monsters.SpawnQuestMonsterGID(simulation.QuestMonsterSpawn{
 			Division: division, Population: lease, Codename: record.Codename,
 			Position:      simulation.Spawn{RegionID: record.RegionID, X: record.X, Y: record.Y, Z: record.Z},
-			FixedPosition: true, SiegeGuildID: uint32(record.GuildID), NowMs: nowMs,
+			FixedPosition: true, SiegeGuildID: uint32(record.GuildID),
+			SiegeGuildName: rt.guildName(division, record.GuildID), NowMs: nowMs,
 		})
 		if !spawned {
 			log.Warnf("action: stored guard %s for guild %d in %s did not land at its stored point; left stored", record.Codename, record.GuildID, division)

@@ -86,7 +86,7 @@ type MonsterDef struct {
 	EventStructID  uint32
 	StructureState uint16
 	TypeID4        uint8
-	// OwnerGuildID and OwnerGuildName end a headquarters' row.
+	// OwnerGuildID and OwnerGuildName end a headquarters' or a guard's row.
 	OwnerGuildID   uint32
 	OwnerGuildName string
 	// TradeNpc rows end with TradeVariant (the native spawn-data
@@ -195,6 +195,13 @@ func BuildMonsterCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 		// The client's 859D40 attack-flags word: 0 keeps the attack cursor
 		// and the engage off the actor.
 		w.U32(0)
+	}
+	if monster.SiegeGuardTidGate(def.TidWord) {
+		// A guard (CICGuard, client 855F80) ends with its guild: the id,
+		// then the name, read whatever the id.
+		guild := []byte(def.OwnerGuildName)
+		w.U32(def.OwnerGuildID).U16(uint16(len(guild))).Bytes(guild)
+		return w.Payload()
 	}
 	w.U8(def.Rarity)
 	if def.TradeNpc {

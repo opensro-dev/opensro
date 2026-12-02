@@ -123,6 +123,24 @@ import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { fileURLToPath } from "node:url";
 import { pruneSharedActionStore } from "./graph/store.mjs";
+import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
+
+/*
+================
+pruneBuildCachesStep
+
+The build's last step: the shared action store keeps only what a build
+used in the retention period, and this checkout's archive of superseded
+output (temp/archives/generated-artifacts) loses its day folders older
+than that.
+================
+*/
+async function pruneBuildCachesStep() {
+	const swept = await pruneSharedActionStore();
+	const archiveDays = await pruneGeneratedArtifactArchive();
+	console.log( `build caches: superseded-output archive dropped ${archiveDays.length} day folder(s)` );
+	return { ...swept, archiveDays };
+}
 
 /*
 ================
@@ -284,7 +302,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterTombMinimap: importLaterTombMinimapStep,
 	importLaterRenewalMall: importLaterRenewalMallStep,
 	packTree: packPublicTree,
-	pruneBuildCaches: pruneSharedActionStore
+	pruneBuildCaches: pruneBuildCachesStep
 } );
 
 /*

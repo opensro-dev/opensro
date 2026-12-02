@@ -32,9 +32,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { gunzipSync } from "node:zlib";
+import { GZIP_SUFFIX } from "../../build/shared/compressionUtils.mjs";
+import { publishedFile } from "../../build/world/io.mjs";
 import { writeStateFile } from "../../build/shared/stateFile.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 
@@ -261,7 +263,7 @@ statAll
 function statAll( publicRoot, tasks ) {
 	return Promise.all(
 		tasks.map( ( task ) =>
-			stat( publicFilePath( publicRoot, task.publicPath ) ).then(
+			stat( publishedFile( task.publicPath, publicRoot ) ).then(
 				( fileStat ) => ({ size: fileStat.size, mtimeMs: fileStat.mtimeMs }),
 				() => null
 			)
@@ -352,7 +354,7 @@ async function workerMain( data ) {
 	const lookups = needsObjectIndex ?
 		buildObjectIndexLookups(
 			JSON.parse(
-				await readFile( publicFilePath( data.publicRoot, data.objectIndexPublicPath ), "utf8" )
+				await readPublishedText( publishedFile( data.objectIndexPublicPath, data.publicRoot ) )
 			)
 		) :
 		null;
@@ -370,10 +372,10 @@ validateTask
 ================
 */
 async function validateTask( data, task, lookups ) {
-	const filePath = publicFilePath( data.publicRoot, task.publicPath );
+	const filePath = publishedFile( task.publicPath, data.publicRoot );
 	try {
 		const fileStat = await stat( filePath );
-		const text = await readFile( filePath, "utf8" );
+		const text = await readPublishedText( filePath );
 		const images = task.kind === "region" ?
 			validateRegionBundle( data, task, JSON.parse( text ), lookups ) :
 			validateMeshWrapper( task, JSON.parse( text ) );
@@ -496,11 +498,18 @@ function validateMeshWrapper( task, wrapper ) {
 
 /*
 ================
-publicFilePath
+readPublishedText
+
+The text of a published file as publishedFile names it: a gzip-only
+document (world/constants.mjs isGzipPrimaryJson: the outdoor region
+bundles and mesh wrappers here) exists only as its .json.gz, every other
+file as itself. The verdict cache keys on that file's size and mtime, so
+it is the .gz that must not move.
 ================
 */
-function publicFilePath( publicRoot, publicPath ) {
-	return path.join( publicRoot, publicPath.replace( /^\/+/, "" ) );
+async function readPublishedText( filePath ) {
+	const bytes = await readFile( filePath );
+	return (filePath.endsWith( GZIP_SUFFIX ) ? gunzipSync( bytes ) : bytes).toString( "utf8" );
 }
 
 /*

@@ -234,12 +234,16 @@ func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
 ================
 refObjKind
 
-The mirror row's kind: fortress structures decode as CICATStruct.
+The mirror row's kind: fortress structures decode as CICATStruct, a
+fortress guard as CICGuard, the CICNPC kind whose row ends with its guild.
 ================
 */
 func refObjKind(ref monster.MonsterRef) string {
 	if ref.Structure {
 		return "structure"
+	}
+	if monster.SiegeGuardTidGate(ref.TidWord) {
+		return "npc"
 	}
 	return "monster"
 }

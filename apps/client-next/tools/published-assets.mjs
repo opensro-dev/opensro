@@ -1,10 +1,31 @@
+/*
+===========================================================================
+
+published-assets.mjs - the published asset tree in dev and preview
+
+A Vite plugin that serves /assets and /hd from the one installed public
+tree, the same paths the release server serves, with ETags, ranges and
+gzip negotiation. A gzip-only JSON asset (the build's isGzipPrimaryJson,
+scripts/build/world/constants.mjs) has no raw file on disk: its .json.gz
+is served for the .json name.
+
+===========================================================================
+*/
 import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
+import { isGzipPrimaryJson } from "../../../scripts/build/world/constants.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createGzip } from "node:zlib";
-// RFC 9110 12.5.3: explicit exclusions override wildcard acceptance.
-// Prefer gzip on equal weights; an absent/empty header keeps identity.
+import { createGunzip, createGzip } from "node:zlib";
+
+/*
+================
+assetEncoding
+
+RFC 9110 12.5.3: explicit exclusions override wildcard acceptance.
+Prefer gzip on equal weights; an absent/empty header keeps identity.
+================
+*/
 export function assetEncoding( header, compress ) {
 	const weights = new Map();
 	for ( const entry of String( header ?? "" ).split( "," ) ) {
@@ -26,8 +47,66 @@ export function assetEncoding( header, compress ) {
 	if ( gzip > 0 && gzip >= identity ) return "gzip";
 	return identity > 0 ? "identity" : gzip > 0 ? "gzip" : null;
 }
-// Dev and preview use the same installed public-asset authority. Build output
-// never copies the multi-gigabyte asset tree or starts the legacy application.
+/*
+================
+servePrecompressedJson
+
+Serves a gzip-only JSON asset from its .json.gz: the stored bytes as they
+are to a client that takes gzip, decompressed to one that does not. Its
+one stored form has no byte ranges, so a Range header gets the whole body
+(RFC 9110 14.2 lets a server ignore it).
+================
+*/
+function servePrecompressedJson( request, response, packedFile ) {
+	fs.stat( packedFile, ( error, stat ) => {
+		if ( error || !stat.isFile() ) {
+			response.statusCode = 404;
+			response.end( "Published asset absent" );
+			return;
+		}
+		if ( response.destroyed ) return;
+		const encoding = assetEncoding( request.headers?.["accept-encoding"], true );
+		if ( encoding === null ) {
+			response.statusCode = 406;
+			response.end();
+			return;
+		}
+		response.setHeader( "ETag", `W/"gz-${stat.size.toString( 16 )}-${stat.mtimeMs.toString( 16 )}"` );
+		response.setHeader( "Last-Modified", stat.mtime.toUTCString() );
+		response.setHeader( "Cache-Control", "no-cache" );
+		response.setHeader( "Content-Type", "application/json" );
+		response.setHeader( "Vary", "Accept-Encoding" );
+		const gzip = encoding === "gzip";
+		if ( gzip ) {
+			response.setHeader( "Content-Encoding", "gzip" );
+			response.setHeader( "Content-Length", stat.size );
+		}
+		if ( request.method === "HEAD" ) {
+			response.end();
+			return;
+		}
+		const stream = fs.createReadStream( packedFile );
+		stream.on( "error", () => response.destroy() );
+		response.on( "close", () => stream.destroy() );
+		if ( gzip ) {
+			stream.pipe( response );
+			return;
+		}
+		const decoder = createGunzip();
+		decoder.on( "error", () => response.destroy() );
+		response.on( "close", () => decoder.destroy() );
+		stream.pipe( decoder ).pipe( response );
+	} );
+}
+
+/*
+================
+publishedAssets
+
+Dev and preview use the same installed public-asset authority. Build output
+never copies the multi-gigabyte asset tree or starts the legacy application.
+================
+*/
 export function publishedAssets( root = CLIENT_PUBLIC_ROOT + "/" ) {
 	function install( server ) {
 		const buildRoot = path.resolve( server.config.root, server.config.build.outDir );
@@ -69,6 +148,10 @@ export function publishedAssets( root = CLIENT_PUBLIC_ROOT + "/" ) {
 				return;
 			}
 			fs.stat( target, ( error, stat ) => {
+				if ( error?.code === "ENOENT" && isGzipPrimaryJson( pathname ) ) {
+					servePrecompressedJson( request, response, target + ".gz" );
+					return;
+				}
 				if ( error || !stat.isFile() ) {
 					response.statusCode = 404;
 					response.end( "Published asset absent" );

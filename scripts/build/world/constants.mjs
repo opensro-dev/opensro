@@ -42,10 +42,36 @@ export const OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH = "/assets/world/outdoor/sh
 // public names still end in .json.
 export const OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH = "/assets/world/outdoor/regions";
 export const OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH = "/assets/world/outdoor/object-meshes";
+// The dungeon region bundles' folder (buildDungeonWorlds): published as
+// .json.gz alone too (#5065), about 220 MB of raw copies nothing read.
+export const DUNGEON_REGION_ROOT_PUBLIC_PATH = "/assets/world/dungeon/regions";
 export const GZIP_PRIMARY_PUBLIC_ROOTS = [
 	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH,
-	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
+	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH,
+	DUNGEON_REGION_ROOT_PUBLIC_PATH
 ];
+// A world area's region bundle (/assets/world/<area>/region-<hex>.json,
+// buildWorldRegionResources and the authored areas): the largest JSON the
+// build writes, up to 90 MB each, published as .json.gz alone (#5065).
+const AREA_REGION_BUNDLE = /^\/assets\/world\/[^/]+\/region-[0-9a-f]+\.json$/;
+
+/*
+================
+isGzipPrimaryJson
+
+Whether a public JSON path is published as its .json.gz alone, with no raw
+.json beside it. The one rule every writer, reader and sweep of those files
+asks: publishedFile (io.mjs), the sidecar retirement, the dev server.
+================
+*/
+export function isGzipPrimaryJson( publicPath ) {
+	if ( !publicPath.toLowerCase().endsWith( ".json" ) ) return false;
+	return GZIP_PRIMARY_PUBLIC_ROOTS.some( ( root ) => publicPath.startsWith( root + "/" ) ) ||
+		AREA_REGION_BUNDLE.test( publicPath );
+}
+// The gzip level of the world bundles' published .json.gz (the dungeon
+// bundles and the sky rewrite): fast enough for 200 MB of dungeon JSON.
+export const WORLD_GZIP_LEVEL = 3;
 export const TITLE_TERRAIN_SECTOR_MARGIN = 1;
 
 export const TITLE_REGION_694E = Object.freeze( {

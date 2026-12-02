@@ -368,7 +368,13 @@ async function putObject( store, file, sha256, wantLink ) {
 		// rewrites it, and recording it as it stands would carry the damage
 		// into a fresh record (#3652 review). The hash cache answers from the
 		// stat while nothing moved; a moved object is re-read.
-		if ( (await store.hashFile( target )) === sha256 ) return existing;
+		if ( (await store.hashFile( target )) === sha256 ) {
+			// A rerun (a miss whose bytes the store already holds) wrote a
+			// new file: a linking action's output becomes the object, or the
+			// tree keeps a second copy for good (628 MB after one full rerun).
+			if ( wantLink && !(await sameFile( file, target )) ) await replaceWithLink( target, file );
+			return existing;
+		}
 		await rm( target, { force: true } );
 	}
 	await mkdir( path.dirname( target ), { recursive: true } );
@@ -439,6 +445,28 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		placed += 1;
 	}
 	return placed;
+}
+
+/*
+================
+replaceWithLink
+
+Puts a hard link to object at file, by a temp name renamed over it, so a
+reader of file never sees it missing or torn. The object is only linked,
+never opened for writing, so its mtime (readRecord's trust check) stays.
+A volume that refuses the link leaves file as it was.
+================
+*/
+async function replaceWithLink( object, file ) {
+	const temporary = `${file}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
+	try {
+		await link( object, temporary );
+		await rename( temporary, file );
+	} catch ( error ) {
+		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK", "EACCES", "EBUSY" ].includes( error?.code ) ) throw error;
+	} finally {
+		await rm( temporary, { force: true } );
+	}
 }
 
 /*

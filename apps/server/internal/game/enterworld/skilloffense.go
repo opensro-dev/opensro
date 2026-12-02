@@ -428,6 +428,7 @@ func decodeSkillOffense(fields []string, row *SkillRow) string {
 		// att or cm; the single record carries the status roll.
 		row.StatusCast = true
 		row.Threat = threat
+		row.Knockback = statusCastKnockback(fields)
 		row.OffensiveArea, row.Threat.Area = threat.Area, SkillOffensiveArea{}
 		row.Attack.ImpactCount = 1
 		row.OffensiveStagePinned = true
