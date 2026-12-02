@@ -52,6 +52,11 @@ export const SIEGE_GROUND_REFUSAL_NO_GROUND = 0xd9; // the click hits no ground,
 // most 0.25 (BCEAE8).
 const CLICK_RANGE_MARGIN = 5;
 const CLICK_MIN_DISTANCE_SQUARED = 0.25;
+// 56181C's ground items: TID 3/3/3 (an item, expendable, the fortress
+// group) and the fourth TypeID that names each.
+const ITEM_TYPE_MASK = 0x7c, ITEM_TYPE_EXPENDABLE = 0x6c;
+const SIEGE_GROUND_GROUP = 3;
+const SIEGE_TID4_TABLET = 6, SIEGE_TID4_GUARD = 7, SIEGE_TID4_FLAG = 9;
 
 export type SiegeGroundKind = "tablet" | "guard" | "flag";
 
@@ -79,12 +84,12 @@ fortress tablet, 7 a guard scroll, 9 a flag (TID 3/3/3 in all).
 ================
 */
 export function siegeGroundKind( flags: number ): SiegeGroundKind | undefined {
-	if ( (flags & 0x7c) !== 0x6c ) return undefined;
+	if ( (flags & ITEM_TYPE_MASK) !== ITEM_TYPE_EXPENDABLE ) return undefined;
 	const group = flags >>> 7 & 15, subtype = flags >>> 11 & 31;
-	if ( group !== 3 ) return undefined;
-	if ( subtype === 6 ) return "tablet";
-	if ( subtype === 7 ) return "guard";
-	if ( subtype === 9 ) return "flag";
+	if ( group !== SIEGE_GROUND_GROUP ) return undefined;
+	if ( subtype === SIEGE_TID4_TABLET ) return "tablet";
+	if ( subtype === SIEGE_TID4_GUARD ) return "guard";
+	if ( subtype === SIEGE_TID4_FLAG ) return "flag";
 	return undefined;
 }
 
