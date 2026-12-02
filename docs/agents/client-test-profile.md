@@ -89,7 +89,7 @@ typechecks, the lane measured above) and `--source=runtime`
 in `tests/runtime/asset-backed-tests.json`, which
 `tools/list-asset-backed-tests.mjs` derives from the test cache's records).
 The full `pnpm --filter @sro/client-next check` adds the gates that need the
-retail asset build (`verify:ui-action-census`, the asset audits, the
+retail asset build (the asset audits, the
 asset-backed runtime files), so no CI run at main measures them; their cost
 lives on licensed asset workspaces. The slowest-30 table above is the
 client-source lane's 27 files, whole, as measured before the split.

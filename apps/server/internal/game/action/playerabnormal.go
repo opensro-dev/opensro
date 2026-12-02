@@ -704,65 +704,6 @@ func (rt *Runtime) clearPlayerAbnormalInDoor(division string, c *enterworld.Char
 
 /*
 ==================
-settlePlayerDeathInDoor
-
-settlePlayerDeathInDoor is the shared fatal transition: the corpse settles
-at its live point, body effects retire, and the death penalty commits in
-the same door as the lethal HP.
-==================
-*/
-func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Character, killer deathKiller, now int64) (effects, progression []wire.Frame) {
-	rt.clearPotionRecovery(division, c.Name)
-	state := rt.Worlds.Update(simulation.WorldKey(division, c.Name),
-		func() simulation.WorldState { return simulation.SeedWorldState(c) },
-		func(world *simulation.WorldState) { world.SettleDeath(now) })
-	writeBackWorld(c, state)
-	// Also retire the legacy persisted segment echo. A reconnect must seed
-	// the corpse, not the destination of its last living movement.
-	c.World.MoveSegment = nil
-	// Natively the death records where the player died, the
-	// reverse return's second destination.
-	if point, ok := recordedPoint(c, state.Spawn); ok {
-		c.World.LastDeathPoint = point
-	}
-	effects = rt.retireBodyEffectsOnDeath(division, c)
-	// The native death writes the interaction state 0:
-	// an open warehouse ends with its user's death.
-	rt.endStorageInteraction(division, c.Name)
-	// Natively the ridden vehicle is released with its rider's death.
-	// A player killer's account marks the scattered goods lost to it (job honor).
-	lostTo := ""
-	if killer.player != nil {
-		lostTo = killer.player.AccountID
-	}
-	released, owned := rt.releaseRiddenVehicleInDoor(division, c, now, lostTo)
-	effects = append(effects, released...)
-	// Natively a pending return or reverse-return cast is cancelled.
-	effects = append(effects, rt.cancelReturnOnDeathInDoor(division, c)...)
-	// The native death leaves battle before the life change.
-	effects = append(effects, rt.leaveBattleState(division, c, now)...)
-	// The death's cost (pkdeath.go) commits in the fatal HP closure, so the
-	// corpse and its EXP loss, drop and PK relief are one durable
-	// transition; packet routing happens after the door closes.
-	cost := rt.settleDeathCostInDoor(division, c, killer, now)
-	effects = append(effects, cost.public...)
-	progression = cost.actor
-	// Port-only, not native: any death clears the streak (mostwanted.go).
-	wantedPrivate, wantedPublic := rt.clearMostWantedInDoor(division, c, "death", now)
-	effects = append(effects, wantedPublic...)
-	progression = append(progression, wantedPrivate...)
-	if rt.ReleaseQuestCapturesOnDeath != nil {
-		frames, _ := rt.ReleaseQuestCapturesOnDeath(c)
-		progression = append(progression, frames...)
-	}
-	// Natively the death ends with the victim's private notice of its kind,
-	// which labels the death box's rebirth button (wire/deathnotice.go).
-	progression = append(progression, owned...)
-	return effects, append(progression, wire.DeathNoticeFrame(rt.deathNoticeKind(c.DeathKind)))
-}
-
-/*
-==================
 playerAbnormalFrames
 
 playerAbnormalFrames splits one committed owner's publication: frames every
