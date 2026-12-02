@@ -81,6 +81,7 @@ import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
 import { readJmxMapObjectInfo, readJmxMapTileCatalog } from "./jmx/index.mjs";
 import { buildJmxWorldRegionBundle } from "./maploader/buildMapLoaderRegionBundle.mjs";
+import { holdKeptToItsCode, proveMade } from "./outdoorRegenerationProof.mjs";
 import { extractedRoot, gameRoot, normalizeRegionId, publicRoot, toHex16 } from "./paths.mjs";
 
 export const OUTDOOR_WORLD_SOURCE_NAME = "mission-outdoor-global";
@@ -107,6 +108,8 @@ const OUTDOOR_TERRAIN_SECTOR_MARGIN = 0;
 // list to its claim (assertKeptRegionsRegenerate): spread over the map,
 // about a tenth of a second each.
 const BYTE_CODE_SAMPLE_REGIONS = 8;
+// The regions' slot among the regeneration proofs (outdoorRegenerationProof.mjs).
+const REGIONS_PROOF = "regions";
 
 /*
 ================
@@ -189,6 +192,22 @@ export function byteCodeSample( sectors, count = BYTE_CODE_SAMPLE_REGIONS ) {
 	const ordered = [ ...sectors ].sort( compareSectors );
 	if ( ordered.length <= count ) return ordered;
 	return Array.from( { length: count }, ( _, step ) => ordered[Math.floor( step * ordered.length / count )] );
+}
+
+/*
+================
+regionProofParts
+
+What the records say of a set of regions, as their regeneration proof is
+keyed: the builder, and each region's inputs and output in map order.
+================
+*/
+function regionProofParts( builderHash, sectors, getRecord ) {
+	const rows = [ ...sectors ].sort( compareSectors ).map( ( sector ) => {
+		const record = getRecord( String( sector.id ) );
+		return `${sector.id}=${record?.signature}:${record?.sharedDigest}:${record?.outputSha256}`;
+	} );
+	return [ builderHash, ...rows ];
 }
 
 /*
@@ -611,6 +630,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			publicRoot: outputPublicRoot,
 			recordsRoot: options.recordsRoot,
 			builderHash,
+			programHash: options.programHash,
 			extractedRoot: sourceExtractedRoot
 		} ),
 		buildOutdoorSharedObjectResources( {
@@ -620,6 +640,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			jobs,
 			recordsRoot: options.recordsRoot,
 			builderHash,
+			programHash: options.programHash,
 			force: forceShared,
 			publicRoot: outputPublicRoot
 		} )
@@ -876,8 +897,24 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 
 	// Kept bundles are believed on their records' word that this code
 	// would generate the same bytes; a sample is held to it before
-	// routing may publish.
-	await assertKeptRegionsRegenerate( byteCodeSample( keptSectors ), { context: regionContext, getRecord, jobs } );
+	// routing may publish, once for each program and kept set.
+	const regionsProof = ( proven ) => ({
+		recordsRoot,
+		kind: REGIONS_PROOF,
+		parts: regionProofParts( builderHash, proven, getRecord ),
+		programHash: options.programHash
+	});
+	await holdKeptToItsCode( {
+		...regionsProof( keptSectors ),
+		regenerate: () =>
+			assertKeptRegionsRegenerate( byteCodeSample( keptSectors ), { context: regionContext, getRecord, jobs } )
+	} );
+	// What this run built is this program's own: with the kept regions
+	// held above, every selected region now stands proven, and a run that
+	// changes nothing takes the proof.
+	await proveMade(
+		regionsProof( selectedSectors.filter( ( sector ) => currentSectors.has( String( sector.id ) ) ) )
+	);
 
 	// A partial run (regionIds) proves nothing about the sectors it did
 	// not select: routing is published only when every sector of the

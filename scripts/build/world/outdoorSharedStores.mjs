@@ -49,6 +49,7 @@ import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { parseJmxMapObjectPlacementO2, readJmxMapObjectInfo } from "./jmx/index.mjs";
 import { buildTitleSectorObjectResources } from "./objects/buildTitleSectorObjectResources.mjs";
+import { holdKeptToItsCode, proveMade } from "./outdoorRegenerationProof.mjs";
 import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
 
 export { OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH };
@@ -323,7 +324,10 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 	) {
 		const existing = JSON.parse( await readFile( sharedRenderPath, "utf8" ) );
 		validateSharedRenderResources( existing );
-		await assertKeptRenderStoreRegenerates( record );
+		await holdKeptToItsCode( {
+			...storeProof( recordsRoot, record, options ),
+			regenerate: () => assertKeptRenderStoreRegenerates( record )
+		} );
 		await claimKeptOutput( sharedRenderPath );
 		return existing;
 	}
@@ -346,7 +350,7 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 	}
 	// Commit the identity actually consumed (this build's tracked
 	// reads), not the previous build's read set the check ran against.
-	commitSharedRecord( recordsRoot, {
+	const built = {
 		kind: "render-assets",
 		builderHash: options.builderHash ?? "",
 		inputDigest: await contentDigestOfFileSet( [ ...dependencyFiles, ...reads ], options.extractedRoot ),
@@ -357,7 +361,9 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 				read: portableReadKey( read, options.extractedRoot )
 			}) )
 		]
-	} );
+	};
+	commitSharedRecord( recordsRoot, built );
+	await proveMade( storeProof( recordsRoot, built, options ) );
 	return shared;
 }
 
@@ -560,7 +566,10 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 			// An injected resource builder is a test's: its bytes are not
 			// the production byte code's to vouch for.
 			if ( !options.buildObjectResources ) {
-				await assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage );
+				await holdKeptToItsCode( {
+					...storeProof( recordsRoot, previousRecord, options ),
+					regenerate: () => assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage )
+				} );
 			}
 			await claimKeptOutput( objectIndexPath );
 			return {
@@ -648,13 +657,15 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 	// reads), not the previous build's read set the check ran against:
 	// the next build compares its check digest against this one.
 	const consumedDigest = await contentDigestOfFileSet( [ objectInfoPath, ...reads ], options.extractedRoot );
-	commitSharedRecord( recordsRoot, {
+	const built = {
 		kind: "object-index",
 		builderHash: builderIdentity,
 		inputDigest: sha256Hex( Buffer.from( `${consumedDigest}\0${usageDigest}`, "utf8" ) ),
 		outputSha256: sha256Hex( indexBytes ),
 		references: [ ...outputFingerprints, ...readFingerprints ]
-	} );
+	};
+	commitSharedRecord( recordsRoot, built );
+	await proveMade( storeProof( recordsRoot, built, options ) );
 
 	return {
 		index,
@@ -813,9 +824,28 @@ export function objectResourceIndex( resources, meshFiles ) {
 // OUTDOOR_BYTE_CODE reaches (outdoorRegionLedger.mjs), a list people
 // maintain. A byte-deciding function left out of it would keep every
 // record and ship stale files without a word, so a kept store is made
-// again in part and compared.
+// again in part and compared, once for each program and record
+// (outdoorRegenerationProof.mjs).
 //
 // ============================================================================
+
+/*
+================
+storeProof
+
+What a shared store's record says of its output, as its regeneration
+proof is keyed (outdoorRegenerationProof.mjs). options.programHash is a
+test's own program.
+================
+*/
+function storeProof( recordsRoot, record, options ) {
+	return {
+		recordsRoot,
+		kind: record.kind,
+		parts: [ record.kind, record.builderHash, record.inputDigest, record.outputSha256 ],
+		programHash: options.programHash
+	};
+}
 
 /*
 ================
