@@ -12,9 +12,19 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// Where a roster reference comes from. Only placed references are the
+// authored town roster; the others are port-only additions whose number
+// follows the season tables and the switches in force.
+const (
+	rosterKindPlaced       = "placed"
+	rosterKindSeasonalLook = "seasonal-look"
+	rosterKindArena        = "arena-kind"
+)
+
 type npcRosterRef struct {
 	RefObjID uint32 `json:"refObjId"`
 	Codename string `json:"codename"`
+	Kind     string `json:"kind"`
 }
 
 type npcRosterOutput struct {
@@ -49,6 +59,7 @@ func runSpawnableNPCs(args []string) error {
 		refs = append(refs, npcRosterRef{
 			RefObjID: npc.RefObjID,
 			Codename: npc.Codename,
+			Kind:     rosterKindPlaced,
 		})
 	}
 	// Port-only, not native: the seasonal looks a placed NPC may wear
@@ -64,7 +75,7 @@ func runSpawnableNPCs(args []string) error {
 			continue
 		}
 		seenRefObjIDs[look.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename, Kind: rosterKindSeasonalLook})
 	}
 	// Port-only, not native: the arena kinds the switches in force stand
 	// (the Styria treasure box, the Battle Arena's poles and dropped
@@ -80,7 +91,7 @@ func runSpawnableNPCs(args []string) error {
 			continue
 		}
 		seenRefObjIDs[def.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindArena})
 	}
 	output := npcRosterOutput{
 		Format:      "sro-spawnable-npc-roster",

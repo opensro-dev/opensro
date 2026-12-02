@@ -11,7 +11,6 @@ Never change those statuses merely because this audit passes.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -19,15 +18,15 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { applyCifPreprocessor, loadCifDefines } from "../../../scripts/build/shared/cifPreprocessor.mjs";
 import { clientV150ResinfoRoot } from "../../../scripts/build/world/paths.mjs";
+import { readPublishedAssetBytes } from "../../../scripts/lib/publishedAsset.mjs";
 
 const app = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
 const retail = clientV150ResinfoRoot;
-const published = CLIENT_PUBLIC_ROOT + "/assets";
 const hash = bytes => createHash( "sha256" ).update( bytes ).digest( "hex" );
 const names = (await readdir( retail )).filter( name =>
 	/^if(?:_npc(?:talk|window)|quest\w*|store|gameguide|ggmenu|mainpopup|messagebox)\.txt$/i.test( name )
 ).sort();
-const fontBytes = await readFile( path.join( published, "fonts/native-ui-font-atlas.json" ) );
+const fontBytes = await readPublishedAssetBytes( "/assets/fonts/native-ui-font-atlas.json" );
 const atlas = JSON.parse( fontBytes ), panels = [];
 const defines = await loadCifDefines();
 const defineBytes = await readFile( path.resolve( retail, "../config/define.txt" ) );
@@ -37,7 +36,7 @@ for ( const name of names ) {
 		bytes.toString( bytes[0] === 255 && bytes[1] === 254 ? "utf16le" : "utf8" ),
 		defines
 	);
-	const jsonBytes = await readFile( path.join( published, "cif/layouts", name.replace( /\.txt$/, ".json" ) ) );
+	const jsonBytes = await readPublishedAssetBytes( "/assets/cif/layouts/" + name.replace( /\.txt$/, ".json" ) );
 	const json = JSON.parse( jsonBytes ),
 		nodes = json.sections.flatMap( section => section.nodes.map( node => ({ section: section.name, node }) ) );
 	const source = [ ...text.matchAll( /(\w+)\s*:\s*(\w+)\s*\{([^{}]*)\}/g ) ];

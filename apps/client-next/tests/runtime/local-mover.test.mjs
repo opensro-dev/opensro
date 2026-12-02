@@ -11,7 +11,6 @@ Jangan navigation.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -496,7 +495,7 @@ test("a rebuild mid-dash replays the same absolute segment, and a knockback ends
 });
 
 test("on the published Jangan navigation the predicted walk is the worker's clip", async () => {
-	const bytes = path => assetBytes( path, CLIENT_PUBLIC_ROOT );
+	const bytes = path => assetBytes( path );
 	const product = await createNavigationResources().resolve(
 		bytes( "/assets/world/outdoor/regions/region-61a8.json" ),
 		REGION,

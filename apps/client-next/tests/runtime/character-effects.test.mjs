@@ -10,13 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
@@ -1530,7 +1529,7 @@ test("proved InitSpawn activation event occurs once after admission, including r
 });
 
 test("Tomb Stone projectiles capture live local target at launch, never its spawn row", () => {
-	const record = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json", "utf8" ) )["173"];
+	const record = readPublishedAssetJsonSync( "/assets/skill/effectRecords.json" )["173"];
 	const catalog = createEffectDecoder().decode( encode( { "173": record } ) );
 	let id = 0;
 	const jobs = new Map();

@@ -17,6 +17,7 @@ import (
 )
 
 func TestPortalPrimaryCatalogAndQuestAdmission(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	// The census is the native catalog: a tomb-variant shell must
 	// not add the tomb links to it (#2850).
 	t.Setenv(monster.EnvQinShiTomb, "off")

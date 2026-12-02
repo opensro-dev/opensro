@@ -11,15 +11,18 @@ its loose gzip authority byte for byte.
 ===========================================================================
 */
 
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { ASSET_PACK_MAGIC, decodeStoredMember, storedLength } from "../../build/shared/packFormat.mjs";
+import {
+	readPackedAssetBytesSync,
+	readPackManifestSync,
+	readPublishedAssetBytesSync
+} from "../../lib/publishedAsset.mjs";
 import {
 	collectAssetPackGroups,
 	OUTDOOR_WORLD_PACK_TARGET_BYTES,
@@ -233,44 +236,25 @@ test("a skipped outdoor lane empties the outdoor group without leaking outdoor f
 	assert.deepEqual( collected.groups, expectedGroups( { outdoorFiles: [] } ) );
 });
 
-test("the packed mission boot catalog is byte-identical to its current loose gzip authority", async ( t ) => {
-	const publicRoot = CLIENT_PUBLIC_ROOT;
+test("the packed mission boot catalog is byte-identical to its current loose gzip authority", () => {
 	const assetPath = "/assets/data/ginterface-sections.json.gz";
-	const index = JSON.parse(
-		await readFile( path.join( publicRoot, "assets/packs/manifest.json" ), "utf8" )
-	);
-	const asset = index.assets.find( ( candidate ) => candidate.path === assetPath );
+	const asset = readPackManifestSync().assets.find( ( candidate ) => candidate.path === assetPath );
 	assert.ok( asset, `${assetPath} must be packed in the startup game-data group` );
 
-	const looseBytes = await readFile( path.join( publicRoot, assetPath.slice( 1 ) ) ).catch( ( error ) => {
-		if ( error?.code === "ENOENT" ) return undefined;
-		throw error;
-	} );
-	assert.ok( looseBytes, `loose authority ${assetPath} is missing; run pnpm assets build full` );
-	const packPath = path.join( publicRoot, asset.packPath.slice( 1 ) );
-	const pack = await open( packPath, "r" );
-	try {
-		const prefix = Buffer.alloc( 12 );
-		await pack.read( prefix, 0, prefix.length, 0 );
-		assert.equal( prefix.subarray( 0, 8 ).toString( "ascii" ), ASSET_PACK_MAGIC );
-		const dataStart = 12 + prefix.readUInt32LE( 8 );
-		const stored = Buffer.alloc( storedLength( asset ) );
-		await pack.read( stored, 0, stored.length, dataStart + asset.offset );
-		const packedBytes = decodeStoredMember( stored, asset );
-
-		assert.deepEqual(
-			packedBytes,
-			looseBytes,
-			"the pack must be rebuilt after the generated catalog or it hides current loose bytes"
-		);
-		const catalog = JSON.parse( gunzipSync( packedBytes ).toString( "utf8" ) );
-		assert.ok(
-			catalog.resinfoSections?.["resinfo\\ifnotify.txt"]?.Create?.length > 0,
-			"the packed mission authority must contain CIFNotify's synchronous Create section"
-		);
-	} finally {
-		await pack.close();
-	}
+	// The reader prefers a loose file while the build keeps one; the packed
+	// read verifies the pack's identity and returns the member alone. Once the
+	// loose copy is gone (#5005) both are the member and agree by construction.
+	const packedBytes = readPackedAssetBytesSync( assetPath );
+	assert.deepEqual(
+		packedBytes,
+		readPublishedAssetBytesSync( assetPath ),
+		"the pack must be rebuilt after the generated catalog or it hides current loose bytes"
+	);
+	const catalog = JSON.parse( gunzipSync( packedBytes ).toString( "utf8" ) );
+	assert.ok(
+		catalog.resinfoSections?.["resinfo\\ifnotify.txt"]?.Create?.length > 0,
+		"the packed mission authority must contain CIFNotify's synchronous Create section"
+	);
 });
 
 test("native mip texture containers survive canonical image and outdoor pack collection", async () => {

@@ -1,12 +1,12 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { publishedAssets } from "../../tools/published-assets.mjs";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test(
 	"Chromium and the production asset worker admit compressed GLBs without changing bytes",
 	{ timeout: 60000 },
@@ -38,7 +38,7 @@ test(
 		try {
 			// Exercise the loose-deployment fallback with current middleware, without
 			// restarting the shared application server or altering installed packs.
-			const legacy = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json", "utf8" ) );
+			const legacy = readPublishedAssetJsonSync( "/assets/packs/manifest.json" );
 			await page.context().route(
 				"**/assets/packs/manifest.json",
 				route =>
@@ -115,7 +115,7 @@ test(
 				return { hashes, models };
 			}, paths );
 			for ( const row of result.hashes ) {
-				const original = await readFile( CLIENT_PUBLIC_ROOT + row.path );
+				const original = readPublishedAssetBytesSync( row.path );
 				assert.equal( row.hash, createHash( "sha256" ).update( original ).digest( "hex" ) );
 				assert.equal( row.bytes, original.length );
 			}

@@ -50,10 +50,11 @@ fixture
 function fixture( options = {} ) {
 	let id = 0;
 	const ready = new Map(), requests = [], cancelled = [], textures = [], admissions = [];
+	let slotsHeld = false;
 	const world = createWorldRenderer();
 	let camera;
 	const assets = {
-		available: () => 4 - ready.size,
+		available: () => slotsHeld ? 0 : 4 - ready.size,
 		/*
 		================
 		request
@@ -208,7 +209,17 @@ function fixture( options = {} ) {
 		}, 1 );
 		assert.equal( stream.error(), null );
 	}
-	return { stream, world, step, requests, cancelled, ready, textures, admissions, camera: () => camera };
+	/*
+	================
+	holdSlots
+
+	While held, no asset slot is free: the stream starts no work.
+	================
+	*/
+	function holdSlots( value ) {
+		slotsHeld = value;
+	}
+	return { stream, world, step, holdSlots, requests, cancelled, ready, textures, admissions, camera: () => camera };
 }
 test("stream revisits an evicted region and finishes its texture transaction", () => {
 	const f = fixture();
@@ -547,6 +558,58 @@ test("ordinary sector crossings remain visible while discontinuous travel reques
 	f.step( 0x8001 );
 	assert.equal( f.stream.loadingRegion(), 0x8001 );
 	for ( let i = 0; i < 5; i++ ) f.step( 0x8001 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
+test("a walk the stream has not caught up with shows no loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// Cross into 2 and hold its scene objects: the load never finishes.
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	// A second crossing leaves the displayed scene (1) two regions behind.
+	f.step( 3 );
+	assert.equal( f.stream.ready(), false );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.ready(), true );
+	f.stream.dispose();
+});
+
+test("a pose that jumps past the neighbours still asks for a loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
+test("a jump keeps its loading screen while the stream waits for an asset slot", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// A jump cannot start its scene while every slot is busy.
+	f.holdSlots( true );
+	for ( let i = 0; i < 3; i++ ) f.step( 3 );
+	f.holdSlots( false );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	f.stream.dispose();
+});
+
+test("a jump abandoned for the displayed scene's neighbour does not latch", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 0x8001 );
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	f.step( 3 );
 	assert.equal( f.stream.loadingRegion(), undefined );
 	f.stream.dispose();
 });

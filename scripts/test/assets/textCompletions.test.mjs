@@ -128,6 +128,11 @@ test("the later client's party summon lines complete the v1.150 table", () => {
 	assert.match( entries.UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE, /^Inventory .* 32 rooms/ );
 	assert.match( entries.UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE, /^Personal Storage .* 30 rooms/ );
 	assert.equal( entries.UIIT_STT_STORAGE_EXPANSION_USE_ERORR, "Limit is reached, unable to use it." );
+	// The v1.188 client's Dimension Hole use question.
+	assert.equal(
+		entries.UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE,
+		"Will you create the gate to the Forgotten World?"
+	);
 	// Fill-if-blank only: a shipped row would win over the completion.
 	const shipped = { UIIT_PAG_PARTY_SUMMON: "Shipped" };
 	completeUiText( shipped );
@@ -143,6 +148,7 @@ test("the Forgotten World attendant rows and GOD refusals complete the table", (
 		entries.UIIT_MGS_ERR_GOD_LIMIT_TIME,
 		"Unable to enter instance dungeon, because re-entering time limit is not over."
 	);
+	assert.equal( entries.UIIT_MGS_ERR_GOD_LEVEL, "Required level is not reached for entering." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY, "Dimensions Holes can only be used in a party." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_DEADSTATE, "Unable to enter while Character is dead." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_GUILD, "You cannot enter dungeon during guild or fortress war." );

@@ -12,6 +12,7 @@ point recall scroll's six tiers (#1609); and a bad entry stops the boot.
 package commerce
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strings"
 	"testing"
 
@@ -27,6 +28,7 @@ TestMallExtraGoodsOffKeepsTheShippedMall
 */
 func TestMallExtraGoodsOffKeepsTheShippedMall(t *testing.T) {
 	tier.Long(t, "the shipped mall is unchanged with extra goods off")
+	clientdata.RequireNativeGameData(t)
 	for _, setting := range []string{"", "off"} {
 		goods, err := ParseMallExtraGoods(setting)
 		if err != nil || goods != nil {
@@ -50,6 +52,7 @@ European wedding set's tier (dress 130, hat 30) and the attachment's 15.
 */
 func TestMallExtraGoodsListTheAvatarOutfits(t *testing.T) {
 	tier.Long(t, "the shipped mall lists the avatar outfits with extra goods on")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	goods, err := ParseMallExtraGoods("on")
 	if err != nil || len(goods) != 22 {
@@ -145,6 +148,7 @@ under a package ID past every shipped one.
 */
 func TestMallExtraGoodsStatRecallPreset(t *testing.T) {
 	tier.Long(t, "the statrecall preset authors the recall scrolls on the shipped mall")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(dir)
 	shipped, err := LoadMall(dir, nil, false, nil)
@@ -231,6 +235,7 @@ ISRO-R price. Without the preset none is listed.
 */
 func TestMallExtraGoodsLaterPetsPreset(t *testing.T) {
 	tier.Long(t, "the laterpets preset authors the pet scrolls on the shipped mall")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(dir)
 	for _, setting := range []string{"on,statrecall", "on,statrecall,laterpets"} {

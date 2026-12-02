@@ -80,6 +80,7 @@ const preRentalVersion = 51
 const preUserReversePointVersion = 54
 const preInstanceGroupCooldownVersion = 61
 const preCollectionBookVersion = 62
+const preJobWarVersion = 63
 
 /*
 ================

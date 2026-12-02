@@ -241,6 +241,11 @@ type StoneCurse struct {
 	Percent    uint32 // +04: maximum-HP percent per pulse
 	PeriodMs   uint32 // +08: pulse period
 	DurationMs uint32 // the skill's dura block
+	// SkillID is port-only: natively the curse is a mode-2 skill instance
+	// on the victim, so the skill's id travels with it and names
+	// the attached-effect frame (0xB0BD) the client resolves to
+	// the row's icon and ACT_L stage. The snts block itself carries no id.
+	SkillID uint32
 }
 
 /*
@@ -264,6 +269,7 @@ func (p *SkillParams) StoneRecord(sourceGID, targetGID uint32, sourceName string
 		Status: Petrify, DurationMs: p.Stone.DurationMs, PeriodMs: p.Stone.PeriodMs,
 		Chance: p.Stone.DelayMs, Grade: 1, Param38: p.Stone.Percent,
 		SourceGID: sourceGID, TargetGID: targetGID, SourceName: sourceName,
+		SkillID: p.Stone.SkillID,
 	}, true
 }
 

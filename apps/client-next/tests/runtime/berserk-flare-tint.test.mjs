@@ -12,11 +12,10 @@ their target; on a berserk owner that flare replaced the red for its length
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { createCombat } = await import(
@@ -38,8 +37,8 @@ The effects owner over the generated catalogs, with every model resident.
 */
 function createOwner() {
 	const decode = createEffectDecoder(),
-		named = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/namedEffectRecords.json" ) ),
-		catalog = decode.decode( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ) );
+		named = decode.decode( readPublishedAssetBytesSync( "/assets/skill/namedEffectRecords.json" ) ),
+		catalog = decode.decode( readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ) );
 	let serial = 0;
 	const jobs = new Map();
 	/** @type {import("../../src/engine/contracts/assets.ts").AssetOwner} */

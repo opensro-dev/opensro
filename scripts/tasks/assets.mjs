@@ -275,6 +275,16 @@ export const ASSET_TASKS = [
 		args: [ "scripts/checks/check_served_size.mjs" ]
 	} ),
 	commandTask( {
+		name: "assets:check:footprint",
+		description: "What the generated tree and build state keep beside the packs may not grow (#5005)",
+		kind: "check",
+		ci: false,
+		requires: [ "generated-assets" ],
+		timeoutClass: "medium",
+		command: "node",
+		args: [ "scripts/checks/check_build_footprint.mjs" ]
+	} ),
+	commandTask( {
 		name: "assets:check:integrity",
 		description: "Validate generated asset-pack manifests and artifacts",
 		kind: "check",

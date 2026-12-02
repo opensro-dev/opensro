@@ -68,6 +68,7 @@ export function dungeonPointLight(
 		diffuse: [ best.diffuse[0]!, best.diffuse[1]!, best.diffuse[2]! ],
 		attenuation: best.attenuation[1]!,
 		attenuationConstant: best.attenuation[0]!,
+		attenuationQuadratic: best.attenuationQuadratic ?? 0,
 		range: best.range
 	};
 }

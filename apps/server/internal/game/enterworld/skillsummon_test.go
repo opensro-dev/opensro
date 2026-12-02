@@ -42,7 +42,7 @@ func TestSummonTupleParserConsumesAllNineAndRejectsMalformedBody(t *testing.T) {
 }
 
 func TestShippedUniqueSummonReferenceClosure(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	refs := monster.LoadMonsterRefs(dir)
 	if len(refs) == 0 {

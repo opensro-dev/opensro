@@ -9,18 +9,18 @@ waits for the server's expiry. Needs the local stack and a scratch actor.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { openProbeAgentSession, readProbeCharacterSpawnFromSession } from "../../../../scripts/lib/probeSession.mjs";
 import path from "node:path";
 import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
 import { resetMissionMovementFixture } from "../../../../scripts/lib/missionMovementFixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { assertCharacterAllowed } from "../../../../scripts/lib/probeCharacter.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { installPursuitRecorder } from "./helpers/pursuit-recorder.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 
 test( "live complete armor, Berserk potion, Tab, appearance and server expiry", { timeout: 300000 }, async () => {
 	const character = assertCharacterAllowed( "asd2", { context: "Berserk gameplay regression" } ),
@@ -104,9 +104,7 @@ test( "live complete armor, Berserk potion, Tab, appearance and server expiry", 
 			assert.ok( free !== undefined );
 			await move( item.slot, free );
 		}
-		const presentation = JSON.parse(
-			await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/missionPresentation.json", "utf8" )
-		).itemsByRefObjId;
+		const presentation = readPublishedAssetJsonSync( "/assets/data/missionPresentation.json" ).itemsByRefObjId;
 		console.log( "[equipment] equip complete scratch armor through authoritative moves" );
 		for ( const [destination, part] of [ "CA", "BA", "SA", "AA", "LA", "FA" ].entries() ) {
 			const code = `ITEM_CH_M_HEAVY_01_${part}_A`,

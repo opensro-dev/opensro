@@ -13,6 +13,7 @@ package enterworld
 
 import (
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strings"
 	"testing"
 )
@@ -64,6 +65,7 @@ TestSkillUiProjectionUsesTrainingAuthority
 ================
 */
 func TestSkillUiProjectionUsesTrainingAuthority(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	source := sharedShippedSkills(t)
 	rows := source.SpawnSkillRows()
 	count := 0

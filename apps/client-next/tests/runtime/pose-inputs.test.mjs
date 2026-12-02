@@ -16,7 +16,6 @@ the pose itself given an older frame's inputs and then its own back.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -54,7 +53,7 @@ test("a pose's inputs restore its exact skeleton on a fresh or reused evaluator"
 	/** @type {import("../../src/engine/contracts/character.ts").CharacterModel} */
 	const model = /** @type {any} */ (decoder.character(
 		decoder.decode(
-			readPublishedAssetBytesSync( "/assets/char/china/chinaman_adventurer.glb", CLIENT_PUBLIC_ROOT )
+			readPublishedAssetBytesSync( "/assets/char/china/chinaman_adventurer.glb" )
 		)
 	));
 	assert.ok( model.clips.length > 4, "a character with several clips" );

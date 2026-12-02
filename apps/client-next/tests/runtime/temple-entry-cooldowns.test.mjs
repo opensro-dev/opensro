@@ -132,3 +132,15 @@ test("item-use byte 0x3E reads the native cannot-be-used refusal", () => {
 	// key; the client adds no Hole-specific text.
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0x3e ) )?.key, "UIIT_MSG_STRGERR_CANNOT_BE_USED" );
 });
+
+test("item-use byte 0x51 reads the Dimension Hole level refusal", () => {
+	// The VSRO 1.188 client prints UIIT_MGS_ERR_GOD_LEVEL for 0x1851 as a
+	// guide-type-5 notice without a banner (#4949). 0x184B and 0x1852 fall
+	// to its default and stay silent.
+	const refused = inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0x51 ) );
+	assert.equal( refused?.key, "UIIT_MGS_ERR_GOD_LEVEL" );
+	assert.equal( refused?.nativeType, 5 );
+	assert.equal( refused?.banner, undefined );
+	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0x4b ) ), null );
+	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0x52 ) ), null );
+});

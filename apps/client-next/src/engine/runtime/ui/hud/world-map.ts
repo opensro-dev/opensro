@@ -33,11 +33,10 @@ import { panelCloseId } from "@/engine/foundation/ui/panels";
 import { minimapSameFloor } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets, rosterPositions } from "@/engine/foundation/ui/minimap-markers";
 import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
-import { type ArenaMap, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
+import { type LaterPageSet, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
 	worldMapDemand,
-	expandedWorldMapOn,
 	worldMapDungeonOf,
 	MAP_LOCAL_MARKER,
 	worldMapDungeonPose,
@@ -82,6 +81,12 @@ const MAP_FOOT_DEPTH = MAP_WINDOW_EXTENT - MAP_WINDOW_HEIGHT;
 // the whole window, labels included, at a fraction of their size.
 const COMPACT_MAP_MARGIN = 4;
 const ROOT = "/assets/images/Media_extracted/";
+// Job war: the dungeon pages' blue teleporter sign marks the
+// Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).
+const JOB_WAR_SIGN = ROOT + "interface/worldmap/dungeon/map_world_iconwf.png";
+export const JOB_WAR_MAP_ID = "jobwar-map:";
+// The sign is drawn larger than the map's other signs, centred on its point.
+const JOB_WAR_SIGN_SIZE = 28;
 // 57CE80's roster passes (apprenticeship 57D2FC, party 57D7D8) test the
 // pointer the map stores on every move (57FB9E, +0x7C8/+0x7CC) against each
 // sign inset by 2.0 (C46208), then draw that member's name above the
@@ -140,8 +145,10 @@ interface MapPaint {
 			mapLayout?: WorldMapLayout;
 			expandedMapLabels?: readonly MapLabel[];
 			expandedMapIcons?: readonly MapIcon[];
-			// The Battle Arena's pages (#3910), null unless imported.
-			arenaMap?: ArenaMap | null;
+			// The later regional page sets (#3910, the Forgotten World's),
+			// null unless imported.
+			arenaMap?: LaterPageSet | null;
+			forgottenWorldMap?: LaterPageSet | null;
 			zones?: Readonly<Record<string, string>>;
 			// The object and UI text (textdataname over textuisystem).
 			strings?: Readonly<Record<string, string>>;
@@ -546,12 +553,14 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				closeButton = input.closeButton,
 				image = input.image;
 			// A page's caption string: a town's UIIT_STT_ text, a fortress's
-			// SN_ object text (576949).
+			// SN_ object text (576949), or a later regional page's own text.
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
 				const key = worldMapPageCaption( page );
-				// An arena page's caption is the later client's text (#3910).
+				// A later page's caption is the later client's text (#3910).
 				const arenaText = hudData?.arenaMap?.strings[key];
 				if ( arenaText ) return arenaText;
+				const forgottenWorldText = hudData?.forgottenWorldMap?.strings[key];
+				if ( forgottenWorldText ) return forgottenWorldText;
 				return key.startsWith( "SN_" ) ? hudData?.strings?.[key] ?? key : hudCopy( key );
 			};
 
@@ -559,11 +568,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			lastLevel = game?.progression?.level;
 			// The current map is a world-lifetime resource, not a popup-lifetime
 			// resource. Closing M must not release the image and flash on the next open.
-			const expandedMap = expandedWorldMapOn( game );
 			const chosen = chosenWorldMap( game, hudData );
 			mapLayout = chosen.layout;
 			const mapIcons = chosen.icons;
-			const mapLabels = expandedMap ? hudData?.expandedMapLabels : hudData?.mapLabels;
+			const mapLabels = chosen.labels;
 			// 5758D0 finds no page for a dungeon point and 57FE60 then keeps the
 			// loaded page and its scroll: only a pose on the map may derive a
 			// page or hold the view, so an off-map pose leaves both untouched.
@@ -1033,6 +1041,36 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					)
 				);
 				mapHits.push( ...buttons.hits );
+			}
+			// Job war (port-only, not native): the caravan Behemoth, the dungeon
+			// pages' blue teleporter sign; a click asks to teleport onto it.
+			if ( mapOpen && pose && !caveMap ) {
+				for (
+					const { point, rect } of worldMapPointMarkers( {
+						page: mapPage,
+						clip: mapClip,
+						pan: mapPan,
+						center: mapCenter ?? mapViewPose( pose ),
+						points: game?.jobWar ?? [],
+						layout: mapLayout
+					} )
+				) {
+					const half = JOB_WAR_SIGN_SIZE / 2, x = rect[0] + rect[2] / 2, y = rect[1] + rect[3] / 2;
+					const sign: UiRect = [ x - half, y - half, JOB_WAR_SIGN_SIZE, JOB_WAR_SIGN_SIZE ];
+					mapImages.push( {
+						rect: sign,
+						texture: JOB_WAR_SIGN,
+						uv: [ 0, 0, 1, 1 ],
+						color: [ 1, 1, 1, 1 ],
+						clip: mapClip
+					} );
+					mapHits.push( {
+						id: JOB_WAR_MAP_ID + point.gid,
+						label: "Caravan",
+						rect: sign,
+						kind: "button"
+					} );
+				}
 			}
 			if ( mapOpen ) {
 				paths.push(

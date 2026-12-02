@@ -78,7 +78,8 @@ the query's centre, ordered for selection.
 func (rt *Runtime) areaCandidates(q areaQuery) []areaCandidate {
 	var out []areaCandidate
 	if rt.Monsters != nil && q.selects&areaSelectObjects != 0 {
-		for _, m := range rt.Monsters.CombatCandidatesInPopulation(q.division, q.lease, q.center, q.reach, q.now, q.nearest) {
+		// Job war (jobwar_actor.go): the area selection admits the Behemoth while its switch is on.
+		for _, m := range rt.Monsters.AreaCandidatesInPopulation(q.division, q.lease, q.center, q.reach, q.now, q.nearest) {
 			// The native selectors run every candidate through the caster's
 			// attack-target validation, whose monster branch refuses an
 			// own-side job bandit whatever the selection mode: an area never

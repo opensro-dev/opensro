@@ -29,6 +29,7 @@ import {
 	TC_COMPULSORY_GRADUATE_REQUEST_OPCODE,
 	TC_DISBAND_REQUEST_OPCODE,
 	TC_GRADUATE_REQUEST_OPCODE,
+	TC_HONOR_POINTS_COLUMN_OPCODE,
 	TC_HONOR_RANK_ANSWER_OPCODE,
 	TC_HONOR_RANK_REQUEST_OPCODE,
 	TC_INVITE_REQUEST_OPCODE,
@@ -148,6 +149,10 @@ export interface AcademyState {
 		readonly rows: readonly AcademyHonorRow[];
 		readonly sequence: number;
 	};
+	// Port-only (SRO_ACTIVITY_HONOR, 0x3FD5): the shard ranks characters by
+	// weekly honor points, which the rows' graduate count carries, so the
+	// window heads that column "Honor Points". Absent: the native head.
+	readonly honorPointsColumn?: boolean;
 	// The saved buff (0x3CC1) and the received rows (0xB00C) behind the
 	// magic-state board's slots 7 and 8. Absent while nothing is live.
 	readonly savedBuff?: AcademySavedBuff;
@@ -560,6 +565,12 @@ export function academyPacket( state: AcademyState, frame: WireFrame, nowMs = 0,
 		return { ...state, own: state.own?.id === id ? null : state.own, request, result: null };
 	}
 	// 771750: [1] and up to 50 honor-rank rows; [2] and one category-0x1D error byte.
+	// Port-only (SRO_ACTIVITY_HONOR): {u8 1} before each 0xB2D0 of the
+	// Activity Honor ranking. Any other body is a broken frame.
+	if ( frame.opcode === TC_HONOR_POINTS_COLUMN_OPCODE ) {
+		if ( p.length !== 1 || p[0] !== 1 ) throw Error( "Invalid honor points column frame" );
+		return state.honorPointsColumn ? state : { ...state, honorPointsColumn: true };
+	}
 	if ( frame.opcode === TC_HONOR_RANK_ANSWER_OPCODE ) {
 		const result = u( 1 );
 		if ( result === 2 ) {

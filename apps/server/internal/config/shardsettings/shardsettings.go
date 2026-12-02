@@ -518,6 +518,15 @@ var Settings = []Setting{
 	// Owner, 2026-11-15 (#3530 spec): job honor points, a shared account
 	// cap and daily tiers. Port-only; off is native: nothing scores.
 	{Env: "SRO_JOB_HONOR", NomadVar: "job_honor", Default: "off"},
+	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
+	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
+	// permanent honor currency, replacing the Academy's honor. Port-only;
+	// off is native: the Academy's honor, ranking, buffs and shop.
+	{Env: "SRO_ACTIVITY_HONOR", NomadVar: "activity_honor", Default: "off"},
+	{Env: "SRO_ACTIVITY_HONOR_MIN_POINTS", NomadVar: "activity_honor_min_points", Default: "1"},
+	{Env: "SRO_ACTIVITY_HONOR_EVALUATION_HOURS", NomadVar: "activity_honor_evaluation_hours", Default: "12"},
+	{Env: "SRO_ACTIVITY_HONOR_WEEK_DAYS", NomadVar: "activity_honor_week_days", Default: "7"},
+	{Env: "SRO_ACTIVITY_HONOR_REWARDS", NomadVar: "activity_honor_rewards", Default: ""},
 	// Owner, 2026-11-12 (#3255): a monthly attendance calendar with
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.

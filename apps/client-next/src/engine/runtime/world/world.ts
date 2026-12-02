@@ -61,6 +61,22 @@ function regionKey( region: number ): string {
 
 /*
 ================
+continuous
+
+Two regions are continuous for the stream when both sit on the
+outdoor plane and their sectors touch: a walk crosses one border at a
+time, so it never leaves a gap the displayed scene cannot cover. The
+same region counts as continuous.
+================
+*/
+function continuous( a: number, b: number ): boolean {
+	return featuresAt( a ).sectorFrames && featuresAt( b ).sectorFrames &&
+		Math.abs( sectorX( a ) - sectorX( b ) ) <= 1 &&
+		Math.abs( sectorY( a ) - sectorY( b ) ) <= 1;
+}
+
+/*
+================
 createWorldStream
 ================
 */
@@ -118,6 +134,9 @@ export function createWorldStream(
 	}
 	let dungeonBlock: number | undefined;
 	let displayedRegion: number | null = null;
+	// A discontinuous region change the displayed scene has not caught
+	// up with. Walking keeps the scene; only a jump asks for a screen.
+	let jumped = false;
 	let soundTerrain: readonly SoundTerrain[] = [];
 	let transaction: Transaction = { phase: "idle" }, disposed = false;
 	// One predicted neighbouring scene, derived from movement near a sector edge.
@@ -503,6 +522,10 @@ export function createWorldStream(
 		}
 		const prior = previous;
 		previous = { ...pose };
+		const from = prior?.regionId ?? displayedRegion;
+		if ( from !== null && from !== pose.regionId && !continuous( from, pose.regionId ) ) jumped = true;
+		// Back within the displayed scene's reach: nothing is left to catch up with.
+		if ( displayedRegion !== null && continuous( displayedRegion, pose.regionId ) ) jumped = false;
 		if (
 			transaction.phase === "ready" && transaction.region === pose.regionId && catalog &&
 			featuresAt( pose.regionId ).sectorFrames
@@ -762,18 +785,20 @@ export function createWorldStream(
 		/*
 		================
 		loadingRegion
+
+		Only a discontinuous pose asks for a loading screen: native
+		0x7292E0 builds it for world entry and the server's region reset
+		alone (a teleport already brings its own screen through travel).
+		A walk crosses one border at a time, so a stream that lags behind
+		keeps the displayed scene until the region it needs is admitted.
 		================
 		*/
 		loadingRegion() {
 			if (
-				!previous || displayedRegion === null || displayedRegion === previous.regionId ||
+				!jumped || !previous || displayedRegion === null || displayedRegion === previous.regionId ||
 				transaction.phase === "ready" || transaction.phase === "failed"
 			) return undefined;
-			const region = previous.regionId;
-			const adjacent = featuresAt( region ).sectorFrames && featuresAt( displayedRegion ).sectorFrames &&
-				Math.abs( sectorX( region ) - sectorX( displayedRegion ) ) <= 1 &&
-				Math.abs( sectorY( region ) - sectorY( displayedRegion ) ) <= 1;
-			return adjacent ? undefined : region;
+			return continuous( displayedRegion, previous.regionId ) ? undefined : previous.regionId;
 		},
 		error: () => transaction.phase === "failed" ? transaction.error : null,
 		/*
@@ -844,6 +869,7 @@ export function createWorldStream(
 			failedFuture = null;
 			soundTerrain = [];
 			displayedRegion = null;
+			jumped = false;
 			transaction = { phase: "idle" };
 			renderer.setWorld( null );
 		},
@@ -864,6 +890,7 @@ export function createWorldStream(
 			failedFuture = null;
 			soundTerrain = [];
 			displayedRegion = null;
+			jumped = false;
 			soundTerrain = [];
 			catalog = null;
 		}

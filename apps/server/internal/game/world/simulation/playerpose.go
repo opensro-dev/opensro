@@ -62,6 +62,9 @@ type playerPose struct {
 	// Guard is the player's first-attack protection (the Bard's Noise),
 	// read from the action owner when the leg samples its players.
 	Guard monster.FirstAttackGuard
+	// StoneCursed is the player's standing stone curse (char+0xC44): the
+	// native target checks refuse it.
+	StoneCursed bool
 	// OwnerGid names the player a companion entry belongs to; zero for a
 	// player. Companions are targets, never acquisition candidates.
 	OwnerGid uint32

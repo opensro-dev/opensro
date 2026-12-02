@@ -2561,7 +2561,7 @@
 				},
 				"map": {
 					"reads": 0,
-					"writes": 5
+					"writes": 6
 				},
 				"market": {
 					"reads": 0,
@@ -2713,7 +2713,7 @@
 				},
 				"reverse": {
 					"reads": 0,
-					"writes": 10
+					"writes": 11
 				},
 				"runtimeError": {
 					"reads": 0,
@@ -4714,7 +4714,7 @@
 		{
 			"buckets": {
 				"step": {
-					"reads": 10,
+					"reads": 11,
 					"writes": 2
 				}
 			},
@@ -7882,7 +7882,7 @@
 					"writes": 0
 				},
 				"map": {
-					"reads": 3,
+					"reads": 4,
 					"writes": 0
 				},
 				"market": {
@@ -8006,7 +8006,7 @@
 					"writes": 0
 				},
 				"reverse": {
-					"reads": 8,
+					"reads": 9,
 					"writes": 0
 				},
 				"reverseMapOffered": {

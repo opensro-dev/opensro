@@ -133,12 +133,18 @@ function fixture(
 	} = {}
 ) {
 	const sent = [];
-	/** @type {Record<string, Buffer>} */
+	/** @type {Record<string, Buffer | { absent: true }>} */
 	const published = {};
-	if ( withCatalogue ) published[CATALOG_PATH] = Buffer.from( JSON.stringify( catalog() ) );
+	published[CATALOG_PATH] = withCatalogue ? Buffer.from( JSON.stringify( catalog() ) ) : { absent: true };
 	if ( layouts ) {
 		published[WINDOW_LAYOUT_PATH] = layoutFile( "nifcollectionwnd" );
 		published[STORY_LAYOUT_PATH] = layoutFile( "nifcollectionitemstory" );
+	} else {
+		// Absent by the manifest, whatever the tree under test holds: a build
+		// with the later client publishes both layouts, so leaving the paths
+		// to the generated tree made these tests depend on which build ran.
+		published[WINDOW_LAYOUT_PATH] = { absent: true };
+		published[STORY_LAYOUT_PATH] = { absent: true };
 	}
 	const f = uiFixture(
 		command => sent.push( command ),

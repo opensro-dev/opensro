@@ -38,6 +38,21 @@ bits, minimap tiles, and every Data file the native tree lacks.
 | Placements | 1,616 nests: 696 Togui, 552 Flame Mountain, 368 Shipwreck; 512 carry the database's second spawn kind |
 | Worlds | The 22 `INS_GOD_*` bands as already registered (instanced, 50 layers, 4 or 8 residents a layer); this import changes no registration |
 
+## Maps (minimap and M window)
+
+The worlds' field minimap (Togui's and the Shipwreck's sector tiles) was already merged by the GOD import's
+minimap pass; only the radar's dungeon floor and the M window's regional pages come from the later client's
+own tables.
+
+| World | Minimap | M window |
+| --- | --- | --- |
+| Flame Mountain (region `0x8012`) | 210 tiles, `minimap_d/flame_dungeon/flame_dungeon01_{x}x{y}.ddj`; `import_vsro_tomb_minimap.py` publishes them into `later-dungeon-minimap.json` | `worldmap_mapinfo.txt` Dungeonmap row 2019 (14 x 16 tiles, `interface\worldmap\dungeon\map_world_mountain_`), with 4 labels and 2 signs from `worldmap_localinfo.txt`; `import_vsro_dungeon_maps.py` publishes `later-dungeon-map.json` |
+| Togui Village, the Shipwreck ("Green Sea") | already merged field tiles, nothing imported | `worldmap_mapinfo.txt` WLocalmap rows 13-15 (kind 1, `map_ship_in`, `map_ship_out`, `map_togui`), captioned `UIIT_STT_GOD_WRECK`/`UIIT_STT_GOD_TOGUI`, with 8 labels and 5 signs from `worldmap_localinfo.txt`; `import_vsro_arena_maps.py` publishes `later-forgotten-world-map.json` |
+
+The three importers run only when the asset build has the pinned later client (`SRO_VSRO_ROOT`); no retail art
+or table is committed. The M window adds the Forgotten World's pages by the player's position, and the Battle
+Arena's (port-only, #3910) only while the shard runs it.
+
 ## Decisions recorded
 
 These are inferences and port choices, not native evidence:
@@ -176,8 +191,11 @@ Inferences and port choices (the finding marks them; each is recorded in code):
   character, `RANDOM` one random resident.
 - **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; a shut gate now
   stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
-  `action/gate_blocking.go`, #4894), as the fortress gates do. The browser client hides an
-  opened gate rather than inventing an open animation.
+  `action/gate_blocking.go`, #4894), as the fortress gates do. The Shipwreck gates' doorways are named in
+  the room meshes (`..._r<yaw>`: the zone codename plus the gate's yaw) and now stop a mover while shut,
+  whether or not the gate is in view. Flame Mountain's doorways are named the same way but sit in its
+  dungeon, whose cave clip carries no gate rule, so a shut Flame gate does not stop movement yet. The
+  browser client hides an opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
   (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
@@ -238,6 +256,11 @@ members: all 52 rules join where the degree-11 pieces are installed too, and the
 join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry chain's (#4879) and are
 not carried twice. The `MOB_GOD_*` kinds still roll the ordinary category passes like any monster;
 the overlay adds only their authored assigned rules, so nothing doubles up.
+
+The server rolls each assigned rule once per kill: one chance for the whole batch, so a level-4 box
+drops four talismans at the rule's ratio or none. The beta drop rate's extra assigned rounds skip
+talisman rules, because extra rounds would multiply the Collection Book's rate (port-only, not
+native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01).
 
 ## Talismans (#4898)
 

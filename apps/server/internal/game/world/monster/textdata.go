@@ -57,6 +57,10 @@ type MonsterRef struct {
 	RefObjID uint32
 	// TrainingDummy is a port-only GM target, never a native monster or reward source.
 	TrainingDummy bool
+	// EventActor is a port-only scripted event actor (job war, jobwar.go):
+	// no monster AI, status, knockdown, retaliation or kill reward; shown
+	// to clients as an ownerless transport. Never a native monster row.
+	EventActor bool
 	// OneDamageHits: every hit on the monster lands for exactly 1
 	// (oneDamageHitCodenames).
 	OneDamageHits bool

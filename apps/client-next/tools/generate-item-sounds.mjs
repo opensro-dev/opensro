@@ -1,4 +1,4 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
 import { EXPANDED_BUILD } from "../../../scripts/lib/expandedBuild.mjs";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
@@ -60,7 +60,7 @@ export function itemSoundCatalogCurrent( checkedIn, bytes, expanded = EXPANDED_B
 		);
 }
 if ( process.argv[1] && import.meta.url === pathToFileURL( process.argv[1] ).href ) {
-	const bytes = fs.readFileSync( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json" );
+	const bytes = readPublishedAssetBytesSync( "/assets/audio/effectsound.json" );
 	const target = new URL( "../src/engine/foundation/audio/item-sound-catalog.ts", import.meta.url ),
 		source = itemSoundSource( bytes );
 	if ( process.argv.includes( "--write" ) ) {

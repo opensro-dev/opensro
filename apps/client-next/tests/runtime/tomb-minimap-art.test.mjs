@@ -3,8 +3,9 @@
 
 tomb-minimap-art.test.mjs - the tomb draws the later client's floor art
 
-The later catalogue fills the tomb, a v1.150 floor is never replaced, and a
-build without the catalogue keeps the tomb's empty floors without an error.
+The later catalogue fills the tomb and Flame Mountain's floor, a v1.150
+floor is never replaced, and a build without the catalogue keeps those
+dungeons' empty floors without an error.
 
 ===========================================================================
 */
@@ -14,10 +15,11 @@ import assert from "node:assert/strict";
 const { createMinimapResources } = await import( "../../src/engine/runtime/ui/hud/minimap.ts" );
 const { minimapTiles, minimapWithLaterFloors } = await import( "../../src/engine/foundation/ui/minimap-tiles.ts" );
 
-const TOMB = 0x8007, DONWHANG = 0x8001;
+const TOMB = 0x8007, DONWHANG = 0x8001, FLAME = 0x8012;
 const FORMAT = "sro-mission-dungeon-minimap-manifest";
 const RETAIL_TILE = "/assets/images/Media_extracted/minimap_d/donwhang/dh_a01_floor01_128x128.texture";
 const LATER_TILE = "/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_128x128.png";
+const FLAME_TILE = "/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_128x128.png";
 /** @param {string} directory @param {string} prefix */
 const floor = ( directory, prefix ) => ({
 	floorIndex: 0,
@@ -96,6 +98,39 @@ test("the tomb draws its later floor", () => {
 	const pose = { regionId: TOMB, x: 10, y: 0, z: 10, angle: 0 };
 	const tiles = minimapTiles( pose, 256, minimap.dungeons()?.get( TOMB )?.[0], minimap.art() );
 	assert.deepEqual( tiles.map( tile => tile.path ), [ LATER_TILE ] );
+});
+
+test("Flame Mountain's empty floor takes the later client's art", () => {
+	const retail = {
+		...RETAIL,
+		dungeons: [ ...RETAIL.dungeons, { sectorId: FLAME, floors: [] } ]
+	};
+	const later = {
+		...LATER,
+		dungeons: [
+			...LATER.dungeons,
+			{
+				sectorId: FLAME,
+				floors: [ {
+					floorIndex: 0,
+					floorLabel: "FLAME_DUNGEON01",
+					directory: "flame_dungeon",
+					prefix: "flame_dungeon01",
+					tiles: [ "128x128" ]
+				} ]
+			}
+		],
+		tilePaths: [ ...LATER.tilePaths, FLAME_TILE ]
+	};
+	const { minimap } = resources( {
+		"/assets/data/mission-dungeon-minimap.json": retail,
+		"/assets/data/later-dungeon-minimap.json": later
+	} );
+	const pose = { regionId: FLAME, x: 10, y: 0, z: 10, angle: 0 };
+	const flameFloor = minimap.dungeons()?.get( FLAME )?.[0];
+	assert.equal( flameFloor?.directory, "flame_dungeon" );
+	const tiles = minimapTiles( pose, 256, flameFloor, minimap.art() );
+	assert.deepEqual( tiles.map( tile => tile.path ), [ FLAME_TILE ] );
 });
 
 test("a later floor never replaces retail art", () => {

@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { npcChoiceColor, npcTalkLayout, npcBranchLabel } = await import( "../../src/engine/foundation/ui/npc-talk.ts" );
 const { decodeNpcDialogue } = await import( "../../src/engine/foundation/gameplay/npc-dialogue.ts" );
 const { createNpcPanel } = await import( "../../src/engine/runtime/ui/hud/npc-panel.ts" );
@@ -25,11 +24,9 @@ const { createNpcConversation } = await import(
 const { decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const { textBoxParagraphs } = await import( "../../src/engine/foundation/ui/text-lines.ts" );
 const layout = decodeAuthoredLayout(
-	JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/if_npctalk.json", "utf8" ) )
+	readPublishedAssetJsonSync( "/assets/cif/layouts/if_npctalk.json" )
 );
-const atlas = JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const atlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
 const measure = text =>
 	Array.from( text, c => (atlas.fonts[0].glyphs[c.codePointAt( 0 )] ?? atlas.fonts[0].glyphs[63]).advanceX ).reduce(
 		( a, b ) => a + b,

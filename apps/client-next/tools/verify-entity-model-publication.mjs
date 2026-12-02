@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -6,14 +5,15 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { readPackedAssetBytesSync, readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
 import { npcManifestModels } from "../../../scripts/build/shared/npcManifest.mjs";
-const root = path.resolve( import.meta.dirname, ".." ), publicRoot = CLIENT_PUBLIC_ROOT;
+const root = path.resolve( import.meta.dirname, ".." );
 const output = path.join( root, "temp/artifacts/bsr-parity" );
 fs.mkdirSync( output, { recursive: true } );
 const packed = process.argv.includes( "--packed" );
 const read = url => {
-	const bytes = (packed ? readPackedAssetBytesSync : readPublishedAssetBytesSync)( url, publicRoot );
-	const loose = path.join( publicRoot, url );
-	if ( packed && fs.existsSync( loose ) && !bytes.equals( fs.readFileSync( loose ) ) ) {
+	const bytes = (packed ? readPackedAssetBytesSync : readPublishedAssetBytesSync)( url );
+	// The published bytes are the loose rebuild while one exists, else the
+	// same pack member, so a packed read differs only from a newer rebuild.
+	if ( packed && !bytes.equals( readPublishedAssetBytesSync( url ) ) ) {
 		throw Error( "Packed delivery differs from rebuilt asset: " + url );
 	}
 	return bytes;

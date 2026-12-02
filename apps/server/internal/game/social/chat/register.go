@@ -16,6 +16,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/restriction"
 	"opensro.online/server/internal/game/social/chatlog"
@@ -118,6 +119,20 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 				if answer, handled := PlusFailCommand(character, request.Message, rt.PlusFailNotice); handled {
 					_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
 					_ = s.Send(OpChatBroadcast, EncodeChatNotice(answer))
+					return
+				}
+			}
+		}
+		// Port-only, not native (SRO_ACTIVITY_HONOR): a /honor line answers the
+		// speaker's honor balance and is consumed the same way. With the
+		// Activity Honor off nothing is wired and the line is ordinary chat.
+		if rt.HonorBalance != nil {
+			if request, err := DecodeChatRequestWithLinks(payload); err == nil {
+				if answer, handled := HonorCommand(character, request.Message, rt.HonorBalance); handled {
+					// The player's own information: a private line from
+					// "Honor", never the shard notice banner.
+					_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
+					_ = s.Send(OpChatBroadcast, EncodeChatBroadcastNamed(ChatTypeWhisper, honor.NoticeSender, answer))
 					return
 				}
 			}

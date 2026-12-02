@@ -1,0 +1,5 @@
+# Files that read the published tree by path, not through scripts/lib/publishedAsset.mjs.
+# This ledger may only shrink: move a file to the reader, then run
+# node scripts/checks/check_published_reads.mjs --update (#5005).
+scripts/test/assets/generatedAssetMembership.test.mjs
+scripts/test/world/outdoorWorldRegionResources.test.mjs

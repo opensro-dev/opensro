@@ -1,8 +1,8 @@
 /*
 ===========================================================================
 
-god_test.go - the Forgotten World rewards join after the Roc overlay and
-only when the temple switch is on
+god_test.go - the Forgotten World rewards join after the Roc overlay, only
+when the temple switch is on, and their talismans roll once per kill
 
 ===========================================================================
 */
@@ -12,6 +12,8 @@ package loot
 import (
 	"encoding/json"
 	"testing"
+
+	"opensro.online/server/internal/game/collectionbook"
 )
 
 /*
@@ -157,5 +159,229 @@ func TestGodRewardsJoinInProductionOrder(t *testing.T) {
 	}
 	if bands[1] != 1 || bands[2] != 1 || bands[3] != 1 {
 		t.Fatalf("overlay groups collided or vanished: %v", bands)
+	}
+}
+
+/*
+================
+godTalisman
+
+The first Collection Book talisman: theme TOGUI, slot 1. Read from the
+table rather than spelled again, so a table edit cannot leave the test on
+a codename the book no longer names.
+================
+*/
+func godTalisman() string { return collectionbook.Items()[0].CodeName }
+
+// godShield is an ordinary assigned member: a group that holds it is not a
+// talisman group.
+const godShield = "ITEM_CH_SHIELD_11_SET_A_RARE"
+
+// godBox is a Forgotten World treasure box the catalogue is built for.
+const godBox = "MOB_GOD_GHOST_TREASUREBOX_A4"
+
+/*
+================
+talismanTestCatalogue
+
+Builds a catalogue from a source under test; a compile error means the
+test's own rows are wrong, not that the skip failed.
+================
+*/
+func talismanTestCatalogue(t *testing.T, source consumableSource) consumableCatalog {
+	t.Helper()
+	c, err := compileConsumables(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+/*
+================
+countDrops
+
+How many planned drops carry the codename.
+================
+*/
+func countDrops(drops []DropItem, codename string) int {
+	count := 0
+	for _, drop := range drops {
+		if drop.Codename == codename {
+			count++
+		}
+	}
+	return count
+}
+
+/*
+================
+godRoundCatalogue
+
+The level-4 box's two rules: a group made wholly of Collection Book
+talismans (Min = Max = 4, one roll of the whole batch) and a group of
+ordinary reward items.
+================
+*/
+func godRoundCatalogue(t *testing.T) consumableCatalog {
+	t.Helper()
+	return talismanTestCatalogue(t, consumableSource{
+		Version: 2,
+		Random: []assignedRandom{
+			{Monster: godBox, Group: 3000008, Min: 4, Max: 4, Probability: 1},
+			{Monster: godBox, Group: 3000010, Min: 1, Max: 1, Probability: 1},
+		},
+		Groups: map[int][]groupDrop{
+			3000008: {{Codename: godTalisman(), Probability: 1}},
+			3000010: {{Codename: godShield, Probability: 1}},
+		},
+	})
+}
+
+/*
+================
+TestAssignedRoundSkipsTalismansAfterTheNativeRound
+
+Round 0 is the native round: it rolls the level-4 box's talisman rule and
+its ordinary rule. A later round rerolls the ordinary rule and leaves the
+talisman rule alone, so the box's talismans keep their one chance.
+================
+*/
+func TestAssignedRoundSkipsTalismansAfterTheNativeRound(t *testing.T) {
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	consumables = godRoundCatalogue(t)
+	all := func() (uint32, error) { return 0, nil }
+
+	native := AssignedRound(godBox, 0, 8, all)
+	if talismans, shields := countDrops(native, godTalisman()), countDrops(native, godShield); talismans != 4 || shields != 1 {
+		t.Fatalf("native round: %d talismans and %d shields, want 4 and 1", talismans, shields)
+	}
+	beta := AssignedRound(godBox, 1, 8, all)
+	if len(beta) != 1 || beta[0].Codename != godShield {
+		t.Fatalf("a beta round rerolled a talisman rule: %+v", beta)
+	}
+}
+
+/*
+================
+TestBetaRateRollsATalismanRuleOncePerKill
+
+A beta-rate kill runs the assigned pass once per rate: twenty rounds at
+the dev rate. The talisman rule keeps the native round's one roll while
+the ordinary rule rolls every round, so the box's talismans do not
+multiply with the beta rate.
+================
+*/
+func TestBetaRateRollsATalismanRuleOncePerKill(t *testing.T) {
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	consumables = godRoundCatalogue(t)
+	all := func() (uint32, error) { return 0, nil }
+
+	const rounds = 20
+	talismans, shields := 0, 0
+	for round := 0; round < rounds; round++ {
+		drops := AssignedRound(godBox, round, 8, all)
+		talismans += countDrops(drops, godTalisman())
+		shields += countDrops(drops, godShield)
+	}
+	if talismans != 4 || shields != rounds {
+		t.Fatalf("beta rate %d: %d talismans and %d shields, want 4 and %d", rounds, talismans, shields, rounds)
+	}
+}
+
+/*
+================
+TestAssignedRoundSkippedTalismanConsumesNoDraw
+
+A skipped rule must not draw, or every later rule would shift its place
+in the random stream. A beta round on the catalogue whose talisman rule
+comes first must spend exactly the draws the same round spends when the
+catalogue holds only the ordinary rule.
+================
+*/
+func TestAssignedRoundSkippedTalismanConsumesNoDraw(t *testing.T) {
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	withTalisman := godRoundCatalogue(t)
+	shieldOnly := talismanTestCatalogue(t, consumableSource{
+		Version: 2,
+		Random:  []assignedRandom{{Monster: godBox, Group: 3000010, Min: 1, Max: 1, Probability: 1}},
+		Groups:  map[int][]groupDrop{3000010: {{Codename: godShield, Probability: 1}}},
+	})
+
+	consumables = withTalisman
+	talismanDraws := 0
+	talismanRoll := func() (uint32, error) {
+		talismanDraws++
+		return 0, nil
+	}
+	got := AssignedRound(godBox, 1, 8, talismanRoll)
+	if len(got) != 1 || got[0].Codename != godShield {
+		t.Fatalf("round over the talisman rule: %+v, want the one shield", got)
+	}
+
+	consumables = shieldOnly
+	shieldDraws := 0
+	shieldRoll := func() (uint32, error) {
+		shieldDraws++
+		return 0, nil
+	}
+	if got := AssignedRound(godBox, 1, 8, shieldRoll); len(got) != 1 || got[0].Codename != godShield {
+		t.Fatalf("round over the shield rule alone: %+v, want the one shield", got)
+	}
+	if talismanDraws != shieldDraws {
+		t.Fatalf("a skipped talisman spent %d draws; the shield rule alone spends %d", talismanDraws, shieldDraws)
+	}
+}
+
+/*
+================
+TestAssignedRoundKeepsMixedGroups
+
+A group that mixes a talisman with an ordinary item is not a talisman
+group: the beta rounds still roll it, because the box's other members do
+not have a native one-roll rule.
+================
+*/
+func TestAssignedRoundKeepsMixedGroups(t *testing.T) {
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	consumables = talismanTestCatalogue(t, consumableSource{
+		Version: 2,
+		Random:  []assignedRandom{{Monster: godBox, Group: 3000011, Min: 1, Max: 1, Probability: 1}},
+		Groups: map[int][]groupDrop{3000011: {
+			{Codename: godTalisman(), Probability: 1},
+			{Codename: godShield, Probability: 1},
+		}},
+	})
+	all := func() (uint32, error) { return 0, nil }
+	if got := AssignedRound(godBox, 1, 8, all); len(got) != 1 {
+		t.Fatalf("a mixed group stopped rolling: %+v", got)
+	}
+}
+
+/*
+================
+TestAssignedRoundSkipsFixedTalismans
+
+A fixed talisman row is a talisman rule too: the native round rolls it,
+the beta's extra rounds do not.
+================
+*/
+func TestAssignedRoundSkipsFixedTalismans(t *testing.T) {
+	before := consumables
+	t.Cleanup(func() { consumables = before })
+	consumables = talismanTestCatalogue(t, consumableSource{
+		Version: 2,
+		Fixed:   []assignedDrop{{Monster: godBox, Item: godTalisman(), Min: 1, Max: 1, Probability: 1}},
+	})
+	all := func() (uint32, error) { return 0, nil }
+	if got := AssignedRound(godBox, 0, 8, all); len(got) != 1 {
+		t.Fatalf("native round: %+v, want the fixed talisman", got)
+	}
+	if got := AssignedRound(godBox, 1, 8, all); len(got) != 0 {
+		t.Fatalf("a beta round rerolled a fixed talisman: %+v", got)
 	}
 }

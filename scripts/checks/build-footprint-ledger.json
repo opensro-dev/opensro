@@ -1,0 +1,7 @@
+{
+	"format": "sro-build-footprint",
+	"keptPerServed": 5.4732,
+	"duplicateBytes": 2171667645,
+	"measured": "2026-12-01",
+	"note": "May only fall. Raise it by hand, with the reason, in the PR that needs it."
+}

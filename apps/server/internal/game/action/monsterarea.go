@@ -20,8 +20,11 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -83,6 +86,134 @@ func (rt *Runtime) monsterAreaVictims(in monsterStrikeInput, from simulation.Spa
 		candidates = append(candidates, victim)
 	}
 	return selectCreatureArea(in.skill, from, primary.pose, in.instance.Ref.BodyRadius, candidates)
+}
+
+/*
+================
+monsterFixedAreaVictims
+
+The candidates of a fitp shape-3 release: the direction and reach come
+from the monster's pose toward the point stored at preparation, and the
+original target is a candidate like any other - it is struck only if the
+directional test admits it. The gather stays the shape-3 rule (within
+directionalSearchRadius of the caster); GID order and MaxTargets follow
+selectCreatureArea, except that nothing is pre-counted, so zero means no
+cap (efr +0xC, as the shape-3 selector's cap test reads it).
+================
+*/
+func (rt *Runtime) monsterFixedAreaVictims(in monsterStrikeInput, from, fixedAt simulation.Spawn) []monsterAreaVictim {
+	area := in.skill.ActionArea
+	reach := float32(uint16(in.skill.ActionRange))
+	toFixed := relative(from, fixedAt)
+	toFixed.y = 0
+	unit := toFixed.normalized()
+	dir := vec3{unit.x * reach, unit.y * reach, unit.z * reach}
+	var admitted []monsterAreaVictim
+	for _, victim := range rt.monsterAreaCandidates(in) {
+		if !worldgeom.SamePlane(victim.pose.RegionID, from.RegionID) ||
+			!simulation.MonsterAreaStrikes(in.instance, victim.hostility) {
+			continue
+		}
+		dx, dz := simulation.WorldDistance2D(from, victim.pose), victim.pose.Y-from.Y
+		if math.Hypot(dx, dz) > directionalSearchRadius {
+			continue
+		}
+		if inDirectionalShape(relative(from, victim.pose), dir, int32(in.instance.Ref.BodyRadius), int32(victim.radius), area.Radius) {
+			admitted = append(admitted, victim)
+		}
+	}
+	sort.Slice(admitted, func(i, j int) bool { return admitted[i].gid < admitted[j].gid })
+	if area.MaxTargets != 0 && len(admitted) > int(area.MaxTargets) {
+		admitted = admitted[:int(area.MaxTargets)]
+	}
+	return admitted
+}
+
+/*
+================
+monsterFixedAreaRelease
+
+The release of a fitp cast whose action area is shape 3. No victim is
+pre-selected: every admitted candidate is struck at the running reduced
+share, starting at the whole result, and the release publishes the target
+list under the prepared cast's token. With nobody inside the shape the
+release still closes the cast, naming no target (wire.SkillCastReleaseFrame
+token, 0). The finalize follows the action duration, as an ordinary
+prepared release does.
+================
+*/
+func (rt *Runtime) monsterFixedAreaRelease(division string, instance monster.Instance, skill enterworld.SkillRow, attacker combat.Stats, from monster.Pose, release pendingMonsterCast, targetGID uint32, now int64) simulation.MonsterAttackResult {
+	in := monsterStrikeInput{division: division, instance: instance, skill: skill, attacker: attacker,
+		from: from, percent: fullAreaPercent, now: now}
+	var strikes []monsterStrike
+	percent := uint64(fullAreaPercent)
+	for _, victim := range rt.monsterFixedAreaVictims(in, in.origin(), release.fixedAt) {
+		in.percent = percent
+		outcome := rt.strikeMonsterAreaVictim(in, victim)
+		if !outcome.committed {
+			continue
+		}
+		strikes = append(strikes, outcome.strike)
+		percent = percent * uint64(100-skill.ActionArea.ReductionPercent) / 100
+	}
+	cast := wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: instance.Gid, InstanceToken: release.token}
+	var frame wire.Frame
+	if len(strikes) != 0 {
+		frame = wire.SkillCastUntargetedAreaReleaseFrame(cast, monsterAreaTargets(strikes, int(skill.Attack.ImpactCount)))
+	} else {
+		frame = wire.SkillCastReleaseFrame(release.token, 0)
+	}
+	flight := projectileFlightMs(in.origin(), release.fixedAt, skill.ProjectileSpeed)
+	closeAt := now + max(int64(skill.ActionDurationMs), flight+1)
+	rt.queueSkillFinalize(division, monsterCastOwner(instance.Gid), instance.Gid, closeAt, wire.SkillCastFinalizeFrame(release.token))
+	result := simulation.MonsterAttackResult{Accepted: true, TargetAlive: rt.monsterFixedTargetAlive(division, targetGID)}
+	result.Frames = append(result.Frames, simulationFrame(frame))
+	for _, strike := range strikes {
+		if strike.gid == targetGID && strike.fatal {
+			result.TargetAlive = false
+		}
+		for _, f := range strike.public {
+			result.Frames = append(result.Frames, simulationFrame(f))
+		}
+		if len(strike.private) == 0 {
+			continue
+		}
+		private := simulation.MonsterPrivateFrames{CharacterID: strike.owner.ID, CharacterName: strike.owner.Name}
+		for _, f := range strike.private {
+			private.Frames = append(private.Frames, simulationFrame(f))
+		}
+		result.Private = append(result.Private, private)
+	}
+	return result
+}
+
+/*
+================
+monsterFixedTargetAlive
+
+The life of a fitp release's original target, which the stored-point
+selection no longer requires: its death, departure, world change or floor
+change does not cancel the cast, so TargetAlive is read back from the live
+record instead of inferred from the victim list. A target gid that names a
+companion answers with the companion's own life.
+================
+*/
+func (rt *Runtime) monsterFixedTargetAlive(division string, targetGID uint32) bool {
+	if character := rt.findCharacterByGid(division, targetGID); character != nil {
+		alive, deletePending, _ := rt.characterLifeState(division, character)
+		return alive && !deletePending
+	}
+	alive := false
+	if owner := rt.characterByCosGID(division, targetGID); owner != nil {
+		// The companion's life is read under the authority read door, as
+		// advanceMonsterCastInDivision reads it.
+		rt.deps.Read(division, func() {
+			if pet := owner.CompanionByGID(targetGID); pet != nil {
+				alive = pet.Summoned && pet.CurrentHP > 0
+			}
+		})
+	}
+	return alive
 }
 
 /*
@@ -198,7 +329,7 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 		player := monsterAreaVictim{owner: view.owner, gid: gid, radius: view.radius,
 			pose: rt.liveSpawn(simulation.WorldKey(in.division, view.owner.Name), view.owner, in.now),
 			hostility: simulation.MonsterAreaCandidate{Gid: gid, NativeBodyStatus: view.nativeBodyStatus,
-				Guard: guard, JobState: view.jobState}}
+				Guard: guard, JobState: view.jobState, StoneCursed: rt.PlayerStoneCursed(in.division, gid)}}
 		if view.ride != 0 {
 			player.gid, player.companion = view.ride, true
 		}

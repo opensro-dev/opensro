@@ -40,6 +40,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GENERATED_ROOT, resolveBuildStateRoot } from "./lib/generatedRoot.mjs";
+import { openRunTemp } from "./lib/runTemp.mjs";
 import { runCommandUnderLock } from "./rebuildLockCli.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
@@ -889,5 +890,8 @@ export function numberFromEnv( name, fallback ) {
 }
 
 if ( import.meta.url === pathToFileURL( process.argv[1] ?? "" ).href ) {
+	// The client's check and test runs start here, not in scripts/task.mjs:
+	// their temp is the run's too (runTemp.mjs).
+	openRunTemp( { log: ( line ) => console.error( line ) } );
 	process.exitCode = await runCommandUnderLock( process.argv.slice( 2 ) );
 }

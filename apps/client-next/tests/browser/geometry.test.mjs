@@ -9,7 +9,6 @@ same checkout as the geometry implementation under test.
 ===========================================================================
 */
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { root } from "../../tools/project.mjs";
 import path from "node:path";
@@ -223,7 +222,7 @@ test( "indexed geometry reaches the GPU and produces the expected center pixel",
 } );
 
 test( "published city mesh draws through the indexed path with depth enabled", { timeout: 30000 }, async () => {
-	const region = readPublishedAssetJsonSync( "/assets/world/china/region-62a8.json", CLIENT_PUBLIC_ROOT );
+	const region = readPublishedAssetJsonSync( "/assets/world/china/region-62a8.json" );
 	const mesh = region.objects.resources.meshes[0], { min, max } = mesh.bounds;
 	const scale = 1.6 / Math.max( max[0] - min[0], max[1] - min[1] ), depth = 0.8 / (max[2] - min[2]);
 	const transform = [

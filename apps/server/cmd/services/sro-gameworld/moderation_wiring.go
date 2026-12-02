@@ -120,11 +120,17 @@ always has, plus the moderation desk the moderation commands act on.
 type gmLaneOwner struct {
 	*action.Runtime
 	desk *gmcommand.Moderation
+	// honor answers /HONOR (wiring_honor_gm.go); its engine is nil on a
+	// native shard, which /HONOR reports.
+	honor gmHonor
 }
 
 // The lane finds /WEATHER on the runtime the owner embeds; a rename there
 // must break the build, not silently refuse every /WEATHER.
 var _ gmcommand.WeatherControl = gmLaneOwner{}
+
+// The lane finds /HONOR on the owner the same way.
+var _ gmcommand.HonorControl = gmLaneOwner{}
 
 /*
 ================

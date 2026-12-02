@@ -10,13 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
-const asset = p => JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/" + p, "utf8" ) );
+import { publishedAssetExistsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+const asset = p => readPublishedAssetJsonSync( "/assets/" + p );
 const { decodeMapLabels, decodeMapIcons, worldMapPresentation, worldMapDemand, worldMapPages } = await import(
 	"../../src/engine/foundation/ui/world-map.ts"
 );
@@ -45,8 +44,8 @@ test("retail action records occupy the authored group/index slots", () => {
 			Object.values( layout.controlsByName ).some( n => n.type === "CIFSlotWithHelp" && n.id === row.slot )
 		);
 		assert.ok(
-			existsSync(
-				CLIENT_PUBLIC_ROOT + "/assets/images/Media_extracted/icon/" +
+			publishedAssetExistsSync(
+				"/assets/images/Media_extracted/icon/" +
 					row.icon.replace( /\.ddj$/i, ".png" )
 			),
 			row.icon

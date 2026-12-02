@@ -130,7 +130,7 @@ func (s *monsterStorage) quietAt(slot uint32, gid uint32, now int64, region uint
 	}
 	held := &s.hot[slot]
 	row := &held.row
-	if held.trainingDummy || row.sparse != 0 || row.help.HasPending() || row.motion.StateAt(now) != 0 {
+	if held.scripted || row.sparse != 0 || row.help.HasPending() || row.motion.StateAt(now) != 0 {
 		return 0, false
 	}
 	if row.currentHP == 0 && held.maxHP > 0 {

@@ -18,6 +18,7 @@ import (
 	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -402,14 +403,9 @@ func (rt *Runtime) caravanTierAfterLoad(snapshot *enterworld.Character, cos *ent
 	if snapshot.ActiveCOS == nil || snapshot.ActiveCOS.GID != cos.GID || snapshot.ActiveCOS.Container == nil {
 		return rt.caravanTier(snapshot)
 	}
-	adjusted := *snapshot
-	active := *snapshot.ActiveCOS
-	container := *active.Container
-	container.Rows = append(append([]domain.InventoryRow{}, container.Rows...), domain.InventoryRow{
+	rows := append(append([]domain.InventoryRow{}, snapshot.ActiveCOS.Container.Rows...), domain.InventoryRow{
 		Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: quantity})
-	active.Container = &container
-	adjusted.ActiveCOS = &active
-	return rt.caravanTier(&adjusted)
+	return rt.caravanTierRows(snapshot, rows)
 }
 
 /*
@@ -483,6 +479,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	// A dressed trader's trade-goods sale is its caravan's arrival,
 	// profitable or not (the honor escorts' payout).
 	var tradeArrival bool
+	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
+	// sale of marked goods, told to the event after the commit.
+	var jobWarSold jobWarSale
 	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
 	if cargoCapacity >= 0 {
 		// The stars are read off the snapshot, as the door word was: the
@@ -528,6 +527,12 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		guildPointCost = 0
 		honorCost = 0
 		tokenCost = 0
+		jobWarSold = jobWarSale{}
+		if rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
+			// door that will debit it.
+			availableHonor = rt.HonorWallet.Balance(c)
+		}
 		settledPool := *pool
 		buyback, nextID := c.Buyback, c.BuybackNext
 		switch q.MovementType {
@@ -740,9 +745,15 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 					}
 				}
 				tradeArrival = enterworld.DressedJob(c) == domain.JobTrader
+				// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
+				// the event its stars; ordinary goods tell it nothing.
+				jobWarSold = rt.jobWarSaleInDoor(npc, item.TradeOwner, item.Codename, item.TypeFlags, q.Quantity)
 				if profit > 0 {
 					weeklyCredit = credit
-					honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					// D7 (jobwar_goods.go): marked goods never score job honor.
+					if !jobWarMarked(item.TradeOwner) {
+						honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					}
 					// The reference server routes the same ten-percent contribution to the
 					// shard's hunter pool for traders or thief pool for thieves.
 					if !settledPool.Credit(c.Job.Type, int64(float64(credit)*0.1)) {
@@ -799,6 +810,14 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		}
 		setGold(c, balance)
 		c.NasrunTokens -= int64(tokenCost)
+		if honorCost > 0 && rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
+			// goods. The balance was checked above against the live record,
+			// so it cannot come up short here.
+			if !rt.HonorWallet.SpendInDoor(c, honorCost, honorSpendRef(npc.RefObjID, q)) {
+				log.Errorf("commerce: honor debit of %d refused after its check for %s", honorCost, c.Name)
+			}
+		}
 		c.Buyback, c.BuybackNext = buyback, nextID
 		if q.MovementType == wire.MoveTypeShopSell {
 			frames = append(frames, rt.buybackFrame(c, q.NpcGID, npc.RefObjID, 0, nil, ""))
@@ -840,8 +859,16 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		// escorts' held damage pays out.
 		rt.payHonorEscorts(snapshot, honorHot, rt.Now())
 	}
+	if jobWarSold.runID != "" {
+		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, jobWarSold)...)
+	}
 	if honorCost > 0 {
-		rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+		if rt.HonorWallet != nil {
+			after := rt.characterSnapshot(division, c)
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(honorCost, int64(rt.HonorWallet.Balance(after)))))
+		} else {
+			rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+		}
 	}
 	if guildPointCost > 0 {
 		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
@@ -886,6 +913,18 @@ func (rt *Runtime) honorPoints(division string, c *enterworld.Character) uint64 
 		return 0
 	}
 	return uint64(rt.HonorPoints(division, c))
+}
+
+/*
+================
+honorSpendRef
+
+The ledger reference of an Activity Honor purchase: the NPC, the shelf
+slot and the quantity.
+================
+*/
+func honorSpendRef(npcRefID uint32, q wire.ItemMoveRequest) string {
+	return fmt.Sprintf("npc%d/tab%d/slot%d/x%d", npcRefID, q.ShopTab, q.ShopSlot, q.Quantity)
 }
 
 /*

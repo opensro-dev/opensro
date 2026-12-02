@@ -88,6 +88,7 @@ type residentSkill struct {
 	TrapField               SkillTrapField
 	OffensiveArea           unique.Handle[SkillOffensiveArea]
 	ActionArea              unique.Handle[SkillOffensiveArea]
+	FixTargetPosition       bool
 	AlchemyStoneBonus       uint32
 	AlchemyReinforceBonus   uint32
 	SpawnToken              bool
@@ -208,6 +209,7 @@ func compactSkill(row SkillRow) residentSkill {
 		TrapField:               row.TrapField,
 		OffensiveArea:           unique.Make(row.OffensiveArea),
 		ActionArea:              unique.Make(row.ActionArea),
+		FixTargetPosition:       row.FixTargetPosition,
 		AlchemyStoneBonus:       row.AlchemyStoneBonus,
 		AlchemyReinforceBonus:   row.AlchemyReinforceBonus,
 		SpawnToken:              row.SpawnToken,
@@ -331,6 +333,7 @@ func (r residentSkill) value() SkillRow {
 		TrapField:               r.TrapField,
 		OffensiveArea:           r.OffensiveArea.Value(),
 		ActionArea:              r.ActionArea.Value(),
+		FixTargetPosition:       r.FixTargetPosition,
 		AlchemyStoneBonus:       r.AlchemyStoneBonus,
 		AlchemyReinforceBonus:   r.AlchemyReinforceBonus,
 		SpawnToken:              r.SpawnToken,

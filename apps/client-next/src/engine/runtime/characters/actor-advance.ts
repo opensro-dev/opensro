@@ -18,6 +18,7 @@ import { type AnimationDispatch, createAnimationDispatch } from "@/engine/founda
 import type { AnimationActivation } from "@/engine/foundation/animation/animation-activation";
 import { blindableCharacter, blindableCompanion } from "@/engine/foundation/ui/name-visibility";
 import { cosScale, monsterScale } from "@/engine/foundation/rendering/monster-scale";
+import { jobWarScale } from "@/engine/foundation/gameplay/jobwar";
 import { characterHeadingYaw } from "@/engine/foundation/math/angles";
 import type { EntityState } from "@/engine/contracts/world";
 import { carriedLod, carriedPose, carriedTint } from "./actor-values";
@@ -269,7 +270,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 					baseScale = entity.kind === "monster" ?
 						monsterScale( entity.rarity ?? 0, entity.tidWord ?? 0, resource.scalePercent ) :
 						entity.kind === "cos" ?
-						cosScale( resource.scalePercent ) :
+						cosScale( resource.scalePercent ) * jobWarScale( entity ) :
 						1;
 				state.modifierResource = resource;
 				state.modifierLayers = layers;

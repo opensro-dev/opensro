@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +16,7 @@ import { readFileSync } from "node:fs";
 const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { stepHawk, hawkEvent, hawkYaw } = await import( "../../src/engine/foundation/animation/hawk.ts" );
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
@@ -27,8 +27,8 @@ const { createCombat } = await import(
 const { hawkResult } = await import( "../../src/engine/foundation/gameplay/attached-effects.ts" );
 const { effectScript } = await import( "../../src/engine/foundation/animation/effect-script.ts" );
 const reference = JSON.parse( readFileSync( "tests/fixtures/native/hawk-reference.json", "utf8" ) );
-const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skillfx/manifest.json", "utf8" ) );
-const raw = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" );
+const manifest = readPublishedAssetJsonSync( "/assets/skillfx/manifest.json" );
+const raw = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" );
 const catalog = createEffectDecoder().decode( raw ), phases = [ "hover", "approach", "attack", "hold", "return" ];
 const point = ( [x, y, z] ) => ({ x, y, z });
 
