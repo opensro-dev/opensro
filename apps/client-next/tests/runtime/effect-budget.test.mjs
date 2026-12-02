@@ -202,6 +202,45 @@ test("past the actor room the nearest effects draw, and the probe hears how many
 	assert.ok( !next.has( -1 ) && !next.has( -3 ), "the two farthest give way" );
 });
 
+test("a stage actor is kept while its source holds, and rebuilt when the source's model changes", async () => {
+	const { createAuxiliaryPresentation } = await import(
+		"../../src/engine/runtime/characters/presentation-auxiliary.ts"
+	);
+	const auxiliary = createAuxiliaryPresentation( () => 0 );
+	const bindings = {
+		renderer: { setCharacterAssembly() {} },
+		resources: { duration: () => 1 },
+		effects: { animationModel: () => undefined, takeBudget: () => ({ actors: 1, gaveWay: 0 }) },
+		probe: undefined
+	};
+	const pose = { regionId: 257, x: 0, y: 0, z: 0 };
+	const source = { gid: -1, model: "fx", clip: "effect", time: .5, loop: true, scale: 1, pose };
+	const present = ( actor, clocks ) => {
+		const next = new Map();
+		auxiliary.presentStages(
+			{ orbActors: [], effectActors: [ actor ], next, seconds: 0, animationHolders: [], player: undefined, clocks },
+			bindings
+		);
+		return next.get( -1 );
+	};
+	const firstClocks = new Map();
+	const built = present( source, firstClocks );
+	assert.equal( built.model, "effect:-1:fx" );
+	assert.equal( firstClocks.get( built )?.time, .5, "the stage clock is the source's" );
+	// The same source again, its clock advanced beside it: the same stage
+	// actor, its entry carrying the new clock.
+	const secondClocks = new Map( [ [ source, { time: 2 } ] ] );
+	assert.equal( present( source, secondClocks ), built, "the stage actor is kept while its source holds" );
+	assert.equal( secondClocks.get( built )?.time, 2 );
+	// A source under a new model builds a new stage actor.
+	const moved = { ...source, model: "fy" };
+	const thirdClocks = new Map( [ [ moved, { time: 3 } ] ] );
+	const rebuilt = present( moved, thirdClocks );
+	assert.notEqual( rebuilt, built, "a changed model rebuilds the stage actor" );
+	assert.equal( rebuilt.model, "effect:-1:fy" );
+	assert.equal( thirdClocks.get( rebuilt )?.time, 3 );
+});
+
 test("arena effects displace only distant ordinary loot when the actor room is full", async () => {
 	const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 	const { createAuxiliaryPresentation } = await import(

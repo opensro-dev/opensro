@@ -602,12 +602,13 @@ export function publishCharacters(
 			}
 		}
 	}
-	// The publication contract (actor-snapshots.ts clocksOnly): what reaches
-	// the renderer is frozen, and nothing it references changes after it is
+	// The publication contract (actor-snapshots.ts): what reaches the
+	// renderer is frozen, and nothing it references changes after it is
 	// published but its clocks. Every producer replaces a changed value
 	// rather than writing into it, so a stage effect, a fading copy or a
-	// booth whose other fields hold is copied for its clocks alone; one left
-	// unfrozen was validated and copied in full every frame. A steady
+	// booth whose other fields hold is published as its kept actor again,
+	// its clocks in the frame's table, and the renderer copies those
+	// alone; any other actor is validated and copied in full. A steady
 	// character is its kept actor again, its clocks in the frame's table.
 	const { clocks, republish } = frame;
 	for ( const actor of next.values() ) {

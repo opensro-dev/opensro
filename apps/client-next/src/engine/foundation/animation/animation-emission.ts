@@ -236,8 +236,10 @@ export function createAnimationEmission( allocate: () => number ) {
 								}
 							};
 						}
-						if ( clocks ) clocks.set( published.actor, { time: seconds - instance.started } );
-						out.push( published.actor );
+						if ( clocks ) {
+							clocks.set( published.actor, { time: seconds - instance.started } );
+							out.push( published.actor );
+						} else out.push( { ...published.actor, time: seconds - instance.started } );
 					}
 				}
 			}
@@ -251,8 +253,10 @@ export function createAnimationEmission( allocate: () => number ) {
 					continue;
 				}
 				if ( out.length < capacity && ready( tail.actor.model ) ) {
-					if ( clocks ) clocks.set( tail.actor, { time: seconds - tail.started } );
-					out.push( tail.actor );
+					if ( clocks ) {
+						clocks.set( tail.actor, { time: seconds - tail.started } );
+						out.push( tail.actor );
+					} else out.push( { ...tail.actor, time: seconds - tail.started } );
 				}
 			}
 			return out;

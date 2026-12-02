@@ -459,6 +459,15 @@ export function createCharacterEffects(
 		emissionEnd: number | undefined;
 		opacity: number | undefined;
 	}>();
+	// The same, for a registered attached visual and an item-effect host:
+	// the copy is the holder's pose object with the release fields.
+	const keptByOwnerPose = new WeakMap<object, {
+		actor: CharacterActor;
+		pose: CharacterActor["pose"];
+		loop: boolean | undefined;
+		emissionEnd: number | undefined;
+		opacity: number | undefined;
+	}>();
 	const correctionCarry = createCorrectionCarry();
 	const pendingTriggers = new Map<string, EffectTrigger>();
 	// Effects the budget turned away since the last takeBudget, and the
@@ -3017,16 +3026,47 @@ export function createCharacterEffects(
 						continue;
 					}
 					if ( host ) {
-						result.push( {
-							gid: row.hostGid,
-							model: host.glb,
-							clip: host.clips[0] ?? "",
-							time: Math.max( 0, now - row.clock.started ),
-							loop: host.clipLoop,
-							pose: base,
-							pickable: false,
-							scale: 1
-						} );
+						if ( !clocks ) {
+							result.push( {
+								gid: row.hostGid,
+								model: host.glb,
+								clip: host.clips[0] ?? "",
+								time: Math.max( 0, now - row.clock.started ),
+								loop: host.clipLoop,
+								pose: base,
+								pickable: false,
+								scale: 1
+							} );
+						} else {
+							// While the host pose object holds, only the
+							// host's time moves: the built actor is pushed
+							// again, its clock in the frame's table.
+							let kept = keptByOwnerPose.get( row );
+							if (
+								!kept || kept.pose !== base || kept.actor.model !== host.glb ||
+								kept.actor.clip !== (host.clips[0] ?? "") || kept.loop !== host.clipLoop
+							) {
+								kept = {
+									pose: base,
+									loop: host.clipLoop,
+									emissionEnd: undefined,
+									opacity: undefined,
+									actor: {
+										gid: row.hostGid,
+										model: host.glb,
+										clip: host.clips[0] ?? "",
+										time: 0,
+										loop: host.clipLoop,
+										pose: base,
+										pickable: false,
+										scale: 1
+									}
+								};
+								keptByOwnerPose.set( row, kept );
+							}
+							clocks.set( kept.actor, { time: Math.max( 0, now - row.clock.started ) } );
+							result.push( kept.actor );
+						}
 					}
 				}
 				// 777670 -> 8df220: transient system records share authored
@@ -3407,16 +3447,48 @@ export function createCharacterEffects(
 											visual.released !== undefined && visual.actor.loop && period ?
 										Math.floor( (visual.released - visual.started) / period ) * period :
 										0;
-								result.push( {
-									...visual.actor,
-									pose: owner.pose,
-									time: Math.max( 0, now - visual.started - cycle ),
-									loop: visual.released === undefined && visual.actor.loop,
-									emissionEnd: visual.released === undefined || !visual.actor.loop ?
+								const heldLoop = visual.released === undefined && visual.actor.loop,
+									heldEmissionEnd = visual.released === undefined || !visual.actor.loop ?
 										undefined :
-										visual.released - visual.started - cycle,
-									opacity: visual.opacity
-								} );
+										visual.released - visual.started - cycle;
+								if ( !clocks ) {
+									result.push( {
+										...visual.actor,
+										pose: owner.pose,
+										time: Math.max( 0, now - visual.started - cycle ),
+										loop: heldLoop,
+										emissionEnd: heldEmissionEnd,
+										opacity: visual.opacity
+									} );
+								} else {
+									// While the holder's pose object and the
+									// release fields hold, only the time
+									// moves: the built actor is pushed again,
+									// its clock in the frame's table.
+									let kept = keptByOwnerPose.get( visual );
+									if (
+										!kept || kept.pose !== owner.pose || kept.loop !== heldLoop ||
+										kept.emissionEnd !== heldEmissionEnd || kept.opacity !== visual.opacity
+									) {
+										kept = {
+											pose: owner.pose,
+											loop: heldLoop,
+											emissionEnd: heldEmissionEnd,
+											opacity: visual.opacity,
+											actor: {
+												...visual.actor,
+												pose: owner.pose,
+												time: 0,
+												loop: heldLoop,
+												emissionEnd: heldEmissionEnd,
+												opacity: visual.opacity
+											}
+										};
+										keptByOwnerPose.set( visual, kept );
+									}
+									clocks.set( kept.actor, { time: Math.max( 0, now - visual.started - cycle ) } );
+									result.push( kept.actor );
+								}
 							}
 						}
 						if ( row.stopped && !row.visuals.length ) {

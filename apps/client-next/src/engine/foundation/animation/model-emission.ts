@@ -195,8 +195,10 @@ export function createModelEmission( allocate: () => number ) {
 							} )
 						};
 					}
-					if ( clocks ) clocks.set( published.actor, { time: seconds - row.started[i]! } );
-					out.push( published.actor );
+					if ( clocks ) {
+						clocks.set( published.actor, { time: seconds - row.started[i]! } );
+						out.push( published.actor );
+					} else out.push( { ...published.actor, time: seconds - row.started[i]! } );
 				}
 			}
 			for ( const id of rows.keys() ) if ( !keep.has( id ) ) rows.delete( id );
