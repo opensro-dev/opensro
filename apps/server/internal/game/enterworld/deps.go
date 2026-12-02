@@ -155,6 +155,10 @@ type Deps struct {
 	// (action/moonlitthiefsuit.go); false is native.
 	MoonlitThiefSuit bool
 	InventorySort    bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
+	// ActivityHonor publishes the port-only SRO_ACTIVITY_HONOR switch (game/honor):
+	// the buy confirm then lists one price row per currency; false is native.
+	ActivityHonor bool
+
 	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
 	// H guide then lists the Job War articles; false is native.
 	JobWar bool

@@ -1084,6 +1084,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
+	// lists one price row per currency (merchantPriceRows); absent is native.
+	readonly activityHonor?: boolean;
+
 	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
 	// Job War articles (job-war-guide.ts); absent is native.
 	readonly jobWarGuide?: boolean;

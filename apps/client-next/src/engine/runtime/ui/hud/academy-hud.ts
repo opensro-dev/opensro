@@ -106,6 +106,25 @@ export function academyHonorPages( rowCount: number ): number {
 	return Math.max( 1, Math.ceil( Math.max( 0, rowCount ) / ACADEMY_HONOR_PAGE_ROWS ) );
 }
 
+// ACADEMY_HONOR_COUNT_HEAD is the ranking's fifth head (CIFButton 24,
+// "Graduation"), over the rows' u32 count column.
+const ACADEMY_HONOR_COUNT_HEAD = 24;
+// The head Activity Honor gives that column (port-only, SRO_ACTIVITY_HONOR):
+// its rows carry weekly honor points there, not graduates.
+const ACADEMY_HONOR_POINTS_HEAD = "Honor Points";
+
+/*
+================
+academyHonorHeadText
+
+A ranking head's caption: the native one, except the count column's
+while the shard runs Activity Honor (0x3FD5 seen).
+================
+*/
+export function academyHonorHeadText( id: number, nativeText: string, pointsColumn: boolean ): string {
+	return pointsColumn && id === ACADEMY_HONOR_COUNT_HEAD ? ACADEMY_HONOR_POINTS_HEAD : nativeText;
+}
+
 /*
 ================
 academyHonorPage

@@ -158,6 +158,10 @@ export const SKILL_LEARN_RESPONSE_OPCODE = 0xb2cb;
 export const ACTION_STATE_OPCODE = 0xb2cd;
 export const OBJECT_STEER_OPCODE = 0xb2cf;
 export const TC_HONOR_RANK_ANSWER_OPCODE = 0xb2d0;
+// Port-only, not native (SRO_ACTIVITY_HONOR): sent before each 0xB2D0 while the
+// Activity Honor runs, so the ranking heads its count column as honor
+// points. A tab that predates it drops the frame and keeps the native head.
+export const TC_HONOR_POINTS_COLUMN_OPCODE = 0x3fd5;
 export const RETURN_CANCEL_RESULT_OPCODE = 0xb2dd;
 export const TC_OPEN_ANSWER_OPCODE = 0xb2ec;
 export const OBJECT_SOURCE_CORRECTION_OPCODE = 0xb2f5;

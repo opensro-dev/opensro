@@ -345,6 +345,11 @@ type BootstrapResult struct {
 	// warehouses and companion bags (port-only, not native; false is
 	// native).
 	InventorySort bool
+	// ActivityHonor tells the client the shard runs Activity Honor
+	// (SRO_ACTIVITY_HONOR, port-only, not native; false is native): the buy
+	// confirm then lists one price row per currency.
+	ActivityHonor bool
+
 	// JobWarGuide tells the client the shard runs the Job War (SRO_JOB_WAR,
 	// port-only, not native; false is native): the H guide then lists the
 	// Job War articles.
@@ -442,6 +447,7 @@ type bootstrapSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
@@ -546,6 +552,7 @@ type bootstrapBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
@@ -607,6 +614,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
@@ -696,6 +704,7 @@ func (r *BootstrapResult) blobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
@@ -774,6 +783,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
@@ -866,6 +876,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,

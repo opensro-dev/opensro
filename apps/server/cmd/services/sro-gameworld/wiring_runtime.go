@@ -192,6 +192,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.contributorRosterTick(ticker, nowMs)
 		}})
 	}
+	// Port-only (SRO_ACTIVITY_HONOR): Activity Honor schedule and its
+	// one buff reconcile per evaluation (wiring_honor.go).
+	if game.honorEngine != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "activity-honor", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			return game.activityHonorTick(ticker, nowMs)
+		}})
+	}
 	// Port-only (#3530): the Job Honor ranking feed's snapshots; the
 	// service paces the pass and sends only what changed.
 	if game.honorFeed != nil {

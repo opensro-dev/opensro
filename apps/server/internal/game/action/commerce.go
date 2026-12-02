@@ -18,6 +18,7 @@ import (
 	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -527,6 +528,11 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		honorCost = 0
 		tokenCost = 0
 		jobWarSold = jobWarSale{}
+		if rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
+			// door that will debit it.
+			availableHonor = rt.HonorWallet.Balance(c)
+		}
 		settledPool := *pool
 		buyback, nextID := c.Buyback, c.BuybackNext
 		switch q.MovementType {
@@ -804,6 +810,14 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		}
 		setGold(c, balance)
 		c.NasrunTokens -= int64(tokenCost)
+		if honorCost > 0 && rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
+			// goods. The balance was checked above against the live record,
+			// so it cannot come up short here.
+			if !rt.HonorWallet.SpendInDoor(c, honorCost, honorSpendRef(npc.RefObjID, q)) {
+				log.Errorf("commerce: honor debit of %d refused after its check for %s", honorCost, c.Name)
+			}
+		}
 		c.Buyback, c.BuybackNext = buyback, nextID
 		if q.MovementType == wire.MoveTypeShopSell {
 			frames = append(frames, rt.buybackFrame(c, q.NpcGID, npc.RefObjID, 0, nil, ""))
@@ -849,7 +863,12 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, jobWarSold)...)
 	}
 	if honorCost > 0 {
-		rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+		if rt.HonorWallet != nil {
+			after := rt.characterSnapshot(division, c)
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(honorCost, int64(rt.HonorWallet.Balance(after)))))
+		} else {
+			rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+		}
 	}
 	if guildPointCost > 0 {
 		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
@@ -894,6 +913,18 @@ func (rt *Runtime) honorPoints(division string, c *enterworld.Character) uint64 
 		return 0
 	}
 	return uint64(rt.HonorPoints(division, c))
+}
+
+/*
+================
+honorSpendRef
+
+The ledger reference of an Activity Honor purchase: the NPC, the shelf
+slot and the quantity.
+================
+*/
+func honorSpendRef(npcRefID uint32, q wire.ItemMoveRequest) string {
+	return fmt.Sprintf("npc%d/tab%d/slot%d/x%d", npcRefID, q.ShopTab, q.ShopSlot, q.Quantity)
 }
 
 /*

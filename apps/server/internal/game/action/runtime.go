@@ -11,6 +11,7 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/calendar"
 	"sync"
@@ -1214,6 +1215,20 @@ type Runtime struct {
 	// 0x3AC5 status 5 flag 3 (as the reference server's shop payment commit does).
 	// Nil refuses honor deductions.
 	SpendHonorPoints func(divisionID string, c *enterworld.Character, cost uint32) bool
+
+	// HonorWallet is the Activity Honor currency (port-only, not native:
+	// SRO_ACTIVITY_HONOR, game/honor): set, an honor purchase checks and debits
+	// it inside the purchase's own door, so the payment and the goods
+	// commit together, and SpendHonorPoints is not called. Nil (the
+	// native default) keeps the Academy member row's post-commit spend.
+	HonorWallet honor.Wallet
+
+	// HonorBuffRank is the Activity Honor buff entitlement (port-only,
+	// SRO_ACTIVITY_HONOR): set, every scene that goes live (a login, each
+	// teleport) reconciles the character's honor buffs against it, so a
+	// grant revoked by an evaluation cannot outlive the next arrival. Nil
+	// (the native default) adds no reconcile.
+	HonorBuffRank func(division string, charID int64) uint8
 
 	// jobWarGoodsLifetime is the ground life of the Job War caravan's
 	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).

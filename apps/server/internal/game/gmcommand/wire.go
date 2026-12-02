@@ -175,6 +175,16 @@ const (
 	// is EncodeModerationReply's.
 	SubNameplate uint8 = 0xFD
 
+	// SubHonor is the port's /HONOR (GM tooling for the port-only Honor
+	// System activity, SRO_ACTIVITY_HONOR; honor.go): subcmd, u16-sized ASCII text -
+	// "eval", "<name>" or "<name> <points>". The reply is
+	// EncodeModerationReply's, so the GM reads the result or why not.
+	SubHonor uint8 = 0xFE
+
+	// HonorTextMaxBytes bounds the /HONOR frame: a name (under the 0x80
+	// name bound) and a number.
+	HonorTextMaxBytes = 160
+
 	// NoticeTextMaxBytes bounds the /NOTICE frame: the banner's
 	// MaxChatNoticeUnits UTF-16 units at four UTF-8 bytes each at most.
 	// The unit limit itself is the handler's, so the GM reads why.
@@ -378,6 +388,16 @@ func DecodeGmCommand(payload []byte) (Request, error) {
 			return Request{}, fmt.Errorf("gmcommand: NAMEPLATE requires two bytes, on 1 or off 0")
 		}
 		request.NameplateOn = payload[1] == 1
+		return request, nil
+	}
+	if subcmd == SubHonor {
+		// subcmd, u16-sized text, nothing after it.
+		if request.Text, err = sizedText(reader, HonorTextMaxBytes); err != nil {
+			return Request{}, err
+		}
+		if reader.Remaining() != 0 {
+			return Request{}, fmt.Errorf("gmcommand: trailing /HONOR bytes")
+		}
 		return request, nil
 	}
 	if subcmd == SubNotice {
