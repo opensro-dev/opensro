@@ -29,6 +29,17 @@ only keeps the writer from starting before the tick has finished
 pushing. Frames queued before the hold began, and every frame of a
 session the tick has not pushed to, are written at once as before.
 
+A session's own request does not wait for the tick. When the session
+has answered a PING, or its handler has returned from a frame the
+client sent, the session ends its own hold (answerNow): the answer
+leaves with whatever the tick had queued ahead of it, in order, and
+the tick's next push holds the session again. The hold batches the
+tick's broadcast; an answer the player is waiting for was never part
+of that, and behind a tick that overruns it waited the tick's whole
+length (130 ms of work per tick at 205 sessions, 2026-12-02), which a
+player reads as ping. The cost is at most one more write per frame the
+client sends.
+
 ===========================================================================
 */
 package transport
@@ -161,6 +172,22 @@ func (s *Session) ReleaseTickWrites() {
 	s.mu.Lock()
 	s.releaseWriteHoldLocked()
 	s.mu.Unlock()
+}
+
+/*
+================
+answerNow
+
+The session's own request was just handled: end its hold, if the tick
+holds it, so the answer is written now. Called on the session's read
+goroutine after a PONG is queued and after a dispatched frame's handler
+returns. One atomic load when the session is not held.
+================
+*/
+func (s *Session) answerNow() {
+	if s.writeHeld.Load() {
+		s.ReleaseTickWrites()
+	}
 }
 
 /*
