@@ -22,7 +22,8 @@ before it. What a full pass reads and writes is named here as one key:
 	the extracted tree's identity and the converted-image tree's
 	manifests, as the resource build's fingerprint names them
 	(resourceBuildFingerprint.mjs dataRootsHash: "extracted",
-	"rebuild-assets");
+	"rebuild-assets"), handed in by the build that owns that
+	fingerprint;
 	every converted image, by the size and time the converter recorded
 	for it when it last wrote the manifest (image-output-digests.json).
 	The manifests alone would outlive the images: a cleanup that removed
@@ -79,19 +80,6 @@ export async function converterToolchain() {
 
 /*
 ================
-dataRoots
-
-The data roots' hashes, by label. Imported when asked: the fingerprint
-module reaches builders that import the image runner.
-================
-*/
-async function dataRoots() {
-	const { dataRootsHash } = await import( "../shared/resourceBuildFingerprint.mjs" );
-	return dataRootsHash();
-}
-
-/*
-================
 convertedImagesStand
 
 Whether every image the converter recorded is on disk with the size and
@@ -128,20 +116,25 @@ async function convertedImageStands( file, [size, mtimeNs] ) {
 	return info !== null && Number( info.size ) === size && Number( info.mtimeNs ) === mtimeNs;
 }
 
-// The key's sources in a build (imagePassKey).
-const PASS_SOURCES = Object.freeze( { toolchain: converterToolchain, dataRoots, convertedImagesStand } );
+// The key's sources this module answers for itself (imagePassKey). The
+// data roots are the build's to name (convertImagesRunner.mjs
+// identifyImageDataRoots): the fingerprint that hashes them reaches
+// builders that import the image runner.
+export const IMAGE_PASS_SOURCES = Object.freeze( { toolchain: converterToolchain, convertedImagesStand } );
 
 /*
 ================
 imagePassKey
 
-The key of a full image pass as the tree stands now, or null when the
-converted images do not stand: nothing then says the last pass's result
-is still on disk, so there is nothing to key. sources: the toolchain,
-the data roots and the converted images' check (tests hand in their own).
+The key of a full image pass as the tree stands now, or null when there
+is nothing to key: the converted images do not stand, so nothing says
+the last pass's result is still on disk, or nobody named the data roots
+(sources.dataRoots absent), so nothing says what the pass read. sources:
+the toolchain, the data roots and the converted images' check.
 ================
 */
-export async function imagePassKey( converterHash, sources = PASS_SOURCES ) {
+export async function imagePassKey( converterHash, sources ) {
+	if ( !sources.dataRoots ) return null;
 	const [toolchain, roots, stand] = await Promise.all( [
 		sources.toolchain(),
 		sources.dataRoots(),

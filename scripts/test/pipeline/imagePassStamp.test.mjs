@@ -165,6 +165,19 @@ test("images that stop standing after a stamped pass are not skipped over", asyn
 	assert.equal( tree.conversions.length, 3, "the stamped key is never matched by a tree with no key" );
 });
 
+test("a process that names no data roots has no key: its pass always runs", async () => {
+	// The outdoor pass and the focused publishers until they name them.
+	const unnamed = { toolchain: async () => "t", convertedImagesStand: async () => true };
+	assert.equal( await imagePassKey( "c", unnamed ), null );
+	const tree = world();
+	const steps = passSteps( tree );
+	steps.passKey = converterHash => imagePassKey( converterHash, unnamed );
+	await fullImagePass( steps );
+	await fullImagePass( steps );
+	assert.equal( tree.conversions.length, 2 );
+	assert.equal( tree.stamps.has( IMAGE_PASS_STAMP ), false );
+});
+
 test("the key of a tree whose converted images do not stand is null", async () => {
 	const sources = stand => ({
 		toolchain: async () => "t",

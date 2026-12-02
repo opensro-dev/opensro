@@ -38,7 +38,7 @@ an unfiltered pass under the current code succeeds.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertSourceImages } from "../images/imageActions.mjs";
-import { IMAGE_PASS_STAMP, imagePassKey } from "../images/imagePassStamp.mjs";
+import { IMAGE_PASS_SOURCES, IMAGE_PASS_STAMP, imagePassKey } from "../images/imagePassStamp.mjs";
 import { codeHash, invalidateStamp, stampIsCurrent, writeStamp } from "./codeStamp.mjs";
 import { spawnPythonScript } from "./pythonRun.mjs";
 
@@ -50,6 +50,25 @@ const FORCE_CONVERT_ENV = "SRO_FORCE_IMAGE_CONVERT";
 // "1" reuses the converted images on disk (convertTextureTrees).
 const SKIP_CONVERT_ENV = "SRO_SKIP_TEXTURE_CONVERT";
 const ENV_ON = "1";
+
+// How this process identifies the data roots a full pass reads and writes
+// (identifyImageDataRoots); null until a build names it.
+let imageDataRoots = null;
+
+/*
+================
+identifyImageDataRoots
+
+Names the data roots' identity for the full pass's stamp: a function
+giving the fingerprint's root hashes by label (resourceBuildFingerprint.mjs
+dataRootsHash). The resource build calls it before its first pass. A
+process that never does keeps the pass as it always was: with nothing to
+say what a pass read, it is never skipped.
+================
+*/
+export function identifyImageDataRoots( dataRoots ) {
+	imageDataRoots = dataRoots;
+}
 
 /*
 ================
@@ -119,7 +138,7 @@ The full pass with this process's steps.
 function convertAllImages() {
 	return fullImagePass( {
 		codeHash: () => codeHash( CONVERT_IMAGES_SCRIPT ),
-		passKey: imagePassKey,
+		passKey: converterHash => imagePassKey( converterHash, { ...IMAGE_PASS_SOURCES, dataRoots: imageDataRoots } ),
 		stampIsCurrent,
 		invalidateStamp,
 		writeStamp,
