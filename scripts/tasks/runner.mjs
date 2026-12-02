@@ -23,6 +23,9 @@ import { assertRealNodeModules } from "./workspaceGuard.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );
+// The check pipeline is a module run_check_pipeline.mjs exports main() from;
+// runMain.mjs runs it (it carries no self-run block).
+const runMain = path.join( rebuildRoot, "scripts", "lib", "runMain.mjs" );
 const pipelineRunner = path.join( rebuildRoot, "scripts", "checks", "run_check_pipeline.mjs" );
 
 /*
@@ -75,7 +78,7 @@ export async function runTask( name, forwardedArgs = [], stack = [] ) {
 			if ( forwardedArgs.length > 0 ) {
 				throw new Error( `Task ${task.name} is a pipeline and does not accept forwarded arguments` );
 			}
-			const plan = commandPlan( "node", [ pipelineRunner, task.run.pipeline ] );
+			const plan = commandPlan( "node", [ runMain, pipelineRunner, task.run.pipeline ] );
 			if ( plan.type !== "spawn" ) {
 				throw new Error( "The check pipeline runner must spawn directly" );
 			}

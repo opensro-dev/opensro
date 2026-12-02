@@ -21,6 +21,7 @@ import { RELEASE_MANIFEST, RELEASE_MANIFEST_FORMAT } from "../../tasks/release.m
 
 const REPO_ROOT = fileURLToPath( new URL( "../../../", import.meta.url ) );
 const TASK_SCRIPT = fileURLToPath( new URL( "../../tasks/release.mjs", import.meta.url ) );
+const RUN_MAIN = fileURLToPath( new URL( "../../lib/runMain.mjs", import.meta.url ) );
 
 /*
 ================
@@ -49,7 +50,7 @@ test("every release input pathspec matches a tracked file", () => {
 });
 
 test("the manifest task prints the manifest and nothing else", () => {
-	const printed = JSON.parse( execFileSync( process.execPath, [ TASK_SCRIPT ], { cwd: REPO_ROOT } ).toString() );
+	const printed = JSON.parse( execFileSync( process.execPath, [ RUN_MAIN, TASK_SCRIPT ], { cwd: REPO_ROOT } ).toString() );
 	assert.equal( printed.format, RELEASE_MANIFEST_FORMAT );
 	assert.deepEqual( printed, JSON.parse( JSON.stringify( RELEASE_MANIFEST ) ) );
 });

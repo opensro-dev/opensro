@@ -23,6 +23,8 @@ import { fileURLToPath } from "node:url";
 import { INPUT_SETS_FORMAT, inputSet } from "../../lib/inputSets.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
+// run_if_changed.mjs exports main(); runMain.mjs runs it as the tasks do.
+const runMain = path.join( repository, "scripts", "lib", "runMain.mjs" );
 const wrapper = path.join( repository, "scripts", "checks", "run_if_changed.mjs" );
 
 test("the gates' sets resolve to what they read", () => {
@@ -45,7 +47,7 @@ test("an unknown set or another format is refused", t => {
 
 test("run_if_changed with no listed inputs needs a set of its name", () => {
 	const name = `input-sets-test-${process.pid}`;
-	const result = spawnSync( process.execPath, [ wrapper, name, "--", process.execPath, "-e", "" ], {
+	const result = spawnSync( process.execPath, [ runMain, wrapper, name, "--", process.execPath, "-e", "" ], {
 		cwd: repository,
 		encoding: "utf8",
 		env: { ...process.env, SRO_CHECK_FORCE: "1" }

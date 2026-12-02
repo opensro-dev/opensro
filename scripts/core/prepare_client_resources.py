@@ -270,7 +270,3 @@ def extract_selected(extracted: Path, selected: list[str], ffmpeg) -> None:
 		log(f"  {len(record['tracks'])} tracks, {converted} converted")
 
 	log("Preparation complete. Next: pnpm assets doctor")
-
-
-if __name__ == "__main__":
-	main()

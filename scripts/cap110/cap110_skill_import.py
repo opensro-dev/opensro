@@ -236,7 +236,3 @@ def main():
 		print(f"Trainable: {summary['learnableRanks']}; chain-sub: {summary['chainSubRanks']}; "
 			f"new groups: {len(summary['newGroupIds'])}")
 		print(f"Report: {args.output_extracted / REPORT_NAME}")
-
-
-if __name__ == "__main__":
-	main()

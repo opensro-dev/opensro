@@ -100,7 +100,3 @@ def main():
 	result = read_trophies(args.shard, set(KINDS))
 	write_json(args.output, result)
 	print("fixed", len(result["fixed"]))
-
-
-if __name__ == "__main__":
-	main()

@@ -877,7 +877,3 @@ def main():
 			f"existing: {len(summary.get('existing', []))}; deferred: {len(summary.get('deferred', []))}; skipped: {len(summary.get('skipped', []))}")
 		for kind in added:
 			print(f"  added {kind['family']} ({kind['kind']}, levels {kind['levels']}, scrolls {kind['scrolls']}, needs {kind['needs']})")
-
-
-if __name__ == "__main__":
-	main()

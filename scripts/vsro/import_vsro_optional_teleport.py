@@ -211,7 +211,3 @@ def main():
 	output = args.output_root
 	rows = import_optional_teleport(media, output)
 	print(f"[vsro-optional-teleport] wrote {len(rows)} row(s) to {output / OUTPUT_NAME}")
-
-
-if __name__ == "__main__":
-	main()

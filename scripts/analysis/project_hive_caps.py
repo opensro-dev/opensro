@@ -41,7 +41,10 @@ def project(rows, world_codes):
     return '\n'.join(sorted(output))+'\n'
 
 
-if __name__ == '__main__':
+# ================
+# main
+# ================
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path)
     parser.add_argument('output', type=Path)

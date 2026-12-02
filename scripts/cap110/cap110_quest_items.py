@@ -183,7 +183,3 @@ def main():
 		tables.require_vsro_pin(args.vsro_root, tuple(item_import.FOLDERS))
 	summary = add_quest_items(args.vsro_root, args.native_extracted, args.output)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))
-
-
-if __name__ == "__main__":
-	main()

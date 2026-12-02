@@ -140,7 +140,3 @@ def main():
 	result = read_rewards(args.vsro, lambda code: code in KINDS)
 	write_json(args.output, result)
 	print("fixed", len(result["fixed"]), "random", len(result["random"]), "groups", len(result["groups"]))
-
-
-if __name__ == "__main__":
-	main()

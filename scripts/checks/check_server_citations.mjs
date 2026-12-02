@@ -50,7 +50,7 @@ const LEDGER_NAME = "server-citations-baseline.txt";
 const BASELINE_HEADER = [
 	"# Server Go files that still cite the reference server by name or address (#1701, #1883).",
 	"# Format: `<path> <count>`. This ledger may only shrink; run",
-	"# `node scripts/checks/check_server_citations.mjs --update` after rewording a file."
+	"# `pnpm task check:server-citations -- --update` after rewording a file."
 ];
 
 // The reference server's class and function prefixes, as [length, sha256]
@@ -191,7 +191,7 @@ export const CLIENT_SYMBOLS = [
 const RATCHET_WORDS = {
 	introduce: "reference-server class or function names or addresses",
 	ledger: LEDGER_NAME,
-	updateCommand: "node scripts/checks/check_server_citations.mjs --update"
+	updateCommand: "pnpm task check:server-citations -- --update"
 };
 
 const GO_SOURCE = /^apps\/server\/.*\.go$/;
@@ -398,7 +398,7 @@ function trackedServerSources() {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const baseline = existsSync( baselinePath ) ? parseBaseline( readFileSync( baselinePath, "utf8" ) ) : new Map();
 	const matches = createCitationMatcher();
@@ -439,8 +439,4 @@ function main() {
 	process.stdout.write(
 		`server-citations: ${activeBaseline.size} file(s) (${total} citation(s)) remain in the baseline ledger\n`
 	);
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	main();
 }

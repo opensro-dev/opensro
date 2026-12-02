@@ -22,7 +22,6 @@ in the checkout.
 */
 
 import { commandTask } from "./define.mjs";
-import { isMainScript } from "../build/shared/fsUtils.mjs";
 
 export const RELEASE_MANIFEST_FORMAT = "sro-release-manifest";
 export const RELEASE_MANIFEST_VERSION = 1;
@@ -93,7 +92,7 @@ export const RELEASE_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/tasks/release.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/tasks/release.mjs" ]
 	} ),
 	commandTask( {
 		name: "release:extracted-root",
@@ -107,6 +106,13 @@ export const RELEASE_TASKS = [
 	} )
 ];
 
-if ( isMainScript( import.meta.url ) ) {
+/*
+================
+main
+
+Prints the manifest, alone on stdout (release:manifest).
+================
+*/
+export function main() {
 	process.stdout.write( JSON.stringify( RELEASE_MANIFEST, null, "\t" ) + "\n" );
 }

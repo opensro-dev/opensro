@@ -190,7 +190,3 @@ def main():
 	)
 	print(f"{len(layouts)} later event layout(s) and {images_written} image(s) written; "
 		"run pnpm assets repack")
-
-
-if __name__ == "__main__":
-	main()

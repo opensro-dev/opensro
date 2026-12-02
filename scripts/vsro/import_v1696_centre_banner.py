@@ -79,7 +79,3 @@ def main( argv=None ):
 	parser.add_argument( "--v1696-root", required=True, help=f"Pinned v1.696 client folder ({build_env.V1696_ROOT_ENV})" )
 	args = parser.parse_args( argv )
 	publish( args.v1696_root )
-
-
-if __name__ == "__main__":
-	main()

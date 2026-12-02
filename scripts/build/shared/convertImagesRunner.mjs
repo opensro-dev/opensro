@@ -86,8 +86,8 @@ spawnPython
 */
 function spawnPython( args, env ) {
 	return new Promise( ( resolve ) => {
-		const [{ command, args: prefix }] = pythonAttempts( [] );
-		const child = spawn( command, [ ...prefix, CONVERT_IMAGES_SCRIPT, ...args ], { stdio: "inherit", env } );
+		const [{ command, args: pythonArgs }] = pythonAttempts( [ CONVERT_IMAGES_SCRIPT, ...args ] );
+		const child = spawn( command, pythonArgs, { stdio: "inherit", env } );
 		let settled = false;
 		const settle = ( status ) => {
 			if ( settled ) return;

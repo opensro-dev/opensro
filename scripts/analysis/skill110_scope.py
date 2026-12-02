@@ -221,7 +221,3 @@ def main():
 	for mastery in report["masteries"]:
 		print(f"   {mastery['id']:4d} {mastery['race']:6s} {mastery['line']:10s} {mastery['ranks']:3d} ranks to level {mastery['maxLevel']}")
 	print(f"Report: {args.output}")
-
-
-if __name__ == "__main__":
-	main()

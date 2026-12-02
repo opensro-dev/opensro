@@ -127,7 +127,7 @@ function listProblem( files, message ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const unformatted = unformattedFiles();
 	const baseline = readBaseline();
@@ -154,13 +154,13 @@ function main() {
 	if ( !update && formatted.length > 0 ) {
 		problems.push( listProblem(
 			formatted,
-			"baseline entr(ies) are already formatted; run `node scripts/checks/check_formatting.mjs --update`"
+			"baseline entr(ies) are already formatted; run `pnpm task check:format -- --update`"
 		) );
 	}
 	if ( !update && missing.length > 0 ) {
 		problems.push( listProblem(
 			missing,
-			"baseline entr(ies) name missing files; run `node scripts/checks/check_formatting.mjs --update`"
+			"baseline entr(ies) name missing files; run `pnpm task check:format -- --update`"
 		) );
 	}
 
@@ -172,5 +172,3 @@ function main() {
 		`format: ${unformatted.size} file(s) remain in the baseline ledger; no new unformatted files\n`
 	);
 }
-
-main();

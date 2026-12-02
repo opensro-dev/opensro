@@ -55,7 +55,8 @@ def render(design):
 # ================
 # main
 # ================
-def main(argv):
+def main(argv=None):
+	argv = sys.argv[1:] if argv is None else argv
 	check = "--check" in argv
 	design = json.loads((ROOT / SOURCE).read_text(encoding="utf-8"))
 	validate(design)
@@ -72,7 +73,3 @@ def main(argv):
 		print("pet design out of date; run python scripts/tools/pet_design_export.py: " + ", ".join(stale))
 		return 1
 	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main(sys.argv[1:]))

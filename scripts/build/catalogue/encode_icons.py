@@ -39,6 +39,3 @@ def main():
 		pairs = json.load( listing )
 	cache = sys.argv[2] if len( sys.argv ) > 2 else None
 	print( json.dumps( encode_pairs( pairs, encode_icon, ICON_SETTINGS, cache ) ) )
-
-if __name__ == "__main__":
-	main()

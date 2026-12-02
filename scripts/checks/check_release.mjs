@@ -52,12 +52,10 @@ function checkClientProtocol() {
 main
 ================
 */
-function main() {
+export function main() {
 	const problem = checkClientProtocol();
 	if ( problem ) {
 		console.error( "release protocol: " + problem );
 		process.exitCode = 1;
 	}
 }
-
-main();

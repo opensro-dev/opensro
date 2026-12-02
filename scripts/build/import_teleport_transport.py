@@ -116,7 +116,3 @@ def main():
 	formatted = subprocess.run(["gofmt"], input="\n".join(lines).encode("utf-8"), capture_output=True, check=True)
 	args.output.write_bytes(formatted.stdout)
 	print(f"Generated {len(merged)} teleport links, {sum(merged.values())} refuse a transport")
-
-
-if __name__ == "__main__":
-	main()

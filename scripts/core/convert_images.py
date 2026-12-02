@@ -102,9 +102,9 @@ class ImageAsset:
 
 
 # ================
-# main
+# convert
 # ================
-def main() -> int:
+def convert() -> int:
     start = time.monotonic()
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -672,6 +672,12 @@ def run_ffmpeg(source: Path, output: Path) -> None:
         raise RuntimeError(result.stderr.strip() or f"ffmpeg failed with {result.returncode}")
 
 
-if __name__ == "__main__":
+# ================
+# main
+#
+# The conversion under the generated-assets lock: a full build or another
+# conversion in any worktree may be writing the same intermediate tree.
+# ================
+def main() -> int:
     with generated_assets_lock("image conversion"):
-        raise SystemExit(main())
+        return convert()

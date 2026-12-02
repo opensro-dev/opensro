@@ -94,7 +94,3 @@ def main():
 	output = args.output_root
 	files = import_item_glow(media, output)
 	print(f"[vsro-item-glow] copied {len(files)} table(s) to {output}")
-
-
-if __name__ == "__main__":
-	main()

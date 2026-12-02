@@ -164,7 +164,3 @@ def snapshot_sql(quests, sql):
 		if code in rewards["quests"]:
 			rewards["quests"][code]["items"].append({"choice": int(row[2]), "item": row[3], "count": int(row[7])})
 	(DATA / "sql-rewards-source.json").write_text(json.dumps(rewards, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-
-
-if __name__ == "__main__":
-	main()

@@ -292,7 +292,7 @@ export const ASSET_TASKS = [
 		requires: [ "generated-assets" ],
 		timeoutClass: "medium",
 		command: "node",
-		args: [ "scripts/checks/check_build_footprint.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_build_footprint.mjs" ]
 	} ),
 	commandTask( {
 		name: "assets:check:integrity",

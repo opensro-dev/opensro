@@ -165,7 +165,3 @@ def main():
 	catalog.parent.mkdir(parents=True, exist_ok=True)
 	catalog.write_text(json.dumps(dungeon_catalog(tiles), separators=(",", ":")), encoding="utf-8", newline="\n")
 	print(f"{len(tiles)} later dungeon minimap tile(s) written; run pnpm assets repack")
-
-
-if __name__ == "__main__":
-	main()

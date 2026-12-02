@@ -487,5 +487,8 @@ def add_muhan(native, out, v1696_root=None, source_root=None):
 		lambda: add_monsters(v1696_root, native, out, source_root))
 
 
-if __name__ == "__main__":
+# ================
+# main
+# ================
+def main():
 	later_world_import.monster_import_main(__doc__, add_monsters, SOURCE_ENV)

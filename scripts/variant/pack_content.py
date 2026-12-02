@@ -236,7 +236,3 @@ def main():
 	if args.report:
 		args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 		print(f"Report: {args.report}")
-
-
-if __name__ == "__main__":
-	main()

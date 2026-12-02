@@ -115,7 +115,3 @@ def main():
 	lines.extend(["}", ""])
 	args.output.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 	print(f"Generated {len(climates)} climates and {len(regions)} region climates")
-
-
-if __name__ == "__main__":
-	main()

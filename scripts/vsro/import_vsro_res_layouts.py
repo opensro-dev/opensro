@@ -173,7 +173,3 @@ def main():
 	index = {"layouts": list(LAYOUTS), "published": published}
 	index_path.write_text(json.dumps(index, indent="\t") + "\n", encoding="utf-8")
 	print(f"{len(LAYOUTS)} res_ui layout(s) and {len(published) - len(LAYOUTS)} image(s) imported")
-
-
-if __name__ == "__main__":
-	main()

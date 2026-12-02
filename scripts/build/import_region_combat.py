@@ -117,7 +117,3 @@ def main():
 	if args.client_output:
 		args.client_output.write_text("\n".join(client_lines(digest, len(regions), ranges)), encoding="utf-8", newline="\n")
 	print(f"Generated {len(regions)} region permissions")
-
-
-if __name__ == "__main__":
-	main()

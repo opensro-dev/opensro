@@ -264,7 +264,7 @@ function printReport( measured ) {
 main
 ================
 */
-async function main( argv ) {
+export async function main( argv ) {
 	const update = argv.includes( "--update" );
 	const manifest = JSON.parse( await readFile( clientPublicPath( "assets", "packs", "manifest.json" ), "utf8" ) );
 	const measured = await measureFootprint( { generatedRoot: GENERATED_ROOT, stateRoot: BUILD_STATE_ROOT, manifest } );
@@ -310,8 +310,4 @@ async function main( argv ) {
 	}
 	console.log( "footprint: within the ledger" );
 	return 0;
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	process.exitCode = await main( process.argv.slice( 2 ) );
 }

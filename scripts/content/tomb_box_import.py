@@ -166,7 +166,3 @@ def main():
 	args = parser.parse_args()
 	env = {**os.environ, FLAG: "on"}
 	print(json.dumps(add_tomb_boxes(args.vsro_root, args.native_extracted, args.output, env), indent=2))
-
-
-if __name__ == "__main__":
-	main()

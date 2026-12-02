@@ -424,7 +424,3 @@ def main():
 		changed.append("png")
 	status = "+".join(changed) if changed else "unchanged"
 	print(f"Built native UI font atlas ({status}): {json_path} + {image_path} ({image.width}x{image.height})")
-
-
-if __name__ == "__main__":
-	main()

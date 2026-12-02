@@ -137,7 +137,3 @@ def main():
 	parser.add_argument("--source-root")
 	args = parser.parse_args()
 	print(json.dumps(add_constantinople(args.native_extracted, args.output, args.source_root), indent=2))
-
-
-if __name__ == "__main__":
-	main()

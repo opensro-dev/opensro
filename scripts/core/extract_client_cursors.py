@@ -184,7 +184,3 @@ def main() -> int:
     available = sorted(resource_entries(pe, RT_GROUP_CURSOR).keys())
     print(f"available group-cursor ids: {[hex(i) for i in available]}")
     return 1 if failures else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

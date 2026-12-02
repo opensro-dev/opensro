@@ -459,7 +459,3 @@ def main():
 			OUTPUT.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(data)
 	print("Loot catalogs verified" if args.check else "Loot catalogs generated")
-
-
-if __name__ == "__main__":
-	main()

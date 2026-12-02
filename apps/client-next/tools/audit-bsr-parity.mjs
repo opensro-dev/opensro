@@ -8,7 +8,7 @@ import { parseCharacterBsr } from "../../../scripts/build/char/formats.mjs";
 import { entitySource } from "../../../scripts/build/char/publishEntityBsrModifiers.mjs";
 import { readPublishedAssetBytesSync, readPackedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
 import { npcManifestModels } from "../../../scripts/build/shared/npcManifest.mjs";
-import { pythonEnvironment, pythonExecutable } from "../../../scripts/build/shared/pythonRun.mjs";
+import { pythonEnvironment, pythonExecutable, pythonScriptArgs } from "../../../scripts/build/shared/pythonRun.mjs";
 import { isOwnedModel } from "../../../scripts/build/char/ownedModels.mjs";
 import { bakeTables, skillScopedAnimationSets } from "../../../scripts/build/char/npcResourceBake.mjs";
 import { UNSELECTABLE_STATE_ID } from "../../../scripts/build/char/authoredAnimationBindings.mjs";
@@ -304,9 +304,12 @@ if ( process.argv.includes( "--verify" ) ) {
 		error: transforms.error?.message
 	} );
 	if ( transforms.status !== 0 ) report.issues.push( { reason: "original particle transform verification failed" } );
-	for ( const script of [ "../../scripts/analysis/verify_particle_archive.py", "tools/verify-native-bsr.py" ] ) {
+	// The archive check is a scripts/ module (core/run.py runs it), named by
+	// its absolute path; the native check is the client tools' own script.
+	const archiveCheck = path.resolve( root, "..", "..", "scripts", "analysis", "verify_particle_archive.py" );
+	for ( const script of [ archiveCheck, "tools/verify-native-bsr.py" ] ) {
 		const python = pythonExecutable();
-		const result = spawnSync( python.command, [ ...python.args, script ], {
+		const result = spawnSync( python.command, [ ...python.args, ...pythonScriptArgs( [ script ] ) ], {
 			cwd: root,
 			env: pythonEnvironment(),
 			encoding: "utf8",
@@ -316,7 +319,11 @@ if ( process.argv.includes( "--verify" ) ) {
 			path.join( output, path.basename( script ) + ".log" ),
 			(result.stdout ?? "") + (result.stderr ?? "")
 		);
-		report.nativeChecks.push( { script, exit: result.status, error: result.error?.message } );
+		report.nativeChecks.push( {
+			script: path.relative( root, script ).split( path.sep ).join( "/" ),
+			exit: result.status,
+			error: result.error?.message
+		} );
 		if ( result.status !== 0 ) {
 			report.issues.push( { reason: "original archive/machine verification failed", script } );
 		}

@@ -91,7 +91,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_release.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_release.mjs" ]
 	} ),
 	pipelineTask( {
 		name: "check",
@@ -128,7 +128,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_source_file_size.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_source_file_size.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:generated-root",
@@ -138,7 +138,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_generated_root.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_generated_root.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:python-imports",
@@ -148,7 +148,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_python_imports.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_python_imports.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:later-table-reads",
@@ -159,7 +159,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_later_table_reads.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_later_table_reads.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:world-space",
@@ -169,7 +169,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_world_space.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_world_space.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:plane-branches",
@@ -179,7 +179,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_plane_branches.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_plane_branches.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:server-citations",
@@ -189,7 +189,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_server_citations.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_server_citations.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:doc-links",
@@ -199,7 +199,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_doc_links.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_doc_links.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:doc-commands",
@@ -209,7 +209,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_doc_commands.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_doc_commands.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:published-reads",
@@ -219,7 +219,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_published_reads.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_published_reads.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:source-encoding",
@@ -229,7 +229,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_source_encoding.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_source_encoding.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:shared-fixtures",
@@ -239,7 +239,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_shared_fixtures.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_shared_fixtures.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:format",
@@ -249,7 +249,7 @@ export const CHECK_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/checks/check_formatting.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_formatting.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:precompressed",
@@ -259,7 +259,7 @@ export const CHECK_TASKS = [
 		requires: [ "generated-assets" ],
 		timeoutClass: "medium",
 		command: "node",
-		args: [ "scripts/checks/check_precompressed_freshness.mjs" ]
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_precompressed_freshness.mjs" ]
 	} ),
 	commandTask( {
 		name: "check:scripts",
@@ -313,6 +313,7 @@ export const CHECK_TASKS = [
 		command: "node",
 		// Skipped when nothing it reads changed since its last pass (run_if_changed.mjs).
 		args: [
+			"scripts/lib/runMain.mjs",
 			"scripts/checks/run_if_changed.mjs",
 			// Its inputs are the "server" set (scripts/data/input-sets.json).
 			"server",

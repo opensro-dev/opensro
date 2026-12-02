@@ -253,7 +253,3 @@ def main():
 	out.write_bytes(body)
 	print(f"title_import: wrote {count} titles to {out}; {len(unresolved)} unresolved SN codes left out")
 	return 0
-
-
-if __name__ == "__main__":
-	raise SystemExit(main())

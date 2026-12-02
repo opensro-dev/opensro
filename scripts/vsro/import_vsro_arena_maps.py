@@ -277,7 +277,3 @@ def main():
 	for page_set, rows, captions, strings, signs in sets:
 		write_catalog(page_set, rows, captions, strings, signs)
 		print(f"{len(rows)} {page_set.name} page(s) and {len(signs)} sign(s) imported")
-
-
-if __name__ == "__main__":
-	main()

@@ -621,7 +621,3 @@ def main():
 	print(f"Archive: {args.output} ({report['files']} entries, {report['bytes']} bytes)")
 	print(f"sha256: {report['sha256']}")
 	print(f"Pin it as scripts/data/avatars_archive_pins.json: {{\"format\": \"{importer.AVATARS_PIN_FORMAT}\", \"sha256\": \"{report['sha256']}\"}}")
-
-
-if __name__ == "__main__":
-	main()

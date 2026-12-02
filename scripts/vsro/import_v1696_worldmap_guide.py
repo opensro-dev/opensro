@@ -462,7 +462,3 @@ def main():
 	CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 	print(f"World map guide: {len(catalog['monsters'])} monster row(s), {len(catalog['areas'])} area row(s), "
 		f"{written} mask(s), {missing} missing tile(s)")
-
-
-if __name__ == "__main__":
-	main()

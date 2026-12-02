@@ -138,7 +138,3 @@ def main(argv=None):
 	args.output.write_text(snapshot_text(sources, rows), encoding="utf-8", newline="\n")
 	print(f"{len(rows)} rows -> {args.output}")
 	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main())
