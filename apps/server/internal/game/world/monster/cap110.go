@@ -304,7 +304,7 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 	if skipped > 0 {
 		log.Printf("%s: %d authored nest(s) held back by their admission flag (port-only)", rules.Label, skipped)
 	}
-	result := TemplateFromParts(template.Refs, nests)
+	result := TemplateFromParts(template.Refs, nests).withTempleEntry(template)
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	result.EvidenceMatches = template.EvidenceMatches
 	return result, nil

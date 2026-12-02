@@ -4,7 +4,8 @@
 import_vsro_dungeon_maps.py - the later client's dungeon pages for the M map
 
 The v1.150 archives have no dungeon world map. The pinned VSRO client has the
-whole system: worldmap_mapinfo.txt's Dungeonmap section (one row per floor),
+whole system: worldmap_mapinfo.txt's Dungeonmap section (one row per floor,
+Donwhang Stone Cave, the six Ch'in Tomb floors and Flame Mountain's one),
 interface/worldmap/dungeon's tiles, worldmap_localinfo.txt's room names
 and gate signs with their destinations, textzonename.txt's page titles
 (the floor's region: "Underground Level 1 of Tomb of Qin-Shi") and
@@ -12,9 +13,11 @@ textuisystem.txt's monster level note the page foot shows. The v1.150 text
 has neither: its zone rows name the tomb floors "Ch'in Tomb B1", and it has
 no world map level filter. This tool stitches each floor's tiles
 into one page image, so the M window shows a floor at once rather than tile by
-tile, and writes one catalogue, later-dungeon-map.json. The asset build runs
-this step when SRO_VSRO_ROOT names the pinned archive (#2956), so a build on
-a machine with the archive publishes the pages on its own; run this by hand
+tile, and writes one catalogue, later-dungeon-map.json. It publishes the
+dungeons this port has: Donwhang Stone Cave, the six Ch'in Tomb floors and
+Flame Mountain, the Forgotten World's dungeon (region 32786). The asset build
+runs this step when SRO_VSRO_ROOT names the pinned archive (#2956), so a build
+on a machine with the archive publishes the pages on its own; run this by hand
 only to refresh a built tree without one, and follow it with
 `pnpm assets repack`: the client loads published assets only. No
 retail art or table is committed to Git.
@@ -51,9 +54,10 @@ UI_TEXT = "textuisystem.txt"
 # The page foot's note: the later client's world map level filter.
 MONSTER_LEVEL_NOTE = "UIIT_STT_WORLDMAP_LEVEL_MONSTER_LIST"
 DUNGEON_SECTION = "#section\tDungeonmap"
-# Donwhang Stone Cave and the six Ch'in Tomb floors: the rows this port has.
-FIRST_MAP_ID = 2001
-LAST_MAP_ID = 2010
+# The Dungeonmap rows this port has: Donwhang Stone Cave and the six Ch'in
+# Tomb floors (2001-2010), and Flame Mountain (2019, the Forgotten World's
+# dungeon, region 32786). The other Dungeonmap rows stay out.
+PORTED_MAP_IDS = frozenset(range(2001, 2011)) | {2019}
 KOREAN_COLUMN = 2
 LABEL_ROW = "1"
 SIGN_ROW = "2"
@@ -82,7 +86,7 @@ def map_rows(lines):
 		cells = line.split("\t")
 		if line.startswith("//") or not cells[0].isdigit():
 			continue
-		if not FIRST_MAP_ID <= int(cells[0]) <= LAST_MAP_ID:
+		if int(cells[0]) not in PORTED_MAP_IDS:
 			continue
 		rows.append({
 			"id": int(cells[0]),

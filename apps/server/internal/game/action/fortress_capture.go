@@ -321,13 +321,15 @@ func (rt *Runtime) finishFortressWar(division string, nowMs int64) []simulation.
 ================
 settleFortressWar
 
-One fortress's war end: the holder occupies it, its structures are
-reinstalled, and a change of hands is announced.
+One fortress's war end: the holder occupies it, the attackers' camps
+go, its structures are reinstalled, and a change of hands is announced.
 ================
 */
 func (rt *Runtime) settleFortressWar(division string, definition instance.Definition, fortressID uint32, nowMs int64) []simulation.DivisionFrames {
 	owner, changed := rt.Fortresses.FinishWar(division, fortressID)
-	rt.Monsters.ReinstallStructures(division, instance.Pack(definition.ID, portalWorldLayer), nowMs)
+	world := instance.Pack(definition.ID, portalWorldLayer)
+	rt.clearFortressCamps(division, fortressID, world, nowMs)
+	rt.Monsters.ReinstallStructures(division, world, nowMs)
 	rt.forceFortressSave(division)
 	if changed && owner != 0 {
 		return rt.conquestFrames(division, fortressID, owner)

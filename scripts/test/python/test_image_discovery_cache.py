@@ -12,6 +12,7 @@ SCRATCH (as test_image_conversion_jobs.py).
 
 ===========================================================================
 """
+import atexit
 import importlib
 import os
 from pathlib import Path
@@ -24,6 +25,9 @@ import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.p
 import sro_paths  # noqa: E402
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-discovery-"))
+# Removed at exit even when no test here runs: discover imports this module
+# for every filtered or sharded run, and tearDownClass runs only with the class.
+atexit.register(shutil.rmtree, SCRATCH, True)
 SCRATCH_ENV = {"SRO_GAME_ROOT": str(SCRATCH / "game"), "SRO_GENERATED_ROOT": str(SCRATCH / "generated")}
 DDJ_HEADER = b"JMXVDDJ 1000" + b"\0" * 8
 convert_images = None

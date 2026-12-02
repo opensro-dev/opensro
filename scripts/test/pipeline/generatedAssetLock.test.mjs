@@ -31,14 +31,16 @@ const EXPIRED_CLAIM_AGE_MS = 60000;
 const DELAYED_ENTRY_MS = 6000;
 // The caller's generated-root override would point every child at the real tree.
 const LOCK_ENV = [ "SRO_REBUILD_LOCK_NAME", "SRO_REBUILD_LOCK_TOKEN", "SRO_REBUILD_LOCK_DIR", "SRO_GENERATED_ROOT" ];
-// The lock owners and the generated-root owners they resolve the tree through.
+// The lock owners, the generated-root owners they resolve the tree through,
+// and the run-temp owner rebuildLock.mjs opens a run with.
 const LOCK_SOURCES = [
 	"rebuildLock.mjs",
 	"rebuildLockCli.mjs",
 	"rebuild_lock.py",
 	"sro_paths.py",
 	"checkout_root.py",
-	"lib/generatedRoot.mjs"
+	"lib/generatedRoot.mjs",
+	"lib/runTemp.mjs"
 ];
 const NODE_DRIVER = `
 const { withGeneratedAssetsLock } = await import('./scripts/rebuildLock.mjs');
