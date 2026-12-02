@@ -123,9 +123,14 @@ SOURCES = (VSRO_SOURCE, V1696_SOURCE, ARCHIVE_SOURCE, INFERRED_SOURCE)
 # each mapped to the key whose row is its title. v1.696 names its Dark
 # Griffin event scroll SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A; every other event
 # scroll shares its twin's key, here SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A.
-# Inferred: the doubled underscore is a source typo. The table names each
-# typo, so a new one still stops the title check instead of being healed.
-NAME_KEY_TYPOS = {"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"}
+# Its description key carries the same doubled underscore (#4859), so
+# the _TT_DESC pair stands here too. Inferred: the doubled underscore
+# is a source typo. The table names each typo, so a new one still stops
+# the title check instead of being healed.
+NAME_KEY_TYPOS = {
+	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A",
+	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC",
+}
 EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_")
 # A developer's test row (v1.696 COS_T_BEHEMOTH_TEST: no scroll, a copy
 # of the Behemoth) is no kind at all (mall_avatar_import's _TEST rule).
@@ -498,17 +503,26 @@ def _manifest_with(output, manifest_name, shard):
 #
 # Name text for the imported kinds: rows the later object table carries
 # under the kinds' name keys, appended to the staging name table where
-# the native one lacks them. A key NAME_KEY_TYPOS lists, with no row of
-# its own, takes the row of the key the table maps it to (reported as
-# nameTextTypos). Missing keys are reported, not fatal (a kind whose name never arrived is still listed
-# for the follow-up).
+# the native one lacks them. The scrolls' description keys merge in the
+# same pass (#4859): a tooltip names its scroll through the name row
+# and describes it through the _TT_DESC row, and asking only for the
+# name left every imported scroll's description empty. A key
+# NAME_KEY_TYPOS lists, with no row of its own, takes the row of the key
+# the table maps it to (reported as nameTextTypos). Missing keys are
+# reported, not fatal (a kind whose name never arrived is still listed
+# for the follow-up). Descriptions are optional body text - the build's
+# title check excludes them by the same rule (itemNameCoverage.mjs) -
+# so a missing one is reported apart (missingDescText), never with the
+# names and never fatal.
 # ================
 def _merge_name_text(output, char_rows, item_rows, later_text, report):
 	name_path = safe_target(Path(output) / TEXT_ROOT, "textdataname.txt")
 	base = name_path.read_bytes() if name_path.exists() else b""
 	known = {row[1] for row in characters.translation_rows(base) if len(row) > 1}
 	wanted = ({row[characters.NAME_KEY_COLUMN] for row in char_rows if len(row) > characters.NAME_KEY_COLUMN}
-		| {row[items.NAME_KEY] for row in item_rows if len(row) > items.NAME_KEY}) - known
+		| {row[items.NAME_KEY] for row in item_rows if len(row) > items.NAME_KEY}
+		| {row[items.DESCRIPTION_KEY] for row in item_rows
+			if len(row) > items.DESCRIPTION_KEY and row[items.DESCRIPTION_KEY] != items.UNUSED}) - known
 	# later_text_row brings a v1.696 17-column row (text id after the
 	# service cell) to the VSRO layout this merge reads, as stage_kinds
 	# does; a VSRO row passes through unchanged.
@@ -524,7 +538,9 @@ def _merge_name_text(output, char_rows, item_rows, later_text, report):
 		write_atomically(name_path, characters.append_rows(base, texts))
 	if typos:
 		report["nameTextTypos"] = typos
-	report["missingNameText"] = sorted(wanted - {row[1] for row in texts})
+	missing = wanted - {row[1] for row in texts}
+	report["missingNameText"] = sorted(key for key in missing if not key.endswith("_TT_DESC"))
+	report["missingDescText"] = sorted(key for key in missing if key.endswith("_TT_DESC"))
 
 
 # ================

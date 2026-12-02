@@ -516,26 +516,37 @@ func (r *InviteRuntime) HonorPoints(divisionID string, character *enterworld.Cha
 
 /*
 ================
-SpendHonorPoints
+SpendHonorPointsInDoor
 
-Deducts cost honor points from a character's camp membership row and
-broadcasts 0x3AC5 status 5 flag 3 to all online camp members.
+Debits cost honor points from a character's camp membership row from
+inside the caller's store door (the Honor Shop's purchase door), so
+the payment commits with the goods or not at all. False changes
+nothing. The spend notice is the caller's post-commit step
+(NotifyHonorPointsSpent): a refused door must not announce a spend
+that never landed.
 ================
 */
-func (r *InviteRuntime) SpendHonorPoints(divisionID string, character *enterworld.Character, cost uint32) bool {
+func (r *InviteRuntime) SpendHonorPointsInDoor(divisionID string, character *enterworld.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
 	if r == nil || character == nil || r.deps == nil || r.deps.TrainingCampAuthority() == nil {
-		return false
+		return 0, nil, false
 	}
-	if cost == 0 {
-		return true
-	}
-	remaining, members, ok := r.deps.TrainingCampAuthority().SpendHonorPoints(divisionID, character.ID, cost)
-	if !ok {
-		return false
+	return r.deps.TrainingCampAuthority().SpendHonorPointsInDoor(divisionID, character.ID, cost)
+}
+
+/*
+================
+NotifyHonorPointsSpent
+
+Broadcasts 0x3AC5 status 5 flag 3 for a committed honor debit to all
+online camp members.
+================
+*/
+func (r *InviteRuntime) NotifyHonorPointsSpent(divisionID string, character *enterworld.Character, remaining uint32, members []domain.TrainingCampMemberRecord) {
+	if r == nil || character == nil {
+		return
 	}
 	memberGID := enterworld.ObjectIDForCharacter(character)
 	r.broadcastCampStatus(divisionID, members, EncodeCampMemberHonorUpdate3AC5(memberGID, remaining))
-	return true
 }
 
 /*

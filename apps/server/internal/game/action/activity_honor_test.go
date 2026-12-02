@@ -5,7 +5,7 @@ activity_honor_test.go - the action runtime under Activity Honor
 
 Port-only (SRO_ACTIVITY_HONOR). With a wallet, an honor purchase checks and
 debits the permanent currency inside its own door, never through the
-native post-commit spend; with an entitlement source, a scene going
+native camp spend; with an entitlement source, a scene going
 live reconciles the honor buffs. Without either (native), neither path
 runs.
 
@@ -70,9 +70,9 @@ func TestActivityHonorShopDebitsInsideTheDoor(t *testing.T) {
 	wallet := &recordingWallet{}
 	rt.HonorWallet = wallet
 	rt.HonorPoints = func(string, *domain.Character) uint32 { return uint32(wallet.balance) }
-	rt.SpendHonorPoints = func(string, *domain.Character, uint32) bool {
-		t.Fatal("the activity shop called the native post-commit spend")
-		return false
+	rt.SpendHonorPointsInDoor = func(string, *domain.Character, uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+		t.Fatal("the activity shop called the native in-door spend")
+		return 0, nil, false
 	}
 
 	wallet.balance = 30

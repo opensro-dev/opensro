@@ -19,10 +19,29 @@ owner decodes nothing more; see scripts/vsro/res_ui_layout.py).
 ===========================================================================
 */
 
-// The published texture/frame art lives here; stems stay below
-// interface/... (the import strips .ddj extensions and publishes
-// every named face with whichever variants the archive holds).
+// Published texture roots and the identity quad (importer PR #5137).
 export const RES_LAYOUT_IMAGE_ROOT = "/assets/images/Media_extracted/";
+export const RES_LAYOUT_V1696_IMAGE_ROOT = "/assets/images/v1696/";
+export const RES_LAYOUT_DEFAULT_UV = [ 0, 0, 1, 0, 1, 1, 0, 1 ] as const;
+// CNIFMinimap 0x7e46ac and CNIFMiniQuestWnd 173.
+const MINIMAP_RIGHT_OFFSET = 129, MINI_QUEST_RIGHT_OFFSET = 324;
+// CNIF2DAni 0x54d5b0 formats the one-based frame with %02d.
+const ANIMATION_FRAME_DIGITS = 2;
+// The three pieces CNIFBarWnd 0x538330 loads beside the stem (it names right, mid, then left).
+const BAR_PIECES = [ "left", "mid", "right" ] as const;
+// Four UV points and the rectangle each have a fixed importer shape (#5137).
+const UV_COMPONENTS = 8;
+const RECT_COMPONENTS = 4;
+// CNIFUnderMenuBar 0x7ed981 centres the bar in the viewport.
+const CENTRE_DIVISOR = 2;
+/*
+================
+ResLayoutSet
+
+The published legacy and optional v1.696 layout sets.
+================
+*/
+export type ResLayoutSet = "res-ui" | "res-ui-v1696";
 
 /*
 ================
@@ -42,6 +61,7 @@ export interface ResLayoutControl {
 	readonly type: number;
 	readonly className: string;
 	readonly rect: readonly [number, number, number, number];
+	readonly uv: readonly [number, number, number, number, number, number, number, number];
 	readonly frame: string;
 	readonly texture: string;
 	readonly text: string;
@@ -62,7 +82,9 @@ parent-before-child). Later code reads the graph only through here.
 */
 export interface ResLayout {
 	readonly format: "res-ui-layout";
-	readonly version: number;
+	readonly version: 1 | 2;
+	readonly reparented: readonly string[];
+	readonly imageRoot: string;
 	readonly name: string;
 	readonly root: ResLayoutControl;
 	readonly controls: Readonly<Record<string, ResLayoutControl>>;
@@ -72,9 +94,18 @@ export interface ResLayout {
 /*
 ================
 decodeResLayout
+
+Importer PR #5137 treats control keys as opaque strings: re-attached records
+use "<id>" or "<id>@<recordIndex>" (for example "16@57") and appear in
+reparented. V2 always includes uv, using [0,0,1,0,1,1,0,1] when absent in
+the record. Type-23 tree views may name comma-separated frame stems; this
+runtime does not draw those frames, which belong to their windows.
 ================
 */
-export function decodeResLayout( value: unknown ): ResLayout {
+export function decodeResLayout( value: unknown, imageRoot: string = RES_LAYOUT_IMAGE_ROOT ): ResLayout {
+	if ( imageRoot !== RES_LAYOUT_IMAGE_ROOT && imageRoot !== RES_LAYOUT_V1696_IMAGE_ROOT ) {
+		throw Error( "Invalid res layout image root" );
+	}
 	const record = ( v: unknown ): v is Record<string, unknown> =>
 		typeof v === "object" && v !== null && !Array.isArray( v );
 	const number = ( v: unknown ) => {
@@ -85,7 +116,7 @@ export function decodeResLayout( value: unknown ): ResLayout {
 		if ( typeof v !== "string" ) throw Error( "Invalid res layout string" );
 		return v;
 	};
-	if ( !record( value ) || value.format !== "res-ui-layout" || value.version !== 1 ) {
+	if ( !record( value ) || value.format !== "res-ui-layout" || (value.version !== 1 && value.version !== 2) ) {
 		throw Error( "Not a res_ui layout" );
 	}
 	// The root names a control by its key, as parent and children do
@@ -99,9 +130,10 @@ export function decodeResLayout( value: unknown ): ResLayout {
 	for ( const raw of value.controls ) {
 		if ( !record( raw ) ) throw Error( "Invalid res layout control" );
 		const rectValue = raw.rect;
-		if ( !Array.isArray( rectValue ) || rectValue.length !== 4 ) {
+		if ( !Array.isArray( rectValue ) || rectValue.length !== RECT_COMPONENTS ) {
 			throw Error( "Invalid res layout rect" );
 		}
+		const uv = decodeUv( raw.uv );
 		const key = string( raw.key );
 		const control: ResLayoutControl = {
 			key,
@@ -111,6 +143,7 @@ export function decodeResLayout( value: unknown ): ResLayout {
 			type: number( raw.type ),
 			className: string( raw.className ),
 			rect: [ number( rectValue[0] ), number( rectValue[1] ), number( rectValue[2] ), number( rectValue[3] ) ],
+			uv,
 			frame: string( raw.frame ),
 			texture: string( raw.texture ),
 			text: string( raw.text ),
@@ -137,7 +170,42 @@ export function decodeResLayout( value: unknown ): ResLayout {
 			throw Error( "Invalid res layout parent link in " + control.key );
 		}
 	}
-	return { format: "res-ui-layout", version: 1, name, root, controls, order };
+	const reparented = decodeReparented( value.reparented, controls, root );
+	return { format: "res-ui-layout", version: value.version, name, root, controls, order, reparented, imageRoot };
+}
+
+/*
+================
+decodeUv
+
+Older layouts omit UV; present values must contain four finite points.
+================
+*/
+function decodeUv( value: unknown ): ResLayoutControl["uv"] {
+	if ( value === undefined ) return RES_LAYOUT_DEFAULT_UV;
+	if (
+		!Array.isArray( value ) || value.length !== UV_COMPONENTS ||
+		value.some( v => typeof v !== "number" || !Number.isFinite( v ) )
+	) throw Error( "Invalid res layout uv" );
+	return value as unknown as ResLayoutControl["uv"];
+}
+/*
+================
+decodeReparented
+
+Importer-attached records must exist directly below the root.
+================
+*/
+function decodeReparented(
+	value: unknown,
+	controls: Readonly<Record<string, ResLayoutControl>>,
+	root: ResLayoutControl
+): readonly string[] {
+	if ( value === undefined ) return [];
+	if (
+		!Array.isArray( value ) || value.some( key => typeof key !== "string" || controls[key]?.parent !== root.key )
+	) throw Error( "Invalid res layout reparented" );
+	return value;
 }
 
 /*
@@ -148,11 +216,11 @@ The public image path for a texture/frame stem, or "" for none.
 Stems the import publishes never leave interface/... .
 ================
 */
-export function resLayoutImagePath( stem: string ): string {
+export function resLayoutImagePath( stem: string, root: string = RES_LAYOUT_IMAGE_ROOT ): string {
 	if ( !stem ) return "";
 	const cleaned = stem.toLowerCase().replace( /\.ddj$|\.png$/, "" ).replaceAll( "\\", "/" );
 	if ( !cleaned.startsWith( "interface/" ) ) throw Error( "Foreign res layout texture " + stem );
-	return RES_LAYOUT_IMAGE_ROOT + cleaned + ".png";
+	return root + cleaned + ".png";
 }
 
 /*
@@ -163,10 +231,10 @@ The nine image parts of a window frame stem: the left/up tile set
 the frame ring draws (foundation frame-ring's own order).
 ================
 */
-export function resLayoutFrameParts( frame: string ): readonly string[] {
+export function resLayoutFrameParts( frame: string, root: string = RES_LAYOUT_IMAGE_ROOT ): readonly string[] {
 	if ( !frame ) return [];
 	return [ "left_up", "right_up", "right_down", "left_down", "left_side", "mid_up", "right_side", "mid_down" ]
-		.map( part => resLayoutImagePath( frame + part ) );
+		.map( part => resLayoutImagePath( frame + part, root ) );
 }
 
 /*
@@ -179,7 +247,130 @@ the prefix is the stem's public path without an extension; passing
 resLayoutImagePath's ".png" path there names parts that do not exist.
 ================
 */
-export function resLayoutFramePrefix( frame: string ): string {
+export function resLayoutFramePrefix( frame: string, root: string = RES_LAYOUT_IMAGE_ROOT ): string {
 	if ( !frame ) return "";
-	return resLayoutImagePath( frame ).replace( /\.png$/, "" );
+	return resLayoutImagePath( frame, root ).replace( /\.png$/, "" );
+}
+
+/*
+================
+resLayoutUvRect
+
+The default quad leaves the existing image path unchanged.
+================
+*/
+export function resLayoutUvRect( uv: ResLayoutControl["uv"] ): readonly [number, number, number, number] | null {
+	if ( uv.every( ( value, i ) => value === RES_LAYOUT_DEFAULT_UV[i] ) ) return null;
+	return [ uv[0], uv[1], uv[4], uv[5] ];
+}
+/*
+================
+resLayoutGaugeQuad
+
+Inferred left-to-right clipping of the control-sized gauge art.
+================
+*/
+export function resLayoutGaugeQuad(
+	rect: readonly [number, number, number, number],
+	ratio: number,
+	uvRect: readonly [number, number, number, number] | null
+) {
+	const width = Math.trunc( rect[2] * (Number.isFinite( ratio ) ? Math.max( 0, Math.min( 1, ratio ) ) : 0) );
+	if ( !(width > 0) ) return null;
+	const uv = uvRect ?? [ 0, 0, 1, 1 ];
+	return {
+		rect: [ rect[0], rect[1], width, rect[3] ] as const,
+		uv: [ uv[0], uv[1], uv[0] + (uv[2] - uv[0]) * width / rect[2], uv[3] ] as const
+	};
+}
+/*
+================
+resLayoutBarParts
+
+CNIFBarWnd texture setter 0x538330 replaces the final piece name.
+================
+*/
+export function resLayoutBarParts(
+	stem: string,
+	root: string = RES_LAYOUT_IMAGE_ROOT
+): readonly [string, string, string] | null {
+	const base = stem.replace( /\.(ddj|png)$/i, "" ).replace( /(left|mid|right)$/i, "" );
+	if ( base === stem.replace( /\.(ddj|png)$/i, "" ) ) return null;
+	return [
+		resLayoutImagePath( base + BAR_PIECES[0] + ".ddj", root ),
+		resLayoutImagePath( base + BAR_PIECES[1] + ".ddj", root ),
+		resLayoutImagePath( base + BAR_PIECES[2] + ".ddj", root )
+	];
+}
+/*
+================
+resLayoutBarRects
+
+The middle stretch rather than tiling is inferred.
+================
+*/
+export function resLayoutBarRects(
+	rect: readonly [number, number, number, number],
+	leftWidth: number,
+	rightWidth: number
+) {
+	const [x, y, w, h] = rect;
+	return [ [ x, y, leftWidth, h ], [ x + leftWidth, y, Math.max( 0, w - leftWidth - rightWidth ), h ], [
+		x + w - rightWidth,
+		y,
+		rightWidth,
+		h
+	] ] as const;
+}
+/*
+================
+resLayoutAnimationFramePath
+
+CNIF2DAni 0x54d5b0 uses %s%02d.ddj, with one-based frames.
+================
+*/
+export function resLayoutAnimationFramePath(
+	stem: string,
+	frame: number,
+	root: string = RES_LAYOUT_IMAGE_ROOT
+): string {
+	if ( !stem || !Number.isFinite( frame ) || frame < 1 ) return "";
+	return resLayoutImagePath(
+		stem.replace( /\.(ddj|png)$/i, "" ) + String( Math.trunc( frame ) ).padStart( ANIMATION_FRAME_DIGITS, "0" ) +
+			".ddj",
+		root
+	);
+}
+/*
+================
+resLayoutFaceStem
+================
+*/
+export function resLayoutFaceStem( stem: string, on: boolean ): string {
+	return stem.replace( /_(off|on)(?=\.(?:ddj|png)$|$)/i, on ? "_on" : "_off" );
+}
+/*
+================
+ResLayoutAnchor
+================
+*/
+export type ResLayoutAnchor = "bottomCentre" | "topRight129" | "rightEdge324" | "free";
+/*
+================
+anchorResLayout
+
+Under-menu bar 0x7ed981 / 0x80aab7. Free returns the authored origin for
+windowPlacement.frame's default; below DESKTOP_WIDTH callers use fitUiGroup.
+================
+*/
+export function anchorResLayout(
+	layout: ResLayout,
+	rule: ResLayoutAnchor,
+	viewport: { readonly width: number; readonly height: number; }
+): readonly [number, number] {
+	const [x, y, w, h] = layout.root.rect;
+	if ( rule === "bottomCentre" ) return [ Math.trunc( (viewport.width - w) / CENTRE_DIVISOR ), viewport.height - h ];
+	if ( rule === "topRight129" ) return [ viewport.width - MINIMAP_RIGHT_OFFSET, 0 ];
+	if ( rule === "rightEdge324" ) return [ viewport.width - MINI_QUEST_RIGHT_OFFSET, y ];
+	return [ x, y ];
 }
