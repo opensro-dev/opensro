@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from vsro import import_v1696_resinfo as importer
-from vsro.import_v1696_worldmap_guide import english_text
+from vsro.v1696_media import english_text
 
 
 class ResinfoTest(unittest.TestCase):
@@ -95,17 +95,27 @@ class ResinfoTest(unittest.TestCase):
 				return [["1", "1", key] + [""] * 6 + [key] for key in importer.EXTRA_TEXT_KEYS]
 
 		archive = Archive()
-		refs = {"art": ["Interface\\WorldMap\\Present.DDJ", "INTERFACE\\Missing.DDJ"], "textKeys": []}
+		refs = {
+			"art": ["Interface\\WorldMap\\Present.DDJ", "INTERFACE\\Missing.DDJ"],
+			"textKeys": [],
+			"groups": [{"name": "Interface\\Frame_", "parts": ["Interface\\WorldMap\\Present.DDJ"]}],
+		}
 		cache = {"previous": "hash"}
 		with (
-			patch.object(importer, "publish_art", return_value=(["/image.png"], {"/image.png": "hash"}, 1)) as art,
+			patch.object(importer.art, "split_twins", return_value=(["interface/worldmap/present.ddj"], ["s"])) as twins,
+			patch.object(importer.art, "publish_art", return_value=(["/image.png"], 1)) as publish,
+			patch.object(importer.art, "prune_images", return_value=0) as prune,
+			patch.object(importer.art, "publish_json") as write,
+			patch.object(importer, "layout_step_published", return_value=["/layout.png"]),
 			patch.object(importer, "read_layouts", return_value=[]),
-			patch.object(importer, "write_json") as write,
 			contextlib.redirect_stdout(io.StringIO()),
 		):
 			result = importer.publish(archive, refs, cache)
-		self.assertEqual(art.call_args.args[1:], (["interface/worldmap/present.ddj"], cache))
-		self.assertEqual(result, {
-			"published": ["/image.png"], "missing": ["interface/missing.ddj"], "sources": {"/image.png": "hash"},
-		})
+		# Node's spelling is folded to the archive's keys before the split.
+		self.assertEqual(twins.call_args.args[1:], (
+			["interface/worldmap/present.ddj"], [("interface/frame_", {"interface/worldmap/present.ddj"})],
+		))
+		self.assertEqual(publish.call_args.args[1:], (["interface/worldmap/present.ddj"], cache))
+		self.assertEqual(prune.call_args.args, ({"/image.png", "/layout.png"}, cache))
+		self.assertEqual(result, {"published": ["/image.png"], "shared": ["s"], "missing": ["interface/missing.ddj"]})
 		self.assertEqual(set(write.call_args.args[1]), set(importer.EXTRA_TEXT_KEYS))

@@ -38,23 +38,18 @@ codename), so this importer pairs the n-th line with the n-th row.
 import argparse
 import json
 import mmap
-import os
 import struct
 from pathlib import Path
 
 from PIL import Image
 
-from content import later_tables
 from content import alexandria_npcs as characters
-from core import sro_pk2
 from core.convert_images import save_image_payload
-from vsro.import_vsro_alexandria import archive_index
 from vsro.import_vsro_tomb_minimap import ddj_payload
-from core.pin_file import require_pinned_archive
-from core.sro_paths import PUBLIC_ROOT, V1696_ARCHIVE_PINS
+from vsro.v1696_media import Archive, english_text, publish_if_changed, verify_media
+from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
-PIN_FILE = V1696_ARCHIVE_PINS
 CATALOG = PUBLIC_ROOT / "assets" / "data" / "worldmap-guide.json"
 IMAGES = PUBLIC_ROOT / "assets" / "images" / "Media_extracted" / "interface"
 MASK_DIR = "worldmap/guide-mask/"
@@ -100,66 +95,8 @@ ART = (
 
 
 #============================================================================
-# Archive
-#============================================================================
-
-
-# ================
-# verify_media
-#
-# The v1.696 Media.pk2 against its pin, before a byte of it is read.
-# ================
-def verify_media(root):
-	return require_pinned_archive(PIN_FILE, root, "Media", f"{build_env.V1696_ROOT_ENV} must be the pinned v1.696 client folder")
-
-
-# ================
-# Archive
-#
-# One open Media.pk2: its bytes and its lower-case path index.
-# ================
-class Archive:
-	def __init__(self, data):
-		self.data = data
-		self.index = archive_index(data)
-		self.tables = later_tables.Archive.media(data, self.index)
-
-	def has(self, path):
-		return path.lower() in self.index
-
-	def read(self, path):
-		entry = self.index.get(path.lower())
-		if entry is None:
-			raise SystemExit(f"Media.pk2 has no {path}")
-		return sro_pk2.payload(self.data, entry)
-
-	def table(self, name):
-		return self.tables.rows(name)
-
-	def sharded(self, name):
-		"""A table that is an index of shards (v1.696 text and character data)."""
-		return self.tables.rows(name, indexed_only=True)
-
-
-#============================================================================
 # Text and levels
 #============================================================================
-
-
-# ================
-# english_text
-#
-# key -> English of a v1.696 text table. Its rows carry a numeric id
-# after the service cell, the key in column 2 and English in column 9.
-# ================
-def english_text(rows):
-	out = {}
-	for row in rows:
-		if len(row) > 9 and row[0].strip() == "1" and row[1].strip().isdigit():
-			english = row[9].strip()
-			if english and english != "0":
-				out[row[2].strip()] = english
-	return out
 
 
 # ================
@@ -363,27 +300,6 @@ def write_mask(raw, colours, target):
 	image = Image.new("RGBA", (width, height), (255, 255, 255, 255))
 	image.putalpha(Image.frombytes("L", (width, height), alpha))
 	publish_if_changed(target, lambda staged: image.save(staged, "PNG"))
-
-
-# ================
-# publish_if_changed
-#
-# Writes one public file through write(staged path) and keeps the old file,
-# mtime and all, when the bytes are the same. The interface lane publishes
-# the native gd_contents_lamp and gd_index_button_open before this importer
-# replaces them, and its memo replays only while their size and mtime hold:
-# a rewrite of the same bytes reran that lane on every other build (r204m2,
-# "output .../gd_contents_lamp.png changed").
-# ================
-def publish_if_changed(target, write):
-	target.parent.mkdir(parents=True, exist_ok=True)
-	staged = target.with_name(target.stem + ".staged" + target.suffix)
-	write(staged)
-	if target.is_file() and target.read_bytes() == staged.read_bytes():
-		staged.unlink()
-		return False
-	os.replace(staged, target)
-	return True
 
 
 # ================

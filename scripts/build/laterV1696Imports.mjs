@@ -32,8 +32,10 @@ const INTERFACE_INDEX = "/assets/data/res-ui-v1696/index.json";
 const RESINFO_INDEX = "/assets/cif/layouts-v1696/index.json";
 // English text shared by the interface layouts.
 const INTERFACE_TEXT = "/assets/data/v1696-text/textuisystem.json";
-// Separate image root for textures changed at v1.150 paths.
+// Separate image root for textures changed at v1.150 paths, and the
+// v1.150 root a twin resolves to (scripts/vsro/v1696_interface_art.py).
 const V1696_IMAGE_ROOT = "/assets/images/v1696/";
+const V1150_IMAGE_ROOT = "/assets/images/Media_extracted/";
 // Public root for preprocessed resinfo layouts.
 const V1696_LAYOUT_ROOT = "/assets/cif/layouts-v1696/";
 // Stable archive source name recorded in each layout.
@@ -58,6 +60,44 @@ const V1696_MEDIA_ARCHIVE = "Media.pk2";
 const V1696_TEXT_SUFFIX = ".txt";
 // Published layout suffix.
 const V1696_JSON_SUFFIX = ".json";
+// An archive texture path, and the PNG the build publishes it as.
+const DDJ_PATTERN = /\.ddj$/i;
+const PNG_SUFFIX = ".png";
+
+/*
+================
+v1696ArchiveThere
+
+Whether SRO_V1696_ROOT names a folder holding Media.pk2: every v1.696
+step's one probe, before its plan decides.
+================
+*/
+async function v1696ArchiveThere( env ) {
+	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	if ( !root ) return false;
+	return stat( path.join( root, V1696_MEDIA_ARCHIVE ) ).then( entry => entry.isFile(), () => false );
+}
+
+/*
+================
+v1696ArchivePlan
+
+The plan the v1.696 steps share: skip with one line when SRO_V1696_ROOT is
+unset (naming what the build goes without) or holds no Media.pk2, else run
+the importer args( root ) names. The Collection Book's plan refuses instead,
+because its switch promises the book.
+================
+*/
+function v1696ArchivePlan( { env, archiveThere, label, without, args } ) {
+	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	if ( !root ) {
+		return { run: false, line: `${label}: skipped (SRO_V1696_ROOT is not set; ${without})` };
+	}
+	if ( !archiveThere ) {
+		return { run: false, line: `${label}: skipped (no ${V1696_MEDIA_ARCHIVE} under SRO_V1696_ROOT ${root})` };
+	}
+	return { run: true, root, args: args( root ) };
+}
 
 // The renewal M map's guide (issue #3387): its tables, the hunting
 // ground masks and the guide's own art, from the operator's pinned
@@ -74,17 +114,13 @@ prints. The importer verifies the archive against its pin first.
 ================
 */
 export function laterWorldMapGuideImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line: "Later world map guide: skipped (SRO_V1696_ROOT is not set; the M map guide stays empty)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later world map guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/vsro/import_v1696_worldmap_guide.py", "--v1696-root", root ] };
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later world map guide",
+		without: "the M map guide stays empty",
+		args: root => [ "scripts/vsro/import_v1696_worldmap_guide.py", "--v1696-root", root ]
+	} );
 }
 
 /*
@@ -99,11 +135,11 @@ export function laterWorldMapGuidePublicPaths( catalog ) {
 	const paths = [ LATER_WORLDMAP_GUIDE_CATALOG ];
 	if ( catalog && typeof catalog.imageRoot === "string" ) {
 		for ( const name of catalog.art ?? [] ) {
-			if ( typeof name === "string" && name ) paths.push( catalog.imageRoot + name + ".png" );
+			if ( typeof name === "string" && name ) paths.push( catalog.imageRoot + name + PNG_SUFFIX );
 		}
 		for ( const monster of catalog.monsters ?? [] ) {
 			for ( const tile of monster?.tiles ?? [] ) {
-				if ( typeof tile?.[2] === "string" && tile[2] ) paths.push( catalog.imageRoot + tile[2] + ".png" );
+				if ( typeof tile?.[2] === "string" && tile[2] ) paths.push( catalog.imageRoot + tile[2] + PNG_SUFFIX );
 			}
 		}
 	}
@@ -120,9 +156,7 @@ skipped with one line without the archive, as the steps above.
 ================
 */
 export async function importLaterWorldMapGuideStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+	const archiveThere = await v1696ArchiveThere( process.env );
 	const plan = laterWorldMapGuideImportPlan( process.env, archiveThere );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -155,17 +189,13 @@ laterMacroGuideImportPlan
 ================
 */
 export function laterMacroGuideImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line: "Later macro guide: skipped (SRO_V1696_ROOT is not set; the under-minimap macro icon stays missing)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later macro guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/vsro/import_v1696_macro_guide.py", "--v1696-root", root ] };
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later macro guide",
+		without: "the under-minimap macro icon stays missing",
+		args: root => [ "scripts/vsro/import_v1696_macro_guide.py", "--v1696-root", root ]
+	} );
 }
 
 /*
@@ -187,9 +217,7 @@ missing.
 ================
 */
 export async function importLaterMacroGuideStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+	const archiveThere = await v1696ArchiveThere( process.env );
 	const plan = laterMacroGuideImportPlan( process.env, archiveThere );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -274,11 +302,11 @@ export function laterCollectionBookPublicPaths( catalog ) {
 	const paths = [ LATER_COLLECTION_BOOK_CATALOG ];
 	for ( const item of catalog.items ) {
 		if ( typeof item?.bigIcon === "string" && item.bigIcon ) {
-			paths.push( imageRoot + item.bigIcon.replace( /\.ddj$/, ".png" ) );
+			paths.push( imageRoot + item.bigIcon.replace( DDJ_PATTERN, PNG_SUFFIX ) );
 		}
 	}
 	if ( typeof catalog.underbarIcon === "string" && catalog.underbarIcon ) {
-		paths.push( imageRoot + catalog.underbarIcon.replace( /\.ddj$/, ".png" ) );
+		paths.push( imageRoot + catalog.underbarIcon.replace( DDJ_PATTERN, PNG_SUFFIX ) );
 	}
 	return paths;
 }
@@ -294,9 +322,7 @@ importer runs.
 ================
 */
 export async function importLaterCollectionBookStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+	const archiveThere = await v1696ArchiveThere( process.env );
 	const plan = laterCollectionBookImportPlan( process.env, archiveThere );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -330,18 +356,13 @@ laterCentreBannerImportPlan
 ================
 */
 export function laterCentreBannerImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line:
-				"Later centre banner: skipped (SRO_V1696_ROOT is not set; the success announcements keep the notice plate)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later centre banner: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/vsro/import_v1696_centre_banner.py", "--v1696-root", root ] };
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later centre banner",
+		without: "the success announcements keep the notice plate",
+		args: root => [ "scripts/vsro/import_v1696_centre_banner.py", "--v1696-root", root ]
+	} );
 }
 
 /*
@@ -363,9 +384,7 @@ line; the HUD keeps the native notice plate when the art is missing.
 ================
 */
 export async function importLaterCentreBannerStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+	const archiveThere = await v1696ArchiveThere( process.env );
 	const plan = laterCentreBannerImportPlan( process.env, archiveThere );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -399,7 +418,39 @@ Map an authored DDJ path or frame prefix to the separate v1.696 art tree.
 ================
 */
 export function v1696ImagePublicPath( ddjPath ) {
-	return V1696_IMAGE_ROOT + normalizeAssetPath( ddjPath ).replace( /\.ddj$/i, ".png" );
+	return V1696_IMAGE_ROOT + normalizeAssetPath( ddjPath ).replace( DDJ_PATTERN, PNG_SUFFIX );
+}
+
+/*
+================
+v1696ArtPublicPath
+
+Where the client reads an authored DDJ path or frame prefix: the v1.150
+file when Python found it a twin (its stem is in shared), else the v1.696
+tree. Stems are v1696_interface_art.art_stem's: folded, no .ddj.
+================
+*/
+export function v1696ArtPublicPath( ddjPath, shared ) {
+	const stem = normalizeAssetPath( ddjPath ).replace( DDJ_PATTERN, "" );
+	if ( !shared.has( stem ) ) return v1696ImagePublicPath( ddjPath );
+	return V1150_IMAGE_ROOT + stem + (DDJ_PATTERN.test( ddjPath ) ? PNG_SUFFIX : "");
+}
+
+/*
+================
+v1696ResinfoRefs
+
+What the resinfo publisher reads: every expanded art path, every text key,
+and the groups (a frame prefix is named, since the client reaches its parts
+through it; a button's base is itself one of its parts).
+================
+*/
+export function v1696ResinfoRefs( staged ) {
+	const groups = [ ...staged.groups ].map( ( [base, parts] ) => ({
+		name: DDJ_PATTERN.test( base ) ? null : base,
+		parts
+	}) );
+	return { art: [ ...staged.art ], textKeys: [ ...staged.textKeys ], groups };
 }
 
 /*
@@ -411,21 +462,13 @@ otherwise return the single line explaining why the interface assets skip.
 ================
 */
 export function laterV1696ResLayoutsImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line:
-				"Later v1.696 interface layouts: skipped (SRO_V1696_ROOT is not set; the v1.696 interface option has no layouts or art)"
-		};
-	}
-	if ( !archiveThere ) {
-		return {
-			run: false,
-			line: `Later v1.696 interface layouts: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})`
-		};
-	}
-	return { run: true, root, args: [ V1696_LAYOUT_IMPORTER, "--v1696-root", root ] };
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later v1.696 interface layouts",
+		without: "the v1.696 interface option has no layouts or art",
+		args: root => [ V1696_LAYOUT_IMPORTER, "--v1696-root", root ]
+	} );
 }
 
 /*
@@ -450,9 +493,7 @@ Run the layout importer, verify its indexed files and claim them for packing.
 ================
 */
 export async function importLaterV1696ResLayoutsStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const there = root !== "" &&
-		await stat( path.join( root, V1696_MEDIA_ARCHIVE ) ).then( entry => entry.isFile(), () => false );
+	const there = await v1696ArchiveThere( process.env );
 	const plan = laterV1696ResLayoutsImportPlan( process.env, there );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -475,25 +516,13 @@ Select the staging command or the appropriate single-line skip message.
 ================
 */
 export function laterV1696ResinfoImportPlan( env = process.env, archiveThere = false, stageDir ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line:
-				"Later v1.696 interface resinfo: skipped (SRO_V1696_ROOT is not set; the v1.696 interface option has no resinfo layouts or text)"
-		};
-	}
-	if ( !archiveThere ) {
-		return {
-			run: false,
-			line: `Later v1.696 interface resinfo: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})`
-		};
-	}
-	return {
-		run: true,
-		root,
-		args: [ V1696_RESINFO_IMPORTER, "stage", "--v1696-root", root, "--out", stageDir ]
-	};
+	return v1696ArchivePlan( {
+		env,
+		archiveThere,
+		label: "Later v1.696 interface resinfo",
+		without: "the v1.696 interface option has no resinfo layouts or text",
+		args: root => [ V1696_RESINFO_IMPORTER, "stage", "--v1696-root", root, "--out", stageDir ]
+	} );
 }
 
 /*
@@ -502,16 +531,15 @@ importLaterV1696ResinfoStep
 
 Stage archive data with Python, then preprocess and parse it using the
 v1.150 CIF parser and v1.696 defines. Python publishes the resulting art and
-text references; Node describes sprites against the v1.696 image root,
-writes layouts and the index, and claims paths the layout step did not.
+text references; Node describes each sprite at the root Python placed it
+(v1.696, or v1.150 for a twin), writes layouts and the index, and claims
+the paths the layout step did not.
 Two Python passes keep archive access in Python and the CIF parser and
 ifdef preprocessor in Node as the single authority for both clients.
 ================
 */
 export async function importLaterV1696ResinfoStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const there = root !== "" &&
-		await stat( path.join( root, V1696_MEDIA_ARCHIVE ) ).then( entry => entry.isFile(), () => false );
+	const there = await v1696ArchiveThere( process.env );
 	const plan = laterV1696ResinfoImportPlan( process.env, there );
 	if ( !plan.run ) {
 		console.log( plan.line );
@@ -522,7 +550,7 @@ export async function importLaterV1696ResinfoStep() {
 		const stagePlan = laterV1696ResinfoImportPlan( process.env, there, stage );
 		await runPython( stagePlan.args, { task: "[v1696-interface] stage resinfo", cwd: rebuildRoot } );
 		const staged = await readV1696StagedLayouts( stage );
-		const output = await publishV1696ResinfoRefs( { stage, root, staged } );
+		const output = await publishV1696ResinfoRefs( { stage, root: plan.root, staged } );
 		const paths = await writeV1696ResinfoLayouts( staged, output );
 		await claimV1696ResinfoArt( paths, output );
 		const text = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_TEXT ), "utf8" ) );
@@ -537,11 +565,15 @@ export async function importLaterV1696ResinfoStep() {
 collectV1696SectionRefs
 
 Collect one section's authored paths and text while preserving node order.
+A node that reaches several files through one base (a frame prefix, a
+button and its faces) is a group: its files share v1.150's or none do.
 ================
 */
 function collectV1696SectionRefs( section, refs ) {
 	for ( const node of section.nodes ) {
-		for ( const ddj of node.ddj ? expandAuthoredDdjPaths( node ) : [] ) refs.paths.add( ddj );
+		const parts = node.ddj ? expandAuthoredDdjPaths( node ) : [];
+		parts.forEach( ddj => refs.paths.add( ddj ) );
+		if ( parts.length > 1 ) refs.groups.set( normalizeAssetPath( node.ddj.sourcePath ), parts );
 		if ( node.text ) refs.textKeys.add( node.text );
 	}
 }
@@ -558,17 +590,17 @@ async function readV1696StagedLayouts( stage ) {
 	const names = (await readdir( path.join( stage, V1696_RESINFO_DIR ) )).filter( name =>
 		name.endsWith( V1696_TEXT_SUFFIX )
 	).sort();
-	const layouts = [], art = new Set(), textKeys = new Set();
+	const layouts = [], art = new Set(), textKeys = new Set(), groups = new Map();
 	for ( const name of names ) {
 		const file = path.join( stage, V1696_RESINFO_DIR, name );
 		const layout = parseCifLayout( applyCifPreprocessor( await readText( file ), defines ), file );
 		layout.sourcePath = V1696_SOURCE_ROOT + name;
 		const paths = new Set();
-		layout.sections.forEach( section => collectV1696SectionRefs( section, { paths, textKeys } ) );
+		layout.sections.forEach( section => collectV1696SectionRefs( section, { paths, textKeys, groups } ) );
 		paths.forEach( ddj => art.add( ddj ) );
 		layouts.push( { layout, paths } );
 	}
-	return { names, layouts, art, textKeys };
+	return { names, layouts, art, textKeys, groups };
 }
 
 /*
@@ -580,7 +612,7 @@ Send the collected references to Python and read its art publication result.
 */
 async function publishV1696ResinfoRefs( { stage, root, staged } ) {
 	const refs = path.join( stage, V1696_REFS_FILE ), resultFile = path.join( stage, V1696_RESULT_FILE );
-	await writeFile( refs, JSON.stringify( { art: [ ...staged.art ], textKeys: [ ...staged.textKeys ] } ) );
+	await writeFile( refs, JSON.stringify( v1696ResinfoRefs( staged ) ) );
 	const result = await runPython( [
 		V1696_RESINFO_IMPORTER,
 		"publish",
@@ -589,9 +621,7 @@ async function publishV1696ResinfoRefs( { stage, root, staged } ) {
 		"--refs",
 		refs,
 		"--result",
-		resultFile,
-		"--cache",
-		path.join( publicRoot, RESINFO_INDEX )
+		resultFile
 	], { task: "[v1696-interface] publish resinfo", cwd: rebuildRoot } );
 	if ( result.stdout.trim() ) console.log( result.stdout.trim() );
 	return JSON.parse( await readFile( resultFile, "utf8" ) );
@@ -601,14 +631,15 @@ async function publishV1696ResinfoRefs( { stage, root, staged } ) {
 ================
 repointV1696Section
 
-Keep missing sprites and frame prefixes in the version-specific image tree.
+Point missing sprites and frame prefixes at the tree their art is in: a
+shared frame at v1.150's, everything else at v1.696's.
 ================
 */
-function repointV1696Section( section, resources ) {
+function repointV1696Section( section, resources, shared ) {
 	for ( const node of section.nodes ) {
 		if ( !node.ddj || resources[normalizeAssetPath( node.ddj.sourcePath )] ) continue;
 		const sourcePath = node.ddj.sourcePath;
-		node.ddj = { sourcePath, publicPath: v1696ImagePublicPath( sourcePath ) };
+		node.ddj = { sourcePath, publicPath: v1696ArtPublicPath( sourcePath, shared ) };
 	}
 }
 
@@ -616,16 +647,18 @@ function repointV1696Section( section, resources ) {
 ================
 attachV1696Sprites
 
-Describe published images and repoint missing authored resources.
+Describe published images (a twin by its v1.150 file, which
+describeSpriteFile finds or reports absent) and repoint missing authored
+resources.
 ================
 */
-async function attachV1696Sprites( { layout, paths }, available ) {
+async function attachV1696Sprites( { layout, paths }, { available, shared } ) {
 	await attachCifSpriteResources( layout, paths, ddj => {
-		const publicPath = v1696ImagePublicPath( ddj );
-		if ( !available.has( publicPath ) ) return null;
+		const publicPath = v1696ArtPublicPath( ddj, shared );
+		if ( publicPath.startsWith( V1696_IMAGE_ROOT ) && !available.has( publicPath ) ) return null;
 		return describeSpriteFile( ddj, publicPath, path.join( publicRoot, publicPath ) );
 	} );
-	for ( const section of layout.sections ) repointV1696Section( section, layout.resourcesByDdjPath );
+	for ( const section of layout.sections ) repointV1696Section( section, layout.resourcesByDdjPath, shared );
 }
 
 /*
@@ -636,10 +669,10 @@ Write parsed layouts and their publication index without rewriting equal JSON.
 ================
 */
 async function writeV1696ResinfoLayouts( staged, output ) {
-	const available = new Set( output.published ), published = [];
+	const art = { available: new Set( output.published ), shared: new Set( output.shared ) }, published = [];
 	for ( let i = 0; i < staged.layouts.length; i++ ) {
 		const entry = staged.layouts[i];
-		await attachV1696Sprites( entry, available );
+		await attachV1696Sprites( entry, art );
 		const publicPath = V1696_LAYOUT_ROOT + staged.names[i].replace( /\.txt$/, V1696_JSON_SUFFIX );
 		await writeJson( path.join( publicRoot, publicPath ), entry.layout );
 		published.push( publicPath );
@@ -648,7 +681,7 @@ async function writeV1696ResinfoLayouts( staged, output ) {
 		layouts: staged.names.map( name => name.slice( 0, -V1696_TEXT_SUFFIX.length ) ),
 		published: [ ...published, INTERFACE_TEXT, ...output.published ],
 		missing: output.missing,
-		sources: output.sources
+		shared: output.shared
 	};
 	await writeJson( path.join( publicRoot, RESINFO_INDEX ), index );
 	return [ RESINFO_INDEX, ...index.published ];

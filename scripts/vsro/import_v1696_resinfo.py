@@ -10,8 +10,10 @@ by comparing v1.696 Media.pk2 resinfo files with the v1.150 extraction on
 2026-12-02. The build runs this importer only with SRO_V1696_ROOT set.
 
 The Node build preprocesses the raw layouts with the archive's defines.
-Art has its own root because 126 v1.696 textures changed at v1.150 paths,
-including interface/ifcommon/window_all.ddj.
+Where art lands, its twins with v1.150, the decode cache and pruning are
+v1696_interface_art.py's (#5148). This step runs after the .2dt step, so
+it prunes the image root down to what both steps publish now; the .2dt
+layouts' text keys come from that step's own reader (read_layouts).
 
 ===========================================================================
 """
@@ -21,8 +23,9 @@ from pathlib import Path
 
 from core import build_env, sro_pk2
 from core.sro_paths import PUBLIC_ROOT
-from vsro.import_v1696_res_layouts import publish_art, read_layouts, write_json
-from vsro.import_v1696_worldmap_guide import Archive, english_text, verify_media
+from vsro import v1696_interface_art as art
+from vsro.import_v1696_res_layouts import INDEX_FILE, LAYOUT_ROOT, read_layouts
+from vsro.v1696_media import Archive, english_text, verify_media
 
 # Files with controls differing from or absent in the v1.150 extraction,
 # byte-compared 2026-12-02; data tables and backups are excluded.
@@ -88,24 +91,47 @@ def select_text(layouts, refs, table):
 
 
 # ================
+# layout_step_published
+#
+# What the .2dt step published this build (its index), which pruning keeps.
+# ================
+def layout_step_published(public_root=None):
+	index = (PUBLIC_ROOT if public_root is None else public_root) / LAYOUT_ROOT / INDEX_FILE
+	try:
+		return json.loads(index.read_text(encoding="utf-8")).get("published", [])
+	except FileNotFoundError:
+		return []
+
+
+# ================
 # publish
 #
-# Publish exact Node-expanded art references and the selected English text,
-# returning the image paths, missing art and hashes for the Node index.
+# Publish the art Node expanded (refs["art"]) except its v1.150 twins, with
+# refs["groups"] as the bases each node reaches several files through, and
+# the selected English text. Returns the images, the shared stems and the
+# missing art for the Node index.
 # ================
 def publish(archive, refs, cache):
-	art = sorted(set(path.lower().replace("\\", "/") for path in refs["art"]))
-	missing = [path for path in art if not archive.has(path)]
-	images, sources, decoded = publish_art(archive.read, [path for path in art if archive.has(path)], cache)
+	wanted = sorted({art.archive_key(path) for path in refs["art"]})
+	missing = [path for path in wanted if not archive.has(path)]
+	present = [path for path in wanted if archive.has(path)]
+	groups = [
+		(group["name"] and art.art_stem(group["name"]), {art.archive_key(part) for part in group["parts"]})
+		for group in refs["groups"]
+	]
+	decode, shared = art.split_twins(archive.read, present, groups)
+	images, decoded = art.publish_art(archive.read, decode, cache)
+	pruned = art.prune_images(set(images) | set(layout_step_published()), cache)
 	text, missing_text = select_text(
 		read_layouts(archive), refs["textKeys"], english_text(archive.sharded(TEXT_TABLE)),
 	)
-	write_json(PUBLIC_ROOT / TEXT_PATH, text)
+	art.publish_json(PUBLIC_ROOT / TEXT_PATH, text)
 	print(
 		f"v1.696 interface resinfo art and text: {len(images)} image(s) ({decoded} decoded), "
-		f"{len(missing)} missing art, {missing_text} missing text key(s), {len(text)} text key(s)"
+		f"{len(shared)} shared with v1.150, {pruned} pruned, {len(missing)} missing art, "
+		f"{missing_text} missing text key(s), {len(text)} text key(s)"
 	)
-	return {"published": images, "missing": missing, "sources": sources}
+	return {"published": images, "shared": shared, "missing": missing}
 
 
 # ================
@@ -121,7 +147,6 @@ def main(argv=None):
 	publish_parser = sub.add_parser("publish")
 	publish_parser.add_argument("--refs", required=True)
 	publish_parser.add_argument("--result", required=True)
-	publish_parser.add_argument("--cache")
 	for item in (stage_parser, publish_parser):
 		item.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV))
 	args = parser.parse_args(argv)
@@ -131,10 +156,8 @@ def main(argv=None):
 	if args.command == "stage":
 		stage(archive, args.out)
 		return
-	cache_path = Path(args.cache) if args.cache else None
-	cache = (
-		json.loads(cache_path.read_text(encoding="utf-8")).get("sources", {})
-		if cache_path and cache_path.is_file() else {}
-	)
 	refs = json.loads(Path(args.refs).read_text(encoding="utf-8"))
-	write_json(Path(args.result), publish(archive, refs, cache))
+	cache = art.load_cache()
+	result = publish(archive, refs, cache)
+	art.save_cache(cache)
+	art.publish_json(Path(args.result), result)

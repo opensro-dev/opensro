@@ -11,7 +11,13 @@ falls back to v1.150. The .2dt layouts pass through res-layout-resources.
 import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { nativeWindowSections } from "@/engine/foundation/ui/native-window-sections";
-import type { ResLayout, ResLayoutSet } from "@/engine/foundation/ui/res-layout";
+import {
+	RES_LAYOUT_V1696_IMAGE_ROOT,
+	resLayoutImages,
+	type ResLayout,
+	type ResLayoutImages,
+	type ResLayoutSet
+} from "@/engine/foundation/ui/res-layout";
 
 // English UI text used by the later skin.
 export const V1696_TEXT_PATH = "/assets/data/v1696-text/textuisystem.json";
@@ -80,7 +86,7 @@ interface V1696Loads {
 	readonly assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
 	readonly base: string;
 	readonly resLayouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, images?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	};
 	readonly paths: string[];
@@ -106,7 +112,9 @@ function decodeText( raw: unknown ): Map<string, string> {
 ================
 decodeIndex
 
-Admit only requested HUD .2dt layouts actually listed by the publisher.
+Admit only requested HUD .2dt layouts actually listed by the publisher,
+each resolving the stems the index shares with v1.150 to the v1.150 file
+(#5148). An index without the list (a build before it) shares none.
 ================
 */
 function decodeIndex( loads: V1696Loads, raw: unknown ) {
@@ -114,9 +122,11 @@ function decodeIndex( loads: V1696Loads, raw: unknown ) {
 		!raw || typeof raw !== "object" || !Array.isArray( (raw as { layouts?: unknown; }).layouts ) ||
 		!(raw as { layouts: unknown[]; }).layouts.every( name => typeof name === "string" )
 	) throw Error( "Invalid index" );
-	const names = (raw as { layouts: string[]; }).layouts;
+	const index = raw as { layouts: string[]; shared?: unknown; };
+	if ( index.shared !== undefined && !Array.isArray( index.shared ) ) throw Error( "Invalid index shared list" );
+	const images = resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, (index.shared ?? []) as string[] );
 	for ( const name of V1696_HUD_RES_UI ) {
-		if ( names.includes( name ) ) loads.resLayouts.request( "res-ui-v1696", name );
+		if ( index.layouts.includes( name ) ) loads.resLayouts.request( "res-ui-v1696", name, images );
 	}
 }
 /*
@@ -213,7 +223,7 @@ export function createV1696Resources(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
 	base: string,
 	resLayouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, images?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	}
 ) {
