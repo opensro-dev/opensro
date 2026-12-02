@@ -21,10 +21,14 @@ judgement and the request tail, and the armed placement (which bag row
 waits for its ground click). The worker arms and judges the click; the
 server's siege summon check (action/siege_tablet.go) stays authoritative.
 
-INFERENCE: CIFInventory_ItemUsePredicate_5529E0's full condition is not
-read; the port takes it as a live ground position standing (its refusal
-is UIIT_STT_FORT_ITEMUSE_ERROR_POSITION). The point a click picks is
-still the server's own range and ground checks to judge.
+CIFInventory_ItemUsePredicate_5529E0 (read in asm) tests the item
+record's requirement bitmask (+0x2AC) against six character-state
+checks (827DB0..827EA0 on the 0xCED160 manager) and passes when any
+selected check passes. This port does not model the bitmask: it takes
+the predicate as a live ground position standing (its refusal is
+UIIT_STT_FORT_ITEMUSE_ERROR_POSITION), an approximation the server's
+own summon checks bound. The point a click picks is still the
+server's own range and ground checks to judge.
 
 ===========================================================================
 */
@@ -40,9 +44,10 @@ export const SIEGE_GROUND_REFUSAL_WAR_RUNNING = 0xee; // a guard scroll while th
 export const SIEGE_GROUND_REFUSAL_OUT_OF_RANGE = 0xd8; // the click past Range less 5.0
 export const SIEGE_GROUND_REFUSAL_NO_GROUND = 0xd9; // the click hits no ground, or the player
 
-// 51A150 / 51A5DA subtract 5.0 (BC7420) from the item's Range before
-// squaring it against the player-to-point distance, and refuse a point
-// whose squared distance is at most 0.25 (BCEAE8).
+// 51A150 / 51A5DA subtract 5 (integer, at 51A24D) from the item's
+// Range (itemdata +0x23C) and square it against the player-to-point
+// squared distance, and refuse a point whose squared distance is at
+// most 0.25 (BCEAE8).
 const CLICK_RANGE_MARGIN = 5;
 const CLICK_MIN_DISTANCE_SQUARED = 0.25;
 
@@ -105,7 +110,8 @@ export interface SiegeGroundInput {
 	readonly guild: { readonly id: number; readonly name: string; };
 	// The item's Range (itemdata +0x23C).
 	readonly range: number;
-	// A live ground position stands for the local player (5529E0).
+	// The port's stand-in for the 5529E0 predicate: a live ground
+	// position stands for the local player (see the banner).
 	readonly position: boolean;
 }
 
