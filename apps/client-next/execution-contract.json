@@ -3014,7 +3014,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
-			"functions": ["createV1696Resources", "step", "dispose"]
+			"functions": ["createV1696Resources", "step", "dispose", "window", "resUiWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/interface-skin.ts",
