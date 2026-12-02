@@ -2919,6 +2919,26 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
+			"functions": ["createStallNetworkV1696Views", "view", "buy", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
+			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
+			"functions": ["createResLayoutWindow", "control", "show", "hide", "setText", "setTint", "setId", "draw"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/stall-network-v1696.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/quest-list.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout.ts",
 			"functions": ["createResLayoutWindow"]
@@ -3014,7 +3034,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
-			"functions": ["createV1696Resources", "step", "dispose"]
+			"functions": ["createV1696Resources", "step", "dispose", "window", "resUiWindow"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/interface-skin.ts",
