@@ -8,9 +8,13 @@ and which timers and callbacks it stores, from the type checker's per-file
 facts (facts.mjs) and a fixed point over all of them. map.mjs checks the
 graph against execution-contract.json; the architecture tests read it too.
 
-The real client's graph is cached under temp/cache/execution-flow, keyed
-by every input, and seeded from another checkout's identical graph through
-warm-cache.mjs. A scratch tree (the tests' fixtures) is computed fresh.
+The real client's graph is cached once for every checkout, in the shared
+store <main checkout>/.state/client-warm-cache/execution-flow, keyed by
+every input and stored by content (facts.mjs readStored / writeStored /
+pruneStore). Until 2026-12-02 each checkout kept its own copy under
+temp/cache/execution-flow (18 MB a graph; five worktrees held 74 MB of
+byte copies under different keys). A scratch tree (the tests' fixtures)
+is computed fresh.
 
 ===========================================================================
 */
@@ -19,14 +23,17 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { root, ts } from "../project.mjs";
-import { loadFacts } from "./facts.mjs";
-import { seedExecutionGraph } from "../warm-cache.mjs";
-import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
+import { loadFacts, pruneStore, readStored, writeStored } from "./facts.mjs";
+import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { listFilesSync } from "../../../../scripts/lib/fsUtils.mjs";
 
 // The analysis tools whose text keys the graph: a change to any of them
 // can change the graph it computes.
 const ANALYSIS_TOOLS = [ "flow.mjs", "facts.mjs", "../project.mjs" ];
+// The graph store's byte budget. One graph is about 18 MB (2026-12-02), so
+// this keeps a dozen distinct graphs: every open worktree's, and a few
+// recent states of each.
+const MAX_GRAPH_STORE_BYTES = 256 * 1024 ** 2;
 
 /*
 ================
@@ -34,32 +41,36 @@ executionFlow
 
 The resolved execution graph for a client tree. For the real client (the
 common case: `verify:execution` and the architecture tests both ask for it)
-the graph is cached under temp/cache/execution-flow, keyed by a hash of
-everything it is computed from: the TypeScript version, tsconfig.json, the
-ownership manifest, these analysis tools and every source file. Any change to
-an input changes the key, so a stale graph can never be returned.
+the graph is cached in the shared store, keyed by a hash of everything it
+is computed from: the TypeScript version, tsconfig.json, the ownership
+manifest, these analysis tools and every source file. Any change to an input
+changes the key, so a stale graph can never be returned. Graphs are stored by
+content: a key whose graph is byte-identical to another's (an edit that
+changes no flow) adds a pointer, not a second copy.
 ================
 */
 export function executionFlow( base = root ) {
 	if ( path.resolve( base ) !== path.resolve( root ) ) return computeExecutionFlow( base );
+	const store = graphStore();
 	const key = executionFlowKey( base );
-	const cacheFile = path.join( base, "temp", "cache", "execution-flow", `${key}.json` );
-	if ( fs.existsSync( cacheFile ) ) return JSON.parse( fs.readFileSync( cacheFile, "utf8" ) );
-	// Another checkout may already have computed this exact graph; the key
-	// hashes every input, so a shared hit is this tree's graph (warm-cache.mjs).
-	const shared = seedExecutionGraph( base, key );
-	if ( shared ) return shared;
-	const graph = computeExecutionFlow( base );
-	const directory = path.dirname( cacheFile );
-	fs.mkdirSync( directory, { recursive: true } );
-	// Only the current tree's graph is worth keeping; drop superseded ones.
-	for ( const stale of fs.readdirSync( directory ) ) {
-		if ( !stale.startsWith( key ) ) fs.rmSync( path.join( directory, stale ), { force: true } );
+	let graph = readStored( store, key );
+	if ( !graph ) {
+		graph = computeExecutionFlow( base );
+		writeStored( store, key, graph );
 	}
-	// Concurrent checks may compute the same graph at once; a reader must
-	// never see a half-written file (stateFile.mjs owns the rule).
-	writeStateFileSync( cacheFile, JSON.stringify( graph ) );
+	pruneStore( store, new Set( [ key ] ), MAX_GRAPH_STORE_BYTES );
 	return graph;
+}
+
+/*
+================
+graphStore
+
+The one execution graph store every checkout shares.
+================
+*/
+function graphStore() {
+	return path.join( sharedWarmCacheRoot(), "execution-flow" );
 }
 
 /*

@@ -204,6 +204,26 @@ test("identical facts under two keys are stored once", ( t ) => {
 
 /*
 ================
+a graph store reads without a file
+
+execution/flow.mjs keeps the client's execution graphs in the same kind of
+store; a graph names no file, so a read without one answers by key alone,
+and two keys with one graph still hold one copy.
+================
+*/
+test("an entry read without a file answers by key, stored once", ( t ) => {
+	const store = scratchStore( t );
+	const graph = { functions: [], calls: [] };
+	writeStored( store, "tree-a", graph );
+	writeStored( store, "tree-b", graph );
+	assert.deepEqual( readStored( store, "tree-a" ), graph );
+	assert.deepEqual( readStored( store, "tree-b" ), graph );
+	assert.equal( readStored( store, "tree-c" ), null );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+});
+
+/*
+================
 the store evicts the least recently used entries past its byte budget
 
 Five keys with distinct facts, used one to five hours ago, and a budget
