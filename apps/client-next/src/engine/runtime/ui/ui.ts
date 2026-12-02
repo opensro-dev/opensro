@@ -129,6 +129,7 @@ import {
 	isReverseReturnScroll,
 	spiritExtensionWornNotice
 } from "@/engine/foundation/gameplay/cos-item-use";
+import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
 import {
 	createStoragePanel,
 	firstFreeSlot,
@@ -3268,6 +3269,28 @@ export function createUi( ports: UiPorts ) {
 			// quickslot is stopped here.
 			if ( collectionBook.state().ask && command.collectionBook === undefined ) return;
 			const item = view?.gameplay?.inventory.find( row => row.slot === command.slot );
+			// 5608B0: a siege manual is judged where the fortress map catalog
+			// lives; the worker stands the previews or shows the refusal.
+			const siegeKind = siegeManualKind( item?.codename );
+			if ( item && siegeKind && command.siegePlan === undefined ) {
+				const game = view?.gameplay, catalog = hud.data()?.fortressMap;
+				const pose = game && partyLocalPose( game, view?.entities ?? [] );
+				if ( !game?.fortress || !catalog || !pose ) return;
+				const guild = game.social?.guild;
+				sendGameplay( {
+					...command,
+					siegePlan: siegeManualPlan( {
+						kind: siegeKind,
+						fortress: game.fortress,
+						guild: guild ? { id: guild.id, name: guild.name } : undefined,
+						zones: catalog.zones,
+						structures: catalog.structures,
+						pose,
+						range: item.tooltip?.fields.actionRange23c ?? 0
+					} )
+				} );
+				return;
+			}
 			// 572858 dispatches hotbar items through the same cursor arming as
 			// an inventory activation. A confirmed use already has its target.
 			// Port-only: the weapon and race switch scrolls arm the same

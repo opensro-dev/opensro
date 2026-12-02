@@ -37,6 +37,13 @@ import {
 	isSummonFlower,
 	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
+import {
+	createSiegePlacement,
+	SIEGE_REFUSAL_OUT_OF_RANGE,
+	siegePreviewGid,
+	type SiegeManualPlan,
+	type SiegeSite
+} from "@/engine/foundation/gameplay/siege-manual";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
 import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
@@ -617,6 +624,10 @@ interface WorldReferences {
 	// Catalog CodeName for a living monster's RefObjID (68c3d0 pillar skip).
 	readonly monsterCodename?: ( refObjId: number ) => string | undefined;
 	readonly npcs: () => readonly EntityState[];
+	// A siege manual's preview structures (siege-manual.ts), client objects
+	// the entity owner stands and removes.
+	readonly placePreview?: ( gid: number, refObjId: number, at: SiegeSite ) => boolean;
+	readonly removePreview?: ( gid: number ) => void;
 }
 
 // A dress answer may trail its bar by a server tick and the round trip.
@@ -1459,6 +1470,66 @@ scroll's kind-0 row does not.
 	}
 	/*
 	================
+	removeSiegePreviews
+
+	Disarms the siege manual and takes its previews down.
+	================
+	*/
+	function removeSiegePreviews(): void {
+		for ( const gid of siegePlacement.disarm() ) worldReferences.removePreview?.( gid );
+	}
+	/*
+	================
+	armSiegeManual
+
+5608B0 for a siege manual: the local judgement's refusal is shown as its
+self-dispatched 0xB5BD answer would be (item notice category 1); otherwise
+the previews stand and the bag row arms. Nothing is sent until a preview
+is clicked (siegePick).
+	================
+	*/
+	function armSiegeManual( slot: number, plan: SiegeManualPlan ): null {
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		const placed = "refusal" in plan || !row ?
+			[] :
+			plan.sites.filter( site =>
+				worldReferences.placePreview?.( siegePreviewGid( site.zone ), site.refObjId, site )
+			);
+		if ( "refusal" in plan || !placed.length ) {
+			// INFERENCE: a site whose structure this session does not know
+			// stands no preview, as if out of range.
+			const code = "refusal" in plan ? plan.refusal : SIEGE_REFUSAL_OUT_OF_RANGE;
+			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+			if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+			return null;
+		}
+		siegePlacement.arm( slot, row!.refObjId, plan.fortress, placed );
+		return null;
+	}
+	/*
+	================
+	siegePick
+
+A click on a standing preview: 696F8A sends the armed manual's use with
+its {fortress, zone} and the previews go. Undefined when gid is no preview.
+	================
+	*/
+	function siegePick( gid: number, now: number ): WireFrame | null | undefined {
+		const pick = siegePlacement.pick( gid ), armed = siegePlacement.armed();
+		if ( !pick || !armed ) return undefined;
+		// An inventory transaction in flight is not an error: the previews
+		// wait and the next click sends.
+		if ( inventory.state().inventoryPending ) return null;
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === armed.slot );
+		if ( row?.refObjId !== armed.refObjId ) return null;
+		return inventory.use( pick.slot, now, { records: [ ...cosRecords.values() ], siegeTarget: pick } );
+	}
+	/*
+	================
 	reconcileSummonFlower
 
 	The worker's arm is valid only while its exact row (slot, reference and
@@ -1664,6 +1735,8 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// rapid follow-up ground-moves within SUMMON_FLOWER_DOUBLE_CLICK_MS drop
 	// instead of walking.
 	let summonFlowerSentAtMs: number | null = null;
+	// A siege manual's armed bag row and its standing previews (siege-manual.ts).
+	const siegePlacement = createSiegePlacement();
 	let flagWarTeam: number | null = null;
 	let progression: Progression = { masteries: [] };
 	const skillGroups = new Map<number, { group: number; level: number; }>();
@@ -3050,6 +3123,20 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "gm-catalog-ack" ) {
 				gmCatalogPending = false;
 				return null;
+			}
+			// A siege manual (siege-manual.ts): its use stands previews or
+			// refuses; a click on a preview sends it; a ground click or
+			// another item use takes the previews down.
+			if ( command.kind === "item-use" && command.siegePlan ) {
+				return armSiegeManual( command.slot, command.siegePlan );
+			}
+			if ( command.kind === "select" || command.kind === "attack" ) {
+				const picked = siegePick( command.gid, now );
+				if ( picked !== undefined ) return picked;
+			}
+			if ( siegePlacement.armed() && (command.kind === "item-use" || command.kind === "ground-move") ) {
+				removeSiegePreviews();
+				dirty = true;
 			}
 			// Port-only, not native (summon-flower placement): the flower's
 			// right click only arms its bag row. The next ground click places
@@ -7714,6 +7801,7 @@ World transfer retires spatial work while retaining character/session data.
 			groundSkillMoveSuppressUntil = 0;
 			summonFlowerPlacement = null;
 			summonFlowerSentAtMs = null;
+			removeSiegePreviews();
 			walkPredictable = false;
 			walkHeld = false;
 			moveReservation.clear();
