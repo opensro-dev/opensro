@@ -55,10 +55,8 @@ import json
 import mmap
 import os
 import struct
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alexandria_npcs as characters  # noqa: E402
 import variant_files as variant  # noqa: E402
 import variant_gates  # noqa: E402

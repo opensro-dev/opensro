@@ -30,7 +30,6 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import alexandria_npcs as npcs  # noqa: E402
 import later_tables  # noqa: E402

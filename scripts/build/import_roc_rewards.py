@@ -21,13 +21,11 @@ Run only when updating evidence:
 import argparse
 import hashlib
 import struct
-import sys
 from pathlib import Path
 
-from import_loot_evidence import write_json
-from loot_sql_pages import Backup, variable_fields
+from build.import_loot_evidence import write_json
+from build.loot_sql_pages import Backup, variable_fields
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from roc_import import KINDS  # noqa: E402
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "roc" / "rewards-source.json"

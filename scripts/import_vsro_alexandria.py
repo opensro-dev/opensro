@@ -45,11 +45,9 @@ import mmap
 import os
 import re
 import struct
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sro_pk2  # noqa: E402
 import pin_file  # noqa: E402
 from pin_file import read_pin_field  # noqa: E402

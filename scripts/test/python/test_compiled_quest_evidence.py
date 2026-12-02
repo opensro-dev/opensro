@@ -11,7 +11,7 @@ licensed input or generated output is read or written.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 
 import hashlib
 import json
@@ -20,8 +20,8 @@ import sys
 import tempfile
 import unittest
 
-from import_compiled_quest_evidence import parse_initializer, snapshot
-from generate_compiled_quests import Unsupported, check_fields, conditions, project
+from build.import_compiled_quest_evidence import parse_initializer, snapshot
+from build.generate_compiled_quests import Unsupported, check_fields, conditions, project
 
 
 # ================

@@ -10,7 +10,7 @@ source holds, and a rerun or an off build takes out what it wrote (#4730).
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import json
 import tempfile

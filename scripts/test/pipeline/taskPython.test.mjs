@@ -24,7 +24,8 @@ const PYTHON_TASKS = [
 	"check:client-preparation",
 	"check:compiled-quests",
 	"check:loot-catalog",
-	"check:pet-design"
+	"check:pet-design",
+	"python"
 ];
 
 /*

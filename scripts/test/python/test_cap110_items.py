@@ -8,7 +8,7 @@ degree-12 link trimming, translation ownership and off/on/off rebuilds.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import os
 from pathlib import Path

@@ -44,10 +44,8 @@ cut and freshness check:
 """
 import argparse
 import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import later_tables  # noqa: E402
 import sro_pk2  # noqa: E402

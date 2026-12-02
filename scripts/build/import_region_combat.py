@@ -12,7 +12,7 @@ import hashlib
 import pathlib
 import struct
 
-from loot_sql_pages import Backup
+from build.loot_sql_pages import Backup
 
 
 # ================

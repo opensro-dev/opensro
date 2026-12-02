@@ -12,7 +12,7 @@ each text; a switch off reaps exactly what the import added. A
 missing or miscast row, or a codename already in the tree, refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import json
 import os

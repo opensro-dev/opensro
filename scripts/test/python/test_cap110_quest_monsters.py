@@ -8,7 +8,7 @@ They follow the quest switch and the level cap.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 import cap110_quest_monsters as quest_monsters  # noqa: E402

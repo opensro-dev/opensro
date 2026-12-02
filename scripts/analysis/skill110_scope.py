@@ -17,10 +17,8 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import compare_cap110 as comparison  # noqa: E402
+from analysis import compare_cap110 as comparison  # noqa: E402
 import import_vsro_alexandria as archive  # noqa: E402
 import sro_pk2  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402

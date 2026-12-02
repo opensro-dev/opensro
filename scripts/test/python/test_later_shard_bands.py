@@ -12,7 +12,7 @@ profile's shard entries (the pet import's per-source dicts), across the
 character, skill and item tables.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import importlib
 import os
 import re

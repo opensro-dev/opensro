@@ -23,6 +23,27 @@
 //      and the likely holder (the Windows Font Cache Service for font files).
 
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// scripts/, the root the scripts tree's Python imports from (#5038): a root
+// module by name, a subfolder one by package (from build import x).
+const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
+
+/*
+================
+pythonEnvironment
+
+The environment every Python the build starts runs in: the caller's, with
+scripts/ first on PYTHONPATH, so a script in a subfolder imports the tree
+the way a root script does (its own folder is all Python adds by itself).
+A launcher that spawns Python without runPython passes this as its env.
+================
+*/
+export function pythonEnvironment( env = process.env ) {
+	const rest = env.PYTHONPATH ? [ env.PYTHONPATH ] : [];
+	return { ...env, PYTHONPATH: [ SCRIPTS_ROOT, ...rest ].join( path.delimiter ) };
+}
 
 /**
  * One finished interpreter attempt, successful or not. Never rejects; the
@@ -269,7 +290,7 @@ export async function runPython( pythonArgs, options ) {
  */
 function runPythonAttempt( command, args, cwd ) {
 	return new Promise( ( resolve ) => {
-		const child = spawn( command, args, { cwd, windowsHide: true } );
+		const child = spawn( command, args, { cwd, windowsHide: true, env: pythonEnvironment() } );
 		let stdout = "";
 		let stderr = "";
 		let settled = false;

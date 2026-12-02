@@ -24,14 +24,12 @@ there.
 import copy
 import json
 import re
-import sys
 from pathlib import Path
 
 import later_tables
 from prepare_client_resources import write_atomically
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "build"))
-from generate_loot_catalog import NEGLIGIBLE, compile_catalogs, live_generations, read_source  # noqa: E402
+from build.generate_loot_catalog import NEGLIGIBLE, compile_catalogs, live_generations, read_source  # noqa: E402
 
 FIRST_LEVEL = 101
 LAST_LEVEL = 110

@@ -8,7 +8,7 @@ one-monster nests on the default world, and a switch off reaps
 exactly what the marker enrolled.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pin_file  # noqa: E402
 import later_tables
 import later_fixtures  # noqa: E402

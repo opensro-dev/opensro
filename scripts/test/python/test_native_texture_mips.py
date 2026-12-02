@@ -11,7 +11,7 @@ must stay as authored. Premultiplied resizing turned such texels black.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import struct
 import sys
 import tempfile
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import native_texture_mips as mips  # noqa: E402
+from build import native_texture_mips as mips  # noqa: E402
 
 SIDE = 16
 COLOUR = (200, 100, 50)
