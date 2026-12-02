@@ -3298,8 +3298,8 @@ export function createUi( ports: UiPorts ) {
 				} );
 				return;
 			}
-			// 560C66 / 560A72: a fortress tablet or guard scroll is judged
-			// where the fortress state and guild live; the worker arms the
+			// 560C66 / 560A72 / 5613D3: a fortress tablet, guard scroll or
+			// flag is judged where the fortress state and guild live; the worker arms the
 			// ground pick or shows the refusal. With no guild nothing
 			// happens at all.
 			const siegeGround = item && siegeGroundKind( item.typeFlags );
