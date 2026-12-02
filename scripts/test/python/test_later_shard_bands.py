@@ -25,7 +25,7 @@ from content import arabia_import as arabia
 from content import battle_arena_import as battle_arena
 from cap110 import cap110_monsters as cap110
 from content import colosseum_import as colosseum
-from variant.content_imports import require_native_tree
+from content_imports import require_native_tree
 from content import constantinople_import as constantinople
 from content import export_world_import as export_world
 from content import gears_stone_import as gears

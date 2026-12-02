@@ -1,7 +1,7 @@
 """
 ===========================================================================
 
-content_imports.py - which content imports a game-data tree carries
+content_imports.py - which content imports a game-data tree carries (test support)
 
 The Python twin of the marker rule scripts/lib/expandedBuild.mjs owns
 (CONTENT_IMPORTS): a content import is an extracted/.opensro-<name>.json
@@ -13,7 +13,8 @@ A test that pins the native tree calls require_native_tree: on a tree
 with imports it skips naming them, and fails under
 SRO_REQUIRE_GAME_DATA=1 - the Go data tests' rules
 (clientdata.RequireNativeGameData, #4992), mirrored for the Python
-tests (#5000).
+tests (#5000). Only tests ask this, so the module lives with them, not in
+the variant package the build keys its steps by.
 
 ===========================================================================
 """
@@ -38,14 +39,21 @@ def content_imports(root):
 	root = Path(root)
 	if not root.is_dir():
 		return []
-	names = []
-	for entry in root.iterdir():
-		if not entry.is_file() or entry.name == PREPARATION_MARKER:
-			continue
-		match = MARKER.match(entry.name)
-		if match:
-			names.append(match.group(1))
-	return sorted(names)
+	names = [marker_name(entry) for entry in root.iterdir()]
+	return sorted(name for name in names if name)
+
+
+# ================
+# marker_name
+#
+# The content import one entry of extracted/ marks, or None: the
+# preparation marker and anything that is not a marker file mark none.
+# ================
+def marker_name(entry):
+	if not entry.is_file() or entry.name == PREPARATION_MARKER:
+		return None
+	match = MARKER.match(entry.name)
+	return match.group(1) if match else None
 
 
 # ================
