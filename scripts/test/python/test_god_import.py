@@ -21,6 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from cap110 import cap110_skill_effects as effects
 from content import god_import as god
 from content import god_rewards
 from content import jupiter_import as jupiter
@@ -39,6 +40,12 @@ WORLDS = {str(world): {"CodeName": f"GROUP_GOD_{world}", "Type": 0, "Regions": [
 	for world in god.ALL_WORLDS}
 ON = {"SRO_CAP110_TEMPLE": "on", "SRO_CAP110_MONSTERS": "on"}
 OFF = {"SRO_CAP110_TEMPLE": "", "SRO_CAP110_MONSTERS": ""}
+# Three passes over one tree: a clean one, the rerun that dropped a
+# claimed kind's characterinfo row, and the one that wrote it back.
+GOD_PASSES = 3
+# A Flame kind Jupiter stages too, and its released identity (#5133).
+STANDING_FLAME = "MOB_GOD_FLAME_KIND"
+STANDING_FLAME_ID = "50573"
 
 
 # ================
@@ -96,6 +103,16 @@ def nest(nest_id, code, world, region=24929, spawn_type=0):
 		"Controls": dict(CONTROLS), "Champion": None,
 		"Hive": {"OverwriteMaxTotalCount": 0, "KeepMonsterCountType": 0},
 	}
+
+
+# ================
+# characterinfo_codes
+#
+# The codenames the tree's skilleffect.txt carries a characterinfo row for.
+# ================
+def characterinfo_codes(text_root):
+	text = effects.tables.decode_table((text_root / effects.SKILL_EFFECT_TABLE).read_bytes())
+	return effects.characterinfo_codenames(text)
 
 
 # ================
@@ -292,16 +309,9 @@ class GodImportTest(unittest.TestCase):
 	# Jupiter's row, and the population still places it.
 	# ================
 	def test_a_kind_jupiter_staged_stays_on_its_row(self):
-		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, "MOB_GOD_FLAME_KIND", 69)]
-		native_char, standing = ["0"] * 104, ["0"] * 120
-		native_char[1], native_char[2] = "100", "MOB_NATIVE"
-		standing[0], standing[1], standing[2] = "1", "50573", "MOB_GOD_FLAME_KIND"
 		with tempfile.TemporaryDirectory() as root:
-			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			later_fixtures.write_sharded(text_root, "characterdata.txt", {
-				"characterdata_5000.txt": [native_char], jupiter.CHARACTER_SHARD: [standing]})
-			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), mock.patch.dict(os.environ, ON):
-				summary = god.add_monsters(v1696, native, output, source)
+			v1696, native, output, source, text_root, pins = self.standing_flame_fixture(Path(root))
+			summary = self.god_pass(v1696, native, output, source, pins)
 			self.assertEqual(summary["nests"], 2)
 			population = json.loads((text_root / god.POPULATION_FILE).read_text(encoding="utf-8"))
 			self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_GOD_TOGUI_KIND", "MOB_GOD_FLAME_KIND"])
@@ -310,6 +320,49 @@ class GodImportTest(unittest.TestCase):
 			self.assertNotIn("MOB_GOD_FLAME_KIND", shard)
 			held = (text_root / jupiter.CHARACTER_SHARD).read_bytes().decode("utf-16")
 			self.assertIn("50573\tMOB_GOD_FLAME_KIND", held)
+
+	# ================
+	# test_a_claimed_standing_kind_keeps_its_characterinfo_row
+	#
+	# The pass writes the characterinfo row of every kind its prefixes
+	# claim, a Flame kind Jupiter stages too. A rerun counted a row as its
+	# own only for kinds it staged, so the row was stale on the second
+	# pass, dropped, and back on the third. Reachable by a direct caller
+	# or a --reuse of a tree whose step journal was lost; the step runner
+	# rolls a stale step back before it reruns.
+	# ================
+	def test_a_claimed_standing_kind_keeps_its_characterinfo_row(self):
+		with tempfile.TemporaryDirectory() as root:
+			v1696, native, output, source, text_root, pins = self.standing_flame_fixture(Path(root))
+			for run in range(1, GOD_PASSES + 1):
+				summary = self.god_pass(v1696, native, output, source, pins)
+				self.assertIn(STANDING_FLAME, characterinfo_codes(text_root), f"pass {run}")
+				self.assertIn(STANDING_FLAME, summary["characterInfo"], f"pass {run}")
+
+	# ================
+	# standing_flame_fixture
+	#
+	# The GOD fixture with a Togui and a Flame nest, and the Flame kind
+	# already standing on Jupiter's shard (#5133).
+	# ================
+	def standing_flame_fixture(self, root):
+		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, STANDING_FLAME, 69)]
+		native_char, standing = ["0"] * 104, ["0"] * 120
+		native_char[1], native_char[2] = "100", "MOB_NATIVE"
+		standing[0], standing[1], standing[2] = "1", STANDING_FLAME_ID, STANDING_FLAME
+		v1696, native, output, source, text_root, pins = self.fixture(root, rows)
+		later_fixtures.write_sharded(text_root, "characterdata.txt", {
+			"characterdata_5000.txt": [native_char], jupiter.CHARACTER_SHARD: [standing]})
+		return v1696, native, output, source, text_root, pins
+
+	# ================
+	# god_pass
+	#
+	# One GOD import with both switches on, under the fixture's pins.
+	# ================
+	def god_pass(self, v1696, native, output, source, pins):
+		with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), mock.patch.dict(os.environ, ON):
+			return god.add_monsters(v1696, native, output, source)
 
 	# ================
 	# test_temple_without_its_pairing_refuses

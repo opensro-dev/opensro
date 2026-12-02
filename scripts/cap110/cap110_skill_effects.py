@@ -619,9 +619,13 @@ class LaterEffects:
 # stage_later_effects
 #
 # The one skilleffect.txt pass every later importer runs: the staged
-# skills' animation sets and effect stages, then the staged kinds'
-# characterinfo rows; a kind a previous build owned and this one no
-# longer stages loses its row. Returns the marker fields the reap reads.
+# skills' animation sets and effect stages, then the characterinfo rows
+# the importer claims (info_owned) or stages; a kind a previous build
+# owned and this one neither claims nor stages loses its row. A row is
+# kept by the same rule that admits it: a claimed kind another layer
+# stages (place_standing, #5133) keeps the row this pass wrote, where
+# keeping only staged kinds dropped it on every second run. Returns the
+# marker fields the reap reads.
 # ================
 def stage_later_effects(stage):
 	path = stage.text_root / SKILL_EFFECT_TABLE
@@ -637,7 +641,8 @@ def stage_later_effects(stage):
 	text, _ = merge_skill_effect_text(text, selected)
 	known = characterinfo_codenames(text)
 	info = [row for row in later_characterinfo_rows(stage.later_text) if stage.info_owned(row[0]) and row[0] not in known]
-	owned = known & set(stage.refs)
+	refs = set(stage.refs)
+	owned = {code for code in known if code in refs or stage.info_owned(code)}
 	stale = set(stage.prior.get("characterInfo", [])) - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
