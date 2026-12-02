@@ -463,6 +463,21 @@ export function describeMovedRoots( moved ) {
 
 /*
 ================
+packBaselineRoot
+
+The pack-layout baseline (SRO_ASSET_PACK_BASELINE) as a fingerprint root,
+hashed by content as the source roots are. The release road fetches the
+live manifest into this file on every run, so its mtime moves even when the
+live packs have not; compared by stat, that rewrite rebuilt every lane (353 s
+on the #4337 bench after a test-only change, "moved: pack-baseline").
+================
+*/
+export function packBaselineRoot( baseline ) {
+	return { label: "pack-baseline", absolutePath: path.resolve( baseline ), source: true };
+}
+
+/*
+================
 dynamicRoots
 
 The code closure of the build entries (each file its own root, so a miss
@@ -477,7 +492,7 @@ async function dynamicRoots( withCode = true ) {
 		source: true
 	}) );
 	const baseline = process.env.SRO_ASSET_PACK_BASELINE?.trim();
-	if ( baseline ) roots.push( { label: "pack-baseline", absolutePath: path.resolve( baseline ) } );
+	if ( baseline ) roots.push( packBaselineRoot( baseline ) );
 	return roots;
 }
 

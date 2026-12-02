@@ -24,7 +24,7 @@ import compare_cap110 as comparison  # noqa: E402
 import import_vsro_alexandria as archive  # noqa: E402
 import sro_pk2  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
-from sro_paths import GAME_ROOT, REPO_ROOT  # noqa: E402
+from sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path  # noqa: E402
 
 SERVICE_COLUMN = 0
 ID_COLUMN = 1
@@ -210,7 +210,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--native-root", type=Path, default=GAME_ROOT)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--output", type=Path, default=REPO_ROOT / ".state" / "skill110-scope.json")
+	parser.add_argument("--output", type=Path, default=checkout_state_path(REPO_ROOT, "skill110-scope.json"))
 	args = parser.parse_args()
 	# The pin authenticates the later archive before anything is read (#1745).
 	archive.verify_vsro_archive(args.vsro_root, "Media")

@@ -15,7 +15,7 @@ loads), so fixtures never touch the real cache or published tree.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +23,7 @@ const generatedRoot = await mkdtemp( path.join( os.tmpdir(), "sro-block-generate
 process.env.SRO_GENERATED_ROOT = generatedRoot;
 
 const {
+	blockTextureCachePath,
 	probeBlockDdsPayload,
 	probeBlockTextureFile,
 	publishBlockTextureFile,
@@ -598,8 +599,7 @@ test("a corrupt cache entry is rejected instead of published", async () => {
 				path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" )
 			)
 		);
-		const key = sha256Hex( generator + sha256Hex( source ) );
-		const cached = path.join( generatedRoot, "intermediate", "block-texture-cache", key + ".texture" );
+		const cached = blockTextureCachePath( generator, sha256Hex( source ) );
 		assert.ok( await exists( cached ), "fixture cache entry exists" );
 		await writeFile( cached, Buffer.from( "truncated" ) );
 
@@ -729,6 +729,60 @@ test("a failed dependency publication preserves the persisted bundle and its ear
 		assert.equal( await readFile( output, "utf8" ), original );
 		assert.equal( await readFile( previous, "utf8" ), "previous published bytes" );
 		assert.equal( await exists( publicPathToFile( terrainTileTexturePublicPath( name ), publicRoot ) ), false );
+	} finally {
+		await rm( extracted, { recursive: true, force: true } );
+	}
+});
+
+/*
+================
+Encoder generations live apart and old ones are pruned
+
+The cache keeps each encoder generation in its own folder. A batch removes
+other generations and loose entries idle past two weeks, keeps a recent
+one (a concurrent build of an older branch), and moves a loose entry of
+the current generation into its folder instead of encoding it again (#5029).
+================
+*/
+test("old encoder generations are pruned and a loose current entry is adopted", async () => {
+	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-generations-" ) );
+	const ddjName = "zzz_test_tile_07.ddj";
+	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	try {
+		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
+		const source = fixtureDdj( { fill: 0x5c } );
+		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", ddjName );
+		await writeFile( sourcePath, source );
+		await publishBlockTextureFile( sourcePath, path.join( extracted, "out", "tile.texture" ) );
+		const generator = sha256Hex(
+			await readFile( path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" ) )
+		);
+		const cached = blockTextureCachePath( generator, sha256Hex( source ) );
+		const encoded = await readFile( cached );
+
+		// Stale and recent leftovers beside the current generation, and the
+		// current entry moved back to the top level as the old layout kept it.
+		const staleFolder = path.join( cacheRoot, "0000000000000000" );
+		const recentFolder = path.join( cacheRoot, "1111111111111111" );
+		const staleLoose = path.join( cacheRoot, "f".repeat( 64 ) + ".texture" );
+		await mkdir( staleFolder, { recursive: true } );
+		await mkdir( recentFolder, { recursive: true } );
+		await writeFile( staleLoose, "old" );
+		await utimes( staleFolder, old, old );
+		await utimes( staleLoose, old, old );
+		const loose = path.join( cacheRoot, path.basename( cached ) );
+		await rename( cached, loose );
+
+		// An encode would leave the loose file behind; adoption moves it.
+		assert.ok( encoded.length > 0 );
+		await publishBlockTextureFile( sourcePath, path.join( extracted, "out2", "tile.texture" ) );
+
+		assert.equal( await exists( cached ), true, "the loose entry moved into its generation" );
+		assert.equal( await exists( loose ), false );
+		assert.equal( await exists( staleFolder ), false, "an idle generation is pruned" );
+		assert.equal( await exists( staleLoose ), false, "an idle loose entry is pruned" );
+		assert.equal( await exists( recentFolder ), true, "a recent generation is kept" );
 	} finally {
 		await rm( extracted, { recursive: true, force: true } );
 	}

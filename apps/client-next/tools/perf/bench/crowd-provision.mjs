@@ -27,6 +27,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { checkoutStatePath } from "../../../../../scripts/lib/generatedRoot.mjs";
 import { parseOptions } from "../core/report.mjs";
 import {
 	createAccountsSaver,
@@ -44,7 +45,7 @@ const USAGE = "crowd-provision.mjs [--fixture FILE.json] [--count N] [--accounts
 const options = parseOptions( process.argv.slice( 2 ), {
 	fixture: "",
 	count: 0,
-	accounts: path.join( REPO_ROOT, ".state/crowd-host/crowd-accounts.json" ),
+	accounts: checkoutStatePath( REPO_ROOT, "crowd-host", "crowd-accounts.json" ),
 	retire: false,
 	provisioning: "http://127.0.0.1:8789",
 	token: path.join( REPO_ROOT, "apps/server/.state/cluster/agent-provisioning-token" )

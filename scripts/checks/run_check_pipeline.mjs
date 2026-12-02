@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { getPipeline, getTask } from "../tasks/registry.mjs";
 
 // The `pnpm check` gate, as a dependency graph instead of a && chain.
@@ -33,7 +34,7 @@ import { getPipeline, getTask } from "../tasks/registry.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );
-const progressLogPath = path.join( rebuildRoot, ".state", "check-pipeline.log" );
+const progressLogPath = checkoutStatePath( rebuildRoot, "check-pipeline.log" );
 const taskCliPath = path.join( rebuildRoot, "scripts", "task.mjs" );
 
 /*

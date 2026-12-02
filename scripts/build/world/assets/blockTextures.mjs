@@ -23,7 +23,7 @@ the cache first.
 ===========================================================================
 */
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishBytesAtomically, publishFileFromTemp } from "../../shared/atomicPublish.mjs";
@@ -60,6 +60,13 @@ const BLOCK_FOURCCS = new Map( [
 const MAX_TEXTURE_DIMENSION = 8192;
 const ENCODER_PATH = fileURLToPath( new URL( "../../native_texture_mips.py", import.meta.url ) );
 const BLOCK_TEXTURE_CACHE_DIR = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+// Each encoder generation keeps its entries in its own folder, named by the
+// encoder's hash; a folder (or a loose entry from before folders) no run has
+// used for this long is pruned (#5029: 4,177 entries of the pre-11-08
+// encoder sat there unreadable). The age keeps a concurrent build of an
+// older branch safe.
+const GENERATION_NAME_HEX = 16;
+const GENERATION_MAX_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
 // One python process per batch beats one per file; the window keeps a
 // steady producer stream batching while never delaying a lone file long.
 const DRAIN_DELAY_MS = 40;
@@ -282,6 +289,64 @@ async function generatorHash() {
 
 /*
 ================
+blockTextureCachePath
+
+The cache entry of one source under one encoder generation: the generation's
+folder, and the key that folds the encoder's bytes and the source's.
+================
+*/
+export function blockTextureCachePath( generator, sourceHash ) {
+	return path.join(
+		BLOCK_TEXTURE_CACHE_DIR,
+		generator.slice( 0, GENERATION_NAME_HEX ),
+		`${sha256Hex( generator + sourceHash )}.texture`
+	);
+}
+
+/*
+================
+prepareGeneration
+
+Per batch (a read of a few top-level entries): creates the current
+generation's folder, marks it used, and removes every other top-level entry
+idle past GENERATION_MAX_IDLE_MS.
+================
+*/
+async function prepareGeneration( generator ) {
+	{
+		const current = generator.slice( 0, GENERATION_NAME_HEX );
+		const folder = path.join( BLOCK_TEXTURE_CACHE_DIR, current );
+		await mkdir( folder, { recursive: true } );
+		const now = new Date();
+		await utimes( folder, now, now );
+		for ( const name of await readdir( BLOCK_TEXTURE_CACHE_DIR ) ) {
+			if ( name === current ) continue;
+			const entry = path.join( BLOCK_TEXTURE_CACHE_DIR, name );
+			const entryStat = await stat( entry ).catch( () => null );
+			if ( entryStat && now.getTime() - entryStat.mtimeMs > GENERATION_MAX_IDLE_MS ) {
+				await rm( entry, { recursive: true, force: true } );
+			}
+		}
+	}
+}
+
+/*
+================
+adoptLooseEntry
+
+An entry the current encoder wrote before generation folders sits at the
+cache's top level under the same key: move it in instead of encoding again.
+================
+*/
+async function adoptLooseEntry( cachedTexture ) {
+	const loose = path.join( BLOCK_TEXTURE_CACHE_DIR, path.basename( cachedTexture ) );
+	if ( !(await exists( loose )) ) return false;
+	await rename( loose, cachedTexture ).catch( () => {} );
+	return exists( cachedTexture );
+}
+
+/*
+================
 enqueueBlockTexture
 ================
 */
@@ -352,13 +417,14 @@ async function drainPendingJobs() {
 	const groups = new Map();
 	try {
 		const generator = await generatorHash();
+		await prepareGeneration( generator );
 		for ( const entry of batch ) {
 			const { job } = entry;
 			const sourceHash = await hashFile( job.source );
-			const key = sha256Hex( generator + sourceHash );
+			const cachedTexture = blockTextureCachePath( generator, sourceHash );
+			const key = cachedTexture;
 			let group = groups.get( key );
 			if ( !group ) {
-				const cachedTexture = path.join( BLOCK_TEXTURE_CACHE_DIR, `${key}.texture` );
 				group = {
 					cachedTexture,
 					staged: `${cachedTexture}.${randomUUID()}.tmp`,
@@ -371,15 +437,15 @@ async function drainPendingJobs() {
 		}
 		const manifest = [];
 		const stagedDestinations = new Map();
-		await mkdir( BLOCK_TEXTURE_CACHE_DIR, { recursive: true } );
 		for ( const group of groups.values() ) {
-			if ( await exists( group.cachedTexture ) ) continue;
+			if ( await exists( group.cachedTexture ) || (await adoptLooseEntry( group.cachedTexture )) ) continue;
 			manifest.push( { source: group.manifestSource, target: group.staged } );
 			stagedDestinations.set( group.staged, group.cachedTexture );
 		}
 		if ( manifest.length ) {
 			const manifestPath = path.join(
 				BLOCK_TEXTURE_CACHE_DIR,
+				generator.slice( 0, GENERATION_NAME_HEX ),
 				`encode-jobs-${randomUUID()}.json`
 			);
 			await writeFile( manifestPath, JSON.stringify( manifest ), "utf8" );
