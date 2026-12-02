@@ -285,11 +285,9 @@ scripts/checks/lib/methodBlock.mjs
 scripts/lib/missionMovementFixture.mjs
 scripts/lib/probeCharacter.mjs
 scripts/lib/probeEndpoints.mjs
-scripts/setup_git_hooks.mjs
-scripts/task.mjs
 scripts/tasks/define.mjs
-scripts/tasks/misc.mjs
 scripts/tasks/processCommand.mjs
+scripts/tasks/task.mjs
 scripts/tasks/tests.mjs
 scripts/test/assets/bsrParticleModifiers.test.mjs
 scripts/test/assets/cifSpriteCatalog.test.mjs
@@ -306,3 +304,4 @@ scripts/test/suites/cif.mjs
 scripts/test/suites/index.mjs
 scripts/test/world/authoredWorldRegionResources.test.mjs
 scripts/test/world/worldMapImageReferences.test.mjs
+scripts/tools/setup_git_hooks.mjs

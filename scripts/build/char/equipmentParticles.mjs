@@ -129,7 +129,7 @@ function enchantSparkEffect( record ) {
 officialEnchantSparks
 
 Port-only, not native: the later client's per-item spark table
-(resinfo/itemoptionefp.txt, imported by scripts/import_vsro_item_glow.py):
+(resinfo/itemoptionefp.txt, imported by scripts/vsro/import_vsro_item_glow.py):
 item codename, effect, scale percent, bone, offset ("none"), and the
 lowest reinforcement that draws it. Null when the table is not imported.
 ================

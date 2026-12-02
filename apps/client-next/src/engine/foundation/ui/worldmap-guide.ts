@@ -4,7 +4,7 @@
 worldmap-guide.ts - the M map guide's catalogue: its trees, links and overlay
 
 The later client's guide (#3387-#3390) reads five tables the importer
-(scripts/import_v1696_worldmap_guide.py) publishes as one catalogue:
+(scripts/vsro/import_v1696_worldmap_guide.py) publishes as one catalogue:
 map pages, the Field tree (area.txt), the Monster tree (monster.txt), each
 hunting ground's tiles and the points a Field row links to. This module
 decodes it and turns it into plain rows, view targets and quads; the map

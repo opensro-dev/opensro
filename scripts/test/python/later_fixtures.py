@@ -23,7 +23,7 @@ not a flat table it happens to read correctly:
 """
 import re
 
-import alexandria_npcs as characters
+from content import alexandria_npcs as characters
 
 INDEX_NAME_PART = re.compile(r"[a-z]+|[0-9]+|[^a-z0-9]+")
 

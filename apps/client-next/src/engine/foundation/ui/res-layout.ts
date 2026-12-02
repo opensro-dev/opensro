@@ -3,7 +3,7 @@
 
 res-layout.ts - the later client's window layouts, decoded
 
-Pure model of one res_ui layout (scripts/res_ui_layout.py): the
+Pure model of one res_ui layout (scripts/vsro/res_ui_layout.py): the
 control records a later client's window is authored from, keyed by
 their id path below the root ("115/56"). It decodes the format the
 asset step publishes (assets/data/res-ui/*.json, issue #4245) and the
@@ -15,7 +15,7 @@ layout's own canvas, `texture`/`frame` are stems below
 interface/... (debug binary extensions stripped at import), `text`
 the authored default line, `color` an ARGB u32 (alpha in the top byte)
 and `flags`/`rootWord` pass through raw, uninterpreted (the format
-owner decodes nothing more; see scripts/res_ui_layout.py).
+owner decodes nothing more; see scripts/vsro/res_ui_layout.py).
 ===========================================================================
 */
 
@@ -89,7 +89,7 @@ export function decodeResLayout( value: unknown ): ResLayout {
 		throw Error( "Not a res_ui layout" );
 	}
 	// The root names a control by its key, as parent and children do
-	// (scripts/res_ui_layout.py writes str(root)).
+	// (scripts/vsro/res_ui_layout.py writes str(root)).
 	const name = string( value.name ), rootKey = string( value.root );
 	if ( !Array.isArray( value.controls ) || !value.controls.length ) {
 		throw Error( "Invalid res layout control list" );

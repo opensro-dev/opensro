@@ -1,7 +1,7 @@
 import sys, struct, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
-from convert_images import decode_native_rgb16
+from core.convert_images import decode_native_rgb16
 
 class NativeUiTextureTests(unittest.TestCase):
  def payload(self):

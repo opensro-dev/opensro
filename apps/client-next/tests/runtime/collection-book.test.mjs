@@ -7,7 +7,7 @@ collection-book.test.mjs - the Collection Book codec, data, model and window
 (foundation/gameplay/collection-book) reads the 0x3FD4 snapshot
 (internal/game/item/wire/collectionbook.go); the catalogue
 (foundation/ui/collection-book) is assets/data/collection-book.json as
-scripts/temple_talisman_import.py publishes it; the hud
+scripts/content/temple_talisman_import.py publishes it; the hud
 (runtime/ui/hud/collection-book-hud) joins them; the view
 (runtime/ui/hud/collection-book-view) turns the joined state into draw
 operations over the imported nifcollectionwnd/nifcollectionitemstory

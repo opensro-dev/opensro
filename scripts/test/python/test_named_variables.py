@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import named_variables
-from sro_paths import REPO_ROOT
+from core import named_variables
+from core.sro_paths import REPO_ROOT
 
 # Built at run time so that this file does not name it.
 UNNAMED = "SRO_" + "NEVER_SPELLED_ANYWHERE"

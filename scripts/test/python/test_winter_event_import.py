@@ -16,17 +16,17 @@ Alchemy luck scroll from the Hit Scroll.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_tables  # noqa: E402
-import alexandria_npcs as characters  # noqa: E402
+from content import later_tables  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
-import cap110_monsters as cap110
-import later_world_import
-import winter_event_import as winter
-import build_env  # noqa: E402
+from cap110 import cap110_monsters as cap110
+from content import later_world_import
+from content import winter_event_import as winter
+from core import build_env  # noqa: E402
 
 
 # ================

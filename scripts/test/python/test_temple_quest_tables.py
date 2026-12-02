@@ -18,13 +18,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import alexandria_npcs as characters  # noqa: E402
-import cap110_blue_berserk  # noqa: E402
-import cap110_quest_items  # noqa: E402
-import cap110_quest_layers as layers  # noqa: E402
-import cap110_quest_monsters  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
-import temple_quest_tables as quest_tables  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
+from cap110 import cap110_blue_berserk  # noqa: E402
+from cap110 import cap110_quest_items  # noqa: E402
+from cap110 import cap110_quest_layers as layers  # noqa: E402
+from cap110 import cap110_quest_monsters  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import temple_quest_tables as quest_tables  # noqa: E402
 from test_nasrun_import import archive_bytes, utf16  # noqa: E402
 
 ALL = ("SRO_CAP110_TEMPLE", "SRO_ALEXANDRIA", "SRO_CAP110_ITEMS", "SRO_CAP110_QUESTS", "SRO_LEVEL_CAP")

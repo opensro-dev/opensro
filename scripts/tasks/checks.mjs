@@ -153,7 +153,7 @@ export const CHECK_TASKS = [
 	commandTask( {
 		name: "check:later-table-reads",
 		description:
-			"Refuse later-client textdata reads outside scripts/later_tables.py (an index read as rows drops them)",
+			"Refuse later-client textdata reads outside scripts/content/later_tables.py (an index read as rows drops them)",
 		kind: "check",
 		ci: true,
 		requires: [],
@@ -274,7 +274,7 @@ export const CHECK_TASKS = [
 			"tsc",
 			"--noEmit",
 			"-p",
-			"scripts/tsconfig.scripts.json",
+			"scripts/config/tsconfig.scripts.json",
 			"--pretty",
 			"false",
 			"--incremental",
@@ -295,7 +295,7 @@ export const CHECK_TASKS = [
 			"tsc",
 			"--noEmit",
 			"-p",
-			"scripts/tsconfig.scripts.tests.json",
+			"scripts/config/tsconfig.scripts.tests.json",
 			"--pretty",
 			"false",
 			"--incremental",

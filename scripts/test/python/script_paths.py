@@ -4,9 +4,8 @@
 script_paths.py - the one owner of the Python test tree's import path
 
 Every test module here imports the scripts it tests as the scripts tree
-does (#5038): a root module by name (cap110_monsters), a subfolder one by
-package (from build import generate_loot_catalog). Both resolve from
-scripts/, which `unittest discover -s scripts/test/python` does not put on
+does (#5038), by package (from cap110 import cap110_monsters, from build
+import generate_loot_catalog). Each resolves from scripts/, which `unittest discover -s scripts/test/python` does not put on
 sys.path: it adds only this folder.
 
 Each module used to insert its own folder. #3410: six modules inserted

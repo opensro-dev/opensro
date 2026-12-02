@@ -102,8 +102,8 @@ test("resource fingerprint covers the code the build runs outside scripts/build"
 	// A converter change once matched the old fingerprint and skipped the build.
 	for (
 		const file of [
-			"scripts/convert_images.py",
-			"scripts/sro_paths.py",
+			"scripts/core/convert_images.py",
+			"scripts/core/sro_paths.py",
 			"scripts/lib/generatedRoot.mjs",
 			// Named through path.join pieces; the first closure missed both.
 			"scripts/tools/refresh_native_window_images.py",

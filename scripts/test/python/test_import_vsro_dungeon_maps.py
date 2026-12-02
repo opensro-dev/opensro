@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 
-import import_vsro_dungeon_maps as importer
+from vsro import import_vsro_dungeon_maps as importer
 
 
 def map_line(map_id, layer, region, prefix="interface\\worldmap\\dungeon\\qt_a01_", label="UIIT_STT_JANGAN"):

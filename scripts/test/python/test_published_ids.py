@@ -16,9 +16,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_items as items
-import pin_published_identities as pin_tool
-import published_ids
+from cap110 import cap110_items as items
+from core import pin_published_identities as pin_tool
+from core import published_ids
 from test_cap110_items import weapon
 
 

@@ -18,7 +18,7 @@ from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageFont
-import build_env
+from core import build_env
 
 
 GDI_ERROR = 0xFFFFFFFF

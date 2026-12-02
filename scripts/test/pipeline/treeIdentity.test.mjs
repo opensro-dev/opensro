@@ -143,7 +143,7 @@ async function settle( root, changed = undefined ) {
 		"import sys, json",
 		`sys.path.insert(0, ${JSON.stringify( SCRIPTS_ROOT )})`,
 		"from pathlib import Path",
-		"import variant_settle",
+		"from variant import variant_settle",
 		`changed = ${changed === undefined ? "None" : JSON.stringify( changed )}`,
 		`print(json.dumps(variant_settle.settle(Path(${JSON.stringify( root )}), 2, changed=changed)))`
 	].join( "\n" );

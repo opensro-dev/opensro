@@ -30,13 +30,13 @@ withdrawing #4732's "from +8 can destroy").
 
 Event Spirits: nasrun.IsSpirit matches any 3/1/14, and ISRO-R has ten
 ITEM_EVENT_AVATAR_*_NASRUN* rows of that type. They are out of reach only
-because scripts/nasrun_import.py does not import them; an import that adds
+because scripts/content/nasrun_import.py does not import them; an import that adds
 them must also refuse them here, as the native rule does.
 
 The client already sends the pair: its alchemy window admits a 3/1/14
 target as equipment (CItemData_IsEquipment, alchemy-selection.ts) and the
 jewel by its elixir type (3/3/10/1). The jewel's class parameters admit
-only class 14 (scripts/nasrun_import.py refuses any other), and no other
+only class 14 (scripts/content/nasrun_import.py refuses any other), and no other
 elixir names class 14, so an elixir on a Spirit is refused (0x09) as an
 elixir on a foreign class is natively.
 

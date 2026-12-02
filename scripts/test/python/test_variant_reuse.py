@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import variant_files
-import variant_reuse
+from variant import variant_files
+from variant import variant_reuse
 
 
 class VariantReuseTest(unittest.TestCase):

@@ -8,7 +8,7 @@ exclusion rule that keeps an asset family out of the generic game-data and
 game-images groups.
 
 Both pack-building entry points route through collectAssetPackGroups():
-scripts/build_sro_resources.mjs (the full pipeline tail) and
+scripts/build/build_sro_resources.mjs (the full pipeline tail) and
 scripts/build/assetCommands.mjs repack (the standalone rebuild). Each
 once carried its own copy of the group list, and they drifted: the
 mission-npc-vat group was added to the pipeline only, so standalone rebuilds

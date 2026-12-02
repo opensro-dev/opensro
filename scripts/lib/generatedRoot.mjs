@@ -56,7 +56,7 @@ resolveMainCheckout
 
 The main checkout: checkout itself, or the one a linked worktree's .git file
 names ("gitdir: <main>/.git/worktrees/<name>"; a main checkout's .git is a
-directory). The Python twin is scripts/sro_paths.py, the Go one
+directory). The Python twin is scripts/core/sro_paths.py, the Go one
 config.MainCheckoutRoot.
 ================
 */

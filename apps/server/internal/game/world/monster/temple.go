@@ -5,7 +5,7 @@ temple.go - optional temple band population (the 22 instanced worlds).
 
 Port-only, not native. SRO_CAP110_TEMPLE is off by default and requires
 SRO_CAP110_MONSTERS: the import writes cap110-temple.txt only on that
-pairing (scripts/cap110_monsters.py), and AppendTemple refuses the same
+pairing (scripts/cap110/cap110_monsters.py), and AppendTemple refuses the same
 pairing at load. Off never reads the temple file; the native game has
 no temple, so off is the native state.
 

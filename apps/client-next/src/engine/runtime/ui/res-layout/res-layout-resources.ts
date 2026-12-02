@@ -22,7 +22,7 @@ import type { AssetOwner } from "@/engine/contracts/assets";
 const QUEST_LIST_PATH = "/assets/data/res-ui/questlist.json";
 const QUEST_MINI_LIST_PATH = "/assets/data/res-ui/questminilist.json";
 // The v1.188 Collection Book: CNIFCollectionWnd and
-// CNIFCollectionItemStoryWnd (scripts/import_vsro_res_layouts.py).
+// CNIFCollectionItemStoryWnd (scripts/vsro/import_vsro_res_layouts.py).
 const COLLECTION_WINDOW_PATH = "/assets/data/res-ui/nifcollectionwnd.json";
 const COLLECTION_STORY_PATH = "/assets/data/res-ui/nifcollectionitemstory.json";
 const MAX_LAYOUT_BYTES = 1 << 20;

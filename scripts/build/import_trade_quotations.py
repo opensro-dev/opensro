@@ -15,7 +15,7 @@ import math
 import pathlib
 import struct
 
-import sro_paths
+from core import sro_paths
 from build.loot_sql_pages import Backup, variable_fields
 
 TABLE = "_ItemQuotation"

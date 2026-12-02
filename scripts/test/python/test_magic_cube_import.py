@@ -18,12 +18,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import magic_cube_import as cubes  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import sro_pk2  # noqa: E402
+from cap110 import cap110_item_import as shared  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
+from content import magic_cube_import as cubes  # noqa: E402
+from avatars import mall_avatar_import as avatars  # noqa: E402
+from core import sro_pk2  # noqa: E402
 from test_nasrun_import import archive_bytes, utf16  # noqa: E402
 
 NATIVE_ID = 5000

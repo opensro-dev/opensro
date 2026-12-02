@@ -21,7 +21,7 @@ Each scroll has its own flag (default off); off is the native game: the
 donor item is sold nowhere and keeps its unsupported-use answer.
 
 v1.150 has no such items, so each scroll is an item of its own the
-variant build stages while its flag is on (scripts/switch_scroll_import.py):
+variant build stages while its flag is on (scripts/content/switch_scroll_import.py):
 a copy of a shipped reinforce scroll's row whose art fits (the +2 weapon,
 +1 armor and +1 accessory reinforce scrolls), under its own codename,
 identity, name and description. The shipped scrolls stay untouched

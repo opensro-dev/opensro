@@ -18,9 +18,9 @@ import sys
 import unittest
 from pathlib import Path
 
-import alexandria_shop_d10 as d10  # noqa: E402
-import alexandria_shop_d11 as d11  # noqa: E402
-from import_vsro_alexandria import table_rows  # noqa: E402
+from content import alexandria_shop_d10 as d10  # noqa: E402
+from content import alexandria_shop_d11 as d11  # noqa: E402
+from vsro.import_vsro_alexandria import table_rows  # noqa: E402
 
 
 def utf16(rows):

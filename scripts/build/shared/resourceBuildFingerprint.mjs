@@ -187,9 +187,9 @@ export function buildKnobLines() {
 
 // The entries whose source closure the fingerprint covers beyond scripts/build.
 const CODE_ENTRIES = [
-	path.join( rebuildRoot, "scripts", "build_sro_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "build_outdoor_world_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "convert_images.py" )
+	path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),
+	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" ),
+	path.join( rebuildRoot, "scripts", "core", "convert_images.py" )
 ];
 
 const FINGERPRINT_ROOTS = [
@@ -249,15 +249,15 @@ const FINGERPRINT_ROOTS = [
 	{ label: "build-scripts", absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
 	{
 		label: "build-entry",
-		absolutePath: path.join( rebuildRoot, "scripts", "build_sro_resources.mjs" ),
+		absolutePath: path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),
 		source: true
 	},
 	{
 		label: "outdoor-entry",
-		absolutePath: path.join( rebuildRoot, "scripts", "build_outdoor_world_resources.mjs" ),
+		absolutePath: path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" ),
 		source: true
 	},
-	{ label: "lock-helper", absolutePath: path.join( rebuildRoot, "scripts", "rebuildLock.mjs" ), source: true },
+	{ label: "lock-helper", absolutePath: path.join( rebuildRoot, "scripts", "lib", "rebuildLock.mjs" ), source: true },
 	// Named by the publication ledger (publishedTreeLines).
 	{ label: "public", absolutePath: publicRoot, published: true }
 ];
@@ -560,7 +560,7 @@ export async function writeRecordedFingerprint( fingerprint ) {
 		JSON.stringify(
 			{
 				comment: "Stat fingerprint of the SRO resource build's inputs and outputs, written after a " +
-					"successful build by scripts/build_sro_resources.mjs. When the current tree matches, " +
+					"successful build by scripts/build/build_sro_resources.mjs. When the current tree matches, " +
 					"the build is skipped; delete this file or set SRO_FORCE_RESOURCE_BUILD=1 to force.",
 				version: FINGERPRINT_VERSION,
 				hash: fingerprint.hash,

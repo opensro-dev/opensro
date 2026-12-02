@@ -6,7 +6,7 @@ collectionbook_test.go - the Collection Book's table and predicates
 The table is native data (research/findings/forgotten-world-collection-book-v1188.md,
 sections 1 and 4), so the test pins its shape: four themes of eight, the
 32 talisman codenames the item importer stages
-(scripts/temple_talisman_import.py), every theme-slot pair once, and the
+(scripts/content/temple_talisman_import.py), every theme-slot pair once, and the
 two predicates the theme-reward quests will read.
 
 ===========================================================================
@@ -15,7 +15,7 @@ package collectionbook
 
 import "testing"
 
-// talismanCodenames is the item importer's list (scripts/temple_talisman_import.py
+// talismanCodenames is the item importer's list (scripts/content/temple_talisman_import.py
 // ITEMS), in staging order. The book rows must name exactly these.
 var talismanCodenames = []string{
 	"ITEM_TALISMAN_TOGUI_RED_TEARS",

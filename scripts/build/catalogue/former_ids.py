@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 
 
-import published_ids  # noqa: E402
+from core import published_ids  # noqa: E402
 
 
 # ================

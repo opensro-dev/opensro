@@ -14,7 +14,7 @@ without that import.
 | --- | --- | --- |
 | `SRO_FORT_HOTAN` | Build and server | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
 
-The Bandit fortress has no switch: `scripts/bandit_fortress_import.py` imports it on every variant build
+The Bandit fortress has no switch: `scripts/content/bandit_fortress_import.py` imports it on every variant build
 (it reads the same pinned v1.188 client stage 1 requires) and the server lists its siege row
 unconditionally.
 
@@ -22,9 +22,9 @@ The build reads the v1.188 client from `SRO_VSRO_ROOT` (checked against `vsro_ar
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/bandit_fortress_import.py` and then
-`scripts/hotan_fortress_import.py` right after the Roc import. Both are specs over one engine,
-`scripts/later_fortress_import.py`, which Constantinople (`scripts/constantinople_import.py`, from v1.696)
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/bandit_fortress_import.py` and then
+`scripts/content/hotan_fortress_import.py` right after the Roc import. Both are specs over one engine,
+`scripts/content/later_fortress_import.py`, which Constantinople (`scripts/content/constantinople_import.py`, from v1.696)
 now uses too. Each import stages:
 
 - the fortress regions' terrain, object catalogue and navmesh;

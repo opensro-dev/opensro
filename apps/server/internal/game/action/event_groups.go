@@ -10,7 +10,7 @@ already: the entered tail lists the active event groups and 0x3347
 
   - Halloween runs group 5. The later client decorates the towns through
     its world layer 5 (layerobjdef.txt, DECO); the build imports those
-    placements tagged with their layer (scripts/world_layer_import.py) and
+    placements tagged with their layer (scripts/content/world_layer_import.py) and
     the browser client draws a layer while its event group is active
     (foundation/world/world-layers.ts). Inference, recorded because no
     later client executable is available to read: a layer's id is its

@@ -28,9 +28,9 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-import state_document
-import variant_stamp
-import variant_steps
+from core import state_document
+from variant import variant_stamp
+from variant import variant_steps
 
 # How often each step body ran, by step name.
 RUNS: dict[str, int] = {}

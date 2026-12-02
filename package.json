@@ -12,14 +12,14 @@
         "local": "node scripts/local/run.mjs",
         "dev:lag": "pnpm --filter @sro/client-next dev:lag",
         "preview": "pnpm --filter @sro/client-next preview",
-        "build": "node scripts/task.mjs build",
-        "test": "node scripts/task.mjs test",
-        "check": "node scripts/task.mjs check",
-        "assets": "node scripts/task.mjs assets",
-        "release": "node scripts/task.mjs release",
-        "task": "node scripts/task.mjs",
+        "build": "node scripts/tasks/task.mjs build",
+        "test": "node scripts/tasks/task.mjs test",
+        "check": "node scripts/tasks/task.mjs check",
+        "assets": "node scripts/tasks/task.mjs assets",
+        "release": "node scripts/tasks/task.mjs release",
+        "task": "node scripts/tasks/task.mjs",
         "typecheck": "pnpm -r --filter=!sro-browser-rebuild typecheck",
-        "hooks:install": "node scripts/setup_git_hooks.mjs"
+        "hooks:install": "node scripts/tools/setup_git_hooks.mjs"
     },
     "devDependencies": {
         "@babylonjs/core": "9.28.0",

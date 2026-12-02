@@ -4,7 +4,7 @@
 collection-book.ts - the Collection Book's data and model (v1.188 port)
 
 #4898: the published catalogue (assets/data/collection-book.json, staged
-by scripts/temple_talisman_import.py under SRO_CAP110_TEMPLE) names the
+by scripts/content/temple_talisman_import.py under SRO_CAP110_TEMPLE) names the
 four themes and the 32 talismans read from the v1.696 client's
 collectionbook_theme.txt and collectionbook_item.txt, which the VSRO
 1.188 client carries identically (research/findings/

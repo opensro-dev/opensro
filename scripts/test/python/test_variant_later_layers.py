@@ -18,8 +18,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import variant_later_layers
-import variant_steps
+from variant import variant_later_layers
+from variant import variant_steps
 
 
 def first():

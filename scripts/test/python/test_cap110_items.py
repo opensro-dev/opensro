@@ -17,8 +17,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cap110_items as items  # noqa: E402
-import cap110_item_import as importer  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from cap110 import cap110_item_import as importer  # noqa: E402
 from test_client_preparation import ArchiveBuilder  # noqa: E402
 
 

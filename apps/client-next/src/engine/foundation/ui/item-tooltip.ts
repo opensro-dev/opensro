@@ -123,7 +123,7 @@ export function itemTooltip(
 	// like the name. Native appends it after the requirements; the
 	// under-heading place is the Experimental sealUnderHeading row (#2496).
 	// Port-only, not native: no native sealed item lacks a class; the winter
-	// event's Alchemy Lucky Potion (scripts/winter_event_import.py) is sealed
+	// event's Alchemy Lucky Potion (scripts/content/winter_event_import.py) is sealed
 	// without one, and says "Sealed" (no client text names it) in place of
 	// a Star/Moon/Sun tier.
 	const sealValue = !rare ?

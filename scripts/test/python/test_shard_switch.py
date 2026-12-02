@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import shard_switch
+from core import shard_switch
 
 
 class Overlay(unittest.TestCase):

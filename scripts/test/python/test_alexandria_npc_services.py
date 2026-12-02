@@ -8,11 +8,11 @@ import sys
 from pathlib import Path
 import unittest
 
-import alexandria_npc_services as services
-import alexandria_shop_d10 as d10
-import alexandria_npcs as npcs
-import import_vsro_alexandria as tables
-import shop_layout
+from content import alexandria_npc_services as services
+from content import alexandria_shop_d10 as d10
+from content import alexandria_npcs as npcs
+from vsro import import_vsro_alexandria as tables
+from content import shop_layout
 
 
 # ================

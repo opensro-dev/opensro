@@ -6,7 +6,7 @@ how on a name line
 
 Later-native, not port-only: the title system is the later client's own
 (build 1696), so it ships as the default with no switch (the owner's
-later-native rule). titles.txt (scripts/title_import.py, cut from that
+later-native rule). titles.txt (scripts/content/title_import.py, cut from that
 client's Media.pk2) carries one row per title the build localizes: id,
 codename, category (0-4, the title window's tabs) and the name-line
 format - the title's SN text, a printf-style string the character's

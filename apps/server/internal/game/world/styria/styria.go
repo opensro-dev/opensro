@@ -7,7 +7,7 @@ Port-only, not native. The Styria Clash is the later client's job
 arena (#3272): Hunters and Thieves fight for treasure in world 107
 (INS_ARENA_JOB_WAR, GROUP_ARENA_JOB_WAR), on ground the v1.696 client
 authors under RN_ARENA_JOB_WAR (regions 31985, 31986, 32241, 32242).
-The ground arrived as a build import (scripts/styria_import.py); the
+The ground arrived as a build import (scripts/content/styria_import.py); the
 match rules are the Battle Arena engine, epic #3648, whose rules come
 from the later server where it shows them.
 
@@ -29,7 +29,7 @@ import (
 // Env is the one switch the build import and the server both read
 // (shardsettings.go): on builds the arena ground and runs the engine,
 // off is native v1.150. The on values are the import's own set
-// (scripts/build_env.py SWITCH_ON), so the two readers can never disagree.
+// (scripts/core/build_env.py SWITCH_ON), so the two readers can never disagree.
 const Env = "SRO_STYRIA_CLASH"
 
 // The arena world (the v1.696 client's gameworlddata row 107:
@@ -43,7 +43,7 @@ const (
 )
 
 // The arena regions (the client's regioncode rows under
-// RN_ARENA_JOB_WAR; scripts/styria_import.py pins the same set):
+// RN_ARENA_JOB_WAR; scripts/content/styria_import.py pins the same set):
 // sectors x 241-242, y 124-125 of the shared world grid.
 var ArenaRegions = [4]uint16{31985, 31986, 32241, 32242}
 

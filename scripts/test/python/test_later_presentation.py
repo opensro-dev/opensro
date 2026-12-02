@@ -18,8 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import later_presentation as presentation  # noqa: E402
-import skytemple_import  # noqa: E402
+from content import later_presentation as presentation  # noqa: E402
+from content import skytemple_import  # noqa: E402
 from test_cap110_skill_effects import TREE, stage_row  # noqa: E402
 
 INFO_ROW = "\t".join(["MOB_NEW", "MOB_NEW", "3.5"] + ["none"] * 9 + [""])

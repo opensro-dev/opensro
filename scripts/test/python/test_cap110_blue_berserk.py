@@ -11,9 +11,9 @@ They follow the item switch and the level cap, not the quest switch.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import cap110_blue_berserk as blue  # noqa: E402
-import cap110_items as items  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
+from cap110 import cap110_blue_berserk as blue  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
 
 
 # ================

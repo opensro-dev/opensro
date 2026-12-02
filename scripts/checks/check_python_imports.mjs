@@ -3,11 +3,13 @@
 
 check_python_imports.mjs - the scripts tree's Python imports from one root
 
-Every Python file under scripts/ imports from scripts/ (#5038): a root
-module by name (import sro_paths), a subfolder one by package (from build
-import loot_sql_pages). A run puts scripts/ on the path once: Python
-itself for a root script, pythonRun.mjs pythonEnvironment for every
-launcher, script_paths.py for the tests.
+Every Python file under scripts/ imports from scripts/ (#5038), each
+module by its package (from core import sro_paths, from build import
+loot_sql_pages). A run puts scripts/ on the path once: pythonRun.mjs
+pythonEnvironment for every launcher, the release tooling's PYTHONPATH
+(release:manifest pythonPath), script_paths.py for the tests. No Python
+file sits directly in scripts/: a root module is imported by bare name,
+the second way this tree left.
 
 A file that edits sys.path itself brings back what that replaced: 32
 hand-written inserts, each of a different folder, so a module imported
@@ -45,6 +47,17 @@ export function findPathEdits( text ) {
 
 /*
 ================
+rootPython
+
+The tracked Python files directly in scripts/, which must be none.
+================
+*/
+export function rootPython( files ) {
+	return files.filter( file => /^scripts\/[^/]+\.py$/.test( file ) );
+}
+
+/*
+================
 trackedPython
 ================
 */
@@ -73,9 +86,14 @@ function main() {
 		}
 		for ( const hit of findPathEdits( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
 	}
+	for ( const file of rootPython( trackedPython() ) ) {
+		violations.push( `${file}: a Python file directly in scripts/; put it in its package` );
+	}
 	if ( violations.length ) {
-		console.error( "python-imports: these edit sys.path. Import from scripts/ instead: a root module by name," );
-		console.error( "a subfolder one by package (from build import x); launchers pass pythonEnvironment():" );
+		console.error( "python-imports: import from scripts/ by package (from core import sro_paths), never by" );
+		console.error(
+			"editing sys.path, and keep no Python file in scripts/ itself; launchers pass pythonEnvironment():"
+		);
 		for ( const violation of violations ) console.error( "  " + violation );
 		process.exit( 1 );
 	}

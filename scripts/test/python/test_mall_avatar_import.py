@@ -10,7 +10,7 @@ import, the on/off/on rebuild and the absent-client skip.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import alexandria_npcs as characters  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
 import later_fixtures  # noqa: E402
 import json
 import os
@@ -21,12 +21,12 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import avatar_effects as auras  # noqa: E402
-import cap110_items as items  # noqa: E402
-import mall_avatar_import as importer  # noqa: E402
-import sro_pk2  # noqa: E402
+from avatars import avatar_effects as auras  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from avatars import mall_avatar_import as importer  # noqa: E402
+from core import sro_pk2  # noqa: E402
 from test_cap110_items import archive_bytes, utf16  # noqa: E402
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 
 FIRST_ID = 24371
 

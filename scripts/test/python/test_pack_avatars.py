@@ -21,21 +21,21 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import cap110_items as items  # noqa: E402
-import cap110_monsters  # noqa: E402
-import alexandria_npcs as characters  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from cap110 import cap110_monsters  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
 import hashlib
 import os
-import pet_import  # noqa: E402
-import pet_rows  # noqa: E402
-import mall_avatar_import as importer  # noqa: E402
-import avatar_archive  # noqa: E402
-import pack_avatars as packer  # noqa: E402
-import sro_pk2  # noqa: E402
+from content import pet_import  # noqa: E402
+from content import pet_rows  # noqa: E402
+from avatars import mall_avatar_import as importer  # noqa: E402
+from avatars import avatar_archive  # noqa: E402
+from avatars import pack_avatars as packer  # noqa: E402
+from core import sro_pk2  # noqa: E402
 from test_cap110_items import utf16  # noqa: E402
 from test_mall_avatar_import import avatar, native_row  # noqa: E402
 from test_pet_import import char_row, native_wolf, scroll  # noqa: E402
-import build_env  # noqa: E402
+from core import build_env  # noqa: E402
 
 FIRST_ID = 24371
 GOOD = "ITEM_CREDDY_AVATAR_M_SUIT"

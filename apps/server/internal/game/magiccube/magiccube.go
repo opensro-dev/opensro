@@ -7,7 +7,7 @@ Port-only, not native (#3906). v1.150 has no Magic Cube. The later
 client's sixteen mall rows (ITEM_PRE_MALL_MAGIC_CUBE_*) are TID 3/2/3/1 with
 Param9 capacity (10/20/30/50) and Param10 category filter (1 weapon /
 2 armor / 4 accessory / 8 shield). SRO_MAGIC_CUBE is also the build
-switch that imports the rows (scripts/magic_cube_import.py). Off, the
+switch that imports the rows (scripts/content/magic_cube_import.py). Off, the
 server refuses deposit/withdraw and the sell refusal never fires on an
 empty native bag.
 

@@ -274,9 +274,9 @@ func TestLoadDefinitionsAgainstShippedMedia(t *testing.T) {
 	}
 	catalog := NewCatalog(dir)
 	// 224 shipped rows; the cap-110 build (SRO_CAP110_QUESTS) adds the 52 Blue
-	// Berserk quests (scripts/cap110_quest_tables.py), and the temple build
+	// Berserk quests (scripts/cap110/cap110_quest_tables.py), and the temple build
 	// (SRO_CAP110_TEMPLE) the Collection Book quests its own skips leave in
-	// (scripts/temple_quest_tables.py): GS1 and RS1 need SRO_CAP110_ITEMS and
+	// (scripts/content/temple_quest_tables.py): GS1 and RS1 need SRO_CAP110_ITEMS and
 	// RS1 also SRO_ALEXANDRIA, so a valid build carries two, three or four.
 	rows := 224
 	if _, expansion := catalog.QuestByCodename("QNO_SD_HW_018"); expansion {

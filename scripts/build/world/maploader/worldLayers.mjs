@@ -5,7 +5,7 @@ worldLayers.mjs - which placements belong to a seasonal world layer
 
 The later client's seasonal decoration (Halloween towns and the other
 event layers) is imported into the game root's own .o2 files by
-scripts/world_layer_import.py, which also writes Map_extracted/
+scripts/content/world_layer_import.py, which also writes Map_extracted/
 layerobject.json: the layers it imported and the (region, uid, layer)
 of every member placement. A game root without the file has no layers.
 

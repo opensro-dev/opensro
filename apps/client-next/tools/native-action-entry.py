@@ -23,7 +23,7 @@ from unicorn.x86_const import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-from sro_paths import GAME_ROOT
+from core.sro_paths import GAME_ROOT
 
 CLIENT_SHA256 = "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a"
 ARENA = 0x10000000

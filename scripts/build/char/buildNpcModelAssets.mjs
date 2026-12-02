@@ -35,7 +35,7 @@ Output:
   .generated/client-public/assets/npc/manifest.json (codename -> glb + meta)
   .generated/client-public/assets/npc/animation-catalog.json (BSR-authored lab data)
 
-Textures: .ddj under prim/mtrl are converted by scripts/convert_images.py
+Textures: .ddj under prim/mtrl are converted by scripts/core/convert_images.py
 (same pass buildRoster runs); reuse --skip-textures when they're in.
 
 ===========================================================================

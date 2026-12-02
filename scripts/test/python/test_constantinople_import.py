@@ -13,10 +13,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import constantinople_import as ct
-import import_vsro_alexandria as tables
-import skytemple_import as sky
-import sro_pk2
+from content import constantinople_import as ct
+from vsro import import_vsro_alexandria as tables
+from content import skytemple_import as sky
+from core import sro_pk2
 from test_skytemple_import import region_navmesh
 
 

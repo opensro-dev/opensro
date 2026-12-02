@@ -17,10 +17,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import import_vsro_alexandria as tables  # noqa: E402
-import tomb_box_import as tomb  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import tomb_box_import as tomb  # noqa: E402
 from test_hunting2_import import archive_bytes, later_row, skill_row, utf16  # noqa: E402
-import build_env  # noqa: E402
+from core import build_env  # noqa: E402
 
 NATIVE_CODE = "MOB_TQ_TOMBARCHER"
 NATIVE_SYMBOL = "SN_" + NATIVE_CODE

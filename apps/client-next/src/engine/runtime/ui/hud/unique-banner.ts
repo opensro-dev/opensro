@@ -31,7 +31,7 @@ export const notificationBannerPaths = [ "corner", "edge", "edge2" ].map( part =
 	`/assets/images/Media_extracted/interface/ifcommon/com_notice_${part}.png`
 );
 // The later client's centre plate family (#3260), published from the
-// pinned v1.696 archive by scripts/import_v1696_centre_banner.py; the
+// pinned v1.696 archive by scripts/vsro/import_v1696_centre_banner.py; the
 // build without that archive never publishes it, and the row then
 // keeps the native notice plate above.
 export const centreBannerPaths = [ "corner", "edge", "edge2" ].map( part =>

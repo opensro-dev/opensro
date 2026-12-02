@@ -4,7 +4,7 @@
 constantinople.go - the Constantinople fortress switch (port-only).
 
 Port-only, not native. SRO_FORT_CONSTANTINOPLE is off by default. The
-importer (scripts/constantinople_import.py) stages the fortress's 36
+importer (scripts/content/constantinople_import.py) stages the fortress's 36
 regions, its 49 event zones and its siegefortress row into the variant
 build while the switch is on; the server's fortress line (the authority
 catalog, appendFortressStructures) is data-driven, so this file owns

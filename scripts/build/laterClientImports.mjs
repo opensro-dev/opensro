@@ -88,7 +88,7 @@ export function laterDungeonMapImportPlan( env = process.env, archiveThere = fal
 		{
 			label: "Later dungeon maps",
 			without: "the M window keeps the plain world map",
-			script: "scripts/import_vsro_dungeon_maps.py"
+			script: "scripts/vsro/import_vsro_dungeon_maps.py"
 		},
 		env,
 		archiveThere,
@@ -179,7 +179,7 @@ export function laterArenaMapImportPlan( env = process.env, archiveThere = false
 		{
 			label: "Later regional maps",
 			without: "the M window keeps the overview in a Battle Arena and on the Forgotten World's maps",
-			script: "scripts/import_vsro_arena_maps.py"
+			script: "scripts/vsro/import_vsro_arena_maps.py"
 		},
 		env,
 		archiveThere,
@@ -275,7 +275,7 @@ export function laterWorldMapButtonsImportPlan( env = process.env, archiveThere 
 		{
 			label: "Later world map buttons",
 			without: "the dungeon pages keep the plain strip",
-			script: "scripts/import_vsro_worldmap_buttons.py"
+			script: "scripts/vsro/import_vsro_worldmap_buttons.py"
 		},
 		env,
 		archiveThere,
@@ -392,7 +392,7 @@ export function laterResLayoutsImportPlan( env = process.env, archiveThere = fal
 		{
 			label: "Later quest window layouts",
 			without: "the quest list keeps the v1.150 page",
-			script: "scripts/import_vsro_res_layouts.py"
+			script: "scripts/vsro/import_vsro_res_layouts.py"
 		},
 		env,
 		archiveThere,
@@ -472,7 +472,7 @@ export function laterWorldMapGuideImportPlan( env = process.env, archiveThere = 
 	if ( !archiveThere ) {
 		return { run: false, line: `Later world map guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
 	}
-	return { run: true, root, args: [ "scripts/import_v1696_worldmap_guide.py", "--v1696-root", root ] };
+	return { run: true, root, args: [ "scripts/vsro/import_v1696_worldmap_guide.py", "--v1696-root", root ] };
 }
 
 /*
@@ -553,7 +553,7 @@ export function laterMacroGuideImportPlan( env = process.env, archiveThere = fal
 	if ( !archiveThere ) {
 		return { run: false, line: `Later macro guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
 	}
-	return { run: true, root, args: [ "scripts/import_v1696_macro_guide.py", "--v1696-root", root ] };
+	return { run: true, root, args: [ "scripts/vsro/import_v1696_macro_guide.py", "--v1696-root", root ] };
 }
 
 /*
@@ -639,7 +639,11 @@ export function laterCollectionBookImportPlan( env = process.env, archiveThere =
 				"Set SRO_V1696_ROOT to the pinned v1.696 client folder."
 		);
 	}
-	return { run: true, root, args: [ "scripts/temple_talisman_import.py", "--publish", "--v1696-root", root ] };
+	return {
+		run: true,
+		root,
+		args: [ "scripts/content/temple_talisman_import.py", "--publish", "--v1696-root", root ]
+	};
 }
 
 /*
@@ -725,7 +729,7 @@ export function laterCentreBannerImportPlan( env = process.env, archiveThere = f
 	if ( !archiveThere ) {
 		return { run: false, line: `Later centre banner: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
 	}
-	return { run: true, root, args: [ "scripts/import_v1696_centre_banner.py", "--v1696-root", root ] };
+	return { run: true, root, args: [ "scripts/vsro/import_v1696_centre_banner.py", "--v1696-root", root ] };
 }
 
 /*
@@ -801,7 +805,7 @@ export function laterOptionalTeleportImportPlan(
 		{
 			label: "Later reverse return table",
 			without: "the server infers its map points",
-			script: "scripts/import_vsro_optional_teleport.py"
+			script: "scripts/vsro/import_vsro_optional_teleport.py"
 		},
 		env,
 		archiveThere,
@@ -860,7 +864,7 @@ export function laterTombMinimapImportPlan( env = process.env, archiveThere = fa
 		{
 			label: "Later dungeon minimap",
 			without: "the Ch'in Tomb and Flame Mountain keep an empty minimap",
-			script: "scripts/import_vsro_tomb_minimap.py"
+			script: "scripts/vsro/import_vsro_tomb_minimap.py"
 		},
 		env,
 		archiveThere,
@@ -941,7 +945,7 @@ export function laterRenewalMallImportPlan( env = process.env, archiveThere = fa
 		{
 			label: "Later renewal mall",
 			without: "the Item Mall keeps the classic window",
-			script: "scripts/import_vsro_renewal_mall.py"
+			script: "scripts/vsro/import_vsro_renewal_mall.py"
 		},
 		env,
 		archiveThere,

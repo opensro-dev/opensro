@@ -85,7 +85,7 @@ behind it cost more than it protected. Run gates and tests directly. When a
 measurement must not share the machine (an FPS benchmark, a profile, a
 timedemo), say so in the log before you start and again when you finish.
 
-The generated-assets lock (`scripts/rebuildLock.mjs`) stays: it serialises
+The generated-assets lock (`scripts/lib/rebuildLock.mjs`) stays: it serialises
 writers of `.generated` (checks hold it as concurrent readers), which is
 about correctness, not CPU.
 

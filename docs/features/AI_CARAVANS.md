@@ -196,7 +196,7 @@ present in this checkout; this tracked document is the implementation and handof
   Server data root: `E:/CodeProjects/opensro-issue-hub/apps/server/.generated/game-data/1.150/server`.
   Shared/pinned generated assets were not modified to invent missing transport models.
 - Go: `C:/Users/Kresko/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.windows-amd64/bin/go.exe`.
-  Use `node scripts/task.mjs`; this host's plain `pnpm` shim can return without executing tasks.
+  Use `node scripts/tasks/task.mjs`; this host's plain `pnpm` shim can return without executing tasks.
 - Local UI `http://127.0.0.1:5180/`, transport ready `http://127.0.0.1:8788/transport/readyz`.
   Scratch account `tester`, character `test`; Flora warp `/warp 25000 1675 11 260`.
 - Browser automation was recovered through the supported Node browser runtime. Fresh-session

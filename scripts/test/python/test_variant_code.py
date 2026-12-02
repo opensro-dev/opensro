@@ -17,8 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import state_document
-import variant_code
+from core import state_document
+from variant import variant_code
 
 SHARED = "import os\nLIMIT = 3\n\n\ndef shared():\n\treturn os.environ.get(\"SRO_SHARED_FLAG\")\n"
 STEP = "import shared\n\n\ndef run():\n\treturn shared.shared()\n"

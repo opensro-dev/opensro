@@ -8,7 +8,7 @@ test_import_vsro_arena_maps.py - the later regional M pages and their signs
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import import_vsro_arena_maps as importer
+from vsro import import_vsro_arena_maps as importer
 
 
 def page_line(page_id, caption, picture="interface\\worldmap\\map\\map_war_star.ddj"):

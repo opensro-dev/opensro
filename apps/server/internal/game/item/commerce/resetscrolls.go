@@ -12,7 +12,7 @@ silk each, each behind its own switch (default off):
     mastery point back (progression/skillrecall.go).
 
 v1.150 has neither item: the variant build stages the v1.696 rows while
-their switch is on (scripts/reset_scroll_import.py). Off is the native
+their switch is on (scripts/content/reset_scroll_import.py). Off is the native
 game: the item is not in the data and nothing lists it. A switch on
 without its item in the data lists nothing (sro-gameworld
 wiring_resetscrolls.go).

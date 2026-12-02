@@ -18,11 +18,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import nasrun_import as nasrun  # noqa: E402
-import sro_pk2  # noqa: E402
+from cap110 import cap110_item_import as shared  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from avatars import mall_avatar_import as avatars  # noqa: E402
+from content import nasrun_import as nasrun  # noqa: E402
+from core import sro_pk2  # noqa: E402
 
 # The jewel's class parameter in the VSRO client: class 14 in the top byte.
 SPIRIT_CLASS_PARAM = str(nasrun.SPIRIT_CLASS << 24)

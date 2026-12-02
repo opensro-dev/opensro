@@ -9,14 +9,14 @@ VSRO one before any table is read.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import import_vsro_item_glow as importer  # noqa: E402
+from vsro import import_vsro_item_glow as importer  # noqa: E402
 
 
 class MainPinTests(unittest.TestCase):

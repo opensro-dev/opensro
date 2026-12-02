@@ -6,7 +6,7 @@ extract_server_game_data.mjs - unpack a server game-data archive's files
 	node scripts/build/server/extract_server_game_data.mjs ARCHIVE OUT [--prefix textdata/]
 
 The published-id pin is taken from the server textdata a release served
-(scripts/pin_published_identities.py). That textdata ships inside the
+(scripts/core/pin_published_identities.py). That textdata ships inside the
 release's server.srogz, and release.py repin unpacks it with this
 command (#4337). The archive is checked in full before a byte is written.
 

@@ -4,7 +4,7 @@
 meetroc_chain_test.go - the Roc chain's loop, kill exchange and tokens
 
 The compiled MEETROC specs load through a copy of the shipped catalog that
-carries the six questdata rows the Roc import stages (scripts/roc_import.py,
+carries the six questdata rows the Roc import stages (scripts/content/roc_import.py,
 source ids 91, 92, 96 and 374-376), over the shipped itemdata. Every rule
 runs through its production owner: StartQuest, the kill updater, the NPC
 turn-in and the client's give-up request.

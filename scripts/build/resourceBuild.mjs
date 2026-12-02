@@ -9,7 +9,7 @@ come first; independent lanes then run concurrently; dependency packs feed
 the families' production viewer before the final pack tail publishes their
 output (packPublicTree.mjs). Every producer belongs to one plain steps
 struct, so tests run this exact orchestration
-with recording stubs. scripts/build_sro_resources.mjs is the CLI: the
+with recording stubs. scripts/build/build_sro_resources.mjs is the CLI: the
 generated-assets lock, the fingerprint gate, the Python preflight and the
 summary it prints from formatResourceBuildSummary.
 

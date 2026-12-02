@@ -397,7 +397,7 @@ export function buildQuestDataAsset() {
 	];
 	// The winter event's So-ok talk (SN_TALK_QEV_SERVER_EVENT_QUEST_A..E)
 	// is imported from the v1.696 client whenever the build has it
-	// (scripts/winter_event_import.py, #4925): merged when present, and
+	// (scripts/content/winter_event_import.py, #4925): merged when present, and
 	// then all five or none.
 	const IMPORTED_TALK_PREFIXES = [ "SN_TALK_QEV_SERVER_EVENT_QUEST_" ];
 	const talkPrefixes = [ ...SEASONAL_TALK_PREFIXES, ...IMPORTED_TALK_PREFIXES ];

@@ -51,7 +51,7 @@ test("a configured archive with the switch on: the importer publishes it", () =>
 	assert.equal( plan.run, true );
 	assert.deepEqual(
 		plan.args,
-		[ "scripts/temple_talisman_import.py", "--publish", "--v1696-root", "D:/v1696" ]
+		[ "scripts/content/temple_talisman_import.py", "--publish", "--v1696-root", "D:/v1696" ]
 	);
 });
 

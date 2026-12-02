@@ -37,7 +37,7 @@ import { codeHash, invalidateStamp, stampIsCurrent, writeStamp } from "./codeSta
 import { pythonAttempts } from "./pythonRun.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
-const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "convert_images.py" );
+const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "core", "convert_images.py" );
 const CONVERTER_CODE_STAMP = "image-conversion";
 
 /*

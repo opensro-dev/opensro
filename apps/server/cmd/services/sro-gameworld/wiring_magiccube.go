@@ -6,7 +6,7 @@ wiring_magiccube.go - Magic Cube switch listing on the Item Mall
 Port-only, not native (#3906). SRO_MAGIC_CUBE (game/magiccube) already
 admits deposit/withdraw on the action runtime (wiring_gameplay.go). This
 file lists the sixteen cubes on the normal Silk Mall only while the
-switch is on and the build staged their rows (scripts/magic_cube_import.py);
+switch is on and the build staged their rows (scripts/content/magic_cube_import.py);
 unset keeps the native mall.
 
 ===========================================================================
@@ -41,7 +41,7 @@ func applyMagicCubeMall(items *action.Runtime, refs enterworld.ItemRefSource) []
 	}
 	for _, cube := range commerce.MagicCubeListings {
 		if _, found := refs.ItemRefByCodename(cube.Codename); !found {
-			log.Warnf("mall: %s is on but the build staged no %s (scripts/magic_cube_import.py); not listed",
+			log.Warnf("mall: %s is on but the build staged no %s (scripts/content/magic_cube_import.py); not listed",
 				magiccube.Env, cube.Codename)
 			return nil
 		}

@@ -4,7 +4,7 @@ test_revtool_paths.py - checks for revtool's path resolution.
 The per-machine data dir lives in the MAIN checkout's .state/revtool,
 so revtool run from a linked worktree reads the shared overlay DB
 (#4033 part 2). The worktree rule itself is owned by
-scripts/checkout_root.py; this suite pins the semantics on fake trees
+scripts/core/checkout_root.py; this suite pins the semantics on fake trees
 and that revtool_paths wires its data dir through it. Run with:
 
     py -3 test_revtool_paths.py            (module's directory on path)
@@ -30,8 +30,8 @@ try:
 	# Imported after revtool_paths on purpose: revtool_paths puts the
 	# repo's scripts/ on sys.path, which is how the shared module is
 	# reached; this import failing is the failure mode under test.
-	from checkout_root import resolve_main_checkout  # noqa: E402
-	from state_layout import STATE_FOLDER, state_path  # noqa: E402
+	from core.checkout_root import resolve_main_checkout  # noqa: E402
+	from core.state_layout import STATE_FOLDER, state_path  # noqa: E402
 	_MISSING = ""
 except ImportError as exc:
 	revtool_paths = None

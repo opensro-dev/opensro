@@ -22,7 +22,7 @@ import tempfile
 import unittest
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import sro_paths  # noqa: E402
+from core import sro_paths  # noqa: E402
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-discovery-"))
 # Removed at exit even when no test here runs: discover imports this module
@@ -38,8 +38,8 @@ convert_images = None
 # ================
 def bind_roots():
 	importlib.reload(sro_paths)
-	module = sys.modules.get("convert_images")
-	return importlib.reload(module) if module else importlib.import_module("convert_images")
+	module = sys.modules.get("core.convert_images")
+	return importlib.reload(module) if module else importlib.import_module("core.convert_images")
 
 
 class ImageDiscoveryCacheTest(unittest.TestCase):

@@ -133,7 +133,7 @@ export const ASSET_TASKS = [
 		requires: [ "client-install" ],
 		timeoutClass: "long",
 		command: "python",
-		args: [ "-B", "scripts/prepare_client_resources.py" ]
+		args: [ "-B", "scripts/core/prepare_client_resources.py" ]
 	} ),
 	commandTask( {
 		name: "assets:doctor",
@@ -143,7 +143,7 @@ export const ASSET_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/assets_doctor.mjs" ]
+		args: [ "scripts/build/assets_doctor.mjs" ]
 	} ),
 	commandTask( {
 		name: "assets:build",
@@ -153,7 +153,7 @@ export const ASSET_TASKS = [
 		requires: [ "client-extraction" ],
 		timeoutClass: "long",
 		command: "node",
-		args: [ "scripts/build_sro_resources.mjs" ]
+		args: [ "scripts/build/build_sro_resources.mjs" ]
 	} ),
 	commandTask( {
 		name: "assets:refresh:fonts",
@@ -183,7 +183,7 @@ export const ASSET_TASKS = [
 		requires: [ "client-extraction" ],
 		timeoutClass: "long",
 		command: "node",
-		args: [ `--max-old-space-size=${OUTDOOR_WORLD_HEAP_MB}`, "scripts/build_outdoor_world_resources.mjs" ]
+		args: [ `--max-old-space-size=${OUTDOOR_WORLD_HEAP_MB}`, "scripts/build/build_outdoor_world_resources.mjs" ]
 	} ),
 	seriesTask( {
 		name: "assets:build:full",
@@ -242,7 +242,7 @@ export const ASSET_TASKS = [
 		requires: [],
 		timeoutClass: "short",
 		command: "node",
-		args: [ "scripts/rebuildLock.mjs", "--status", "--name", "generated-assets" ]
+		args: [ "scripts/lib/rebuildLock.mjs", "--status", "--name", "generated-assets" ]
 	} ),
 	commandTask( {
 		name: "assets:optimize:cif-layouts",

@@ -32,7 +32,7 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// The prizes, the rows scripts/nasrun_import.py stages: the plain
+// The prizes, the rows scripts/content/nasrun_import.py stages: the plain
 // A grade Spirits the token shop sells in both sexes, and Sabakun's
 // jewel. Inferred: the owner's table names "the Spirit" as one prize,
 // and the six A rows share one price, so the drop grants the plain row

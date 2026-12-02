@@ -12,7 +12,7 @@ registers exactly these two as permanent worlds. The lair's chain is
 the source's own (GATE_MONG_TO_BOSS at the field-02 mound,
 GATE_BOSS_TO_MONG on the template's doorstep; the import takes the
 pair only while the extraction carries the lair's nests,
-scripts/arabia_gates.py), and its ground is the later client's own
+scripts/content/arabia_gates.py), and its ground is the later client's own
 dungeon row (the DOF the build admits by file existence).
 Petra (114) and the garden (115) carry no nests and no gates in
 either later source, so they stay unregistered.

@@ -13,9 +13,9 @@ from pathlib import Path
 import json
 from io import BytesIO
 from PIL import Image
-from convert_images import decode_native_rgb16, extract_ddj_payload
-from sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT
-from rebuild_lock import generated_assets_lock
+from core.convert_images import decode_native_rgb16, extract_ddj_payload
+from core.sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT
+from core.rebuild_lock import generated_assets_lock
 
 with generated_assets_lock('Native window RGB16 expansion'):
     changed = []

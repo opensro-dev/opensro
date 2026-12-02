@@ -95,11 +95,10 @@ test("pythonEnvironment puts scripts/ first and keeps the caller's PYTHONPATH af
 	assert.equal( pythonEnvironment( {} ).PYTHONPATH, SCRIPTS_ROOT );
 });
 
-// #5038: a Python run from any folder imports the scripts tree as a root
-// script does - a root module by name, a subfolder one by package - and the
-// package is scripts/build, not a same-named folder elsewhere.
-test("a Python run imports root modules and the build package from scripts/", async () => {
-	const probe = "import pin_file, build; print(build.__file__)";
+// #5038: a Python run from any folder imports the scripts tree by package,
+// and the package is scripts/build, not a same-named folder elsewhere.
+test("a Python run imports the scripts packages from scripts/", async () => {
+	const probe = "from core import pin_file; import build; print(build.__file__)";
 	const result = await runPython( [ "-c", probe ], { task: "import model probe", cwd: os.tmpdir() } );
 	assert.equal( path.resolve( result.stdout.trim() ), path.join( SCRIPTS_ROOT, "build", "__init__.py" ) );
 });

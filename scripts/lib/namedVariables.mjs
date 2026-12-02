@@ -14,7 +14,7 @@ only in such a variable (#5038).
 The names come from one git grep over the tracked and untracked,
 not-ignored files, Markdown left out (prose is not code). Outside a git
 checkout there is no list, and callers keep every SRO_* variable: a
-cold key, never a wrong reuse. scripts/named_variables.py is the Python
+cold key, never a wrong reuse. scripts/core/named_variables.py is the Python
 twin for the variant stamp; both run the same command.
 
 ===========================================================================

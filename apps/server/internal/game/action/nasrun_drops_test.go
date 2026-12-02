@@ -31,7 +31,7 @@ const (
 	dropRollWinsNone = 32_000
 )
 
-// The prizes, as scripts/nasrun_import.py stages them.
+// The prizes, as scripts/content/nasrun_import.py stages them.
 var dropPrizeRefs = map[string]*enterworld.ItemRef{
 	nasrunDropSpiritMale:   {RefObjID: 24405, Codename: nasrunDropSpiritMale, TypeIDs: [4]int64{3, 1, 14, 1}},
 	nasrunDropSpiritFemale: {RefObjID: 24406, Codename: nasrunDropSpiritFemale, TypeIDs: [4]int64{3, 1, 14, 1}},

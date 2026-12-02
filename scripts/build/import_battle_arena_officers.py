@@ -29,7 +29,7 @@ from pathlib import Path
 
 from build.import_caravan_evidence import integer
 from build.import_roc_quest_nests import NEST_COLUMNS, NEST_FIXED_END, NEST_POSITION, census_rows, read_columns
-from prepare_client_resources import file_digest
+from core.prepare_client_resources import file_digest
 from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = (Path(__file__).resolve().parents[2] / "apps" / "server" / "internal" / "game" / "world" / "battlearena" /

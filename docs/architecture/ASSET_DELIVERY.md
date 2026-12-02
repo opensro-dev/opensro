@@ -36,7 +36,7 @@ pack format, the asset worker or the release tools.
 | Stage | Location | Owner |
 | --- | --- | --- |
 | Client | `<game root>/*.pk2`, `SRO_Client.exe` | the player's own install, never committed |
-| Extraction | `<game root>/extracted/` | `pnpm assets prepare` (`scripts/prepare_client_resources.py`) |
+| Extraction | `<game root>/extracted/` | `pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) |
 | Converted sources | `.generated/intermediate/` | image conversion, native texture mips |
 | Public tree | `.generated/client-public/assets/` | the build steps (`scripts/build/`) |
 | Packs | `.generated/client-public/assets/packs/` | the pack tail (`scripts/build/packPublicTree.mjs`) |
@@ -110,8 +110,8 @@ Every file under `client-public/assets/` is produced by exactly one owner:
 
 | Owner | Entry point | Ledger record |
 | --- | --- | --- |
-| Outdoor world (every region) | `pnpm assets build world-outdoor` (`scripts/build_outdoor_world_resources.mjs`) | `outdoor-world` |
-| Resource build (everything else the full build makes) | `pnpm assets build` (`scripts/build_sro_resources.mjs`) | `resource-build` |
+| Outdoor world (every region) | `pnpm assets build world-outdoor` (`scripts/build/build_outdoor_world_resources.mjs`) | `outdoor-world` |
+| Resource build (everything else the full build makes) | `pnpm assets build` (`scripts/build/build_sro_resources.mjs`) | `resource-build` |
 | Focused families (code-selected images, rebuilt catalogs) | `pnpm assets refresh <family>` (`scripts/build/assetCommands.mjs family`) | `family-<family>` |
 | Publishing families (skill UI, dungeon worlds, flares, ...) | `pnpm assets publish <family>` (`scripts/build/assetCommands.mjs family`) | `family-<family>` |
 | World-map refresh (optional; files the resource build also writes) | `pnpm assets refresh world-map` | `world-map` |

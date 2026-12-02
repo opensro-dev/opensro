@@ -106,7 +106,7 @@ const (
 // The flag kinds (the later client's characterdata 26783-26789, TID
 // 1/2/2 NPC rows): each pole in its empty and flying shape, and the
 // dropped flag. They are named by codename only: the variant build
-// stages the rows (scripts/battle_arena_import.py) at identities of its
+// stages the rows (scripts/content/battle_arena_import.py) at identities of its
 // own allocation, and the runtime resolves each by codename from the
 // loaded tables (simulation.ArenaKinds).
 const (

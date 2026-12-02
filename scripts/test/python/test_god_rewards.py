@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import god_rewards as rewards  # noqa: E402
+from content import god_rewards as rewards  # noqa: E402
 from build import import_god_rewards as evidence  # noqa: E402
 from build import import_roc_rewards as roc  # noqa: E402
 import later_fixtures  # noqa: E402

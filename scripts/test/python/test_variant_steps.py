@@ -30,12 +30,12 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-import published_ids
-import variant_blobs
-from prepare_client_resources import write_atomically
-import variant_codec
-import variant_settle
-import variant_steps
+from core import published_ids
+from variant import variant_blobs
+from core.prepare_client_resources import write_atomically
+from variant import variant_codec
+from variant import variant_settle
+from variant import variant_steps
 
 
 # The suffix of the Node scripts a step can run, assembled: the code
@@ -257,8 +257,8 @@ class VariantSteps(unittest.TestCase):
 	# nothing is left kept once the build ends.
 	# ================
 	def test_a_rerun_linker_takes_its_files_back_from_rollback(self):
-		import variant_files
-		import variant_reuse
+		from variant import variant_files
+		from variant import variant_reuse
 
 		native = Path(self.temp.name) / "native"
 		(native / "deep").mkdir(parents=True)

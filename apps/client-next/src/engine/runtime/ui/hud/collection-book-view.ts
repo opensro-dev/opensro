@@ -6,7 +6,7 @@ collection-book-view.ts - the Collection Book windows as draw operations
 #4898, a v1.188 port. Turns the window's state (hud/collection-book-hud.ts)
 into a flat list of draw operations; the renderer (ui.ts) paints them with
 its ordinary primitives. Geometry and art are the later client's own
-res_ui layouts (scripts/import_vsro_res_layouts.py publishes
+res_ui layouts (scripts/vsro/import_vsro_res_layouts.py publishes
 nifcollectionwnd.2dt and nifcollectionitemstory.2dt with the art they
 name), read here by control key so the window follows the authored file:
 
@@ -59,7 +59,7 @@ const HEADER_PIECE = 12;
 // The header captions start past the bar's left piece.
 const HEADER_TEXT_INSET = 6;
 
-// The window's control keys (scripts/res_ui_layout.py paths).
+// The window's control keys (scripts/vsro/res_ui_layout.py paths).
 const THEME_PARENT = "1087";
 const THEME_BACKDROP = "1087/8";
 const THEME_TILE = "1087/11";

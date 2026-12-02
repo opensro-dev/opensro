@@ -7,7 +7,7 @@ Port-only, not native. v1.150 ships no optional-teleport table; its
 reverse return scroll offers only the last recall and last death points.
 A later client adds choice 7 followed by a u32 id, which it looks up in
 its own table of map destinations. The operator imports the VSRO client's refoptionalteleport.txt
-(scripts/import_vsro_optional_teleport.py) and the server bundle projects
+(scripts/vsro/import_vsro_optional_teleport.py) and the server bundle projects
 it as textdata/vsro-optional-teleport.json; without the import there is no
 file and the action runtime keeps its inferred table (reversemap.go).
 

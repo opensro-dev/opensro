@@ -19,9 +19,9 @@ import tempfile
 import unittest
 
 
-import alexandria_npcs as text_tables
-import content_archive
-import pack_content
+from content import alexandria_npcs as text_tables
+from variant import content_archive
+from variant import pack_content
 
 
 def write_table(path, rows):

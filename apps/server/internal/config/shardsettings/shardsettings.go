@@ -86,7 +86,7 @@ type Setting struct {
 var Settings = []Setting{
 	// Port-only, not native: Event So-ok's solo survival arena. Build and
 	// server read the same switch: the Alexandria variant build imports
-	// the arena's Colosseum region (scripts/colosseum_import.py, #3931).
+	// the arena's Colosseum region (scripts/content/colosseum_import.py, #3931).
 	{Env: "SRO_SOOK_SURVIVAL_ARENA", NomadVar: "sook_survival_arena", Default: "off"},
 	// The arena's tunables, bounded by the game/tunables registry: the
 	// seconds between checkpoint chests (30..300) and a chest's capacity
@@ -203,7 +203,7 @@ var Settings = []Setting{
 	{Env: "SRO_SKYTEMPLE", NomadVar: "skytemple", Default: "off", Catalogue: true},
 	// Port-only switch, native content: the Roc chain from the later
 	// clients (#3399). The Alexandria variant build stages its kinds,
-	// gates and quests (scripts/roc_import.py); the switch admits the
+	// gates and quests (scripts/content/roc_import.py); the switch admits the
 	// quest kinds' nests here (monster/roc.go). "off" is native.
 	{Env: "SRO_ROC", NomadVar: "roc", Default: "off", Catalogue: true},
 	// Port-only switch, native content: the Ch'in Tomb's four treasure
@@ -451,7 +451,7 @@ var Settings = []Setting{
 	{Env: "SRO_NASRUN_UNIQUE_DROPS", NomadVar: "nasrun_unique_drops", Default: "off", Catalogue: true},
 	// The mall Magic Cube (#3906, port-only, not native; "off" is native:
 	// no deposit/withdraw, no sell/consignment refusal). The same switch
-	// imports the sixteen cube rows at build time (scripts/magic_cube_import.py).
+	// imports the sixteen cube rows at build time (scripts/content/magic_cube_import.py).
 	{Env: "SRO_MAGIC_CUBE", NomadVar: "magic_cube", Default: "off"},
 	// Owner, 2026-11-08: the connection census - staff census reads and
 	// the public people counts (#2716/#2717, opensro-web#78; port-only,

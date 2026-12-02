@@ -11,13 +11,13 @@ import unittest
 from pathlib import Path
 
 import script_paths  # noqa: F401
-import alexandria_npcs as characters
-import cap110_monsters as cap110
-import import_vsro_alexandria as tables
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
 import later_fixtures
-import later_tables
-import later_world_import as later
-import temple_trigger_import as triggers
+from content import later_tables
+from content import later_world_import as later
+from content import temple_trigger_import as triggers
 
 
 # ================

@@ -24,15 +24,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import hunting2_import as hunting2  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import later_world_import as later  # noqa: E402
-import later_world_population as population  # noqa: E402
-import muhan_import as muhan  # noqa: E402
-import alexandria_npcs as characters  # noqa: E402
-import cap110_monsters as cap110  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
-import later_tables  # noqa: E402
+from content import hunting2_import as hunting2  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
+from content import later_world_import as later  # noqa: E402
+from content import later_world_population as population  # noqa: E402
+from content import muhan_import as muhan  # noqa: E402
+from content import alexandria_npcs as characters  # noqa: E402
+from cap110 import cap110_monsters as cap110  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
+from content import later_tables  # noqa: E402
 
 
 # ================
@@ -316,7 +316,7 @@ class MergeWorldParticleTest(unittest.TestCase):
 	EFFECT = "monster/jupiter/skill_jupiter_babilion_at11_body.efp"
 
 	def test_a_merged_model_carries_its_effect_program_into_the_record(self):
-		import skytemple_import
+		from content import skytemple_import
 		textdata = later.tables.TEXTDATA
 		# One native row each: the merges number new rows past the highest.
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'

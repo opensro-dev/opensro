@@ -41,7 +41,7 @@ function fakeGit( { held = [ BUILT ], changed = [], diffStatus = 0 } = {} ) {
 test("a projection built before its producers changed is named with the changes", () => {
 	const changed = [
 		"scripts/build/server/buildServerGameDataBundle.mjs",
-		"scripts/styria_import.py",
+		"scripts/content/styria_import.py",
 		"scripts/data/a.json",
 		"scripts/lib/b.mjs"
 	];
@@ -50,7 +50,7 @@ test("a projection built before its producers changed is named with the changes"
 	assert.equal(
 		reason,
 		"built from 481128124; 4 producer file(s) changed since (scripts/build/server/buildServerGameDataBundle.mjs, " +
-			"scripts/styria_import.py, scripts/data/a.json and 1 more)"
+			"scripts/content/styria_import.py, scripts/data/a.json and 1 more)"
 	);
 	assert.deepEqual( calls[1], [ "diff", "--name-only", BUILT, "--", ...PRODUCER_PATHSPECS ] );
 });

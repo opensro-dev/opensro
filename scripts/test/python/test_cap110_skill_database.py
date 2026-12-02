@@ -15,8 +15,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_skill_database as database
-import cap110_skills as skills
+from cap110 import cap110_skill_database as database
+from cap110 import cap110_skills as skills
 from test_cap110_skills import make_skill
 
 

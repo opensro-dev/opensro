@@ -16,16 +16,16 @@ the gates' world column flattened.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 from unittest import mock
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import variant_files as variant  # noqa: E402
-import variant_gates  # noqa: E402
-import import_vsro_alexandria as stage1  # noqa: E402
-import pharaoh_temple as temple  # noqa: E402
+from variant import variant_files as variant  # noqa: E402
+from variant import variant_gates  # noqa: E402
+from vsro import import_vsro_alexandria as stage1  # noqa: E402
+from content import pharaoh_temple as temple  # noqa: E402
 from test_build_alexandria_variant import building, gate, link, table, text  # noqa: E402
 
 NATIVE_DUNGEON_INFO = (

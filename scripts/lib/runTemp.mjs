@@ -7,7 +7,7 @@ Every pnpm task and every client check or test run points TMP, TEMP and
 TMPDIR at a folder of its own under <system temp>/sro-runs, so whatever a
 test, tool or child process makes with mkdtemp lands there and is removed
 when the run ends. Nothing depends on the agent or the test knowing this:
-the two entry points (scripts/task.mjs, scripts/rebuildLock.mjs) call
+the two entry points (scripts/tasks/task.mjs, scripts/lib/rebuildLock.mjs) call
 openRunTemp themselves, and a nested run reuses its parent's folder.
 
 A run that is killed cannot clean up after itself, so every run first

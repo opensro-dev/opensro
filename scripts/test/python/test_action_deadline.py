@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import action_deadline
+from core import action_deadline
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -62,7 +62,9 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 sys.path.insert(0, sys.argv[2])
-import action_deadline, variant_steps, deadline_steps
+from core import action_deadline
+from variant import variant_steps
+import deadline_steps
 action_deadline.configure()
 variant = Path(sys.argv[3])
 (variant / "extracted").mkdir(parents=True, exist_ok=True)

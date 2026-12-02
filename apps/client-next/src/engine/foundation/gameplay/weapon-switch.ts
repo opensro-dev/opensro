@@ -7,7 +7,7 @@ Port-only, not native (owner, 2026-11-04; 2026-11-21): a scroll sold in
 the Item Mall while the server runs SRO_WEAPON_SWITCH_SCROLL turns a bag
 weapon into another kind of the same degree, grade and seal, its plus
 and blue options kept. It is an item of its own the variant build stages
-(ITEM_MALL_WEAPON_SWITCH_SCROLL, scripts/switch_scroll_import.py), a copy
+(ITEM_MALL_WEAPON_SWITCH_SCROLL, scripts/content/switch_scroll_import.py), a copy
 of a reinforce scroll's row under a build-assigned RefObjID, so the
 client knows it by its codename alone: its type word (3/3/13/11) is
 shared with the reinforce scrolls and the name-change scroll

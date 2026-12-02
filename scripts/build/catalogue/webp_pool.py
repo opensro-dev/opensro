@@ -24,7 +24,7 @@ from pathlib import Path
 import PIL
 
 # scripts/ holds the build's shared Python (build_parallelism.py).
-from build_parallelism import build_jobs
+from core.build_parallelism import build_jobs
 
 # CHUNK_PAIRS hands each worker this many pairs at a time: small enough to
 # balance tiles and portraits of very different cost, large enough that the

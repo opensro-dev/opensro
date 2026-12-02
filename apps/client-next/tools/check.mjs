@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 
 import { withHeavyLock } from "../../../scripts/checks/heavyLock.mjs";
 import { checkJobLimit, memoryBudgetMB, scheduleWeighted } from "../../../scripts/lib/memoryBudget.mjs";
-import { withGeneratedAssetsLock } from "../../../scripts/rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../../../scripts/lib/rebuildLock.mjs";
 import { checkLane, sourcePart } from "./check-lanes.mjs";
 import { publishWarmCaches, seedWarmCaches } from "./warm-cache.mjs";
 

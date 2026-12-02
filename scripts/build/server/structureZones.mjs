@@ -76,9 +76,9 @@ export function parseObjectStringIfo( text ) {
 portOnlyObjectStringFiles
 
 The port-only placement files beside objectstring.ifo, in name order:
-objectstring.portonly.ifo (scripts/constantinople_import.py) and one
+objectstring.portonly.ifo (scripts/content/constantinople_import.py) and one
 objectstring.<fortress>.portonly.ifo per later fortress importer
-(scripts/later_fortress_import.py). Each exists only while its flag is
+(scripts/content/later_fortress_import.py). Each exists only while its flag is
 on. A missing folder lists none.
 ================
 */

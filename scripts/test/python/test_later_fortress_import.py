@@ -17,7 +17,7 @@ leaves them again.
 """
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import dataclasses
 import re
 import tempfile
@@ -25,12 +25,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import bandit_fortress_import as bandit  # noqa: E402
-import constantinople_import as constantinople  # noqa: E402
-import hotan_fortress_import as hotan  # noqa: E402
-import later_fortress_import as fortress  # noqa: E402
-import cap110_monsters as monsters  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
+from content import bandit_fortress_import as bandit  # noqa: E402
+from content import constantinople_import as constantinople  # noqa: E402
+from content import hotan_fortress_import as hotan  # noqa: E402
+from content import later_fortress_import as fortress  # noqa: E402
+from cap110 import cap110_monsters as monsters  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
 
 SPECS = (constantinople.SPEC, bandit.SPEC, hotan.SPEC)
 

@@ -20,10 +20,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import honor_items as honor  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
+from cap110 import cap110_item_import as shared  # noqa: E402
+from cap110 import cap110_items as items  # noqa: E402
+from content import honor_items as honor  # noqa: E402
+from vsro import import_vsro_alexandria as tables  # noqa: E402
 
 RARE_LEVEL = 90
 STONE_ID = 900

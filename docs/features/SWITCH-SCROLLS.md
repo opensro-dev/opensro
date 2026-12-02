@@ -75,7 +75,7 @@ in the GameWorld: a build without it removes the item from the data while player
 v1.150 has no such items, and the shipped reinforce scrolls whose icons fit stay untouched, so each scroll
 is an item of its own:
 
-- **Data** (`scripts/switch_scroll_import.py`, a variant later layer after the gears stones). Each enabled
+- **Data** (`scripts/content/switch_scroll_import.py`, a variant later layer after the gears stones). Each enabled
   scroll is a copy of a shipped reinforce scroll's itemdata row (the +2 weapon, +1 armor and +1 accessory
   reinforce scrolls) under its own codename, name symbols and identity, so it wears that scroll's icon,
   type (3/3/13/11) and stack. The rows go to their own shard, `itemdata_290000.txt`. Each identity is

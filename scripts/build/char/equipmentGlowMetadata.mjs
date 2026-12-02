@@ -13,7 +13,7 @@ import { readCharacterTexture } from "../shared/nativeCharacterTextures.mjs";
 
 // 915490 consumes itemoption's group, then the ordered itemtypenumber vector.
 
-// Port-only, not native: the later client's tables (scripts/import_vsro_item_glow.py)
+// Port-only, not native: the later client's tables (scripts/vsro/import_vsro_item_glow.py)
 // feed the Experimental "Enhanced item glow" row; absent, only native rows publish.
 export const vsroItemGlowRoot = path.join( extractedRoot, "VsroItemGlow_extracted", "resinfo" );
 

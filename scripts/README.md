@@ -36,15 +36,15 @@ Output goes to the ignored `temp/` or `.generated/`, never into `scripts/`.
 
 ## Python imports
 
-Every Python file here imports from `scripts/` (#5038): a root module by name
-(`import sro_paths`), a module in a folder by package
-(`from build import loot_sql_pages`, `from analysis import compare_cap110`).
-Python puts `scripts/` on the path by itself only for a root script, so a
-script in a folder runs through the build's launcher, which adds it
-(`pythonEnvironment` in `build/shared/pythonRun.mjs`):
+Every Python file here imports from `scripts/` (#5038), each module by its
+package (`from core import sro_paths`, `from build import loot_sql_pages`,
+`from analysis import compare_cap110`). No Python file sits in `scripts/`
+itself (`check:python-imports`). Python adds only a script's own folder to
+the path, so a script runs through the build's launcher, which puts
+`scripts/` first (`pythonEnvironment` in `build/shared/pythonRun.mjs`):
 
 ```
-node scripts/task.mjs python scripts/build/generate_loot_catalog.py --check
+node scripts/tasks/task.mjs python scripts/build/generate_loot_catalog.py --check
 ```
 
 Tests import through `test/python/script_paths.py`. No file edits `sys.path`

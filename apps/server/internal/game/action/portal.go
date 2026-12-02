@@ -32,7 +32,7 @@ var qinshiTombTeleportDataTSV string
 var qinshiTombTeleportLinkTSV string
 
 // Port-only, not native (#3314): the Muhan arena gates' teleport rows
-// and links, from the pinned v1.696 client (scripts/muhan_import.py),
+// and links, from the pinned v1.696 client (scripts/content/muhan_import.py),
 // appended only while SRO_MUHAN is on.
 //
 //go:embed data/muhan_teleportdata.tsv

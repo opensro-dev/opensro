@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path)
-from sro_paths import trees_overlap
+from core.sro_paths import trees_overlap
 
 ROOT = Path("C:/game").resolve()
 

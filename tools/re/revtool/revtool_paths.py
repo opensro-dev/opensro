@@ -43,7 +43,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 REBUILD_ROOT = REPO_ROOT
 WORKSPACE_ROOT = os.path.dirname(REPO_ROOT)
 
-# The worktree rule has one owner, scripts/checkout_root.py, which
+# The worktree rule has one owner, scripts/core/checkout_root.py, which
 # sro_paths resolves through too. Importing it takes the rule only: the
 # module is side-effect free, unlike sro_paths (which resolves the game
 # and generated roots and refuses worktree copies). A revtool copied out
@@ -52,8 +52,8 @@ _SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if os.path.isdir(_SCRIPTS_DIR) and _SCRIPTS_DIR not in sys.path:
 	sys.path.insert(0, _SCRIPTS_DIR)
 try:
-	from checkout_root import resolve_main_checkout
-	from state_layout import STATE_FOLDER, state_path
+	from core.checkout_root import resolve_main_checkout
+	from core.state_layout import STATE_FOLDER, state_path
 
 	MAIN_CHECKOUT_ROOT = str(resolve_main_checkout(Path(REPO_ROOT)))
 	_DEFAULT_DATA_DIR = str(state_path(Path(MAIN_CHECKOUT_ROOT) / STATE_FOLDER, "revtool"))

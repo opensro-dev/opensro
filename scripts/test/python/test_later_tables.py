@@ -18,9 +18,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import alexandria_npcs as characters
-import import_vsro_alexandria as stage1
-import later_tables
+from content import alexandria_npcs as characters
+from vsro import import_vsro_alexandria as stage1
+from content import later_tables
 from test_later_world_import import pk2
 
 

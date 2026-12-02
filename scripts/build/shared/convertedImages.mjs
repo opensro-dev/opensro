@@ -3,7 +3,7 @@
 
 convertedImages.mjs - publish images converted from the client extraction
 
-scripts/convert_images.py writes each extracted DDJ/TGA as a PNG under
+scripts/core/convert_images.py writes each extracted DDJ/TGA as a PNG under
 .generated/intermediate/images/<Extracted>/ (imageSourceRoot). A publisher
 copies the ones it needs into .generated/client-public/assets/images/.
 When a DDJ shares its stem with a sibling TGA, the converter names the DDJ's

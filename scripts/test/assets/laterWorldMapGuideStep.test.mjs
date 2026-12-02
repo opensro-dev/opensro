@@ -39,7 +39,7 @@ test("a configured folder without the archive: the plan names it and skips", () 
 test("a configured archive: the plan runs the importer against its folder", () => {
 	const plan = laterWorldMapGuideImportPlan( { SRO_V1696_ROOT: "D:/v1696" }, true );
 	assert.equal( plan.run, true );
-	assert.deepEqual( plan.args, [ "scripts/import_v1696_worldmap_guide.py", "--v1696-root", "D:/v1696" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_v1696_worldmap_guide.py", "--v1696-root", "D:/v1696" ] );
 });
 
 test("the public paths are the catalogue, its art and every tile mask it names", () => {

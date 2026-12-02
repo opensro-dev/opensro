@@ -19,7 +19,7 @@ test("the regional map step skips in one line without an archive and runs its im
 	assert.equal( skipped.run, false );
 	assert.match( skipped.line, /^Later regional maps: skipped \(SRO_VSRO_ROOT is not set/ );
 	const plan = laterArenaMapImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true, "" );
-	assert.deepEqual( plan.args, [ "scripts/import_vsro_arena_maps.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_arena_maps.py", "--vsro-root", "D:/later-client" ] );
 });
 
 test("one catalogue publishes itself, each page's picture and each sign's, once each", () => {

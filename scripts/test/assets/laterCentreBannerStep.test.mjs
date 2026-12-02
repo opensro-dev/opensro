@@ -38,7 +38,7 @@ test("a configured folder without the archive: the plan names it and skips", () 
 test("a configured archive: the plan runs the importer against its folder", () => {
 	const plan = laterCentreBannerImportPlan( { SRO_V1696_ROOT: "D:/v1696" }, true );
 	assert.equal( plan.run, true );
-	assert.deepEqual( plan.args, [ "scripts/import_v1696_centre_banner.py", "--v1696-root", "D:/v1696" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_v1696_centre_banner.py", "--v1696-root", "D:/v1696" ] );
 });
 
 test("the public paths are the centre plate's three pieces", () => {

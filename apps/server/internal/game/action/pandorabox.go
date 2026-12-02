@@ -38,7 +38,7 @@ v1.150 server opens it from the bag. The rules are the v1.188 server's
     and experience (the special drop handler returns for this event).
 
   - The box itself is MOB_EVENT_PANDORA (the Christmas import stages
-    the v1.696 row, scripts/winter_event_import.py). It lands on the
+    the v1.696 row, scripts/content/winter_event_import.py). It lands on the
     monster factory's ring of 20 around the opener and stands
     untouchable (body mode 2, never restored), so no player kills it.
     Each tick drains its HP toward the clock: HP permille falls to

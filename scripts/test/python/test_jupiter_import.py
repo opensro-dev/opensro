@@ -8,9 +8,9 @@ marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pin_file  # noqa: E402
+from core import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
+from content import later_tables  # noqa: E402
 import hashlib
 import json
 import os
@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import jupiter_import as jupiter  # noqa: E402
+from content import jupiter_import as jupiter  # noqa: E402
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,

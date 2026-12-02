@@ -185,7 +185,7 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 - Generated output belongs in `.generated/` or `.state/`, not in the source
   tree.
 - One owner says where `.generated/` is: `scripts/lib/generatedRoot.mjs`
-  (Python: `scripts/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
+  (Python: `scripts/core/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
   Never build a `.generated/...` path yourself; `check:generated-root`
   refuses it.
 - A `.state/` folder has five role folders: `cache`, `ledgers`, `locks`,
@@ -240,7 +240,7 @@ package store, never through a link:
   removing a worktree, list its reparse points and unlink any that leave it.
 - Only the resolvers read `SRO_GENERATED_ROOT`, `SRO_SERVER_GAME_DATA_ROOT`,
   `SRO_GAME_ROOT` and `SRO_SHARED_CACHE_ROOT` (`scripts/lib/generatedRoot.mjs`,
-  `scripts/build/world/paths.mjs`, `scripts/sro_paths.py`,
+  `scripts/build/world/paths.mjs`, `scripts/core/sro_paths.py`,
   `internal/testsupport/clientdata`, `internal/gamedata`); every other tool asks
   them. `check:generated-root` refuses a direct read, as it refuses a
   hand-built `.generated` path, and code that assumes the tree sits inside
@@ -268,7 +268,7 @@ drive roots. The built game is under 5 GB.
   nothing measures those and nothing removes them.
 - The original clients and archives are read where the owner keeps them.
   Never copy or extract one again for a task: ask the path resolver
-  (`scripts/sro_paths.py`, `scripts/lib/generatedRoot.mjs`).
+  (`scripts/core/sro_paths.py`, `scripts/lib/generatedRoot.mjs`).
 - A tool that creates a folder outside a worktree records it where the
   disk pass reads, with what it is and when it may go. A free-form
   `--out` or `--cache` path with no such record is a defect to fix, not

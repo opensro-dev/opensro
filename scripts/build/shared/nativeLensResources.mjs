@@ -17,7 +17,7 @@ import path from "node:path";
 import { extractedRoot, imageSourceRoot } from "../world/paths.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { isMainScript } from "./fsUtils.mjs";
-import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
+import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
 import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
 const LENS_COUNT = 8;

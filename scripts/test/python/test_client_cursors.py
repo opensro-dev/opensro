@@ -17,7 +17,7 @@ import sys
 import unittest
 import zlib
 
-from extract_client_cursors import cursor_png, dib_rgba
+from core.extract_client_cursors import cursor_png, dib_rgba
 
 RED, BLUE = (255, 0, 0), (0, 0, 255)
 

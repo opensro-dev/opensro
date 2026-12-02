@@ -17,14 +17,14 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
 | `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
 (`research/investigations/later-sources-3247`, `extract_god_population.py`) records the shard backup it was
 extracted from; an export made from another backup is refused before anything is staged.
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/god_import.py` after the Jupiter merge. Behind the temple
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/god_import.py` after the Jupiter merge. Behind the temple
 switch: the kinds the population names converted into `characterdata_190000.txt` / `skilldata_190000.txt`, the
 population written as `cap110-temple.txt` (the file the server's temple loader already reads), and the worlds'
 regions merged from the same client - terrain remapped onto the merged tile catalog, navmesh and availability
@@ -242,7 +242,7 @@ claim 1 records the check. The pinned retail v1.188 shard assigns 52
 | `MOB_GOD_GHOST_UNDINE_*` | 16 | `WRECK_A`/`WRECK_B` talismans (8 each), `ITEM_SHIELD_11_SET_A_RARE_DROPGROUP` (2) and `ITEM_WEAPON_11_SET_B_RARE_DROPGROUP` (16) |
 
 `scripts/build/import_god_rewards.py` reads that hash-pinned shard into
-`scripts/data/god/rewards-source.json`, in the Roc's source format. `scripts/god_rewards.py` joins it
+`scripts/data/god/rewards-source.json`, in the Roc's source format. `scripts/content/god_rewards.py` joins it
 at build time to the items the variant installs and writes `god-rewards.txt`, which
 `loot.InitGod` reads at startup behind `SRO_CAP110_TEMPLE` (the entry switch requires
 `SRO_CAP110_MONSTERS`). A group keeps its installed members at the authored weights; a rule whose
@@ -250,7 +250,7 @@ group keeps none waits and is listed in the build summary, and with nothing kept
 
 The degree-11 members come from `SRO_CAP110_ITEMS`: the Shipwreck boss's four shield and four
 weapon rules (8 of the 52) join wherever those 18 pieces are installed. The 32 `ITEM_TALISMAN_*`
-members are TypeID 3/3/12/5, a kind v1.150 never had; `scripts/temple_talisman_import.py` stages them
+members are TypeID 3/3/12/5, a kind v1.150 never had; `scripts/content/temple_talisman_import.py` stages them
 while `SRO_CAP110_TEMPLE` is on ([Talismans](#talismans-4898)), so their four groups keep their
 members: all 52 rules join where the degree-11 pieces are installed too, and the 44 talisman rules
 join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry chain's (#4879) and are
@@ -270,7 +270,7 @@ The 32 raw talismans are native rows: four themed sets of eight (`TOGUI`, `FLAME
 writes for all of them. They are staged from the pinned v1.696 client, whose 32 rows are the VSRO
 1.188 client's own apart from the numeric id and the Korean name cell; neither is read here.
 
-`scripts/temple_talisman_import.py` runs as a later layer before `god` (`variant_later_layers.py`),
+`scripts/content/temple_talisman_import.py` runs as a later layer before `god` (`variant_later_layers.py`),
 because the rewards join reads the installed items: with the talismans not yet in the tree their
 four drop groups would keep no member and their 44 rules would wait. The layer rides
 `SRO_CAP110_TEMPLE`, keeps the identities in `.opensro-temple-talismans.json` so a rebuild never
@@ -313,8 +313,8 @@ changes.
 only on a shard running the book. The window lists the four themes, the selected theme's eight big
 icons (a registered slot's big icon, an unregistered one on the archive's own "?" card), the theme
 description and "n/8"; a registered slot opens its story page. The three window layouts and their
-code-set art are imported from the pinned VSRO client by `scripts/import_vsro_res_layouts.py`;
-`scripts/temple_talisman_import.py` publishes the book's own data file and the 32 big icons and
+code-set art are imported from the pinned VSRO client by `scripts/vsro/import_vsro_res_layouts.py`;
+`scripts/content/temple_talisman_import.py` publishes the book's own data file and the 32 big icons and
 underbar icon from the pinned v1.696 client.
 
 **The switch.** Everything - the rows, the texts, the captions, the icons, the catalogue, the item
@@ -367,7 +367,7 @@ other race's weapons are not offered, and a forged pick of one is refused. A ful
 and leaves the quest achieved and unpaid.
 
 **The switch and the skips.** Everything rides `SRO_CAP110_TEMPLE` through the build:
-`scripts/temple_quest_tables.py` imports the quest rows, the contents rows, the game-guide rows and
+`scripts/content/temple_quest_tables.py` imports the quest rows, the contents rows, the game-guide rows and
 the quest strings (with each giver's conversation opener), and the server admits a quest only when
 its row stands. Off, the tool removes exactly what the marker records and restores the text it
 replaced, so the server admits no Collection Book quest. A quest whose giver or rewards the build

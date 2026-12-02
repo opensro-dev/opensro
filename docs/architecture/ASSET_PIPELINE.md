@@ -8,14 +8,14 @@ browser client and server load. Nothing it produces is committed.
 Inputs, in the game root (`SRO_GAME_ROOT`, else the folder containing the
 checkout): `SRO_Client.exe`, `Particles.pk2` and `extracted/` (`Media_extracted`,
 `Data_extracted`, `Map_extracted`, `Particles_extracted`, `Music_mp3`).
-`pnpm assets prepare` (`scripts/prepare_client_resources.py`) produces
+`pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) produces
 `extracted/` from the client's own PK2 archives, byte for byte, and converts
 the ASCII-named `Music.pk2` tracks with `ffmpeg -codec:a libmp3lame -q:a 0`.
 The CP949-named tracks are referenced only by the legacy `resinfo` sound table
 the port does not read. `pnpm assets doctor` checks every input and tool; the
 builds refuse to start while an input is missing
 (`scripts/build/shared/clientInputs.mjs`). Python 3.12 with
-`scripts/requirements-build.txt` is used for extraction, image and font conversion.
+`scripts/config/requirements-build.txt` is used for extraction, image and font conversion.
 
 Lens mip resources are generated automatically before image conversion, and
 by standalone world builds before copying sky assets. This uses Windows'
@@ -84,7 +84,7 @@ Every publisher and focused family is a row of
 `scripts/build/families/looseFamilies.mjs`, and `assets build` runs them all.
 Client source changes never need an asset build. Builds take the lock
 exclusively while checks hold it as concurrent readers
-(`scripts/rebuildLock.mjs`), so concurrent builds refuse rather than corrupt
+(`scripts/lib/rebuildLock.mjs`), so concurrent builds refuse rather than corrupt
 output.
 
 Focused families are rows of `scripts/build/families/looseFamilies.mjs`, run
@@ -96,14 +96,14 @@ in the browser, the ledger and data releases are described in
 
 ## Alexandria (port-only, not native)
 
-v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/import_vsro_alexandria.py --vsro-root <VSRO client>`
+v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/vsro/import_vsro_alexandria.py --vsro-root <VSRO client>`
 (or `SRO_VSRO_ROOT`) copies the city's 36 regions (map files, navmesh, the
 ground tiles they paint), the VSRO tile and object catalogs and the city's
 table rows into `extracted/Alexandria_extracted/`, with a manifest that
 reports where the VSRO catalogs conflict with the native ones. It never
 touches the v1.150 extraction.
 
-`SRO_ALEXANDRIA=1 py -3 scripts/build_alexandria_variant.py --variant-root <folder>`
+`SRO_ALEXANDRIA=1 py -3 scripts/variant/build_alexandria_variant.py --variant-root <folder>`
 then makes a second game root: the native files hard-linked, plus the city's
 regions (6 conflicting tile ids remapped), merged tile and object catalogs, the
 VSRO building and effect files the native tree lacks and the city's navmesh.

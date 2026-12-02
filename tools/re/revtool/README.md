@@ -148,7 +148,7 @@ start above (`.state/re/re-venv`: pefile, capstone, rzpipe 0.6.2).
 Per-machine state (overlay DB, JSONL ledger, evidence lock, derived
 evidence tree) lives in `.state/re/revtool/` inside the main checkout and
 is never committed: run from a linked worktree, revtool resolves there
-(the worktree rule's one owner is `scripts/checkout_root.py`, which
+(the worktree rule's one owner is `scripts/core/checkout_root.py`, which
 `sro_paths` resolves through too). Every path resolves through
 `revtool_paths`:
 

@@ -21,7 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import extraction_lock
+from core import extraction_lock
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NODE_TIMEOUT_S = 60

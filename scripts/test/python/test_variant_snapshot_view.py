@@ -23,9 +23,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import child_outputs
-import variant_snapshot
-import variant_steps
+from core import child_outputs
+from variant import variant_snapshot
+from variant import variant_steps
 
 
 # ================

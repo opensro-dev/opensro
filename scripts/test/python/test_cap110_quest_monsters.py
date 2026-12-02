@@ -11,8 +11,8 @@ They follow the quest switch and the level cap.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import cap110_quest_monsters as quest_monsters  # noqa: E402
-import cap110_skill_effects as effects  # noqa: E402
+from cap110 import cap110_quest_monsters as quest_monsters  # noqa: E402
+from cap110 import cap110_skill_effects as effects  # noqa: E402
 
 
 # ================
@@ -93,7 +93,7 @@ class QuestMonstersTest(unittest.TestCase):
 	# test_the_shards_do_not_clash_with_the_monster_importer
 	# ================
 	def test_the_shards_do_not_clash_with_the_monster_importer(self):
-		import cap110_monsters as monsters
+		from cap110 import cap110_monsters as monsters
 		self.assertNotEqual(quest_monsters.CHARACTER_SHARD, monsters.CHARACTER_SHARD)
 		self.assertNotEqual(quest_monsters.SKILL_SHARD, monsters.SKILL_SHARD)
 		self.assertNotEqual(quest_monsters.MARKER, monsters.MARKER)

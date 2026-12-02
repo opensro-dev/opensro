@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 
-import import_vsro_tomb_minimap as importer
+from vsro import import_vsro_tomb_minimap as importer
 
 
 def every_floor():
