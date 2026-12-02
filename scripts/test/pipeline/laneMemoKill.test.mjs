@@ -15,6 +15,12 @@ written). Two deaths:
 - in the pack tail, after every lane finished but before commit(): the
   restart replays all three.
 
+The child decides what it may reuse the way the entry script does
+(resourceBuildPosture.mjs over the ledger's unfinished marker). It used
+to build its memo with no force at all, so it never saw the entry pass
+"the last run did not finish" to the lanes as "run everything": the
+restart it describes here did not happen in a real build (#5087).
+
 ===========================================================================
 */
 import assert from "node:assert/strict";
@@ -41,11 +47,19 @@ const { createLaneMemo } = await import( ${
 	JSON.stringify( pathToFileURL( path.join( SHARED, "laneMemo.mjs" ) ).href )
 } );
 const ledger = await import( ${JSON.stringify( pathToFileURL( path.join( SHARED, "publicationLedger.mjs" ) ).href )} );
+const { resourceBuildPosture } = await import( ${
+	JSON.stringify( pathToFileURL( path.join( SHARED, "resourceBuildPosture.mjs" ) ).href )
+} );
+// Decided as the entry script decides it (build_sro_resources.mjs): from
+// what this owner's last run left in the ledger, before this run begins.
+const posture = resourceBuildPosture( process.env, ledger.ownerUnfinished( "lane-kill-test" ) );
+console.log( "POSTURE " + JSON.stringify( posture ) );
 const memo = createLaneMemo( {
 	upstream: { data: { extracted: "a" }, startup: "s" },
 	entry: path.join( root, "entry.mjs" ),
 	publicRoot: CLIENT_PUBLIC_ROOT,
 	memoRoot: path.join( root, "memo" ),
+	force: posture.laneMemo.force,
 	log: line => console.log( line )
 } );
 ledger.beginPublication( "lane-kill-test", { complete: false } );
@@ -126,6 +140,9 @@ test("a build killed inside lane c resumes with a and b replayed and c rerun", a
 
 		const restart = await build( root, "full", false );
 		assert.equal( restart.code, 0, restart.out );
+		// The entry's own decision after the kill: the unfinished run costs the
+		// whole-build fingerprint, and the lanes are not forced.
+		assert.match( restart.out, /POSTURE \{"trustFingerprint":false,"laneMemo":\{"force":false\}\}/ );
 		assert.deepEqual( runs( root ), [ "a", "b", "c", "c" ], "a and b ran once; c ran again" );
 		assert.match( restart.out, /lane a: unchanged, replayed/ );
 		assert.match( restart.out, /lane b: unchanged, replayed/ );
