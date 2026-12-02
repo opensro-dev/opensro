@@ -42,8 +42,8 @@ export function publishedGzipJson( jsonBytes ) {
 readPublishedJsonBytes
 
 The bytes of a published .json file: the file itself, else its .json.gz
-decompressed. Some folders publish only the .gz form (world/constants.mjs
-GZIP_PRIMARY_PUBLIC_ROOTS), so a reader of the loose tree takes either,
+decompressed. Some documents are published only in the .gz form
+(world/constants.mjs isGzipPrimaryJson), so a reader of the loose tree takes either,
 the same rule the packs apply to a .json name. Missing both throws the
 raw file's ENOENT.
 ================
