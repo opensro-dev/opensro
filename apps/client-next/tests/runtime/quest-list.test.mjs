@@ -178,7 +178,7 @@ test("layout decode: keyed path records refused when structurally damaged", () =
 	};
 	const layout = decodeResLayout( good );
 	assert.equal( layout.root.rect[2], 624 );
-	assert.throws( () => decodeResLayout( { ...good, version: 2 } ) );
+	assert.throws( () => decodeResLayout( { ...good, version: 3 } ) );
 	assert.throws( () => decodeResLayout( "nope" ) );
 	assert.throws( () => decodeResLayout( { ...good, root: "5" } ), /root/ );
 });

@@ -16,6 +16,7 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -359,14 +360,16 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	if flags&playerAttackSparesAggressor != 0 && caster.PVPState() == 0 && target.PVPState() == 1 {
 		return playerAttackFlagRefused
 	}
+	// The native enemy test of the attacker's world comes next and admits
+	// at once, before the aggression map, the level floors and the PK limits.
+	if rt.attackWorldEnemy(division, caster, target) {
+		return 0
+	}
 	if caster.Aggressions[enterworld.ObjectIDForCharacter(target)] != 0 {
 		return 0
 	}
-	// Natively an enemy target (aggressor or murderer, both at
-	// level 20) is legal; anything else is neutral, which an area refuses.
-	enemy := caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&
-		target.Level != nil && *target.Level >= playerCombatMinimumLevel && target.PVPState() != 0
-	if flags&playerAttackIndirect != 0 && !enemy {
+	// Anything that is not an enemy is neutral, which an area refuses.
+	if flags&playerAttackIndirect != 0 {
 		return playerAttackFlagRefused
 	}
 	if caster.Level == nil || *caster.Level < playerCombatMinimumLevel {
@@ -374,12 +377,6 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	}
 	if target.Level == nil || *target.Level < playerCombatMinimumLevel {
 		return 0x3017
-	}
-	// The native enemy test in the world context, then the normal combat enemy
-	// test: with both players at level 20, an aggressor or murderer
-	// target is a legal enemy, so the attacker's PK limits are not read.
-	if target.PVPState() != 0 {
-		return 0
 	}
 	if caster.PK != nil {
 		if caster.PK.Penalty >= playerCombatMaxPenalty {
@@ -390,6 +387,26 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 		}
 	}
 	return 0
+}
+
+/*
+================
+attackWorldEnemy
+
+The native attack validation asks the attacker's world controller whether
+the target is an enemy. A fortress (siege) world answers with the fortress
+rule (worldPlayerEnemy): an aggressor or murderer, else any player outside
+the attacker's guild and union while the fortress war runs, with no level
+floor. Every other world answers with the normal combat enemy test: both
+players at level 20 and the target an aggressor or murderer.
+================
+*/
+func (rt *Runtime) attackWorldEnemy(division string, caster, target *enterworld.Character) bool {
+	if world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(caster)).Definition()); found && world.Siege() {
+		return rt.worldPlayerEnemy(division, caster, target)
+	}
+	return caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&
+		target.Level != nil && *target.Level >= playerCombatMinimumLevel && target.PVPState() != 0
 }
 
 /*

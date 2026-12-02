@@ -43,6 +43,7 @@ import {
 	FIRST_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
 	experimentalOptions,
+	previewInterfaceOption,
 	storedExperimentalOptions,
 	uiScaleFactor,
 	type ExperimentalOptions
@@ -565,6 +566,11 @@ export function createPlatform(
 		}
 		telemetry.setDiagnostics( experimental.developerDiagnostics );
 		onUi( { kind: "experimental-preferences", value: experimental } );
+	}
+	// Port-only, not native (v1.696 interface, #5118): the developer preview switch, hidden in beta.
+	const interfacePreview = import.meta.env.MODE === "beta" ? null : previewInterfaceOption( location.search );
+	if ( interfacePreview !== null && interfacePreview !== experimental.v1696Interface ) {
+		saveExperimentalOptions( { ...experimental, v1696Interface: interfacePreview } );
 	}
 	window.addEventListener( "pointerdown", onGesture, { signal: lifetime.signal, capture: true } );
 	window.addEventListener( "pagehide", onClose, { signal: lifetime.signal } );

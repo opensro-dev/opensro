@@ -15,7 +15,9 @@ From the operator's own VSRO client (SRO_VSRO_ROOT or --vsro-root, holding
 Media.pk2) this copies the three tables, unchanged, into
 extracted/VsroItemGlow_extracted/resinfo/ beside the v1.150 extraction,
 with a manifest recording the archive hash. Nothing lands in the
-repository; the asset build reads them when they are present.
+repository; the asset build reads them when they are present. The
+Alexandria variant build runs the same copy as one of its steps
+(add_item_glow, #5077); the hand run below serves the native tree.
 
 	py -3 scripts/vsro/import_vsro_item_glow.py --vsro-root <folder>
 
@@ -71,6 +73,23 @@ def import_item_glow(media, output):
 	}
 	write_atomically(output / MANIFEST_NAME, (json.dumps(manifest, indent=2) + "\n").encode())
 	return files
+
+
+"""
+================
+add_item_glow
+
+The variant build's step (build_alexandria_variant.py): the asset
+build reads the tables from the tree it builds from, so the variant
+build runs this same import into its own extracted/ instead of
+leaving a variant tree with native rows only (#5077). The build has
+already verified the Media archive against its pin before its steps
+run (#1745); an archive missing a table fails the build here, as
+main() would. Returns import_item_glow's manifest file map.
+================
+"""
+def add_item_glow(vsro_root, out):
+	return import_item_glow(Path(vsro_root) / "Media.pk2", Path(out) / OUTPUT_FOLDER)
 
 
 """
