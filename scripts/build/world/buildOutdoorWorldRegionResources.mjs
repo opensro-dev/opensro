@@ -33,6 +33,7 @@ import {
 	OUTDOOR_WORLD_AREA,
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
 	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
+	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH,
 	REGION_SIZE
 } from "./constants.mjs";
 import {
@@ -75,7 +76,8 @@ import { OUTDOOR_WORLD_REGION_CATALOG_PUBLIC_PATH, overlayWorldRegionCatalog } f
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
-import { exists, writeCompactJson, writeJson } from "./io.mjs";
+import { exists, publishedFile, retireRawJson, writeCompactJson, writeJson } from "./io.mjs";
+import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
 import { readJmxMapObjectInfo, readJmxMapTileCatalog } from "./jmx/index.mjs";
 import { buildJmxWorldRegionBundle } from "./maploader/buildMapLoaderRegionBundle.mjs";
@@ -83,7 +85,7 @@ import { extractedRoot, gameRoot, normalizeRegionId, publicRoot, toHex16 } from 
 
 export const OUTDOOR_WORLD_SOURCE_NAME = "mission-outdoor-global";
 export const OUTDOOR_WORLD_INDEX_PUBLIC_PATH = "/assets/world/outdoor/world-regions.json";
-export const OUTDOOR_WORLD_BUNDLE_PATH_TEMPLATE = "/assets/world/outdoor/regions/region-{id}.json";
+export const OUTDOOR_WORLD_BUNDLE_PATH_TEMPLATE = `${OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH}/region-{id}.json`;
 export {
 	OUTDOOR_WORLD_AREA,
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
@@ -576,7 +578,10 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	await mapWithConcurrency( selectedSectors, jobs, async ( sector ) => {
 		const regionId = String( sector.id );
 		const publicPath = outdoorRegionBundlePublicPath( sector.id );
-		const outputPath = publicPathToFile( publicPath, outputPublicRoot );
+		const outputPath = outdoorRegionBundleFile( sector.id, outputPublicRoot );
+		// A tree built before the bundles were published as .gz alone
+		// still holds the raw copy; it is nobody's output any more.
+		await retireRawJson( outputPath );
 		let record = getRecord( regionId );
 		// A region whose input files still hash to the signature its
 		// digest was recorded under is not re-digested: the recorded
@@ -718,7 +723,10 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		// the blob is immutable and unreferenced until a record names it,
 		// and the materialized bundle is checked against the record that
 		// is about to replace it, never the other way round.
-		const bytes = Buffer.from( JSON.stringify( bundle ), "utf8" );
+		// The blob, the record's digest and the public file are all the
+		// published .json.gz form: one form of the bundle, stored once.
+		const json = JSON.stringify( bundle );
+		const bytes = publishedGzipJson( Buffer.from( json, "utf8" ) );
 		const outputSha256 = await storeBundleBlob( recordsRoot, bytes );
 		// The whole build runs under the publication lock, so
 		// materialize, verify, stat and commit cannot interleave with
@@ -738,7 +746,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			outputSize: info.size,
 			outputMtimeMs: info.mtimeMs,
 			tiles: bundleTerrainTiles( bundle ),
-			references: namedPublicPaths( bytes.toString( "utf8" ) )
+			references: namedPublicPaths( json )
 		};
 		record.referenceDigests = await fingerprintRegionReferences(
 			record.references,
@@ -786,7 +794,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 				(await regionReferencesStand( record, outputPublicRoot, referenceDigestCache )) &&
 				(await regionOutputStands(
 					record,
-					publicPathToFile( outdoorRegionBundlePublicPath( sector.id ), outputPublicRoot )
+					outdoorRegionBundleFile( sector.id, outputPublicRoot )
 				))
 			) {
 				currentSectors.add( regionId );
@@ -895,7 +903,7 @@ findMissingBundlePaths
 async function findMissingBundlePaths( regions, jobs, outputPublicRoot = publicRoot, verifyRecords = null ) {
 	const missing = [];
 	await mapWithConcurrency( regions, jobs, async ( region ) => {
-		const bundlePath = publicPathToFile( region.bundlePublicPath, outputPublicRoot );
+		const bundlePath = publishedFile( region.bundlePublicPath, outputPublicRoot );
 		if ( verifyRecords ) {
 			// Record-verified publication: a merely existing file is not
 			// evidence. The region needs a committed record under this
@@ -1019,6 +1027,19 @@ outdoorRegionBundlePublicPath
 export function outdoorRegionBundlePublicPath( id ) {
 	const hex = normalizeRegionId( id ).slice( 2 );
 	return OUTDOOR_WORLD_BUNDLE_PATH_TEMPLATE.replace( "{id}", hex );
+}
+
+/*
+================
+outdoorRegionBundleFile
+
+The file a region's bundle is published as: its public .json name plus
+.gz. The raw form is never written (#5038); the client and the packs
+resolve the .json name to this member.
+================
+*/
+export function outdoorRegionBundleFile( id, root = publicRoot ) {
+	return publishedFile( outdoorRegionBundlePublicPath( id ), root );
 }
 
 /*

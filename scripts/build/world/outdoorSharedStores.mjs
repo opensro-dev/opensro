@@ -38,18 +38,20 @@ import {
 import {
 	OUTDOOR_WORLD_AREA,
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH,
 	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
 	WATER_NORMAL_FRAME_DURATION_MS
 } from "./constants.mjs";
 import { copyReferencedSkyImages, resolveSkyTextures } from "./assets/copySkyImages.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./assets/copyWaterImages.mjs";
-import { exists, publishedJson } from "./io.mjs";
+import { exists, publishedFile, publishedJson, retireRawJson } from "./io.mjs";
+import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { parseJmxMapObjectPlacementO2, readJmxMapObjectInfo } from "./jmx/index.mjs";
 import { buildTitleSectorObjectResources } from "./objects/buildTitleSectorObjectResources.mjs";
 import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
 
-export const OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH = "/assets/world/outdoor/object-meshes";
+export { OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH };
 
 /*
 ================
@@ -187,7 +189,7 @@ output's public path with its content hash, size and mtime as published.
 async function fingerprintPublicOutputs( publicPaths, root ) {
 	const fingerprints = [];
 	for ( const publicPath of [ ...new Set( publicPaths ) ].sort( compareText ) ) {
-		const filePath = publicPathToFile( publicPath, root );
+		const filePath = publishedFile( publicPath, root );
 		let info;
 		try {
 			info = await stat( filePath );
@@ -230,7 +232,7 @@ async function sharedRecordOutputsStand( record, root ) {
 		if ( !/^[0-9a-f]{64}$/.test( reference.sha256 ?? "" ) ) {
 			return false;
 		}
-		const filePath = publicPathToFile( reference.path, root );
+		const filePath = publishedFile( reference.path, root );
 		let info;
 		try {
 			info = await stat( filePath );
@@ -558,15 +560,16 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		const bytes = Buffer.from( `${JSON.stringify( wrapper )}\n`, "utf8" );
 		const sha256 = sha256Hex( bytes );
 		const publicPath = `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/${sha256}.json`;
-		const outputPath = publicPathToFile( publicPath, outputPublicRoot );
+		const outputPath = publishedFile( publicPath, outputPublicRoot );
 		// Content-addressed: the file's name is the hash of the newline
-		// form, and the disk holds publishedJson's newline-less form of
-		// the same bytes. An existing file is verified byte-for-byte
-		// against that published form - never accepted by existence -
-		// and corrupt bytes are repaired by rewriting. Identical bytes
-		// are left alone, so their mtimes, sidecars and pack hashes
-		// stay fresh.
-		const published = publishedJson( bytes );
+		// form, and the disk holds the gzip of publishedJson's
+		// newline-less form, with no raw copy beside it (#5038). An
+		// existing file is verified byte-for-byte against that published
+		// form - never accepted by existence - and corrupt bytes are
+		// repaired by rewriting. Identical bytes are left alone, so
+		// their mtimes and pack hashes stay fresh.
+		const published = publishedGzipJson( publishedJson( bytes ) );
+		await retireRawJson( outputPath );
 		if (
 			options.force || !(await exists( outputPath )) ||
 			!(await readFile( outputPath )).equals( published )

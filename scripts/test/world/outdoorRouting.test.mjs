@@ -24,7 +24,7 @@ import { OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH } from "../../build/world/const
 import {
 	OUTDOOR_WORLD_INDEX_PUBLIC_PATH,
 	loadOutdoorWorldRegionResourceGroup,
-	outdoorRegionBundlePublicPath,
+	outdoorRegionBundleFile,
 	publishOutdoorWorldRegionRouting
 } from "../../build/world/buildOutdoorWorldRegionResources.mjs";
 import {
@@ -205,7 +205,7 @@ test("production routing publishes prebuilt and the production loader validates 
 
 		// One region: bundle bytes plus their committed record.
 		const bundleBytes = Buffer.from( JSON.stringify( { fixture: "bundle 0x0102" } ) );
-		const bundlePath = publicPathToFile( outdoorRegionBundlePublicPath( fixture.sector.id ), fixture.publicRoot );
+		const bundlePath = outdoorRegionBundleFile( fixture.sector.id, fixture.publicRoot );
 		await mkdir( path.dirname( bundlePath ), { recursive: true } );
 		await writeFile( bundlePath, bundleBytes );
 		const sharedContext = await prepareRegionSharedContext(
