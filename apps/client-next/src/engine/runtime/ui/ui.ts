@@ -305,7 +305,7 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
-import { createStallNetworkV1696Views } from "./hud/stall-network-v1696";
+import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/stall-network-v1696";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
@@ -548,6 +548,8 @@ import { createExchangeHud } from "./hud/exchange-hud";
 import {
 	createStallHud,
 	stallNetworkOrder,
+	stallListingLevel,
+	stallNetworkCombos,
 	stallPriceDigits,
 	stallPriceLimit,
 	stallPromptCommand,
@@ -555,10 +557,7 @@ import {
 	STALL_CELL_INSET,
 	STALL_CELL_PITCH_X,
 	STALL_CELL_PITCH_Y,
-	STALL_COMBO_DEGREE,
-	STALL_COMBO_LARGE,
 	STALL_COMBO_ROWS,
-	STALL_COMBO_MEDIUM,
 	STALL_CHAT_LIMIT,
 	STALL_PROMPT_SIZE,
 	STALL_TEXT_LIMIT,
@@ -571,6 +570,7 @@ import {
 import { createStallNetworkCategories } from "./hud/stall-network-categories";
 import {
 	STALL_CHAT_CHANNEL,
+	STALL_NETWORK_PAGE_ROWS,
 	STALL_SLOTS,
 	type StallListing,
 	type StallOffer,
@@ -23407,17 +23407,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				function stallNetworkV1696Window( state: StallState, later: ResLayout ) {
 					const network = state.network, draft = stallHud.network(), roots = stallCategories.roots();
 					const large = roots?.[draft.large], medium = large?.children[draft.medium];
-					const level = ( row: StallListing ) => {
-						const fields = row.item.tooltip?.fields;
-						return fields?.reqLevelType1 === 1 ? fields.requiredLevel ?? 0 : 0;
-					};
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( level ) );
-					const rows = order.slice( 0, 15 ).map( index => {
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
+					const rows = order.slice( 0, STALL_NETWORK_PAGE_ROWS ).map( index => {
 						const row = network.rows[index]!, price = moneyPresentation( String( row.price ) );
 						return {
 							index,
-							number: String( network.page * 15 + index + 1 ),
-							level: String( level( row ) || "" ),
+							number: String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 ),
+							level: String( stallListingLevel( row ) || "" ),
 							name: row.item.name ?? "",
 							quantity: String( row.quantity ),
 							price: price.text,
@@ -23445,38 +23441,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						buyDisabled: draft.row < 0 || network.buying !== null
 					} );
 					closeButton( px + width - 19, py + 2, "stall-net-close" );
-					const choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" );
-					const combos = [
-						{
-							id: STALL_COMBO_LARGE,
-							label: hudCopy( "UIIT_STT_WARENETWORK_SCAN_BIG" ),
-							entries: (roots ?? []).map( row => hudCopy( row.label ) ),
-							value: large ? hudCopy( large.label ) : choose,
-							disabled: !roots
-						},
-						{
-							id: STALL_COMBO_MEDIUM,
-							label: hudCopy( "UIIT_STT_WARENETWORK_SCAN_MIDDLE" ),
-							entries: (large?.children ?? []).map( row => hudCopy( row.label ) ),
-							value: medium ? hudCopy( medium.label ) : choose,
-							disabled: !large
-						},
-						{
-							id: STALL_COMBO_DEGREE,
-							label: hudCopy( "UIIT_STT_WARENETWORK_SCAN_SMALL" ),
-							entries: [
-								hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-								...Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) )
-							],
-							value: draft.degree ? String( draft.degree ) : hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-							disabled: !medium?.degrees
-						}
-					];
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
 					combos.forEach( ( combo, i ) => {
 						comboBox(
 							places.combos[i]!,
 							"stall-net-combo:" + combo.id,
-							combo.label,
+							hudCopy( STALL_V1696_COMBO_LABELS[i]! ),
 							combo.value,
 							combo.disabled
 						);
@@ -23546,13 +23516,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							root.rect[3]
 						] ),
 						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!,
-						level = ( row: StallListing ) => {
-							const fields = row.item.tooltip?.fields;
-							return fields?.reqLevelType1 === 1 ? fields.requiredLevel ?? 0 : 0;
-						};
+						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!;
 					nativeFrame( root, px, py, hudCopy( root.text ), "stall-net-close" );
-					const rowIds = Array.from( { length: 15 }, ( _, i ) => 100 + i );
+					const rowIds = Array.from( { length: STALL_NETWORK_PAGE_ROWS }, ( _, i ) => 100 + i );
 					nativePage( page, px, py, [
 						41,
 						42,
@@ -23578,30 +23544,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( const id of [ 44, 45, 46, 47, 52, 53 ] ) {
 						authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
 					}
-					const choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" );
-					const combos = [
-						{
-							id: STALL_COMBO_LARGE,
-							entries: (roots ?? []).map( row => hudCopy( row.label ) ),
-							value: large ? hudCopy( large.label ) : choose,
-							disabled: !roots
-						},
-						{
-							id: STALL_COMBO_MEDIUM,
-							entries: (large?.children ?? []).map( row => hudCopy( row.label ) ),
-							value: medium ? hudCopy( medium.label ) : choose,
-							disabled: !large
-						},
-						{
-							id: STALL_COMBO_DEGREE,
-							entries: [
-								hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-								...Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) )
-							],
-							value: draft.degree ? String( draft.degree ) : hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-							disabled: !medium?.degrees
-						}
-					];
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
 					for ( const combo of combos ) {
 						comboBox(
 							authoredRect( at( combo.id ), px, py ),
@@ -23634,7 +23577,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// StallSearchResult section, after the Create section's result
 					// tile (BG_01), so it paints over that tile like the buttons.
 					nativePage( { [at( 65 ).name]: at( 65 ) }, px, py );
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( level ) );
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
 					for ( let i = 0; i < rowIds.length; i++ ) {
 						const index = order[i], row = index === undefined ? undefined : network.rows[index];
 						const [ox, oy] = authoredRect( at( rowIds[i]! ), px, py );
@@ -23646,10 +23589,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							itemEffects( "stall-net-item:" + index, row.item, r );
 							itemCount( row.item, r );
 						}
-						authoredText( part( 11 ), ox, oy, String( network.page * 15 + index + 1 ) );
+						authoredText(
+							part( 11 ),
+							ox,
+							oy,
+							String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 )
+						);
 						authoredText( part( 13 ), ox, oy, row.item.name ?? "" );
 						authoredText( part( 14 ), ox, oy, String( row.quantity ) );
-						authoredText( part( 15 ), ox, oy, String( level( row ) || "" ) );
+						authoredText( part( 15 ), ox, oy, String( stallListingLevel( row ) || "" ) );
 						// 5AF9B0: the price grouped by thousands in UI_GetMoneyAmountColor's tier.
 						const price = moneyPresentation( String( row.price ) );
 						authoredText( { ...part( 16 ), color: price.color }, ox, oy, price.text );

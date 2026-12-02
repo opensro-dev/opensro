@@ -13,6 +13,12 @@ import { createResLayoutWindow, type ResLayoutWindow } from "../res-layout/res-l
 
 // stallnetwork.2dt records: search, categories, seller, paging and purchase.
 const NETWORK_SEARCH = "4";
+// The search combos' captions, large to degree, in stallNetworkCombos' order.
+export const STALL_V1696_COMBO_LABELS = [
+	"UIIT_STT_WARENETWORK_SCAN_BIG",
+	"UIIT_STT_WARENETWORK_SCAN_MIDDLE",
+	"UIIT_STT_WARENETWORK_SCAN_SMALL"
+] as const;
 const NETWORK_COMBO_LARGE = "6", NETWORK_COMBO_MEDIUM = "7", NETWORK_COMBO_DEGREE = "8";
 const NETWORK_SELLER_CAPTION = "13", NETWORK_SELLER_NAME = "14", NETWORK_PAGE = "16";
 const NETWORK_WHISPER = "17", NETWORK_BUY = "18", NETWORK_GOLD = "22";
