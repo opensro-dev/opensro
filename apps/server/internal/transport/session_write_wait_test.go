@@ -21,15 +21,52 @@ import (
 	"opensro.online/server/internal/testsupport/wait"
 )
 
+const (
+	waitEventually = 3 * time.Second
+
+	// One hold with a PING read inside it: the hold lasts both spans,
+	// the PONG waits the second.
+	waitHoldBeforePing = 30 * time.Millisecond
+	waitHoldAfterPing  = 100 * time.Millisecond
+
+	// Two PINGs under one hold: the first waits both spans, and its
+	// stamp is the one kept.
+	waitBetweenPings  = 20 * time.Millisecond
+	waitAfterLastPing = 30 * time.Millisecond
+
+	// A PONG held while another write (the WELCOME, behind a gate)
+	// leaves: its wait runs through both spans.
+	waitBeforeOtherWrite = 40 * time.Millisecond
+	waitAfterOtherWrite  = 60 * time.Millisecond
+
+	// A hold a draining close ends.
+	waitClosedHold = 8 * time.Millisecond
+
+	waitFirstPingToken  byte = 1
+	waitSecondPingToken byte = 2
+	waitGameFrameLabel  byte = 9
+)
+
+/*
+================
+ms
+
+A duration in the histograms' unit.
+================
+*/
+func ms(d time.Duration) float64 {
+	return float64(d) / float64(time.Millisecond)
+}
+
 /*
 ================
 waitSession
 
 A session attached to a batch connection on a manual clock, its WELCOME
-written.
+written unless the connection is gated.
 ================
 */
-func waitSession(t *testing.T) (*Hub, *Session, *batchConn, *manualClock) {
+func waitSession(t *testing.T, gated bool) (*Hub, *Session, *batchConn, *manualClock) {
 	t.Helper()
 	hub, clock := manualClockHub(t, testCfg())
 	sess, err := hub.createSession()
@@ -37,11 +74,16 @@ func waitSession(t *testing.T) (*Hub, *Session, *batchConn, *manualClock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { hub.closeSession(sess, nil) })
-	conn := &batchConn{fakeConn: newFakeConn(false)}
+	conn := &batchConn{fakeConn: newFakeConn(gated)}
 	if err := sess.attach(conn, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	wait.Eventually(t, 3*time.Second, "WELCOME written", func() bool { return conn.writeCount() == 1 })
+	if gated {
+		// The writer has taken the WELCOME and waits in its write.
+		wait.Eventually(t, waitEventually, "the WELCOME's write begun", func() bool { return conn.inFlight.Load() == 1 })
+		return hub, sess, conn, clock
+	}
+	wait.Eventually(t, waitEventually, "WELCOME written", func() bool { return conn.writeCount() == 1 })
 	return hub, sess, conn, clock
 }
 
@@ -62,6 +104,21 @@ func samples(h Histogram) uint64 {
 
 /*
 ================
+pongsIn
+================
+*/
+func pongsIn(frames []Frame) int {
+	count := 0
+	for _, f := range frames {
+		if f.Opcode == OpPong {
+			count++
+		}
+	}
+	return count
+}
+
+/*
+================
 pongsAnswered
 
 The PONGs a session has produced so far: written to the connection or
@@ -69,20 +126,10 @@ still in its ordered queue behind a hold.
 ================
 */
 func pongsAnswered(sess *Session, conn *fakeConn) int {
-	count := 0
-	for _, f := range conn.written() {
-		if f.Opcode == OpPong {
-			count++
-		}
-	}
 	sess.mu.Lock()
-	defer sess.mu.Unlock()
-	for _, f := range sess.queue {
-		if f.Opcode == OpPong {
-			count++
-		}
-	}
-	return count
+	queued := pongsIn(sess.queue)
+	sess.mu.Unlock()
+	return pongsIn(conn.written()) + queued
 }
 
 /*
@@ -98,9 +145,24 @@ func ping(t *testing.T, sess *Session, conn *fakeConn, token byte) {
 	t.Helper()
 	want := pongsAnswered(sess, conn) + 1
 	conn.inbound <- Frame{Opcode: OpPing, Payload: []byte{token}}
-	wait.Eventually(t, 3*time.Second, "the PING read and its PONG queued", func() bool {
+	wait.Eventually(t, waitEventually, "the PING read and its PONG queued", func() bool {
 		return pongsAnswered(sess, conn) == want
 	})
+}
+
+/*
+================
+pongWaits
+
+Waits until pong_wait_ms holds want samples, and returns it.
+================
+*/
+func pongWaits(t *testing.T, hub *Hub, want uint64) Histogram {
+	t.Helper()
+	wait.Eventually(t, waitEventually, "the PONG's wait recorded", func() bool {
+		return samples(hub.Metrics().PongWaitMs) == want
+	})
+	return hub.Metrics().PongWaitMs
 }
 
 /*
@@ -108,49 +170,41 @@ func ping(t *testing.T, sess *Session, conn *fakeConn, token byte) {
 TestPongWaitIsMeasuredFromThePingsReadToItsWrite
 
 Outside a hold a PONG leaves at once: a wait of zero. Under a hold it
-leaves at the release: the PING is read 30 ms into a 130 ms hold, so the
-hold reads 130 ms and the PONG's wait 100 ms. A write without a PONG
-adds no PONG sample.
+leaves at the release: the PING is read waitHoldBeforePing into the
+hold, so the hold reads both spans and the PONG's wait the second. A
+write without a PONG adds no PONG sample.
 ================
 */
 func TestPongWaitIsMeasuredFromThePingsReadToItsWrite(t *testing.T) {
-	hub, sess, conn, clock := waitSession(t)
+	hub, sess, conn, clock := waitSession(t, false)
 
-	ping(t, sess, conn.fakeConn, 1)
-	wait.Eventually(t, 3*time.Second, "the free PONG's wait recorded", func() bool {
-		return samples(hub.Metrics().PongWaitMs) == 1
-	})
-	if got := hub.Metrics().PongWaitMs.MaxMs; got != 0 {
+	ping(t, sess, conn.fakeConn, waitFirstPingToken)
+	if got := pongWaits(t, hub, 1).MaxMs; got != 0 {
 		t.Fatalf("a PONG outside a hold waited %v ms on a clock that did not move", got)
 	}
 
 	if !sess.HoldTickWrites() {
 		t.Fatal("HoldTickWrites did not begin a hold")
 	}
-	clock.Advance(30 * time.Millisecond)
-	ping(t, sess, conn.fakeConn, 2)
-	clock.Advance(100 * time.Millisecond)
+	clock.Advance(waitHoldBeforePing)
+	ping(t, sess, conn.fakeConn, waitSecondPingToken)
+	clock.Advance(waitHoldAfterPing)
 	sess.ReleaseTickWrites()
-	wait.Eventually(t, 3*time.Second, "the held PONG's wait recorded", func() bool {
-		return samples(hub.Metrics().PongWaitMs) == 2
-	})
-	metrics := hub.Metrics()
-	if got := metrics.PongWaitMs.MaxMs; got != 100 {
-		t.Fatalf("pong_wait_ms max = %v, want 100 (read 30 ms into a 130 ms hold)", got)
+	waited := pongWaits(t, hub, 2)
+	if want := ms(waitHoldAfterPing); waited.MaxMs != want || waited.Buckets[latency.Bucket(want)] != 1 {
+		t.Fatalf("pong_wait_ms = max %v ms, buckets %v; want one sample of %v ms", waited.MaxMs, waited.Buckets, want)
 	}
-	if got := metrics.PongWaitMs.Buckets[latency.Bucket(100)]; got != 1 {
-		t.Fatalf("pong_wait_ms holds %d samples in the 100 ms bucket, want 1: %+v", got, metrics.PongWaitMs.Buckets)
-	}
-	if samples(metrics.TickWriteHoldMs) != 1 || metrics.TickWriteHoldMs.MaxMs != 130 {
-		t.Fatalf("tick_write_hold_ms = %d samples, max %v ms; want one hold of 130 ms", samples(metrics.TickWriteHoldMs), metrics.TickWriteHoldMs.MaxMs)
+	held := hub.Metrics().TickWriteHoldMs
+	if want := ms(waitHoldBeforePing + waitHoldAfterPing); samples(held) != 1 || held.MaxMs != want {
+		t.Fatalf("tick_write_hold_ms = %d samples, max %v ms; want one hold of %v ms", samples(held), held.MaxMs, want)
 	}
 
 	// A write that carries no PONG is no PONG sample.
 	writes := conn.writeCount()
-	if err := sess.Send(ringTestOp, []byte{9}); err != nil {
+	if err := sess.Send(ringTestOp, []byte{waitGameFrameLabel}); err != nil {
 		t.Fatal(err)
 	}
-	wait.Eventually(t, 3*time.Second, "the game frame written", func() bool { return conn.writeCount() == writes+1 })
+	wait.Eventually(t, waitEventually, "the game frame written", func() bool { return conn.writeCount() == writes+1 })
 	if got := samples(hub.Metrics().PongWaitMs); got != 2 {
 		t.Fatalf("a write without a PONG left %d PONG samples, want 2", got)
 	}
@@ -166,47 +220,18 @@ player saw.
 ================
 */
 func TestPongWaitKeepsTheOldestUnansweredPing(t *testing.T) {
-	hub, sess, conn, clock := waitSession(t)
+	hub, sess, conn, clock := waitSession(t, false)
 	if !sess.HoldTickWrites() {
 		t.Fatal("HoldTickWrites did not begin a hold")
 	}
-	ping(t, sess, conn.fakeConn, 1)
-	clock.Advance(20 * time.Millisecond)
-	ping(t, sess, conn.fakeConn, 2)
-	clock.Advance(30 * time.Millisecond)
+	ping(t, sess, conn.fakeConn, waitFirstPingToken)
+	clock.Advance(waitBetweenPings)
+	ping(t, sess, conn.fakeConn, waitSecondPingToken)
+	clock.Advance(waitAfterLastPing)
 	sess.ReleaseTickWrites()
-	wait.Eventually(t, 3*time.Second, "the PONGs' wait recorded", func() bool {
-		return samples(hub.Metrics().PongWaitMs) != 0
-	})
-	metrics := hub.Metrics()
-	if samples(metrics.PongWaitMs) != 1 || metrics.PongWaitMs.MaxMs != 50 {
-		t.Fatalf("pong_wait_ms = %d samples, max %v ms; want one of 50 ms", samples(metrics.PongWaitMs), metrics.PongWaitMs.MaxMs)
-	}
-}
-
-/*
-================
-TestTickWriteHoldIsRecordedOncePerHold
-
-Releasing a session that is not held records nothing, and a close that
-ends a hold records it as any release does.
-================
-*/
-func TestTickWriteHoldIsRecordedOncePerHold(t *testing.T) {
-	hub, sess, _, clock := waitSession(t)
-	sess.ReleaseTickWrites()
-	if got := samples(hub.Metrics().TickWriteHoldMs); got != 0 {
-		t.Fatalf("releasing an unheld session recorded %d holds", got)
-	}
-	if !sess.HoldTickWrites() {
-		t.Fatal("HoldTickWrites did not begin a hold")
-	}
-	clock.Advance(8 * time.Millisecond)
-	sess.CloseWhenDrained(ByeReasonShutdown)
-	sess.ReleaseTickWrites()
-	metrics := hub.Metrics()
-	if samples(metrics.TickWriteHoldMs) != 1 || metrics.TickWriteHoldMs.MaxMs != 8 {
-		t.Fatalf("tick_write_hold_ms = %d samples, max %v ms; want one hold of 8 ms", samples(metrics.TickWriteHoldMs), metrics.TickWriteHoldMs.MaxMs)
+	waited := pongWaits(t, hub, 1)
+	if want := ms(waitBetweenPings + waitAfterLastPing); waited.MaxMs != want {
+		t.Fatalf("pong_wait_ms max = %v ms, want %v (measured from the first PING)", waited.MaxMs, want)
 	}
 }
 
@@ -220,34 +245,47 @@ wait runs on to the write that carries it.
 ================
 */
 func TestPongWaitIgnoresAWriteThatCarriesNoPong(t *testing.T) {
-	hub, clock := manualClockHub(t, testCfg())
-	sess, err := hub.createSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.closeSession(sess, nil) })
-	conn := &batchConn{fakeConn: newFakeConn(true)}
-	if err := sess.attach(conn, false, 0); err != nil {
-		t.Fatal(err)
-	}
-	// The writer has taken the WELCOME and waits in its write.
-	wait.Eventually(t, 3*time.Second, "the WELCOME's write begun", func() bool { return conn.inFlight.Load() == 1 })
+	hub, sess, conn, clock := waitSession(t, true)
 	if !sess.HoldTickWrites() {
 		t.Fatal("HoldTickWrites did not begin a hold")
 	}
-	ping(t, sess, conn.fakeConn, 1)
-	clock.Advance(40 * time.Millisecond)
+	ping(t, sess, conn.fakeConn, waitFirstPingToken)
+	clock.Advance(waitBeforeOtherWrite)
 	conn.openGate()
-	wait.Eventually(t, 3*time.Second, "the WELCOME written", func() bool { return conn.writeCount() == 1 })
+	wait.Eventually(t, waitEventually, "the WELCOME written", func() bool { return conn.writeCount() == 1 })
 	if got := samples(hub.Metrics().PongWaitMs); got != 0 {
 		t.Fatalf("the WELCOME's write recorded %d PONG waits while the PONG is still held", got)
 	}
-	clock.Advance(60 * time.Millisecond)
+	clock.Advance(waitAfterOtherWrite)
 	sess.ReleaseTickWrites()
-	wait.Eventually(t, 3*time.Second, "the PONG's wait recorded", func() bool {
-		return samples(hub.Metrics().PongWaitMs) == 1
-	})
-	if got := hub.Metrics().PongWaitMs.MaxMs; got != 100 {
-		t.Fatalf("pong_wait_ms max = %v, want 100 (40 ms before the WELCOME's write, 60 ms after)", got)
+	waited := pongWaits(t, hub, 1)
+	if want := ms(waitBeforeOtherWrite + waitAfterOtherWrite); waited.MaxMs != want {
+		t.Fatalf("pong_wait_ms max = %v ms, want %v (both sides of the WELCOME's write)", waited.MaxMs, want)
+	}
+}
+
+/*
+================
+TestTickWriteHoldIsRecordedOncePerHold
+
+Releasing a session that is not held records nothing, and a close that
+ends a hold records it as any release does.
+================
+*/
+func TestTickWriteHoldIsRecordedOncePerHold(t *testing.T) {
+	hub, sess, _, clock := waitSession(t, false)
+	sess.ReleaseTickWrites()
+	if got := samples(hub.Metrics().TickWriteHoldMs); got != 0 {
+		t.Fatalf("releasing an unheld session recorded %d holds", got)
+	}
+	if !sess.HoldTickWrites() {
+		t.Fatal("HoldTickWrites did not begin a hold")
+	}
+	clock.Advance(waitClosedHold)
+	sess.CloseWhenDrained(ByeReasonShutdown)
+	sess.ReleaseTickWrites()
+	held := hub.Metrics().TickWriteHoldMs
+	if want := ms(waitClosedHold); samples(held) != 1 || held.MaxMs != want {
+		t.Fatalf("tick_write_hold_ms = %d samples, max %v ms; want one hold of %v ms", samples(held), held.MaxMs, want)
 	}
 }
