@@ -6,6 +6,8 @@ hud-view.ts - per-frame values lent to HUD owners
 ===========================================================================
 */
 import type { UiRect, UiView } from "@/engine/contracts/ui";
+import type { InventorySortContainer } from "@/engine/contracts/gameplay";
+import type { UiPanel } from "@/engine/foundation/ui/panels";
 import type { HudData } from "../frame/frame-contract";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import type { CharacterRecord } from "@/engine/contracts/session";
@@ -40,6 +42,7 @@ export interface HudCompactLayout {
 	readonly exp: UiRect | null;
 	readonly tools: UiRect[];
 	readonly top: number;
+	readonly bottom: number;
 	readonly overlay: string;
 }
 
@@ -57,8 +60,15 @@ export interface HudView {
 	character: CharacterRecord | undefined;
 	/** Local character vitals. */
 	local: NonNullable<UiView["gameplay"]>["vitals"][number] | undefined;
-	/** Vital warning preferences. */
-	options: { hpWarning: boolean; mpWarning: boolean; partyBuffs: boolean; };
+	/** Vital warning, guide and system-message option rows. */
+	options: {
+		hpWarning: boolean;
+		mpWarning: boolean;
+		partyBuffs: boolean;
+		guide: boolean;
+		eventGuide: boolean;
+		hideSystemMessages: boolean;
+	};
 	/** Frame clock for gauge animation. */
 	now: number;
 	/** Whether player ability details are open. */
@@ -131,6 +141,48 @@ export interface HudView {
 	barX: number;
 	/** Underbar vertical origin. */
 	barY: number;
+	/** Active panel id, or "" when none. */
+	panel: UiPanel | "";
+	/** Chat input draft text. */
+	chatText: string;
+	/** Selected chat tab index. */
+	chatTab: number;
+	/** Visible chat row count. */
+	chatRows: number;
+	/** Whether the chat is hidden. */
+	chatHidden: boolean;
+	/** Caret blink visibility. */
+	caretVisible: boolean;
+	/** Whether an IME composition holds the chat input. */
+	composing: boolean;
+	/** Text selection range, [start, end]. */
+	selection: number[];
+	/** System message row count. */
+	statusRows: number;
+	/** Whether the system message filter board is open. */
+	statusFilterOpen: boolean;
+	/** Whether the whisper list is open. */
+	whispersOpen: boolean;
+	/** Underbar height at the current scale. */
+	underbarHeight: number;
+	/** Underbar width scale below the native width. */
+	underbarScale: number;
+	/** Chat strip height the popups clear. */
+	chatStrip: number;
+	/** Whether the region banner's art and font are ready. */
+	regionReady: boolean;
+	/** Transient banner drawing lent from the step, returning its bottom. */
+	transientBanners: ( top?: number ) => number;
+	/** Container sort button drawing lent from the step. */
+	inventorySortButton: ( closeX: number, closeY: number, container: InventorySortContainer ) => void;
+	/** Selected guild window tab. */
+	guildTab: number;
+	/** Pending event guide id. */
+	guidePending: number;
+	/** Whether the world is on screen this step. */
+	worldVisible: boolean;
+	/** Minimap corner rect this step, read by the macro guide. */
+	hudCorner: UiRect | undefined;
 }
 
 /*
@@ -144,7 +196,14 @@ export function createHudView(): HudView {
 		next: null,
 		character: undefined,
 		local: undefined,
-		options: { hpWarning: false, mpWarning: false, partyBuffs: false },
+		options: {
+			hpWarning: false,
+			mpWarning: false,
+			partyBuffs: false,
+			guide: false,
+			eventGuide: false,
+			hideSystemMessages: false
+		},
 		now: 0,
 		abilityDetails: false,
 		berserkActor: 0,
@@ -180,6 +239,27 @@ export function createHudView(): HudView {
 		extOptions: false,
 		extDraft: [],
 		barX: 0,
-		barY: 0
+		barY: 0,
+		panel: "",
+		chatText: "",
+		chatTab: 0,
+		chatRows: 2,
+		chatHidden: false,
+		caretVisible: true,
+		composing: false,
+		selection: [ 0, 0 ],
+		statusRows: 2,
+		statusFilterOpen: false,
+		whispersOpen: false,
+		underbarHeight: 0,
+		underbarScale: 1,
+		chatStrip: 0,
+		regionReady: false,
+		transientBanners: () => 0,
+		inventorySortButton: () => undefined,
+		guildTab: 0,
+		guidePending: 0,
+		worldVisible: false,
+		hudCorner: undefined
 	};
 }

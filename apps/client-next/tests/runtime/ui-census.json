@@ -787,10 +787,6 @@
 					"reads": 2,
 					"writes": 0
 				},
-				"mainPopup": {
-					"reads": 1,
-					"writes": 0
-				},
 				"panel:Academy Matching": {
 					"reads": 2,
 					"writes": 0
@@ -852,7 +848,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 42,
+					"reads": 37,
 					"writes": 52
 				}
 			},
@@ -980,10 +976,6 @@
 				"step": {
 					"reads": 6,
 					"writes": 3
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				}
 			},
 			"name": "caretVisible",
@@ -1160,10 +1152,6 @@
 				"step": {
 					"reads": 1,
 					"writes": 1
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				}
 			},
 			"name": "chatHidden",
@@ -1196,10 +1184,6 @@
 				"step": {
 					"reads": 3,
 					"writes": 1
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				}
 			},
 			"name": "chatRows",
@@ -1214,10 +1198,6 @@
 				"step": {
 					"reads": 1,
 					"writes": 1
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				}
 			},
 			"name": "chatTab",
@@ -1278,10 +1258,6 @@
 				"step": {
 					"reads": 1,
 					"writes": 1
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				}
 			},
 			"name": "chatText",
@@ -1408,10 +1384,6 @@
 				"step": {
 					"reads": 1,
 					"writes": 9
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
 				},
 				"stepRebirthPrompt": {
 					"reads": 0,
@@ -1745,10 +1717,6 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"mainPopup": {
-					"reads": 1,
-					"writes": 0
-				},
 				"mallButton": {
 					"reads": 4,
 					"writes": 0
@@ -1910,50 +1878,42 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 80,
+					"reads": 76,
 					"writes": 65
 				},
-				"step#anon124": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon285": {
+				"step#anon276": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon324": {
+				"step#anon315": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon329": {
+				"step#anon320": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon341": {
+				"step#anon332": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon387": {
+				"step#anon378": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon390": {
+				"step#anon381": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon391": {
+				"step#anon382": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon432": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon45": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon46": {
+				"step#anon423": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -3213,10 +3173,6 @@
 					"reads": 1,
 					"writes": 1
 				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
-				},
 				"stepRebirthPrompt": {
 					"reads": 0,
 					"writes": 1
@@ -4110,18 +4066,10 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 17,
+					"reads": 15,
 					"writes": 2
 				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon38": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon417": {
+				"step#anon408": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4320,7 +4268,7 @@
 		{
 			"buckets": {
 				"step": {
-					"reads": 4,
+					"reads": 2,
 					"writes": 4
 				}
 			},
@@ -4343,20 +4291,6 @@
 				}
 			},
 			"name": "leaveRequested",
-			"shared": true
-		},
-		{
-			"buckets": {
-				"resetPanel": {
-					"reads": 0,
-					"writes": 1
-				},
-				"step": {
-					"reads": 1,
-					"writes": 2
-				}
-			},
-			"name": "letterAlarmAcked",
 			"shared": true
 		},
 		{
@@ -4777,11 +4711,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon226": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon38": {
+				"step#anon217": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5048,7 +4978,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 42,
+					"reads": 41,
 					"writes": 0
 				},
 				"submit": {
@@ -5069,7 +4999,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon285": {
+				"step#anon276": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5544,14 +5474,10 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 104,
+					"reads": 100,
 					"writes": 2
 				},
-				"step#anon124": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon46": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5940,16 +5866,8 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 15,
+					"reads": 13,
 					"writes": 1
-				},
-				"step#anon36": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon38": {
-					"reads": 1,
-					"writes": 0
 				},
 				"unionPage": {
 					"reads": 1,
@@ -6025,7 +5943,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon124": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6231,7 +6149,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon124": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6345,7 +6263,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon122": {
+				"step#anon113": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6465,10 +6383,6 @@
 				},
 				"partyEdit": {
 					"reads": 6,
-					"writes": 0
-				},
-				"step#anon36": {
-					"reads": 2,
 					"writes": 0
 				},
 				"submit": {
@@ -7194,12 +7108,8 @@
 					"writes": 1
 				},
 				"step": {
-					"reads": 2,
-					"writes": 1
-				},
-				"step#anon38": {
 					"reads": 1,
-					"writes": 0
+					"writes": 1
 				}
 			},
 			"name": "statusFilterOpen",
@@ -7212,12 +7122,8 @@
 					"writes": 1
 				},
 				"step": {
-					"reads": 2,
+					"reads": 1,
 					"writes": 1
-				},
-				"step#anon38": {
-					"reads": 2,
-					"writes": 0
 				}
 			},
 			"name": "statusRows",
@@ -13478,8 +13384,8 @@
 	],
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
-		"fields": 307,
+		"fields": 306,
 		"routes": 905,
-		"sharedFields": 250
+		"sharedFields": 249
 	}
 }

@@ -211,10 +211,10 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
-		const { hudData, game, compact, character, target, pet, targetBuffState, next: nextView } = view;
+		const { hudData, game, compact, character, target, pet, next: nextView } = view;
 		const next = nextView!;
 		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
-		const { w, quads, controls, blocks, paths, full, white, text, resources } = drawFrame;
+		const { w, quads, controls, blocks, text } = drawFrame;
 		let targetBottom = view.targetBottom, compactTelemetryTop = view.compactTelemetryTop;
 		if ( !target || !hudData ) return targetBottom;
 		// A companion's spawn carries no max HP: native reads its

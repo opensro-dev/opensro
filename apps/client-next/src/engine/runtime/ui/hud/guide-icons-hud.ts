@@ -1,0 +1,130 @@
+/*
+===========================================================================
+
+guide-icons-hud.ts - the letter alarm and the guide icons
+
+The LetterAlarmGuide's light with its one-shot view report, the event
+guide indicator at the frame's right edge, and the port-only macro guide
+under the minimap. The ack state is this module's own; every per-frame
+value rides the HUD view, and the letter send and the server-event slot
+owner come once as deps.
+
+===========================================================================
+*/
+import type { UiRect } from "@/engine/contracts/ui";
+import type { SessionCommand } from "@/engine/contracts/session";
+import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { createHudDraw } from "./hud-draw";
+import type { HudView } from "./hud-view";
+
+/*
+================
+GuideIconsHudDeps
+================
+*/
+export interface GuideIconsHudDeps {
+	draw: ReturnType<typeof createHudDraw>;
+	ROOT: string;
+	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
+	experimental: { state(): { saved: { sroMacro: boolean; }; }; };
+	serverEventLayout: ( width: number, minimap?: UiRect ) => { snow: UiRect; };
+}
+
+/*
+================
+createGuideIconsHud
+================
+*/
+export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
+	const { authoredImage, image, rect } = deps.draw;
+	const { ROOT, sendGameplay, experimental, serverEventLayout } = deps;
+	// The LetterAlarmGuide's view report goes out once per lighting, when
+	// the mailbox window comes on screen (69D400 with 0).
+	let letterAlarmAcked = false;
+
+	/*
+	================
+	resetLetterAlarm
+	================
+	*/
+	function resetLetterAlarm() {
+		letterAlarmAcked = false;
+	}
+
+	/*
+	================
+	drawLetterAlarm
+	================
+	*/
+	function drawLetterAlarm( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { game, panel, guildTab, hudData } = view;
+		const { w, h } = drawFrame;
+		// The LetterAlarmGuide (ginterface child 55, 69D400): an
+		// arrival the player has not seen lights the authored 40x40
+		// letteralarm icon at the frame's bottom right, clear of the
+		// underbar; the mailbox view itself puts the light out, so
+		// an arrival that lands while it is viewed never lights.
+		const letterAlarm = game?.letters?.alarm ?? false,
+			mailboxViewed = panel === "Guild" && guildTab === 5;
+		if ( letterAlarm && mailboxViewed && !letterAlarmAcked ) {
+			letterAlarmAcked = true;
+			sendGameplay( { kind: "letter-view" } );
+		} else if ( !letterAlarm ) {
+			letterAlarmAcked = false;
+		}
+		if ( letterAlarm && !mailboxViewed && hudData?.root.GDR_LETTER_ALARM_GUIDE ) {
+			authoredImage( drawFrame, hudData.root.GDR_LETTER_ALARM_GUIDE, w - 46, h - 40 );
+		}
+	}
+
+	/*
+	================
+	drawEventGuide
+	================
+	*/
+	function drawEventGuide( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { worldVisible, options, guidePending, panel } = view;
+		const { w, controls, blocks } = drawFrame;
+		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
+			const path = ROOT + "icon/etc/eventguide_1.png", r: UiRect = [ Math.max( 0, w - 46 ), 179, 40, 40 ];
+			image( drawFrame, r, path );
+			controls.push( { id: "guide-indicator", label: "Open Event Guide", kind: "button", rect: r } );
+			blocks.push( r );
+		}
+	}
+
+	/*
+	================
+	drawMacroGuide
+	================
+	*/
+	function drawMacroGuide( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const { worldVisible, game, hudCorner } = view;
+		const { w, paths, controls, white, resources } = drawFrame;
+		// Port-only (#3907): CIFMacroSystemGuide under the minimap
+		// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
+		if ( worldVisible && experimental.state().saved.sroMacro && game?.sroMacro ) {
+			paths.push( MACRO_GUIDE_ICON_PATH );
+			const macroIconSize = resources.size( MACRO_GUIDE_ICON_PATH );
+			if ( macroIconSize ) {
+				// Under the Server Mission gauge's slot, shown or not, so the
+				// two never overlap (owner, 2026-11-28).
+				const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
+				const macroIconRect = macroGuideIconRect(
+					w,
+					macroIconSize,
+					gaugeSlot && gaugeSlot[1] + gaugeSlot[3]
+				);
+				rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
+				controls.push( {
+					id: "sro-macro-icon",
+					label: "SRO Macro",
+					kind: "button",
+					rect: macroIconRect
+				} );
+			}
+		}
+	}
+	return { drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm };
+}

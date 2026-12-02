@@ -60,6 +60,7 @@ export interface HudDrawPrimitives {
 		}
 	): void;
 	beginWindow( frame: UiAuthoredFrame ): readonly [number, number, number, number];
+	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
 	authoredImage(
 		frame: UiAuthoredFrame,
 		spec: {
@@ -344,6 +345,15 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 
 	/*
 	================
+	closeButton
+	================
+	*/
+	function closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ) {
+		primitives.closeButton( frame, x, y, id );
+	}
+
+	/*
+	================
 	authoredLabeledButton
 	================
 	*/
@@ -397,6 +407,7 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 		itemEffects,
 		itemCount,
 		beginWindow,
+		closeButton,
 		authoredLabeledButton,
 		authoredChrome,
 		nativeFrame

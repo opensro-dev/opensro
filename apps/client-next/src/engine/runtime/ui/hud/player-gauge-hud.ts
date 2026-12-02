@@ -337,9 +337,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	================
 	*/
 	function drawBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
-		const { game, now, berserkActor, berserkStarted } = view;
+		const { game, berserkActor } = view;
 		const next = view.next!, gauge = next.berserkGauge, p = view.hudData!.player;
-		const { paths, resources } = drawFrame;
 
 		if ( berserkActor ) drawAnimatedBerserk( drawFrame, view, px, py );
 		else drawStaticBerserk( drawFrame, view, px, py );
@@ -372,9 +371,9 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		hpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>,
 		mpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>
 	) {
-		const { game, character, local, options, now, abilityDetails, berserkActor, berserkStarted } = view;
-		const hudData = view.hudData!, next = view.next!, gauge = next.berserkGauge;
-		const { quads, controls, blocks, paths, full, white, resources, text } = drawFrame;
+		const { game, character, local, options, now } = view;
+		const hudData = view.hudData!, next = view.next!;
+		const { quads, controls, blocks, paths, full, white, resources } = drawFrame;
 		const root = hudData.root.GDR_PLAYER_MINI_INFO!, p = hudData.player, [px, py] = root.rect;
 		authoredImage( drawFrame, root, 0, 0 );
 		blocks.push( authoredRect( root, 0, 0 ) );
@@ -635,12 +634,11 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			abilityDetails,
 			berserkActor,
 			berserkFrame,
-			berserkStarted,
 			petBuffState
 		} = view;
 		const next = nextView!;
 		const gauge = next.berserkGauge;
-		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, full, white, resources, text } = drawFrame;
+		const { w, h, hover, pressed, focus, controls } = drawFrame;
 		let targetBottom = view.targetBottom;
 		if ( compact && hudData ) {
 			const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;

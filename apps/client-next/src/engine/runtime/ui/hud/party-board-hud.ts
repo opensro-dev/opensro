@@ -55,6 +55,8 @@ const BADGE_INACTIVE_ALPHA = 0.4;
 const BADGE_ROW_Y = 39;
 // Self badge gap below the MP bar.
 const BADGE_SELF_GAP = 2;
+// Index of the blocks length in a [quads, controls, blocks] draw mark.
+const MARK_BLOCKS = 2;
 
 /*
 ================
@@ -296,15 +298,14 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 	================
 	*/
 	function draw( drawFrame: UiAuthoredFrame, view: HudView ): number {
-		const { hudData, game, compact, next: nextView, options, partyFloor, partyBuffStates } = view;
+		const { hudData, game, compact, next: nextView, options, partyFloor } = view;
 		const next = nextView!;
-		const { w, h, hover, quads, controls, blocks, paths, full, white } = drawFrame;
+		const { w, h, quads, controls, blocks, paths, full } = drawFrame;
 		let targetBottom = view.targetBottom;
 		const caravanLead = game?.caravanLead;
 		const caravanLeadIcon = ROOT + "interface/ifcommon/com_job_merchant.png";
 		if ( !hudData || !game?.social?.leader ) return targetBottom;
 		const origin = authoredRect( hudData.root.GDR_QUICKPARTYBOARD!, 0, 0 ),
-			slot = hudData.windows.ifquickpartyslot!,
 			localPose = partyLocalPose( game, next.entities );
 		for ( const shadeImage of partyShadeImages() ) paths.push( ROOT + shadeImage );
 		// Port-only, not native: at the original's smallest screen mode and
@@ -347,7 +348,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				partyMark[1],
 				[ origin[0], partyTop, partyWidth, partyHeight ],
 				full,
-				{ blocks, firstBlock: partyMark[RECT_WIDTH], leaveWhenFits: true }
+				{ blocks, firstBlock: partyMark[MARK_BLOCKS], leaveWhenFits: true }
 			);
 		}
 		if ( partyMark && compact ) {

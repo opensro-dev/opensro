@@ -562,13 +562,7 @@ import {
 	SERVER_EVENT_TEXT_COLOR,
 	serverEventLayout
 } from "./hud/server-event-hud";
-import {
-	createSroMacroHud,
-	MACRO_GUIDE_ICON_PATH,
-	macroGuideIconRect,
-	MACRO_ID,
-	macroAcquiredSkills
-} from "./hud/sro-macro-hud";
+import { createSroMacroHud, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
 import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow, type MarketPaint } from "./hud/market-window";
@@ -719,10 +713,8 @@ import {
 } from "@/engine/foundation/gameplay/party-matching";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
-import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
-import { regionBannerQuads } from "@/engine/foundation/ui/region-banner";
 import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
 import {
 	masteryPractice,
@@ -966,6 +958,9 @@ import { createPlayerGaugeHud } from "./hud/player-gauge-hud";
 import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createMinimapHud } from "./hud/minimap-hud";
+import { createChatHud } from "./hud/chat-hud";
+import { createGuideIconsHud } from "./hud/guide-icons-hud";
+import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
@@ -1677,9 +1672,6 @@ export function createUi( ports: UiPorts ) {
 	// delete box asks about (-1 when none).
 	let letterSelected = -1, letterOffset = 0, letterSortByTime = false, letterSortDescending = false;
 	let letterDraft: { receiver: string; body: string; } | null = null, letterDeleting = -1;
-	// The LetterAlarmGuide's view report goes out once per lighting, when
-	// the mailbox window comes on screen (69D400 with 0).
-	let letterAlarmAcked = false;
 	/*
 	================
 	letterActivate
@@ -2634,6 +2626,31 @@ export function createUi( ports: UiPorts ) {
 		extendedOrigin,
 		compactWindowDrag
 	} );
+	const chatHud = createChatHud( {
+		draw: hudDraw,
+		text,
+		hudCopy,
+		experimental,
+		chatLinkHud,
+		chatLinksOn,
+		chatScroll,
+		statusScroll,
+		chatLayoutCache,
+		statusLayoutCache,
+		chatWrapCache,
+		hudMessages,
+		regionBanner,
+		statusFilters,
+		ROOT
+	} );
+	const guideIconsHud = createGuideIconsHud( {
+		draw: hudDraw,
+		ROOT,
+		sendGameplay,
+		experimental,
+		serverEventLayout
+	} );
+	const mainPopupHud = createMainPopupHud( { draw: hudDraw, hudCopy, FRAME, PARTS } );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a
 	// window does not wait on them. A storage that waited on a deposited
@@ -3207,7 +3224,7 @@ export function createUi( ports: UiPorts ) {
 		letterOffset = 0;
 		letterDraft = null;
 		letterDeleting = -1;
-		letterAlarmAcked = false;
+		guideIconsHud.resetLetterAlarm();
 		petNameDialog = null;
 		petNameInput = "";
 		blockOffset = 0;
@@ -13596,44 +13613,9 @@ export function createUi( ports: UiPorts ) {
 			================
 			*/
 			function mainPopup( page: MainPopupPage, popup: ReturnType<typeof mainPopupGeometry> ) {
-				const main = hud.data()!.windows.ifmainpopup!;
-				const { caption, backing, frame } = popup, [px, py] = frame;
-				blocks.push( frame );
-				quads.push(
-					...frameRing( frame, FRAME, PARTS.map( p => resources.size( FRAME + p + ".png" ) ), full )
-				);
-				controls.push( {
-					id: "main-popup-drag",
-					label: hudCopy( caption ),
-					kind: "button",
-					draggable: true,
-					rect: [ px + 10, py, 367, 34 ]
-				} );
-				closeButton(
-					px + 362,
-					py + 10,
-					page === "Inventory" && panel !== "Inventory" ? "companion-close" : panelCloseId( page )
-				);
-				if ( page === "Inventory" ) inventorySortButton( px + 362, py + 10, "bag" );
-				quads.push(
-					...text.quads( hudCopy( caption ), [ px + 10, py + 12, 367, 12 ], full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
-				authoredImage( main.GDR_MAINPOPUP_LEFT_DECO_STATIC!, px, py );
-				if ( backing ) authoredImage( backing, px, py );
-				for (
-					const [name, destination] of [
-						[ "CHAR", "Character" ],
-						[ "INV", "Inventory" ],
-						[ "SKILL", "Skills" ],
-						[ "ACT", "Actions" ],
-						[ "PARTY", "Party" ],
-						[ "QUEST", "Quests" ],
-						[ "APPRENTICE", "Academy" ]
-					] as const
-				) authoredButton( main["GDR_BTN_" + name]!, px, py, "select-window:" + destination, destination );
+				hudView.panel = panel;
+				hudView.inventorySortButton = inventorySortButton;
+				mainPopupHud.draw( drawFrame, hudView, page, popup );
 			}
 			const x = Math.max( 0, Math.round( (w - 380) / 2 ) ), y = Math.max( 0, Math.round( (h - 520) / 2 ) );
 			const operationStatus = next.frontend?.creation?.status ?? next.frontend?.status;
@@ -13921,181 +13903,21 @@ export function createUi( ports: UiPorts ) {
 				hudView.partyBuffStates = partyBuffStates;
 				hudView.targetBottom = targetBottom;
 				targetBottom = partyBoardHud.draw( drawFrame, hudView );
-				// The chat is part of the native HUD a fine pointer keeps, so it
-				// stays drawn under the scaled underbar. In the touch layout it
-				// stays behind the "chat" overlay, exactly as before #2406:
-				// showing it without the overlay would be a product change,
-				// not a degradation of the native layout.
-				if ( hudData && panel !== "Chat" && (!compact || compact.overlay === "chat") ) {
-					const lines = game?.chat?.lines ?? [],
-						key: unknown[] = [
-							hudData,
-							layoutResourcesRevision,
-							w,
-							h,
-							chatRows,
-							compact?.bottom,
-							chatTab,
-							chatText,
-							hover,
-							pressed,
-							chatScroll.offset(),
-							chatHidden,
-							caretVisible,
-							focus === "chat-text",
-							selection[0] ?? 0,
-							selection[1] ?? 0,
-							composing
-						];
-					key.push( experimental.state().saved.noticeLinks );
-					key.push( experimental.state().saved.eventChatTab );
-					// Port-only (#3358): the contributor roster retags lines.
-					key.push( ...(game?.contributorTitles ?? []) );
-					// Port-only (staff-roster.ts): a grant or role edit retags lines.
-					for ( const entry of game?.staffRoster ?? [] ) key.push( entry.name, entry.tag, entry.chatColor );
-					// Port-only item links: the row and the input's labels change the layout.
-					key.push( chatLinksOn() );
-					key.push( ...chatLinkHud.labels( "chat-text" ) );
-					for ( const line of lines ) {
-						key.push(
-							line.channel,
-							line.name,
-							line.gid,
-							line.text,
-							line.outgoing,
-							line.notice?.name,
-							line.notice?.item,
-							line.links
-						);
-					}
-					const output = chatLayoutCache.read(
-						key,
-						() =>
-							chatLayout( {
-								chatTimestamps: experimental.state().saved.chatTimestamps,
-								contributorTitles: game?.contributorTitles,
-								staffRoster: game?.staffRoster,
-								noticeLinks: experimental.state().saved.noticeLinks,
-								chatItemLinks: chatLinksOn(),
-								inputLabels: chatLinkHud.labels( "chat-text" ),
-								eventTab: experimental.state().saved.eventChatTab,
-								compact: compact ?
-									{
-										bottom: compact.bottom,
-										maxRows: Math.max( 1, Math.floor( (h - compact.bottom - 100) / 56 ) )
-									} :
-									underbarScale < 1 ?
-									// The chat bottom rides the scaled underbar; this compact
-									// branch only re-anchors it, the width stays the native
-									// 399 whenever the window holds it.
-									{ bottom: underbarHeight, maxRows: 6 } :
-									undefined,
-								layout: hudData.chat,
-								width: w,
-								height: h,
-								rows: chatRows,
-								tab: chatTab,
-								input: chatText,
-								lines,
-								welcome: hudCopy( "UIIT_STT_STARTING_MSG" ),
-								copy: hudCopy,
-								size: resources.size,
-								text: ( value, r, c, color, style ) => text.quads( value, r, c, color, style ),
-								hover,
-								pressed,
-								offset: chatScroll.offset(),
-								hidden: chatHidden,
-								measure: ( value, style ) => text.run( value, style?.fontStyle ?? 0 ).width,
-								wrapCache: chatWrapCache,
-								editState: {
-									caretVisible,
-									caretHeight: text.height() + 2,
-									focused: focus === "chat-text",
-									start: selection[0] ?? 0,
-									end: selection[1] ?? 0,
-									composing
-								}
-							} )
-					);
-					chatScroll.geometry( output.scrolling );
-					quads.push( ...output.quads );
-					paths.push( ...output.paths );
-					controls.push( ...output.controls );
-					blocks.push( ...output.blocks );
-				}
-				if ( hudData ) {
-					if ( !compact ) drawTransientBanners();
-					const regionArt = hudData.root.GDR_REGION_INFO_VIEW;
-					if ( regionArt?.texture ) paths.push( regionArt.texture );
-					const banner = regionBanner.value();
-					if ( banner && regionReady ) {
-						quads.push(
-							...regionBannerQuads(
-								banner,
-								regionBanner.alpha(),
-								w,
-								h,
-								text.quads,
-								text.extentHeight( 4 ),
-								regionArt
-							)
-						);
-					}
-					const lines = hudMessages.step(
-						now,
-						hudData.tips,
-						game?.progression?.level ?? character?.level ?? 1,
-						game?.guide?.country,
-						game?.notices ?? [],
-						hudCopy,
-						options.guide,
-						statusFilters
-					);
-					if ( !compact || compact.overlay === "status" ) {
-						const output = statusLayoutCache.read(
-							[
-								hudData,
-								layoutResourcesRevision,
-								w,
-								h,
-								compact?.top,
-								statusRows,
-								hover,
-								pressed,
-								statusScroll.offset(),
-								!!compact || statusFilterOpen || !options.hideSystemMessages,
-								...lines.flatMap( row => [ row.value, row.colorArgb ] )
-							],
-							() =>
-								systemMessageLayout(
-									hudData.status,
-									w,
-									compact ? compact.top + 90 : h,
-									compact ? Math.min( statusRows, 1 ) : statusRows,
-									lines,
-									resources.size,
-									( value, r, c, color ) =>
-										text.quads( value, r, c, color, {
-											fontIndex: 0,
-											fontStyle: 0,
-											hAlign: 0,
-											vAlign: 0
-										} ),
-									hover,
-									pressed,
-									statusScroll.offset(),
-									value => text.run( value ).width,
-									!!compact || statusFilterOpen || !options.hideSystemMessages,
-									compact ? { width: Math.min( 353, w - 8 ) } : {}
-								)
-						);
-						statusScroll.geometry( output.scrolling );
-						quads.push( ...output.quads );
-						paths.push( ...output.paths );
-						controls.push( ...output.controls );
-						blocks.push( ...output.blocks );
-					}
-				}
+				hudView.panel = panel;
+				hudView.chatText = chatText;
+				hudView.chatTab = chatTab;
+				hudView.chatRows = chatRows;
+				hudView.chatHidden = chatHidden;
+				hudView.caretVisible = caretVisible;
+				hudView.composing = composing;
+				hudView.selection = selection;
+				hudView.statusRows = statusRows;
+				hudView.statusFilterOpen = statusFilterOpen;
+				hudView.underbarScale = underbarScale;
+				hudView.underbarHeight = underbarHeight;
+				hudView.regionReady = regionReady;
+				hudView.transientBanners = drawTransientBanners;
+				chatHud.draw( drawFrame, hudView );
 				hudView.target = target;
 				hudView.targetBuffState = targetBuffState;
 				hudView.targetBottom = targetBottom;
@@ -14125,22 +13947,8 @@ export function createUi( ports: UiPorts ) {
 				hudView.layoutResourcesRevision = layoutResourcesRevision;
 				hudView.hotbarPage = hotbarPage;
 				underBarHud.draw( drawFrame, hudView );
-				// The LetterAlarmGuide (ginterface child 55, 69D400): an
-				// arrival the player has not seen lights the authored 40x40
-				// letteralarm icon at the frame's bottom right, clear of the
-				// underbar; the mailbox view itself puts the light out, so
-				// an arrival that lands while it is viewed never lights.
-				const letterAlarm = game?.letters?.alarm ?? false,
-					mailboxViewed = panel === "Guild" && guildTab === 5;
-				if ( letterAlarm && mailboxViewed && !letterAlarmAcked ) {
-					letterAlarmAcked = true;
-					sendGameplay( { kind: "letter-view" } );
-				} else if ( !letterAlarm ) {
-					letterAlarmAcked = false;
-				}
-				if ( letterAlarm && !mailboxViewed && hudData?.root.GDR_LETTER_ALARM_GUIDE ) {
-					authoredImage( hudData.root.GDR_LETTER_ALARM_GUIDE, w - 46, h - 40 );
-				}
+				hudView.guildTab = guildTab;
+				guideIconsHud.drawLetterAlarm( drawFrame, hudView );
 				if (
 					hudData && game?.cosRecords?.length &&
 					(!compact || compact.overlay === "pets" && compact.top > targetBottom)
@@ -14166,75 +13974,9 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				if ( hudData && whispersOpen && (!compact || compact.overlay === "chat") ) {
-					const wx = 0,
-						wy = compact ?
-							Math.max( 80, compact.top - 200 ) :
-							h - underbarHeight - chatStrip,
-						node = hudData.chat.GDR_WHISPERLIST!;
-					authoredImage( node, wx, wy );
-					const r = authoredRect( node, wx, wy );
-					blocks.push( r );
-					quads.push(
-						...text.quads( hudCopy( "UIIT_CTL_WHISPER_LIST" ), [ r[0], r[1] + 7, r[2], 14 ], full, white, {
-							hAlign: 1
-						} )
-					);
-					const names = [
-						...new Set(
-							(game?.chat?.lines ?? []).filter( line => line.channel === 2 && line.name ).map( line =>
-								line.name!
-							)
-						)
-					].slice( -6 );
-					names.forEach( ( name, i ) => {
-						const row: UiRect = [ r[0] + 8, r[1] + 38 + i * 14, 110, 14 ];
-						quads.push( ...text.quads( name, row, r, white ) );
-						controls.push( { id: "whisper-name:" + name, label: name, rect: row, kind: "button" } );
-					} );
-				}
-				if ( hudData && statusFilterOpen && (!compact || compact.overlay === "status") ) {
-					const sx = w - 357,
-						sy = compact ? Math.max( 80, compact.top - 200 ) : h - 90 - (statusRows * 42 + 33),
-						node = hudData.status.GDR_SYETEM_MESSAGE_OPTBOARD!,
-						r = authoredRect( node, sx, sy );
-					authoredImage( node, sx, sy );
-					blocks.push( r );
-					quads.push(
-						...text.quads(
-							hudCopy( "UIIT_PAG_CHATTING_SYS_MSG_FILTER" ),
-							[ r[0] + 8, r[1] + 16, 131, 14 ],
-							r,
-							white
-						)
-					);
-					const keys = [ "GAIN", "BATTLE", "STATE", "PARTY", "GAME_SYS" ],
-						categories = [ "gain", "fight", "status", "party", "game" ],
-						ys = [ 46, 67, 87, 107, 128 ];
-					categories.forEach( ( category, i ) => {
-						const ty = r[1] + ys[i]!,
-							check: UiRect = [ r[0] + 114, ty - 2, 16, 16 ],
-							path = ROOT + "interface/ifcommon/com_checkbutton_" +
-								(statusFilters.has( category ) ? "on" : "off") + ".png";
-						paths.push( path );
-						if ( resources.has( path ) ) rect( check, white, path );
-						quads.push(
-							...text.quads(
-								hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
-								[ r[0] + 16, ty, 93, 14 ],
-								r,
-								white
-							)
-						);
-						controls.push( {
-							id: "status-filter:" + category,
-							label: hudCopy( "UIIT_STT_CHATTING_" + keys[i] + "_MSG" ),
-							rect: check,
-							kind: "button",
-							selected: statusFilters.has( category )
-						} );
-					} );
-				}
+				hudView.whispersOpen = whispersOpen;
+				hudView.chatStrip = chatStrip;
+				chatHud.drawPopups( drawFrame, hudView );
 				hudView.quickslotTime = quickslotTime;
 				hudView.itemSlots = itemSlots;
 				hudView.training = training;
@@ -24795,12 +24537,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
-			if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
-				const path = ROOT + "icon/etc/eventguide_1.png", r: UiRect = [ Math.max( 0, w - 46 ), 179, 40, 40 ];
-				image( r, path );
-				controls.push( { id: "guide-indicator", label: "Open Event Guide", kind: "button", rect: r } );
-				blocks.push( r );
-			}
+			hudView.worldVisible = worldVisible;
+			hudView.guidePending = guidePending;
+			hudView.panel = panel;
+			guideIconsHud.drawEventGuide( drawFrame, hudView );
 			if ( worldVisible && panel === "Game Guide" && guideData ) {
 				const admission = beginWindow();
 				const questLevel = game?.progression?.level ??
@@ -31253,29 +30993,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				}
 			}
-			// Port-only (#3907): CIFMacroSystemGuide under the minimap
-			// (0xab8fe0 loads mecro_0; 0xab9080 opens CNIFMacroMenuWnd).
-			if ( worldVisible && experimental.state().saved.sroMacro && game?.sroMacro ) {
-				paths.push( MACRO_GUIDE_ICON_PATH );
-				const macroIconSize = resources.size( MACRO_GUIDE_ICON_PATH );
-				if ( macroIconSize ) {
-					// Under the Server Mission gauge's slot, shown or not, so the
-					// two never overlap (owner, 2026-11-28).
-					const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
-					const macroIconRect = macroGuideIconRect(
-						w,
-						macroIconSize,
-						gaugeSlot && gaugeSlot[1] + gaugeSlot[3]
-					);
-					rect( macroIconRect, white, MACRO_GUIDE_ICON_PATH );
-					controls.push( {
-						id: "sro-macro-icon",
-						label: "SRO Macro",
-						kind: "button",
-						rect: macroIconRect
-					} );
-				}
-			}
+			hudView.hudCorner = hudCorner;
+			guideIconsHud.drawMacroGuide( drawFrame, hudView );
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			const preConsoleQuads = quads.length,
 				preConsoleControls = controls.length,

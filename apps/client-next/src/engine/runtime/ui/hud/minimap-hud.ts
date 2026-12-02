@@ -46,6 +46,8 @@ const COMPACT_MAP_GAP = 4;
 const PLAYER_MARKER_OFFSET = 8;
 // Character marker size.
 const PLAYER_MARKER_SIZE = 16;
+// Index of the blocks length in a [quads, controls, blocks] draw mark.
+const MARK_BLOCKS = 2;
 
 /*
 ================
@@ -255,7 +257,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				mapMark[1],
 				[ 0, my, w, Math.max( 1, compact.top - my ) ],
 				full,
-				{ blocks, firstBlock: mapMark[RECT_WIDTH], sourceBounds: hudCorner }
+				{ blocks, firstBlock: mapMark[MARK_BLOCKS], sourceBounds: hudCorner }
 			);
 		}
 		return hudCorner;
