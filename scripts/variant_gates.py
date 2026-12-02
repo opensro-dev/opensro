@@ -57,8 +57,13 @@ NATIVE_LEVEL_CAP = 90
 # gate conditions are clamped to the cap the shard runs, read with the same
 # values the server accepts so build and server can never disagree.
 LEVEL_CAP_FLAG = "SRO_LEVEL_CAP"
+# The degree-10 stopping level (progression.Degree10LevelCap): it admits the
+# degree-10 levels of the same installed curve and lifts no expansion rule,
+# so conditions clamp to 100 while every cap-110 table stays off.
+DEGREE10_LEVEL_CAP = 100
 EXPANSION_LEVEL_CAP = 110
 LEVEL_CAP_NATIVE_VALUES = ("", "0", "off", "false", "90")
+LEVEL_CAP_DEGREE10_VALUES = ("100",)
 LEVEL_CAP_EXPANSION_VALUES = ("110",)
 LINK_COLUMNS = 21
 LINK_KIND_LEVEL = 1
@@ -335,15 +340,17 @@ def merge_gate_tables(
 def gate_level_cap(environ=None):
 	"""
 	The level cap the gate conditions are clamped to, from SRO_LEVEL_CAP with
-	the server's own values: 90 unless "110"; anything else is refused, as the
-	server refuses to start on it.
+	the server's own values: 90 unless "100" (the degree-10 stop) or "110";
+	anything else is refused, as the server refuses to start on it.
 	"""
 	value = build_env.setting(LEVEL_CAP_FLAG, environ).lower()
 	if value in LEVEL_CAP_NATIVE_VALUES:
 		return NATIVE_LEVEL_CAP
+	if value in LEVEL_CAP_DEGREE10_VALUES:
+		return DEGREE10_LEVEL_CAP
 	if value in LEVEL_CAP_EXPANSION_VALUES:
 		return EXPANSION_LEVEL_CAP
-	raise ValueError(f"{LEVEL_CAP_FLAG} must be off, 90 or 110, not {value!r}")
+	raise ValueError(f"{LEVEL_CAP_FLAG} must be off, 90, 100 or 110, not {value!r}")
 
 
 #============================================================================

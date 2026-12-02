@@ -607,6 +607,10 @@ class GateLevelCapTests(unittest.TestCase):
 			self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value}), variant_gates.NATIVE_LEVEL_CAP, value)
 		self.assertEqual(variant_gates.gate_level_cap({}), variant_gates.NATIVE_LEVEL_CAP)
 
+	def test_100_admits_degree_10_without_the_expansion(self):
+		for value in ("100", " 100 "):
+			self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value}), variant_gates.DEGREE10_LEVEL_CAP, value)
+
 	def test_110_lifts_the_cap(self):
 		self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: "110"}), variant_gates.EXPANSION_LEVEL_CAP)
 
@@ -626,7 +630,7 @@ class GateLevelCapTests(unittest.TestCase):
 				variant.port_stock_enabled({variant.PORT_STOCK_FLAG: value})
 
 	def test_a_value_the_server_refuses_is_refused(self):
-		for value in ("on", "true", "1", "100", "yes"):
+		for value in ("on", "true", "1", "99", "yes"):
 			with self.assertRaises(ValueError, msg=value):
 				variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value})
 
@@ -678,6 +682,10 @@ class AddGatesTests(unittest.TestCase):
 		self.assertEqual(summary["gates"], ["GATE_SD1", "GATE_SD2"])
 		self.assertEqual(written, merged["teleportlink.txt"])
 		self.assertEqual(self.entry_level(merged), ["1", "90", "999"])
+
+	def test_add_gates_keeps_the_authored_level_under_the_100_cap(self):
+		_, merged, _ = self.run_add_gates("100")
+		self.assertEqual(self.entry_level(merged), ["1", "95", "999"])
 
 	def test_add_gates_keeps_the_authored_level_under_the_110_cap(self):
 		_, merged, _ = self.run_add_gates("110")

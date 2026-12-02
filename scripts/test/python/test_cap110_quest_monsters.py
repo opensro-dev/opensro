@@ -40,6 +40,8 @@ class QuestMonstersTest(unittest.TestCase):
 		self.assertTrue(quest_monsters.enabled(on))
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on"}))
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "90"}))
+		# The degree-10 stop admits levels only; it lifts no expansion rule.
+		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "100"}))
 		self.assertFalse(quest_monsters.enabled({"SRO_LEVEL_CAP": "110"}))
 		# The item switch is not the quest switch.
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "110"}))
