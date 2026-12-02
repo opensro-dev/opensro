@@ -3,7 +3,7 @@
 
 verify-execution.mjs - the resolved execution graph obeys execution-contract.json
 
-Checks the graph execution-flow.mjs resolves from the sources against the
+Checks the graph execution/flow.mjs resolves from the sources against the
 reviewed contract: sealed native frame barriers, unresolved execution,
 external capabilities used outside their owner, cross-module calls without
 a grant, grants no resolved call takes, the declared call order of each
@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { main, root } from "./project.mjs";
-import { executionFlow } from "./execution-flow.mjs";
+import { executionFlow } from "./execution/flow.mjs";
 import { rules } from "./verify-capabilities.mjs";
 
 const RUNTIME = "src/engine/runtime/runtime.ts";

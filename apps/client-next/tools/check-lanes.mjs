@@ -59,7 +59,7 @@ export const GATES = [
 		"-p",
 		"tools/ui-gallery/tsconfig.json"
 	] ],
-	[ "verify:execution", [ "tools/generate-execution-map.mjs" ] ],
+	[ "verify:execution", [ "tools/execution/map.mjs" ] ],
 	[ "verify:ownership", [ "tools/verify-ownership.mjs" ] ],
 	[ "verify:dependencies", [ "tools/verify-dependencies.mjs" ] ],
 	[ "verify:allocations", [ "--expose-gc", "tools/perf/bench/ui-allocation-gauge.mjs" ] ],
