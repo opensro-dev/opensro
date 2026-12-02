@@ -183,7 +183,7 @@ class ReadLayoutTest(unittest.TestCase):
 	# test_versions_and_uv - v2 adds UVs while v1 keeps its legacy fields.
 	# ================
 	def test_versions_and_uv(self):
-		uv = [0.25, 0.5, 0.75, 0.5, 0.75, 1, 0.25, 1]
+		uv = [0.1, 0.5, 0.75, 0.5, 0.75, 1, 0.25, 1]
 		data = file_of(record([1], 1, [0, 0, 1, 1], text_key="UIIT_TEST", uv=uv))
 		read = layout.read_layout("uv", data)
 		self.assertEqual((read["version"], read["reparented"]), (2, []))
@@ -206,16 +206,22 @@ class ReadLayoutTest(unittest.TestCase):
 		rect = [0, 0, 1, 1]
 		parts = [record(path, 1, rect) for path in (
 			[1], [2], [3, 99], [4, 1], [5, 4, 1], [6, 1], [5, 6, 1],
-			[7, 5], [4, 1], [8, 3],
+			[7, 5], [4, 1], [8, 3], [9, 10, 1], [10, 1],
 		)]
 		with self.assertRaises(ValueError):
 			layout.read_layout("strict", file_of(*parts))
 		read = layout.read_layout("lenient", file_of(*parts), lenient=True)
-		self.assertEqual(read["reparented"], ["2", "3", "7", "4@8"])
+		self.assertEqual(read["reparented"], ["2", "3", "7", "4@8", "9"])
 		self.assertEqual(len(read["controls"]), len(parts))
 		controls = {control["key"]: control for control in read["controls"]}
 		self.assertEqual(controls["3/8"]["parent"], "3")
 		self.assertEqual(controls["4@8"]["parent"], "1")
+		self.assertEqual(controls["9"]["parent"], "1")
+		for key in read["reparented"]:
+			self.assertIn(key, controls["1"]["children"])
+		for broken in (file_of(), file_of(record([], 1, rect)), file_of(parts[0])[:-1]):
+			with self.assertRaises(ValueError):
+				layout.read_layout("broken", broken, lenient=True)
 
 
 class ArtEntriesTest(unittest.TestCase):

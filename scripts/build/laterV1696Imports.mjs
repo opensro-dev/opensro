@@ -24,7 +24,7 @@ import { publicRoot, rebuildRoot } from "./world/paths.mjs";
 import { parseCifDefines, applyCifPreprocessor } from "./shared/cifPreprocessor.mjs";
 import { describeSpriteFile, expandAuthoredDdjPaths, parseCifLayout } from "./shared/cifResources.mjs";
 import { attachCifSpriteResources } from "./shared/cifSpriteResources.mjs";
-import { readText, writeJson } from "./shared/resourceIo.mjs";
+import { normalizeAssetPath, readText, writeJson } from "./shared/resourceIo.mjs";
 
 // The renewal M map's guide (issue #3387): its tables, the hunting
 // ground masks and the guide's own art, from the operator's pinned
@@ -367,6 +367,17 @@ const INTERFACE_TEXT = "/assets/data/v1696-text/textuisystem.json";
 
 /*
 ================
+v1696ImagePublicPath
+
+Map an authored DDJ path or frame prefix to the separate v1.696 art tree.
+================
+*/
+export function v1696ImagePublicPath( ddjPath ) {
+	return "/assets/images/v1696/" + normalizeAssetPath( ddjPath ).replace( /\.ddj$/i, ".png" );
+}
+
+/*
+================
 laterV1696ResLayoutsImportPlan
 
 Run the pinned-archive importer when the root and Media.pk2 are present;
@@ -475,14 +486,15 @@ export async function importLaterV1696ResinfoStep() {
 	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
 	const there = root !== "" &&
 		await stat( path.join( root, "Media.pk2" ) ).then( entry => entry.isFile(), () => false );
+	const plan = laterV1696ResinfoImportPlan( process.env, there );
+	if ( !plan.run ) {
+		console.log( plan.line );
+		return { skipped: true };
+	}
 	const stage = await mkdtemp( path.join( os.tmpdir(), "sro-v1696-resinfo-" ) );
 	try {
-		const plan = laterV1696ResinfoImportPlan( process.env, there, stage );
-		if ( !plan.run ) {
-			console.log( plan.line );
-			return { skipped: true };
-		}
-		await runPython( plan.args, { task: "[v1696-interface] stage resinfo", cwd: rebuildRoot } );
+		const stagePlan = laterV1696ResinfoImportPlan( process.env, there, stage );
+		await runPython( stagePlan.args, { task: "[v1696-interface] stage resinfo", cwd: rebuildRoot } );
 		const defines = parseCifDefines( await readText( path.join( stage, "define.txt" ) ) );
 		const names = (await readdir( path.join( stage, "resinfo" ) )).filter( name => name.endsWith( ".txt" ) ).sort();
 		const layouts = [], art = new Set(), textKeys = new Set();
@@ -525,10 +537,18 @@ export async function importLaterV1696ResinfoStep() {
 		for ( let i = 0; i < layouts.length; i++ ) {
 			const { layout, paths } = layouts[i];
 			await attachCifSpriteResources( layout, paths, ddj => {
-				const publicPath = "/assets/images/v1696/" + ddj.replace( /\.ddj$/i, ".png" );
+				const publicPath = v1696ImagePublicPath( ddj );
 				if ( !available.has( publicPath ) ) return null;
 				return describeSpriteFile( ddj, publicPath, path.join( publicRoot, publicPath ) );
 			} );
+			for ( const section of layout.sections ) {
+				for ( const node of section.nodes ) {
+					if ( node.ddj && !layout.resourcesByDdjPath[normalizeAssetPath( node.ddj.sourcePath )] ) {
+						const sourcePath = node.ddj.sourcePath;
+						node.ddj = { sourcePath, publicPath: v1696ImagePublicPath( sourcePath ) };
+					}
+				}
+			}
 			const publicPath = `/assets/cif/layouts-v1696/${names[i].replace( /\.txt$/, ".json" )}`;
 			await writeJson( path.join( publicRoot, publicPath ), layout );
 			published.push( publicPath );
@@ -550,7 +570,7 @@ export async function importLaterV1696ResinfoStep() {
 			existing = { published: [] };
 		}
 		const claimed = new Set( existing.published );
-		claimPublicPaths( paths.filter( item => !claimed.has( item ) ) );
+		claimPublicPaths( [ INTERFACE_TEXT, ...output.published ].filter( item => !claimed.has( item ) ) );
 		const text = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_TEXT ), "utf8" ) );
 		return { layouts: names.length, files: paths.length, textKeys: Object.keys( text ).length };
 	} finally {

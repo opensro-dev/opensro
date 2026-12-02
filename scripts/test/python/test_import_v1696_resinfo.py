@@ -8,9 +8,12 @@ The fake archive supplies only synthetic data, independent of retail files.
 ===========================================================================
 """
 import script_paths  # noqa: F401
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from vsro import import_v1696_resinfo as importer
 from vsro.import_v1696_worldmap_guide import english_text
@@ -64,3 +67,42 @@ class ResinfoTest(unittest.TestCase):
 				(Path(folder) / "resinfo" / f"{name}.txt").read_bytes(),
 				f"resinfo/{name}.txt".encode() + b"\xff",
 			)
+
+	# ================
+	# test_publish - normalize references, publish present art and report absent art.
+	# ================
+	def test_publish(self):
+		# ================
+		# Archive - provide synthetic art and active English rows.
+		# ================
+		class Archive:
+			# ================
+			# has - only the present path is in this archive.
+			# ================
+			def has(self, path):
+				return path == "interface/worldmap/present.ddj"
+
+			# ================
+			# read - stand in for archive bytes when the publisher reads art.
+			# ================
+			def read(self, path):
+				return path.encode("ascii")
+
+			# ================
+			# sharded - supply required keys as active English text rows.
+			# ================
+			def sharded(self, name):
+				return [["1", "1", key] + [""] * 6 + [key] for key in importer.EXTRA_TEXT_KEYS]
+
+		archive = Archive()
+		refs = {"art": ["Interface\\WorldMap\\Present.DDJ", "INTERFACE\\Missing.DDJ"], "textKeys": []}
+		cache = {"previous": "hash"}
+		with patch.object(importer, "publish_art", return_value=(["/image.png"], {"/image.png": "hash"}, 1)) as art:
+			with patch.object(importer, "read_layouts", return_value=[]), patch.object(importer, "write_json") as write:
+				with contextlib.redirect_stdout(io.StringIO()):
+					result = importer.publish(archive, refs, cache)
+		self.assertEqual(art.call_args.args[1:], (["interface/worldmap/present.ddj"], cache))
+		self.assertEqual(result, {
+			"published": ["/image.png"], "missing": ["interface/missing.ddj"], "sources": {"/image.png": "hash"},
+		})
+		self.assertEqual(set(write.call_args.args[1]), set(importer.EXTRA_TEXT_KEYS))

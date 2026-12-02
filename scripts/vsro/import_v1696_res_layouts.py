@@ -74,6 +74,8 @@ CODE_PLACED_ART = (
 )
 IMAGE_ROOT = "assets/images/v1696"
 LAYOUT_ROOT = "assets/data/res-ui-v1696"
+# Bump when DDJ decoding changes so existing PNGs are decoded again.
+DECODER_VERSION = 1
 
 
 # ================
@@ -133,7 +135,8 @@ def decode_image(data, target):
 # ================
 # publish_art
 #
-# Hash raw DDJs and skip decoding when the previous digest and PNG match.
+# Hash raw DDJs with a decoder version and skip decoding when the cached
+# value and PNG match. Bumping the version invalidates old decoded images.
 # Decoding is injectable so cache behavior can be checked without image tools.
 # ================
 def publish_art(read_entry, entries, cache, decode=decode_image, public_root=None):
@@ -143,7 +146,7 @@ def publish_art(read_entry, entries, cache, decode=decode_image, public_root=Non
 		path = public_image(entry)
 		target = root / path.lstrip("/")
 		data = bytes(read_entry(entry))
-		digest = hashlib.sha256(data).hexdigest()
+		digest = f"{DECODER_VERSION}:{hashlib.sha256(data).hexdigest()}"
 		if not target.is_file() or cache.get(path) != digest:
 			decode(data, target)
 			decoded += 1
