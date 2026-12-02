@@ -55,6 +55,15 @@ export const DEFAULT_STORE_ROOT = sharedCachePath( "actions", buildStatePath( "a
 const FAN_OUT_CHARS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HASH_CACHE_NAME = "file-hash-cache.json";
+// When the store was last swept (pruneActionStoreDaily), beside its records.
+const PRUNE_STAMP_NAME = "last-prune.json";
+// A sweep at most once a day (#5204 item 8): a hit marks its record used
+// only once a day (markRecordUsed) and an entry goes after
+// CACHE_MAX_IDLE_MS, so a second sweep the same day finds nothing the
+// first could not; it read every record and object to say so, 77 s on
+// the hub's 39,809 records and 28,425 objects. An entry now lives at most
+// a day past the retention period.
+const PRUNE_INTERVAL_MS = DAY_MS;
 
 /*
 ================
@@ -208,24 +217,70 @@ export async function pruneActionStore( store, now = Date.now() ) {
 
 /*
 ================
+sinceLastSweep
+
+How long ago the store was last swept, from its stamp: Infinity when there
+is none, it does not read, or it lies in the future (a clock that moved
+back), so any doubt sweeps.
+================
+*/
+async function sinceLastSweep( store, now ) {
+	const stamp = await readJsonOrUndefined( path.join( store.root, PRUNE_STAMP_NAME ) );
+	const at = stamp?.at;
+	if ( typeof at !== "number" || at > now ) return Infinity;
+	return now - at;
+}
+
+/*
+================
+pruneActionStoreDaily
+
+pruneActionStore unless the store was swept within PRUNE_INTERVAL_MS. A
+sweep that finishes stamps the store; one that throws leaves the stamp
+as it was, so the next build sweeps. Returns pruneActionStore's counts,
+plus sinceLastSweepMs when it skipped.
+================
+*/
+export async function pruneActionStoreDaily( store, now = Date.now() ) {
+	const since = await sinceLastSweep( store, now );
+	if ( since < PRUNE_INTERVAL_MS ) return { records: 0, objects: 0, bytes: 0, sinceLastSweepMs: since };
+	const swept = await pruneActionStore( store, now );
+	await writeStateJson( path.join( store.root, PRUNE_STAMP_NAME ), { at: now } );
+	return swept;
+}
+
+/*
+================
 pruneSharedActionStore
 
-pruneActionStore over the shared store, opened and shut here: the full
-build's last step (resourceBuild.mjs), once every pass has read it.
+pruneActionStoreDaily over the shared store, opened and shut here: the
+full build's last step (resourceBuild.mjs), once every pass has read it.
+Either line says what happened, a skip included.
 ================
 */
 export async function pruneSharedActionStore() {
 	const store = await openStore();
 	try {
-		const swept = await pruneActionStore( store );
-		console.log(
-			`build caches: action store dropped ${swept.records} record(s) and ${swept.objects} object(s) ` +
-				`(${(swept.bytes / 1048576).toFixed( 1 )} MB)`
-		);
+		const swept = await pruneActionStoreDaily( store );
+		console.log( sweepLine( swept ) );
 		return swept;
 	} finally {
 		await store.shutdown();
 	}
+}
+
+/*
+================
+sweepLine
+================
+*/
+function sweepLine( swept ) {
+	if ( swept.sinceLastSweepMs !== undefined ) {
+		const hours = (swept.sinceLastSweepMs / 3600000).toFixed( 1 );
+		return `build caches: action store not swept: swept ${hours} h ago, once a day is enough (#5204)`;
+	}
+	return `build caches: action store dropped ${swept.records} record(s) and ${swept.objects} object(s) ` +
+		`(${(swept.bytes / 1048576).toFixed( 1 )} MB)`;
 }
 
 /*
