@@ -49,7 +49,7 @@ function wheel( f, point, delta ) {
 	f.ui.step( f.state, 2000 );
 }
 
-test( "the wheel over the chat scrolls it while the inventory is open (#5165)", () => {
+test("the wheel over the chat scrolls it while the inventory is open (#5165)", () => {
 	const f = uiFixture();
 	try {
 		f.state.gameplay.chat = { lines: LINES };
@@ -112,4 +112,4 @@ test( "the wheel over the chat scrolls it while the inventory is open (#5165)", 
 	} finally {
 		f.dispose();
 	}
-} );
+});
