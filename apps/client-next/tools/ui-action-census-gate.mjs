@@ -82,6 +82,8 @@ export const ACTION_CENSUS_FILES = [
 	"scripts/build/shared/packFormat.mjs",
 	"scripts/build/shared/hash.mjs",
 	"scripts/lib/expandedBuild.mjs",
+	"scripts/build/shared/clientInputs.mjs",
+	"scripts/build/shared/textOrder.mjs",
 	"apps/client-next/tools/ui-action-census-gate.mjs",
 	"apps/client-next/tools/project.mjs",
 	"apps/client-next/tests/helpers/native-source-loader.mjs",
