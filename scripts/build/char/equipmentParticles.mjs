@@ -253,7 +253,10 @@ One marker's aura rows (avatar_effects.py loop_effect) as published worn
 particles. An authored scale replaces the wearer's model scale
 (modelParticleAttachment); without one the aura follows the wearer, as
 the body's own ambient set does. The offset takes the BSR particle's Z
-flip (model-particles.ts).
+flip (model-particles.ts). Port-only (#4754): these rows are all
+later-client auras (mall avatars, SRO_NASRUN costumes), and the later
+engine emits their particles in world space, so every row trails;
+v1.150-native worn effects never take this path.
 ================
 */
 export function wornEffectRows( code, rows ) {
@@ -270,7 +273,8 @@ export function wornEffectRows( code, rows ) {
 			bone: row.bone,
 			root: row.root,
 			...(row.scale !== 1 ? { scale: Math.fround( row.scale ) } : {}),
-			offset: [ Math.fround( offset[0] ), Math.fround( offset[1] ), Math.fround( -offset[2] ) || 0 ]
+			offset: [ Math.fround( offset[0] ), Math.fround( offset[1] ), Math.fround( -offset[2] ) || 0 ],
+			trail: true
 		};
 	} );
 }
