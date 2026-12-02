@@ -84,6 +84,31 @@ test( "the wheel over the chat scrolls it while the inventory is open (#5165)", 
 		// Back over the chat, the wheel is the chat's again.
 		wheel( f, point, 120 );
 		assert.ok( f.hasText( "WHEEL20" ), "the wheel returns the chat to its tail" );
+		// A non-popup window over the chat claims the wheel the same
+		// way: drag the world map over the chat strip, and a turn over
+		// the covered chat leaves it where it was.
+		f.ui.event( { kind: "activate", id: "toggle-window:Inventory" } );
+		f.ui.step( f.state, 4000 );
+		assert.equal( f.ui.stats().panel, "" );
+		f.ui.event( { kind: "activate", id: "toggle-window:Map" } );
+		f.ui.step( f.state, 5000 );
+		assert.equal( f.ui.stats().panel, "Map" );
+		f.ui.event( { kind: "drag", id: "map-drag", dx: -350, dy: 300 } );
+		f.ui.step( f.state, 5500 );
+		const pan = f.presented()?.controls.find( c => c.id === "map-pan" );
+		assert.ok(
+			pan && point[0] >= pan.rect[0] && point[0] < pan.rect[0] + pan.rect[2] &&
+				point[1] >= pan.rect[1] && point[1] < pan.rect[1] + pan.rect[3],
+			"the dragged map covers the chat point"
+		);
+		wheel( f, point, -120 );
+		assert.ok( f.hasText( "WHEEL20" ), "the chat stays at its tail under the world map" );
+		assert.ok( !f.hasText( "WHEEL01" ), "the oldest line stays hidden under the world map" );
+		f.ui.event( { kind: "activate", id: "toggle-window:Map" } );
+		f.ui.step( f.state, 6000 );
+		assert.equal( f.ui.stats().panel, "" );
+		wheel( f, point, -120 );
+		assert.ok( f.hasText( "WHEEL01" ), "the wheel scrolls the chat again once the map closes" );
 	} finally {
 		f.dispose();
 	}
