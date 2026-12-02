@@ -18,7 +18,7 @@ skipped the client jobs.
 
 import { readFileSync } from "node:fs";
 import { inputSet, inputSetTouched } from "../lib/inputSets.mjs";
-import { isMainScript } from "../build/shared/fsUtils.mjs";
+import { isMainScript } from "../lib/fsUtils.mjs";
 
 // The gates CI decides, each named by its input set.
 const GATES = [ "client", "server" ];

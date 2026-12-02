@@ -93,16 +93,7 @@ const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
 // Lighter sidecar levels for the large world files these families rewrite.
 const WORLD_SIDECAR_LEVELS = { gzipLevel: 3 };
-const SKILL_UI_SCRIPT = path.join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"..",
-	"apps",
-	"client-next",
-	"tools",
-	"build-skill-ui.py"
-);
+const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
 const SKILL_MASTERY_DATA = "/assets/data/skillmasterydata.json.gz";
 
 /**
@@ -825,7 +816,7 @@ export const LOOSE_FAMILIES = {
 			return { files: await packedJson( [ "/assets/data/uniqueNests.json" ] ) };
 		}
 	},
-	// build-skill-ui.py projects the skill window data into assets/data/skillUi.json,
+	// build_skill_ui.py projects the skill window data into assets/data/skillUi.json,
 	// packed beside the skill mastery data it is read with.
 	"skill-ui": {
 		kind: "publish",

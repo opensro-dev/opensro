@@ -44,7 +44,7 @@ import {
 	ASSET_PACK_VERSION,
 	assertPackIndexFits
 } from "./shared/packFormat.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
 import { livePackFiles } from "./assetPackLiveSet.mjs";

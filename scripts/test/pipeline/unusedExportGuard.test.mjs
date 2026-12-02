@@ -26,7 +26,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { closureEntries, codeClosure, codeHash } from "../../build/shared/codeStamp.mjs";
-import { listFiles } from "../../build/shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { laneKeyModules } from "../../build/resourceBuild.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../.." );
@@ -46,7 +46,6 @@ are keyed by, and every build script that runs as a program.
 async function keyedEntries() {
 	const entries = new Set( laneKeyModules() );
 	for ( const file of await listFiles( BUILD_ROOT, { extensions: [ ".mjs" ] } ) ) {
-		if ( file.endsWith( path.join( "shared", "fsUtils.mjs" ) ) ) continue;
 		if ( RUNNABLE.test( await readFile( file, "utf8" ) ) ) entries.add( file );
 	}
 	return [ ...entries ].sort();

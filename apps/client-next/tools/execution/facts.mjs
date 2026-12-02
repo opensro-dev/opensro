@@ -1,9 +1,9 @@
 /*
 ===========================================================================
 
-execution-facts.mjs - what the type checker says about each source file, cached per file
+facts.mjs - what the type checker says about each source file, cached per file
 
-computeExecutionFlow (execution-flow.mjs) asks the checker one kind of
+computeExecutionFlow (flow.mjs) asks the checker one kind of
 question: per-file facts of the value flow - which symbol an identifier
 names, which declaration a call resolves to. Measured 2026-11-18 on the
 client: 41 of the analysis' 45 s were those checker queries, 1.2 s the
@@ -38,10 +38,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { ts } from "./project.mjs";
-import { sharedWarmCacheRoot } from "./warm-cache.mjs";
+import { ts } from "../project.mjs";
+import { sharedWarmCacheRoot } from "../warm-cache.mjs";
+import { isIdle } from "../../../../scripts/build/shared/cacheRetention.mjs";
+import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
 
-const FACTS_VERSION = 3;
+// 4: facts stored by content (keys/ and facts/).
+const FACTS_VERSION = 4;
 const THIS_FILE = fileURLToPath( import.meta.url );
 // Below this many misses one in-process program is faster than starting
 // workers, each of which builds its own program first (about 2 s).
@@ -51,8 +54,10 @@ const WORKER_THRESHOLD = 48;
 const MAX_WORKERS = 6;
 // The argument that makes this module the extraction child (extractInChild).
 const CHILD_FLAG = "--execution-facts-child";
-// Store entries no run has used for this long are pruned.
-const STALE_DAYS = 7;
+// The store's layout: keys/<key> holds the digest of the facts it names,
+// facts/<digest>.json holds them once.
+const KEYS_FOLDER = "keys";
+const FACTS_FOLDER = "facts";
 // The store's byte budget. One full set of the client's facts is about
 // 300 MB (2026-11-26: 920 sources), so this keeps six or seven distinct
 // sets; with only the age rule, a week of edits across worktrees reached
@@ -423,17 +428,20 @@ function factsStore() {
 ================
 readStored
 
-The stored facts for a key, or null on a miss or an unreadable entry.
+The stored facts for a key, or null on a miss or an unreadable entry. A
+hit is a use of both the key and its facts: the prune rules evict by last
+use, not first write, so what every run reads is the last to go.
 ================
 */
-function readStored( store, key, file ) {
+export function readStored( store, key, file ) {
 	try {
-		const entry = path.join( store, `${key}.json` );
+		const pointer = path.join( store, KEYS_FOLDER, key );
+		const digest = fs.readFileSync( pointer, "utf8" );
+		const entry = path.join( store, FACTS_FOLDER, `${digest}.json` );
 		const facts = JSON.parse( fs.readFileSync( entry, "utf8" ) );
 		if ( facts?.file !== file ) return null;
-		// A hit is a use: the prune rules evict by last use, not first write,
-		// so an entry every run reads is the last one to go.
 		const now = new Date();
+		fs.utimesSync( pointer, now, now );
 		fs.utimesSync( entry, now, now );
 		return facts;
 	} catch {
@@ -445,17 +453,21 @@ function readStored( store, key, file ) {
 ================
 writeStored
 
-Write then rename, as warm-cache.mjs does: concurrent checks may store the
-same key at once, and a reader must never see a half-written entry.
+Stores facts by their content and points the key at them. A key is the
+file's whole type closure, so an edit anywhere in the closure makes a new
+key whose facts are usually the same bytes as before: content addressing
+stores those once (2026-12-02: 359 of 1,605 entries, 44 MB, were byte
+copies of another). Concurrent checks may store the same entry at once;
+stateFile.mjs replaces each file whole.
 ================
 */
-function writeStored( store, key, facts ) {
+export function writeStored( store, key, facts ) {
 	try {
-		fs.mkdirSync( store, { recursive: true } );
-		const target = path.join( store, `${key}.json` );
-		const temporary = `${target}.${process.pid}.tmp`;
-		fs.writeFileSync( temporary, JSON.stringify( facts ) );
-		fs.renameSync( temporary, target );
+		const text = JSON.stringify( facts );
+		const digest = sha256( text );
+		const entry = path.join( store, FACTS_FOLDER, `${digest}.json` );
+		if ( !fs.existsSync( entry ) ) writeStateFileSync( entry, text );
+		writeStateFileSync( path.join( store, KEYS_FOLDER, key ), digest );
 	} catch ( error ) {
 		console.error( `execution facts: store skipped (${error.message})` );
 	}
@@ -463,36 +475,76 @@ function writeStored( store, key, facts ) {
 
 /*
 ================
-pruneStore
+storedEntries
 
-Drops entries this run did not use and nothing has used for STALE_DAYS,
-then, while the store still exceeds maxBytes, the least recently used of
-the rest. This run's entries always stay. A cache, never an input:
-failures only warn.
+The key pointers and the facts files of a store, with their sizes, last
+use and (for a pointer) the digest it names. Unreadable entries are left
+out: a later prune or write settles them.
 ================
 */
-export function pruneStore( store, used, maxBytes = MAX_STORE_BYTES ) {
+function storedEntries( store ) {
+	const read = ( folder, name ) => {
+		const file = path.join( store, folder, name );
+		const info = fs.statSync( file, { throwIfNoEntry: false } );
+		return info && { name, file, size: info.size, mtimeMs: info.mtimeMs };
+	};
+	const list = folder =>
+		fs.existsSync( path.join( store, folder ) ) ? fs.readdirSync( path.join( store, folder ) ) : [];
+	const keys = list( KEYS_FOLDER ).filter( name => !name.endsWith( ".tmp" ) ).map( name => read( KEYS_FOLDER, name ) )
+		.filter( Boolean );
+	for ( const key of keys ) key.digest = fs.readFileSync( key.file, "utf8" );
+	const facts = list( FACTS_FOLDER ).filter( name => name.endsWith( ".json" ) ).map( name =>
+		read( FACTS_FOLDER, name )
+	)
+		.filter( Boolean );
+	return { keys, facts };
+}
+
+/*
+================
+pruneStore
+
+Keeps this run's keys and their facts. Other keys go once idle past the
+shared cache retention (cacheRetention.mjs isIdle), then, while the facts
+still exceed maxBytes, the least recently used. Facts no remaining key
+names go with them. A cache, never an input: failures only warn.
+================
+*/
+export function pruneStore( store, used, maxBytes = MAX_STORE_BYTES, now = Date.now() ) {
 	try {
-		const cutoff = Date.now() - STALE_DAYS * 86400000;
-		const evictable = [];
+		const { keys, facts } = storedEntries( store );
+		const kept = [], evictable = [];
+		for ( const key of keys ) {
+			if ( used.has( key.name ) ) kept.push( key );
+			else if ( isIdle( key.mtimeMs, now ) ) fs.rmSync( key.file, { force: true } );
+			else evictable.push( key );
+		}
+		const references = new Map();
+		for ( const key of [ ...kept, ...evictable ] ) {
+			references.set( key.digest, (references.get( key.digest ) ?? 0) + 1 );
+		}
+		const sizes = new Map();
 		let bytes = 0;
-		for ( const name of fs.readdirSync( store ) ) {
-			if ( !name.endsWith( ".json" ) ) continue;
-			const file = path.join( store, name ), info = fs.statSync( file );
-			if ( used.has( name.replace( /\.json$/, "" ) ) ) {
-				bytes += info.size;
-			} else if ( info.mtimeMs < cutoff ) {
-				fs.rmSync( file, { force: true } );
-			} else {
-				evictable.push( { file, size: info.size, mtimeMs: info.mtimeMs } );
-				bytes += info.size;
+		for ( const entry of facts ) {
+			const digest = entry.name.replace( /\.json$/, "" );
+			if ( !references.has( digest ) ) {
+				fs.rmSync( entry.file, { force: true } );
+				continue;
 			}
+			sizes.set( digest, entry );
+			bytes += entry.size;
 		}
 		evictable.sort( ( a, b ) => a.mtimeMs - b.mtimeMs );
-		for ( const entry of evictable ) {
+		for ( const key of evictable ) {
 			if ( bytes <= maxBytes ) break;
-			fs.rmSync( entry.file, { force: true } );
-			bytes -= entry.size;
+			fs.rmSync( key.file, { force: true } );
+			const left = references.get( key.digest ) - 1;
+			references.set( key.digest, left );
+			const entry = sizes.get( key.digest );
+			if ( left === 0 && entry ) {
+				fs.rmSync( entry.file, { force: true } );
+				bytes -= entry.size;
+			}
 		}
 	} catch ( error ) {
 		console.error( `execution facts: prune skipped (${error.message})` );

@@ -4,7 +4,7 @@ import path from "node:path";
 import { noteRead } from "../graph/reads.mjs";
 import { foldAssetCase } from "../shared/assetPaths.mjs";
 import { GZIP_SUFFIX } from "../shared/compressionUtils.mjs";
-import { pathExists } from "../shared/fsUtils.mjs";
+import { pathExists } from "../../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";

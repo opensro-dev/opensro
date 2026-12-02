@@ -75,10 +75,12 @@ export const ACTION_CENSUS_FILES = [
 	"apps/client-next/tools/ui-action-census.mjs",
 	"apps/client-next/tools/census-verdict.mjs",
 	"apps/client-next/tools/census-reads.mjs",
-	"apps/client-next/tools/census-expanded.mjs",
-	"apps/client-next/tools/censusWorkers.mjs",
+	"apps/client-next/tools/census/expanded.mjs",
+	"apps/client-next/tools/census/workers.mjs",
 	"apps/client-next/tools/replaced-windows.mjs",
 	"scripts/lib/publishedAsset.mjs",
+	// publishedAsset reads compressed published JSON through it.
+	"scripts/build/shared/compressionUtils.mjs",
 	// publishedAsset resolves pack aliases (#5038).
 	"scripts/build/assetPackAliases.mjs",
 	"scripts/build/shared/textOrder.mjs",
@@ -88,9 +90,10 @@ export const ACTION_CENSUS_FILES = [
 	"scripts/build/shared/hash.mjs",
 	"scripts/lib/expandedBuild.mjs",
 	"scripts/build/shared/clientInputs.mjs",
-	"scripts/build/shared/textOrder.mjs",
 	"apps/client-next/tools/ui-action-census-gate.mjs",
 	"apps/client-next/tools/project.mjs",
+	// project.mjs lists the source tree through it.
+	"scripts/lib/fsUtils.mjs",
 	"apps/client-next/tests/helpers/native-source-loader.mjs",
 	"scripts/checks/checkStamps.mjs",
 	"scripts/lib/generatedRoot.mjs",

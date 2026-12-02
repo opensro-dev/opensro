@@ -4,7 +4,7 @@
 execution-facts.test.mjs - per-file facts are the same whoever extracts them
 
 The execution graph's checker facts are cached per file and extracted in
-worker threads (tools/execution-facts.mjs). That is only sound when a
+worker threads (tools/execution/facts.mjs). That is only sound when a
 file's facts do not depend on which other files one program was asked
 about, and when a file's key changes exactly when its type closure does.
 These tests hold both on a closed fixture project, and that the shared
@@ -17,8 +17,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { executionFlow } from "../../tools/execution-flow.mjs";
-import { extractFacts, factKeys, pruneStore, readProject } from "../../tools/execution-facts.mjs";
+import { executionFlow } from "../../tools/execution/flow.mjs";
+import {
+	extractFacts,
+	factKeys,
+	pruneStore,
+	readProject,
+	readStored,
+	writeStored
+} from "../../tools/execution/facts.mjs";
 
 const TSCONFIG = {
 	compilerOptions: {
@@ -132,26 +139,113 @@ test("a global augmentation changes the key of a file that never imports it", ( 
 	assert.notEqual( keyOf( "reader.ts" ), reader, "the augmentation's change reaches the reader's key" );
 });
 
+const HOUR_MS = 3600000;
+const DAY_MS = 24 * HOUR_MS;
+
+/*
+================
+scratchStore
+
+An empty facts store, removed when the test ends.
+================
+*/
+function scratchStore( t ) {
+	const store = fs.mkdtempSync( path.join( os.tmpdir(), "facts-store-" ) );
+	t.after( () => fs.rmSync( store, { recursive: true, force: true } ) );
+	return store;
+}
+
+/*
+================
+age
+
+Marks every file of the store under a key or a digest as last used ms ago.
+================
+*/
+function age( store, ms, ...names ) {
+	const when = new Date( Date.now() - ms );
+	for ( const folder of [ "keys", "facts" ] ) {
+		for ( const name of fs.readdirSync( path.join( store, folder ) ) ) {
+			if ( names.some( n => name.startsWith( n ) ) ) {
+				fs.utimesSync( path.join( store, folder, name ), when, when );
+			}
+		}
+	}
+}
+
+/*
+================
+storedKeys
+================
+*/
+function storedKeys( store ) {
+	return fs.readdirSync( path.join( store, "keys" ) ).sort();
+}
+
+/*
+================
+identical facts under two keys are stored once
+
+An edit anywhere in a file's type closure gives it a new key, while its
+facts usually stay the same bytes (2026-12-02: 359 of 1,605 stored entries
+were byte copies). Both keys read the facts; one facts file holds them.
+================
+*/
+test("identical facts under two keys are stored once", ( t ) => {
+	const store = scratchStore( t );
+	const facts = { file: "src/a.ts", edges: [ "N:src/a.ts:0:4:1" ] };
+	writeStored( store, "before-edit", facts );
+	writeStored( store, "after-edit", facts );
+	assert.deepEqual( readStored( store, "before-edit", "src/a.ts" ), facts );
+	assert.deepEqual( readStored( store, "after-edit", "src/a.ts" ), facts );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+	assert.equal( readStored( store, "after-edit", "src/b.ts" ), null, "facts answer only for their own file" );
+});
+
 /*
 ================
 the store evicts the least recently used entries past its byte budget
 
-Five 100-byte entries used one to five hours ago and a budget of 300
-bytes: this run's own entry (the oldest) stays, the two least recently
-used of the rest go, and the store ends at or under the budget. Only the
-age rule ran before the cap, so a week of edits reached 14.8 GB.
+Five keys with distinct facts, used one to five hours ago, and a budget
+of three facts files: this run's own key (the oldest) stays, the two least
+recently used of the rest go with their facts, and the store ends at or
+under the budget. Only the age rule ran before the cap, so a week of
+edits reached 14.8 GB.
 ================
 */
 test("the store evicts the least recently used entries past its byte budget", ( t ) => {
-	const store = fs.mkdtempSync( path.join( os.tmpdir(), "facts-store-" ) );
-	t.after( () => fs.rmSync( store, { recursive: true, force: true } ) );
-	const hour = 3600000;
-	for ( let age = 1; age <= 5; age++ ) {
-		const file = path.join( store, `k${age}.json` );
-		fs.writeFileSync( file, "x".repeat( 100 ) );
-		const when = new Date( Date.now() - age * hour );
-		fs.utimesSync( file, when, when );
+	const store = scratchStore( t );
+	for ( let hours = 1; hours <= 5; hours++ ) {
+		writeStored( store, `k${hours}`, { file: `src/f${hours}.ts`, pad: "x".repeat( 100 ) } );
+		age( store, hours * HOUR_MS, `k${hours}` );
 	}
-	pruneStore( store, new Set( [ "k5" ] ), 300 );
-	assert.deepEqual( fs.readdirSync( store ).sort(), [ "k1.json", "k2.json", "k5.json" ] );
+	const factsBytes = fs.statSync(
+		path.join( store, "facts", fs.readdirSync( path.join( store, "facts" ) )[0] )
+	).size;
+	pruneStore( store, new Set( [ "k5" ] ), 3 * factsBytes );
+	assert.deepEqual( storedKeys( store ), [ "k1", "k2", "k5" ] );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 3 );
+	assert.equal( readStored( store, "k5", "src/f5.ts" ).file, "src/f5.ts" );
+});
+
+/*
+================
+idle keys leave the store, and facts with them unless shared
+
+A key no run has used for longer than the shared cache retention
+(cacheRetention.mjs, 14 days) goes, with facts no other key names; facts
+another live key shares stay.
+================
+*/
+test("idle keys leave the store, and facts with them unless shared", ( t ) => {
+	const store = scratchStore( t );
+	const shared = { file: "src/s.ts", pad: "shared" };
+	writeStored( store, "idle-alone", { file: "src/i.ts", pad: "idle" } );
+	writeStored( store, "idle-shared", shared );
+	writeStored( store, "recent", shared );
+	age( store, 15 * DAY_MS, "idle-" );
+	pruneStore( store, new Set() );
+	assert.deepEqual( storedKeys( store ), [ "recent" ] );
+	assert.deepEqual( readStored( store, "recent", "src/s.ts" ), shared );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
 });

@@ -18,7 +18,7 @@ judgement; the tool and the gate both call it.
 */
 
 import { EXPANDED_BUILD } from "../../../scripts/lib/expandedBuild.mjs";
-import { lostNativeRow } from "./census-expanded.mjs";
+import { lostNativeRow } from "./census/expanded.mjs";
 import { replacedWindows } from "./replaced-windows.mjs";
 
 /*

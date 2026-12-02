@@ -14,8 +14,11 @@ file, an import and a resolved module are.
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { listFilesSync } from "../../../scripts/lib/fsUtils.mjs";
 export { ts };
 export const root = path.resolve( import.meta.dirname, ".." );
+// The source files a program reads: every TypeScript module kind.
+const TYPESCRIPT_EXTENSIONS = [ ".ts", ".tsx", ".mts", ".cts" ];
 
 // Parsed files by base-relative path, reused while the text is identical.
 // The architecture tests verify many near-identical copies of src/ in one
@@ -48,22 +51,10 @@ reads only that directory and parses only what it needs.
 ================
 */
 export function sourceTexts( dir, base = root ) {
-	const texts = [];
-	function walk( full ) {
-		for ( const e of fs.readdirSync( full, { withFileTypes: true } ) ) {
-			const child = path.join( full, e.name );
-			if ( e.isDirectory() ) {
-				walk( child );
-			} else if ( /\.(?:ts|tsx|mts|cts)$/.test( e.name ) ) {
-				texts.push( [
-					path.relative( base, child ).replaceAll( "\\", "/" ),
-					fs.readFileSync( child, "utf8" )
-				] );
-			}
-		}
-	}
-	walk( path.join( base, dir ) );
-	return texts;
+	return listFilesSync( path.join( base, dir ), { extensions: TYPESCRIPT_EXTENSIONS } ).map( file => [
+		path.relative( base, file ).replaceAll( "\\", "/" ),
+		fs.readFileSync( file, "utf8" )
+	] );
 }
 
 /*

@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-generate-execution-map.mjs - resolve and verify the runtime execution flow
+map.mjs - resolve and verify the runtime execution flow (pnpm verify:execution)
 
 execution-contract.json is the reviewed source of truth: parent-issued
 capabilities, frame order and disposal order. This tool resolves the actual
@@ -17,9 +17,10 @@ fails a change. Run with no arguments (`pnpm verify:execution`).
 
 import fs from "node:fs";
 import path from "node:path";
-import { executionFlow } from "./execution-flow.mjs";
-import { root } from "./project.mjs";
-import { verifyExecution } from "./verify-execution.mjs";
+import { isMainScript } from "../../../../scripts/lib/fsUtils.mjs";
+import { executionFlow } from "./flow.mjs";
+import { root } from "../project.mjs";
+import { verifyExecution } from "../verify-execution.mjs";
 
 const ARTIFACT_PATH = path.join( root, "temp", "artifacts", "execution", "execution-map.json" );
 
@@ -78,6 +79,4 @@ function main() {
 	);
 }
 
-if ( process.argv[1] === import.meta.filename ) {
-	main();
-}
+if ( isMainScript( import.meta.url ) ) main();

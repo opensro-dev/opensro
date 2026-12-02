@@ -16,6 +16,7 @@ This module imports nothing from the build, so the lowest owners
 
 ===========================================================================
 */
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -23,6 +24,8 @@ import path from "node:path";
 // or holding at that instant (EPERM); a cache save retries briefly.
 const STATE_RENAME_ATTEMPTS = 20;
 const STATE_RENAME_BACKOFF_MS = 25;
+// Atomics.wait on a private cell is the synchronous sleep.
+const SLEEP_CELL = new Int32Array( new SharedArrayBuffer( 4 ) );
 
 /*
 ================
@@ -68,5 +71,35 @@ export async function writeStateFile( targetPath, bytes ) {
 		return false;
 	} finally {
 		await rm( temporaryPath, { force: true } );
+	}
+}
+
+/*
+================
+writeStateFileSync
+
+writeStateFile for a synchronous caller: the client's execution graph is
+computed synchronously (its gate, map and architecture tests call it so),
+and its caches are state like any other. Same temp name, same rename,
+same retry and drop rule; the backoff blocks this thread.
+================
+*/
+export function writeStateFileSync( targetPath, bytes ) {
+	mkdirSync( path.dirname( targetPath ), { recursive: true } );
+	const temporaryPath = `${targetPath}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
+	try {
+		writeFileSync( temporaryPath, bytes );
+		for ( let attempt = 1; attempt <= STATE_RENAME_ATTEMPTS; attempt++ ) {
+			try {
+				renameSync( temporaryPath, targetPath );
+				return true;
+			} catch ( error ) {
+				if ( error?.code !== "EPERM" && error?.code !== "EACCES" ) throw error;
+				Atomics.wait( SLEEP_CELL, 0, 0, STATE_RENAME_BACKOFF_MS * attempt );
+			}
+		}
+		return false;
+	} finally {
+		rmSync( temporaryPath, { force: true } );
 	}
 }

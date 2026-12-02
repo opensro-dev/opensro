@@ -1,11 +1,11 @@
 /*
 ===========================================================================
 
-check-lanes.mjs - the client check's gates and the three lanes over them
+lanes.mjs - the client check's gates and the three lanes over them
 
 The full check (every gate), CI's two source lanes (no retail assets) and
 the release's asset lane, which is their complement: what the source
-lanes leave out. check.mjs runs a lane; this module only names them, so
+lanes leave out. run.mjs runs a lane; this module only names them, so
 a test can prove the source and asset lanes cover the full check once.
 
 ===========================================================================
@@ -13,15 +13,13 @@ a test can prove the source and asset lanes cover the full check once.
 
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { LIST_PATH as ASSET_BACKED_LIST } from "./list-asset-backed-tests.mjs";
+import { LIST_PATH as ASSET_BACKED_LIST } from "../list-asset-backed-tests.mjs";
 
-const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
+const clientRoot = path.resolve( import.meta.dirname, "..", ".." );
 const SOURCE_FLAG = "--source";
 // The release's lane: what CI's source lanes cannot run (assetGates).
 const ASSETS_FLAG = "--assets";
-// The test runner's timing lines: its run summary, its slowest files and
 export const ASSET_ARCHITECTURE_TESTS = new Set( [ "audio-parity-audit.test.mjs" ] );
 // verify:ownership and verify:capabilities read only the source tree. Outside
 // this list a split file with no manifest row reached main unseen (#3740's
@@ -59,17 +57,17 @@ export const GATES = [
 		"-p",
 		"tools/ui-gallery/tsconfig.json"
 	] ],
-	[ "verify:execution", [ "tools/generate-execution-map.mjs" ] ],
+	[ "verify:execution", [ "tools/execution/map.mjs" ] ],
 	[ "verify:ownership", [ "tools/verify-ownership.mjs" ] ],
 	[ "verify:dependencies", [ "tools/verify-dependencies.mjs" ] ],
 	[ "verify:allocations", [ "--expose-gc", "tools/perf/bench/ui-allocation-gauge.mjs" ] ],
 	[ "verify:ui-census", [ "tools/ui-census.mjs" ] ],
 	[ "verify:capabilities", [ "tools/verify-capabilities.mjs" ] ],
 	[ "verify:layout", [ "tools/verify-layout.mjs" ] ],
-	[ "verify:retail-panels", [ "tools/audit-retail-panels.mjs" ] ],
+	[ "verify:retail-panels", [ "tools/audit/retail-panels.mjs" ] ],
 	[ "verify:delivery", [ "../../scripts/checks/check_asset_delivery.mjs" ] ],
-	[ "verify:item-sounds", [ "tools/generate-item-sounds.mjs" ] ],
-	[ "audit:audio", [ "tools/audit-audio-parity.mjs" ] ]
+	[ "verify:item-sounds", [ "tools/generate/item-sounds.mjs" ] ],
+	[ "audit:audio", [ "tools/audit/audio.mjs" ] ]
 ];
 
 /*
@@ -160,5 +158,5 @@ export function checkLane( args ) {
 	if ( args.length === 1 && part !== undefined ) {
 		return { name: "source " + part, gates: sourceGates( part ), source: true };
 	}
-	throw new Error( `Usage: node tools/check.mjs [--source[=gates|runtime] | --assets]` );
+	throw new Error( `Usage: node tools/check/run.mjs [--source[=gates|runtime] | --assets]` );
 }

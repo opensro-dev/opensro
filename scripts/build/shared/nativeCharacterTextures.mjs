@@ -32,7 +32,7 @@ import { writeStateJson } from "./stateFile.mjs";
 import { convertedTexturePath, dataAssetPathOnDisk, dataRoot } from "./jmxAssetIO.mjs";
 import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot } from "../world/paths.mjs";
-import { listFiles } from "./fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
 import {

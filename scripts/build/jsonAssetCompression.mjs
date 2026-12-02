@@ -9,7 +9,7 @@ import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { compressionAvailable, PRECOMPRESSED_ASSET_SUFFIXES, publishedGzipJson } from "./shared/compressionUtils.mjs";
 import { fileHashCacheDisabled } from "./shared/fileHashCache.mjs";
-import { isMainScript, listFiles } from "./shared/fsUtils.mjs";
+import { isMainScript, listFiles } from "../lib/fsUtils.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { writeStateJson } from "./shared/stateFile.mjs";
 
