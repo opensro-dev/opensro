@@ -35,7 +35,7 @@ const { createPresentationCatalog } = await import( "../../src/engine/runtime/ch
 const CATALOGUES = createPresentationCatalog( {
 	resources: { accepted() {}, rejected() {} },
 	sounds: { catalog() {} },
-	referenceAppearances: { setReferences() {}, skin: () => undefined, get: () => undefined }
+	referenceAppearances: { setReferences() {} }
 } ).manifests;
 
 /*
