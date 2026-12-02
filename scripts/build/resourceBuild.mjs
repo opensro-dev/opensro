@@ -188,6 +188,18 @@ function laneModules( name ) {
 	return LANE_MODULES[name].map( module => fileURLToPath( new URL( module, import.meta.url ) ) );
 }
 
+/*
+================
+laneKeyModules
+
+Every module a memoized lane is keyed by, once each: what the guards over
+the lane keys (unusedExportGuard) must cover.
+================
+*/
+export function laneKeyModules() {
+	return [ ...new Set( Object.keys( LANE_MODULES ).flatMap( laneModules ) ) ].sort();
+}
+
 export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	buildAudioResources,
 	buildCifResources,
