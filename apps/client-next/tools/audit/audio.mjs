@@ -16,7 +16,7 @@ audio tests and the native validator; --strict fails on any open item.
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { isMainScript, listFiles } from "../../../../scripts/build/shared/fsUtils.mjs";
+import { isMainScript, listFiles } from "../../../../scripts/lib/fsUtils.mjs";
 import { gameRoot } from "../../../../scripts/build/world/paths.mjs";
 import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
 import {

@@ -19,7 +19,7 @@ import { defaultMotionClipPaths, findDefaultAnimationSet, pickAnimationSetStateC
 import { findBone, parseBan, parseBsk, parseCharacterBsr, parseSkinnedBms } from "./formats.mjs";
 import { parseJmxResourceBsr } from "../world/objects/formats.mjs";
 import { loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { quatRotateComponents } from "../shared/math3d.mjs";
 import { materialBsrModifiers } from "../shared/bsrModifiers.mjs";
 

@@ -17,7 +17,7 @@ fails a change. Run with no arguments (`pnpm verify:execution`).
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../../../../scripts/build/shared/fsUtils.mjs";
+import { isMainScript } from "../../../../scripts/lib/fsUtils.mjs";
 import { executionFlow } from "./flow.mjs";
 import { root } from "../project.mjs";
 import { verifyExecution } from "../verify-execution.mjs";

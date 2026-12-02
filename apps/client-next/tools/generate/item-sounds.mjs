@@ -14,7 +14,7 @@ refuse drift; --write regenerates the file from a native build.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { isMainScript } from "../../../../scripts/build/shared/fsUtils.mjs";
+import { isMainScript } from "../../../../scripts/lib/fsUtils.mjs";
 import { EXPANDED_BUILD } from "../../../../scripts/lib/expandedBuild.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 

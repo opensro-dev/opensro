@@ -31,7 +31,7 @@ import { collectDedicatedModelGroups, imagePackGroup, isImageAsset } from "./bui
 import { normalizePublicAssetPath } from "./build/shared/assetPaths.mjs";
 import { minifyJsonBytes } from "./build/jsonAssetCompression.mjs";
 import { compressGzipSync, DEFAULT_GZIP_LEVEL } from "./build/shared/compressionUtils.mjs";
-import { isMainScript } from "./build/shared/fsUtils.mjs";
+import { isMainScript } from "./lib/fsUtils.mjs";
 import { refreshOwnedPackFiles } from "./build/shared/ownedPackRefresh.mjs";
 import { PACK_INDEX_PATH } from "./build/shared/packGroupRefresh.mjs";
 import { currentClaims, isClaimed } from "./build/shared/publicationLedger.mjs";

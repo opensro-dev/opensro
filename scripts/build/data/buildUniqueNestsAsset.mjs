@@ -23,7 +23,7 @@ import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { publicRoot, rebuildRoot, retailTextdataRoot } from "../world/paths.mjs";
 
 const FORMAT = "sro-unique-nests";
