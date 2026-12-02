@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -17,9 +16,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
-const publicRoot = CLIENT_PUBLIC_ROOT;
-const bytes = asset => readPublishedAssetBytesSync( asset, publicRoot );
-const json = asset => readPublishedAssetJsonSync( asset, publicRoot );
+const bytes = asset => readPublishedAssetBytesSync( asset );
+const json = asset => readPublishedAssetJsonSync( asset );
 /*
 ================
 load

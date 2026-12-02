@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -26,7 +25,7 @@ const { createModelDecoder } = await load( "src/engine/runtime/assets/worker/mod
 test("current pose evaluator remains bit-identical to the frozen reference across published clips and blends", () => {
 	const decoder = createModelDecoder(),
 		model = decoder.character(
-			decoder.decode( readPublishedAssetBytesSync( "/assets/npc/mob/china/mangnyang.glb", CLIENT_PUBLIC_ROOT ) )
+			decoder.decode( readPublishedAssetBytesSync( "/assets/npc/mob/china/mangnyang.glb" ) )
 		);
 	const actual = createCharacterPose( model ), expected = reference( model );
 	let samples = 0;

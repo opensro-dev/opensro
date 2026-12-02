@@ -31,6 +31,9 @@ type MonsterAreaCandidate struct {
 	// JobState is the player's job state, or a companion's owner's
 	// (JobTargetRefused).
 	JobState uint8
+	// StoneCursed is a player's standing stone curse (char+0xC44), refused
+	// by the hostility judge like the acquisition scan refuses it.
+	StoneCursed bool
 }
 
 /*
@@ -48,7 +51,7 @@ the attack-target validation in vtable +0x624 (JobTargetRefused).
 */
 func MonsterAreaStrikes(actor monster.Instance, candidate MonsterAreaCandidate) bool {
 	pose := playerPose{Gid: candidate.Gid, OwnerGid: candidate.OwnerGid, Band: candidate.Band,
-		NativeBodyStatus: candidate.NativeBodyStatus}
+		NativeBodyStatus: candidate.NativeBodyStatus, StoneCursed: candidate.StoneCursed}
 	if actor.JobTargetRefused(candidate.JobState) ||
 		!monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, pose.NativeBodyStatus) {
 		return false

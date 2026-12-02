@@ -1,9 +1,9 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Uses an ordinary equipped scratch character and real server outcomes. The
 // route wrappers observe production traffic/render actors; they replace no result.
@@ -12,7 +12,7 @@ test( "Mangyang impacts reach renderer and retain authoritative critical flags",
 	const out = "temp/artifacts/mangyang-impact/" + (process.env.SRO_HIT_CAPTURE ?? "current");
 	await mkdir( out, { recursive: true } );
 	const criticalPaths = new Set(
-		JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/audio/effectsound.json", "utf8" ) ).rules.filter( r =>
+		readPublishedAssetJsonSync( "/assets/audio/effectsound.json" ).rules.filter( r =>
 			r.object === "PLAYER" && r.handle === "SND_CRIDMG"
 		).map( r => r.publicPath ).filter( Boolean )
 	);

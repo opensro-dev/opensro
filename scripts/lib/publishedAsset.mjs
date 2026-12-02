@@ -89,6 +89,16 @@ export function publishedAssetExistsSync( publicPath, publicRoot = defaultPublic
 		(normalized.toLowerCase().endsWith( ".json" ) && index.assetsByPath.has( `${normalized.toLowerCase()}.gz` ));
 }
 
+/** The pack manifest's file, for a caller that hashes its bytes. */
+export function packManifestFile( publicRoot = defaultPublicRoot ) {
+	return path.join( path.resolve( publicRoot ), "assets", "packs", "manifest.json" );
+}
+
+/** The validated pack manifest (shared and cached: callers read it, never change it). */
+export function readPackManifestSync( publicRoot = defaultPublicRoot ) {
+	return loadPackIndex( publicRoot ).manifest;
+}
+
 export function listPublishedAssetPathsSync( prefix, publicRoot = defaultPublicRoot ) {
 	const normalizedPrefix = normalizePublicPath( prefix, publicRoot ).replace( /\/+$/, "/" ).toLowerCase();
 	const values = new Set();
@@ -99,8 +109,7 @@ export function listPublishedAssetPathsSync( prefix, publicRoot = defaultPublicR
 }
 
 function loadPackIndex( publicRoot ) {
-	const root = path.resolve( publicRoot );
-	const manifestPath = path.join( root, "assets", "packs", "manifest.json" );
+	const manifestPath = packManifestFile( publicRoot );
 	const cached = indexCache.get( manifestPath );
 	if ( cached ) return cached;
 	const manifest = JSON.parse( readFileSync( manifestPath, "utf8" ) );

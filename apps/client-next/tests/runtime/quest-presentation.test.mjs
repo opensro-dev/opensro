@@ -10,13 +10,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import fc from "fast-check";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { questObjectivePresentation, decodeQuestPresentation } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/quest-presentation.ts" ).href
@@ -84,9 +83,7 @@ test("all content-kind bytes choose native status and both-child color without m
 });
 
 test("every published objective format stays inside the supported native grammar", () => {
-	const { textEntries } = JSON.parse(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" )
-	);
+	const { textEntries } = readPublishedAssetJsonSync( "/assets/data/questData.json" );
 	let formatted = 0;
 	for ( const [key, value] of Object.entries( textEntries ) ) {
 		if ( !key.startsWith( "SN_CON_" ) ) continue;
@@ -182,7 +179,7 @@ test("a selection quest's reward block rides its record; malformed blocks refuse
 });
 
 test("the published quest data carries the three selection quests' reward blocks", () => {
-	const catalog = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/questData.json", "utf8" ) );
+	const catalog = readPublishedAssetJsonSync( "/assets/data/questData.json" );
 	const { records } = decodeQuestPresentation( catalog );
 	for ( const [id, choices] of [ [ 9, 14 ], [ 160, 13 ], [ 167, 2 ] ] ) {
 		const reward = records[id]?.reward;

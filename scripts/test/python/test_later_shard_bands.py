@@ -135,8 +135,9 @@ class TestShardBands(unittest.TestCase):
 
 	def test_winter_off_leaves_the_muhan_shards(self):
 		# The winter layer runs after Muhan in variant_later_layers, so
-		# with the Christmas event off its reap must not touch what Muhan
-		# just staged.
+		# its off path must not touch what Muhan just staged. Since #4925
+		# that path is "no v1.696 client", not the event switch, so the
+		# client's root is cleared too (#5006).
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
 			native.mkdir()
@@ -145,7 +146,7 @@ class TestShardBands(unittest.TestCase):
 			(text_root / muhan.CHARACTER_SHARD).write_bytes(b"muhan kinds")
 			(text_root / muhan.SKILL_SHARD).write_bytes(b"muhan skills")
 			(text_root / "skilldata.txt").write_bytes(cap110.encode_rows([["skilldata_5000.txt"], [muhan.SKILL_SHARD]]))
-			env = {key: value for key, value in os.environ.items() if key not in LAYER_FLAGS}
+			env = {key: value for key, value in os.environ.items() if key not in (*LAYER_FLAGS, winter.ROOT_ENV)}
 			with mock.patch.dict(os.environ, env, clear=True):
 				self.assertFalse(winter.add_winter_monsters(native, out)["enabled"])
 			self.assertEqual((text_root / muhan.CHARACTER_SHARD).read_bytes(), b"muhan kinds")

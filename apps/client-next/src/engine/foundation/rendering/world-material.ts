@@ -45,3 +45,24 @@ export function worldObjectMaterial( mat: WorldObjectMaterialSource ): WorldMate
 		unlit: !!(mat.flags & 8)
 	};
 }
+
+/*
+================
+dungeonLightmapStates
+
+The states a dungeon room mesh with a BMS lightmap adds to its material:
+the lightmap on stage 1 (MODULATE2X, CCompoundObj +0x260) and no vertex
+light, oD0 = 1 (vss0.c NOLIGHT, which the lightmap draw 0xA5BF90 selects).
+
+A BSR material modifier's stage 0 (MODULATE2X of DIFFUSE and TEXTURE in
+every Flame Mountain room) therefore doubles the texture at full strength,
+not scaled by the object's vertex light. Inferred: the per-object lightmap
+draw 0xA5C930 applies modifiers but picks its light mode per object, and
+which of the two draws a dungeon room takes is not traced; a native capture
+of a Flame Mountain hall measures 4 x texture x lightmap, which only
+oD0 = 1 gives (research/findings/flame-mountain-dark-halls.md).
+================
+*/
+export function dungeonLightmapStates( lightmap: string ): Pick<WorldMaterial, "objectLightmap" | "unlit"> {
+	return { objectLightmap: lightmap, unlit: true };
+}

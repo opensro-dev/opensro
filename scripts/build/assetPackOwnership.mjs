@@ -50,6 +50,12 @@ export function requireRuntimeTextAssets( paths ) {
 	}
 }
 
+// The minimap tile folders (native CIFMinimap paths under Media's interface art).
+const MISSION_MINIMAP_PREFIXES = [
+	"/assets/images/media_extracted/minimap/",
+	"/assets/images/media_extracted/minimap_d/"
+];
+
 // Native texture containers preserve authored mip levels alongside ordinary images.
 export const IMAGE_ASSET_EXTENSIONS = [ ".png", ".jpg", ".jpeg", ".dds", ".webp", ".cur", ".texture" ];
 
@@ -80,6 +86,11 @@ export function imagePackGroup( publicPath ) {
 	if ( lower.startsWith( "/assets/images/map_extracted/tile2d/" ) ) return "map-tiles";
 	if ( lower.startsWith( "/assets/images/media_extracted/icon/" ) ) return "ui-icons";
 	if ( lower.startsWith( "/assets/images/particles_extracted/textures/" ) ) return "particle-textures";
+	// Every minimap tile, whichever step published it: the retail tiles
+	// (copyMissionMinimapTileImages) and the later client's Ch'in Tomb floors
+	// (import_vsro_tomb_minimap.py, minimap_d/jinsi). The tomb tiles had no
+	// rule here and fell to the startup game-images group.
+	if ( MISSION_MINIMAP_PREFIXES.some( ( prefix ) => lower.startsWith( prefix ) ) ) return "mission-minimap";
 	return "game-images";
 }
 

@@ -27,7 +27,7 @@ after their request, in request order, from the loose published files
 
 ===========================================================================
 */
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -152,15 +152,15 @@ function imageStandIn( image, decodeNativeTexture ) {
 ================
 publishedFiles
 
-The default source: a published path's bytes from the loose files under
-publicRoot, null when no file is there.
+The default source: a published path's bytes through the tree's own
+reader (publishedAsset.mjs, loose or packed), null when it publishes none.
 ================
 */
-function publishedFiles( publicRoot ) {
-	return pathname => {
-		const file = path.join( publicRoot, pathname );
-		return existsSync( file ) && statSync( file ).isFile() ? new Uint8Array( readFileSync( file ) ) : null;
-	};
+function publishedFiles( reader ) {
+	return pathname =>
+		reader.publishedAssetExistsSync( pathname ) ?
+			new Uint8Array( reader.readPublishedAssetBytesSync( pathname ) ) :
+			null;
 }
 
 /*
@@ -337,7 +337,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 	await rootModule( root, client + "tests/helpers/native-source-loader.mjs" );
 	const { presentationRig } = await rootModule( root, client + "tests/helpers/presentation-fixture.mjs" );
 	const { encodeCrowdValue } = await rootModule( root, client + "tools/perf/core/crowd-capture.mjs" );
-	const { CLIENT_PUBLIC_ROOT } = await rootModule( root, "scripts/lib/generatedRoot.mjs" );
+	const reader = await rootModule( root, "scripts/lib/publishedAsset.mjs" );
 	const { createPresentation } = await rootModule( root, src + "runtime/presentation/presentation.ts" );
 	const { createPresentationRandom } = await rootModule( root, src + "runtime/random/random.ts" );
 	const { createModelDecoder } = await rootModule( root, src + "runtime/assets/worker/model/model.ts" );
@@ -381,7 +381,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		effectFiles: { program: effectProgramFile, mesh: effectMeshFile },
 		decodeNativeTexture
 	};
-	const assets = createPublishedAssets( options.source ?? publishedFiles( CLIENT_PUBLIC_ROOT ), decoders, record );
+	const assets = createPublishedAssets( options.source ?? publishedFiles( reader ), decoders, record );
 	// What the renderer's last frame left for the presentation to read.
 	const view = { camera: null, listener: null };
 	const missing = new Set();

@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -18,6 +17,7 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 import { correctedUiSystemCatalog } from "../helpers/corrected-text.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { academyBootstrap } = await import( "../../src/engine/foundation/gameplay/academy.ts" );
 /*
 ================
@@ -890,8 +890,7 @@ test("quest objectives repaint native progress, per-node status and color after 
 		contents: [ { tag: 1, kind: 1, description: symbol, objectiveSentinel: false, objectiveValues: [ 0 ] } ],
 		targetIds: []
 	};
-	const strings =
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+	const strings = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 	/*
 	================
 	update
@@ -4657,7 +4656,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		click( "ext-open" );
 		for ( const path of f.requested.filter( path => path.includes( "/quick_slot/" ) ) ) {
 			assert.doesNotThrow(
-				() => readFileSync( CLIENT_PUBLIC_ROOT + path ),
+				() => readPublishedAssetBytesSync( path ),
 				"Quickslot requests only published authored textures: " + path
 			);
 		}

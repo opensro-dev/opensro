@@ -10,12 +10,16 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import {
+	readPublishedAssetBytes,
+	readPublishedAssetJson,
+	readPublishedAssetJsonSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
+import { readFile } from "node:fs/promises";
 const {
 	minimapEntityIcon,
 	minimapMarkers,
@@ -393,9 +397,8 @@ test("a party member on the same Ch'in Tomb floor passes the floor gate (issue #
 	// so a member broadcast on the player's own floor resolves to it.
 	const { dungeonNavigation } = await import( "../../src/engine/foundation/navigation/dungeon-navigation.ts" );
 	const { rosterPositions } = await import( "../../src/engine/foundation/ui/minimap-markers.ts" );
-	const { gunzipSync } = await import( "node:zlib" );
-	const raw = await readFile( `${CLIENT_PUBLIC_ROOT}/assets/world/dungeon/dungeon-resources.json.gz` );
-	const manifest = JSON.parse( gunzipSync( raw ).toString( "utf8" ) );
+	// The reader serves the packed .json.gz member decoded.
+	const manifest = readPublishedAssetJsonSync( "/assets/world/dungeon/dungeon-resources.json" );
 	const regionId = 32773, product = dungeonNavigation( manifest, regionId );
 	// A standable point: the yaw-applied centroid of the first object's
 	// mesh that owns one (decorative pieces own no cell within 2 units).
@@ -536,9 +539,7 @@ test("unique marker keeps its 12px artwork readable alongside 8px ordinary dots"
 });
 
 test("all outdoor region grids request only retail artwork, including every edge and hole", async () => {
-	const catalog = JSON.parse(
-			await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/mission-dungeon-minimap.json", "utf8" )
-		),
+	const catalog = await readPublishedAssetJson( "/assets/data/mission-dungeon-minimap.json" ),
 		art = minimapArt( catalog ),
 		seen = new Set();
 	const published = new Set( [ ...art.values() ].map( p => p.toLowerCase() ) );
@@ -594,7 +595,7 @@ test("minimap catalog commits complete coverage atomically and disposes pending 
 	const owner = createMinimapResources( assets, "https://fixture.invalid" );
 	owner.step( false, true );
 	assert.equal( owner.art(), undefined );
-	const catalog = await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/mission-dungeon-minimap.json" );
+	const catalog = await readPublishedAssetBytes( "/assets/data/mission-dungeon-minimap.json" );
 	result = { kind: "bytes", buffer: Uint8Array.from( catalog ).buffer };
 	assert.equal( owner.step( false, true ), true );
 	assert.ok( defined( owner.art() ).size > 0 );

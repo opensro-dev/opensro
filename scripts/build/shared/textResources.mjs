@@ -282,6 +282,9 @@ export function completeRestrictionText( entries ) {
 // - NASRUN awakening (textuisystem rows UIIT_STT_NASRUN_*): the Devil's
 //   Spirit tooltip's basic option header, dormant line, awakening header
 //   and lapsed line (#4384), byte-for-byte, the later client's "awaken" included.
+// - UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE (the v1.188 client's
+//   textuisystem): the question asked before a Dimension Hole is used,
+//   byte-for-byte.
 // - STORAGE_EXPANSION (textuisystem_4300.txt row ids 4223-4224): the
 //   storage expansion items' use questions (#3904), byte-for-byte,
 //   the later client's "expended" included; USE_ERORR (the later key's
@@ -356,9 +359,11 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	// Forgotten World attendant rows and refusals (#4896): the v1.188
 	// client's textuisystem row 5271 (UIIT_STT_DUNGEON_EXIT) and rows
 	// 5290-5301 (the GOD 0x1Cxx router's lines), byte-for-byte. The recall
-	// window reuses the party summon title and status cells above.
+	// window reuses the party summon title and status cells above. The
+	// Dimension Hole's level refusal (#4949) joins them.
 	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon",
 	UIIT_MGS_ERR_GOD_LIMIT_TIME: "Unable to enter instance dungeon, because re-entering time limit is not over.",
+	UIIT_MGS_ERR_GOD_LEVEL: "Required level is not reached for entering.",
 	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY: "Dimensions Holes can only be used in a party.",
 	UIIT_MSG_PARTYMATCH_RECORD_ERROR_PARTYLEADER: "Only party leader has this option.",
 	UIIT_MGS_ERR_GOD_INS_WORLD: "You already belong to another instance dungeon and cannot enter.",
@@ -374,6 +379,8 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_STT_NASRUN_AWAKE_TIME: "Awaken period.",
 	UIIT_STT_NASRUN_AWAKE_TIMEOVER: "Awaken period is over.",
 	UIIT_STT_NASRUN_BASIC_OPTION: "Basic option",
+	// The v1.188 client's Hole use question (textuisystem, byte-for-byte).
+	UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE: "Will you create the gate to the Forgotten World?",
 	UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE:
 		"Inventory will be expended to 32 rooms permanently. Do you want to use it now?",
 	UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE:

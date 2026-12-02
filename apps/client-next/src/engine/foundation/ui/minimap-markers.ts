@@ -266,6 +266,32 @@ export function minimapHunting(
 
 /*
 ================
+minimapJobWar
+
+Job war (port-only, not native): the caravan Behemoth's marker, held on
+the radar's ring in its direction while it is off the radar, as a
+hunting point is.
+================
+*/
+export function minimapJobWar( local: Pose, game: GameplayState | null, zoom: number ): readonly MinimapMarker[] {
+	const result: MinimapMarker[] = [];
+	for ( const row of game?.jobWar ?? [] ) {
+		const offset = minimapOffset( local, row, zoom );
+		if ( !offset ) continue;
+		const distance = Math.hypot( ...offset ), scale = distance >= 47 ? 47 / distance : 1;
+		result.push( {
+			x: offset[0] * scale,
+			y: offset[1] * scale,
+			size: 18,
+			rotation: 0,
+			path: "/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.png"
+		} );
+	}
+	return result;
+}
+
+/*
+================
 minimapWaypoint
 
 Port-only, not native (#3394): the M map guide's picked hunting ground

@@ -9,13 +9,12 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( source ) {
 	return import( sourceFileUrl( source ).href );
 }
@@ -43,7 +42,7 @@ test("retail signed rotation selects weapon fallback; positive and axis-band val
 	assert.deepEqual( effectScript( [ "SCT_ARROW" ] ), { kind: "arrow" } );
 });
 test( "published stage decoding retains lifecycle controls and negative fade sentinels", NATIVE_ONLY, () => {
-	const bytes = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" ),
+	const bytes = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" ),
 		raw = JSON.parse( bytes ),
 		decoded = createEffectDecoder().decode( bytes );
 	let negative = 0, kills = 0;
@@ -70,7 +69,7 @@ test( "published stage decoding retains lifecycle controls and negative fade sen
 
 test("real sword stage waits for native anchor metadata, renders at the target anchor, and reports other script branches explicitly", () => {
 	const catalog = createEffectDecoder().decode(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" )
+		readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" )
 	);
 	let id = 0;
 	const jobs = new Map();

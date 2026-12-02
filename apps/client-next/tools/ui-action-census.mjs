@@ -42,10 +42,9 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { CLIENT_PUBLIC_ROOT } from "../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetBytesSync } from "../../../scripts/lib/publishedAsset.mjs";
 import { pngSize } from "./census-reads.mjs";
 import { censusTable, censusText, censusVerdict } from "./census-verdict.mjs";
 import "../tests/helpers/native-source-loader.mjs";
@@ -113,7 +112,8 @@ function censusFixture( commands ) {
 				const id = ++nextId, path = decodeURIComponent( new URL( url ).pathname );
 				requested.add( path );
 				try {
-					const bytes = readFileSync( CLIENT_PUBLIC_ROOT + path );
+					// Loose or packed, as the client would load it; a miss throws.
+					const bytes = readPublishedAssetBytesSync( path );
 					if ( path.endsWith( ".json" ) || path.endsWith( ".txt" ) || path.endsWith( ".texture" ) ) {
 						pending.set( id, bytes );
 					} else if ( path.endsWith( ".png" ) ) {

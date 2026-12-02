@@ -9,14 +9,13 @@ The ordinary socket is a negative control, never a rewritten served module.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 const WIDTH = 800;
 const HEIGHT = 600;
@@ -26,8 +25,7 @@ test(
 	"published male and female berserk hair covers the head instead of attaching sideways",
 	{ timeout: 120000 },
 	async () => {
-		const root = CLIENT_PUBLIC_ROOT;
-		const roster = readPublishedAssetJsonSync( "/assets/char/roster.json", root );
+		const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 		const directory = "temp/artifacts/compound-hair";
 		await mkdir( directory, { recursive: true } );
 		const { browser, page } = await launchProbeBrowser();
@@ -48,7 +46,7 @@ test(
 				assert.ok( body );
 				const hair = roster.dress.hwan[prefix];
 				const data = [ body.glb, hair.glb ].map(
-					resource => [ ...readPublishedAssetBytesSync( resource, root ) ]
+					resource => [ ...readPublishedAssetBytesSync( resource ) ]
 				);
 				for ( const compound of [ false, true ] ) {
 					const result = await page.evaluate( async ( { data, hair, covers, compound, width, height } ) => {

@@ -10,12 +10,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { inventoryNotice } = await import( "../../src/engine/foundation/gameplay/inventory-notices.ts" );
 const { partyNotice } = await import( "../../src/engine/foundation/gameplay/party-notices.ts" );
 const { targetNotice } = await import( "../../src/engine/foundation/gameplay/target-notices.ts" );
@@ -30,7 +29,7 @@ const { createGameplay } = await import(
 );
 const { createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { MAGIC_CUBE_COPY } = await import( "../../src/engine/foundation/gameplay/magic-cube.ts" );
-const copy = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries;
+const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 
 test("invitee acknowledgement reports refusals and timeout retires only a party prompt", () => {
 	const g = createGameplay( () => {} );
@@ -455,12 +454,14 @@ test("inventory refusal family routes native text, country split and conditional
 			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
 	}
-	// 159 v1.150 rows plus the three later-client rows (native-notice.ts
-	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E and storage limit 0xFE.
-	assert.equal( count, 159 + 3 );
+	// 159 v1.150 rows plus the four later-client rows (native-notice.ts
+	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E, storage limit 0xFE,
+	// and the VSRO 1.188 Dimension Hole level row 0x51.
+	assert.equal( count, 159 + 4 );
 	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
 	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
 	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
+	assert.equal( defined( notice( 0x51 ) ).key, "UIIT_MGS_ERR_GOD_LEVEL" );
 	assert.equal( notice( 0xff ), null );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 1, 0 ) ), null );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );
@@ -533,7 +534,7 @@ test("native textbox keeps spaces, escape grammar and post-wrap continuation ind
 
 test("short status histories align to bottom and resizing preserves last row", () => {
 	const layout = decodeAuthoredLayout(
-		JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/cif/layouts/ifsystemmessage.json", "utf8" ) )
+		readPublishedAssetJsonSync( "/assets/cif/layouts/ifsystemmessage.json" )
 	);
 	const draw = ( groups, lines, offset = 0 ) => {
 		const painted = [];

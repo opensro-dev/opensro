@@ -470,7 +470,9 @@ func EncodeHonorRankB2D0(rows []domain.TrainingCampHonorRanking) []byte {
 handleHonorRank
 
 Handles 0x72D0 (client 703070, {u32 npcGid}). Replies with 0xB2D0 carrying
-the division's top 50 Honor Rank camps.
+the division's top 50 Honor Rank camps, or, with the port-only
+Activity Honor on, its weekly ranking (HonorRankRows) after the
+points-column frame.
 ================
 */
 func (r *InviteRuntime) handleHonorRank(s *transport.Session, opcode uint16, payload []byte) {
@@ -478,9 +480,24 @@ func (r *InviteRuntime) handleHonorRank(s *transport.Session, opcode uint16, pay
 	if !bound || (len(payload) != 4 && len(payload) != 1) || r.deps.TrainingCampAuthority() == nil {
 		return
 	}
-	rows := r.deps.TrainingCampAuthority().HonorRankings(divisionID)
+	var rows []domain.TrainingCampHonorRanking
+	if r.HonorRankRows != nil {
+		rows = r.HonorRankRows(divisionID)
+	} else {
+		rows = r.deps.TrainingCampAuthority().HonorRankings(divisionID)
+	}
+	if r.HonorRankPointsColumn {
+		_ = s.Send(OpHonorPointsColumn, []byte{1})
+	}
 	_ = s.Send(OpTCHonorRankAnswer, EncodeHonorRankB2D0(rows))
 }
+
+// OpHonorPointsColumn is the port-only frame Activity Honor sends
+// before each 0xB2D0 (SRO_ACTIVITY_HONOR), body {u8 1}: the ranking's count
+// column holds weekly honor points, and the browser client heads it so.
+// A separate frame, not a tail on 0xB2D0, so a tab that predates it drops
+// it as unknown and still reads the native rows. Natively never sent.
+const OpHonorPointsColumn uint16 = 0x3FD5
 
 /*
 ================

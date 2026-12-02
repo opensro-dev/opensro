@@ -139,6 +139,8 @@ drops' public frames.
 func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Character, pet *enterworld.CharacterCOS, nowMs int64, loss cargoLoss) []wire.Frame {
 	at := rt.companionLiveSpawn(division, c, pet, nowMs)
 	now := time.UnixMilli(nowMs)
+	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): marked goods
+	// keep their marker on the ground; unsold, they earn nothing.
 	var dropped []grounditem.Item
 	rows := invItemsFromRowsWithin(pet.Container.Rows, int64(pet.Container.Capacity))
 	for _, item := range rows {

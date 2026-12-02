@@ -241,6 +241,7 @@ export function fillRowPointLights(
 		lights[at + 8] = light.diffuse[0]!;
 		lights[at + 9] = light.diffuse[1]!;
 		lights[at + 10] = light.diffuse[2]!;
+		lights[at + 11] = light.attenuationQuadratic ?? 0;
 	}
 	return lights.subarray( 0, needed );
 }

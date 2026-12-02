@@ -8,7 +8,6 @@ renderer-owned texture demand and native texture upload path.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -23,8 +22,7 @@ test(
 	"retail title full-detail terrain prevents ocean showing through the dock surface",
 	{ timeout: 120000 },
 	async () => {
-		const publicRoot = CLIENT_PUBLIC_ROOT + "/";
-		const bundle = read( "/assets/world/constantinople/region-694e.json", publicRoot );
+		const bundle = read( "/assets/world/constantinople/region-694e.json" );
 		const resources = bundle.objects.resources;
 		const refs = resources.bsr.filter( r => r.objectId === 1630 );
 		bundle.objects.placements = bundle.objects.placements.filter( p => p.objectId === 1630 );
@@ -40,14 +38,14 @@ test(
 				return x >= 12 && x <= 19 && z >= -1 && z <= 5;
 			} );
 		}
-		const camera = read( "/assets/title/constantinople/manifest.json", publicRoot ).camera;
+		const camera = read( "/assets/title/constantinople/manifest.json" ).camera;
 		const { browser, page } = await launchProbeBrowser();
 		try {
 			await page.route( "**/assets/**", route => {
 				const path = new URL( route.request().url() ).pathname;
 				if ( !path.startsWith( "/assets/" ) ) return route.continue();
 				try {
-					return route.fulfill( { body: Buffer.from( bytes( path, publicRoot ) ) } );
+					return route.fulfill( { body: Buffer.from( bytes( path ) ) } );
 				} catch ( e ) {
 					return route.abort();
 				}

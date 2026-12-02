@@ -14,28 +14,24 @@ decodes every member and checks its length and SHA-256.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isAnimationCatalog, validateAssetDelivery } from "../build/assetDelivery.mjs";
 import { validatePackedFontAtlases } from "../build/assetPackPublication.mjs";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { readPublishedAssetBytesSync } from "../lib/publishedAsset.mjs";
+import { readPackManifestSync, readPublishedAssetBytesSync } from "../lib/publishedAsset.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
 	effectProgramIndexFiles
 } from "../../apps/client-next/src/engine/foundation/assets/effect-programs.ts";
 
-const publicRoot = CLIENT_PUBLIC_ROOT;
 const RUNTIME_EFFECT_CATALOGS = [
 	"/assets/skill/effectRecords.json",
 	"/assets/skill/namedEffectRecords.json",
 	EFFECT_PROGRAM_INDEX
 ];
 
-const index = JSON.parse( await readFile( path.join( publicRoot, "assets/packs/manifest.json" ), "utf8" ) );
+const index = readPackManifestSync();
 validateAssetDelivery( index );
-await validatePackedFontAtlases( index, publicRoot );
+await validatePackedFontAtlases( index );
 const published = new Set( index.assets.map( e => e.path.toLowerCase() ) );
 
 /*
@@ -61,7 +57,7 @@ for ( const catalog of RUNTIME_EFFECT_CATALOGS ) {
 }
 // The worker reads one effect file and its meshes per effect (#3951): every
 // file the effect index names must be a published member.
-const effectIndex = JSON.parse( readPublishedAssetBytesSync( EFFECT_PROGRAM_INDEX, publicRoot ).toString( "utf8" ) );
+const effectIndex = JSON.parse( readPublishedAssetBytesSync( EFFECT_PROGRAM_INDEX ).toString( "utf8" ) );
 for ( const file of effectProgramIndexFiles( effectIndex ) ) {
 	if ( !delivered( file ) ) {
 		throw Error( "Missing effect program file in asset publication: " + file );
@@ -74,7 +70,7 @@ for ( const e of index.assets ) {
 	storedBytes += e.stored ? e.stored.length : e.length;
 	if ( e.stored ) storedMembers++;
 	if ( isAnimationCatalog( e.path ) ) {
-		let bytes = readPublishedAssetBytesSync( e.path, publicRoot );
+		let bytes = readPublishedAssetBytesSync( e.path );
 		if ( e.path.endsWith( ".gz" ) ) bytes = gunzipSync( bytes );
 		const actual = Object.keys( JSON.parse( bytes.toString( "utf8" ) ).objects ).sort();
 		if ( e.animationDigest !== e.sha256 || JSON.stringify( actual ) !== JSON.stringify( e.animationSources ) ) {

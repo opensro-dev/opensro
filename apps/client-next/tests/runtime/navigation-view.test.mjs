@@ -12,7 +12,6 @@ the stream installs what it emits, under the same request id.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +24,7 @@ const { createNavigationStream } = await import( "../../src/engine/runtime/navig
 const JANGAN = 0x61a8;
 const LEGS = 4000;
 const REGION_SIZE = 1920;
-const bytes = path => assetBytes( path, CLIENT_PUBLIC_ROOT );
+const bytes = path => assetBytes( path );
 const product = await createNavigationResources().resolve(
 	bytes( "/assets/world/outdoor/regions/region-61a8.json" ),
 	JANGAN,

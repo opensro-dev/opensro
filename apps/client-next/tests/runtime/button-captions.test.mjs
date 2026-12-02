@@ -16,12 +16,11 @@ golden suite plays, so this suite also needs the generated asset tree.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import test from "node:test";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { SCENE_SCRIPTS } from "../helpers/scene-scripts.mjs";
+import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
-const ASSETS_HERE = existsSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json" );
+const ASSETS_HERE = publishedAssetExistsSync( "/assets/fonts/native-ui-font-atlas.json" );
 // A glyph whose centre is this far outside a plate still belongs to its
 // caption: "Dismiss" overflows its plate by two pixels a side, and the
 // blocking window's two plates are five pixels apart.

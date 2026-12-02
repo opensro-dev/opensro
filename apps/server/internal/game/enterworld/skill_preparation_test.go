@@ -11,6 +11,7 @@ raw casting field is zero. Keep preparation out of recovery and cooldown.
 package enterworld
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,6 +67,7 @@ TestEveryShippedSkillIncludesPreparationExactlyOnce
 ================
 */
 func TestEveryShippedSkillIncludesPreparationExactlyOnce(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	skills := sharedShippedSkills(t)
 	seen := map[uint32]bool{}
 	changed := 0

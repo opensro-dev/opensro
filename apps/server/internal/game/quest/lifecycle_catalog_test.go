@@ -38,7 +38,7 @@ Capture objectives must acquire their item and clock through the capture owner.
 ================
 */
 func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(textdata)
 	defs, err := LoadDefinitions(NewCatalog(textdata), items)

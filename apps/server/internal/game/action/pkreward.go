@@ -186,6 +186,11 @@ func (rt *Runtime) payPlayerKillInDoor(division string, killer, victim *enterwor
 		if notice, ok := jobKillNoticeOf(division, killer, victim, now); ok {
 			after.notices = append(after.notices, notice)
 		}
+		// Port-only, not native (SRO_JOB_WAR, jobwar.go): an event kill is
+		// posted to the event after the commit; nil hooks capture nothing.
+		if hit, ok := rt.jobWarKillInDoor(division, killer, victim, now); ok {
+			after.jobWar = append(after.jobWar, hit)
+		}
 		// Port-only, not native (#3530): the kill scores job honor when
 		// the victim had goods or points at stake, decaying per victim.
 		rt.scoreHonorKill(killer, victim, rt.honorKillStake(victim, rt.Now()), rt.Now())
@@ -329,6 +334,9 @@ type jobKillPayout struct {
 	murders  []murderNotice
 	wanted   []mostWantedNotice
 	bounties []mostWantedBounty
+	// jobWar are the port-only Job War kills (jobwar.go), posted to
+	// the event's hooks after the commit.
+	jobWar []jobWarKill
 }
 
 /*
@@ -344,6 +352,7 @@ func (p *jobKillPayout) add(other jobKillPayout) {
 	p.murders = append(p.murders, other.murders...)
 	p.wanted = append(p.wanted, other.wanted...)
 	p.bounties = append(p.bounties, other.bounties...)
+	p.jobWar = append(p.jobWar, other.jobWar...)
 }
 
 /*
@@ -352,7 +361,8 @@ payJobKillShares
 
 The job EXP distribution's party members other than the killer, each in its own door, then
 the kill's notice, its murder notice and its Most Wanted notices, then each bounty owed from a victim (port-only, its
-own door over both characters).
+own door over both characters). The port-only Job War kills reach the event's hooks
+after the notices (jobwar.go; nothing with the event off).
 ================
 */
 func (rt *Runtime) payJobKillShares(after jobKillPayout) []RecipientFrames {
@@ -365,7 +375,7 @@ func (rt *Runtime) payJobKillShares(after jobKillPayout) []RecipientFrames {
 	for _, notice := range after.wanted {
 		rt.postMostWantedNotice(notice)
 	}
-	var out []RecipientFrames
+	out := rt.postJobWarKills(after.jobWar)
 	for _, share := range after.shares {
 		var frames []wire.Frame
 		// Kill shares settle on the tick (strike and abnormal

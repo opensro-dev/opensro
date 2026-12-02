@@ -10,20 +10,20 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { projectileBasis } = await import( "../../src/engine/foundation/animation/moving-stage.ts" );
 const reference = JSON.parse( readFileSync( "tests/fixtures/native/arrow-reference.json", "utf8" ) );
-const manifest = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skillfx/manifest.json", "utf8" ) );
-const raw = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json", "utf8" ) );
+const manifest = readPublishedAssetJsonSync( "/assets/skillfx/manifest.json" );
+const raw = readPublishedAssetJsonSync( "/assets/skill/effectRecords.json" );
 const catalog = createEffectDecoder().decode( new TextEncoder().encode( JSON.stringify( raw ) ) );
 // Published SCT_ARROW stages: 666 retail ones plus the 10 the Qin-Shi tomb
 // monsters bring (MSKILL_TQ_TOMBARCHER_* and MSKILL_TQ_TOMBBUGGHOST_*, #2024).

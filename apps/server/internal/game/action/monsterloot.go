@@ -675,7 +675,10 @@ func (rt *Runtime) planMonsterKillLoot(
 	for round := 0; round < familyRate("assigned") && len(prepared) < capacity; round++ {
 		// A build-locked copy keeps its base's assigned rows (SRO_STR_INT_UNIQUES):
 		// the native table is keyed by the shipped codename.
-		for _, chosen := range loot.AssignedDrops(monster.Ref.BaseCodename(), capacity-len(prepared), rt.DropRoll) {
+		// Port-only, not native: the beta's extra rounds leave the Forgotten
+		// World's Collection Book talismans at the kill's one native roll
+		// (loot.AssignedRound).
+		for _, chosen := range loot.AssignedRound(monster.Ref.BaseCodename(), round, capacity-len(prepared), rt.DropRoll) {
 			chosen.FromUnique = unique
 			if item, ok := rt.prepareSelectedDrop(chosen, at, snapshot.Name, now); ok {
 				prepared = append(prepared, item)

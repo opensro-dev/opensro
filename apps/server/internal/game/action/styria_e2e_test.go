@@ -20,6 +20,7 @@ manager, no rows and no tick. The draw reward shares this path
 package action
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 	"time"
 
@@ -136,6 +137,8 @@ treasure, and get the win and lose rewards, EXP and items alike.
 ================
 */
 func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
+	// The arena manager stands only in a tree built with the Styria import.
+	clientdata.RequireGameDataImport(t, "styria")
 	t.Setenv(styria.Env, "on")
 	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
 	thief := styriaTestCharacter(2, "Thief", domain.JobThief)

@@ -86,6 +86,7 @@ var layoutSteps = []layoutStep{
 	{15, true, "empty earned-silk wallet and silk-history split tables", []string{"mall_earned_silk", "silk_history_earned"}, mallEarnedSilkSchema + silkHistoryEarnedSchema},
 	{16, true, "empty beta silk hour-progress table", []string{"beta_silk_progress"}, betaSilkProgressSchema},
 	{17, true, "empty AI caravan escort-day ledger table", []string{"caravan_escort_days"}, caravanEscortDaySchema},
+	{18, true, "empty Activity Honor balance, ledger, evaluation, evaluation-audit, week-archive and state tables", []string{"honor_balances", "honor_ledger", "honor_evaluations", "honor_evaluation_runs", "honor_week_archive", "honor_state"}, activityHonorSchema},
 }
 
 /*

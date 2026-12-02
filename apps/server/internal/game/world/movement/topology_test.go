@@ -238,7 +238,7 @@ on from the landing cell (#1728).
 ================
 */
 func TestPublishedDungeonPortalTraversal(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	root, err := clientdata.ClientPublicRoot()
 	if err != nil {
 		t.Fatal(err)

@@ -28,6 +28,11 @@ SRO_GAME_DATA_STALE. Such a tree skips like absent data (or fails under
 SRO_REQUIRE_GAME_DATA=1), because a test that needs newer content would
 otherwise fail with a content message and read as a broken branch (#4759).
 
+Current is not native either. A tree built with feature switches on holds
+their content imports, and the projection manifest names them ("imports").
+RequireNativeGameData and RequireGameDataImport skip (or fail) a test whose
+data the tree does not match, by the same rules (#4992).
+
 This package depends only on config within the module, so game-data tests
 can use it without a dependency cycle.
 
@@ -36,10 +41,12 @@ can use it without a dependency cycle.
 package clientdata
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -149,6 +156,154 @@ func checkedGameData() ([]string, error) {
 	return checkMissing, checkErr
 }
 
+//============================================================================
+
+/*
+==================
+RequireNativeGameData
+
+RequireGameData, and the tree must hold no content import: the switches'
+importers rewrite the extraction in place (Arabia, cap 110, Jupiter, ...),
+so a test that pins native counts or rows cannot hold on a tree built with
+them. A tree with imports, or one whose manifest predates the record,
+skips (or fails under SRO_REQUIRE_GAME_DATA=1) naming the mismatch (#4992).
+==================
+*/
+func RequireNativeGameData(t testing.TB) {
+	t.Helper()
+	requireImport(t, "")
+}
+
+/*
+==================
+RequireGameDataImport
+
+RequireGameData, and the tree must have been built with the named content
+import (its extracted/.opensro-<name>.json marker), for tests of a switch
+whose rows only that import adds. Skips or fails like RequireNativeGameData.
+==================
+*/
+func RequireGameDataImport(t testing.TB, name string) {
+	t.Helper()
+	requireImport(t, name)
+}
+
+/*
+==================
+requireImport
+
+The shared body: want "" asks for a native tree.
+==================
+*/
+func requireImport(t testing.TB, want string) {
+	t.Helper()
+	RequireGameData(t)
+	imports, err := checkedImports()
+	switch verdict, reason := importVerdict(imports, err, want, os.Getenv(RequireEnv) == "1"); verdict {
+	case gameDataFail:
+		t.Fatal(reason)
+	case gameDataSkip:
+		t.Skip(reason)
+	}
+}
+
+/*
+==================
+importVerdict
+
+What requireImport does with the manifest's imports; nil means the
+manifest does not record them (built before #4992). A read error always
+fails, as in gameDataVerdict.
+==================
+*/
+func importVerdict(imports []string, err error, want string, require bool) (int, string) {
+	if err != nil {
+		return gameDataFail, "game-data manifest cannot be read: " + err.Error()
+	}
+	var reason string
+	switch {
+	case imports == nil:
+		reason = "the game-data manifest does not record its content imports; rebuild it with `pnpm assets build`"
+	case want == "" && len(imports) > 0:
+		reason = "the test needs a native game-data tree, but it was built with the content imports " +
+			strings.Join(imports, ", ") + "; build one with every SRO_* switch off"
+	case want != "" && !slices.Contains(imports, want):
+		reason = fmt.Sprintf("the test needs the content import %q, which the game-data tree was built without; "+
+			"build it with that import's SRO_* switch on", want)
+	default:
+		return gameDataReady, ""
+	}
+	if require {
+		return gameDataFail, fmt.Sprintf("%s (%s=1 requires matching data)", reason, RequireEnv)
+	}
+	return gameDataSkip, fmt.Sprintf("%s (set %s=1 to fail instead of skip)", reason, RequireEnv)
+}
+
+var (
+	importsOnce sync.Once
+	importsList []string
+	importsErr  error
+)
+
+/*
+==================
+checkedImports
+
+The projection manifest's "imports", read once per process like
+checkedGameData. An empty list decodes as non-nil, so nil still means
+the field is absent.
+==================
+*/
+func checkedImports() ([]string, error) {
+	importsOnce.Do(func() {
+		path, err := projectionManifest()
+		if err != nil {
+			importsErr = err
+			return
+		}
+		importsList, importsErr = readManifestImports(path)
+	})
+	return importsList, importsErr
+}
+
+/*
+==================
+readManifestImports
+==================
+*/
+func readManifestImports(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var manifest struct {
+		Imports []string `json:"imports"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return manifest.Imports, nil
+}
+
+/*
+==================
+projectionManifest
+
+The server projection's manifest: under SRO_SERVER_GAME_DATA_ROOT when set
+(gamedata.EnvRoot), else in the main checkout's module tree.
+==================
+*/
+func projectionManifest() (string, error) {
+	if root := os.Getenv("SRO_SERVER_GAME_DATA_ROOT"); root != "" {
+		return filepath.Join(root, "manifest.json"), nil
+	}
+	main, err := mainRepositoryRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(main, "apps", "server", ".generated", "game-data", "1.150", "server", "manifest.json"), nil
+}
+
 // GeneratedRootEnv names a shared generated tree; scripts/lib/generatedRoot.mjs
 // owns the rule for the scripts and the client, this is its Go side.
 const GeneratedRootEnv = "SRO_GENERATED_ROOT"
@@ -197,13 +352,9 @@ func missingGameData() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	projection := os.Getenv("SRO_SERVER_GAME_DATA_ROOT")
-	if projection == "" {
-		main, mainErr := mainRepositoryRoot()
-		if mainErr != nil {
-			return nil, mainErr
-		}
-		projection = filepath.Join(main, "apps", "server", ".generated", "game-data", "1.150", "server", "manifest.json")
+	projection, err := projectionManifest()
+	if err != nil {
+		return nil, err
 	}
 	publicRoot, err := ClientPublicRoot()
 	if err != nil {
@@ -244,13 +395,15 @@ RetailTextdataDir
 The raw client textdata of the extraction
 (<game root>/extracted/Media_extracted/server_dep/silkroad/textdata), for
 tests that check the port against the shipped tables rather than the
-verified server projection. The caller keeps its own skip or
-RequireGameData check; this only names the folder, the one rule every tool
-uses to find the game root.
+verified server projection. Retail means native: the test skips (or fails
+under SRO_REQUIRE_GAME_DATA=1) unless the tree holds no content import
+(RequireNativeGameData), since the importers rewrite these very tables.
+The folder follows the one rule every tool uses to find the game root.
 ==================
 */
 func RetailTextdataDir(t testing.TB) string {
 	t.Helper()
+	RequireNativeGameData(t)
 	repository, err := repositoryRoot()
 	if err != nil {
 		t.Fatalf("locate the repository: %v", err)

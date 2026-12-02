@@ -30,9 +30,20 @@ One roster entry: the identity a spawn's RefObjID binds to, and the
 codename the bake keys its model on.
 ================
 */
+// Where a roster reference comes from. Only placed references are the
+// authored town roster; the others are port-only additions whose number
+// follows the season tables and the switches in force.
+const (
+	rosterKindPlaced          = "placed"
+	rosterKindSeasonalLook    = "seasonal-look"
+	rosterKindArena           = "arena-kind"
+	rosterKindTempleAttendant = "temple-attendant"
+)
+
 type npcRosterRef struct {
 	RefObjID uint32 `json:"refObjId"`
 	Codename string `json:"codename"`
+	Kind     string `json:"kind"`
 }
 
 /*
@@ -112,6 +123,7 @@ func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 		refs = append(refs, npcRosterRef{
 			RefObjID: npc.RefObjID,
 			Codename: npc.Codename,
+			Kind:     rosterKindPlaced,
 		})
 	}
 	// Port-only, not native: the seasonal looks a placed NPC may wear
@@ -127,7 +139,7 @@ func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 			continue
 		}
 		seenRefObjIDs[look.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename, Kind: rosterKindSeasonalLook})
 	}
 	// Port-only, not native: the arena kinds the switches in force stand
 	// (the Styria treasure box, the Battle Arena's poles and dropped
@@ -143,7 +155,7 @@ func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 			continue
 		}
 		seenRefObjIDs[def.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindArena})
 	}
 	// Port-only to v1.150, behind SRO_FORGOTTEN_WORLD_ENTRY: the attendants
 	// stand only in their worlds' layers (WorldNpc), never in npcpos, yet
@@ -158,7 +170,7 @@ func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 			continue
 		}
 		seenRefObjIDs[def.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindTempleAttendant})
 	}
 	return refs, nil
 }

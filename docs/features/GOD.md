@@ -176,8 +176,11 @@ Inferences and port choices (the finding marks them; each is recorded in code):
   character, `RANDOM` one random resident.
 - **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; a shut gate now
   stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
-  `action/gate_blocking.go`, #4894), as the fortress gates do. The browser client hides an
-  opened gate rather than inventing an open animation.
+  `action/gate_blocking.go`, #4894), as the fortress gates do. The Shipwreck gates' doorways are named in
+  the room meshes (`..._r<yaw>`: the zone codename plus the gate's yaw) and now stop a mover while shut,
+  whether or not the gate is in view. Flame Mountain's doorways are named the same way but sit in its
+  dungeon, whose cave clip carries no gate rule, so a shut Flame gate does not stop movement yet. The
+  browser client hides an opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
   (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
@@ -238,6 +241,11 @@ members: all 52 rules join where the degree-11 pieces are installed too, and the
 join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry chain's (#4879) and are
 not carried twice. The `MOB_GOD_*` kinds still roll the ordinary category passes like any monster;
 the overlay adds only their authored assigned rules, so nothing doubles up.
+
+The server rolls each assigned rule once per kill: one chance for the whole batch, so a level-4 box
+drops four talismans at the rule's ratio or none. The beta drop rate's extra assigned rounds skip
+talisman rules, because extra rounds would multiply the Collection Book's rate (port-only, not
+native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01).
 
 ## Talismans (#4898)
 

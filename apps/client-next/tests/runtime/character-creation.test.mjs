@@ -10,14 +10,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createCharacterDialog } = await import( "../../src/engine/runtime/frontend/dialog/dialog.ts" );
 const { createCreation } = await import( "../../src/engine/runtime/frontend/creation/creation.ts" );
 const { creationLoadout, creationStarterCodenames, initialCreation, creationRange, creationProtectorFloor } =
@@ -72,7 +71,7 @@ test("warning captures identity, rejects duplicate submits and stale results, an
 function creation() {
 	const sounds = [],
 		commands = [],
-		bytes = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/textdata/abusefilter.txt" );
+		bytes = readPublishedAssetBytesSync( "/assets/textdata/abusefilter.txt" );
 	let requested = false;
 	const assets = {
 		available: () => 4,
@@ -240,8 +239,7 @@ test("creation starter items follow the native weapon and protector rules", () =
 
 test("all creation figures and equipment resolve to published native preview resources", () => {
 	const catalog = readPublishedAssetJsonSync(
-		"/assets/char/roster.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/char/roster.json"
 	);
 	const models = Object.values( catalog.models ), itemIds = createItemCodenameIndex( catalog.dress );
 	for ( const race of [ 0, 1 ] ) {

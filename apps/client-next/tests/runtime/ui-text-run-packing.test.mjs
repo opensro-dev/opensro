@@ -12,11 +12,10 @@ frame, while writing nothing for a frame where no label moved.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createUiResources } = await import( "../../src/engine/runtime/renderer/device/ui.ts" );
 const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts" );
@@ -149,7 +148,7 @@ The production text owner over the generated font atlas.
 ================
 */
 function uiText() {
-	const atlas = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json" );
+	const atlas = readPublishedAssetBytesSync( "/assets/fonts/native-ui-font-atlas.json" );
 	const text = createUiText( {
 		available: () => 1,
 		request: () => 1,

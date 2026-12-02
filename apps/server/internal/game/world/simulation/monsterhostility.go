@@ -53,7 +53,9 @@ func (s *MonsterState) RecordHostilitySequence(division string, gid uint32, even
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.CurrentHP == 0 || len(events) == 0 {
+	// Job war (jobwar_actor.go): the scripted Behemoth never turns on its
+	// attackers; a retaliation mode would lock its route walk.
+	if !ok || instance.CurrentHP == 0 || len(events) == 0 || instance.Ref.EventActor {
 		return false
 	}
 	for _, e := range events {

@@ -14,11 +14,10 @@ Go-side (agent/server's TestTitleServerListComingSoonShards).
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
-import { readFileSync } from "node:fs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 async function load( path ) {
 	return import( sourceFileUrl( "src/engine/" + path ).href );
@@ -194,7 +193,7 @@ function titleFixture() {
 	const owner = createTitleUi( {
 		available: () => 8,
 		request: url => {
-			const bytes = readFileSync( CLIENT_PUBLIC_ROOT + new URL( url ).pathname );
+			const bytes = readPublishedAssetBytesSync( new URL( url ).pathname );
 			jobs.set( ++serial, bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
 			return serial;
 		},

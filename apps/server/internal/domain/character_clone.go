@@ -350,6 +350,8 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.TrackedQuests = stagedChild(source.TrackedQuests, previousChild.TrackedQuests, cloneTrackedQuests)
 	clone.EnterEventGroupIds = stagedChild(source.EnterEventGroupIds, previousChild.EnterEventGroupIds, cloneSlice)
 	clone.BlockedWhisperers = stagedChild(source.BlockedWhisperers, previousChild.BlockedWhisperers, cloneSlice)
+	clone.JobWarPaid = stagedChild(source.JobWarPaid, previousChild.JobWarPaid, cloneJobWarPaid)
+	clone.JobKept = stagedChild(source.JobKept, previousChild.JobKept, cloneKeptJobs)
 	clone.Friends = stagedChild(source.Friends, previousChild.Friends, cloneSlice)
 	pinCloneActiveSeat(&clone, source)
 

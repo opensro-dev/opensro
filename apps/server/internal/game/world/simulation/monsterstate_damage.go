@@ -51,6 +51,18 @@ CombatCandidatesInPopulation
 ================
 */
 func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease instance.Lease, center Spawn, reach float64, nowMs int64, nearest bool) []monster.Instance {
+	return s.combatCandidatesInPopulation(divisionID, lease, center, reach, nowMs, nearest, false)
+}
+
+/*
+================
+combatCandidatesInPopulation
+
+jobWar admits the job war's Behemoth (jobwar_actor.go), which every other
+selection skips.
+================
+*/
+func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease instance.Lease, center Spawn, reach float64, nowMs int64, nearest, jobWar bool) []monster.Instance {
 	if reach < 0 || math.IsNaN(reach) || math.IsInf(reach, 0) {
 		return nil
 	}
@@ -101,7 +113,8 @@ func (s *MonsterState) CombatCandidatesInPopulation(divisionID string, lease ins
 			// summon flowers) is no victim to any scan; a protected body mode
 			// stays the direct-attack refusal and is still a candidate here,
 			// as it always was.
-			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery {
+			// Job war (jobwar_actor.go): the Behemoth is no victim unless the caller admits it.
+			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) {
 				continue
 			}
 			if !nearest && distance > reach+instance.BodyRadius() {

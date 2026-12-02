@@ -1,15 +1,15 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "native clothing freeze and action refresh through the real presenter and GPU", { timeout: 180000 }, async () => {
 	const out = "temp/artifacts/action-refresh-browser";
 	await mkdir( out, { recursive: true } );
-	const roster = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json", "utf8" ) );
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 	const { browser, page } = await launchProbeBrowser(), evidence = { errors: [], cases: [] };
 	try {
 		await holdProbeRuntime( page );

@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +18,7 @@ import { defined } from "../helpers/defined.mjs";
 import path from "node:path";
 import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
 import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { isSpecialtySellEnd, uniqueNotice, uniqueReferences } = await import(
 	"../../src/engine/foundation/gameplay/unique-notices.ts"
 );
@@ -70,9 +70,9 @@ function packet( kind, id, killer = "asd2" ) {
 
 test("every shipped unique reference resolves appearance and death text without a visible entity", async () => {
 	const dir = path.join( serverGameDataRoot, "textdata" );
-	const names = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textdataname.en.json", "utf8" ) )
+	const names = readPublishedAssetJsonSync( "/assets/text/textdataname.en.json" )
 		.entries;
-	const copy = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) )
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" )
 		.entries;
 	const rows = [];
 	for ( const file of (await readdir( dir )).filter( f => /^characterdata_.*\.txt$/.test( f ) ) ) {
@@ -215,9 +215,7 @@ function badgePacket( badge, name = "Haneul" ) {
 	return Uint8Array.from( [ 7, badge, bytes.length, 0, ...bytes ] );
 }
 test("kind 7 prints the badge event line for bytes 1..4 and nothing outside them", async () => {
-	const copy = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" )
-	).entries;
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 	const keys = [
 		"UIIT_MSG_EVENT_051021_BADGEGAIN_BLUEDRAGON",
 		"UIIT_MSG_EVENT_051021_BADGEGAIN_PHOENIX",
@@ -244,9 +242,7 @@ test("kind 7 prints the badge event line for bytes 1..4 and nothing outside them
 	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ ...badgePacket( 1 ), 0 ] ), refs ) );
 });
 test("kinds 0x14 and 0x15 count the Roc down as the later client shows them", async () => {
-	const copy = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" )
-	).entries;
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 	// v1.696 0xD9E91F: 0 is _START, 0xFF _AGAIN, any other byte the count.
 	const berserk = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x14, 15 ), refs ) );
 	assert.equal( berserk.key, "UIIT_MSG_QUEST_ROC_BERSERKER" );
@@ -274,9 +270,7 @@ test("kinds 0x14 and 0x15 count the Roc down as the later client shows them", as
 	}
 });
 test("kinds 0x10 and 0x11 announce the Sarin gate as the later client shows them", async () => {
-	const copy = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" )
-	).entries;
+	const copy = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
 	// v1.696 0xDA07B8 and 0xDA082B: the banner and the chat line.
 	for (
 		const [kind, key] of [

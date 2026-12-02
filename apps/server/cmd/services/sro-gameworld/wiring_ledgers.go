@@ -14,6 +14,10 @@ The attendance ledger (wiring_attendance.go, #3255) is the same kind of
 port-only ledger but writes through, so it has no timer: it is only
 closed.
 
+The Job War's ledger (SRO_JOB_WAR, jobwar.go) shares it too: its store
+goroutine flushes and pays while the world runs, and its close
+interrupts the live run, settles it and closes the store.
+
 The AI caravans' memories (SRO_AI_CARAVANS, wiring_caravanai.go) share
 it: they are written behind into the authority store, so they flush on
 their own timer and once more at drain, before that store closes. A
@@ -50,6 +54,8 @@ type shardLedgers struct {
 	attendance *attendance.Service
 	// caravans is the AI caravan runtime's memory flush; nil off.
 	caravans *caravanai.Runtime
+	// jobWar is the Job War controller; nil off.
+	jobWar *jobWar
 }
 
 /*
@@ -67,6 +73,10 @@ func installShardLedgers(application *gameWorldApplication, gameplay *gameplayPl
 		return err
 	}
 	if err := installAttendance(application, gameplay, shardID); err != nil {
+		return err
+	}
+	// After job honor: the event's payments award honor through it.
+	if err := installJobWar(application, gameplay, shardID); err != nil {
 		return err
 	}
 	return nil
@@ -98,20 +108,31 @@ func (ledgers *shardLedgers) run(group *errgroup.Group, ctx context.Context) {
 			return nil
 		})
 	}
+	if ledgers.jobWar != nil {
+		group.Go(func() error {
+			ledgers.jobWar.Run(ctx)
+			return nil
+		})
+	}
 }
 
 /*
 ================
 shardLedgers.close
 
-Flushes and closes each open ledger, seal board first; every error is
-kept.
+Flushes and closes each open ledger, seal board first and the Job War
+before job honor (its last payments award honor); every error is kept.
 ================
 */
 func (ledgers *shardLedgers) close() error {
 	var err error
 	if ledgers.sealBoard != nil {
 		err = errors.Join(err, ledgers.sealBoard.Close())
+	}
+	// Before job honor closes: the interrupted run's online payments
+	// award honor through it.
+	if ledgers.jobWar != nil {
+		err = errors.Join(err, ledgers.jobWar.Close())
 	}
 	if ledgers.jobHonor != nil {
 		err = errors.Join(err, ledgers.jobHonor.Close())

@@ -14,6 +14,7 @@ with one listing per package. Bought stones still use the alchemy path.
 package commerce
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,6 +76,7 @@ layout offers and Premium's Others tab holds only the summon scrolls.
 */
 func TestMallCategoriesGearsNeverListStones(t *testing.T) {
 	tier.Long(t, "gears stones stay unlisted despite their imported rows")
+	clientdata.RequireNativeGameData(t)
 	t.Setenv(nasrun.Env, "")
 	dir := gamedatatest.TextdataDir(t)
 	stone := "ITEM_ETC_ARCHEMY_LEVEL_MAGICSTONE_STR_05"
@@ -112,6 +114,7 @@ client boots.
 */
 func TestMallCategoriesGearsAbsentWithoutImport(t *testing.T) {
 	tier.Long(t, "gears stones stay unlisted without the import")
+	clientdata.RequireNativeGameData(t)
 	t.Setenv(nasrun.Env, "")
 	dir := gamedatatest.TextdataDir(t)
 	refs := gearsStubRefs{base: enterworld.NewTextdataItems(dir), extra: map[string]*enterworld.ItemRef{}}
@@ -170,6 +173,7 @@ Missing carried tabs never cause the layout to invent Nasrun listings.
 */
 func TestLoadMallNasrunSwitchMatrix(t *testing.T) {
 	tier.Long(t, "Premium follows the carried v1.696 tabs and the Nasrun switch")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	refs := nasrunStubRefs(dir)
 	tables := map[string][][]string{}

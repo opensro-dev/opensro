@@ -10,17 +10,16 @@ the low-alpha canopy fragments the export hint would keep.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "animated maple uses native material admission instead of GLB export hints", { timeout: 60000 }, async () => {
-	const root = CLIENT_PUBLIC_ROOT, read = p => JSON.parse( readFileSync( root + p, "utf8" ) );
+	const read = p => readPublishedAssetJsonSync( p );
 	const index = read( "/assets/world/outdoor/object-resources.json" ),
 		ref = index.bsr.find( r => r.objectId === 425 );
 	const entry = {

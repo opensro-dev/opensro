@@ -83,7 +83,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	knockdown, knockback := plan.Knockdown, plan.Knockback
 	nowMs := s.nowMillis()
 	instance := finishSummonAction(state.instances.get(gid), nowMs)
-	if instance.Ref.TrainingDummy {
+	if instance.Ref.Scripted() {
 		knockdown, knockback = nil, nil
 	}
 	before := instance.CurrentHP
@@ -97,6 +97,9 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 		damage = 0
 	}
 	applied := vitals.HitDebit(before, damage)
+	if instance.Ref.EventActor {
+		applied = s.jobWar.debit(jobWarDebit{kind: "hit", gid: gid, credit: creditGID, hp: before, maxHP: instance.EffectiveMaxHP(), damage: damage, nowMs: nowMs}) // job war: jobwar_actor.go
+	}
 	instance.CurrentHP -= applied
 	instance.DamageSinceSummon += applied
 	var committed *MonsterKnockdownPlan
@@ -155,7 +158,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	// Preserve the formula's magical lane and execution selector through
 	// commit; neither can be recovered from the final HP debit.
-	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
+	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, jobWar: &s.jobWar, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
 	state.instances.set(gid, instance)
 	if instance.CurrentHP != before {
 		s.noteVitalsLocked(division, gid, VitalsSourceCombatDamage)

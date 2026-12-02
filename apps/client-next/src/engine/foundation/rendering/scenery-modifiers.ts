@@ -191,10 +191,18 @@ export function sceneryMaterial(
 ================
 unboundSceneryMaterial
 
-sceneryMaterial without its MultiTex stage, for a scene whose publisher
-embeds no MultiTex texture (the world objects; only the character GLBs
-carry one, characterMultiTexture.mjs). The stage is reported to warn
-instead of drawing half of it.
+sceneryMaterial as the world objects draw it. Their publisher embeds no
+MultiTex texture (only the character GLBs carry one,
+characterMultiTexture.mjs), so the stage is reported to warn instead of
+drawing half of it.
+
+A modifier that turns blending on leaves the object pass's depth writes
+on unless its +0x58 word turns them off: CRTModMtrl_BeginStates (v1.150
+0xAED35F) sets ZWRITEENABLE only under that word, and the object draws
+never clear it. The pipeline's default for a blended dungeon draw (no
+depth write, geometry.ts) let the Flame Mountain altar rooms' unlit lava
+sheet under the floor (flame_sroom_altar_magma01_01.bms, drawn after the
+floor) paint its drip-shaped alpha over the floor ring.
 ================
 */
 export function unboundSceneryMaterial(
@@ -203,7 +211,8 @@ export function unboundSceneryMaterial(
 	index: number,
 	warn: ( message: string ) => void
 ): WorldMaterial {
-	const bound = sceneryMaterial( material, modifiers, index, warn );
+	let bound = sceneryMaterial( material, modifiers, index, warn );
+	if ( bound.blend && !material.blend && bound.depthWrite === undefined ) bound = { ...bound, depthWrite: true };
 	if ( !bound.multiTexture ) return bound;
 	warn( "Unimplemented scenery multi-texture" );
 	const { multiTexture: _unbound, ...drawn } = bound;
