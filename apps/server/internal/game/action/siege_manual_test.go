@@ -329,7 +329,8 @@ TestCampManualRaisesTheGuildsCamp
 
 An attacker's member turns the headquarters site into the camp, its
 guild's; the guild's second camp refuses 0x18E8, a taken site 0x18F1.
-Its members revive at it while it stands, at a field gate once it falls,
+Its members revive at it while it stands; once it falls they revive at a
+field gate and the guild may raise a camp again (#4991),
 and the war's end takes it down.
 ================
 */
@@ -370,6 +371,16 @@ func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
 	rt.Monsters.RestoreStructure(testDivision, camp.Gid, 0, structureDestroyedMask)
 	if point, ok = rt.fortressRevival(testDivision, c); !ok || point.world != instance.Pack(1, portalWorldLayer) {
 		t.Fatalf("with its camp destroyed the attacker revived at %+v, want a field gate", point)
+	}
+	// The fallen camp's zone is the guild-less site again (siege_manual.go
+	// guildCamp): no 0x18E8, no 0x18F1, and the guild raises its camp anew.
+	standBy(rt, c, 300)
+	endManualDelay(c)
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseRefused(out) {
+		t.Fatalf("with its camp destroyed the guild's new camp answered %+v", out.Frames)
+	}
+	if raised, ok := rt.guildCamp(testDivision, jangan, testAttackerGuild); !ok || raised.StructureState&structureDestroyedMask != 0 || raised.CurrentHP == 0 {
+		t.Fatalf("the guild's new camp: %+v", raised)
 	}
 
 	rt.finishFortressWar(testDivision, clock.NowMs())
