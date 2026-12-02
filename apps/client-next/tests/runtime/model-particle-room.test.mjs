@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 const { presentEmission } = await import(
 	sourceFileUrl( "src/engine/runtime/characters/presentation-finalize.ts" ).href
 );
+const { createRepublisher } = await import( sourceFileUrl( "src/engine/foundation/animation/actor-clock.ts" ).href );
 const { createModelEmission, modelAmbientParticles } = await import(
 	sourceFileUrl( "src/engine/foundation/animation/model-emission.ts" ).href
 );
@@ -79,6 +80,8 @@ function present( sceneSize, holders, sceneryActors = 0 ) {
 	presentEmission( {
 		entities: [],
 		next,
+		clocks: new Map(),
+		republish: createRepublisher(),
 		seconds: 1,
 		hideSilkCos: false,
 		particleHolders: holders.map( ( [gid, particles] ) => ({ actor: next.get( gid ), particles }) ),

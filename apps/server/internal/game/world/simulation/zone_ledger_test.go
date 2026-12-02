@@ -20,6 +20,13 @@ import (
 	"time"
 )
 
+// TestZonesNameTheirParent's one tick and the time each of its steps
+// reports.
+const (
+	zoneParentTickMs = int64(100)
+	zoneParentStep   = time.Millisecond
+)
+
 /*
 ================
 zoneTotalsByKey
@@ -207,5 +214,42 @@ func BenchmarkZoneLedgerZone(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		ticker.zone(ZoneKindHook, "action").End()
+	}
+}
+
+/*
+================
+TestZonesNameTheirParent
+
+A hook that runs before the divisions is a before_hook, a hook after
+them a hook, and a step is keyed by the hook the tick was running when
+it was timed, so two hooks' steps never share a row. A step timed
+outside any hook keeps its bare name.
+================
+*/
+func TestZonesNameTheirParent(t *testing.T) {
+	ticker := NewTicker(&fakeSource{}, &fakePusher{})
+	ticker.Zones = NewZoneLedger()
+	step := func(name string) TickHook {
+		return func(int64) []DivisionFrames {
+			ticker.AddStep(name, zoneParentStep)
+			return nil
+		}
+	}
+	ticker.BeforeHooks = []NamedTickHook{{Name: "early", Hook: step("shared")}}
+	ticker.Hooks = []NamedTickHook{{Name: "late", Hook: step("shared")}, {Name: "quiet", Hook: func(int64) []DivisionFrames { return nil }}}
+	ticker.RunTick(zoneParentTickMs)
+	ticker.AddStep("outside", zoneParentStep)
+
+	zones := zoneTotalsByKey(ticker.Zones)
+	for _, key := range []string{"before_hook:early", "hook:late", "hook:quiet", "step:early/shared", "step:late/shared", "step:outside"} {
+		if zones[key].Count != 1 {
+			t.Errorf("zone %q ran %d times, want 1", key, zones[key].Count)
+		}
+	}
+	for _, key := range []string{"hook:early", "step:shared", "before_hook:late"} {
+		if _, found := zones[key]; found {
+			t.Errorf("zone %q exists: a hook or step lost its parent", key)
+		}
 	}
 }

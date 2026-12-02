@@ -86,6 +86,9 @@ func jobQueryAcquisition(actor *monster.Instance, from monster.Pose, players []p
 	var stack [acquisitionCandidateStack]acquisitionCandidate
 	ordered := stack[:0]
 	for index, p := range players {
+		if p.SiegeMonster {
+			continue // a siege foe is no job-query candidate
+		}
 		block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{RegionID: p.Pose.RegionID, X: float64(float32(p.Pose.X)), Z: float64(float32(p.Pose.Z))})
 		order, inside := blocks.order(block)
 		if !inside || p.Gid == 0 || !monster.AllowsTargetStatus(actor.Ref.TidWord, actor.Nest.NativeTacticsFlags, p.NativeBodyStatus) {

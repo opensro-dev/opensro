@@ -333,7 +333,7 @@ cache is keyed by code, never by a file merely existing:
 | Cache | Key |
 | --- | --- |
 | The whole build | the resource-build fingerprint: inputs, outputs, `scripts/build/`, every file the entries can run outside it (the converter, `sro_paths.py`, `scripts/lib/`), and the `SRO_ASSET_PACK_BASELINE` file |
-| Outdoor region bundles and shared indexes | the `outdoor-world` code stamp |
+| Outdoor region bundles and shared indexes | the outdoor builder hash (`outdoorRegionLedger.mjs outdoorBuilderHash`): what the builder's byte code reaches (`OUTDOOR_BYTE_CODE`, the functions the bundles and stores are made by) plus the seasonal layer table, then each region's own input digest. The pass around those functions (records, claims, locks, archives) is not in it |
 | Converted PNGs (`convert_images.py`) | the `image-conversion` code stamp, then the PNG's mtime against its source |
 | Block textures (`.texture`) | the encoder's sha256 plus the source's |
 | Crowd VAT bakes | `CROWD_VAT_COMPILER_VERSION` |

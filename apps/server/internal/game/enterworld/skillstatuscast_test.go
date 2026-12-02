@@ -146,7 +146,7 @@ TestShippedShockBombStatusCast
 The fortress shock bomb's skill is a targeted status cast with a stun
 and a knockback (kb 50 30) around its target, and its zero action time
 still compiles to an offensive sequence: the release ends the action at
-once, as an untargeted status cast's does.
+once, as an untargeted status cast's does. The bomb item names it.
 ================
 */
 func TestShippedShockBombStatusCast(t *testing.T) {
@@ -169,5 +169,10 @@ func TestShippedShockBombStatusCast(t *testing.T) {
 	}
 	if sequence, ok := OffensiveSequence(source, row.ID); !ok || len(sequence) != 1 || sequence[0].ID != row.ID {
 		t.Fatalf("no offensive sequence: %v", ok)
+	}
+	// The bomb casts the skill its own item row names (action/shock_bomb.go).
+	bomb, ok := sharedShippedItems(t).ItemRefByCodename("ITEM_FORT_SHOCK_BOMB")
+	if !ok || bomb.TypeIDs != [4]int64{3, 3, 6, 2} || bomb.AssociatedSkillCodename != row.Codename {
+		t.Fatalf("bomb item %v names skill %q", bomb.TypeIDs, bomb.AssociatedSkillCodename)
 	}
 }

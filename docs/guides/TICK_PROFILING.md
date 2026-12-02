@@ -83,9 +83,14 @@ profile/trace checks that can run, run.
 
 ```
 window: 609 ticks, 38152.4 ms of tick wall (62.648 ms/tick mean), ...
+write waits (window; a percentile reads as its bucket's upper bound, ...):
+  pong_wait_ms         118 samples, p50 2 ms, p99 10 ms, max since boot 131.500 ms
+  tick_write_hold_ms   121034 samples, p50 50 ms, p99 150 ms, max since boot ...
 zones (ms/tick, exact from tick_zones):
   phase:total                     56.120
     phase:before_hooks             5.9..
+      before_hook:monster-actions  5.8..
+      unattributed (before hooks)  0.1..
     phase:divisions               28.4..
       division:global-official    28.1..
       unattributed (divisions)     0.3..
@@ -94,41 +99,64 @@ zones (ms/tick, exact from tick_zones):
       unattributed (sub-steps)     2.1..
     phase:hooks                   19.8..
       hook:action                 18.9..
+        step:action/advancePets    4.2..
+        ...
+        unattributed (action)      1.0..
       unattributed (hooks)         0.2..
-      step:advancePets             4.2..
-      ...
-      unattributed (steps)         1.0..
     phase:commit                   1.9..
     unattributed (phases)          0.0..
 ```
 
+- The **tick wall** in the first line is measured from the tick's
+  schedule stamp, so it includes how late the tick started. A tick
+  that overruns makes the next one late: the wall mean then reads
+  above `phase:total`, and the difference is the lateness.
+- **Write waits** are the server's share of a player's ping.
+  `pong_wait_ms` is the time from a PING read off the wire to the
+  write that carried its PONG; `tick_write_hold_ms` is how long the
+  tick's write window kept a session's writer held. Neither includes
+  the network. A capture from a server that does not serve them says
+  so in this place.
 - The phases nest under `phase:total`; divisions and their sub-steps
-  under `phase:divisions`; hooks and the action steps under
-  `phase:hooks`. Sub-step and step keys are global (they name the
-  sub-step, not its division or hook), so they read as a group inside
-  their container.
+  under `phase:divisions`; a hook under the phase that runs it
+  (`before_hook:` under `phase:before_hooks`, `hook:` under
+  `phase:hooks`); a step under the hook it names
+  (`step:<hook>/<step>`). Sub-step keys are global (they name the
+  sub-step, not its division), so they read as a group. A capture
+  from before steps named their hook prints them as one group under
+  `phase:hooks`, and reads its hooks against both hook phases.
 - Every container prints an **unattributed** row: parent minus the
-  sum of its children. That is real time no child zone claims -
-  dispatch, waiting on shard workers, work between zones. A budget
-  that does not print it is hiding it.
-- Under the table, the CPU profile's top cumulative functions, then
-  the top frames under each zone (samples whose stack names the
-  zone), then the trace's running / runnable / blocked per tick with
-  the top blocking and runnable stacks.
+  sum of its children, for each hook that has steps too. That is real
+  time no child zone claims - dispatch, waiting on shard workers, work
+  between zones. A budget that does not print it is hiding it.
+- Under the table, the CPU profile's top cumulative functions; the
+  **process CPU by goroutine owner** (the tick goroutines as one row,
+  then the collector, the session read and write loops, the store:
+  every sample under exactly one owner); the top frames under each
+  zone (the zone's own function and what it calls, never the frames
+  above it); then the trace's running / runnable / blocked per tick
+  with the top blocking and runnable stacks.
 
 ## 4. Reconciliation: the BLIND SPOT lines
 
-Five checks print PASS, FAIL or SKIP with their numbers:
+Six checks print PASS, FAIL or SKIP with their numbers:
 
 - (a) the phases sum to `phase:total` within 2%;
-- (b) the trace's running time per tick for the tick goroutines
-  agrees with the zones' sum within 15%;
+- (b) the trace's on-tick wall time per tick for the tick goroutines
+  (running, runnable and blocked together) agrees within 15% with the
+  zones over the trace's own window. The zones are wall time: a tick
+  waiting for a lock is inside its zones for that wait. Comparing the
+  running time alone failed every capture whose tick contended a lock;
 - (c) CPU per tick from the profile agrees with the trace's running
   time within 15%;
 - (d) runnable and blocked time per tick are reported, with the top
   stacks (this is the check that would have caught the 27 ms misread:
   scheduler latency is not runnable wait);
-- (e) children never exceed their parent.
+- (e) children never exceed their parent;
+- (f) no container leaves more than a tenth of itself (and more than
+  1 ms a tick) to its unattributed row. A hook whose steps leave more
+  is a hole in the ledger: the fix is a step around the unclaimed
+  work, not a wider tolerance.
 
 Every FAIL prints as a **BLIND SPOT** line naming the two disagreeing
 sources and both numbers. The tool never picks a winner: a

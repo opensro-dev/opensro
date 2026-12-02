@@ -29,6 +29,7 @@ import {
 	PET_SHIELD_BURST_SOUND
 } from "@/engine/foundation/animation/sound-selectors";
 import { trimToEffectBudget } from "@/engine/foundation/animation/effect-room";
+import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import {
 	petGearChainDelay,
 	WOLF_EFFECT_MAX_PARTS,
@@ -431,6 +432,42 @@ export function createCharacterEffects(
 	}
 	const impactIndexes = new Map<number, ReadonlyMap<string, number>>();
 	const seen = new Set<string>(), active = new Map<number, EffectVisual>(), unsupported = new Set<string>();
+	// The actor last pushed for a visual whose other fields come from its
+	// holder's pose (system and persistent visuals): while that pose object
+	// holds, the same actor is pushed again and its time travels in the
+	// frame's clock table (actor-clock.ts). Keyed by the record that owns
+	// the visual, so a retired visual takes its entry with it.
+	const keptByPose = new WeakMap<object, { actor: CharacterActor; pose: CharacterActor["pose"]; }>();
+	// The same, for an attached visual: its pose is rebuilt from its anchor
+	// each frame, so the anchor's values are what is compared, with the
+	// release fields that share the copy.
+	const keptAttached = new WeakMap<object, {
+		actor: CharacterActor;
+		regionId: number;
+		x: number;
+		y: number;
+		z: number;
+		yaw: number;
+		opacity: number | undefined;
+		loop: boolean | undefined;
+		emissionEnd: number | undefined;
+	}>();
+	// The same, for a visual's auxiliary: its release fields are the copy.
+	const keptAuxiliary = new WeakMap<object, {
+		actor: CharacterActor;
+		loop: boolean;
+		emissionEnd: number | undefined;
+		opacity: number | undefined;
+	}>();
+	// The same, for a registered attached visual and an item-effect host:
+	// the copy is the holder's pose object with the release fields.
+	const keptByOwnerPose = new WeakMap<object, {
+		actor: CharacterActor;
+		pose: CharacterActor["pose"];
+		loop: boolean | undefined;
+		emissionEnd: number | undefined;
+		opacity: number | undefined;
+	}>();
 	const correctionCarry = createCorrectionCarry();
 	const pendingTriggers = new Map<string, EffectTrigger>();
 	// Effects the budget turned away since the last takeBudget, and the
@@ -1231,7 +1268,11 @@ export function createCharacterEffects(
 			// The frame's drawn poses (presentation-poses.ts). The local
 			// player's anchors sit on the body as drawn; absent in direct
 			// test drives, which keep anchoring on gameplay.pose as before.
-			drawnPoses?: ReadonlyMap<number, Pose>
+			drawnPoses?: ReadonlyMap<number, Pose>,
+			// The frame's clock table (actor-clock.ts): republished visuals
+			// publish their times into it. Absent in direct test drives,
+			// which read the copies' own fields as before.
+			clocks?: FrameClocks
 		) {
 			/*
 			================
@@ -2971,7 +3012,12 @@ export function createCharacterEffects(
 						}
 						child.actors = child.actors.filter( v => now - v.at < v.life );
 						for ( const visual of child.actors ) {
-							result.push( { ...visual.actor, time: Math.max( 0, now - visual.at ) } );
+							// Only its time moves: the stored actor is pushed
+							// again, its clock in the frame's table.
+							if ( clocks ) {
+								clocks.set( visual.actor, { time: Math.max( 0, now - visual.at ) } );
+								result.push( visual.actor );
+							} else result.push( { ...visual.actor, time: Math.max( 0, now - visual.at ) } );
 						}
 					}
 					row.children = row.children.filter( c => c.stages.size < stages.length || c.actors.length );
@@ -2980,16 +3026,47 @@ export function createCharacterEffects(
 						continue;
 					}
 					if ( host ) {
-						result.push( {
-							gid: row.hostGid,
-							model: host.glb,
-							clip: host.clips[0] ?? "",
-							time: Math.max( 0, now - row.clock.started ),
-							loop: host.clipLoop,
-							pose: base,
-							pickable: false,
-							scale: 1
-						} );
+						if ( !clocks ) {
+							result.push( {
+								gid: row.hostGid,
+								model: host.glb,
+								clip: host.clips[0] ?? "",
+								time: Math.max( 0, now - row.clock.started ),
+								loop: host.clipLoop,
+								pose: base,
+								pickable: false,
+								scale: 1
+							} );
+						} else {
+							// While the host pose object holds, only the
+							// host's time moves: the built actor is pushed
+							// again, its clock in the frame's table.
+							let kept = keptByOwnerPose.get( row );
+							if (
+								!kept || kept.pose !== base || kept.actor.model !== host.glb ||
+								kept.actor.clip !== (host.clips[0] ?? "") || kept.loop !== host.clipLoop
+							) {
+								kept = {
+									pose: base,
+									loop: host.clipLoop,
+									emissionEnd: undefined,
+									opacity: undefined,
+									actor: {
+										gid: row.hostGid,
+										model: host.glb,
+										clip: host.clips[0] ?? "",
+										time: 0,
+										loop: host.clipLoop,
+										pose: base,
+										pickable: false,
+										scale: 1
+									}
+								};
+								keptByOwnerPose.set( row, kept );
+							}
+							clocks.set( kept.actor, { time: Math.max( 0, now - row.clock.started ) } );
+							result.push( kept.actor );
+						}
 					}
 				}
 				// 777670 -> 8df220: transient system records share authored
@@ -3039,7 +3116,23 @@ export function createCharacterEffects(
 						continue;
 					}
 					for ( const visual of remaining ) {
-						result.push( { ...visual.actor, pose: owner.pose, time: age, loop: false } );
+						if ( !clocks ) {
+							result.push( { ...visual.actor, pose: owner.pose, time: age, loop: false } );
+							continue;
+						}
+						// While the holder's pose object holds, only the time
+						// moves: the built actor is pushed again, its clock
+						// in the frame's table.
+						let kept = keptByPose.get( visual );
+						if ( !kept || kept.pose !== owner.pose ) {
+							kept = {
+								pose: owner.pose,
+								actor: { ...visual.actor, pose: owner.pose, time: 0, loop: false }
+							};
+							keptByPose.set( visual, kept );
+						}
+						clocks.set( kept.actor, { time: age } );
+						result.push( kept.actor );
 					}
 				}
 				if ( catalog && models ) {
@@ -3354,16 +3447,48 @@ export function createCharacterEffects(
 											visual.released !== undefined && visual.actor.loop && period ?
 										Math.floor( (visual.released - visual.started) / period ) * period :
 										0;
-								result.push( {
-									...visual.actor,
-									pose: owner.pose,
-									time: Math.max( 0, now - visual.started - cycle ),
-									loop: visual.released === undefined && visual.actor.loop,
-									emissionEnd: visual.released === undefined || !visual.actor.loop ?
+								const heldLoop = visual.released === undefined && visual.actor.loop,
+									heldEmissionEnd = visual.released === undefined || !visual.actor.loop ?
 										undefined :
-										visual.released - visual.started - cycle,
-									opacity: visual.opacity
-								} );
+										visual.released - visual.started - cycle;
+								if ( !clocks ) {
+									result.push( {
+										...visual.actor,
+										pose: owner.pose,
+										time: Math.max( 0, now - visual.started - cycle ),
+										loop: heldLoop,
+										emissionEnd: heldEmissionEnd,
+										opacity: visual.opacity
+									} );
+								} else {
+									// While the holder's pose object and the
+									// release fields hold, only the time
+									// moves: the built actor is pushed again,
+									// its clock in the frame's table.
+									let kept = keptByOwnerPose.get( visual );
+									if (
+										!kept || kept.pose !== owner.pose || kept.loop !== heldLoop ||
+										kept.emissionEnd !== heldEmissionEnd || kept.opacity !== visual.opacity
+									) {
+										kept = {
+											pose: owner.pose,
+											loop: heldLoop,
+											emissionEnd: heldEmissionEnd,
+											opacity: visual.opacity,
+											actor: {
+												...visual.actor,
+												pose: owner.pose,
+												time: 0,
+												loop: heldLoop,
+												emissionEnd: heldEmissionEnd,
+												opacity: visual.opacity
+											}
+										};
+										keptByOwnerPose.set( visual, kept );
+									}
+									clocks.set( kept.actor, { time: Math.max( 0, now - visual.started - cycle ) } );
+									result.push( kept.actor );
+								}
 							}
 						}
 						if ( row.stopped && !row.visuals.length ) {
@@ -3806,18 +3931,48 @@ export function createCharacterEffects(
 							) * period :
 							0;
 					const opacity = command?.opacity ?? family?.opacity ?? visual.actor.opacity;
-					result.push( {
-						...visual.actor,
-						pose,
-						time: Math.max( 0, elapsed - cycle ),
-						loop: command?.released !== undefined ? false : visual.actor.loop,
-						opacity,
-						emissionEnd: command?.released !== undefined && command.loop ?
+					const loop = command?.released !== undefined ? false : visual.actor.loop,
+						emissionEnd = command?.released !== undefined && command.loop ?
 							Math.max( 0, command.released - (visualStarts.get( gid ) ?? visual.actor.time) - cycle ) :
 							family?.end && family.stopEmission ?
 							Math.max( 0, family.end.at - (visualStarts.get( gid ) ?? visual.actor.time) ) :
-							undefined
-					} );
+							undefined;
+					if ( !clocks ) {
+						result.push( {
+							...visual.actor,
+							pose,
+							time: Math.max( 0, elapsed - cycle ),
+							loop,
+							opacity,
+							emissionEnd
+						} );
+					} else {
+						// The pose is rebuilt from the anchor each frame; while
+						// its values and the release fields hold, only the time
+						// moves: the built actor is pushed again, its clock in
+						// the frame's table.
+						let kept = keptAttached.get( visual );
+						if (
+							!kept || kept.regionId !== pose.regionId || kept.x !== pose.x || kept.y !== pose.y ||
+							kept.z !== pose.z || kept.yaw !== pose.yaw || kept.opacity !== opacity ||
+							kept.loop !== loop || kept.emissionEnd !== emissionEnd
+						) {
+							kept = {
+								regionId: pose.regionId,
+								x: pose.x,
+								y: pose.y,
+								z: pose.z,
+								yaw: pose.yaw,
+								opacity,
+								loop,
+								emissionEnd,
+								actor: { ...visual.actor, pose, time: 0, loop, opacity, emissionEnd }
+							};
+							keptAttached.set( visual, kept );
+						}
+						clocks.set( kept.actor, { time: Math.max( 0, elapsed - cycle ) } );
+						result.push( kept.actor );
+					}
 					for ( const auxiliary of visual.auxiliary ?? [] ) {
 						if ( auxiliary.expired || !ready( auxiliary.actor.model ) ) continue;
 						auxiliary.started ??= now;
@@ -3827,13 +3982,41 @@ export function createCharacterEffects(
 								period ?
 							Math.floor( Math.max( 0, end - auxiliary.started ) / period ) * period :
 							0;
-						result.push( {
-							...auxiliary.actor,
-							time: Math.max( 0, now - auxiliary.started - cycle ),
-							loop: end === undefined,
-							emissionEnd: end !== undefined ? Math.max( 0, end - auxiliary.started - cycle ) : undefined,
-							opacity: auxiliary.opacity
-						} );
+						const auxLoop = end === undefined,
+							auxEmissionEnd = end !== undefined ?
+								Math.max( 0, end - auxiliary.started - cycle ) :
+								undefined;
+						if ( !clocks ) {
+							result.push( {
+								...auxiliary.actor,
+								time: Math.max( 0, now - auxiliary.started - cycle ),
+								loop: auxLoop,
+								emissionEnd: auxEmissionEnd,
+								opacity: auxiliary.opacity
+							} );
+						} else {
+							let kept = keptAuxiliary.get( auxiliary );
+							if (
+								!kept || kept.loop !== auxLoop || kept.emissionEnd !== auxEmissionEnd ||
+								kept.opacity !== auxiliary.opacity
+							) {
+								kept = {
+									loop: auxLoop,
+									emissionEnd: auxEmissionEnd,
+									opacity: auxiliary.opacity,
+									actor: {
+										...auxiliary.actor,
+										time: 0,
+										loop: auxLoop,
+										emissionEnd: auxEmissionEnd,
+										opacity: auxiliary.opacity
+									}
+								};
+								keptAuxiliary.set( auxiliary, kept );
+							}
+							clocks.set( kept.actor, { time: Math.max( 0, now - auxiliary.started - cycle ) } );
+							result.push( kept.actor );
+						}
 					}
 				}
 				for ( const gid of visualStarts.keys() ) if ( !active.has( gid ) ) visualStarts.delete( gid );
@@ -3844,7 +4027,17 @@ export function createCharacterEffects(
 					for ( const actor of row.actors ) if ( !ready( actor.model ) ) admitted = false;
 					if ( !admitted ) continue;
 					for ( const actor of row.actors ) {
-						result.push( { ...actor, pose: owner.pose, time: Math.max( 0, now - row.started ) } );
+						if ( !clocks ) {
+							result.push( { ...actor, pose: owner.pose, time: Math.max( 0, now - row.started ) } );
+							continue;
+						}
+						let kept = keptByPose.get( actor );
+						if ( !kept || kept.pose !== owner.pose ) {
+							kept = { pose: owner.pose, actor: { ...actor, pose: owner.pose, time: 0 } };
+							keptByPose.set( actor, kept );
+						}
+						clocks.set( kept.actor, { time: Math.max( 0, now - row.started ) } );
+						result.push( kept.actor );
 					}
 				}
 				// Attack pet Challenging Roar I / II / III (action 16 / 17 / 18 on COS):
@@ -4195,7 +4388,9 @@ export function createCharacterEffects(
 			blood: readonly [string | null, string | null] | undefined,
 			bloodEnabled: boolean,
 			now: number,
-			ready?: ( path: string ) => boolean
+			ready?: ( path: string ) => boolean,
+			// The frame's clock table (actor-clock.ts), as in step.
+			clocks?: FrameClocks
 		) {
 			const result: CharacterActor[] = [];
 			const record = catalog?.[String( skill )],
@@ -4233,7 +4428,13 @@ export function createCharacterEffects(
 				} );
 				if ( ready?.( model.glb ) ) {
 					visualStarts.set( id, now );
-					result.push( { ...active.get( id )!.actor, time: 0 } );
+					// Born this frame: the stored actor itself, at time zero
+					// in the frame's table.
+					if ( clocks ) {
+						const born = active.get( id )!.actor;
+						clocks.set( born, { time: 0 } );
+						result.push( born );
+					} else result.push( { ...active.get( id )!.actor, time: 0 } );
 				}
 			}
 			spawn( resource );

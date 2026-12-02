@@ -23,6 +23,7 @@ async function load( entry ) {
 	return import( sourceFileUrl( entry ).href );
 }
 const { createDockPreview } = await load( "src/engine/runtime/characters/dock-preview.ts" );
+const { actorClock } = await load( "src/engine/foundation/animation/actor-clock.ts" );
 const { createModelEmission } = await load( "src/engine/foundation/animation/model-emission.ts" );
 const { createSceneryEmission } = await load( "src/engine/foundation/animation/scenery-emission.ts" );
 const { equipmentSocket } = await load( "src/engine/foundation/animation/equipment-sockets.ts" );
@@ -301,10 +302,10 @@ test("the dock dresses the shard's suit looks, as the world does (#4128)", () =>
 test("the glow keeps its emitter across dock frames", () => {
 	const dock = createDock();
 	const first = glowsOf( dock.frame( 10, RARE_SWORD ) )[0];
+	assert.equal( actorClock( first, dock.output.displayedClocks ).time, 0 );
 	const later = glowsOf( dock.frame( 12.5, RARE_SWORD ) )[0];
 	assert.equal( later.gid, first.gid );
-	assert.equal( first.time, 0 );
-	assert.equal( later.time, 2.5 );
+	assert.equal( actorClock( later, dock.output.displayedClocks ).time, 2.5 );
 });
 
 test("another rare item starts its own emitter", () => {
@@ -313,7 +314,7 @@ test("another rare item starts its own emitter", () => {
 	const other = glowsOf( dock.frame( 11, OTHER_RARE_SWORD ) )[0];
 	assert.notEqual( other.gid, first.gid );
 	assert.equal( other.model, PROGRAMS + encodeURIComponent( OTHER_GLOW_EFFECT ) );
-	assert.equal( other.time, 0 );
+	assert.equal( actorClock( other, dock.output.displayedClocks ).time, 0 );
 });
 
 test("an unloaded effect program holds neither the glow nor the roster back", () => {

@@ -73,7 +73,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// whole action hook and not only what crossed 100 ms.
 	game.items.Steps.Total = func(name string, elapsed time.Duration) {
 		if ticker != nil {
-			ticker.Zones.AddStep(name, elapsed)
+			ticker.AddStep(name, elapsed)
 		}
 	}
 	// A slow publication-gate hold names its holder there too
@@ -374,6 +374,8 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// Fortress guards and tablet monsters judge players by their
 			// owner guild (target selector 5).
 			SiegeObjectHostile: game.items.SiegeObjectHostile,
+			// And the enemy guild's siege objects at fortress war (#5095).
+			SiegeObjectHostileMonster: game.items.SiegeObjectHostileMonster,
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}

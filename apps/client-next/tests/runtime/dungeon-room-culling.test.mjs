@@ -27,6 +27,7 @@ const { minimapPoseKey } = await import(
 	"../../src/engine/foundation/gameplay/minimap-floor-key.ts"
 );
 const { publishCharacters } = await import( "../../src/engine/runtime/characters/presentation-finalize.ts" );
+const { createRepublisher } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
 const DUNGEON = 0x8001, OUTDOOR = 25000, WEST_ROOM = 3, EAST_ROOM = 4, DOOR_X = 500;
 const roomAt = x => x < DOOR_X ? WEST_ROOM : EAST_ROOM;
@@ -324,6 +325,7 @@ test("publishCharacters publishes selected actors without a second room-culling 
 		gameplay: { navigationBlock: WEST_ROOM },
 		next: new Map( [ 1, 2 ].map( gid => [ gid, { gid, model: "m" + gid, blindable: gid === 2 } ] ) ),
 		clocks: new Map(),
+		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld: true,
 		modelParticles: 0
@@ -353,6 +355,7 @@ test("publishCharacters drops the /hideme local player's body", () => {
 		gameplay: undefined,
 		next: new Map( [ 1, 2 ].map( gid => [ gid, { gid, model: "m" + gid } ] ) ),
 		clocks: new Map(),
+		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld: false,
 		modelParticles: 0

@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,53 +27,20 @@ import (
 	"strings"
 )
 
-// Reconciliation tolerances (named, per #2824): the phase sum must
-// land on phase:total within phaseTolerance; the trace and profile
-// reads of running time must agree with the zones and each other
-// within crossTolerance.
+// How much of each profile read the budget prints. The reconciliation's
+// tolerances live with the checks (checks.go).
 const (
-	phaseTolerance = 0.02
-	crossTolerance = 0.15
-	// childTolerance is float dust for the children-vs-parent check:
-	// children are sub-spans of the parent measured on the same
-	// clock, so any real excess is a ledger bug, not noise.
-	childTolerance = 0.001
-	// hooksChildTolerance is the one wider allowance: each hook is
-	// timed by its own span inside phase:hooks, so the hooks' sum
-	// legitimately exceeds the parent by the per-hook timer overhead
-	// (a few percent across dozens of hooks). Only the phase:hooks
-	// breach uses it (#3103).
-	hooksChildTolerance = 0.03
-	topFramesPerZone    = 3
-	topFuncsOverall     = 15
+	topFramesPerZone = 3
+	topFuncsOverall  = 15
+	// topOwners is how many goroutine owners the process CPU read names
+	// before it folds the rest into one row.
+	topOwners   = 8
+	otherOwners = "(every other owner)"
 )
 
-/*
-================
-zoneRow
-
-One printed row of the nested table.
-================
-*/
-type zoneRow struct {
-	Key       string
-	Depth     int
-	MsPerTick float64
-	Children  []*zoneRow
-}
-
-/*
-================
-check
-
-One reconciliation verdict, printed and carried into budget.json.
-================
-*/
-type check struct {
-	Name   string `json:"name"`
-	Status string `json:"status"` // PASS, FAIL or SKIP
-	Detail string `json:"detail"`
-}
+// tickEntryPattern gathers a whole-tick phase's frames: everything under
+// the tick's entries.
+var tickEntryPattern = regexp.MustCompile(`Ticker\)\.(runScheduledTick|runDivision)`)
 
 /*
 ================
@@ -128,6 +94,10 @@ type budget struct {
 		Gap    float64 `json:"gap_ms_per_tick"`
 	} `json:"targets,omitempty"`
 	ProfileTop []funcTime `json:"profile_top,omitempty"`
+	// ProcessCPU is the whole process's CPU by goroutine owner, in
+	// ms/tick, and WriteWaits the window's read of the wait histograms.
+	ProcessCPU []funcTime            `json:"process_cpu_by_owner,omitempty"`
+	WriteWaits map[string]waitWindow `json:"write_waits,omitempty"`
 	Trace      *struct {
 		Goroutines        int     `json:"goroutines"`
 		RunningMsPerTick  float64 `json:"running_ms_per_tick"`
@@ -185,109 +155,6 @@ func sumKeys(zones map[string]float64, keys []string) float64 {
 
 /*
 ================
-buildTable
-
-The nested table: phases under phase:total; divisions (with the
-sub-steps that run inside them) under phase:divisions; hooks (with
-the action steps that run inside them) under phase:hooks. Every
-container gets an explicit unattributed row - parent minus children -
-so time no child claims is printed, never absorbed. Subs and steps
-are global ledger keys (they name a sub-step, not a division or
-hook), so they nest under their container as a group.
-================
-*/
-func buildTable(zones map[string]float64) []*zoneRow {
-	row := func(key string, depth int, ms float64) *zoneRow {
-		return &zoneRow{Key: key, Depth: depth, MsPerTick: ms}
-	}
-	var roots []*zoneRow
-
-	phaseKeys := sortedZoneKeys(zones, "phase")
-	divisionKeys := sortedZoneKeys(zones, "division")
-	subKeys := sortedZoneKeys(zones, "sub")
-	hookKeys := sortedZoneKeys(zones, "hook")
-	stepKeys := sortedZoneKeys(zones, "step")
-
-	total, hasTotal := zones["phase:total"]
-	phaseSum := 0.0
-	var phaseRows []*zoneRow
-	for _, key := range phaseKeys {
-		if key == "phase:total" {
-			continue
-		}
-		phaseSum += zones[key]
-		switch key {
-		case "phase:divisions":
-			divRow := row(key, 1, zones[key])
-			divSum := sumKeys(zones, divisionKeys)
-			for _, dk := range divisionKeys {
-				divRow.Children = append(divRow.Children, row(dk, 2, zones[dk]))
-			}
-			divRow.Children = append(divRow.Children, row("unattributed (divisions)", 2, zones[key]-divSum))
-			subSum := sumKeys(zones, subKeys)
-			for _, sk := range subKeys {
-				divRow.Children = append(divRow.Children, row(sk, 2, zones[sk]))
-			}
-			if len(subKeys) > 0 {
-				divRow.Children = append(divRow.Children, row("unattributed (sub-steps)", 2, divSum-subSum))
-			}
-			phaseRows = append(phaseRows, divRow)
-		case "phase:hooks":
-			hookRow := row(key, 1, zones[key])
-			hookSum := sumKeys(zones, hookKeys)
-			for _, hk := range hookKeys {
-				hookRow.Children = append(hookRow.Children, row(hk, 2, zones[hk]))
-			}
-			hookRow.Children = append(hookRow.Children, row("unattributed (hooks)", 2, zones[key]-hookSum))
-			stepSum := sumKeys(zones, stepKeys)
-			for _, sk := range stepKeys {
-				hookRow.Children = append(hookRow.Children, row(sk, 2, zones[sk]))
-			}
-			if len(stepKeys) > 0 {
-				hookRow.Children = append(hookRow.Children, row("unattributed (steps)", 2, hookSum-stepSum))
-			}
-			phaseRows = append(phaseRows, hookRow)
-		default:
-			phaseRows = append(phaseRows, row(key, 1, zones[key]))
-		}
-	}
-	if hasTotal {
-		root := row("phase:total", 0, total)
-		root.Children = append(root.Children, phaseRows...)
-		root.Children = append(root.Children, row("unattributed (phases)", 1, total-phaseSum))
-		roots = append(roots, root)
-	} else {
-		roots = append(roots, phaseRows...)
-		// No phase container recorded: show the groups flat.
-		for _, key := range divisionKeys {
-			roots = append(roots, row(key, 0, zones[key]))
-		}
-		for _, key := range subKeys {
-			roots = append(roots, row(key, 0, zones[key]))
-		}
-		for _, key := range hookKeys {
-			roots = append(roots, row(key, 0, zones[key]))
-		}
-		for _, key := range stepKeys {
-			roots = append(roots, row(key, 0, zones[key]))
-		}
-	}
-	known := map[string]bool{"phase": true, "division": true, "sub": true, "hook": true, "step": true}
-	var other []string
-	for key := range zones {
-		if kind, _ := splitZoneKey(key); !known[kind] {
-			other = append(other, key)
-		}
-	}
-	sort.Strings(other)
-	for _, key := range other {
-		roots = append(roots, row(key, 0, zones[key]))
-	}
-	return roots
-}
-
-/*
-================
 flattenRows
 ================
 */
@@ -300,155 +167,22 @@ func flattenRows(rows []*zoneRow, out *[]*zoneRow) {
 
 /*
 ================
-within
-
-Relative agreement: |a-b| within tol of the larger read.
-================
-*/
-func within(a, b, tol float64) bool {
-	scale := math.Max(math.Abs(a), math.Abs(b))
-	if scale == 0 {
-		return true
-	}
-	return math.Abs(a-b)/scale <= tol
-}
-
-/*
-================
-reconcile
-
-The five reconciliation reads (#2824). Every FAIL becomes a BLIND
-SPOT line naming the two disagreeing sources and both numbers; a
-missing source is a SKIP, never a silent pass.
-================
-*/
-func reconcile(m *measurements) []check {
-	var checks []check
-	fail := func(name, format string, args ...any) check {
-		return check{Name: name, Status: "FAIL", Detail: "BLIND SPOT: " + name + ": " + fmt.Sprintf(format, args...)}
-	}
-	pass := func(name, format string, args ...any) check {
-		return check{Name: name, Status: "PASS", Detail: fmt.Sprintf(format, args...)}
-	}
-	skip := func(name, why string) check {
-		return check{Name: name, Status: "SKIP", Detail: why}
-	}
-
-	zones := m.zones
-	// (a) the phases sum to phase:total.
-	if total, ok := zones["phase:total"]; ok {
-		sum := 0.0
-		for _, key := range sortedZoneKeys(zones, "phase") {
-			if key != "phase:total" {
-				sum += zones[key]
-			}
-		}
-		name := "phases sum to phase:total (metrics zones)"
-		if within(sum, total, phaseTolerance) {
-			checks = append(checks, pass(name, "sum of phases %.3f ms/tick vs phase:total %.3f ms/tick (within %.0f%%)", sum, total, phaseTolerance*100))
-		} else {
-			checks = append(checks, fail(name, "metrics zones disagree with themselves: sum of phases %.3f ms/tick vs phase:total %.3f ms/tick (tolerance %.0f%%)", sum, total, phaseTolerance*100))
-		}
-	} else {
-		checks = append(checks, skip("phases sum to phase:total (metrics zones)", "no phase:total in tick_zones (server build predates the zone ledger, or no zones in the window)"))
-	}
-
-	zoneSum, zoneSumOK := zones["phase:total"]
-	if !zoneSumOK {
-		zoneSum = sumKeys(zones, sortedZoneKeys(zones, "phase"))
-		zoneSumOK = len(zones) > 0
-	}
-
-	// (b) trace running vs zones.
-	name := "trace running vs metrics zones"
-	if m.trace != nil && zoneSumOK && m.traceTick > 0 {
-		tracePerTick := m.trace.runningMs() / float64(m.traceTick)
-		if within(tracePerTick, zoneSum, crossTolerance) {
-			checks = append(checks, pass(name, "trace tick goroutines ran %.3f ms/tick vs zones %.3f ms/tick (within %.0f%%)", tracePerTick, zoneSum, crossTolerance*100))
-		} else {
-			checks = append(checks, fail(name, "execution trace says the tick goroutines ran %.3f ms/tick but metrics zones sum to %.3f ms/tick (tolerance %.0f%%)", tracePerTick, zoneSum, crossTolerance*100))
-		}
-	} else {
-		checks = append(checks, skip(name, "needs both an execution trace and tick_zones in the window"))
-	}
-
-	// (c) profile CPU vs trace running: both sides are the tick
-	// goroutines. The rest of the process (session loops, store lanes,
-	// the collector) is reported beside it, never compared.
-	name = "profile CPU vs trace running"
-	if m.cpu != nil && m.trace != nil && m.cpuTicks > 0 && m.traceTick > 0 {
-		cpuPerTick := m.cpu.tickMs() / float64(m.cpuTicks)
-		offTick := (m.cpu.totalMs() - m.cpu.tickMs()) / float64(m.cpuTicks)
-		tracePerTick := m.trace.runningMs() / float64(m.traceTick)
-		if within(cpuPerTick, tracePerTick, crossTolerance) {
-			checks = append(checks, pass(name, "CPU profile on the tick goroutines %.3f ms/tick vs trace running %.3f ms/tick (within %.0f%%); the rest of the process used %.3f ms/tick", cpuPerTick, tracePerTick, crossTolerance*100, offTick))
-		} else {
-			checks = append(checks, fail(name, "CPU profile measured %.3f ms/tick of CPU on the tick goroutines but the execution trace ran them %.3f ms/tick (tolerance %.0f%%) - one of the two is being misread", cpuPerTick, tracePerTick, crossTolerance*100))
-		}
-	} else {
-		checks = append(checks, skip(name, "needs both a CPU profile and an execution trace"))
-	}
-
-	// (d) runnable and blocked, reported with their top stacks.
-	name = "runnable and blocked (trace report)"
-	if m.trace != nil && m.traceTick > 0 {
-		checks = append(checks, pass(name, "tick goroutines: runnable %.3f ms/tick, blocked %.3f ms/tick over %d ticks (%d tick goroutines; the wait between ticks, %.3f ms/tick, is not counted as blocked)",
-			m.trace.RunnableMs/float64(m.traceTick), m.trace.BlockedMs/float64(m.traceTick), m.traceTick, m.trace.Goroutines, m.trace.IdleMs/float64(m.traceTick)))
-	} else {
-		checks = append(checks, skip(name, "no execution trace in the capture"))
-	}
-
-	// (e) children never exceed their parent.
-	name = "children within parents (metrics zones)"
-	if len(zones) > 0 {
-		var breaches []string
-		breach := func(parent string, parentMs float64, children []string, tolerance float64) {
-			sum := sumKeys(zones, children)
-			if sum > parentMs*(1+tolerance) {
-				breaches = append(breaches, fmt.Sprintf("children of %s sum to %.3f ms/tick, above the parent's %.3f ms/tick (tolerance %.0f%%)", parent, sum, parentMs, tolerance*100))
-			}
-		}
-		if total, ok := zones["phase:total"]; ok {
-			var phases []string
-			for _, key := range sortedZoneKeys(zones, "phase") {
-				if key != "phase:total" {
-					phases = append(phases, key)
-				}
-			}
-			breach("phase:total", total, phases, childTolerance)
-		}
-		if divisions, ok := zones["phase:divisions"]; ok {
-			breach("phase:divisions", divisions, sortedZoneKeys(zones, "division"), childTolerance)
-			breach("the divisions (sub-steps)", sumKeys(zones, sortedZoneKeys(zones, "division")), sortedZoneKeys(zones, "sub"), childTolerance)
-		}
-		if hooks, ok := zones["phase:hooks"]; ok {
-			breach("phase:hooks", hooks, sortedZoneKeys(zones, "hook"), hooksChildTolerance)
-			breach("the hooks (steps)", sumKeys(zones, sortedZoneKeys(zones, "hook")), sortedZoneKeys(zones, "step"), childTolerance)
-		}
-		if len(breaches) == 0 {
-			checks = append(checks, pass(name, "every container's children fit inside it (phase:hooks children allowed %.0f%% over for per-hook timer overhead)", hooksChildTolerance*100))
-		} else {
-			checks = append(checks, fail(name, "metrics zones disagree with themselves: %s", strings.Join(breaches, "; ")))
-		}
-	} else {
-		checks = append(checks, skip(name, "no tick_zones in the window"))
-	}
-	return checks
-}
-
-/*
-================
 zonePattern
 
 The function regex a zone's CPU frames are gathered under: the zone
-name as it appears in server function names; the whole-tick phases
-gather under the tick entries.
+name as it appears in server function names (a step's own name, without
+the hook its key carries); the whole-tick phases gather under the tick
+entries.
 ================
 */
 func zonePattern(key string) *regexp.Regexp {
 	kind, name := splitZoneKey(key)
-	if kind == "phase" {
-		return regexp.MustCompile(`Ticker\)\.(runScheduledTick|runDivision)`)
+	if kind == zoneKindPhase {
+		return tickEntryPattern
+	}
+	// A step's key carries its hook; its functions carry the step's name.
+	if _, step, owned := strings.Cut(name, zoneOwnerSeparator); kind == zoneKindStep && owned {
+		name = step
 	}
 	if name == "" {
 		return nil
@@ -539,8 +273,9 @@ func analyzeDir(dir, targetsPath string, w io.Writer) (int, error) {
 	fmt.Fprintf(w, "window: %d ticks, %.1f ms of tick wall (%.3f ms/tick mean), allocation %.0f bytes/tick, live sessions %d -> %d\n",
 		m.overall.Ticks, m.overall.WallMs, m.overall.MeanMsPerTick, m.overall.AllocBytesTick, m.overall.SessionsFrom, m.overall.SessionsTo)
 	fmt.Fprintf(w, "windows for profile and trace: cpu %d ticks, trace %d ticks\n\n", m.cpuTicks, m.traceTick)
+	printWaits(w, m.overall)
 
-	rows := buildTable(m.zones)
+	rows := newZoneTree(m.zones).rows()
 	var flat []*zoneRow
 	flattenRows(rows, &flat)
 	if len(flat) > 0 {
@@ -561,10 +296,11 @@ func analyzeDir(dir, targetsPath string, w io.Writer) (int, error) {
 			fmt.Fprintf(w, "  %9.3f ms/tick  %s\n", ft.Ms/float64(m.cpuTicks), ft.Func)
 		}
 		fmt.Fprintln(w)
+		printOwners(w, m.cpu, m.cpuTicks)
 		if len(flat) > 0 {
-			fmt.Fprintln(w, "top frames under each zone (cumulative, samples whose stack names the zone):")
+			fmt.Fprintln(w, "top frames under each zone (cumulative, the zone's own function and what it calls):")
 			for _, r := range flat {
-				if strings.HasPrefix(r.Key, "unattributed") {
+				if strings.HasPrefix(r.Key, unattributedLabel) {
 					continue
 				}
 				pattern := zonePattern(r.Key)
@@ -641,6 +377,10 @@ func analyzeDir(dir, targetsPath string, w io.Writer) (int, error) {
 		for _, ft := range m.cpu.topFuncs(topFuncsOverall) {
 			doc.ProfileTop = append(doc.ProfileTop, funcTime{Func: ft.Func, Ms: ft.Ms / float64(m.cpuTicks)})
 		}
+		doc.ProcessCPU = ownersPerTick(m.cpu, m.cpuTicks)
+	}
+	if len(m.overall.Waits) > 0 {
+		doc.WriteWaits = m.overall.Waits
 	}
 	if m.trace != nil {
 		doc.Trace = &struct {
@@ -687,6 +427,68 @@ func analyzeDir(dir, targetsPath string, w io.Writer) (int, error) {
 		fmt.Fprintf(w, "%d BLIND SPOT line(s) above: the sources disagree and the tool does not pick a winner.\n", blindSpots)
 	}
 	return blindSpots, nil
+}
+
+/*
+================
+printWaits
+
+The window's read of the two waits the tick's write window adds to a
+session's output. pong_wait_ms is the server's share of the ping a
+player reads; a capture that lacks it says so instead of printing
+nothing, because its absence is the blind spot.
+================
+*/
+func printWaits(w io.Writer, win window) {
+	if len(win.Waits) == 0 {
+		fmt.Fprintln(w, "write waits: not in this capture (the server did not serve pong_wait_ms and tick_write_hold_ms yet)")
+		fmt.Fprintln(w)
+		return
+	}
+	fmt.Fprintln(w, "write waits (window; a percentile reads as its bucket's upper bound, the maximum is since boot):")
+	for _, name := range []string{waitPong, waitTickWriteHold} {
+		if wait, ok := win.Waits[name]; ok {
+			fmt.Fprintf(w, "  %-20s %d samples, p50 %.0f ms, p99 %.0f ms, max since boot %.3f ms\n", name, wait.Samples, wait.P50Ms, wait.P99Ms, wait.MaxSinceBootMs)
+		}
+	}
+	fmt.Fprintln(w)
+}
+
+/*
+================
+ownersPerTick
+
+The process CPU by goroutine owner, in ms/tick, the rest folded into one
+last row.
+================
+*/
+func ownersPerTick(cpu *cpuProfile, ticks int64) []funcTime {
+	top, restMs := cpu.byOwner(topOwners)
+	rows := make([]funcTime, 0, len(top)+1)
+	for _, row := range top {
+		rows = append(rows, funcTime{Func: row.Func, Ms: row.Ms / float64(ticks)})
+	}
+	if restMs > 0 {
+		rows = append(rows, funcTime{Func: otherOwners, Ms: restMs / float64(ticks)})
+	}
+	return rows
+}
+
+/*
+================
+printOwners
+
+What the whole process spent its CPU on, by what each goroutine is for.
+The tick goroutines are one row; the others are what the profile check
+calls "the rest of the process".
+================
+*/
+func printOwners(w io.Writer, cpu *cpuProfile, ticks int64) {
+	fmt.Fprintln(w, "process CPU by goroutine owner (ms/tick; every sample is under exactly one owner):")
+	for _, row := range ownersPerTick(cpu, ticks) {
+		fmt.Fprintf(w, "  %9.3f ms/tick  %s\n", row.Ms, row.Func)
+	}
+	fmt.Fprintln(w)
 }
 
 /*

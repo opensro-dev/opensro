@@ -547,7 +547,12 @@ export function createActorMotion( owner: ActorOwner ) {
 				if ( url ) steady = false;
 			}
 		}
-		if ( baseRole !== "stand" || state.clip !== clip ) steady = false;
+		// The role is read from stamped inputs alone (entity, stance,
+		// poseMoving, weapon set); while the clip it selects holds, a walk,
+		// run, sit or death loop advances only its locomotion clock, which
+		// reuse takes again at the frame's time. A clip change is the
+		// state change (started, below) and stays unsteady.
+		if ( state.clip !== clip ) steady = false;
 		if ( state.clip !== clip ) {
 			state.clip = clip;
 			state.started = seconds;

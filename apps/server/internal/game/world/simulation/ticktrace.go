@@ -312,6 +312,22 @@ func (t *Ticker) zone(kind, name string) zoneSpan {
 
 /*
 ================
+Ticker.AddStep
+
+The StepTimer.Total seam (wiring_runtime.go): one step's exact time
+into the zone ledger, under the hook the tick is running. The steps are
+timed on the tick goroutine while their hook's zone is open, so the
+watchdog's running-hook name is that hook; a step timed outside any
+hook keeps a bare name.
+================
+*/
+func (t *Ticker) AddStep(name string, elapsed time.Duration) {
+	hook, _ := t.watch.hookName.Load().(string)
+	t.Zones.AddHookStep(hook, name, elapsed)
+}
+
+/*
+================
 tickTraceZoneName
 
 A zone's name on the Perfetto timeline (#2301), unchanged by the

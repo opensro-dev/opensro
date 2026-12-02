@@ -470,6 +470,42 @@ test("structure repair carries the current target window GID, including no targe
 	);
 });
 
+test("the fortress shock bomb sends the selected target's GID; other TID3 6 items send none", () => {
+	const bomb = flags( 6, 2 ), firework = flags( 6, 1 );
+	assert.deepEqual(
+		cosItemUseTail( bomb, [], { records: [], targetGid: 0x12345678 } ),
+		Uint8Array.of( 0x78, 0x56, 0x34, 0x12 )
+	);
+	const sent = [], gameplay = createGameplay( frame => sent.push( frame ) );
+	gameplay.bootstrap( {
+		refItemSnapshot: [ { refObjId: 19233, typeFlags: bomb }, { refObjId: 4000, typeFlags: firework } ],
+		equipItems: [
+			{ refObjId: 19233, slot: 21, body: [ 33, 75, 0, 0, 3, 0 ] },
+			{ refObjId: 4000, slot: 22, body: [ 160, 15, 0, 0, 1, 0 ] }
+		]
+	} );
+	gameplay.seed( {
+		gid: 1,
+		refObjId: 1,
+		kind: "local-player",
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		name: "Owner"
+	} );
+	// No target selected: the native copy still appends the empty target window's zero.
+	gameplay.command( { kind: "item-use", slot: 21 }, 1, undefined );
+	gameplay.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 21, 2, 0, bomb & 255, bomb >>> 8 ) }, 1 );
+	gameplay.command( { kind: "item-use", slot: 22 }, 2, undefined );
+	assert.deepEqual( sent, [
+		{ opcode: 0x75bd, payload: Uint8Array.of( 21, bomb & 255, bomb >>> 8, 0, 0, 0, 0 ) },
+		{ opcode: 0x75bd, payload: Uint8Array.of( 22, firework & 255, firework >>> 8 ) }
+	] );
+	gameplay.dispose();
+});
+
 test("native guild representative selection survives additional soldiers and removal", () => {
 	const selection = createCosSelection(), records = new Map();
 	const first = { ...pet, gid: 100, band: 5 }, second = { ...first, gid: 101 };

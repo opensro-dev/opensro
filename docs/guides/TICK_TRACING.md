@@ -45,10 +45,11 @@ Open [Perfetto](https://ui.perfetto.dev) and drop the file in (or
 - One track per goroutine: the tick coordinator, one per shard
   worker. Division zones sit on their worker's track, nested in
   time under the coordinator's `phase:divisions`.
-- Zones nest by call: `phase:*` around `hook:*`, `division:<id>`
-  around its sub-steps (`peerVisibility`, `sessionLegs`,
-  `monsterLeg`, ...), and the action hook's steps (the StepTimer
-  names) inside `hook:action`.
+- Zones nest by call: `phase:before_hooks` around `before_hook:*`,
+  `phase:hooks` around `hook:*`, `division:<id>` around its
+  sub-steps (`peerVisibility`, `sessionLegs`, `monsterLeg`, ...),
+  and the action hook's steps (the StepTimer names) inside
+  `hook:action`.
 - Read it the way the counters cannot be read: the wide zone is
   where the tick went; a wide gap with no zone open is time the
   tick spent outside every named span, which is itself the next

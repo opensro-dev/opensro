@@ -592,10 +592,12 @@ func buildItemRef(fields []string, names map[string]string) *ItemRef {
 		ref.SummonLevelThresholds = summonLevelThresholds(ref)
 	}
 	// Desc1 (RefItem+0x2A4) names the skill a scroll (TID3 13) or a
-	// monster mask (TID 3/2/2), or a fortress repair kit, casts.
+	// monster mask (TID 3/2/2), a fortress repair kit or a fortress
+	// shock bomb (3/3/6/2, action/shock_bomb.go) casts.
 	capsule := ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 2 && ref.TypeIDs[2] == 2
 	repair := ref.TypeIDs == [4]int64{3, 3, 1, 10}
-	if (ref.TypeIDs[2] == 13 || capsule || repair) && len(fields) > 119 {
+	shockBomb := ref.TypeIDs == [4]int64{3, 3, 6, 2}
+	if (ref.TypeIDs[2] == 13 || capsule || repair || shockBomb) && len(fields) > 119 {
 		ref.AssociatedSkillCodename = strings.TrimSpace(fields[119])
 	}
 	// The typed equip-requirement columns (see ItemRef field docs). All

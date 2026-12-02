@@ -35,18 +35,32 @@ and its timer; a request without a FixedPosition lands around the character.
 ================
 */
 func (rt *Runtime) SpawnQuestMonster(division string, c *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
+	_, spawned := rt.SpawnQuestMonsterGID(division, c, request)
+	return spawned
+}
+
+/*
+================
+SpawnQuestMonsterGID
+
+SpawnQuestMonster, answering the landed monster's gid for an owner
+that records it (the siege tablet's stored row,
+fortress_siege_objects.go).
+================
+*/
+func (rt *Runtime) SpawnQuestMonsterGID(division string, c *enterworld.Character, request simulation.QuestMonsterSpawn) (uint32, bool) {
 	if rt.Monsters == nil || c == nil || !enterworld.CharacterAlive(c) || c.NativeTeleportMode != 0 {
-		return false
+		return 0, false
 	}
 	lease, admitted := rt.EntryPopulationLease(division, c.Name)
 	if !admitted {
-		return false
+		return 0, false
 	}
 	request.Division, request.Population, request.NowMs = division, lease, rt.Now().UnixMilli()
 	if !request.FixedPosition {
 		request.Position = rt.liveSpawn(simulation.WorldKey(division, c.Name), c, request.NowMs)
 	}
-	return rt.Monsters.SpawnQuestMonster(request)
+	return rt.Monsters.SpawnQuestMonsterGID(request)
 }
 
 /*

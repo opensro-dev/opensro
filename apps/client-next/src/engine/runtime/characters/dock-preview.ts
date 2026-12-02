@@ -20,6 +20,7 @@ import {
 	type DressCatalog
 } from "@/engine/foundation/animation/equipment-appearance";
 import { defaultWearFrozen } from "@/engine/foundation/animation/default-wear-policy";
+import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { createModelEmission } from "@/engine/foundation/animation/model-emission";
 import type { ModelParticle } from "@/engine/foundation/animation/model-particles";
 import { advanceBodyShape, bodyVolumeIndex, type BodyShapeBlend } from "@/engine/foundation/animation/body-shape";
@@ -371,9 +372,19 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 					} );
 				}
 				output.displayed = new Map( actors.map( actor => [ actor.gid, actor ] ) );
-				output.displayedClocks = new Map();
+				// The preview's own frame table: kept particles publish their
+				// time here, and the renderer reads it with the actors.
+				const clocks: FrameClocks = new Map();
+				output.displayedClocks = clocks;
 				actors.push(
-					...modelEmission.step( glowHolders, seconds, resources.ready, CHARACTER_ACTORS - actors.length )
+					...modelEmission.step(
+						glowHolders,
+						seconds,
+						resources.ready,
+						CHARACTER_ACTORS - actors.length,
+						undefined,
+						clocks
+					)
 				);
 				actors.push(
 					...scenery.step(
@@ -384,7 +395,7 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 					)
 				);
 				output.cameraTarget = null;
-				renderer.setCharacterActors( actors );
+				renderer.setCharacterActors( actors, undefined, clocks );
 				resources.retainWanted( actors.map( actor => actor.model ) );
 				return true;
 			}
