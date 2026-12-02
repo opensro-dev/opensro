@@ -279,7 +279,7 @@ export function pythonExecutable() {
  * Interpreter candidates in order: SRO_PYTHON when set, then `py -3` and
  * `python` on Windows, or `python3` and `python` elsewhere (macOS and Linux
  * ship no `py` launcher).
- * @param {string[]} pythonArgs
+ * @param {string[]} requestedArgs the interpreter arguments; a scripts/ program in them runs through core/run.py (pythonScriptArgs)
  * @returns {{ label: string, command: string, args: string[] }[]}
  */
 export function pythonAttempts( requestedArgs ) {

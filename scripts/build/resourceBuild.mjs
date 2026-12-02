@@ -181,7 +181,19 @@ const LANE_MODULES = {
 	fonts: [ "./shared/fontResources.mjs" ],
 	audio: [ "./shared/audioResources.mjs" ],
 	cursors: [ "./cursors.mjs" ],
-	world: [ "./shared/titleResources.mjs", "./world/index.mjs" ]
+	// The modules that define the world lane's steps, not the world/index.mjs
+	// barrel: its export * relays every world builder, so any of them (the
+	// lizard, the animated objects) would move this lane's key.
+	world: [
+		"./shared/titleResources.mjs",
+		"./world/buildTitleWorldRegionResources.mjs",
+		"./world/buildCharacterSelectWorldRegionResources.mjs",
+		"./world/buildCharacterCreateWorldRegionResources.mjs",
+		"./world/buildAuthoredWorldRegionResources.mjs",
+		"./world/buildWorldRegionCatalog.mjs",
+		"./world/buildOutdoorWorldRegionResources.mjs",
+		"./world/assets/buildDungeonResources.mjs"
+	]
 };
 
 /*
