@@ -52,28 +52,42 @@ sro_browser_gw sroingameinfo sroingameinfostart stallnetwork targetmenu title_in
 title_main ui_return ui_return_message ui_return_message_move union worldmapguide worldmapguide_renewal
 """.split())
 
-FACES = ("_focus", "_press", "_disable", "_on", "_off", "_over", "_select")
-UNDER_MENU_BAR_ART = ("interface/underbar/*.ddj",)
-MINIMAP_ART = ("interface/minimap/*.ddj",)
-TARGET_WINDOW_ART = ("interface/ifcommon/window_all.ddj",)
-QUICK_SLOT_ART = ("interface/quick_slot/*.ddj",)
+# Button faces and code-placed HUD paths from the v1.696 interface listing.
+FACES = ("_focus", "_press", "_disable", "_on", "_off", "_over", "_select")  # Available button states.
+UNDER_MENU_BAR_ART = ("interface/underbar/*.ddj",)  # Under-menu bar art.
+MINIMAP_ART = ("interface/minimap/*.ddj",)  # Minimap chrome.
+TARGET_WINDOW_ART = ("interface/ifcommon/window_all.ddj",)  # Target window background.
+QUICK_SLOT_ART = ("interface/quick_slot/*.ddj",)  # Quick-slot art.
+# Icons placed by guide and HUD code.
 GUIDE_ICON_ART = (
 	"icon/etc/summer_event_calendar.ddj", "icon/etc/mecro_0.ddj", "icon/etc/mail_box_black*.ddj",
 	"icon/etc/itemmall_[0-2].ddj", "icon/etc/location_[12].ddj",
 )
+# Buff icons placed by HUD code.
 BUFF_ICON_ART = (
 	"icon/item/etc/mall_buff_0[1-6].ddj", "icon/item/etc/moon_buff*.ddj", "icon/etc/green_battery_buff.ddj",
 	"icon/etc/red_battery_buff.ddj", "icon/etc/event_probability_up.ddj",
 )
-PET_ART = ("interface/pet/*.ddj",)
-TITLE_ART = ("interface/title/*.ddj",)
-MACRO_ART = ("interface/macro/*.ddj",)
+PET_ART = ("interface/pet/*.ddj",)  # Pet window art.
+TITLE_ART = ("interface/title/*.ddj",)  # Title window art.
+MACRO_ART = ("interface/macro/*.ddj",)  # Macro window art.
+# All curated code-placed patterns.
 CODE_PLACED_ART = (
 	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
 	+ PET_ART + TITLE_ART + MACRO_ART
 )
-IMAGE_ROOT = "assets/images/v1696"
-LAYOUT_ROOT = "assets/data/res-ui-v1696"
+# Version-specific image and layout publication roots.
+IMAGE_ROOT = "assets/images/v1696"  # Public image root.
+LAYOUT_ROOT = "assets/data/res-ui-v1696"  # Public .2dt layout root.
+# Archive suffix and broad-selection exclusions; exact chrome is allowed.
+DDJ_SUFFIX = ".ddj"  # Archive image suffix.
+EXCLUDED_ART_PREFIXES = ("interface/worldmap/", "interface/loading")  # Excluded broad selections.
+# Layout archive paths and published filename suffixes.
+RES_UI_ROOT = "res_ui"  # Archive layout folder.
+LAYOUT_SUFFIX = ".2dt"  # Archive layout suffix.
+PNG_SUFFIX = ".png"  # Published image suffix.
+JSON_SUFFIX = ".json"  # Published layout suffix.
+INDEX_FILE = "index.json"  # Publication and source-hash index.
 # Bump when DDJ decoding changes so existing PNGs are decoded again.
 DECODER_VERSION = 1
 
@@ -90,27 +104,61 @@ def art_entries(names, textures, frames, patterns=CODE_PLACED_ART):
 	names = set(names)
 	wanted, missing = set(), set()
 	for item in set(textures) | set(frames):
-		if item.endswith(".ddj"):
-			matches = {item} & names
-		else:
-			matches = {name for name in names if name.startswith(item) and name.endswith(".ddj")}
-			if any(name.startswith(("interface/worldmap/", "interface/loading")) for name in matches):
-				raise SystemExit("Interface art selection includes worldmap or loading art")
+		matches = _named_art_matches(names, item)
 		if not matches:
 			missing.add(item)
 		wanted.update(matches)
-		if item in textures and item.endswith(".ddj") and item in names:
-			wanted.update(
-				item[:-4] + face + ".ddj" for face in FACES if item[:-4] + face + ".ddj" in names
-			)
+		if item in textures and item.endswith(DDJ_SUFFIX) and item in names:
+			wanted.update(_available_faces(item, names))
 	for pattern in patterns:
-		matches = {name for name in names if name.endswith(".ddj") and fnmatch.fnmatchcase(name, pattern)}
+		matches = _pattern_matches(names, pattern)
 		if not matches:
 			raise SystemExit(f"Media.pk2 has no art matching {pattern}")
-		if any(name.startswith(("interface/worldmap/", "interface/loading")) for name in matches):
-			raise SystemExit("Interface art selection includes worldmap or loading art")
+		_refuse_excluded_art(matches)
 		wanted.update(matches)
 	return sorted(wanted), sorted(missing)
+
+
+# ================
+# _available_faces
+#
+# Return only the button faces actually present in the archive.
+# ================
+def _available_faces(item, names):
+	stem = item[:-len(DDJ_SUFFIX)]
+	return {stem + face + DDJ_SUFFIX for face in FACES if stem + face + DDJ_SUFFIX in names}
+
+
+# ================
+# _pattern_matches
+#
+# Match a curated HUD pattern against archive DDJs.
+# ================
+def _pattern_matches(names, pattern):
+	return {name for name in names if name.endswith(DDJ_SUFFIX) and fnmatch.fnmatchcase(name, pattern)}
+
+
+# ================
+# _refuse_excluded_art
+#
+# Broad selections cannot import worldmap or loading art.
+# ================
+def _refuse_excluded_art(matches):
+	if any(name.startswith(EXCLUDED_ART_PREFIXES) for name in matches):
+		raise SystemExit("Interface art selection includes worldmap or loading art")
+
+
+# ================
+# _named_art_matches
+#
+# Exact DDJs are allowed everywhere; prefixes must pass the broad-selection rule.
+# ================
+def _named_art_matches(names, item):
+	if item.endswith(DDJ_SUFFIX):
+		return {item} & names
+	matches = {name for name in names if name.startswith(item) and name.endswith(DDJ_SUFFIX)}
+	_refuse_excluded_art(matches)
+	return matches
 
 
 # ================
@@ -119,7 +167,7 @@ def art_entries(names, textures, frames, patterns=CODE_PLACED_ART):
 # Place the archive path in the version-specific PNG tree.
 # ================
 def public_image(entry):
-	return f"/{IMAGE_ROOT}/{entry[:-4]}.png"
+	return f"/{IMAGE_ROOT}/{entry[:-len(DDJ_SUFFIX)]}{PNG_SUFFIX}"
 
 
 # ================
@@ -174,7 +222,10 @@ def write_json(target, value):
 # ================
 def read_layouts(archive):
 	return [
-		res_ui_layout.read_layout(name, bytes(archive.read(f"res_ui/{name}.2dt")), version=2, lenient=True)
+		res_ui_layout.read_layout(
+			name, bytes(archive.read(f"{RES_UI_ROOT}/{name}{LAYOUT_SUFFIX}")),
+			version=res_ui_layout.LAYOUT_VERSION, lenient=True,
+		)
 		for name in LAYOUTS
 	]
 
@@ -200,14 +251,14 @@ def main(argv=None):
 		textures.update(named)
 		frames.update(framed)
 	entries, missing = art_entries(archive.index, textures, frames)
-	index_path = PUBLIC_ROOT / LAYOUT_ROOT / "index.json"
+	index_path = PUBLIC_ROOT / LAYOUT_ROOT / INDEX_FILE
 	cache = (
 		json.loads(index_path.read_text(encoding="utf-8")).get("sources", {}) if index_path.is_file() else {}
 	)
 	images, sources, decoded = publish_art(archive.read, entries, cache)
 	paths = []
 	for layout in layouts:
-		path = f"/{LAYOUT_ROOT}/{layout['name']}.json"
+		path = f"/{LAYOUT_ROOT}/{layout['name']}{JSON_SUFFIX}"
 		write_json(PUBLIC_ROOT / path.lstrip("/"), layout)
 		paths.append(path)
 	write_json(index_path, {

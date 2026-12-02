@@ -54,9 +54,8 @@ class InterfaceArtTest(unittest.TestCase):
 			([], [], ("interface/worldmap/*.ddj",)),
 			([], [], ("interface/*.ddj",)),
 		):
-			with self.subTest(textures=textures, frames=frames, patterns=patterns):
-				with self.assertRaises(SystemExit):
-					importer.art_entries(names, textures, frames, patterns)
+			with self.subTest(textures=textures, frames=frames, patterns=patterns), self.assertRaises(SystemExit):
+				importer.art_entries(names, textures, frames, patterns)
 		loading = {"interface/loading_screen.ddj"}
 		self.assertEqual(importer.art_entries(loading, list(loading), [], ())[0], sorted(loading))
 		with self.assertRaises(SystemExit):

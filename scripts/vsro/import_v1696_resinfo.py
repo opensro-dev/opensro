@@ -41,13 +41,20 @@ ifsecretroom ifstallnetwork iftargetwindow iftaxmanagement iftimedrivenwnd iftim
 iftradeinfoquotationslot iftw_commonenemy iftw_jobplayer iftw_jobplayer_trijob2 iftw_player iftw_specialmob
 ifwholechat pscharacterselect psmission pstitle
 """.split())
+# Keys referenced directly by HUD and window code.
 EXTRA_TEXT_KEYS = tuple("""
 UIIT_STT_SKILLPOINT UIIT_STT_ADD_QUICKSLOT_LOCK UIIT_STT_TOGGLE_PARTY UIIT_STT_TOGGLE_PARTYMATCH
 UIIT_STT_TOGGLE_GUILD UIIT_CTL_TC_SHORTKEY_L UIIT_STT_TC_MACHING_TITLE UIIT_STT_TOGGLE_ACTION
 UIIT_STT_TOGGLE_COMMUNITY UIIT_STT_TOGGLE_QUEST UIIT_STT_TOGGLE_ENCHANT UIIT_STT_MK
 UIIT_PAG_COLLECTION_WINDOW UIIT_STT_TOGGLE_TITLE UIIT_CTL_OPEN_STORE UIIT_STT_TOGGLE_AUTOPOTION UIIT_STT_TOGGLE_SYSTEM
 """.split())
-TEXT_PATH = "assets/data/v1696-text/textuisystem.json"
+# Public English table and raw archive/stage paths.
+TEXT_PATH = "assets/data/v1696-text/textuisystem.json"  # Published English table.
+RESINFO_DIR = "resinfo"  # Archive and staging layout folder.
+DEFINE_FILE = "define.txt"  # Staged preprocessor definitions.
+ARCHIVE_DEFINES = "config/define.txt"  # Source definitions in Media.pk2.
+TEXT_TABLE = "textuisystem.txt"  # Sharded English text source.
+TEXT_SUFFIX = ".txt"  # Authored layout suffix.
 
 
 # ================
@@ -57,10 +64,11 @@ TEXT_PATH = "assets/data/v1696-text/textuisystem.json"
 # ================
 def stage(archive, out):
 	out = Path(out)
-	(out / "resinfo").mkdir(parents=True, exist_ok=True)
+	(out / RESINFO_DIR).mkdir(parents=True, exist_ok=True)
 	for name in RESINFO_LAYOUTS:
-		(out / "resinfo" / f"{name}.txt").write_bytes(bytes(archive.read(f"resinfo/{name}.txt")))
-	(out / "define.txt").write_bytes(bytes(archive.read("config/define.txt")))
+		data = archive.read(f"{RESINFO_DIR}/{name}{TEXT_SUFFIX}")
+		(out / RESINFO_DIR / (name + TEXT_SUFFIX)).write_bytes(bytes(data))
+	(out / DEFINE_FILE).write_bytes(bytes(archive.read(ARCHIVE_DEFINES)))
 
 
 # ================
@@ -71,7 +79,8 @@ def stage(archive, out):
 # ================
 def select_text(layouts, refs, table):
 	keys = set(EXTRA_TEXT_KEYS) | set(refs)
-	keys.update(control["textKey"] for layout in layouts for control in layout["controls"] if control["textKey"])
+	for layout in layouts:
+		keys.update(filter(None, (control["textKey"] for control in layout["controls"])))
 	for key in EXTRA_TEXT_KEYS:
 		if key not in table:
 			raise SystemExit(f"Media.pk2 text table has no {key}")
@@ -89,7 +98,7 @@ def publish(archive, refs, cache):
 	missing = [path for path in art if not archive.has(path)]
 	images, sources, decoded = publish_art(archive.read, [path for path in art if archive.has(path)], cache)
 	text, missing_text = select_text(
-		read_layouts(archive), refs["textKeys"], english_text(archive.sharded("textuisystem.txt")),
+		read_layouts(archive), refs["textKeys"], english_text(archive.sharded(TEXT_TABLE)),
 	)
 	write_json(PUBLIC_ROOT / TEXT_PATH, text)
 	print(

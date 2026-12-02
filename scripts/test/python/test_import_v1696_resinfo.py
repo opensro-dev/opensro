@@ -97,10 +97,13 @@ class ResinfoTest(unittest.TestCase):
 		archive = Archive()
 		refs = {"art": ["Interface\\WorldMap\\Present.DDJ", "INTERFACE\\Missing.DDJ"], "textKeys": []}
 		cache = {"previous": "hash"}
-		with patch.object(importer, "publish_art", return_value=(["/image.png"], {"/image.png": "hash"}, 1)) as art:
-			with patch.object(importer, "read_layouts", return_value=[]), patch.object(importer, "write_json") as write:
-				with contextlib.redirect_stdout(io.StringIO()):
-					result = importer.publish(archive, refs, cache)
+		with (
+			patch.object(importer, "publish_art", return_value=(["/image.png"], {"/image.png": "hash"}, 1)) as art,
+			patch.object(importer, "read_layouts", return_value=[]),
+			patch.object(importer, "write_json") as write,
+			contextlib.redirect_stdout(io.StringIO()),
+		):
+			result = importer.publish(archive, refs, cache)
 		self.assertEqual(art.call_args.args[1:], (["interface/worldmap/present.ddj"], cache))
 		self.assertEqual(result, {
 			"published": ["/image.png"], "missing": ["interface/missing.ddj"], "sources": {"/image.png": "hash"},

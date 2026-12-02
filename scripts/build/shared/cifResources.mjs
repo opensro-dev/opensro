@@ -31,7 +31,7 @@ import {
 } from "./resourceIo.mjs";
 import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
-import { attachCifSpriteResources } from "./cifSpriteResources.mjs";
+import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
 import { listTextDataShardNames } from "./textDataIo.mjs";
 import {
@@ -561,16 +561,12 @@ async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
 	const spritePaths = new Set();
 
 	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			if ( !node.ddj ) {
-				continue;
-			}
-
-			for ( const ddjPath of expandAuthoredDdjPaths( node ) ) {
-				spritePaths.add( ddjPath );
-				await copyImageReference( ddjPath, copiedImages );
-			}
-		}
+		await copyCifSectionSprites( section, {
+			spritePaths,
+			copiedImages,
+			expand: expandAuthoredDdjPaths,
+			copy: copyImageReference
+		} );
 	}
 
 	await attachCifSpriteResources( layout, spritePaths, describeSpriteResource );

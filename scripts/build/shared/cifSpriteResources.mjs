@@ -11,6 +11,23 @@ import { normalizeAssetPath } from "./resourceIo.mjs";
 
 /*
 ================
+copyCifSectionSprites
+
+Copy a section's authored sprite references in node order.
+================
+*/
+export async function copyCifSectionSprites( section, { spritePaths, copiedImages, expand, copy } ) {
+	for ( const node of section.nodes ) {
+		if ( !node.ddj ) continue;
+		for ( const ddjPath of expand( node ) ) {
+			spritePaths.add( ddjPath );
+			await copy( ddjPath, copiedImages );
+		}
+	}
+}
+
+/*
+================
 attachCifSpriteResources
 
 Describe each referenced sprite and attach available resources to their
@@ -24,11 +41,20 @@ export async function attachCifSpriteResources( layout, ddjPaths, describe ) {
 		if ( resource ) layout.resourcesByDdjPath[normalizeAssetPath( ddjPath )] = resource;
 	}
 	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			const resource = node.ddj ?
-				layout.resourcesByDdjPath[normalizeAssetPath( node.ddj.sourcePath )] :
-				undefined;
-			if ( resource ) node.ddj = { ...resource };
-		}
+		attachSectionSprites( section, layout.resourcesByDdjPath );
+	}
+}
+
+/*
+================
+attachSectionSprites
+
+Copy each available resource onto its authored node.
+================
+*/
+function attachSectionSprites( section, resources ) {
+	for ( const node of section.nodes ) {
+		const resource = node.ddj ? resources[normalizeAssetPath( node.ddj.sourcePath )] : undefined;
+		if ( resource ) node.ddj = { ...resource };
 	}
 }
