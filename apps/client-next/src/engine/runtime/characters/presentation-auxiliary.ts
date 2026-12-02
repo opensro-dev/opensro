@@ -8,7 +8,7 @@ survive frame publication, and retirement can borrow their current actors.
 
 ===========================================================================
 */
-import { actorClock, republished, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { actorClock, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -257,6 +257,9 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 	>();
 	const hwanHairActors = new Map<number, { gid: number; started: number; }>();
 	const linkedRides = new Map<number, number>();
+	// This presenter's held copies (a rider on its saddle): the same copy
+	// again while the mount holds (actor-clock.ts createRepublisher).
+	const republish = createRepublisher();
 	const auxiliaryActors = new Map<
 		number,
 		Map<number, AuxiliaryChild>
@@ -584,7 +587,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						{})
 				} );
 				if ( mode === RIDER_ON_SADDLE ) {
-					next.set( entity.gid, republished( owner, { mountedOn: gid }, clocks ) );
+					next.set( entity.gid, republish( owner, { mountedOn: gid }, clocks ) );
 				}
 			}
 			for ( const gid of linkedRides.keys() ) if ( !rideOwners.has( gid ) ) linkedRides.delete( gid );

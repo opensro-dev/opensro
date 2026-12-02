@@ -12,8 +12,8 @@ the same 'bsr' particle transform.
 ===========================================================================
 */
 import { ambientModelParticles, type ModelParticle } from "./model-particles";
-import type { ActorClocks, CharacterActor } from "@/engine/contracts/character";
-import { actorClock } from "./actor-clock";
+import type { CharacterActor } from "@/engine/contracts/character";
+import { actorClock, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 
 /*
@@ -92,6 +92,17 @@ export function createModelEmission( allocate: () => number ) {
 			attachments: NonNullable<CharacterActor["attachment"]>[];
 			// Each particle's deferred descriptor last published, frozen.
 			deferred: (NonNullable<CharacterActor["deferredParticle"]> | undefined)[];
+			// Each particle's published actor, kept while the inputs it was
+			// built from (holder pose, deferred descriptor, dungeon block)
+			// hold: it is pushed again and its time travels in the frame's
+			// clock table instead.
+			published: ({
+				actor: CharacterActor;
+				pose: CharacterActor["pose"];
+				deferred: NonNullable<CharacterActor["deferredParticle"]>;
+				block: CharacterActor["dungeonBlock"];
+				attachment: NonNullable<CharacterActor["attachment"]>;
+			} | undefined)[];
 		}
 	>();
 	return {
@@ -118,7 +129,7 @@ export function createModelEmission( allocate: () => number ) {
 			ready: ( path: string ) => boolean,
 			capacity: number,
 			lod: ( gid: number ) => number = () => 0,
-			clocks?: ActorClocks
+			clocks?: FrameClocks
 		): readonly CharacterActor[] {
 			const keep = new Set<number>(), out: CharacterActor[] = [];
 			for ( const { actor, particles } of holders ) {
@@ -135,7 +146,8 @@ export function createModelEmission( allocate: () => number ) {
 						started: particles.map( () => null ),
 						holder: -1,
 						attachments: [],
-						deferred: []
+						deferred: [],
+						published: particles.map( () => undefined )
 					};
 					rows.set( actor.gid, row );
 				}
@@ -158,19 +170,33 @@ export function createModelEmission( allocate: () => number ) {
 					if ( deferred?.lodHidden !== lodHidden ) {
 						deferred = row.deferred[i] = Object.freeze( { offset: particle.deferred ?? 0, lodHidden } );
 					}
-					out.push( Object.freeze( {
-						gid: row.ids[i]!,
-						dungeonBlock: actor.dungeonBlock,
-						deferredParticle: deferred,
-						model,
-						pose: actor.pose,
-						clip: "effect",
-						time: seconds - row.started[i]!,
-						loop: particle.loop ?? true,
-						scale: 1,
-						pickable: false,
-						attachment: row.attachments[i]!
-					} ) );
+					let published = row.published[i];
+					if (
+						!published || published.pose !== actor.pose || published.deferred !== deferred ||
+						published.block !== actor.dungeonBlock || published.attachment !== row.attachments[i]
+					) {
+						published = row.published[i] = {
+							pose: actor.pose,
+							deferred,
+							block: actor.dungeonBlock,
+							attachment: row.attachments[i]!,
+							actor: Object.freeze( {
+								gid: row.ids[i]!,
+								dungeonBlock: actor.dungeonBlock,
+								deferredParticle: deferred,
+								model,
+								pose: actor.pose,
+								clip: "effect",
+								time: 0,
+								loop: particle.loop ?? true,
+								scale: 1,
+								pickable: false,
+								attachment: row.attachments[i]!
+							} )
+						};
+					}
+					if ( clocks ) clocks.set( published.actor, { time: seconds - row.started[i]! } );
+					out.push( published.actor );
 				}
 			}
 			for ( const id of rows.keys() ) if ( !keep.has( id ) ) rows.delete( id );

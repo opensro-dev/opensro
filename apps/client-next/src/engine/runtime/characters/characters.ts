@@ -19,7 +19,7 @@ import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delt
 import { createPresentationIds } from "@/engine/foundation/animation/presentation-ids";
 import { createModelEmission } from "@/engine/foundation/animation/model-emission";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
-import { clocked, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { clocked, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import { createStructureVisuals } from "./structure-visuals";
 import type { GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
 import { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
@@ -255,6 +255,10 @@ export function createCharacterPresentation(
 	// (CICMonster_DeserializeSpawnPacket); the ride models are published.ridesByRider.
 	const linkedRides = auxiliary.linkedRides;
 	const spawnFades = createSpawnFades( linkedRides );
+	// The finalize presenter's held copies (actor-clock.ts
+	// createRepublisher), shared by its visibility, emission and
+	// publication passes: a held fade or hide is the same copy again.
+	const republish = createRepublisher();
 	const avatarOverrides = new Map<number, AvatarOverrideSelection>();
 	const committedAuxiliary = new Map<number, readonly Auxiliary[]>();
 	const auxiliaryActors = auxiliary.auxiliaryActors;
@@ -956,14 +960,14 @@ export function createCharacterPresentation(
 		posePresentation.retain( active );
 		selectCameraTarget( { local, gameplay, next, entitiesByGid }, output, published );
 		applyCharacterVisibility(
-			{ entities, next, clocks, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
+			{ entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
 			output
 		);
 		presentDisappearing(
 			{ disappearing, seconds, next, animationDeltaMs, resources, animationHolders, particleHolders }
 		);
 		const modelParticles = presentEmission(
-			{ entities, next, clocks, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
+			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
 				resources,
 				renderer,
@@ -975,7 +979,7 @@ export function createCharacterPresentation(
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, seconds, blindHeld, modelParticles },
+			{ local, gameplay, next, clocks, republish, seconds, blindHeld, modelParticles },
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission }

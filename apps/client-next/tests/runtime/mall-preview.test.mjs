@@ -13,6 +13,7 @@ const { createMallPreview, MALL_PREVIEW_GID, COSTUME_DOLL_CHILD_GID } = await im
 );
 const { createPortrait } = await import( "../../src/engine/runtime/renderer/characters/portrait.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
+const { actorClock } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 const { createModelEmission } = await import(
 	"../../src/engine/foundation/animation/model-emission.ts"
 );
@@ -400,7 +401,10 @@ function glowFixture() {
 	const frame = { ...f.frame, dress, avatars: [], equipment: [ { slot: 6, refObjId: 9001, plus: 0 } ] };
 	let nextId = -1;
 	const emission = createModelEmission( () => nextId-- );
-	return { ...f, frame, emission };
+	// The lane's frame clock table (actor-clock.ts): emitted actors are
+	// kept and republished, their times read from here.
+	const clocks = new Map();
+	return { ...f, frame, emission, clocks };
 }
 
 test("mannequin keeps its rare weapon's glow on the portrait pass with the outfit's particle identity", () => {
@@ -410,7 +414,7 @@ test("mannequin keeps its rare weapon's glow on the portrait pass with the outfi
 	const holder = defined( f.owner.glow(), "the committed mannequin offers its glow holder" );
 	assert.equal( holder.actor.gid, MALL_PREVIEW_GID );
 	assert.equal( holder.particles.length, 1 );
-	const emitted = f.emission.step( [ holder ], 10, () => true, 8 );
+	const emitted = f.emission.step( [ holder ], 10, () => true, 8, undefined, f.clocks );
 	assert.equal( emitted.length, 1 );
 	assert.equal( defined( defined( emitted[0] ).attachment ).gid, MALL_PREVIEW_GID );
 	assert.equal( defined( defined( emitted[0] ).attachment ).bone, equipmentSocket( 6, "EQ0", "ai_end" ) );
@@ -418,14 +422,14 @@ test("mannequin keeps its rare weapon's glow on the portrait pass with the outfi
 	// clock continue instead of restarting (the #2416 identity rule).
 	f.owner.step( f.frame, f.resources, f.renderer );
 	assert.equal( defined( f.owner.glow() ).particles, holder.particles );
-	const continued = f.emission.step( [ defined( f.owner.glow() ) ], 11, () => true, 8 );
+	const continued = f.emission.step( [ defined( f.owner.glow() ) ], 11, () => true, 8, undefined, f.clocks );
 	assert.equal( defined( continued[0] ).gid, defined( emitted[0] ).gid );
-	assert.equal( defined( continued[0] ).time, 1 );
+	assert.equal( actorClock( defined( continued[0] ), f.clocks ).time, 1 );
 	// A different rare sword is a new outfit: new array, new emitter.
 	const swapped = { ...f.frame, equipment: [ { slot: 6, refObjId: 9002, plus: 0 } ] };
 	f.owner.step( swapped, f.resources, f.renderer );
 	assert.notEqual( defined( f.owner.glow() ).particles, holder.particles );
-	const restarted = f.emission.step( [ defined( f.owner.glow() ) ], 12, () => true, 8 );
+	const restarted = f.emission.step( [ defined( f.owner.glow() ) ], 12, () => true, 8, undefined, f.clocks );
 	assert.notEqual( defined( restarted[0] ).gid, defined( emitted[0] ).gid );
 	// A plain sword offers no glow at all.
 	const plain = { ...f.frame, equipment: [ { slot: 6, refObjId: 9000, plus: 0 } ] };
@@ -462,25 +466,26 @@ test("the portrait glow lane and the world lane keep separate emitter clocks in 
 	// both clocks sit at zero forever. That is the shape the #2637 review
 	// rejected; pinned so the one-owner-one-lane contract stays explicit.
 	let sharedId = -1;
-	const shared = createModelEmission( () => sharedId-- );
-	shared.step( [ worldHolder ], 10, () => true, 8 );
-	shared.step( [ mannequin ], 10, () => true, 8 );
-	assert.equal( defined( shared.step( [ worldHolder ], 11, () => true, 8 )[0] ).time, 0 );
-	assert.equal( defined( shared.step( [ mannequin ], 11, () => true, 8 )[0] ).time, 0 );
+	const shared = createModelEmission( () => sharedId-- ), sharedClocks = new Map();
+	shared.step( [ worldHolder ], 10, () => true, 8, undefined, sharedClocks );
+	shared.step( [ mannequin ], 10, () => true, 8, undefined, sharedClocks );
+	assert.equal( actorClock( defined( shared.step( [ worldHolder ], 11, () => true, 8, undefined, sharedClocks )[0] ), sharedClocks ).time, 0 );
+	assert.equal( actorClock( defined( shared.step( [ mannequin ], 11, () => true, 8, undefined, sharedClocks )[0] ), sharedClocks ).time, 0 );
 	// The production wiring gives each lane its own owner over the shared
 	// allocator: stepped in frame order (world pass, then portrait pass),
 	// both emitters keep their ids and their clocks advance.
 	let laneId = -1;
 	const allocate = () => laneId--;
 	const worldLane = createModelEmission( allocate ), portraitLane = createModelEmission( allocate );
-	const worldFirst = defined( worldLane.step( [ worldHolder ], 10, () => true, 8 )[0] );
-	const mannequinFirst = defined( portraitLane.step( [ mannequin ], 10, () => true, 8 )[0] );
-	const worldNext = defined( worldLane.step( [ worldHolder ], 11, () => true, 8 )[0] );
-	const mannequinNext = defined( portraitLane.step( [ mannequin ], 11, () => true, 8 )[0] );
+	const worldClocks = new Map(), portraitClocks = new Map();
+	const worldFirst = defined( worldLane.step( [ worldHolder ], 10, () => true, 8, undefined, worldClocks )[0] );
+	const mannequinFirst = defined( portraitLane.step( [ mannequin ], 10, () => true, 8, undefined, portraitClocks )[0] );
+	const worldNext = defined( worldLane.step( [ worldHolder ], 11, () => true, 8, undefined, worldClocks )[0] );
+	const mannequinNext = defined( portraitLane.step( [ mannequin ], 11, () => true, 8, undefined, portraitClocks )[0] );
 	assert.equal( worldNext.gid, worldFirst.gid );
-	assert.equal( worldNext.time, 1 );
+	assert.equal( actorClock( worldNext, worldClocks ).time, 1 );
 	assert.equal( mannequinNext.gid, mannequinFirst.gid );
-	assert.equal( mannequinNext.time, 1 );
+	assert.equal( actorClock( mannequinNext, portraitClocks ).time, 1 );
 });
 
 test("closing the preview retires the portrait lane's rows at once", () => {
@@ -488,7 +493,7 @@ test("closing the preview retires the portrait lane's rows at once", () => {
 	f.owner.request( [] );
 	f.owner.step( f.frame, f.resources, f.renderer );
 	const holder = defined( f.owner.glow(), "the committed mannequin offers its glow holder" );
-	assert.equal( f.emission.step( [ holder ], 10, () => true, 8 ).length, 1 );
+	assert.equal( f.emission.step( [ holder ], 10, () => true, 8, undefined, f.clocks ).length, 1 );
 	// Close the preview: glow() offers nothing, and publishCharacters steps
 	// the lane with an empty holder list, so its emitter rows retire that
 	// frame instead of idling until the next reset.
@@ -496,12 +501,12 @@ test("closing the preview retires the portrait lane's rows at once", () => {
 	assert.deepEqual( f.owner.step( f.frame, f.resources, f.renderer ), [] );
 	const closed = f.owner.glow();
 	assert.equal( closed, null );
-	assert.deepEqual( f.emission.step( closed ? [ closed ] : [], 11, () => true, 8 ), [] );
+	assert.deepEqual( f.emission.step( closed ? [ closed ] : [], 11, () => true, 8, undefined, f.clocks ), [] );
 	// The row is gone, not just unpresented: presenting the holder again
 	// starts a fresh emitter at time zero.
-	const reopened = f.emission.step( [ holder ], 12, () => true, 8 );
+	const reopened = f.emission.step( [ holder ], 12, () => true, 8, undefined, f.clocks );
 	assert.equal( reopened.length, 1 );
-	assert.equal( defined( reopened[0] ).time, 0 );
+	assert.equal( actorClock( defined( reopened[0] ), f.clocks ).time, 0 );
 });
 
 test("body replacement clears incompatible local try-on before the next UI publication", () => {
@@ -536,6 +541,7 @@ avatars, with every other binding a stand-in.
 */
 async function tryOnAvatars( avatars ) {
 	const { publishCharacters } = await import( "../../src/engine/runtime/characters/presentation-finalize.ts" );
+	const { createRepublisher } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 	let handed = null;
 	publishCharacters(
 		{
@@ -544,6 +550,7 @@ async function tryOnAvatars( avatars ) {
 			gameplay: /** @type {any} */ ({ inventory: [] }),
 			next: new Map(),
 			clocks: new Map(),
+			republish: createRepublisher(),
 			seconds: 0,
 			blindHeld: false,
 			modelParticles: 0
@@ -605,6 +612,7 @@ given attached effects, dressed in a worn avatar, the try-on closed.
 */
 async function dollPortraits( attachedEffects ) {
 	const { publishCharacters } = await import( "../../src/engine/runtime/characters/presentation-finalize.ts" );
+	const { createRepublisher } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 	const f = fixture();
 	const dress = {
 		...f.frame.dress,
@@ -622,6 +630,7 @@ async function dollPortraits( attachedEffects ) {
 			gameplay: /** @type {any} */ ({ inventory: [], attachedEffects }),
 			next: new Map(),
 			clocks: new Map(),
+			republish: createRepublisher(),
 			seconds: 0,
 			blindHeld: false,
 			modelParticles: 0

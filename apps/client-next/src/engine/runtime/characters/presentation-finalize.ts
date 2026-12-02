@@ -13,7 +13,7 @@ import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
-import { republished, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import type { FrameClocks, Republisher } from "@/engine/foundation/animation/actor-clock";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
 import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import type { DressCatalog, WornItem } from "@/engine/foundation/animation/equipment-appearance";
@@ -115,6 +115,9 @@ interface VisibilityFrame {
 	readonly entities: readonly EntityState[];
 	readonly next: Map<number, CharacterActor>;
 	readonly clocks: FrameClocks;
+	// The presenter's held copies (actor-clock.ts createRepublisher): a
+	// fade or hide whose value holds publishes the same copy again.
+	readonly republish: Republisher;
 	readonly local: EntityState | undefined;
 	readonly gameplay: GameplayState | null;
 	readonly seconds: number;
@@ -131,7 +134,8 @@ Keep body status, party concealment and camera fade in their original order.
 ================
 */
 export function applyCharacterVisibility( frame: VisibilityFrame, output: CameraOutput ) {
-	const { entities, next, clocks, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod } = frame;
+	const { entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod } =
+		frame;
 	// 85EC00 sets body state 4's alpha 0x50 on the model and its mount,
 	// but 85D890 runs on every update of every character except the
 	// local player (CICUser/CICCos_OnUpdate) and restores 0xFF unless
@@ -140,7 +144,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 	for ( const entity of entities ) {
 		const actor = next.get( entity.gid );
 		if ( actor?.opacity !== undefined ) {
-			next.set( entity.gid, republished( actor, { opacity: undefined }, clocks ) );
+			next.set( entity.gid, republish( actor, { opacity: undefined }, clocks ) );
 		}
 	}
 	// 866B90 (CICPlayer_OnUpdate): when camera fade is not transitioning,
@@ -156,7 +160,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 		localTranslucent = localBody === 4 || localConcealed;
 	if ( local && localTranslucent ) {
 		const actor = next.get( local.gid );
-		if ( actor ) next.set( local.gid, republished( actor, { opacity: seenAlpha() }, clocks ) );
+		if ( actor ) next.set( local.gid, republish( actor, { opacity: seenAlpha() }, clocks ) );
 	}
 	if (
 		entities.some( e => e.gid !== local?.gid && (e.appearanceState?.[2] === 6 || e.appearanceState?.[2] === 7) )
@@ -183,7 +187,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 			const alpha = concealmentAlpha( state, party.has( entity.name ) );
 			const actor = next.get( entity.gid );
 			if ( actor && alpha !== undefined ) {
-				next.set( entity.gid, republished( actor, { opacity: alpha }, clocks ) );
+				next.set( entity.gid, republish( actor, { opacity: alpha }, clocks ) );
 			}
 		}
 	}
@@ -203,7 +207,7 @@ export function applyCharacterVisibility( frame: VisibilityFrame, output: Camera
 		// after it finishes, the body-4 or 85CBD0 concealment branch restores alpha 0x50.
 		const actor = next.get( local.gid );
 		if ( actor && (transition || !localTranslucent) ) {
-			next.set( local.gid, republished( actor, { opacity: alpha }, clocks ) );
+			next.set( local.gid, republish( actor, { opacity: alpha }, clocks ) );
 		}
 	} else output.cameraFade = null;
 }
@@ -278,6 +282,7 @@ interface EmissionFrame {
 	readonly entities: readonly EntityState[];
 	readonly next: Map<number, CharacterActor>;
 	readonly clocks: FrameClocks;
+	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly hideSilkCos: boolean;
 	readonly particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
@@ -317,12 +322,13 @@ MODEL_PARTICLE_ACTORS; publishCharacters leaves them out of it too).
 ================
 */
 export function presentEmission( frame: EmissionFrame, bindings: EmissionBindings ): number {
-	const { entities, next, clocks, seconds, hideSilkCos, particleHolders, animationHolders, frameWork } = frame;
+	const { entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork } =
+		frame;
 	const { resources, renderer, modelEmission, animationEmission, scenery, entityLod, applySpawnFades } = bindings;
 	for ( const entity of entities ) {
 		if ( hiddenSilkCos( entity, hideSilkCos ) ) {
 			const actor = next.get( entity.gid );
-			if ( actor ) next.set( entity.gid, republished( actor, { opacity: 0 }, clocks ) );
+			if ( actor ) next.set( entity.gid, republish( actor, { opacity: 0 }, clocks ) );
 		}
 	}
 	applySpawnFades( entities, { next, clocks, seconds } );
@@ -387,6 +393,7 @@ interface PortraitFrame {
 	readonly gameplay: GameplayState | null;
 	readonly next: Map<number, CharacterActor>;
 	readonly clocks: FrameClocks;
+	readonly republish: Republisher;
 	readonly seconds: number;
 	readonly blindHeld: boolean;
 	// The model particles presentEmission published into next: outside
@@ -540,7 +547,9 @@ export function publishCharacters(
 				[ glow, dollGlow ].filter( holder => holder !== null ),
 				seconds,
 				resources.ready,
-				CHARACTER_ACTORS - (next.size - modelParticles) - portraits.length
+				CHARACTER_ACTORS - (next.size - modelParticles) - portraits.length,
+				undefined,
+				frame.clocks
 			)
 		);
 	}
@@ -600,10 +609,10 @@ export function publishCharacters(
 	// booth whose other fields hold is copied for its clocks alone; one left
 	// unfrozen was validated and copied in full every frame. A steady
 	// character is its kept actor again, its clocks in the frame's table.
-	const { clocks } = frame;
+	const { clocks, republish } = frame;
 	for ( const actor of next.values() ) {
 		const shown = hiddenGids.has( actor.gid ) ?
-			republished( actor, { opacity: 0, pickable: false }, clocks ) :
+			republish( actor, { opacity: 0, pickable: false }, clocks ) :
 			actor;
 		presentedActors.push( Object.isFrozen( shown ) ? shown : Object.freeze( shown ) );
 		wanted.push( actor.model );

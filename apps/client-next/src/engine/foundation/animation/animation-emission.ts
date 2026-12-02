@@ -14,8 +14,8 @@ import { animationModelParticles, type ModelParticle } from "./model-particles";
 import { modelParticleAttachment } from "./model-emission";
 import { radians } from "@/engine/foundation/math/angles";
 import type { ModifierSelector } from "./model-animation";
-import type { ActorClocks, CharacterActor } from "@/engine/contracts/character";
-import { actorClock } from "./actor-clock";
+import type { CharacterActor } from "@/engine/contracts/character";
+import { actorClock, type FrameClocks } from "./actor-clock";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
 export interface AnimationParticleSet extends ModifierSelector {
 	readonly particles: readonly ModelParticle[];
@@ -69,6 +69,16 @@ export function createAnimationEmission( allocate: () => number ) {
 		owner: number;
 		ownerModel: string;
 		born?: { matrix: Float32Array; regionId: number; } | null;
+		// The actor last published for this instance, kept while the inputs
+		// it was built from (holder pose, holder gid, deferred descriptor)
+		// hold: it is pushed again and its time travels in the frame's
+		// clock table instead.
+		published?: {
+			actor: CharacterActor;
+			pose: CharacterActor["pose"];
+			holder: number;
+			deferred: NonNullable<CharacterActor["deferredParticle"]>;
+		};
 	};
 	const tails = new Map<number, Instance>();
 	const owners = new Map<
@@ -95,7 +105,7 @@ export function createAnimationEmission( allocate: () => number ) {
 			snapshot: ( gid: number, actor?: CharacterActor ) => { matrix: Float32Array; regionId: number; } | null,
 			age: ( gid: number ) => number | undefined,
 			duration: ( path: string ) => number,
-			clocks?: ActorClocks
+			clocks?: FrameClocks
 		): readonly CharacterActor[] {
 			const keep = new Set<number>(), out: CharacterActor[] = [];
 			/*
@@ -198,20 +208,36 @@ export function createAnimationEmission( allocate: () => number ) {
 							loaded = ready( model );
 						const instance = owner.instances.get( particle );
 						if ( !instance || !loaded || out.length >= capacity ) continue;
-						out.push( {
-							...instance.actor,
-							attachment: instance.actor.attachment ?
-								{ ...instance.actor.attachment, gid: actor.gid } :
-								undefined,
-							pose: actor.pose,
-							time: seconds - instance.started,
-							deferredParticle: {
-								offset: particle.deferred ?? 0,
-								nightOnly: particle.nightOnly,
-								lodHidden: !(set.flags & 32) || !matches( animation?.selected, set ) ||
-									(actor.animationLod?.fraction ?? 0) > Math.fround( .9 )
-							}
-						} );
+						const deferred: NonNullable<CharacterActor["deferredParticle"]> = {
+							offset: particle.deferred ?? 0,
+							nightOnly: particle.nightOnly,
+							lodHidden: !(set.flags & 32) || !matches( animation?.selected, set ) ||
+								(actor.animationLod?.fraction ?? 0) > Math.fround( .9 )
+						};
+						let published = instance.published;
+						if (
+							!published || published.pose !== actor.pose || published.holder !== actor.gid ||
+							published.deferred.offset !== deferred.offset ||
+							published.deferred.nightOnly !== deferred.nightOnly ||
+							published.deferred.lodHidden !== deferred.lodHidden
+						) {
+							published = instance.published = {
+								pose: actor.pose,
+								holder: actor.gid,
+								deferred,
+								actor: {
+									...instance.actor,
+									attachment: instance.actor.attachment ?
+										{ ...instance.actor.attachment, gid: actor.gid } :
+										undefined,
+									pose: actor.pose,
+									time: 0,
+									deferredParticle: deferred
+								}
+							};
+						}
+						if ( clocks ) clocks.set( published.actor, { time: seconds - instance.started } );
+						out.push( published.actor );
 					}
 				}
 			}
@@ -225,7 +251,8 @@ export function createAnimationEmission( allocate: () => number ) {
 					continue;
 				}
 				if ( out.length < capacity && ready( tail.actor.model ) ) {
-					out.push( { ...tail.actor, time: seconds - tail.started } );
+					if ( clocks ) clocks.set( tail.actor, { time: seconds - tail.started } );
+					out.push( tail.actor );
 				}
 			}
 			return out;
