@@ -122,6 +122,8 @@ func (game *gameplayPlane) installHonorSource() {
 	if game.honorEngine != nil {
 		game.honor = game.honorEngine.Source()
 		game.items.HonorBuffRank = game.honor.BuffRank
+		// Activities (the Job War's rewards) credit honor through the engine.
+		game.items.HonorAwards = game.honorEngine
 		// /honor: the player's own balance on demand (chat/honor.go).
 		if game.chat != nil {
 			engine := game.honorEngine

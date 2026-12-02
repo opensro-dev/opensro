@@ -258,13 +258,13 @@ run (2026-12-01); at most 3 rewarded runs a day per character. The
 Behemoth leaves 30 s after its arrival (`arrivalS` 30).
 Gold credit is capped by the character's gold ceiling (native rule).
 Job EXP goes through the native job EXP path (`addJobExperience`).
-Honor is **not paid in this build**: no honor system takes it yet. A
-payout carrying honor pays its gold and job EXP, logs the honor part and
-is settled; the reward notice and the H guide name no honor. Activity
-Honor (#4958, `SRO_ACTIVITY_HONOR`) credits it in a follow-up: one award
-per payout, source `jobwar`, reference the payout's key, so the
-engine's duplicate guard refuses a second credit. The shipped amounts
-are kept for it. A daily per-account gold cap across runs (`dailyGoldCap`, 0:
+Honor goes to Activity Honor (`SRO_ACTIVITY_HONOR`, `game/honor`): each
+payout is one award, source `jobwar`, reference the payout's key, so the
+engine's duplicate guard refuses a second credit. The points raise the
+character's weekly honor score and permanent honor balance; the engine
+caps nothing, the event's own limits (kill cap, daily rewarded runs)
+apply. Off: the honor part is skipped and logged, and the reward notice
+and the H guide name no honor. A daily per-account gold cap across runs (`dailyGoldCap`, 0:
 none) bounds the event's gold.
 
 ### Payment and persistence
@@ -282,7 +282,11 @@ none) bounds the event's gold.
   together. An entry is pruned 30 days after its credit (never by the
   run's age: a row of an old run paid today keeps a fresh guard). The
   ledger row is marked paid afterwards; a retry that finds the key in
-  the record only marks the row paid.
+  the record only marks the row paid. Honor points ride Activity
+  Honor's own commit (its ledger row and balance together); an award the
+  engine delays (its schedule behind) leaves the row unpaid, and the
+  retry finds the key, credits nothing again and awards the honor, which
+  the engine takes once.
 - A payout whose job EXP the native path refuses (the character has no
   job) credits nothing at all and stays pending until the character has
   a job again.

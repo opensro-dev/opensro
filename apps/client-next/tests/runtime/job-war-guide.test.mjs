@@ -21,7 +21,7 @@ load
 async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
-const { jobWarGuideArticles, withJobWarGuide, JOB_WAR_GUIDE_CATEGORY } = await load(
+const { jobWarGuides, withJobWarGuide, JOB_WAR_GUIDE_CATEGORY } = await load(
 	"src/engine/foundation/ui/job-war-guide.ts"
 );
 const { generalGuideArticles } = await load( "src/engine/foundation/ui/guide-catalog.ts" );
@@ -55,7 +55,7 @@ function textOf( article ) {
 }
 
 test("the Job War category holds its articles in the native guide's shape", () => {
-	const rows = jobWarGuideArticles(), [category, ...articles] = rows;
+	const rows = jobWarGuides().honor, [category, ...articles] = rows;
 	assert.equal( category.id, JOB_WAR_GUIDE_CATEGORY );
 	assert.equal( category.depth, 0 );
 	assert.equal( category.parent, articles.length );
@@ -69,17 +69,28 @@ test("the Job War category holds its articles in the native guide's shape", () =
 		assert.ok( title.value.startsWith( i + 1 + ". " + article.title ) );
 	} );
 	assert.match( textOf( articles.find( a => a.title === "Reaching the caravan" ) ), /teleport/ );
-	// The event pays no honor points in this build.
-	assert.doesNotMatch( articles.map( textOf ).join( " " ), /honor/i );
 });
 
 test("the guide lists the Job War only when the shard runs it", () => {
-	const jobWar = jobWarGuideArticles();
-	assert.equal( withJobWarGuide( NATIVE, jobWar, false ), NATIVE );
-	const on = withJobWarGuide( NATIVE, jobWar, true );
-	assert.deepEqual( on.map( a => a.id ), [ ...NATIVE.map( a => a.id ), ...jobWar.map( a => a.id ) ] );
+	const guides = jobWarGuides();
+	for ( const honor of [ false, true ] ) {
+		assert.equal( withJobWarGuide( NATIVE, guides, { jobWar: false, honor } ), NATIVE );
+	}
+	const on = withJobWarGuide( NATIVE, guides, { jobWar: true, honor: true } );
+	assert.deepEqual( on.map( a => a.id ), [ ...NATIVE.map( a => a.id ), ...guides.honor.map( a => a.id ) ] );
 	const taken = [ ...NATIVE, { ...NATIVE[0], id: JOB_WAR_GUIDE_CATEGORY } ];
-	assert.throws( () => withJobWarGuide( taken, jobWar, true ), /id taken/ );
+	assert.throws( () => withJobWarGuide( taken, guides, { jobWar: true, honor: false } ), /id taken/ );
+});
+
+test("the guide names honor points only when the shard runs Activity Honor", () => {
+	const guides = jobWarGuides();
+	const text = honor =>
+		withJobWarGuide( [], guides, { jobWar: true, honor } ).filter( a => a.depth === 1 ).map( textOf ).join( " " );
+	assert.match( text( true ), /20 honor points/ );
+	assert.doesNotMatch( text( false ), /honor/i );
+	assert.match( text( false ), /100,000,000 gold, 4,000 job EXP/ );
+	assert.match( text( false ), /12,000,000 gold, at most 160,000,000 gold a run/ );
+	assert.deepEqual( guides.plain.map( a => a.id ), guides.honor.map( a => a.id ) );
 });
 
 test("world entry publishes the Job War guide switch, absent when off", () => {

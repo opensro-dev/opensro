@@ -18,9 +18,9 @@ Payment is idempotent (owner, 2026-11-24: never lose a reward, never
 pay twice): PayJobWar writes the credit and the payout's key into the
 character's record inside one door, so both persist or neither does;
 the ledger row is marked paid after the door, and a retry that finds
-the key credits nothing and only marks the row. The rewards' honor
-part is not paid: this build has no honor system for it (Activity Honor,
-#4958, takes it in a follow-up); a payout carrying honor logs it.
+the key credits nothing and only marks the row. The honor part goes to
+the Activity Honor engine (Runtime.HonorAwards, SRO_ACTIVITY_HONOR),
+whose duplicate guard on the payout's key makes it as idempotent.
 
 ===========================================================================
 */
@@ -28,6 +28,7 @@ part is not paid: this build has no honor system for it (Activity Honor,
 package action
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -37,6 +38,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/social/chat"
@@ -61,9 +63,13 @@ const (
 	// The private line a payment shows: its prefix, then only the parts
 	// the payment actually credited (a thief's sale row pays no job EXP,
 	// a kill only gold).
-	jobWarRewardNotice     = "Caravan reward: "
-	jobWarRewardGoldNotice = "%d gold"
-	jobWarRewardExpNotice  = "%d job EXP"
+	jobWarRewardNotice      = "Caravan reward: "
+	jobWarRewardGoldNotice  = "%d gold"
+	jobWarRewardExpNotice   = "%d job EXP"
+	jobWarRewardHonorNotice = "%d honor"
+	// jobWarHonorSource names the Job War's awards in the Activity Honor
+	// ledger; with the payout's key it is the award's duplicate guard.
+	jobWarHonorSource = "jobwar"
 )
 
 /*
@@ -213,8 +219,10 @@ in JobWarPaid credits nothing; otherwise the job EXP (addJobExperience),
 the gold (capped by jobWarGoldCredit) and the key are written together.
 A refused job EXP aborts the door whole (the job record restored, no
 gold, no key) and the row stays unpaid for a later retry. After the
-door: hooks.Paid marks the ledger row; the honor part is logged, not
-paid (no honor system in this build). An all-zero reward is never paid. Takes the division lock:
+door: the honor points through Activity Honor (payJobWarHonor), then
+hooks.Paid marks the ledger row - unless the honor award must be
+retried, when the row stays unpaid and the retry finds the key, credits
+nothing and awards the honor again (the engine refuses a duplicate). An all-zero reward is never paid. Takes the division lock:
 never call it with the lock held. Returns the character's frames.
 ================
 */
@@ -269,8 +277,14 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 		entry.WithField("jobExpRefused", expRefused).Warn("jobwar: payment door refused; the row stays unpaid")
 		return nil
 	}
-	if p.Reward.Honor > 0 {
-		entry.WithField("honor", p.Reward.Honor).Info("jobwar: no honor system in this build, the honor part is not paid")
+	honorPoints, honorSettled := rt.payJobWarHonor(entry, p, key)
+	if !honorSettled {
+		// The credit stands (its key is in the record); the row stays
+		// unpaid so the next payment attempt awards the honor again.
+		if credited {
+			return append(frames, jobWarRewardFrame(gold, p.Reward.JobExp, 0))
+		}
+		return nil
 	}
 	if err := rt.JobWar.Paid(p, gold, at); err != nil {
 		entry.WithError(err).Warn("jobwar: paid row not recorded; the record's key guards the retry")
@@ -279,8 +293,8 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 		entry.Info("jobwar: payout already credited, row marked paid")
 		return nil
 	}
-	entry.WithFields(log.Fields{"gold": gold, "jobExp": p.Reward.JobExp}).Info("jobwar: payout paid")
-	return append(frames, jobWarRewardFrame(gold, p.Reward.JobExp))
+	entry.WithFields(log.Fields{"gold": gold, "jobExp": p.Reward.JobExp, "honor": honorPoints}).Info("jobwar: payout paid")
+	return append(frames, jobWarRewardFrame(gold, p.Reward.JobExp, honorPoints))
 }
 
 /*
@@ -288,22 +302,56 @@ func (rt *Runtime) PayJobWar(division string, c *enterworld.Character, p jobwar.
 jobWarRewardFrame
 
 The private line a payment shows, naming only what the payment
-credited: its gold and its job EXP. A part at zero is left out, so a
-gold-only row never reads "0 job EXP".
+credited: its gold, its job EXP, and its honor points when Activity
+Honor granted some (with SRO_ACTIVITY_HONOR off none). A part at zero is
+left out, so a gold-only row never reads "0 job EXP".
 ================
 */
-func jobWarRewardFrame(gold, jobExp int64) wire.Frame {
+func jobWarRewardFrame(gold, jobExp, honorPoints int64) wire.Frame {
 	var parts []string
 	for _, part := range []struct {
 		format string
 		v      int64
-	}{{jobWarRewardGoldNotice, gold}, {jobWarRewardExpNotice, jobExp}} {
+	}{{jobWarRewardGoldNotice, gold}, {jobWarRewardExpNotice, jobExp}, {jobWarRewardHonorNotice, honorPoints}} {
 		if part.v > 0 {
 			parts = append(parts, fmt.Sprintf(part.format, part.v))
 		}
 	}
 	text := jobWarRewardNotice + strings.Join(parts, ", ") + "."
 	return wire.Frame{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(text)}
+}
+
+/*
+================
+payJobWarHonor
+
+A payout's honor part, awarded through Activity Honor (HonorAwards)
+under the payout's key, so a retried payment never credits it twice.
+Returns the points granted and whether the row may be marked paid: a
+transient refusal (the engine's schedule behind) keeps it unpaid for a
+retry; a final one (the character gone or refusing) is logged and
+settled. With Activity Honor off the honor part is skipped and logged.
+================
+*/
+func (rt *Runtime) payJobWarHonor(entry *log.Entry, p jobwar.Payout, key string) (int64, bool) {
+	if p.Reward.Honor <= 0 {
+		return 0, true
+	}
+	if rt.HonorAwards == nil {
+		entry.WithField("honor", p.Reward.Honor).Info("jobwar: activity honor is off, the honor part is skipped")
+		return 0, true
+	}
+	result, err := rt.HonorAwards.Award(honor.Award{CharacterID: p.CharID, Source: jobWarHonorSource, Ref: key, Points: p.Reward.Honor})
+	switch {
+	case err == nil:
+		return result.Granted, true
+	case errors.Is(err, honor.ErrScheduleBehind):
+		entry.WithError(err).Warn("jobwar: honor award delayed; the row stays unpaid for a retry")
+		return 0, false
+	default:
+		entry.WithError(err).WithField("honor", p.Reward.Honor).Warn("jobwar: honor award refused; the honor part is dropped")
+		return 0, true
+	}
 }
 
 /*
