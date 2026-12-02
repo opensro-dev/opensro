@@ -511,18 +511,24 @@ func TestQuestWireCapacityRefusesBeforeMutation(t *testing.T) {
 	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
-	for i := 0; i < 255; i++ {
+	// The native cap refuses a 34th quest under way long before the
+	// 255-row wire boundary: at enterworld.MaxActiveQuests an offer's
+	// Accept row becomes the refusal text, so StartQuest stops there.
+	// A start can therefore never reach the wire check that follows the
+	// cap in runtime.go; that check stays as a defence for a character
+	// authored past the cap, and this half pins the cap instead.
+	for i := 0; i < enterworld.MaxActiveQuests; i++ {
 		c.ActiveQuests = append(c.ActiveQuests, enterworld.ActiveQuestRecord{RefID: uint32(10000 + i)})
 	}
 	before, _ := json.Marshal(c)
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err == nil {
-		t.Fatal("accepted an active quest that cannot survive login")
+		t.Fatal("accepted a quest past the native active limit")
 	}
 	after, _ := json.Marshal(c)
 	if !bytes.Equal(before, after) {
 		t.Fatal("capacity refusal mutated character")
 	}
-	c.ActiveQuests = c.ActiveQuests[:254]
+	c.ActiveQuests = c.ActiveQuests[:enterworld.MaxActiveQuests-1]
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err != nil {
 		t.Fatal(err)
 	}

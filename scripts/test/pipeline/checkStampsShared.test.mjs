@@ -16,16 +16,15 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPass, findResult, recordPass, recordResult, stampPath } from "../../checks/checkStamps.mjs";
-import { resolveMainCheckout } from "../../lib/generatedRoot.mjs";
+import { resolveMainCheckout, stateRootOf } from "../../lib/generatedRoot.mjs";
 
 const repository = fileURLToPath( new URL( "../../../", import.meta.url ) );
 const NAME = `shared-stamp-test-${process.pid}`;
 
 test("a stamp is kept in the main checkout, which every worktree resolves to", () => {
-	assert.equal(
-		path.dirname( stampPath( NAME ) ),
-		path.join( resolveMainCheckout( repository ), ".state", "check-stamps" )
-	);
+	const directory = path.dirname( stampPath( NAME ) );
+	assert.equal( path.basename( directory ), "check-stamps" );
+	assert.ok( directory.startsWith( stateRootOf( resolveMainCheckout( repository ) ) + path.sep ), directory );
 });
 
 test("a recorded pass is found, and a torn stamp file is no pass", () => {

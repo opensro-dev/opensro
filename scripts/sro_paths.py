@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 
 from checkout_root import resolve_main_checkout
+from state_layout import STATE_FOLDER, state_path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -124,7 +125,7 @@ def resolve_build_state_root(generated_root: Path | None = None) -> Path:
 # asset build writes (SRO_GENERATED_ROOT=<variant>/.generated).
 # ================
 def tree_state_root(tree_root: Path) -> Path:
-	return Path(tree_root) / ".state"
+	return Path(tree_root) / STATE_FOLDER
 
 
 # ================
@@ -142,9 +143,21 @@ BUILD_STATE_ROOT = resolve_build_state_root()
 
 # ================
 # build_state_path
+#
+# An entry of the build state beside the generated tree, placed in its
+# role folder by scripts/lib/state-layout.json (state_layout.py).
 # ================
-def build_state_path(*parts) -> Path:
-	return BUILD_STATE_ROOT.joinpath(*parts)
+def build_state_path(name: str, *rest) -> Path:
+	return state_path(BUILD_STATE_ROOT, name, *rest)
+
+
+# ================
+# checkout_state_path
+#
+# An entry of one checkout's own .state (its locks), not the build state.
+# ================
+def checkout_state_path(checkout: Path, name: str, *rest) -> Path:
+	return state_path(tree_state_root(checkout), name, *rest)
 
 
 SHARED_CACHE_ROOT_ENV = "SRO_SHARED_CACHE_ROOT"

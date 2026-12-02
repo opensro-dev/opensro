@@ -305,3 +305,43 @@ func TestTempleAttendantsFollowTheSwitch(t *testing.T) {
 		t.Fatal("a monster-class reference loaded; want a refusal")
 	}
 }
+
+/*
+================
+TestTempleAttendantKinds
+
+The bake roster's view of the attendants: one def per kind, sorted by
+identity, reference-only (no placement identity, no spawn), because the
+kinds stand at many positions and a def names the kind, not a stand.
+================
+*/
+func TestTempleAttendantKinds(t *testing.T) {
+	npcs, err := LoadTempleAttendants(attendantTextdata(t, attendantProjection()), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defs := TempleAttendantKinds(npcs)
+	want := []struct {
+		refObjID uint32
+		codename string
+	}{
+		{36032, "NPC_INS_EXIT_TELEPORT"},
+		{36033, "NPC_FWORLD_RECALL_PARTY"},
+	}
+	if len(defs) != len(want) {
+		t.Fatalf("defs: got %d, want %d", len(defs), len(want))
+	}
+	for index, expect := range want {
+		def := defs[index]
+		if def.RefObjID != expect.refObjID || def.Codename != expect.codename {
+			t.Fatalf("def %d = %d %s, want %d %s",
+				index, def.RefObjID, def.Codename, expect.refObjID, expect.codename)
+		}
+		if def.ObjectID != 0 || def.Spawn != (Spawn{}) {
+			t.Fatalf("%s is not reference-only: %+v", def.Codename, def)
+		}
+	}
+	if empty := TempleAttendantKinds(nil); len(empty) != 0 {
+		t.Fatalf("no attendants made %d defs, want none", len(empty))
+	}
+}

@@ -24,7 +24,8 @@ import revtool_paths  # noqa: E402
 class ResolverTests(unittest.TestCase):
 	def test_defaults_live_under_the_repo_state_dir(self):
 		self.assertTrue(revtool_paths.DEFAULT_DB.endswith(
-			os.path.join(".state", "revtool", "revtool.db")))
+			os.path.join("revtool", "revtool.db")))
+		self.assertIn(os.sep + ".state" + os.sep, revtool_paths.DEFAULT_DB)
 		self.assertTrue(revtool_paths.EVIDENCE_CURRENT.startswith(
 			revtool_paths.DATA_DIR))
 

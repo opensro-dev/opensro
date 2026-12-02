@@ -87,7 +87,8 @@ tooling, which is not part of this repository.
   differential-oracle chords;
 - `navsweep` finds traps, pockets and one-way edges around a point;
 - `performance-ring` measures worst-case scoped monster population;
-- `spawnable-npcs` emits the data-authored, evidence-filtered NPC asset roster;
+- `spawnable-npcs` emits the data-authored, evidence-filtered NPC asset roster
+  (with the Forgotten World attendants while `SRO_FORGOTTEN_WORLD_ENTRY` is on);
 - `creatable-monsters` emits every monster reference the server can create;
 - `fortress-structures` emits every fortress structure reference with hit points.
 
