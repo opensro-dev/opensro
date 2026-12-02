@@ -2234,7 +2234,9 @@
 				"country",
 				"monsterCodename",
 				"npcs",
-				"playerModels"
+				"placePreview",
+				"playerModels",
+				"removePreview"
 			]
 		},
 		{

@@ -96,7 +96,9 @@ export function createWorldCore( send: ( frame: WireFrame ) => void ) {
 		structure: refObjId => entities.structureReference( refObjId ),
 		monster: codename => entities.monsterReference( codename ),
 		monsterCodename: refObjId => entities.monsterCodename( refObjId ),
-		npcs: () => entities.npcs()
+		npcs: () => entities.npcs(),
+		placePreview: ( gid, refObjId, at ) => entities.placePreview( gid, refObjId, at ),
+		removePreview: gid => entities.removePreview( gid )
 	} );
 
 	const capeTeams = new Map<number, number>();

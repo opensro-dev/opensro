@@ -13,6 +13,7 @@ import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import type { CosRecord, GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
 import { isSkinChangeScroll, skinChangeTail, type SkinChoice } from "./skin-change";
+import { siegeManualTail } from "./siege-manual";
 import { REVERSE_RETURN_LAST_DEATH, REVERSE_RETURN_LAST_RECALL } from "./count-job";
 import { REVERSE_RETURN_MAP, reverseMapTail } from "./reverse-return-map";
 import {
@@ -62,6 +63,9 @@ export interface CosItemUseContext {
 	};
 	// The weapon switch scroll's picked kind (port-only, weapon-switch.ts).
 	readonly weaponKind?: number;
+	// A siege manual's clicked preview (siege-manual.ts): the fortress and
+	// event zone its use carries.
+	readonly siegeTarget?: { readonly fortress: number; readonly zone: number; };
 }
 
 /*
@@ -160,6 +164,12 @@ export function cosItemUseTail(
 			throw Error( "Choose where the reverse return scroll goes" );
 		}
 		return Uint8Array.of( choice );
+	}
+	// 696F8A, TID4 8: a siege manual carries its clicked preview's
+	// {fortress, zone}; without a pick it never sends.
+	if ( group === 3 && subtype === 8 ) {
+		if ( !context?.siegeTarget ) throw Error( "Pick a site for the siege manual" );
+		return siegeManualTail( context.siegeTarget.fortress, context.siegeTarget.zone );
 	}
 	if ( isSkinChangeScroll( flags ) ) {
 		if ( !context?.skin ) throw Error( "Choose a skin in the change window" );
