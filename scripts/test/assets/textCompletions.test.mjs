@@ -143,6 +143,7 @@ test("the Forgotten World attendant rows and GOD refusals complete the table", (
 		entries.UIIT_MGS_ERR_GOD_LIMIT_TIME,
 		"Unable to enter instance dungeon, because re-entering time limit is not over."
 	);
+	assert.equal( entries.UIIT_MGS_ERR_GOD_LEVEL, "Required level is not reached for entering." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY, "Dimensions Holes can only be used in a party." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_DEADSTATE, "Unable to enter while Character is dead." );
 	assert.equal( entries.UIIT_MGS_ERR_GOD_GUILD, "You cannot enter dungeon during guild or fortress war." );

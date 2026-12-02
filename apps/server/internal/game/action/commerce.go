@@ -403,14 +403,9 @@ func (rt *Runtime) caravanTierAfterLoad(snapshot *enterworld.Character, cos *ent
 	if snapshot.ActiveCOS == nil || snapshot.ActiveCOS.GID != cos.GID || snapshot.ActiveCOS.Container == nil {
 		return rt.caravanTier(snapshot)
 	}
-	adjusted := *snapshot
-	active := *snapshot.ActiveCOS
-	container := *active.Container
-	container.Rows = append(append([]domain.InventoryRow{}, container.Rows...), domain.InventoryRow{
+	rows := append(append([]domain.InventoryRow{}, snapshot.ActiveCOS.Container.Rows...), domain.InventoryRow{
 		Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: quantity})
-	active.Container = &container
-	adjusted.ActiveCOS = &active
-	return rt.caravanTier(&adjusted)
+	return rt.caravanTierRows(snapshot, rows)
 }
 
 /*
@@ -484,6 +479,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	// A dressed trader's trade-goods sale is its caravan's arrival,
 	// profitable or not (the honor escorts' payout).
 	var tradeArrival bool
+	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
+	// sale of marked goods, told to the event after the commit.
+	var jobWarSold jobWarSale
 	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
 	if cargoCapacity >= 0 {
 		// The stars are read off the snapshot, as the door word was: the
@@ -529,6 +527,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		guildPointCost = 0
 		honorCost = 0
 		tokenCost = 0
+		jobWarSold = jobWarSale{}
 		if rt.HonorWallet != nil {
 			// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
 			// door that will debit it.
@@ -746,9 +745,15 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 					}
 				}
 				tradeArrival = enterworld.DressedJob(c) == domain.JobTrader
+				// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
+				// the event its stars; ordinary goods tell it nothing.
+				jobWarSold = rt.jobWarSaleInDoor(npc, item.TradeOwner, item.Codename, item.TypeFlags, q.Quantity)
 				if profit > 0 {
 					weeklyCredit = credit
-					honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					// D7 (jobwar_goods.go): marked goods never score job honor.
+					if !jobWarMarked(item.TradeOwner) {
+						honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					}
 					// The reference server routes the same ten-percent contribution to the
 					// shard's hunter pool for traders or thief pool for thieves.
 					if !settledPool.Credit(c.Job.Type, int64(float64(credit)*0.1)) {
@@ -853,6 +858,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		// Port-only, not native (#3530): the caravan arrived; its
 		// escorts' held damage pays out.
 		rt.payHonorEscorts(snapshot, honorHot, rt.Now())
+	}
+	if jobWarSold.runID != "" {
+		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, jobWarSold)...)
 	}
 	if honorCost > 0 {
 		if rt.HonorWallet != nil {

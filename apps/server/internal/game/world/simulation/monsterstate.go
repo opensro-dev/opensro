@@ -126,6 +126,8 @@ and commit changes only through this state boundary.
 ==================
 */
 type MonsterState struct {
+	// jobWar is the job war's runtime switches (jobwar_actor.go).
+	jobWar jobWarSwitches
 	// abnormalContext resolves casters, rolls and parameters for the
 	// abnormal-state engine; see MonsterAbnormalContext.
 	abnormalContext MonsterAbnormalContext

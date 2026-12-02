@@ -178,6 +178,19 @@ func (rt *Runtime) scatterMonsterDrop(item grounditem.Item, at simulation.Spawn,
 	case 5:
 		minRadius, maxRadius = 20, 100
 	}
+	return rt.scatterWithin(item, at, minRadius, maxRadius)
+}
+
+/*
+================
+scatterWithin
+
+scatterMonsterDrop's draws on a ring of minRadius..maxRadius around at:
+the native scatter itself, which a port-only drop (the Job War caravan's
+wider ring) reuses with its own radii.
+================
+*/
+func (rt *Runtime) scatterWithin(item grounditem.Item, at simulation.Spawn, minRadius, maxRadius float32) grounditem.Item {
 	draw := func() (float32, bool) {
 		if rt.DropRoll == nil {
 			return 0, false

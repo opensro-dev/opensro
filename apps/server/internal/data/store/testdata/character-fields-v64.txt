@@ -279,6 +279,12 @@ job.rejoinAtMs
 job.reward
 job.type
 job.weeklyReward
+jobKept
+jobKept[].alias
+jobKept[].exp
+jobKept[].grade
+jobKept[].type
+jobWarPaid
 lastLoginAtMs
 lastRenameMs
 lastSeenUnixMs

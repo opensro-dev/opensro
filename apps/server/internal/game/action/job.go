@@ -16,7 +16,12 @@ also echoes mode and alias). The rules are the reference server's job join,
 job leave and job alias handlers:
 
   - join: the NPC keeps that job's guild, level 20, no job yet, gold for
-    (level - 20) * 5000, and a thief or hunter who withdrew waits seven days;
+    (level - 20) * 5000, and a thief or hunter who withdrew waits seven days
+    (port-only, not native: 30 minutes while the Job War is on, owner
+    2026-11-30, so players change sides between caravans; none with
+    SRO_JOB_CHANGE_COOLDOWN off, for tests). Under the Job War a
+    withdrawal keeps the job's grade, experience and alias, and joining
+    that league again gives them back (jobwar_jobchange.go);
   - withdraw: the NPC keeps the player's guild and no job suit is worn
     (job state 4); a thief or hunter starts the seven-day wait;
   - alias: the NPC keeps the player's guild, no job suit is worn, and the
@@ -86,6 +91,20 @@ var jobAliasShape = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 /*
 ================
+JobAliasShapeValid
+
+The shape rule an alias must pass: the character name charset and the
+native 2..12 length. The job war goods marker is proved against it
+(it must never pass).
+================
+*/
+func JobAliasShapeValid(alias string) bool {
+	n := len(alias)
+	return jobAliasShape.MatchString(alias) && n >= domain.CharacterNameMinBytes && n <= domain.CharacterNameMaxBytes
+}
+
+/*
+================
 jobRefusal
 ================
 */
@@ -151,7 +170,7 @@ func (rt *Runtime) HandleJobJoin(division string, c *enterworld.Character, paylo
 		case c.Job.Type != domain.JobNone:
 			result = jobRefusal(opJobJoinResponse, jobErrHasJob)
 			return false
-		case now < c.Job.RejoinAtMs:
+		case now < rt.jobRejoinAtMs(c):
 			result = jobRefusal(opJobJoinResponse, jobErrRejoinWait)
 			return false
 		case uint64(fee) > goldOf(c):
@@ -161,8 +180,12 @@ func (rt *Runtime) HandleJobJoin(division string, c *enterworld.Character, paylo
 		gold := int64(goldOf(c)) - fee
 		c.Gold = &gold
 		c.Job = domain.CharacterJob{Type: job, Grade: jobStartGrade}
-		payload := wire.NewWriter(8).U8(1).U8(job).U8(jobStartGrade).U32(0).Payload()
+		rt.restoreKeptJob(c)
+		payload := wire.NewWriter(8).U8(1).U8(job).U8(c.Job.Grade).U32(c.Job.Exp).Payload()
 		result = OpResult{Frames: []wire.Frame{{Opcode: opJobJoinResponse, Payload: payload}}}
+		if c.Job.Alias != "" {
+			result.Frames = append(result.Frames, jobAliasAnswer(c.Job.Alias))
+		}
 		if fee != 0 {
 			result.Frames = append(result.Frames, goldFrame(c))
 		}
@@ -200,6 +223,7 @@ func (rt *Runtime) HandleJobWithdraw(division string, c *enterworld.Character, p
 		if c.Job.Type != domain.JobTrader {
 			rejoin = now + jobRejoinWaitMs
 		}
+		rt.keepWithdrawnJob(c)
 		c.Job = domain.CharacterJob{RejoinAtMs: rejoin}
 		result = OpResult{Frames: []wire.Frame{{Opcode: opJobWithdrawResponse, Payload: []byte{1}}}}
 		return true
@@ -224,7 +248,7 @@ jobAliasTaken
 */
 func (rt *Runtime) jobAliasTaken(division string, c *enterworld.Character, alias string) bool {
 	for _, other := range rt.deps.CharactersForDivision(division) {
-		if other != nil && other != c && strings.EqualFold(other.Job.Alias, alias) {
+		if other != nil && other != c && (strings.EqualFold(other.Job.Alias, alias) || keptAliasHolds(other, alias)) {
 			return true
 		}
 	}
@@ -270,8 +294,7 @@ func (rt *Runtime) HandleJobAlias(division string, c *enterworld.Character, payl
 		return jobAliasRefusal(jobErrWearing, mode, alias)
 	}
 	n := len(alias)
-	if !jobAliasShape.MatchString(alias) || n < domain.CharacterNameMinBytes || n > domain.CharacterNameMaxBytes ||
-		!rt.nameAllowed(alias) {
+	if !JobAliasShapeValid(alias) || !rt.nameAllowed(alias) {
 		return jobAliasRefusal(jobErrAliasRule, mode, alias)
 	}
 	// The reference server tests a change's fee before its database job checks the name.

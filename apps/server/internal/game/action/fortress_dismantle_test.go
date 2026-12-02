@@ -10,6 +10,7 @@ package action
 
 import (
 	"bytes"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -86,6 +87,7 @@ leave the zone empty.
 ================
 */
 func TestFortressDemolitionVacatesTheZone(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, c, store, jangan, clock := dismantleFixture(t, 8)
 	tower, stone := structureByRef(t, rt, 19536), structureByRef(t, rt, 19553)
 	refused := func(code uint8) []byte { return []byte{siege.ActionDemolish, 2, code} }
@@ -150,6 +152,7 @@ points, rather than being skipped as a mismatch.
 ================
 */
 func TestStoredOccupantReplacesTheNestDefault(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, _, store, jangan, clock := dismantleFixture(t, fortressRoleCommander)
 	store.rows[85] = domain.FortressStructureRecord{FortressID: jangan, EventStructID: 85, RefObjID: 19553, HP: 400}
 	rt.advanceFortressStructures(clock.NowMs())

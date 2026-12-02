@@ -464,6 +464,8 @@ func newGameWorldApplication(
 	application.ticker.Commit = tickCommit(authority.store)
 	configureReadiness(ts, authority.store, application.readiness, application.ticker)
 	gameplay.installFollowFixture(authority.agentAPI, application.ticker)
+	// Port-only, not native (SRO_JOB_WAR): the Job War's tick (jobwar_tick.go).
+	gameplay.installJobWarTick(application.ticker)
 	authority.agentAPI.InstallPassiveCriticalFixture(gameplay.passiveCriticalReader())
 	installMonsterQuery(authority.agentAPI, gameplay.deps.MonsterState, ownedShard.ID)
 	installObservatory(authority.agentAPI, gameplay.deps.MonsterState, ts.Hub, authority.store, ownedShard.ID)

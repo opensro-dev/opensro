@@ -158,6 +158,10 @@ type Deps struct {
 	// ActivityHonor publishes the port-only SRO_ACTIVITY_HONOR switch (game/honor):
 	// the buy confirm then lists one price row per currency; false is native.
 	ActivityHonor bool
+
+	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
+	// H guide then lists the Job War articles; false is native.
+	JobWar bool
 	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
 	// (world/alexandria); false is native.
 	Alexandria bool

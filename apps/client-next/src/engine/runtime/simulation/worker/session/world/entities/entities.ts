@@ -93,6 +93,7 @@ import {
 	EVENT_ZONE_STATE_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF, jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 // The kinds whose spawn builds a CICharactor (players, NPCs, monsters, COS,
 // fortress structures); ground items and skill objects are not characters.
 const CHARACTER_KINDS = new Set( [ "player", "local-player", "npc", "monster", "cos", "structure" ] );
@@ -752,7 +753,13 @@ export function createEntities(
 			frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE,
 			skillRefs
 		);
-		const spawned = { ...ref, ...entity, name: entity.name || ref.name || "" };
+		const merged = { ...ref, ...entity, name: entity.name || ref.name || "" };
+		// Port-only (SRO_JOB_WAR): every caravan animal runs on the Behemoth's
+		// numbers, so its gauges read that reference's max HP, not its own
+		// (the level-120 Elephant and Rhinoceros stood at a third when full).
+		const spawned = jobWarCaravan( merged ) ?
+			{ ...merged, maxHp: refs.get( JOB_WAR_REF )?.maxHp ?? merged.maxHp } :
+			merged;
 		if ( ref.kind !== "monster" || monsterCodenameByRef.get( refObjId ) !== AUTOMOB_CODENAME ) {
 			return { kind: "spawn", entity: spawned };
 		}

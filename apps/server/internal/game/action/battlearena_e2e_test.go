@@ -24,6 +24,7 @@ package action
 import (
 	"encoding/binary"
 	"fmt"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"sort"
 	"testing"
 	"time"
@@ -202,6 +203,9 @@ server whose records are as the previous process left them.
 */
 func newArenaE2ERig(t *testing.T, characters ...*enterworld.Character) *arenaE2E {
 	t.Helper()
+	// The manager, the arena maps and the coin exist only in a tree built
+	// with the arena's import.
+	clientdata.RequireGameDataImport(t, "battle-arena")
 	t.Setenv(battlearena.Env, "on")
 	t.Setenv(progression.EnvBetaGrowth, "off")
 	if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {

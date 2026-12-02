@@ -229,14 +229,21 @@ func isVersionMismatch(err error) bool {
 // Book, #4898: theme ID -> registered-slot bitmask, a v1.188 port behind
 // SRO_CAP110_TEMPLE; research/findings/forgotten-world-collection-book-v1188.md);
 // the offline upgrade preserves every existing record.
-// Version 64 changes no record: layout 18 adds the empty honor_balances,
+// Version 64 adds the optional per-character Job War paid keys
+// (jobWarPaid, port-only, SRO_JOB_WAR, game/action/jobwar.go): the keys
+// of the event payouts already credited, written in the credit's own
+// door. Characters saved earlier carry none and have been paid nothing;
+// the offline upgrade rewrites no record. The same version carries the
+// optional jobKept (the jobs withdrawn from under the Job War, kept for
+// the return to their league, game/action/job.go).
+// Version 65 changes no record: layout 18 adds the empty honor_balances,
 // honor_ledger, honor_evaluations, honor_evaluation_runs,
 // honor_week_archive and honor_state
 // tables of Activity Honor (port-only, SRO_ACTIVITY_HONOR). A character
 // without a balance row has earned no Activity Honor; the Academy's native honor
 // points stay on the camp member rows. The offline upgrade rewrites no
 // record.
-const CurrentVersion = 64
+const CurrentVersion = 65
 
 /*
 ================
@@ -307,10 +314,10 @@ var storeSteps = map[int]storeStep{
 	41: {true, "optional account gourdCount", 12, 18},
 	42: {true, "optional arena entry markers and reward chest", 12, 18},
 	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 18},
-	// 44 to 61 are no longer the current schema: each low end is the
+	// 44 to 64 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (64) takes the wide low end so role repair can run on a
+	// schema (65) takes the wide low end so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
 	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 18},
 	45: {true, "no record change; layout 13 adds trade_history", 13, 18},
@@ -328,7 +335,8 @@ var storeSteps = map[int]storeStep{
 	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 18},
 	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 18},
 	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 17, 18},
-	64: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 5, 18},
+	64: {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 18},
+	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 5, 18},
 }
 
 /*

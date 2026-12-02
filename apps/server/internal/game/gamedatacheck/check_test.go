@@ -25,7 +25,7 @@ TestCheckAcceptsTheShippedGameData
 */
 func TestCheckAcceptsTheShippedGameData(t *testing.T) {
 	tier.Long(t, "the whole shipped game-data projection passes its check")
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	result, err := Check()
 	if err != nil {
 		t.Fatalf("shipped game data refused: %v", err)

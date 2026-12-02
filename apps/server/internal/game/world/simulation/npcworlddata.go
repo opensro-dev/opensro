@@ -391,10 +391,52 @@ func readNpcTabbed(path string) [][]string {
 	return rows
 }
 
-// client 8762E0/852F80: fixed city structures have independent identities and box
-// picking; their visible architecture is already in the map. Never fabricate
-// a character model or use teleportdata's arrival point as the source position.
+/*
+================
+AppendTeleportGates
+
+client 8762E0/852F80: fixed city structures have independent identities and box
+picking; their visible architecture is already in the map. Never fabricate
+a character model or use teleportdata's arrival point as the source position.
+================
+*/
 func AppendTeleportGates(dir string, roster []NpcDef) ([]NpcDef, error) {
+	placed, _, err := loadTeleportBuildings(dir)
+	if err != nil {
+		return nil, err
+	}
+	result := append(append([]NpcDef(nil), roster...), placed...)
+	return result, ValidateNpcRoster(result)
+}
+
+/*
+================
+LoadRuntimeGateKinds
+
+The teleportbuilding rows with region zero: gate buildings no table
+places, which the server raises at run time (INS_QUEST_TELEPORT, the
+quest-instance and Forgotten World Hole gate, action/questgate.go). They
+stand in no roster, but the browser seeds its reference mirror once per
+session and drops a spawn whose reference it was not given, so their rows
+must ride that mirror. The retail client reads every row from its own
+teleportbuilding table and has no such gap.
+================
+*/
+func LoadRuntimeGateKinds(dir string) ([]NpcDef, error) {
+	_, runtime, err := loadTeleportBuildings(dir)
+	return runtime, err
+}
+
+/*
+================
+loadTeleportBuildings
+
+Parses teleportbuilding.txt once into the placed gates (a region and a
+position, at their stable static-world identities) and the runtime gate
+kinds (region zero: reference rows only, no identity or position).
+================
+*/
+func loadTeleportBuildings(dir string) (placed, runtime []NpcDef, err error) {
 	names := map[string]string{}
 	for _, c := range readNpcTabbed(filepath.Join(dir, "textdataname.txt")) {
 		if len(c) > 8 {
@@ -404,19 +446,18 @@ func AppendTeleportGates(dir string, roster []NpcDef) ([]NpcDef, error) {
 	fortresses := loadSiegeFortressIDs(dir)
 	hidden, err := alexandria.Hidden(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows := readNpcTabbed(filepath.Join(dir, "teleportbuilding.txt"))
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("missing teleportbuilding table")
+		return nil, nil, fmt.Errorf("missing teleportbuilding table")
 	}
-	result := append([]NpcDef(nil), roster...)
 	for index, c := range rows {
 		if len(c) == 0 || c[0] != "1" {
 			continue
 		}
 		if len(c) != 58 {
-			return nil, fmt.Errorf("teleportbuilding row %d shape", index+1)
+			return nil, nil, fmt.Errorf("teleportbuilding row %d shape", index+1)
 		}
 		// Port-only, not native: the Pharaoh Temple's desert gate objects are
 		// skipped while SRO_PHARAOH_TEMPLE is off.
@@ -426,42 +467,48 @@ func AppendTeleportGates(dir string, roster []NpcDef) ([]NpcDef, error) {
 		ref, ok := npcUint32(c[1])
 		region, okRegion := npcRegion(c[41])
 		if !ok || !okRegion || ref == 0 {
-			return nil, fmt.Errorf("teleportbuilding row %d identity", index+1)
-		}
-		// Region zero denotes an event/instance-created gate, not a static spawn.
-		if region == 0 {
-			continue
+			return nil, nil, fmt.Errorf("teleportbuilding row %d identity", index+1)
 		}
 		values := [5]float64{}
 		for j, col := range []int{43, 44, 45, 49, 50} {
 			v, valid := npcFloat(c[col])
 			if !valid || math.IsNaN(v) || math.IsInf(v, 0) {
-				return nil, fmt.Errorf("teleportbuilding row %d coordinate", index+1)
+				return nil, nil, fmt.Errorf("teleportbuilding row %d coordinate", index+1)
 			}
 			values[j] = v
 		}
 		if values[3] <= 0 || values[4] <= 0 {
-			return nil, fmt.Errorf("teleportbuilding row %d bounds", index+1)
+			return nil, nil, fmt.Errorf("teleportbuilding row %d bounds", index+1)
 		}
 		tid := uint16(0)
 		for j, col := range []int{7, 8, 9, 10, 11, 12} {
 			v, valid := npcUint16(c[col])
 			if !valid {
-				return nil, fmt.Errorf("teleportbuilding TID")
+				return nil, nil, fmt.Errorf("teleportbuilding TID")
 			}
 			shift := []uint{0, 1, 2, 5, 7, 11}[j]
 			tid |= v << shift
 		}
 		if tid&0x1e != 0x10 {
-			return nil, fmt.Errorf("non-gate building %d", ref)
+			return nil, nil, fmt.Errorf("non-gate building %d", ref)
+		}
+		fortress := fortresses[c[npcColFortress]]
+		def := NpcDef{RefObjID: ref, TidWord: tid, Codename: c[2], NameStrID: c[5], Name: names[c[5]], FortressID: fortress,
+			Teleport: &TeleportGateBounds{Radius: values[4], Height: values[3], FortressID: fortress}}
+		// Region zero denotes an event/instance-created gate, not a static spawn.
+		if region == 0 {
+			runtime = append(runtime, def)
+			continue
 		}
 		// Dedicated high portion of the existing static-world band. Ref identities
 		// remain stable when NPC positions or other gate table rows are added.
 		gid := uint32(250000) + ref
 		if gid >= domain.GroundItemGIDBase {
-			return nil, fmt.Errorf("teleport identity overflow")
+			return nil, nil, fmt.Errorf("teleport identity overflow")
 		}
-		result = append(result, NpcDef{ObjectID: gid, RefObjID: ref, TidWord: tid, Codename: c[2], NameStrID: c[5], Name: names[c[5]], FortressID: fortresses[c[npcColFortress]], AuthoredSpawn: true, Spawn: Spawn{RegionID: region, X: values[0], Y: values[1], Z: values[2]}, Teleport: &TeleportGateBounds{Radius: values[4], Height: values[3], FortressID: fortresses[c[npcColFortress]]}})
+		def.ObjectID, def.AuthoredSpawn = gid, true
+		def.Spawn = Spawn{RegionID: region, X: values[0], Y: values[1], Z: values[2]}
+		placed = append(placed, def)
 	}
-	return result, ValidateNpcRoster(result)
+	return placed, runtime, nil
 }

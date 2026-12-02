@@ -172,12 +172,13 @@ import {
 	minimapMarkers,
 	minimapOffset,
 	minimapEdge,
+	minimapJobWar,
 	minimapHunting,
 	minimapWaypoint,
 	questMarkerTargets
 } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
-import { createWorldMapHud } from "./hud/world-map";
+import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createSkillTrainingCache } from "./hud/skill-training";
 import {
 	createWithdrawalDialog,
@@ -1141,6 +1142,7 @@ import {
 	inventorySlots
 } from "@/engine/foundation/ui/inventory-layout";
 import { fillMarkup, groupedNumber, guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
+import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
@@ -6313,6 +6315,21 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "reverse-window-close" ) {
 			reverseScrollHud.back();
 			dirty = true;
+		} else if ( id.startsWith( JOB_WAR_MAP_ID ) ) {
+			// Job war: the Behemoth's map sign asks to teleport onto it.
+			const target = view.gameplay?.jobWar?.find( row =>
+				row.gid === Number( id.slice( JOB_WAR_MAP_ID.length ) )
+			);
+			if ( target ) {
+				mapTeleport.choose( {
+					regionId: target.regionId,
+					x: target.x,
+					z: target.z,
+					name: "Caravan",
+					jobWar: true
+				} );
+			}
+			dirty = true;
 		} else if ( id.startsWith( REVERSE_MAP_POINT ) || id.startsWith( REVERSE_MAP_FLOOR ) ) {
 			const floor = id.startsWith( REVERSE_MAP_FLOOR );
 			const point = reverseScrollHud.mapping() ?
@@ -8479,6 +8496,14 @@ export function createUi( ports: UiPorts ) {
 							mapTeleport.clear();
 							dirty = true;
 						}
+						return;
+					}
+					if ( teleportTarget.jobWar ) {
+						// Job war: the server checks the job suit.
+						mapTeleport.clear();
+						dirty = true;
+						if ( view?.session?.phase === "world" ) sendGameplay( { kind: "jobwar-teleport" } );
+						setPanel( "" );
 						return;
 					}
 					mapTeleport.clear();
@@ -15669,6 +15694,8 @@ export function createUi( ports: UiPorts ) {
 							if ( offset ) markers.push( minimapEdge( offset, "quest" ) );
 						}
 						markers.push( ...minimapHunting( pose, game, next.entities, minimapZoom ) );
+						// Job war (port-only, not native): the Behemoth's marker.
+						markers.push( ...minimapJobWar( pose, game, minimapZoom ) );
 						// Port-only, not native (#3394): the M map guide's
 						// picked hunting ground also on the minimap.
 						if ( experimental.state().saved.guideWaypoint ) {
@@ -26347,7 +26374,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							a => ({ id: a.id, title: a.title, depth: 1 })
 						) :
 						guideTab === "general" ?
-						guideData.general.filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
+						withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).filter( a =>
+							a.depth === 0 || guideGroups.has( a.parent )
+						) :
 						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
 					guideIndexScroll = Math.min( guideIndexScroll, Math.max( 0, rows.length - 11 ) );
 					rows.slice( Math.round( guideIndexScroll ), Math.round( guideIndexScroll ) + 11 ).forEach(
@@ -26426,7 +26455,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const article = guideTab === "events" ?
 					guideData.articles.find( a => a.id === guideEvent ) :
 					guideTab === "general" ?
-					guideData.general.find( a => a.id === guideEvent ) :
+					withJobWarGuide( guideData.general, guideData.jobWar, game?.jobWarGuide === true ).find( a =>
+						a.id === guideEvent
+					) :
 					questRows.find( a => a.id === guideEvent );
 				if ( guideEvent === 0 ) {
 					authoredImage( nodes.GDR_GUIDE_STARTPGDECO!, gx, gy );

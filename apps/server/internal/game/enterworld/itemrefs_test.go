@@ -129,13 +129,22 @@ func TestItemCommandReferencesCarryDisplayNames(t *testing.T) {
 	}
 }
 
+// projectedItemRows is the native projection's item corpus: the 8439
+// retail rows plus the 120 pet gear rows (collar, harness and charm, each
+// plain, star, moon and sun, degrees 1-10: ids 30100-30339).
+const projectedItemRows = 8439 + 120
+
+/*
+================
+TestEveryProjectedItemHasDisplayName
+================
+*/
 func TestEveryProjectedItemHasDisplayName(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := NewTextdataItems(dir)
-	// 8439 retail rows plus 108 ordinary/sealed pet rows (portItemRows.mjs).
-	if items.Len() != 8547 {
-		t.Fatalf("item corpus changed: %d", items.Len())
+	if items.Len() != projectedItemRows {
+		t.Fatalf("item corpus changed: %d, want %d", items.Len(), projectedItemRows)
 	}
 	for _, ref := range items.byCodename {
 		name := strings.TrimSpace(ref.Name)
