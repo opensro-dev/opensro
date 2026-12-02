@@ -238,7 +238,7 @@ export async function gitRootLines( root ) {
 			// An untracked folder: git names the folder; its files are named.
 			for ( const entry of await readdir( absolute, { recursive: true, withFileTypes: true } ) ) {
 				if ( !entry.isFile() ) continue;
-				const inner = path.join( entry.parentPath ?? entry.path, entry.name );
+				const inner = path.join( entry.parentPath, entry.name );
 				const relative = path.relative( top, inner ).split( path.sep ).join( "/" );
 				lines.push( `${name( relative )}|dirty|${sha256Hex( await readFile( inner ) )}` );
 			}
@@ -351,7 +351,7 @@ async function statLines( folder, label ) {
 	const lines = [];
 	for ( const entry of entries ) {
 		if ( !entry.isFile() ) continue;
-		const absolute = path.join( entry.parentPath ?? entry.path, entry.name );
+		const absolute = path.join( entry.parentPath, entry.name );
 		const fileStat = await stat( absolute, { bigint: true } );
 		const relative = path.relative( folder, absolute ).split( path.sep ).join( "/" );
 		lines.push( `${label}/${relative}|${fileStat.size}|${fileStat.mtimeNs}` );
