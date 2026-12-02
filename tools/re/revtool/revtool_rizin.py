@@ -92,6 +92,7 @@ except ImportError:  # repo layout not merged yet: allow an explicit home
 			"(tools/re/revtool/) or REVTOOL_HOME pointing at it.")
 
 import revtool_seed  # noqa: E402  (the applied-seed record, #4043)
+import revtool_paths  # noqa: E402  (where a bare --rzdb lives)
 
 RIZIN_VERSION = "0.8.2"
 ANALYSIS_CHOICES = ("aac", "aap", "aaa", "none")
@@ -506,10 +507,7 @@ def warn_stale_seed(args, con):
 		or revtool.DEFAULT_BINARY
 	if not binary or not os.path.isfile(binary):
 		return
-	rzdb = getattr(args, "rzdb", None)
-	if rzdb is None and getattr(args, "db", None):
-		rzdb = os.path.splitext(args.db)[0] + ".rzdb"
-	line = revtool_seed.stale_seed_warning(revtool.sha256_file(binary), rzdb)
+	line = revtool_seed.stale_seed_warning(revtool.sha256_file(binary), session_project(args))
 	if line:
 		print(line)
 
@@ -995,15 +993,23 @@ def cmd_coverage(args, con, rz):
 # Main
 # =====================================================================
 
+def session_project(args):
+	"""The project a session loads: --rzdb (a bare name lives in revtool's
+	data dir, revtool_paths.project_path), else the one beside --db."""
+	rzdb = getattr(args, "rzdb", None)
+	if rzdb is not None:
+		return revtool_paths.project_path(rzdb)
+	if getattr(args, "db", None):
+		return os.path.splitext(args.db)[0] + ".rzdb"
+	return None
+
+
 def open_session(args, con, need_rizin):
 	if not need_rizin:
 		return None
 	binary = revtool.get_binary(con, args) or getattr(args, "binary", None) \
 		or revtool.DEFAULT_BINARY
-	rzdb = getattr(args, "rzdb", None)
-	if rzdb is None:
-		rzdb = os.path.splitext(args.db)[0] + ".rzdb"
-	return RizinSession(binary, rzdb=rzdb, analyze=getattr(args, "analyze", "aac"))
+	return RizinSession(binary, rzdb=session_project(args), analyze=getattr(args, "analyze", "aac"))
 
 
 def main(argv=None) -> int:

@@ -15,19 +15,22 @@ refused where it is not (a schema the offline upgrader rejects).
 */
 import { indexedPaths } from "../build/assetPackAliases.mjs";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectAssetPackGroups } from "../build/assetPackGroups.mjs";
 import { resolveLocalWorldRoot } from "./worldRoot.mjs";
 
 const repoRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+// The offline upgrader names the copy it kept on this stdout line
+// (cmd/tools/sro-authority-upgrade main.go).
+const UPGRADE_BACKUP_LINE = "Upgrade backup path:";
 
 /*
 ================
 backupStamp
 
-The timestamp both kinds of aside-copy are named with.
+The timestamp a reset's aside-copy is named with (run.mjs --reset).
 ================
 */
 export function backupStamp( now ) {
@@ -91,9 +94,13 @@ upgradeLocalAuthority
 
 Bring a local authority left behind by a schema bump to the current
 schema before anything opens it: validate with the offline upgrader,
-copy the authority aside under the world's backups, then commit. A schema
-the validator refuses (newer than the binary, too old to convert,
-corrupt) is never touched - the tool's own error stops the run.
+then commit. The upgrader keeps its own copy of the one file it changes
+(state.db, VACUUM INTO before any write, the newest three kept) and
+prints its path, which the run names. A whole-folder copy here as well
+duplicated the history, the chat logs and every earlier copy on each
+upgrade: one 171 MB folder in the owner's world (#5038). A schema the
+validator refuses (newer than the binary, too old to convert, corrupt) is
+never touched - the tool's own error stops the run.
 Returns what happened: "absent" (no authority yet; provisioning
 creates one), "current" or "upgraded".
 ================
@@ -115,16 +122,13 @@ export function upgradeLocalAuthority( options ) {
 	if ( authorityIsCurrent( validated.stdout ) ) {
 		return "current";
 	}
-	const backup = path.join( options.backupsDir, `authority-${backupStamp( options.now ?? new Date() )}` );
-	mkdirSync( options.backupsDir, { recursive: true } );
-	cpSync( options.dir, backup, { recursive: true } );
-	log( `local authority predates the current schema; copied it to ${backup} and upgrading it in place` );
+	log( "local authority predates the current schema; upgrading it in place" );
 	const committed = run( options.tool, [ "-authority-dir", options.dir, "-commit" ] );
+	const backup = upgradeBackupPath( committed.stdout );
+	const kept = backup ? `, the pre-upgrade copy stays at ${backup}` : ", nothing was changed";
 	if ( committed.status !== 0 ) {
 		throw new Error(
-			`local authority upgrade failed, the pre-upgrade copy stays at ${backup}: ${
-				committed.stderr.trim() || committed.stdout.trim()
-			}`
+			`local authority upgrade failed${kept}: ${committed.stderr.trim() || committed.stdout.trim()}`
 		);
 	}
 	for ( const line of committed.stdout.split( /\r?\n/ ) ) {
@@ -132,8 +136,22 @@ export function upgradeLocalAuthority( options ) {
 			log( line );
 		}
 	}
-	log( `local authority upgraded to the current schema; the pre-upgrade copy stays at ${backup}` );
+	log( `local authority upgraded to the current schema${kept}` );
 	return "upgraded";
+}
+
+/*
+================
+upgradeBackupPath
+
+The copy the upgrader kept, from its own output line
+(cmd/tools/sro-authority-upgrade); null when it made none, as it failed
+before writing anything.
+================
+*/
+function upgradeBackupPath( stdout ) {
+	const line = stdout.split( /\r?\n/ ).find( candidate => candidate.startsWith( UPGRADE_BACKUP_LINE ) );
+	return line ? line.slice( UPGRADE_BACKUP_LINE.length ).trim() : null;
 }
 
 /*

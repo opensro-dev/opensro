@@ -109,5 +109,23 @@ class DataDirTests(unittest.TestCase):
 		self.assertEqual(paths.DATA_DIR, "elsewhere")
 
 
+class ProjectPath(unittest.TestCase):
+	"""A bare --rzdb is revtool's data, never a file in the current folder
+	(#5038: two 64 MB projects landed in the main checkout's root)."""
+
+	def test_a_bare_name_lives_in_the_data_dir(self):
+		with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as cwd, 				mock.patch.object(revtool_paths, "DATA_DIR", data):
+			previous = os.getcwd()
+			os.chdir(cwd)
+			try:
+				self.assertEqual(revtool_paths.project_path("x.rzdb"), os.path.join(data, "x.rzdb"))
+				self.assertEqual(revtool_paths.project_path(os.path.join("sub", "x.rzdb")), os.path.join("sub", "x.rzdb"))
+				Path("left.rzdb").write_bytes(b"project")
+				with self.assertRaises(SystemExit):
+					revtool_paths.project_path("left.rzdb")
+			finally:
+				os.chdir(previous)
+
+
 if __name__ == "__main__":
 	unittest.main()

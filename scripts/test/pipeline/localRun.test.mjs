@@ -60,7 +60,7 @@ const REFUSED_NEWER = {
 fixtureAuthority
 
 A stand-in authority directory: the store's database file plus one
-sibling, so a copy-aside is observable file by file.
+sibling. The run copies nothing itself: the upgrader keeps the copy.
 ================
 */
 function fixtureAuthority( t ) {
@@ -99,9 +99,22 @@ done-when ("a backup named in the output") sees it.
 ================
 */
 function announcedBackup( lines ) {
-	const line = lines.find( candidate => candidate.includes( "copied it to " ) );
+	const marker = "the pre-upgrade copy stays at ";
+	const line = lines.find( candidate => candidate.includes( marker ) );
 	assert.ok( line, `no line names the backup: ${lines.join( " | " )}` );
-	return line.split( "copied it to " )[1].split( " and upgrading" )[0];
+	return line.split( marker )[1];
+}
+
+/*
+================
+upgraderCopy
+
+The commit verdict the offline upgrader prints after keeping its copy
+(cmd/tools/sro-authority-upgrade): the copy's path line first.
+================
+*/
+function upgraderCopy( dir ) {
+	return path.join( dir, "state.before-upgrade-1.db" );
 }
 
 /*
@@ -216,25 +229,28 @@ test("the world line names an empty world and a shared one", async t => {
 TestAuthorityUpgradeCopiesAsideThenCommits
 ================
 */
-test("a behind authority is backed up, named in the output, then upgraded", t => {
+test("a behind authority is upgraded and the upgrader's own copy is named, with no folder copy", t => {
 	const { dir, backupsDir } = fixtureAuthority( t );
+	const copy = upgraderCopy( dir );
 	const { calls, run } = recordingRun( [
 		VALIDATED_BEHIND,
-		{ status: 0, stdout: "Authority upgraded to the current format and validated.", stderr: "" }
+		{
+			status: 0,
+			stdout: `Upgrade backup path: ${copy}
+Authority upgraded to the current format and validated.`,
+			stderr: ""
+		}
 	] );
 	const lines = [];
-	const outcome = upgradeLocalAuthority( { dir, tool: "tool", backupsDir, run, log: line => lines.push( line ) } );
+	const outcome = upgradeLocalAuthority( { dir, tool: "tool", run, log: line => lines.push( line ) } );
 
 	assert.equal( outcome, "upgraded" );
 	assert.deepEqual( calls.map( args => args.slice( 1 ) ), [
 		[ dir ],
 		[ dir, "-commit" ]
 	] );
-	const backup = announcedBackup( lines );
-	assert.ok( existsSync( backup ), `expected the named backup to exist, lines: ${lines.join( " | " )}` );
-	assert.equal( readFileSync( path.join( backup, "state.db" ), "utf8" ), "fixture store" );
-	assert.equal( readFileSync( path.join( backup, "notes.txt" ), "utf8" ), "fixture" );
-	assert.ok( lines.some( line => line.includes( `the pre-upgrade copy stays at ${backup}` ) ), lines.join( " | " ) );
+	assert.equal( announcedBackup( lines ), copy );
+	assert.ok( !existsSync( backupsDir ), "the run made a copy of its own" );
 });
 
 /*
@@ -245,7 +261,7 @@ TestAuthorityUpgradeLeavesCurrentAlone
 test("a current authority is validated and left alone", t => {
 	const { dir, backupsDir } = fixtureAuthority( t );
 	const { calls, run } = recordingRun( [ VALIDATED_CURRENT ] );
-	const outcome = upgradeLocalAuthority( { dir, tool: "tool", backupsDir, run, log: () => {} } );
+	const outcome = upgradeLocalAuthority( { dir, tool: "tool", run, log: () => {} } );
 
 	assert.equal( outcome, "current" );
 	assert.equal( calls.length, 1 );
@@ -261,7 +277,7 @@ test("a schema the upgrader refuses (newer than the binary) is never touched", t
 	const { dir, backupsDir } = fixtureAuthority( t );
 	const { calls, run } = recordingRun( [ REFUSED_NEWER ] );
 	assert.throws(
-		() => upgradeLocalAuthority( { dir, tool: "tool", backupsDir, run, log: () => {} } ),
+		() => upgradeLocalAuthority( { dir, tool: "tool", run, log: () => {} } ),
 		/unsupported schema 42/
 	);
 	assert.equal( calls.length, 1 );
@@ -274,23 +290,29 @@ TestAuthorityUpgradeCommitFailureKeepsBackup
 ================
 */
 test("a failed commit stops the run and names the surviving backup", t => {
-	const { dir, backupsDir } = fixtureAuthority( t );
+	const { dir } = fixtureAuthority( t );
+	const copy = upgraderCopy( dir );
 	const { run } = recordingRun( [
+		VALIDATED_BEHIND,
+		{ status: 1, stdout: `Upgrade backup path: ${copy}`, stderr: "authority upgrade: commit failed" },
 		VALIDATED_BEHIND,
 		{ status: 1, stdout: "", stderr: "authority upgrade: store is locked" }
 	] );
-	let failure = null;
-	try {
-		upgradeLocalAuthority( { dir, tool: "tool", backupsDir, run, log: () => {} } );
-	} catch ( error ) {
-		failure = error;
-	}
-	assert.ok( failure, "expected the failed commit to stop the run" );
-	assert.ok( failure.message.includes( "store is locked" ), failure.message );
-	const [name] = readdirSync( backupsDir );
-	const backup = path.join( backupsDir, name );
-	assert.ok( failure.message.includes( `the pre-upgrade copy stays at ${backup}` ), failure.message );
-	assert.equal( readFileSync( path.join( backup, "state.db" ), "utf8" ), "fixture store" );
+	const failure = attempt => {
+		try {
+			upgradeLocalAuthority( { dir, tool: "tool", run, log: () => {} } );
+		} catch ( error ) {
+			return error;
+		}
+		assert.fail( `expected the ${attempt} failed commit to stop the run` );
+	};
+	const late = failure( "late" );
+	assert.ok( late.message.includes( "commit failed" ), late.message );
+	assert.ok( late.message.includes( `the pre-upgrade copy stays at ${copy}` ), late.message );
+	// Refused before any write: no copy exists, and nothing was changed.
+	const early = failure( "early" );
+	assert.ok( early.message.includes( "store is locked" ), early.message );
+	assert.ok( early.message.includes( "nothing was changed" ), early.message );
 });
 
 /*
@@ -303,7 +325,6 @@ test("no authority yet: nothing to validate, nothing built", t => {
 	const outcome = upgradeLocalAuthority( {
 		dir: path.join( os.tmpdir(), "sro-local-run-no-such-authority" ),
 		tool: "tool",
-		backupsDir: path.join( os.tmpdir(), "sro-local-run-no-such-backups" ),
 		run,
 		log: () => {}
 	} );

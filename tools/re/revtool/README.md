@@ -68,7 +68,7 @@ the checkout; the paths below are only the defaults.
 
    ```
    BIN="C:/path with spaces/SRO_Client.exe"   # your retail binary
-   RZDB="SRO_Client.rzdb"                     # the rizin project to create
+   RZDB="SRO_Client.rzdb"                     # the rizin project; a bare name lives in revtool's data dir
    rt() { .state/re/re-venv/Scripts/python.exe tools/re/revtool/revtool.py "$@"; }
    rz() { rt --backend rizin --binary "$BIN" --rzdb "$RZDB" "$@"; }
 
