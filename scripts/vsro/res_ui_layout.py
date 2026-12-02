@@ -21,13 +21,20 @@ roles were checked against the controls the quest list draws: slot ids
 tracker's root 173 at y 267. Fields whose meaning is not settled
 (flags, the root word) are exported raw, never interpreted here.
 
+Version 2 adds UV coordinates and records lenient tree repairs. Strict
+reading refuses seven v1.696 files: cumunity_note, macro_1,
+nifstallnetworkmsgbox, optionwnd, secondary_password, worldmapguide and
+worldmapguide_re. The executable loads macro_1, nifstallnetworkmsgbox,
+optionwnd, secondary_password and worldmapguide. Lenient mode attaches
+misplaced records to the root.
+
 ===========================================================================
 """
 
 import struct
 
 LAYOUT_FORMAT = "res-ui-layout"
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
 
 RECORD_BYTES = 976
 HEADER_BYTES = 4
@@ -45,6 +52,7 @@ TYPE_OFFSET = 832
 PATH_OFFSET, PATH_DEPTH = 836, 5
 COLOR_OFFSET = 856
 RECT_OFFSET = 860
+UV_OFFSET, UV_FLOATS = 876, 8
 ROOT_WORD_OFFSET = 916
 FLAGS_OFFSET = 972
 
@@ -78,14 +86,17 @@ def archive_path(text):
 read_layout
 
 One .2dt file as a layout: the root id, and every control in file order
-with its key, its parent's key, its children's keys and its fields.
-Refuses a file whose size does not match its record count, a record with
-no id, a control whose parent comes later or not at all, or a second
-root. A record whose ancestor list stops above the root completes it from
-the ancestor it names (a five-cell path cannot hold every level).
+with its key, its parent's key, its children's keys and its fields. Version
+1 emits the legacy fields and is always strict; version 2 adds UVs and a
+reparented list. Strict mode refuses misplaced controls, including a second
+root, an unknown or ambiguous ancestor, a late parent and a duplicate key.
+Lenient v2 attaches each misplaced control to the root and records its key.
+Both modes refuse a bad file size, a record without an id, or no root.
 ================
 """
-def read_layout(name, data):
+def read_layout(name, data, version=LAYOUT_VERSION, lenient=False):
+	if version not in (1, 2) or (version == 1 and lenient):
+		raise ValueError("unsupported layout version or lenient mode")
 	if len(data) < HEADER_BYTES:
 		raise ValueError(f"{name}: no record count")
 	count = struct.unpack_from("<I", data, 0)[0]
@@ -94,6 +105,7 @@ def read_layout(name, data):
 	root = None
 	controls = []
 	by_key = {}
+	reparented = []
 	for index in range(count):
 		at = HEADER_BYTES + index * RECORD_BYTES
 		ids = [value for value in struct.unpack_from(f"<{PATH_DEPTH}i", data, at + PATH_OFFSET)]
@@ -102,34 +114,16 @@ def read_layout(name, data):
 		if not ids:
 			raise ValueError(f"{name}: record {index} has no id")
 		# ids run from the control up to the root.
-		if len(ids) == 1:
-			if root is not None:
-				raise ValueError(f"{name}: a second root {ids[0]} after {root}")
-			root = ids[0]
-			key, parent = str(root), None
-		else:
-			# ids run from the control up to an ancestor. A control nested
-			# more than four levels deep names only the ancestors it has room
-			# for (the Collection Book's item slots stop at 1087), so the
-			# missing tail completes from that ancestor's own key. An id
-			# shared by two branches is ambiguous, never guessed.
-			if ids[-1] == root:
-				ancestors = list(reversed(ids[:-1]))
-			else:
-				top = str(ids[-1])
-				matches = [key for key in by_key if key == top or key.endswith("/" + top)]
-				if len(matches) > 1:
-					raise ValueError(
-						f"{name}: control {index} names ancestor {top}, which is ambiguous ({', '.join(sorted(matches))})")
-				if not matches:
-					raise ValueError(f"{name}: record {index} hangs under {ids[-1]}, not the root {root}")
-				ancestors = matches[0].split("/") + list(reversed(ids[:-1]))
-			key = "/".join(str(value) for value in ancestors)
-			parent = "/".join(str(value) for value in ancestors[:-1]) or str(root)
-			if parent not in by_key:
-				raise ValueError(f"{name}: control {key} comes before its parent {parent}")
-		if key in by_key:
-			raise ValueError(f"{name}: control {key} appears twice")
+		try:
+			key, parent, root = _tree_position(name, index, ids, root, by_key)
+		except ValueError:
+			if not lenient or root is None:
+				raise
+			key = str(ids[0])
+			if key in by_key:
+				key = f"{ids[0]}@{index}"
+			parent = str(root)
+			reparented.append(key)
 		control = {
 			"key": key,
 			"id": ids[0],
@@ -146,13 +140,63 @@ def read_layout(name, data):
 			"flags": struct.unpack_from("<I", data, at + FLAGS_OFFSET)[0],
 			"rootWord": struct.unpack_from("<I", data, at + ROOT_WORD_OFFSET)[0],
 		}
+		if version == 2:
+			control["uv"] = [
+				round(value, 6) for value in struct.unpack_from(f"<{UV_FLOATS}f", data, at + UV_OFFSET)
+			]
 		if parent is not None:
 			by_key[parent]["children"].append(key)
 		by_key[key] = control
 		controls.append(control)
 	if root is None:
 		raise ValueError(f"{name}: no root window")
-	return {"format": LAYOUT_FORMAT, "version": LAYOUT_VERSION, "name": name, "root": str(root), "controls": controls}
+	result = {
+		"format": LAYOUT_FORMAT, "version": version, "name": name, "root": str(root), "controls": controls,
+	}
+	if version == 2:
+		result["reparented"] = reparented
+	return result
+
+
+"""
+================
+_tree_position
+
+Resolve a record's id path to a unique parent and key. Reject missing,
+ambiguous or late ancestors and duplicate keys so the caller can either
+refuse the file or reparent that record in lenient v2 mode.
+================
+"""
+def _tree_position(name, index, ids, root, by_key):
+	if len(ids) == 1:
+		if root is not None:
+			raise ValueError(f"{name}: a second root {ids[0]} after {root}")
+		root = ids[0]
+		key, parent = str(root), None
+	else:
+		# A five-cell path can stop before the root: the Collection Book's
+		# item slots stop at 1087. Complete from the named ancestor's key;
+		# strict mode never guesses when that id occurs under two branches.
+		if ids[-1] == root:
+			ancestors = list(reversed(ids[:-1]))
+		else:
+			top = str(ids[-1])
+			matches = [key for key, control in by_key.items() if control["id"] == ids[-1]]
+			if len(matches) > 1:
+				raise ValueError(
+					f"{name}: control {index} names ancestor {top}, "
+					f"which is ambiguous ({', '.join(sorted(matches))})"
+				)
+			if not matches:
+				raise ValueError(f"{name}: record {index} hangs under {ids[-1]}, not the root {root}")
+			ancestors = matches[0].split("/") + list(reversed(ids[:-1]))
+		key = "/".join(str(value) for value in ancestors)
+		parent = "/".join(str(value) for value in ancestors[:-1]) or str(root)
+		if parent not in by_key:
+			raise ValueError(f"{name}: control {key} comes before its parent {parent}")
+	if key in by_key:
+		raise ValueError(f"{name}: control {key} appears twice")
+	return key, parent, root
 
 
 """
@@ -161,10 +205,16 @@ layout_art
 
 Every art path a layout names, sorted: the control textures and the frame
 slots (a frame is a tile, or the start of a nine-piece frame the importer
-resolves against the archive).
+resolves against the archive). Type-23 tree views put their folder bar,
+plus and minus art in one comma-separated frame field. Split both art
+fields for publication while keeping the layout's original fields intact.
 ================
 """
 def layout_art(layout):
-	textures = sorted({control["texture"] for control in layout["controls"] if control["texture"]})
-	frames = sorted({control["frame"] for control in layout["controls"] if control["frame"]})
+	textures = sorted({
+		piece.strip() for control in layout["controls"] for piece in control["texture"].split(",") if piece.strip()
+	})
+	frames = sorted({
+		piece.strip() for control in layout["controls"] for piece in control["frame"].split(",") if piece.strip()
+	})
 	return textures, frames

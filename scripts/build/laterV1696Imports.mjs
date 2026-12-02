@@ -13,13 +13,18 @@ VSRO steps, which read the other later archive, are laterClientImports.mjs's.
 
 ===========================================================================
 */
-import { readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { assertPublishedFiles } from "./laterClientImports.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
 import { claimPublicPaths } from "./shared/publicationLedger.mjs";
 import { publicRoot, rebuildRoot } from "./world/paths.mjs";
+import { parseCifDefines, applyCifPreprocessor } from "./shared/cifPreprocessor.mjs";
+import { describeSpriteFile, expandAuthoredDdjPaths, parseCifLayout } from "./shared/cifResources.mjs";
+import { attachCifSpriteResources } from "./shared/cifSpriteResources.mjs";
+import { readText, writeJson } from "./shared/resourceIo.mjs";
 
 // The renewal M map's guide (issue #3387): its tables, the hunting
 // ground masks and the guide's own art, from the operator's pinned
@@ -351,4 +356,204 @@ export async function importLaterCentreBannerStep() {
 	}
 	claimPublicPaths( paths );
 	return { plates: paths.length };
+}
+
+// The .2dt layout import's publication index.
+const INTERFACE_INDEX = "/assets/data/res-ui-v1696/index.json";
+// The preprocessed resinfo layouts' publication index.
+const RESINFO_INDEX = "/assets/cif/layouts-v1696/index.json";
+// English strings used by both sets of interface layouts.
+const INTERFACE_TEXT = "/assets/data/v1696-text/textuisystem.json";
+
+/*
+================
+laterV1696ResLayoutsImportPlan
+
+Run the pinned-archive importer when the root and Media.pk2 are present;
+otherwise return the single line explaining why the interface assets skip.
+================
+*/
+export function laterV1696ResLayoutsImportPlan( env = process.env, archiveThere = false ) {
+	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	if ( !root ) {
+		return {
+			run: false,
+			line:
+				"Later v1.696 interface layouts: skipped (SRO_V1696_ROOT is not set; the v1.696 interface option has no layouts or art)"
+		};
+	}
+	if ( !archiveThere ) {
+		return {
+			run: false,
+			line: `Later v1.696 interface layouts: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})`
+		};
+	}
+	return { run: true, root, args: [ "scripts/vsro/import_v1696_res_layouts.py", "--v1696-root", root ] };
+}
+
+/*
+================
+laterV1696ResLayoutPublicPaths
+
+Validate the import index and return the index followed by its publications.
+================
+*/
+export function laterV1696ResLayoutPublicPaths( index ) {
+	if ( !Array.isArray( index?.layouts ) || !Array.isArray( index?.published ) ) {
+		throw Error( "The v1.696 interface layout import wrote no usable index" );
+	}
+	return [ INTERFACE_INDEX, ...index.published ];
+}
+
+/*
+================
+importLaterV1696ResLayoutsStep
+
+Run the layout importer, verify its indexed files and claim them for packing.
+================
+*/
+export async function importLaterV1696ResLayoutsStep() {
+	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
+	const there = root !== "" &&
+		await stat( path.join( root, "Media.pk2" ) ).then( entry => entry.isFile(), () => false );
+	const plan = laterV1696ResLayoutsImportPlan( process.env, there );
+	if ( !plan.run ) {
+		console.log( plan.line );
+		return { skipped: true };
+	}
+	const result = await runPython( plan.args, { task: "[v1696-interface] layouts", cwd: rebuildRoot } );
+	if ( result.stdout.trim() ) console.log( result.stdout.trim() );
+	const index = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_INDEX ), "utf8" ) );
+	const paths = laterV1696ResLayoutPublicPaths( index );
+	await assertPublishedFiles( publicRoot, paths, "v1.696 interface layout" );
+	claimPublicPaths( paths );
+	return { layouts: index.layouts.length, files: paths.length };
+}
+
+/*
+================
+laterV1696ResinfoImportPlan
+
+Select the staging command or the appropriate single-line skip message.
+================
+*/
+export function laterV1696ResinfoImportPlan( env = process.env, archiveThere = false, stageDir ) {
+	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	if ( !root ) {
+		return {
+			run: false,
+			line:
+				"Later v1.696 interface resinfo: skipped (SRO_V1696_ROOT is not set; the v1.696 interface option has no resinfo layouts or text)"
+		};
+	}
+	if ( !archiveThere ) {
+		return {
+			run: false,
+			line: `Later v1.696 interface resinfo: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})`
+		};
+	}
+	return {
+		run: true,
+		root,
+		args: [ "scripts/vsro/import_v1696_resinfo.py", "stage", "--v1696-root", root, "--out", stageDir ]
+	};
+}
+
+/*
+================
+importLaterV1696ResinfoStep
+
+Stage archive data with Python, then preprocess and parse it using the
+v1.150 CIF parser and v1.696 defines. Python publishes the resulting art and
+text references; Node describes sprites against the v1.696 image root,
+writes layouts and the index, and claims paths the layout step did not.
+Two Python passes keep archive access in Python and the CIF parser and
+ifdef preprocessor in Node as the single authority for both clients.
+================
+*/
+export async function importLaterV1696ResinfoStep() {
+	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
+	const there = root !== "" &&
+		await stat( path.join( root, "Media.pk2" ) ).then( entry => entry.isFile(), () => false );
+	const stage = await mkdtemp( path.join( os.tmpdir(), "sro-v1696-resinfo-" ) );
+	try {
+		const plan = laterV1696ResinfoImportPlan( process.env, there, stage );
+		if ( !plan.run ) {
+			console.log( plan.line );
+			return { skipped: true };
+		}
+		await runPython( plan.args, { task: "[v1696-interface] stage resinfo", cwd: rebuildRoot } );
+		const defines = parseCifDefines( await readText( path.join( stage, "define.txt" ) ) );
+		const names = (await readdir( path.join( stage, "resinfo" ) )).filter( name => name.endsWith( ".txt" ) ).sort();
+		const layouts = [], art = new Set(), textKeys = new Set();
+		for ( const name of names ) {
+			const file = path.join( stage, "resinfo", name );
+			const layout = parseCifLayout( applyCifPreprocessor( await readText( file ), defines ), file );
+			layout.sourcePath = `v1696/Media.pk2/resinfo/${name}`;
+			const paths = new Set();
+			for ( const section of layout.sections ) {
+				for ( const node of section.nodes ) {
+					if ( node.ddj ) {
+						for ( const ddj of expandAuthoredDdjPaths( node ) ) {
+							paths.add( ddj );
+							art.add( ddj );
+						}
+					}
+					if ( node.text ) textKeys.add( node.text );
+				}
+			}
+			layouts.push( { layout, paths } );
+		}
+		const refs = path.join( stage, "refs.json" ), resultFile = path.join( stage, "result.json" );
+		await writeFile( refs, JSON.stringify( { art: [ ...art ], textKeys: [ ...textKeys ] } ) );
+		const result = await runPython( [
+			"scripts/vsro/import_v1696_resinfo.py",
+			"publish",
+			"--v1696-root",
+			root,
+			"--refs",
+			refs,
+			"--result",
+			resultFile,
+			"--cache",
+			path.join( publicRoot, RESINFO_INDEX )
+		], { task: "[v1696-interface] publish resinfo", cwd: rebuildRoot } );
+		if ( result.stdout.trim() ) console.log( result.stdout.trim() );
+		const output = JSON.parse( await readFile( resultFile, "utf8" ) );
+		const available = new Set( output.published );
+		const published = [];
+		for ( let i = 0; i < layouts.length; i++ ) {
+			const { layout, paths } = layouts[i];
+			await attachCifSpriteResources( layout, paths, ddj => {
+				const publicPath = "/assets/images/v1696/" + ddj.replace( /\.ddj$/i, ".png" );
+				if ( !available.has( publicPath ) ) return null;
+				return describeSpriteFile( ddj, publicPath, path.join( publicRoot, publicPath ) );
+			} );
+			const publicPath = `/assets/cif/layouts-v1696/${names[i].replace( /\.txt$/, ".json" )}`;
+			await writeJson( path.join( publicRoot, publicPath ), layout );
+			published.push( publicPath );
+		}
+		const index = {
+			layouts: names.map( name => name.slice( 0, -4 ) ),
+			published: [ ...published, INTERFACE_TEXT, ...output.published ],
+			missing: output.missing,
+			sources: output.sources
+		};
+		await writeJson( path.join( publicRoot, RESINFO_INDEX ), index );
+		const paths = [ RESINFO_INDEX, ...index.published ];
+		await assertPublishedFiles( publicRoot, paths, "v1.696 interface resinfo" );
+		let existing;
+		try {
+			existing = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_INDEX ), "utf8" ) );
+		} catch ( error ) {
+			if ( error.code !== "ENOENT" ) throw error;
+			existing = { published: [] };
+		}
+		const claimed = new Set( existing.published );
+		claimPublicPaths( paths.filter( item => !claimed.has( item ) ) );
+		const text = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_TEXT ), "utf8" ) );
+		return { layouts: names.length, files: paths.length, textKeys: Object.keys( text ).length };
+	} finally {
+		await rm( stage, { recursive: true, force: true } );
+	}
 }

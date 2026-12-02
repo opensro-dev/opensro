@@ -27,7 +27,8 @@ One 976-byte control record: its id path runs from the control up to the root.
 ================
 """
 def record(
-	path, type_, rect, class_name="", texture="", frame="", text="", color=0xFFFFFFFF, flags=0x10100, text_key=""
+	path, type_, rect, class_name="", texture="", frame="", text="", color=0xFFFFFFFF, flags=0x10100,
+	text_key="", uv=None,
 ):
 	data = bytearray(layout.RECORD_BYTES)
 	data[layout.TEXT_KEY_OFFSET:layout.TEXT_KEY_OFFSET + len(text_key)] = text_key.encode("latin-1")
@@ -40,6 +41,8 @@ def record(
 	struct.pack_into(f"<{len(path)}i", data, layout.PATH_OFFSET, *path)
 	struct.pack_into("<I", data, layout.COLOR_OFFSET, color)
 	struct.pack_into("<4i", data, layout.RECT_OFFSET, *rect)
+	if uv is not None:
+		struct.pack_into("<8f", data, layout.UV_OFFSET, *uv)
 	struct.pack_into("<I", data, layout.FLAGS_OFFSET, flags)
 	return bytes(data)
 
@@ -63,9 +66,12 @@ TRACKER = file_of(
 
 
 class ReadLayoutTest(unittest.TestCase):
+	# ================
+	# test_controls_key_by_their_path_below_the_root - preserve the control tree.
+	# ================
 	def test_controls_key_by_their_path_below_the_root(self):
 		read = layout.read_layout("questminilist", TRACKER)
-		self.assertEqual((read["format"], read["version"], read["root"]), ("res-ui-layout", 1, "173"))
+		self.assertEqual((read["format"], read["version"], read["root"]), ("res-ui-layout", 2, "173"))
 		controls = {control["key"]: control for control in read["controls"]}
 		self.assertEqual(list(controls), ["173", "115", "115/56", "115/57", "121", "121/56"])
 		self.assertEqual(controls["173"]["children"], ["115", "121"])
@@ -106,6 +112,24 @@ class ReadLayoutTest(unittest.TestCase):
 			"interface/quest/qst_list_close_button.ddj",
 		], []))
 
+	# ================
+	# test_comma_separated_art - tree-view pieces publish separately without changing the raw field.
+	# ================
+	def test_comma_separated_art(self):
+		frame = "interface/making/folder.ddj, interface/making/plus.ddj, interface/making/minus.ddj"
+		texture = "interface/a.ddj, interface/b.ddj,  "
+		data = file_of(record([1], 23, [0, 0, 1, 1], texture=texture, frame=frame))
+		read = layout.read_layout("tree", data)
+		self.assertEqual(read["controls"][0]["frame"], frame)
+		self.assertEqual(read["controls"][0]["texture"], texture)
+		self.assertEqual(layout.layout_art(read), (
+			["interface/a.ddj", "interface/b.ddj"],
+			["interface/making/folder.ddj", "interface/making/minus.ddj", "interface/making/plus.ddj"],
+		))
+
+	# ================
+	# test_a_short_ancestor_path_completes_from_its_parent - resolve a truncated path.
+	# ================
 	def test_a_short_ancestor_path_completes_from_its_parent(self):
 		root = record([173], 18, [0, 0, 1, 1])
 		slot = record([115, 173], 8, [0, 0, 1, 1])
@@ -113,11 +137,16 @@ class ReadLayoutTest(unittest.TestCase):
 		# the five-cell field has no room for the root, as the Collection
 		# Book's item slots lay theirs out.
 		deep = record([900, 115], 4, [0, 0, 1, 1])
-		controls = {control["key"]: control for control in layout.read_layout("short", file_of(root, slot, deep))["controls"]}
+		controls = {
+			control["key"]: control for control in layout.read_layout("short", file_of(root, slot, deep))["controls"]
+		}
 		self.assertEqual(list(controls), ["173", "115", "115/900"])
 		self.assertEqual(controls["115/900"]["parent"], "115")
 		self.assertEqual(controls["115"]["children"], ["115/900"])
 
+	# ================
+	# test_a_deep_control_completes_a_nested_ancestor - preserve nested ancestry.
+	# ================
 	def test_a_deep_control_completes_a_nested_ancestor(self):
 		# Six levels under a slot: the record's five-cell path stops at 56,
 		# whose own key is "115/56" (not a root child), so the ancestor is
@@ -130,7 +159,9 @@ class ReadLayoutTest(unittest.TestCase):
 			record([58, 57, 56, 115], 8, [0, 0, 1, 1]),
 			record([59, 58, 57, 56], 8, [0, 0, 1, 1]),
 		]
-		controls = {control["key"]: control for control in layout.read_layout("deep", file_of(*parts))["controls"]}
+		controls = {
+			control["key"]: control for control in layout.read_layout("deep", file_of(*parts))["controls"]
+		}
 		self.assertEqual(controls["115/56/57/58/59"]["parent"], "115/56/57/58")
 		self.assertEqual(controls["115/56/57/58"]["parent"], "115/56/57")
 
@@ -147,6 +178,44 @@ class ReadLayoutTest(unittest.TestCase):
 		]
 		with self.assertRaisesRegex(ValueError, "ambiguous"):
 			layout.read_layout("ambiguous", file_of(*parts))
+
+	# ================
+	# test_versions_and_uv - v2 adds UVs while v1 keeps its legacy fields.
+	# ================
+	def test_versions_and_uv(self):
+		uv = [0.25, 0.5, 0.75, 0.5, 0.75, 1, 0.25, 1]
+		data = file_of(record([1], 1, [0, 0, 1, 1], text_key="UIIT_TEST", uv=uv))
+		read = layout.read_layout("uv", data)
+		self.assertEqual((read["version"], read["reparented"]), (2, []))
+		self.assertEqual((read["controls"][0]["uv"], read["controls"][0]["textKey"]), (uv, "UIIT_TEST"))
+		legacy = layout.read_layout("tracker", TRACKER, version=1)
+		self.assertEqual(list(legacy), ["format", "version", "name", "root", "controls"])
+		self.assertEqual(list(legacy["controls"][0]), [
+			"key", "id", "parent", "children", "type", "className", "rect", "frame", "texture", "text",
+			"textKey", "color", "flags", "rootWord",
+		])
+		self.assertEqual(legacy["version"], 1)
+		for version, lenient in ((1, True), (3, False)):
+			with self.assertRaises(ValueError):
+				layout.read_layout("bad", data, version=version, lenient=lenient)
+
+	# ================
+	# test_lenient_tree_repairs - preserve and record misplaced controls.
+	# ================
+	def test_lenient_tree_repairs(self):
+		rect = [0, 0, 1, 1]
+		parts = [record(path, 1, rect) for path in (
+			[1], [2], [3, 99], [4, 1], [5, 4, 1], [6, 1], [5, 6, 1],
+			[7, 5], [4, 1], [8, 3],
+		)]
+		with self.assertRaises(ValueError):
+			layout.read_layout("strict", file_of(*parts))
+		read = layout.read_layout("lenient", file_of(*parts), lenient=True)
+		self.assertEqual(read["reparented"], ["2", "3", "7", "4@8"])
+		self.assertEqual(len(read["controls"]), len(parts))
+		controls = {control["key"]: control for control in read["controls"]}
+		self.assertEqual(controls["3/8"]["parent"], "3")
+		self.assertEqual(controls["4@8"]["parent"], "1")
 
 
 class ArtEntriesTest(unittest.TestCase):
