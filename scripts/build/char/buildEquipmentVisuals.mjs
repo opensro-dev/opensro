@@ -14,6 +14,7 @@ creation, and codenames from the reference appearance and the title crowd
 import { buildDefaultWear } from "./buildDefaultWear.mjs";
 import { defaultWearLanguage } from "./defaultWearPolicy.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../world/paths.mjs";
@@ -44,6 +45,7 @@ import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { MOONLIT_MESHES, moonlitGlb, moonlitModelPath } from "./moonlitThiefSuit.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { compareText } from "../shared/textOrder.mjs";
 import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
 // The equipment slots equipmentGlowModelIds reads glows for.
@@ -236,9 +238,10 @@ async function publishMoonlitVariants( records ) {
 buildItemSets
 
 Runs every unique item set as an action and fills its shared entry.
-Published sets are claimed; held sets go to hold with their plain GLB's
-name under PLAIN_ITEM_SET_ROOT (glowedSetAction). Returns how many were
-hits.
+Held sets go to hold with their plain GLB's name under
+PLAIN_ITEM_SET_ROOT (glowedSetAction). Nothing is claimed here:
+publishOneFilePerContent claims the files the catalog ends up naming.
+Returns how many were hits.
 ================
 */
 async function buildItemSets( sets, hold, options ) {
@@ -272,11 +275,74 @@ async function buildItemSets( sets, hold, options ) {
 		if ( outcome.hit ) stored += 1;
 		Object.assign( set.entry, outcome.result );
 		const fileName = `${set.key.toLowerCase()}.glb`;
-		const diskPath = path.join( publicAssetsRoot, "char", "equipment", fileName );
-		if ( set.held ) hold( diskPath, fileName, set.entry.glb );
-		else claimPublicFile( diskPath );
+		if ( set.held ) hold( fileName, set.entry.glb );
 	}
 	return stored;
+}
+
+/*
+================
+sharedModelPaths
+
+Which published model each model's catalog entry names once every content
+is published once: models are { glb, sha256 }, the result maps each glb to
+the lowest path with its bytes (compareText, the order a pack group picks
+its member by, assetPackAliases.mjs), so the choice does not depend on
+build order.
+================
+*/
+export function sharedModelPaths( models ) {
+	const lowest = new Map();
+	for ( const { glb, sha256 } of models ) {
+		const held = lowest.get( sha256 );
+		if ( held === undefined || compareText( glb, held ) < 0 ) lowest.set( sha256, glb );
+	}
+	return new Map( models.map( ( { glb, sha256 } ) => [ glb, lowest.get( sha256 ) ] ) );
+}
+
+/*
+================
+publishOneFilePerContent
+
+An item set is keyed by its body and source paths, because the donor
+skeleton can change the conversion. For most items both races wear it
+does not: the CH and EU sets came out byte for byte the same (62 pairs
+in v1.150, 942 pairs and 246 MB with the later mall avatars, #5087), and
+the client, which keys a loaded model by its path, fetched, parsed and
+uploaded each twice.
+
+Runs once every set's final bytes are in the tree (glows included).
+Entries whose models are identical name the lowest path among them; the
+other files leave the tree, unclaimed, and the kept ones are claimed. So
+an eu_* body may name a ch_* file: the prefix says which set was
+converted first in path order, not who may wear it. The action that
+built a removed file still lays it down on the next build (a hard link
+from the store), and this pass removes it again.
+
+Returns how many files it removed.
+================
+*/
+async function publishOneFilePerContent( sets, store ) {
+	const diskPath = glb => path.join( publicRoot, glb );
+	const models = [];
+	for ( const set of sets ) {
+		const sha256 = await store.hashFile( diskPath( set.entry.glb ) );
+		if ( sha256 === undefined ) throw Error( `Equipment model missing from the tree: ${set.entry.glb}` );
+		models.push( { glb: set.entry.glb, sha256 } );
+	}
+	const shared = sharedModelPaths( models );
+	let removed = 0;
+	for ( const set of sets ) {
+		const own = set.entry.glb, kept = shared.get( own );
+		if ( kept === own ) {
+			claimPublicFile( diskPath( own ) );
+			continue;
+		}
+		await rm( diskPath( own ) );
+		set.entry.glb = kept;
+		removed += 1;
+	}
+	return removed;
 }
 
 /*
@@ -348,7 +414,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// row is mapped: their GLBs are held and written once, glow included,
 	// instead of written plain and rewritten with the glow on every build.
 	const glows = equipmentGlowCatalog(), held = new Map();
-	const hold = ( diskPath, fileName, publicPath ) => held.set( publicPath, { diskPath, fileName } );
+	const hold = ( fileName, publicPath ) => held.set( publicPath, fileName );
 	// Items sharing native source paths share one conversion.
 	const sets = [];
 	for ( const row of rows.values() ) {
@@ -471,25 +537,24 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// Preserve native enhancement metadata in normal rebuilds as well as focused
 	// material publication. Reused and freshly converted weapons share this gate.
 	const glowing = equipmentGlowModelIds( out, glows );
-	const glowed = [ ...held ].map( ( [asset, { fileName }] ) =>
-		glowedSetAction( fileName, glowing.get( asset ), glows )
-	);
+	const glowed = [ ...held ].map( ( [asset, fileName] ) => glowedSetAction( fileName, glowing.get( asset ), glows ) );
 	const store = options.store ?? (await openStore());
 	try {
 		await runGraph( glowed, { store } );
+		for ( const asset of held.keys() ) glowing.delete( asset );
+		// A glowing model this pass did not build keeps its published bytes.
+		for ( const [asset, ids] of glowing ) {
+			await publishBytesAtomically(
+				path.join( publicRoot, asset ),
+				equipmentGlowGlb( readPublishedAssetBytesSync( asset, publicRoot ), ids, glows )
+			);
+		}
+		const removed = await publishOneFilePerContent( sets, store );
+		console.log(
+			`[equipment] ${sets.length - removed} models published; ${removed} identical to another share its file`
+		);
 	} finally {
 		if ( !options.store ) await store.shutdown();
-	}
-	for ( const [asset, { diskPath }] of held ) {
-		claimPublicFile( diskPath );
-		glowing.delete( asset );
-	}
-	// A glowing model this pass did not build keeps its published bytes.
-	for ( const [asset, ids] of glowing ) {
-		await publishBytesAtomically(
-			path.join( publicRoot, asset ),
-			equipmentGlowGlb( readPublishedAssetBytesSync( asset, publicRoot ), ids, glows )
-		);
 	}
 	await publishMoonlitVariants( out );
 	const metadata = { ...dress, equipment: out };
