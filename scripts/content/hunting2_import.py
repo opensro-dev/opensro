@@ -138,14 +138,6 @@ def hunting_placements(npcpos_raw, later, regions):
 	return placements
 
 
-# The Qin-Shi tomb's server overlay (monster/qinshi_tomb.go,
-# shared/qinshiTomb.mjs): 79 character rows the server appends while
-# SRO_QINSHI_TOMB is on, which the shard registry defaults on. Five of the
-# set's MOB_TQ_* kinds are among them.
-QINSHI_TOMB_FLAG = shard_switch.QINSHI_TOMB_FLAG
-QINSHI_TOMB_CHARACTERS = shard_switch.QINSHI_TOMB_CHARACTERS
-
-
 # ================
 # standing_characters
 #
