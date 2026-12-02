@@ -249,8 +249,9 @@ type objectContactOptions struct {
 ================
 eventBoundaryKnown
 
-Whether an internal edge separates two different event indices of a
-gate-bound mesh AND the installed rule knows the event side's zone. Such
+Whether an internal edge separates two different event indices of a gate
+mesh (one bound to a structure zone, or naming its own zones) AND the
+installed rule knows the event side's zone. Such
 an edge carries no wall (flags&3 == 0); only a rule that will answer may
 admit it past the visit filter, so a walk-in name, a zone the rule does
 not decide, or a missing lease keeps the pre-change behaviour (the edge
@@ -259,7 +260,7 @@ the probe asks "entering".
 ================
 */
 func eventBoundaryKnown(mesh *objectNavMesh, edges *objectNavEdges, edge int, gate simulation.GateRule, gateZone string) bool {
-	if !gate.Enabled() || gateZone == "" || mesh.cellEvents == nil {
+	if !gate.Enabled() || !meshMayNameGate(mesh, gateZone) || mesh.cellEvents == nil {
 		return false
 	}
 	src := int(edges.srcCell[edge])
@@ -548,7 +549,7 @@ func objectEdgeGroupChordContactDetail(
 		// so from another deck an unlinked object is a wall and the doorway
 		// callback never runs - the static wall is the native answer.
 		decided := false
-		if !deckWall && gate.Enabled() && gateZone != "" && mesh.cellEvents != nil {
+		if !deckWall && gate.Enabled() && meshMayNameGate(mesh, gateZone) && mesh.cellEvents != nil {
 			if blocked, known := eventEdgeDecision(mesh, edges, i, outline, fromSrcSide, gateZone, gate); known {
 				decided = true
 				if !blocked {
