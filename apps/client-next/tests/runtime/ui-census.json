@@ -902,6 +902,10 @@
 				"step#anon64": {
 					"reads": 1,
 					"writes": 0
+				},
+				"wheelClaimedByWindow": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "blocks",
@@ -1333,6 +1337,34 @@
 				}
 			},
 			"name": "chatText",
+			"shared": true
+		},
+		{
+			"buckets": {
+				"step": {
+					"reads": 0,
+					"writes": 1
+				},
+				"wheelClaimedByWindow#anon1": {
+					"reads": 1,
+					"writes": 0
+				}
+			},
+			"name": "chatWheelBlocks",
+			"shared": true
+		},
+		{
+			"buckets": {
+				"step": {
+					"reads": 0,
+					"writes": 1
+				},
+				"wheelClaimedByWindow": {
+					"reads": 1,
+					"writes": 0
+				}
+			},
+			"name": "chatWheelControls",
 			"shared": true
 		},
 		{
@@ -2038,6 +2070,10 @@
 					"writes": 0
 				},
 				"walletRowHelp": {
+					"reads": 1,
+					"writes": 0
+				},
+				"wheelClaimedByWindow": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -4918,7 +4954,7 @@
 					"writes": 0
 				},
 				"event": {
-					"reads": 10,
+					"reads": 9,
 					"writes": 0
 				},
 				"executeAction": {
@@ -7363,6 +7399,34 @@
 				}
 			},
 			"name": "statusRows",
+			"shared": true
+		},
+		{
+			"buckets": {
+				"step": {
+					"reads": 0,
+					"writes": 1
+				},
+				"wheelClaimedByWindow#anon1": {
+					"reads": 1,
+					"writes": 0
+				}
+			},
+			"name": "statusWheelBlocks",
+			"shared": true
+		},
+		{
+			"buckets": {
+				"step": {
+					"reads": 0,
+					"writes": 1
+				},
+				"wheelClaimedByWindow": {
+					"reads": 1,
+					"writes": 0
+				}
+			},
+			"name": "statusWheelControls",
 			"shared": true
 		},
 		{
@@ -13630,8 +13694,8 @@
 	],
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
-		"fields": 309,
+		"fields": 313,
 		"routes": 905,
-		"sharedFields": 252
+		"sharedFields": 256
 	}
 }

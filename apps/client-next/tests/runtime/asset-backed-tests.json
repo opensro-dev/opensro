@@ -31,6 +31,7 @@
 		"chat-link-gesture.test.mjs",
 		"chat-presentation.test.mjs",
 		"chat-time.test.mjs",
+		"chat-wheel-panel.test.mjs",
 		"cloth-stream-table.test.mjs",
 		"collection-book-ui.test.mjs",
 		"combat-followup.test.mjs",

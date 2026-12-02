@@ -123,12 +123,41 @@ function stackOf( cause: unknown ): string | undefined {
 	return cause instanceof Error && cause.stack ? cause.stack.slice( 0, 8192 ) : undefined;
 }
 
+// The catalogue manifests one viewer subject resolves from (#5237): a lone
+// monster needs its model row and its motions; a dressed look also needs
+// the roster's dress and the mission item rows. The character-info, sound
+// and drop planes serve the world's labels, combat and audio, none of
+// which a still exercises, so the viewer never downloads them.
+const VIEWER_MONSTER_CATALOGUES: readonly string[] = [
+	"/assets/npc/manifest.json",
+	"/assets/anim/manifest.json"
+];
+const VIEWER_LOOK_CATALOGUES: readonly string[] = [
+	"/assets/char/roster.json",
+	"/assets/data/missionPresentation.json",
+	"/assets/anim/manifest.json"
+];
+
+/*
+================
+viewerCatalogueDemand
+
+The demand list a viewer presentation is built with, by subject kind
+(runtime.ts startViewerRuntime). The world client passes no demand and
+admits the full published set.
+================
+*/
+export function viewerCatalogueDemand( kind: "monster" | "look" ): readonly string[] {
+	return kind === "look" ? VIEWER_LOOK_CATALOGUES : VIEWER_MONSTER_CATALOGUES;
+}
+
 /*
 ================
 createCharacterPresentation
 
 Own character catalog admission and actor assembly across the dock, creation
-preview and world. An active empty dock still needs its catalog admitted.
+preview, world and the viewer's lone subjects. An active empty dock still
+needs its catalog admitted.
 ================
 */
 export function createCharacterPresentation(
@@ -155,7 +184,11 @@ export function createCharacterPresentation(
 	// When an entity's appearance is resolved and its motion decided again
 	// (presentation-due.ts); a test passes always-due rules to compare
 	// against every entity in full.
-	due: PresentationDue = PRESENTATION_DUE
+	due: PresentationDue = PRESENTATION_DUE,
+	// The catalogue manifests this presentation admits (presentation-
+	// catalog.ts): the full set when omitted, a viewer subject's subset
+	// (viewerCatalogueDemand) for the embeddable viewer.
+	catalogueDemand?: readonly string[]
 ) {
 	let probe: CharacterFrameProbe | undefined;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
@@ -222,7 +255,7 @@ export function createCharacterPresentation(
 	const resources = createCharacterResources( assets, renderer, origin ),
 		// 8F9280 measures each rule's 600-unit reach from the audio listener.
 		sounds = createCharacterSounds( play, random.range, () => renderer.audioListener()?.position, soundEnabled );
-	const published = createPresentationCatalog( { resources, sounds, referenceAppearances } );
+	const published = createPresentationCatalog( { resources, sounds, referenceAppearances }, catalogueDemand );
 	// Catalogue results fetched ahead of their turn: the manifests are
 	// demanded together on the owner's shared slots, but admission keeps
 	// the published order, so an early result waits here for its
@@ -1323,7 +1356,9 @@ export function createCharacterPresentation(
 		takePresentationDegradations() {
 			const taken = output.degradations;
 			output.degradations = [];
-			return taken;
+			// The resource owner's missing effect programs ride the same
+			// drain (#4823): one skipped cosmetic step, never a failure.
+			return [ ...taken, ...resources.takeDegradations() ];
 		},
 		failure: () =>
 			resources.failure() ??

@@ -2143,6 +2143,36 @@ export function createUi( ports: UiPorts ) {
 	// above reuses a whole product; this keeps the per-line wraps for
 	// the rebuilds a new line (or a blinking caret) still forces.
 	const chatWrapCache = new Map<string, readonly string[]>();
+	// The blocks and controls the two strips drew last: their own
+	// frames and hit areas, which a wheel turn over the strips must
+	// not read as a window above them.
+	let chatWheelBlocks: readonly UiRect[] = [], statusWheelBlocks: readonly UiRect[] = [];
+	let chatWheelControls: readonly UiControl[] = [], statusWheelControls: readonly UiControl[] = [];
+	/*
+	================
+	wheelClaimedByWindow
+
+	The wheel belongs to the topmost window at the pointer: a turn
+	over any open window's drawn frame (its block) or over a control
+	painted above the strips is that window's, never the chat's
+	beneath it, whatever kind of window it is (#5165). The chat and
+	status strips claim the wheel by their own bounds everywhere
+	else, whatever page is open: any open panel used to starve the
+	wheel over the chat outright, even where the panel nowhere
+	covers it. The strips' own blocks and controls are the strips
+	themselves, so a turn over their rows and scroll columns still
+	scrolls.
+	================
+	*/
+	function wheelClaimedByWindow( x: number, y: number ): boolean {
+		if (
+			blocks.some( r =>
+				containsPoint( r, x, y ) && !chatWheelBlocks.includes( r ) && !statusWheelBlocks.includes( r )
+			)
+		) return true;
+		const top = topmostControlAt( controls, x, y );
+		return !!top && !chatWheelControls.includes( top ) && !statusWheelControls.includes( top );
+	}
 	/*
 	================
 	HudSection
@@ -10376,7 +10406,8 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
-				view?.session?.phase === "world" && (event.kind === "drag" || event.kind === "scroll" && !panel) &&
+				view?.session?.phase === "world" &&
+				(event.kind === "drag" || event.kind === "scroll" && !wheelClaimedByWindow( event.x, event.y )) &&
 				((controls.some( c => c.id === "chat-text" ) && chatScroll.event( event )) ||
 					(controls.some( c => c.id === "status-panel" ) && statusScroll.event( event )))
 			) {
@@ -14818,6 +14849,8 @@ export function createUi( ports: UiPorts ) {
 							} )
 					);
 					chatScroll.geometry( output.scrolling );
+					chatWheelBlocks = output.blocks;
+					chatWheelControls = output.controls;
 					quads.push( ...output.quads );
 					paths.push( ...output.paths );
 					controls.push( ...output.controls );
@@ -14890,6 +14923,8 @@ export function createUi( ports: UiPorts ) {
 								)
 						);
 						statusScroll.geometry( output.scrolling );
+						statusWheelBlocks = output.blocks;
+						statusWheelControls = output.controls;
 						quads.push( ...output.quads );
 						paths.push( ...output.paths );
 						controls.push( ...output.controls );
