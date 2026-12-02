@@ -79,7 +79,8 @@ def allocation_codes(codes, first=()):
 # staged summon is left naming a later-client identity. refs maps
 # codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
-# import claims; allocation_order names codes that allocate before the
+# import claims beyond the kinds it stages (every staged kind's row is
+# admitted, claimed or not, #5136); allocation_order names codes that allocate before the
 # rest (allocation_codes); extra_skills names skills to stage that no
 # kind's skill columns reach, and authored_skills are whole skill rows the
 # import writes itself (port-only content no client carries), staged the
