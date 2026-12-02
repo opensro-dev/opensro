@@ -42,6 +42,7 @@ export default {
 		"scripts/test/assets/skeletonBoneLookup.test.mjs",
 		"scripts/test/assets/moonlitThiefSuit.test.mjs",
 		"scripts/test/assets/equipmentGlowJoin.test.mjs",
+		"scripts/test/assets/equipmentSharedModels.test.mjs",
 		"scripts/test/assets/fontAtlasPublication.test.mjs",
 		"scripts/test/assets/buildSharedUtilities.test.mjs",
 		"scripts/test/assets/bmsSections.test.mjs",
