@@ -11,7 +11,7 @@ game-data and game-images groups, then archives the packs they superseded.
 // First: it sizes libuv's thread pool before anything starts it.
 import "./build/shared/buildParallelism.mjs";
 import path from "node:path";
-import { buildFontResources } from "./build/fonts.mjs";
+import { buildFontResources } from "./build/shared/fontResources.mjs";
 import { refreshPrecompressedSidecars } from "./build/generatedManifestSidecars.mjs";
 import { refreshPackGroups, timedStep } from "./build/shared/packGroupRefresh.mjs";
 import { publicRoot } from "./build/world/paths.mjs";
