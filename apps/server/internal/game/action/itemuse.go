@@ -249,6 +249,9 @@ func (rt *Runtime) handleItemUse(
 	// A siege manual the closure admitted: judged, spent and raised
 	// after this door closes (siege_manual.go).
 	var siegeManual *siegeManualUse
+	// A fortress tablet the closure admitted: judged, spent and its
+	// monster raised after this door closes (siege_tablet.go).
+	var siegeTablet *siegeTabletUse
 	// The object the 0x3449 sparkle plays on: the user, unless the item
 	// names a pet (petItemVisualTarget).
 	var visualGID uint32
@@ -536,6 +539,15 @@ func (rt *Runtime) handleItemUse(
 			// an unanswered use would leave the client waiting on 0xB5BD.
 			siegeManual = admitSiegeManualUse(tail, nowMs)
 			if siegeManual == nil {
+				result = itemUseFailure(wire.ErrCodeInvalidRequest)
+			}
+			return false
+		}
+		if family == itemUseSiegeTablet {
+			// The same queued admission as a manual, with the client's
+			// {fortress, region, x, y, z} tail.
+			siegeTablet = admitSiegeTabletUse(tail, nowMs)
+			if siegeTablet == nil {
 				result = itemUseFailure(wire.ErrCodeInvalidRequest)
 			}
 			return false
@@ -925,6 +937,7 @@ func (rt *Runtime) handleItemUse(
 		recallUse:    recallUse,
 		reverseParty: reverseParty,
 		siegeManual:  siegeManual,
+		siegeTablet:  siegeTablet,
 	}, &result)
 	return result
 }

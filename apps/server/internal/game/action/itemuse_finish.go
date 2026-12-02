@@ -70,6 +70,10 @@ type itemUseFinishes struct {
 	// checks judge, the manual is spent and the structure raised after
 	// this door closes (siege_manual.go).
 	siegeManual *siegeManualUse
+	// A fortress tablet the closure admitted: the war, guild and spot
+	// checks judge, the tablet is spent and its monster raised after
+	// this door closes (siege_tablet.go).
+	siegeTablet *siegeTabletUse
 }
 
 /*
@@ -106,6 +110,9 @@ func (rt *Runtime) settleItemUseFinishes(divisionID string, character *enterworl
 	}
 	if finishes.siegeManual != nil {
 		rt.finishSiegeManualUse(divisionID, character, request, finishes.used, finishes.siegeManual, result)
+	}
+	if finishes.siegeTablet != nil {
+		rt.finishSiegeTabletUse(divisionID, character, request, finishes.used, finishes.siegeTablet, result)
 	}
 }
 

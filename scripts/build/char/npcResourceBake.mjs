@@ -257,6 +257,9 @@ export function npcResourceAction( request, tables = bakeTables() ) {
 	return {
 		name: `npc:${bsrPath}`,
 		outputRoot: publicAssetsRoot,
+		// Written whole by the bake inside its run, never rewritten after:
+		// the store and the tree share one copy (graph/store.mjs).
+		link: true,
 		outputs: files.map( file => path.relative( publicAssetsRoot, file ).split( path.sep ).join( "/" ) ),
 		code: [ MODULE_FILE ],
 		params: {
