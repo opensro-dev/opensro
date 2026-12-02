@@ -54,6 +54,8 @@ title_main ui_return ui_return_message ui_return_message_move union worldmapguid
 
 # Button faces and code-placed HUD paths from the v1.696 interface listing.
 FACES = ("_focus", "_press", "_disable", "_on", "_off", "_over", "_select")  # Available button states.
+TAB_OFF = "_off"  # Authored unselected tab suffix.
+TAB_ON = "_on"  # Selected tab suffix.
 UNDER_MENU_BAR_ART = ("interface/underbar/*.ddj",)  # Under-menu bar art.
 MINIMAP_ART = ("interface/minimap/*.ddj",)  # Minimap chrome.
 TARGET_WINDOW_ART = ("interface/ifcommon/window_all.ddj",)  # Target window background.
@@ -71,10 +73,11 @@ BUFF_ICON_ART = (
 PET_ART = ("interface/pet/*.ddj",)  # Pet window art.
 TITLE_ART = ("interface/title/*.ddj",)  # Title window art.
 MACRO_ART = ("interface/macro/*.ddj",)  # Macro window art.
+ATTENDANCE_ART = ("interface/event/summer_*.ddj",)  # Attendance digits and months (exe-formatted).
 # All curated code-placed patterns.
 CODE_PLACED_ART = (
 	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
-	+ PET_ART + TITLE_ART + MACRO_ART
+	+ PET_ART + TITLE_ART + MACRO_ART + ATTENDANCE_ART
 )
 # Version-specific image and layout publication roots.
 IMAGE_ROOT = "assets/images/v1696"  # Public image root.
@@ -126,7 +129,18 @@ def art_entries(names, textures, frames, patterns=CODE_PLACED_ART):
 # ================
 def _available_faces(item, names):
 	stem = item[:-len(DDJ_SUFFIX)]
-	return {stem + face + DDJ_SUFFIX for face in FACES if stem + face + DDJ_SUFFIX in names}
+	stems = {stem}
+	# Port-only, not native (v1.696 interface, #5118): publish both authored tab states.
+	if stem.endswith(TAB_OFF):
+		sibling = stem[:-len(TAB_OFF)] + TAB_ON
+	elif stem.endswith(TAB_ON):
+		sibling = stem[:-len(TAB_ON)] + TAB_OFF
+	else:
+		sibling = ""
+	if sibling and sibling + DDJ_SUFFIX in names:
+		stems.add(sibling)
+	return {candidate for base in stems for candidate in (base + DDJ_SUFFIX,)
+		+ tuple(base + face + DDJ_SUFFIX for face in FACES) if candidate in names}
 
 
 # ================
