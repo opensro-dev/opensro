@@ -175,8 +175,13 @@ export function cosItemUseTail(
 		if ( !context?.skin ) throw Error( "Choose a skin in the change window" );
 		return skinChangeTail( context.skin );
 	}
-	if ( group === 1 && subtype === 10 ) {
-		// 697036 / 67A5B0 append the target window's GID, including zero.
+	// The repair kit 3/3/1/10 (client 697071) and the fortress shock bomb
+	// 3/3/6/2 (client 697011..697042: CItemData_IsEtcGroup6, which also
+	// wants bit 1 clear, then TID4 2) take the same tail. Other TID3 6
+	// items, such as the firework 3/3/6/1, send none.
+	if ( group === 1 && subtype === 10 || (flags & 2) === 0 && group === 6 && subtype === 2 ) {
+		// 697036 / 67A5B0 append the target window's GID, including zero:
+		// no notice, no cursor, no refusal for an empty target.
 		const tail = new Uint8Array( 4 );
 		new DataView( tail.buffer ).setUint32( 0, context?.targetGid ?? 0, true );
 		return tail;
