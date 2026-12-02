@@ -344,3 +344,50 @@ test("a path under a trusted root is resolved from that root, never above it", a
 		path.parse( root ).root
 	);
 });
+
+/*
+================
+the COS roster reads a model stored in authored case
+
+enabledCosReferences asks whether a row's BSR ships by joining its
+folded spelling under Data_extracted; the extracted tree holds the
+authored case (Res/Cos/C_Authored.BSR), so the probe resolves on disk
+like every other reader here (#4997). The roster module reads its
+roots at import, so the run is a child process with a synthetic
+SRO_GAME_ROOT.
+================
+*/
+test("the COS roster reads a model stored in authored case", async ( t ) => {
+	const root = await mkdtemp( path.join( tmpdir(), "sro-cos-case-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const model = path.join( root, "extracted", "Data_extracted", "Res", "Cos", "C_Authored.BSR" );
+	await mkdir( path.dirname( model ), { recursive: true } );
+	await writeFile( model, "bsr" );
+
+	const moduleUrl = relative => JSON.stringify( new URL( relative, import.meta.url ).href );
+	const program = `
+import { enabledCosReferences } from ${moduleUrl( "../../build/char/npcModelRoster.mjs" )};
+const row = model => {
+	const cols = new Array( 13 ).fill( "0" );
+	cols[0] = "1"; cols[1] = "12345"; cols[4] = "";
+	cols[5] = model;
+	cols[9] = "1"; cols[10] = "2"; cols[11] = "3"; cols[12] = "1";
+	return cols;
+};
+const rows = new Map( [
+	[ "COS_C_AUTHORED", row( "Cos\\\\C_Authored.BSR" ) ],
+	[ "COS_C_MISSING", row( "Cos\\\\C_Missing.BSR" ) ]
+] );
+console.log( JSON.stringify( enabledCosReferences( rows ) ) );
+`;
+	const run = spawnSync( process.execPath, [ "--input-type=module", "--eval", program ], {
+		env: { ...process.env, SRO_GAME_ROOT: root },
+		encoding: "utf8"
+	} );
+	assert.equal( run.status, 0, run.stderr || run.stdout );
+	// The row whose model the tree holds (in authored case) is a model;
+	// the row whose model it lacks is not, on any file system.
+	assert.deepEqual( JSON.parse( run.stdout.trim().split( "\n" ).at( -1 ) ), [
+		{ codename: "COS_C_AUTHORED", refObjId: 12345 }
+	] );
+});

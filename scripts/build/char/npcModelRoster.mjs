@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
+import { resolveOnDiskPathSync } from "../world/io.mjs";
 import { dataExtractedRoot, rebuildRoot as repositoryRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
@@ -371,7 +372,11 @@ export function enabledCosReferences( rows ) {
 	const shipped = cols => {
 		const value = cols?.find( value => /\.(?:bsr|cpd)$/i.test( value ) );
 		return !!value &&
-			fs.existsSync( path.join( dataExtractedRoot, "res", value.replaceAll( "\\", "/" ).toLowerCase() ) );
+			fs.existsSync(
+				resolveOnDiskPathSync(
+					path.join( dataExtractedRoot, "res", value.replaceAll( "\\", "/" ).toLowerCase() )
+				)
+			);
 	};
 	const modelled = ( codename, cols ) =>
 		shipped( cols ) || !!cols[CHARACTERDATA_BASE] && cols[CHARACTERDATA_BASE] !== codename &&

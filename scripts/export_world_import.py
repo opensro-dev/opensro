@@ -207,7 +207,10 @@ def reap(native, out, prior):
 	if not prior:
 		return {"enabled": False}
 	for relative in prior.get("files", []):
-		target = (out / relative).resolve()
+		# The marker enrols folded paths while the tree holds the
+		# authored case (Map_extracted/...), so the enrolled spelling
+		# resolves against the disk before anything is unlinked.
+		target = later_world_import.on_disk_path(out, relative).resolve()
 		# The marker is the build's own file, but a path it names is
 		# still checked: a reap never deletes outside the overlay.
 		if out.resolve() not in target.parents:
