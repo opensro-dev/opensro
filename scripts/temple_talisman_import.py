@@ -57,7 +57,7 @@ import later_world_import
 import mall_avatar_import as avatars
 import sro_pk2
 from prepare_client_resources import safe_target, write_atomically
-from sro_paths import PUBLIC_ROOT, resolve_build_state_root, trees_overlap
+from sro_paths import PUBLIC_ROOT, build_state_path, trees_overlap
 
 FLAG = "SRO_CAP110_TEMPLE"
 MARKER = ".opensro-temple-talismans.json"
@@ -362,7 +362,7 @@ def publish_collection_book(v1696_root=None):
 			target.parent.mkdir(parents=True, exist_ok=True)
 			convert_images.save_image_payload(minimap.ddj_payload(sro_pk2.payload(data, entry)), target, target)
 			files.append(public_image(path))
-	marker = resolve_build_state_root() / PUBLISH_MARKER
+	marker = build_state_path(PUBLISH_MARKER)
 	write_atomically(marker, (json.dumps({"files": files}, indent="\t") + "\n").encode())
 	return {"enabled": True, "files": files}
 

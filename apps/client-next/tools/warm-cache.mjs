@@ -41,7 +41,7 @@ CLI: node tools/warm-cache.mjs seed|publish (always exits 0).
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
+import { mainStatePath } from "../../../scripts/lib/generatedRoot.mjs";
 import { root, ts } from "./project.mjs";
 
 // The tsc programs with a buildinfo under temp/cache/tsc: tsconfig.json,
@@ -62,7 +62,7 @@ shared tree (a worktree follows its .git file to the hub).
 ================
 */
 export function sharedWarmCacheRoot() {
-	return path.join( resolveMainCheckout( path.resolve( root, "..", ".." ) ), ".state", "client-warm-cache" );
+	return mainStatePath( path.resolve( root, "..", ".." ), "client-warm-cache" );
 }
 
 /*

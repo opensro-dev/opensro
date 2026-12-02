@@ -31,6 +31,7 @@ try:
 	# repo's scripts/ on sys.path, which is how the shared module is
 	# reached; this import failing is the failure mode under test.
 	from checkout_root import resolve_main_checkout  # noqa: E402
+	from state_layout import STATE_FOLDER, state_path  # noqa: E402
 	_MISSING = ""
 except ImportError as exc:
 	revtool_paths = None
@@ -97,7 +98,7 @@ class DataDirTests(unittest.TestCase):
 		expected_main = str(resolve_main_checkout(Path(paths.REPO_ROOT)))
 		self.assertEqual(paths.MAIN_CHECKOUT_ROOT, expected_main)
 		self.assertEqual(
-			paths.DATA_DIR, os.path.join(expected_main, ".state", "revtool")
+			paths.DATA_DIR, str(state_path(Path(expected_main) / STATE_FOLDER, "revtool"))
 		)
 		self.assertEqual(
 			paths.DEFAULT_DB, os.path.join(paths.DATA_DIR, "revtool.db")
