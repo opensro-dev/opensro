@@ -105,7 +105,3 @@ def main():
 	if file_digest(args.isror) != SOURCE_SHA256:
 		raise SystemExit(f"{args.isror} is not the pinned ISRO-R shard backup")
 	write_table(OUTPUT, read_stands(args.isror))
-
-
-if __name__ == "__main__":
-	main()

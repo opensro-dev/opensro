@@ -10,7 +10,7 @@ apply here too.
 braces). Most client files predate it and are minified; when you change one,
 format it with `pnpm exec dprint fmt <path>`, add the header and function
 banners, and drop it from `scripts/checks/format-baseline.txt` with
-`node scripts/checks/check_formatting.mjs --update` (run from the repository
+`pnpm task check:format -- --update` (run from the repository
 root).
 
 ## Rules
@@ -70,7 +70,7 @@ the source, a synthetic stdin entry, build-time defines).
 Native captures under `tests/fixtures/native/` that the Go server also
 checks are canonical here; the server keeps byte-identical copies
 (`check:shared-fixtures`). After regenerating one, run
-`node scripts/checks/check_shared_fixtures.mjs --sync` from the repository
+`pnpm task check:shared-fixtures -- --sync` from the repository
 root.
 
 Tests are type-checked too (`pnpm verify:test-types`, over

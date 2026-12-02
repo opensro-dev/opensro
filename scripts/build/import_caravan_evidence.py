@@ -131,7 +131,3 @@ def main():
 		lines.append(f"\t{{0x{first:04x}, 0x{last:04x}, {zone}}},")
 	lines.extend(["}", ""])
 	args.zones.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-
-
-if __name__ == "__main__":
-	main()

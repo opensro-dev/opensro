@@ -39,7 +39,7 @@ const BASELINE_HEADER = [
 	"# Files in apps/client-next/src with open-coded `* 1920` / `1920 *` sector math",
 	"# or raw `0x8000` region-bit tests predating world-space.ts (#1279).",
 	"# Format: `<path> <count>`. This ledger may only shrink; run",
-	"# `node scripts/checks/check_world_space.mjs --update` after migrating a file."
+	"# `pnpm task check:world-space -- --update` after migrating a file."
 ];
 
 // The client owner of REGION_SIZE (1920) and DUNGEON_REGION_BIT (0x8000).
@@ -113,7 +113,7 @@ export function countWorldSpaceLiterals( text, relativePath = "" ) {
 const RATCHET_WORDS = {
 	introduce: "raw * 1920 / 0x8000 outside world-space.ts",
 	ledger: "world-space-baseline.txt",
-	updateCommand: "node scripts/checks/check_world_space.mjs --update"
+	updateCommand: "pnpm task check:world-space -- --update"
 };
 
 /*
@@ -164,7 +164,7 @@ function trackedClientSources() {
 main
 ================
 */
-function main() {
+export function main() {
 	const update = process.argv.includes( "--update" );
 	const baseline = parseBaseline( readFileSync( baselinePath, "utf8" ) );
 	const actual = new Map();
@@ -204,8 +204,4 @@ function main() {
 	process.stdout.write(
 		`world-space: ${activeBaseline.size} file(s) (${totalOccurrences} occurrence(s)) remain in the baseline ledger\n`
 	);
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	main();
 }

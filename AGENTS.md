@@ -150,7 +150,7 @@ Never minify or join statements to satisfy a gate. The JS/TS layout is
 enforced: `pnpm task check:format` fails on any unformatted file that is not
 in the shrinking ledger `scripts/checks/format-baseline.txt`. After changing a
 listed file, run `pnpm exec dprint fmt <path>`, then
-`node scripts/checks/check_formatting.mjs --update` to drop it from the ledger.
+`pnpm task check:format -- --update` to drop it from the ledger.
 
 ### Text encoding
 

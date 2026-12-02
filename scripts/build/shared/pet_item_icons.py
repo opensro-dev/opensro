@@ -50,5 +50,8 @@ def export_icons():
 	return icons
 
 
-if __name__ == "__main__":
+# ================
+# main
+# ================
+def main():
 	print(json.dumps(export_icons()))

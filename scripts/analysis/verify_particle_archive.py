@@ -68,6 +68,3 @@ def main():
     elif json.loads(target.read_text()) != certificate:
         raise ValueError('Archive certificate drift; investigate before regenerating')
     print(json.dumps(certificate, indent=2))
-
-if __name__ == '__main__':
-    main()

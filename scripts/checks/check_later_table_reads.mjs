@@ -150,7 +150,7 @@ function trackedPython() {
 main
 ================
 */
-function main() {
+export function main() {
 	const violations = [];
 	for ( const file of trackedPython() ) {
 		let text;
@@ -173,5 +173,3 @@ function main() {
 	}
 	console.log( "later-table-reads: every later textdata read goes through later_tables.Archive" );
 }
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) main();

@@ -220,7 +220,3 @@ def main(argv=None) -> None:
 		SKILL_UI.write_text(text, encoding="utf-8")
 	ui = json.loads(text)
 	print(len(ui["masteries"]), len(ui["groups"]), len(ui["skills"]), SKILL_UI.stat().st_size)
-
-
-if __name__ == "__main__":
-	main()

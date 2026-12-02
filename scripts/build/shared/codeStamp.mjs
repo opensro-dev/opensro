@@ -96,6 +96,22 @@ export async function codeClosure( entryFile, repositoryRoot = rebuildRoot ) {
 
 /*
 ================
+closureEntries
+
+The entries codeHash keys whole for one entry file: the file itself and
+every Node script a Python file in its closure runs. The guards over the
+keys (unusedExportGuard) treat these as programs, not shared modules.
+================
+*/
+export async function closureEntries( entryFile, repositoryRoot = rebuildRoot ) {
+	const entries = new Set( [ path.resolve( entryFile ) ] );
+	const indexes = await sourceIndexes( repositoryRoot );
+	await walkClosure( [ entryFile ], [], repositoryRoot, indexes, PYTHON_IMPORT, true, entries );
+	return [ ...entries ].sort();
+}
+
+/*
+================
 moduleClosure
 
 The code of what a step ran (variant_steps.py, #4251): ranFiles are the

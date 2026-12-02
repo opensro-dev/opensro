@@ -53,7 +53,3 @@ def main():
 		+ " as const;\n", encoding="utf-8", newline="\n")
 
 	print("Compiled owned pet atlas: 512x512 BC3, 262144 bytes")
-
-
-if __name__ == "__main__":
-	main()

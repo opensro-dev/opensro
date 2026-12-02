@@ -865,7 +865,3 @@ def main():
 	if build_env.switch(FLAG):
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
 	print(json.dumps(add_monsters(args.vsro_root, args.native_extracted, args.output, args.source_root), indent=2))
-
-
-if __name__ == "__main__":
-	main()

@@ -382,7 +382,3 @@ def main():
 		parser.error("nothing to do without --publish")
 	summary = publish_collection_book(args.v1696_root)
 	print(f"Collection Book: {len(summary['files'])} published file(s); enabled: {summary['enabled']}")
-
-
-if __name__ == "__main__":
-	main()

@@ -333,7 +333,3 @@ def main():
 	args = parser.parse_args()
 	# Off, add_monsters only removes its owned outputs and reads no archive.
 	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output), indent=2))
-
-
-if __name__ == "__main__":
-	main()

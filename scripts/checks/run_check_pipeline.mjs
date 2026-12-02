@@ -109,7 +109,7 @@ const NEVER_KILL = new Set( [ "build-resources" ] );
 main
 ================
 */
-function main( pipelineName = "full" ) {
+export function main( [pipelineName = "full"] = [] ) {
 	const startedAt = performance.now();
 	const jobs = resolveJobLimit();
 	// The full pipeline builds and checks against the licensed game data, so
@@ -479,8 +479,4 @@ function indent( output ) {
 		return "";
 	}
 	return `${trimmed.split( "\n" ).map( ( line ) => `    ${line}` ).join( "\n" )}\n`;
-}
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	main( process.argv[2] ?? "full" );
 }

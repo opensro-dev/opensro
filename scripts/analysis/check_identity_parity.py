@@ -88,7 +88,3 @@ def main():
 	if not clean:
 		print("The client and server tables disagree: re-export the server data from the same extraction.")
 	return 0 if clean else 1
-
-
-if __name__ == "__main__":
-	sys.exit(main())

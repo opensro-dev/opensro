@@ -37,7 +37,7 @@ A miss's cache hit is file reads and writes only, done asynchronously so
 the workers overlap them. Before, each hit decoded its level 0 on the one
 thread, and the 15200 hits of a seeded release build took 71 s.
 
-	node scripts/build/textures/buildTextureVariants.mjs
+	node scripts/lib/runMain.mjs scripts/build/textures/buildTextureVariants.mjs
 		[--jobs N] [--only /assets/prefix] [--limit N]
 		[--out DIR] [--roundtrip DIR]
 
@@ -55,7 +55,6 @@ import { codeHash } from "../shared/codeStamp.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineAction, outputPath } from "../graph/action.mjs";
 import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
@@ -374,6 +373,13 @@ export async function buildTextureVariants( flags = {} ) {
 	return { textures: textures.length, stored, placed, encoded, cached, unaligned, masked, sourceBytes, variantBytes };
 }
 
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) {
-	await buildTextureVariants( options( process.argv.slice( 2 ) ) );
+/*
+================
+main
+
+One standalone pass with its options (--jobs, --only, --limit, --out, --roundtrip).
+================
+*/
+export async function main( argv ) {
+	await buildTextureVariants( options( argv ) );
 }

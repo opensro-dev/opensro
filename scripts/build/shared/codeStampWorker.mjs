@@ -11,11 +11,19 @@ JSON lines on stdin, { export, args } each, with { ok, value } or
 file's text and parse while the file is unchanged (sourceText.mjs), so a
 later ask reads only what moved. The worker ends when stdin closes.
 
+It serves the exports variant_stamp.py asks for, by a table: a namespace
+import dispatched by name took codeStamp.mjs whole into every key that
+reaches this worker, so an unused export there moved them.
+
 ===========================================================================
 */
 import { createInterface } from "node:readline";
-import * as stamp from "./codeStamp.mjs";
+import { codeClosure, codeHash, moduleClosureKeys } from "./codeStamp.mjs";
 import { sourceCounts } from "./sourceText.mjs";
+
+// The codeStamp exports a caller may ask for by name (variant_stamp.py
+// code_stamp).
+const SERVED = Object.freeze( { codeClosure, codeHash, moduleClosureKeys } );
 
 const lines = createInterface( { input: process.stdin, crlfDelay: Infinity } );
 for await ( const line of lines ) {
@@ -23,10 +31,10 @@ for await ( const line of lines ) {
 	let reply;
 	try {
 		const { export: name, args } = JSON.parse( line );
-		if ( typeof stamp[name] !== "function" ) throw new Error( `codeStamp has no export ${name}` );
+		if ( !Object.hasOwn( SERVED, name ) ) throw new Error( `codeStampWorker serves no export ${name}` );
 		// JSON has no undefined: a null argument takes the export's default
 		// (the repository root when the caller names none).
-		const value = await stamp[name]( ...args.map( ( value ) => value ?? undefined ) );
+		const value = await SERVED[name]( ...args.map( ( value ) => value ?? undefined ) );
 		reply = { ok: true, value, counts: { ...sourceCounts } };
 	} catch ( error ) {
 		reply = { ok: false, error: String( error?.stack ?? error ) };

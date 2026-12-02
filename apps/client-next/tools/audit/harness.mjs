@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pythonEnvironment, pythonExecutable } from "../../../../scripts/build/shared/pythonRun.mjs";
+import { pythonEnvironment, pythonExecutable, pythonScriptArgs } from "../../../../scripts/build/shared/pythonRun.mjs";
 
 export const CLIENT_ROOT = path.resolve( import.meta.dirname, "..", ".." );
 
@@ -73,7 +73,9 @@ PYTHONPATH. Its output goes to <folder>/<log> when both are given.
 */
 export function runCheck( { args, python = false, folder, log } ) {
 	const runner = python ? pythonExecutable() : { command: process.execPath, args: [] };
-	const result = spawnSync( runner.command, [ ...runner.args, ...args ], {
+	// A scripts/ Python module runs through core/run.py (pythonScriptArgs).
+	const checkArgs = python ? pythonScriptArgs( args ) : args;
+	const result = spawnSync( runner.command, [ ...runner.args, ...checkArgs ], {
 		cwd: CLIENT_ROOT,
 		env: python ? pythonEnvironment() : process.env,
 		encoding: "utf8",
@@ -83,7 +85,7 @@ export function runCheck( { args, python = false, folder, log } ) {
 	const output = (result.stdout ?? "") + (result.stderr ?? "");
 	if ( folder && log ) fs.writeFileSync( path.join( folder, log ), output );
 	return {
-		command: [ runner.command, ...runner.args, ...args ],
+		command: [ runner.command, ...runner.args, ...checkArgs ],
 		exit: result.status,
 		error: result.error?.message,
 		output

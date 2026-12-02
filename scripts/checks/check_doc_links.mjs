@@ -93,7 +93,7 @@ export function linkProblems( file, text, exists ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const files = execFileSync( "git", [ "ls-files", "-z", "--", "*.md" ], { cwd: REPO_ROOT, encoding: "utf8" } )
 		.split( "\0" )
 		.filter( Boolean );
@@ -108,5 +108,3 @@ function main() {
 	}
 	console.log( `doc links: ${files.length} Markdown file(s), every link lands` );
 }
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) main();

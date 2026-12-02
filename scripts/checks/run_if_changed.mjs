@@ -3,7 +3,7 @@
 
 run_if_changed.mjs - skip a gate whose inputs have not changed since it passed
 
-	node scripts/checks/run_if_changed.mjs <name> [<input>...] -- <command> [args...]
+	node scripts/lib/runMain.mjs scripts/checks/run_if_changed.mjs <name> [<input>...] -- <command> [args...]
 
 Computes a fingerprint of everything the gate reads - the listed files and
 directories (tracked and untracked, git-ignored files excluded), plus any
@@ -42,7 +42,7 @@ const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url )
 main
 ================
 */
-async function main() {
+export async function main() {
 	const separator = process.argv.indexOf( "--" );
 	if ( separator < 3 ) {
 		throw new Error( "usage: run_if_changed.mjs <name> [<input>...] -- <command> [args...]" );
@@ -77,5 +77,3 @@ async function main() {
 	}
 	recordPass( name, key );
 }
-
-await main();

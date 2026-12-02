@@ -173,7 +173,7 @@ function trackedSources() {
 main
 ================
 */
-function main() {
+export function main() {
 	const violations = [];
 	for ( const file of trackedSources() ) {
 		let text;
@@ -206,5 +206,3 @@ function main() {
 	}
 	console.log( "generated-root: every generated-tree path resolves through its owner" );
 }
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) main();

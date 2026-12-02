@@ -247,7 +247,3 @@ def main():
 	args.out.parent.mkdir(parents=True, exist_ok=True)
 	args.out.write_bytes((json.dumps(document, ensure_ascii=False, indent="\t") + "\n").encode("utf-8"))
 	print(f"wrote {args.out}: {len(rows)} scroll rows")
-
-
-if __name__ == "__main__":
-	main()

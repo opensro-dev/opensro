@@ -103,7 +103,7 @@ func (ops *MonsterMoverOps) acquireSightTarget(division string, instance *monste
 		cleared.Nest.NativeTacticsFlags &^= 0x100
 		query = &cleared
 	}
-	target, found := nearestEligiblePlayer(query, from, players, tactics.SightRange)
+	target, found := nearestEligiblePlayer(query, from, players, tactics.SightRange, ops.siegeJudge(division, query))
 	if !found {
 		return playerPose{}, false
 	}

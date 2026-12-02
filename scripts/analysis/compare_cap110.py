@@ -234,7 +234,3 @@ def main():
 	print(f"Changed EXP rows: {len(report['levels']['differences'])}")
 	print(f"Introduced/changed skill framing failures: {len(report['skills']['introducedOrChangedFailures'])}")
 	print(f"Report: {args.output}")
-
-
-if __name__ == "__main__":
-	main()

@@ -71,7 +71,13 @@ const NATIVE_NODE_CHECKS = [
 // The one native check that can read the packs too.
 const PACK_AWARE_CHECK = "tools/verify-entity-model-publication.mjs";
 const TRANSFORM_CHECK = "tools/verify-bsr-transforms.mjs";
-const NATIVE_PYTHON_CHECKS = [ "../../scripts/analysis/verify_particle_archive.py", "tools/verify-native-bsr.py" ];
+// The archive check is a scripts/ module that core/run.py runs (runCheck's
+// pythonScriptArgs), named by its absolute path; the native check is the
+// client tools' own script.
+const NATIVE_PYTHON_CHECKS = [
+	path.resolve( CLIENT_ROOT, "..", "..", "scripts", "analysis", "verify_particle_archive.py" ),
+	"tools/verify-native-bsr.py"
+];
 
 const PACKED = process.argv.includes( "--packed" );
 
@@ -370,9 +376,10 @@ function verify( report, folder ) {
 	if ( transforms.exit !== 0 ) report.issues.push( { reason: "original particle transform verification failed" } );
 	for ( const script of NATIVE_PYTHON_CHECKS ) {
 		const result = runCheck( { python: true, args: [ script ], folder, log: path.basename( script ) + ".log" } );
-		report.nativeChecks.push( { script, exit: result.exit, error: result.error } );
+		const named = path.relative( CLIENT_ROOT, path.resolve( CLIENT_ROOT, script ) ).split( path.sep ).join( "/" );
+		report.nativeChecks.push( { script: named, exit: result.exit, error: result.error } );
 		if ( result.exit !== 0 ) {
-			report.issues.push( { reason: "original archive/machine verification failed", script } );
+			report.issues.push( { reason: "original archive/machine verification failed", script: named } );
 		}
 	}
 }

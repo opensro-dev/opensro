@@ -41,5 +41,8 @@ def convert(source, destination):
 		target.write(data)
 
 
-if __name__ == "__main__":
+# ================
+# main
+# ================
+def main():
 	convert(sys.argv[1], sys.argv[2])

@@ -7,8 +7,9 @@ The guard over the real pipeline, not a fixture: #4596 added one constant
 and two helpers no step called to world/constants.mjs and world/io.mjs,
 and r204n reran 17 variant steps (about 1000 s) and three asset lanes on
 an otherwise unchanged tree, because the code keys took shared modules
-whole. Every runnable build script (isMainScript) is keyed here as the
-resource build and the release graph key it (codeStamp.mjs codeHash);
+whole. Every module a resource lane is keyed by (laneKeyModules) and
+every build script that still runs as a program (isMainScript) is keyed
+here as the lanes and the release graph key it (codeStamp.mjs codeHash);
 then every module their closures share gains an export nothing reads,
 and no key may move. A new script, lane or shared module is covered the
 day it lands.
@@ -24,8 +25,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { codeClosure, codeHash } from "../../build/shared/codeStamp.mjs";
+import { closureEntries, codeClosure, codeHash } from "../../build/shared/codeStamp.mjs";
 import { listFiles } from "../../lib/fsUtils.mjs";
+import { laneKeyModules } from "../../build/resourceBuild.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../.." );
 const BUILD_ROOT = path.join( repository, "scripts", "build" );
@@ -35,23 +37,23 @@ const UNUSED_EXPORT =
 
 /*
 ================
-runnableScripts
+keyedEntries
 
-Every build script that runs as a program: the entries the resource build,
-its lanes and the release graph key.
+Every build module a key is taken from: the modules the resource lanes
+are keyed by, and every build script that runs as a program.
 ================
 */
-async function runnableScripts() {
-	const scripts = [];
+async function keyedEntries() {
+	const entries = new Set( laneKeyModules() );
 	for ( const file of await listFiles( BUILD_ROOT, { extensions: [ ".mjs" ] } ) ) {
-		if ( RUNNABLE.test( await readFile( file, "utf8" ) ) ) scripts.push( file );
+		if ( RUNNABLE.test( await readFile( file, "utf8" ) ) ) entries.add( file );
 	}
-	return scripts.sort();
+	return [ ...entries ].sort();
 }
 
 test( "an unused export in every shared module moves no build script's code key", { timeout: 300000 }, async () => {
-	const entries = await runnableScripts();
-	assert.ok( entries.length >= 10, `found only ${entries.length} runnable build scripts` );
+	const entries = await keyedEntries();
+	assert.ok( entries.length >= 10, `found only ${entries.length} keyed build entries` );
 	const temporary = await mkdtemp( path.join( os.tmpdir(), "sro-unused-export-" ) );
 	try {
 		const inside = file => path.join( temporary, path.relative( repository, file ) );
@@ -62,9 +64,11 @@ test( "an unused export in every shared module moves no build script's code key"
 				if ( file.endsWith( ".mjs" ) ) shared.add( file );
 			}
 		}
-		// An entry is reached whole by its own key; it counts as shared code
-		// only for the other scripts, so entries are left as they are.
-		for ( const entry of entries ) shared.delete( entry );
+		// An entry is reached whole by its own key, as is a Node script a
+		// Python helper in a closure runs: programs, not shared code.
+		for ( const entry of entries ) {
+			for ( const program of await closureEntries( entry, repository ) ) shared.delete( program );
+		}
 		const before = {};
 		for ( const entry of entries ) before[entry] = await codeHash( inside( entry ), temporary );
 		for ( const file of shared ) await appendFile( inside( file ), UNUSED_EXPORT );

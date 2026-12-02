@@ -13,12 +13,12 @@
 // also drives the 0x2476 busy-motion gate, the player was locked out of input
 // for the placeholder's duration after every pickup.
 //
-// Run:      node scripts/checks/check_precompressed_freshness.mjs
-// Repair:   node scripts/checks/check_precompressed_freshness.mjs --fix
+// Run:      pnpm task check:precompressed
+// Repair:   pnpm task check:precompressed -- --fix
 
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { refreshPrecompressedSidecars } from "../build/generatedManifestSidecars.mjs";
 // Only the published sidecars ship; older .br/.zst copies are retired by the build.
 import { PUBLISHED_SIDECAR_SUFFIXES } from "../build/shared/compressionUtils.mjs";
@@ -96,10 +96,14 @@ export async function findStalePrecompressedSidecars( root = publicRoot ) {
 	return evaluatePrecompressedFreshness( filePaths, statsByPath );
 }
 
-const invokedDirectly = process.argv[1] !== undefined &&
-	import.meta.url === pathToFileURL( path.resolve( process.argv[1] ) ).href;
+/*
+================
+main
 
-if ( invokedDirectly ) {
+Reports stale precompressed sidecars; --fix rewrites them.
+================
+*/
+export async function main() {
 	const fix = process.argv.includes( "--fix" );
 	let { scanned, stale, orphans } = await findStalePrecompressedSidecars();
 	console.log( `scanned ${scanned} precompressed sidecar(s) under .generated/client-public` );
@@ -141,7 +145,7 @@ if ( invokedDirectly ) {
 		`\n== precompressed sidecar freshness: FAIL == ${stale.length} stale, ${orphans.length} orphan.\n` +
 			"Every browser sends Accept-Encoding: br, so these assets are being served STALE to real\n" +
 			"users while the fresh bytes sit on disk. Repair with:\n" +
-			"  node scripts/checks/check_precompressed_freshness.mjs --fix"
+			"  pnpm task check:precompressed -- --fix"
 	);
 	process.exit( 1 );
 }

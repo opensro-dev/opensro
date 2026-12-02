@@ -62,7 +62,7 @@ const SHARED_FIXTURES = [
 main
 ================
 */
-function main() {
+export function main() {
 	const sync = process.argv.includes( "--sync" );
 	const problems = [];
 
@@ -88,11 +88,9 @@ function main() {
 	if ( problems.length > 0 ) {
 		process.stderr.write(
 			`${problems.join( "\n" )}\n` +
-				"Run `node scripts/checks/check_shared_fixtures.mjs --sync` after regenerating a canonical capture.\n"
+				"Run `pnpm task check:shared-fixtures -- --sync` after regenerating a canonical capture.\n"
 		);
 		process.exit( 1 );
 	}
 	process.stdout.write( `shared-fixtures: ${SHARED_FIXTURES.length} server copies match their canonical captures\n` );
 }
-
-main();

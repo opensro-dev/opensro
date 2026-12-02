@@ -93,7 +93,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../../lib/fsUtils.mjs";
 import { readTextDataLinesSync, readTextDataRowsSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { readSkillEffectSourceText } from "../char/parseSkillEffect.mjs";
 import { loadQinShiTombSkillRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
@@ -379,8 +378,4 @@ export async function buildSkillDataAsset() {
 	};
 }
 
-// Run directly (node scripts/build/data/buildSkillDataAsset.mjs) or via the
-// resource build aggregator.
-if ( isMainScript( import.meta.url ) ) {
-	await buildSkillDataAsset();
-}
+// The resource build runs it; alone: pnpm task assets:step -- buildSkillDataAsset

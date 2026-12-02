@@ -80,7 +80,3 @@ def main():
 	document = capture(NativeQuotation(args.server))
 	args.output.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	print("Captured", len(document["weekly"]), "weekly and", len(document["experience"]), "EXP cases")
-
-
-if __name__ == "__main__":
-	main()

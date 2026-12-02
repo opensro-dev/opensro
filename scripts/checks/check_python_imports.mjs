@@ -75,7 +75,7 @@ function trackedPython() {
 main
 ================
 */
-function main() {
+export function main() {
 	const violations = [];
 	for ( const file of trackedPython() ) {
 		let text;
@@ -99,5 +99,3 @@ function main() {
 	}
 	console.log( "python-imports: every scripts Python file imports from scripts/" );
 }
-
-if ( process.argv[1] && path.resolve( process.argv[1] ) === fileURLToPath( import.meta.url ) ) main();

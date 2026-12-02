@@ -196,7 +196,3 @@ def main():
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
 	print(json.dumps(add_quest_monsters(args.vsro_root, args.native_extracted, args.output), indent=2))
-
-
-if __name__ == "__main__":
-	main()

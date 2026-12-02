@@ -23,6 +23,8 @@ scripts/tasks/assets.mjs names each command as a pnpm task.
 	world-map                 the world map's images and their packs
 	gc [--apply]              soft-archive pack outputs no index uses
 	ledger [--json]           packed assets no build owner claims (read-only)
+	step <name> [--skip-textures]
+	                          one producer of the full build (RESOURCE_BUILD_STEPS)
 
 Every command but ledger runs under the generated-assets lock: a full build
 or another refresh in any worktree may be rewriting the same tree.
@@ -674,6 +676,72 @@ async function reportLedger( args ) {
 
 // ============================================================================
 
+const SKIP_TEXTURES_FLAG = "--skip-textures";
+const STEP_RESULT_PRINT_CHARS = 600;
+
+/*
+================
+resourceSteps
+
+The full build's step table. Loaded only by the step command: it imports
+every producer, which the other commands do not need.
+================
+*/
+async function resourceSteps() {
+	const { RESOURCE_BUILD_STEPS } = await import( "./resourceBuild.mjs" );
+	return RESOURCE_BUILD_STEPS;
+}
+
+/*
+================
+requireStep
+
+A step runs alone only when it needs nothing another step returns: a step
+function that declares a required parameter (the title regions' manifest,
+the launcher's text catalog) runs only inside the full build.
+================
+*/
+async function requireStep( args ) {
+	const [name, ...flags] = args;
+	const steps = await resourceSteps();
+	const step = Object.hasOwn( steps, name ?? "" ) ? steps[name] : null;
+	if ( !step ) {
+		throw new UsageError( `Unknown resource step "${name ?? ""}". Known: ${Object.keys( steps ).join( ", " )}` );
+	}
+	if ( step.length > 0 ) {
+		throw new UsageError( `Resource step "${name}" takes another step's output; run the full build (pnpm build).` );
+	}
+	const unknown = flags.filter( flag => flag !== SKIP_TEXTURES_FLAG );
+	if ( unknown.length > 0 ) {
+		throw new UsageError( `Unknown step option ${unknown.join( " " )}. Known: ${SKIP_TEXTURES_FLAG}` );
+	}
+}
+
+/*
+================
+runResourceStep
+
+One producer of the full build, by its name in RESOURCE_BUILD_STEPS. These
+were each module's own standalone main; the step table already names them
+all, so one command runs any of them under the lock.
+================
+*/
+async function runResourceStep( args ) {
+	const [name, ...flags] = args;
+	const steps = await resourceSteps();
+	const result = flags.includes( SKIP_TEXTURES_FLAG ) ?
+		await steps[name]( { skipTextures: true } ) :
+		await steps[name]();
+	const printed = JSON.stringify( result ) ?? "done";
+	console.log(
+		`[step] ${name}: ${
+			printed.length > STEP_RESULT_PRINT_CHARS ? `${printed.slice( 0, STEP_RESULT_PRINT_CHARS )}...` : printed
+		}`
+	);
+}
+
+// ============================================================================
+
 /*
 ================
 UsageError
@@ -696,7 +764,8 @@ const COMMANDS = {
 	outdoor: { lock: () => "outdoor asset-pack refresh", run: refreshOutdoor },
 	"world-map": { lock: () => "world-map asset-pack refresh", run: refreshWorldMap },
 	gc: { lock: () => "retire unused asset packs", run: collectGarbage },
-	ledger: { lock: null, run: reportLedger }
+	ledger: { lock: null, run: reportLedger },
+	step: { check: requireStep, lock: args => `Resource step ${args[0]}`, run: runResourceStep }
 };
 
 /*
@@ -712,7 +781,7 @@ export async function runAssetCommand( name, args ) {
 	if ( !command ) {
 		throw new UsageError( `Unknown asset command "${name ?? ""}". Known: ${Object.keys( COMMANDS ).join( ", " )}` );
 	}
-	command.check?.( args );
+	await command.check?.( args );
 	const result = command.lock ?
 		await withGeneratedAssetsLock( command.lock( args ), () => command.run( args ) ) :
 		await command.run( args );
