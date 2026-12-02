@@ -39,8 +39,8 @@ import { openMemberCompression } from "./shared/memberCompression.mjs";
 import {
 	ASSET_PACK_HEADER_FORMAT,
 	ASSET_PACK_MAGIC,
-	ASSET_PACK_INDEX_VERSION,
 	ASSET_PACK_INDEX_VERSIONS,
+	ASSET_PACK_PLAIN_INDEX_VERSION,
 	ASSET_PACK_VERSION,
 	assertPackIndexFits
 } from "./shared/packFormat.mjs";
@@ -52,7 +52,7 @@ import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { baselinePacksOf, planPackLayout, packSlotOf } from "./assetPackLayout.mjs";
 import { currentClaims, isClaimed } from "./shared/publicationLedger.mjs";
-import { collapseRepeats, indexedPaths } from "./assetPackAliases.mjs";
+import { collapseRepeats, indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
@@ -154,18 +154,19 @@ export async function buildAssetPacks( options = {} ) {
 	const counters = { built: 0, reused: 0, kept: 0, fresh: 0 };
 	const { index: baselineIndex, named: baselineNamed } = await layoutBaseline( options, root, outputRoot, indexPath );
 
-	/** @type {{ format: string, version: number, assetSchema: number, generatedAt: string, targetPackBytes: number, hd?: boolean, groups: AssetPackGroupIndex[], assets: AssetPackAssetRow[], aliases: AssetPackAliasRow[] }} */
+	/** @type {{ format: string, version: number, assetSchema: number, generatedAt: string, targetPackBytes: number, hd?: boolean, groups: AssetPackGroupIndex[], assets: AssetPackAssetRow[], aliases?: AssetPackAliasRow[] }} */
 	const index = {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_INDEX_VERSION,
+		// Set with the aliases below (indexAliasFields).
+		version: ASSET_PACK_PLAIN_INDEX_VERSION,
 		// The format of the data this index serves (assetSchema.mjs).
 		assetSchema: ASSET_SCHEMA,
 		generatedAt: new Date().toISOString(),
 		targetPackBytes: defaultTargetBytes,
 		groups: [],
-		assets: [],
-		aliases: []
+		assets: []
 	};
+	const aliases = [];
 
 	// Every group builds at once under one pack budget: a group of three packs
 	// must not leave the other cores idle while it compresses. Results keep the
@@ -191,12 +192,12 @@ export async function buildAssetPacks( options = {} ) {
 	for ( const groupResult of groupResults ) {
 		index.groups.push( groupResult.groupIndex );
 		index.assets.push( ...groupResult.assets );
-		index.aliases.push( ...groupResult.aliases );
+		aliases.push( ...groupResult.aliases );
 	}
 
 	index.groups.sort( ( left, right ) => compareText( left.name, right.name ) );
 	index.assets.sort( ( left, right ) => compareText( left.path, right.path ) );
-	index.aliases.sort( ( left, right ) => compareText( left.path, right.path ) );
+	Object.assign( index, indexAliasFields( aliases ) );
 	// The build/server contract for the HD channel (#2800): the main index
 	// certifies that this published tree carries the HD set's own index, so
 	// the client can list the Experimental row without ever fetching /hd.
@@ -274,7 +275,7 @@ export async function buildAssetPacks( options = {} ) {
 		groupCount: index.groups.length,
 		packCount: index.groups.reduce( ( sum, group ) => sum + group.packs.length, 0 ),
 		assetCount: index.assets.length,
-		aliasCount: index.aliases.length,
+		aliasCount: aliases.length,
 		totalBytes: index.assets.reduce( ( sum, asset ) => sum + asset.length, 0 ),
 		storedBytes: index.assets.reduce(
 			( sum, asset ) => sum + (asset.stored ? asset.stored.length : asset.length),
@@ -286,7 +287,7 @@ export async function buildAssetPacks( options = {} ) {
 		freshPackCount: counters.fresh,
 		groups: index.groups,
 		assets: index.assets,
-		aliases: index.aliases
+		aliases: index.aliases ?? []
 	};
 }
 

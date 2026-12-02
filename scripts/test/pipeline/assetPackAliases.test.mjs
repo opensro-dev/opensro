@@ -248,3 +248,23 @@ test("the merge replaces a refreshed group's aliases and keeps every other group
 	} ] );
 	assert.equal( unchanged, previous, "an update that changes nothing returns the previous index" );
 });
+
+test("an index without aliases stays the plain format and carries no list", async t => {
+	const tree = await tempTree( t );
+	await publish( tree.publicRoot, {
+		"/assets/world/a.bin": Buffer.from( "a" ),
+		"/assets/world/b.bin": Buffer.from( "b" )
+	} );
+	const built = await buildAssetPacks( {
+		publicRoot: tree.publicRoot,
+		outputRoot: tree.outputRoot,
+		hashCachePath: tree.hashCachePath,
+		memberCacheRoot: tree.memberCacheRoot,
+		groups: [ { name: "world", load: "lazy", files: [ "/assets/world/a.bin", "/assets/world/b.bin" ] } ]
+	} );
+	const index = JSON.parse( await readFile( built.outputPath, "utf8" ) );
+	// An older reader admits it, and a build with no repeats changes no byte.
+	assert.equal( index.version, 2 );
+	assert.equal( Object.hasOwn( index, "aliases" ), false );
+	assert.equal( built.aliasCount, 0 );
+});

@@ -17,7 +17,7 @@ import {
 	REQUIRED_RUNTIME_TEXT_ASSETS
 } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { validateAssetPackIndex } from "../../../../scripts/build/assetPackIndexValidation.mjs";
-import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
+import { indexAliasFields, indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
 import { SOURCE_MAP_ROOT } from "../build-metadata.mjs";
 import {
 	ASSET_PACK_INDEX_VERSIONS,
@@ -119,12 +119,16 @@ export function publicIndex( index ) {
 	// An alias (scripts/build/assetPackAliases.mjs) goes with its group and
 	// its own path's audience. A public alias of a private member would ship
 	// a path without bytes: refuse it instead of dropping it.
-	const kept = new Set( assets.map( a => a.path.toLowerCase() ) );
 	const aliases = (index.aliases ?? []).filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
-	for ( const a of aliases ) {
-		if ( !kept.has( a.of.toLowerCase() ) ) throw Error( "Public alias of a withheld member: " + a.path );
+	if ( aliases.length > 0 ) {
+		const kept = new Set( assets.map( a => a.path.toLowerCase() ) );
+		for ( const a of aliases ) {
+			if ( !kept.has( a.of.toLowerCase() ) ) throw Error( "Public alias of a withheld member: " + a.path );
+		}
 	}
-	return { ...index, groups, assets, aliases };
+	// The projected index's version follows the aliases it keeps.
+	const { aliases: _allAliases, ...rest } = index;
+	return { ...rest, groups, assets, ...indexAliasFields( aliases ) };
 }
 /*
 ================

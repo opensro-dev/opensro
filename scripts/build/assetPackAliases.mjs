@@ -23,13 +23,15 @@ group a refresh owns every alias it can invalidate: expandAliases turns
 the aliases of a rebuilt pack back into members before the rebuild, so
 an alias can never point at bytes that changed under it.
 
-The index format version that may carry aliases is
-ASSET_PACK_INDEX_VERSION (packFormat.mjs); every reader resolves a path
-through resolveIndexRows, never through index.assets alone.
+An index carries aliases only at ASSET_PACK_INDEX_VERSION (packFormat.mjs),
+and indexAliasFields picks the version for every writer; every reader
+resolves a path through resolveIndexRows, never through index.assets
+alone.
 
 ===========================================================================
 */
 
+import { ASSET_PACK_INDEX_VERSION, ASSET_PACK_PLAIN_INDEX_VERSION } from "./shared/packFormat.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 /*
@@ -57,6 +59,24 @@ export function collapseRepeats( files, groupName ) {
 	}
 	aliases.sort( ( left, right ) => compareText( left.path, right.path ) );
 	return { members, aliases };
+}
+
+/*
+================
+indexAliasFields
+
+The version and aliases fields of an index that serves these aliases:
+the alias format with its sorted list when there is one, else the plain
+format with no list. Every index writer spreads this, so no writer picks
+a version of its own.
+================
+*/
+export function indexAliasFields( aliases ) {
+	if ( aliases.length === 0 ) return { version: ASSET_PACK_PLAIN_INDEX_VERSION };
+	return {
+		version: ASSET_PACK_INDEX_VERSION,
+		aliases: [ ...aliases ].sort( ( left, right ) => compareText( left.path, right.path ) )
+	};
 }
 
 /*

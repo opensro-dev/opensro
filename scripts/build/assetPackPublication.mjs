@@ -17,15 +17,9 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { validateAssetPackIndex } from "./assetPackIndexValidation.mjs";
-import {
-	ASSET_PACK_INDEX_VERSION,
-	assertPackIndexFits,
-	decodeStoredMember,
-	readPackPrefix,
-	storedMemberBytes
-} from "./shared/packFormat.mjs";
+import { assertPackIndexFits, decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
-import { resolveIndexRows } from "./assetPackAliases.mjs";
+import { indexAliasFields, resolveIndexRows } from "./assetPackAliases.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
@@ -148,11 +142,12 @@ export function mergeAssetPackGroupUpdates(
 		...(previous.aliases ?? []).filter( alias => !replaced.has( alias.group ) ),
 		...updates.flatMap( update => update.aliases ?? [] )
 	];
+	const { aliases: _previousAliases, ...rest } = previous;
 	const merged = sortedIndex( {
-		...previous,
-		// An index that carries aliases is today's format; one without keeps
-		// its own, so an update that changes nothing changes no byte.
-		...(aliases.length > 0 || previous.aliases ? { version: ASSET_PACK_INDEX_VERSION, aliases } : {}),
+		...rest,
+		// The version follows the merged aliases (indexAliasFields), so an
+		// update that changes nothing changes no byte.
+		...indexAliasFields( aliases ),
 		groups: [
 			...previous.groups.filter( group => !replaced.has( group.name ) ),
 			...updates.flatMap( update => update.groups )

@@ -68,6 +68,8 @@ test("integrity check hash cache confirms, never masks, and stays escapable", as
 	// would serve nothing: the gate refuses it, warm cache or not (#5038).
 	const aliased = JSON.parse( manifestBackup );
 	const member = aliased.assets[0];
+	// An index with aliases is the alias format (indexAliasFields).
+	aliased.version = 3;
 	aliased.aliases = [ { path: "/assets/images/x.png", of: member.path, group: member.group } ];
 	await writeFile( manifestPath, JSON.stringify( aliased ), "utf8" );
 	const goodAlias = await runIntegrityCheck( manifestPath, cachePath );

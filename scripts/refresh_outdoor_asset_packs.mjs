@@ -15,7 +15,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { collectOutdoorWorldFiles } from "./build/assetPackGroups.mjs";
 import { buildAssetPacks } from "./build/assetPacks.mjs";
-import { ASSET_PACK_INDEX_VERSION, ASSET_PACK_INDEX_VERSIONS } from "./build/shared/packFormat.mjs";
+import { ASSET_PACK_INDEX_VERSIONS } from "./build/shared/packFormat.mjs";
+import { indexAliasFields } from "./build/assetPackAliases.mjs";
 import { optimizeJsonAssets } from "./build/jsonAssetCompression.mjs";
 import { buildEffectProgramsAsset } from "./build/effects/buildEffectPrograms.mjs";
 import { LOOSE_FAMILIES } from "./build/families/looseFamilies.mjs";
@@ -138,7 +139,6 @@ async function seedOutdoorPackCache( previous ) {
 	const group = requireGroup( previous, OUTDOOR_GROUP );
 	const seed = {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_INDEX_VERSION,
 		generatedAt: previous.generatedAt,
 		targetPackBytes: previous.targetPackBytes,
 		groups: [ structuredClone( group ) ],
@@ -146,10 +146,12 @@ async function seedOutdoorPackCache( previous ) {
 			.filter( asset => asset.group === OUTDOOR_GROUP )
 			.map( asset => structuredClone( asset ) )
 			.sort( ( left, right ) => compareText( left.path, right.path ) ),
-		// The group's aliases travel with it (assetPackAliases.mjs).
-		aliases: (previous.aliases ?? [])
-			.filter( alias => alias.group === OUTDOOR_GROUP )
-			.map( alias => structuredClone( alias ) )
+		// The group's aliases travel with it, and pick the version.
+		...indexAliasFields(
+			(previous.aliases ?? [])
+				.filter( alias => alias.group === OUTDOOR_GROUP )
+				.map( alias => structuredClone( alias ) )
+		)
 	};
 	await mkdir( OUTDOOR_PACK_CACHE_ROOT, { recursive: true } );
 	await publishBytesAtomically( OUTDOOR_PACK_CACHE_INDEX, Buffer.from( JSON.stringify( seed ), "utf8" ), {

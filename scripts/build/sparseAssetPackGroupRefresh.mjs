@@ -13,13 +13,8 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildAssetPacks, validateAssetPackIndex } from "./assetPacks.mjs";
-import { expandAliases } from "./assetPackAliases.mjs";
-import {
-	ASSET_PACK_INDEX_VERSION,
-	decodeStoredMember,
-	readPackPrefix,
-	storedMemberBytes
-} from "./shared/packFormat.mjs";
+import { expandAliases, indexAliasFields } from "./assetPackAliases.mjs";
+import { decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
 import { assertInsideRoot, containedPublicFile, normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
@@ -198,12 +193,11 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 	};
 	validateAssetPackIndex( {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_INDEX_VERSION,
 		generatedAt: previous.generatedAt,
 		targetPackBytes: previous.targetPackBytes,
 		groups: [ nextGroup ],
 		assets: nextAssets,
-		aliases: nextAliases
+		...indexAliasFields( nextAliases )
 	} );
 
 	return {
