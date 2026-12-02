@@ -67,7 +67,7 @@ jobs:
         env:
           SRO_TEST_FILE_BUDGET_MS: "20000"
           SRO_TEST_SUITE_BUDGET_MS: "300000"
-        run: node apps/client-next/tools/check.mjs --source=gates
+        run: node apps/client-next/tools/check/run.mjs --source=gates
 
   # Every runtime test file that reads no built asset (ops #335 row 1: the
   # lane ran a hand-picked 17 of 766, so the rest regressed unseen until a
@@ -90,7 +90,7 @@ jobs:
         env:
           SRO_TEST_FILE_BUDGET_MS: "20000"
           SRO_TEST_SUITE_BUDGET_MS: "300000"
-        run: node apps/client-next/tools/check.mjs --source=runtime
+        run: node apps/client-next/tools/check/run.mjs --source=runtime
 
   # The repository source policies that cover server files too. source-check
   # (check.yml) skips a server-only pull request, so without this job such a
