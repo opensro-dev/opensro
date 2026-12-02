@@ -57,7 +57,11 @@ checkCatalog
 
 An NPC row keeps its identity and its resource's clips in the catalog.
 A port-only resource is not a native record and is not in it.
-=========	if ( Number.isInteger( row.refObjId ) && catalog.models[key]?.refObjId !== row.refObjId ) {
+================
+*/
+function checkCatalog( catalog, key, row ) {
+	if ( PORT_ONLY_RESOURCES.has( row.bsr ) ) return;
+	if ( Number.isInteger( row.refObjId ) && catalog.models[key]?.refObjId !== row.refObjId ) {
 		throw Error( "Animation catalog lost model identity" );
 	}
 	const resource = catalog.resources[row.bsr];
