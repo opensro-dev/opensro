@@ -20,6 +20,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { worldSkyFiles } from "../../build/world/assets/worldSkyFiles.mjs";
 
 const SKYLESS = '{"name":"plain","grid":[1,2,3,4,5]}';
@@ -107,4 +108,17 @@ test("SRO_BUILD_HASH_CACHE=0 forgets every verdict", async t => {
 		else process.env.SRO_BUILD_HASH_CACHE = previous;
 	} );
 	assert.deepEqual( await sweep(), [ "outdoor/regions/region-1.json", "outdoor/shared.json", "town.json" ] );
+});
+
+test("a gzip-only region bundle is judged by its JSON and named by its .json path", async t => {
+	const { world, hashCache } = await fixture( t );
+	await mkdir( path.join( world, "constantinople" ), { recursive: true } );
+	const bundle = path.join( world, "constantinople", "region-694e.json" );
+	await writeFile( bundle + ".gz", gzipSync( SKY ) );
+	// A sidecar beside a raw file is not a second copy to rewrite.
+	await writeFile( path.join( world, "town.json.gz" ), gzipSync( SKY ) );
+	const found = await worldSkyFiles( world, { hashCache, ledgerPath: path.join( world, "..", "ledger.json" ) } );
+	const gzipOnly = found.filter( row => row.gzipPrimary );
+	assert.deepEqual( gzipOnly.map( row => [ row.file, row.bytes.toString() ] ), [ [ bundle, SKY ] ] );
+	assert.equal( found.length, 3 );
 });

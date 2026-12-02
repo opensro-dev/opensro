@@ -13,7 +13,7 @@ loose-tree reader takes either form.
 */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -31,7 +31,7 @@ import {
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH,
 	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH
 } from "../../build/world/constants.mjs";
-import { publishedFile, retireRawJson } from "../../build/world/io.mjs";
+import { publishedFile, retireRawJson, writeGzipPrimaryJson } from "../../build/world/io.mjs";
 import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
 
 const DOCUMENT = { format: "fixture", rows: [ { id: 1, path: "/assets/world/a.png" }, { id: 2, path: "/assets/b" } ] };
@@ -83,6 +83,11 @@ test("publishedFile names the .gz under a gzip-primary root and the raw file els
 	assert.ok( publishedFile( region, root ).endsWith( "region-60a8.json.gz" ) );
 	assert.ok( publishedFile( mesh, root ).endsWith( `${"a".repeat( 64 )}.json.gz` ) );
 	assert.ok( publishedFile( "/assets/world/outdoor/world-regions.json", root ).endsWith( "world-regions.json" ) );
+	// The dungeon and area region bundles (#5065); their indexes stay raw.
+	assert.ok( publishedFile( "/assets/world/dungeon/regions/0x8001.json", root ).endsWith( "0x8001.json.gz" ) );
+	assert.ok( publishedFile( "/assets/world/china/region-62a8.json", root ).endsWith( "region-62a8.json.gz" ) );
+	assert.ok( publishedFile( "/assets/world/dungeon/dungeon-resources.json", root ).endsWith( "resources.json" ) );
+	assert.ok( publishedFile( "/assets/world/china/world-regions-62a8.json", root ).endsWith( "62a8.json" ) );
 	// Only JSON is gzip-primary: an image beside the meshes keeps its name.
 	assert.ok( publishedFile( `${OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH}/x.png`, root ).endsWith( "x.png" ) );
 });
@@ -96,10 +101,12 @@ test("sidecar retirement keeps gzip-primary files and still retires orphans else
 		`${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/${"b".repeat( 64 )}.json.gz`,
 		gz
 	);
-	const orphan = await writePublic( root, "/assets/world/dungeon/regions/0x8001.json.gz", gz );
+	const dungeon = await writePublic( root, "/assets/world/dungeon/regions/0x8001.json.gz", gz );
+	const area = await writePublic( root, "/assets/world/constantinople/region-694e.json.gz", gz );
+	const orphan = await writePublic( root, "/assets/world/dungeon/dungeon-resources.json.gz", gz );
 	const report = await retireUnownedSidecars( { publicRoot: root } );
 	assert.deepEqual( report.retired.map( ( entry ) => entry.file ), [ orphan ] );
-	assert.ok( existsSync( region ) && existsSync( mesh ) );
+	assert.ok( existsSync( region ) && existsSync( mesh ) && existsSync( dungeon ) && existsSync( area ) );
 });
 
 test("retireRawJson removes the raw copy beside a .gz and tolerates its absence", async ( t ) => {
@@ -129,4 +136,17 @@ test("loose-tree readers take the raw file, else its .json.gz, else ENOENT", asy
 	const missing = path.join( root, "assets", "world", "absent.json" );
 	await assert.rejects( readPublishedJsonBytes( missing ), ( error ) => error.code === "ENOENT" );
 	assert.throws( () => readPublishedJsonBytesSync( missing ), ( error ) => error.code === "ENOENT" );
+});
+
+test("writeGzipPrimaryJson publishes the sidecar pass's bytes, drops the raw copy and keeps an unchanged file", async ( t ) => {
+	const root = await scratchPublicRoot( t );
+	const raw = await writePublic( root, "/assets/world/china/region-62a8.json", JSON.stringify( DOCUMENT ) );
+	const gzip = await writeGzipPrimaryJson( raw, DOCUMENT );
+	assert.equal( gzip, `${raw}.gz` );
+	assert.equal( existsSync( raw ), false );
+	assert.deepEqual( await readFile( gzip ), publishedGzipJson( Buffer.from( JSON.stringify( DOCUMENT ), "utf8" ) ) );
+	const before = (await stat( gzip )).mtimeMs;
+	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+	await writeGzipPrimaryJson( raw, DOCUMENT );
+	assert.equal( (await stat( gzip )).mtimeMs, before );
 });

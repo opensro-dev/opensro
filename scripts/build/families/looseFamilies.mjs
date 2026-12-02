@@ -78,6 +78,9 @@ import {
 	resolveSkyTextures
 } from "../world/assets/copySkyImages.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publishedGzipJson } from "../shared/compressionUtils.mjs";
+import { WORLD_GZIP_LEVEL } from "../world/constants.mjs";
+import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
@@ -92,7 +95,7 @@ const NATIVE_WINDOW_SCRIPT = path.join( import.meta.dirname, "..", "..", "tools"
 const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
 // Lighter sidecar levels for the large world files these families rewrite.
-const WORLD_SIDECAR_LEVELS = { gzipLevel: 3 };
+const WORLD_SIDECAR_LEVELS = { gzipLevel: WORLD_GZIP_LEVEL };
 const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
 const SKILL_MASTERY_DATA = "/assets/data/skillmasterydata.json.gz";
 
@@ -251,15 +254,22 @@ hash instead of reading 3.7 GB per call, and only they are parsed.
 ================
 */
 async function rewriteWorldSkies( update ) {
-	const changes = [], published = [];
-	for ( const { file, bytes } of await worldSkyFiles( WORLD_ROOT ) ) {
+	const changes = [], published = [], raw = [];
+	for ( const { file, bytes, gzipPrimary } of await worldSkyFiles( WORLD_ROOT ) ) {
 		const value = JSON.parse( bytes.toString( "utf8" ) );
 		if ( !value.sky ) continue;
 		published.push( file );
-		if ( update( value.sky, value, file ) ) changes.push( [ file, JSON.stringify( value ) ] );
+		// A gzip-only bundle (constants.mjs isGzipPrimaryJson) is its .gz:
+		// no raw file to keep, no sidecar to refresh.
+		if ( !gzipPrimary ) raw.push( file );
+		if ( update( value.sky, value, file ) ) changes.push( { file, gzipPrimary, json: JSON.stringify( value ) } );
 	}
-	for ( const [file, json] of changes ) await publishBytesAtomically( file, Buffer.from( json ) );
-	await refreshPrecompressedSidecars( published, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+	for ( const { file, gzipPrimary, json } of changes ) {
+		const bytes = Buffer.from( json );
+		if ( gzipPrimary ) await writeGzipPrimaryBytes( file, publishedGzipJson( bytes ) );
+		else await publishBytesAtomically( file, bytes );
+	}
+	await refreshPrecompressedSidecars( raw, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
 	return { changed: changes.length, published: published.map( toPublic ) };
 }
 
@@ -723,10 +733,20 @@ export const LOOSE_FAMILIES = {
 			} finally {
 				await store.shutdown();
 			}
-			const worlds = [ result.manifestFile, ...result.files ];
-			await refreshPrecompressedSidecars( worlds, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+			// The region bundles are their .json.gz alone; only the manifest
+			// keeps a raw file with a sidecar.
+			await refreshPrecompressedSidecars( [ result.manifestFile ], {
+				onlyWhenStale: true,
+				...WORLD_SIDECAR_LEVELS
+			} );
+			const manifest = toPublic( result.manifestFile );
 			return {
-				files: [ ...worlds.map( toPublic ).flatMap( name => [ name, name + ".gz" ] ), ...result.textures ],
+				files: [
+					manifest,
+					manifest + ".gz",
+					...result.files.map( file => toPublic( file ) + ".gz" ),
+					...result.textures
+				],
 				note: `(${result.files.length} regions, ${result.textures.length} textures)`
 			};
 		}
