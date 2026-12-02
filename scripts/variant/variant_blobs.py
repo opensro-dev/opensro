@@ -6,12 +6,13 @@ variant_blobs.py - the variant runner's content store: one blob per sha
 The bytes every journaled step effect names live here, under the tree's
 .state/variant-blobs, each named by its sha256, so a rollback or a replay
 lays a file back without its importer. A file only the tree holds is
-copied in; a file already sharing its inode (base links the native tree)
-is linked, and either is staged under a writer's own name and renamed into
-place, so a blob is whole or absent. Each file's sha is remembered by its
-identity (volume, file id, size, mtime), so a linked native file is hashed
-once for every build on its volume. variant_steps.py owns when blobs are
-written and read; this module owns how.
+copied in, staged under a writer's own name and renamed into place; a
+file already sharing its inode (base links the native tree) is linked
+straight to its blob's name, one call a file. Either way a blob is whole
+or absent. Each file's sha is remembered by its identity (volume, file
+id, size, mtime), so a linked native file is hashed once for every build
+on its volume. variant_steps.py owns when blobs are written and read;
+this module owns how.
 
 ===========================================================================
 """
@@ -42,7 +43,6 @@ EFFECT_ROW_LENGTH = 2
 STAGED_IDLE_SECONDS = 24 * 60 * 60
 # What a staged name says its writer was doing.
 COPYING = "copying"
-LINKING = "linking"
 # A file no other name shares.
 SINGLE_LINK = 1
 
@@ -76,20 +76,24 @@ def store_blob_bytes(variant_root: Path, content: bytes) -> str:
 # ================
 # store_blob_file
 #
-# The blob for a file's bytes: a copy of a file only the tree holds,
-# a link to one that already shares its inode (link_blob). Either is
-# staged under a name no other writer uses and renamed into place, so
-# a blob is whole or absent: effect_between stores from several threads,
-# and two files with one sha may race for the same blob.
+# The blob for a file's bytes: a link to a file that already shares its
+# inode (link_blob), a copy of one only the tree holds (copy_blob).
+# effect_between stores from several threads, and two files with one sha
+# may race for the same blob: a link lands or finds the blob there, a
+# copy is staged and renamed, so either way a blob is whole or absent.
+#
+# A linked file costs its stat and one link call. Until 2026-12-02 it
+# also cost a test for the blob, a mkdir of its folder and a staged link
+# renamed into place: the base step's 72,753 files took 225 s to record
+# for 97 s of work (#5087).
 # ================
 def store_blob_file(variant_root: Path, source: Path) -> str:
 	stat = source.stat()
 	sha = identity_digest(variant_root, source, stat)
 	target = blob_path(variant_root, sha)
-	if target.exists():
+	if stat.st_nlink > SINGLE_LINK and link_blob(source, target):
 		return sha
-	target.parent.mkdir(parents=True, exist_ok=True)
-	if not (stat.st_nlink > SINGLE_LINK and link_blob(source, target)):
+	if not target.exists():
 		copy_blob(source, target)
 	return sha
 
@@ -112,10 +116,24 @@ def staging_name(target: Path, purpose: str) -> Path:
 def copy_blob(source: Path, target: Path):
 	staged = staging_name(target, COPYING)
 	try:
-		shutil.copy2(source, staged)
+		copy_into_folder(source, staged)
 		place_blob(staged, target)
 	finally:
 		staged.unlink(missing_ok=True)
+
+
+# ================
+# copy_into_folder
+#
+# A copy whose folder is made only when the copy finds it missing: one
+# folder in 256 is new, the rest would pay a mkdir to learn it is there.
+# ================
+def copy_into_folder(source: Path, target: Path):
+	try:
+		shutil.copy2(source, target)
+	except FileNotFoundError:
+		target.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copy2(source, target)
 
 
 # ================
@@ -153,18 +171,38 @@ def raise_unless_placed(target: Path, refusal: OSError):
 # (the importers unlink a linked file before writing, replace_file), so
 # linking its blob adds no hazard the linked tree does not already carry.
 # r205's base step copied ~70k such files (3.3 GB) into the store: most
-# of its 986 s. False when the volume refuses the link (then copied).
+# of its 986 s.
+#
+# The link is made at the blob's own name: a link is whole the moment it
+# exists, and a name already there holds the same bytes. The folder is
+# made only when the link finds it missing. False when the volume
+# refuses the link (then copied).
 # ================
 def link_blob(source: Path, target: Path) -> bool:
-	staged = staging_name(target, LINKING)
 	try:
-		staged.unlink(missing_ok=True)
-		os.link(source, staged)
-		place_blob(staged, target)
-		return True
+		return link_or_present(source, target)
+	except FileNotFoundError:
+		target.parent.mkdir(parents=True, exist_ok=True)
 	except OSError:
-		staged.unlink(missing_ok=True)
 		return False
+	try:
+		return link_or_present(source, target)
+	except OSError:
+		return False
+
+
+# ================
+# link_or_present
+#
+# One link call; a name already there is the blob, placed by another
+# writer.
+# ================
+def link_or_present(source: Path, target: Path) -> bool:
+	try:
+		os.link(source, target)
+	except FileExistsError:
+		pass
+	return True
 
 
 #============================================================================
@@ -249,8 +287,24 @@ def lay_blob(variant_root: Path, sha: str, target: Path) -> None:
 		target.unlink()
 	blob = blob_path(variant_root, sha)
 	# A linked blob is a native file (link_blob): laid as a link again.
-	if not (blob.stat().st_nlink > SINGLE_LINK and link_blob(blob, target)):
+	if not (blob.stat().st_nlink > SINGLE_LINK and link_tree_file(blob, target)):
 		shutil.copy2(blob, target)
+
+
+# ================
+# link_tree_file
+#
+# A linked blob laid in the tree as a link, at the name lay_blob just
+# cleared. A tree file's name says nothing of its bytes, so a name
+# already there is no success here, unlike a blob's (link_or_present):
+# False for any refusal, and the caller copies over it.
+# ================
+def link_tree_file(blob: Path, target: Path) -> bool:
+	try:
+		os.link(blob, target)
+	except OSError:
+		return False
+	return True
 
 
 # ================
