@@ -78,6 +78,7 @@ const (
 	itemUseSummonFlower
 	itemUseCollectionBook
 	itemUseSiegeManual
+	itemUseSiegeTablet
 )
 
 /*
@@ -211,6 +212,11 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// TID4 8, its siege summon check (siege_manual.go).
 	if ref.TypeIDs == siegeManualTypeIDs {
 		return itemUseSiegeManual
+	}
+	// The fortress tablets: the server's expendable case for TID4 6, its
+	// siege summon check (siege_tablet.go).
+	if ref.TypeIDs == siegeTabletTypeIDs {
+		return itemUseSiegeTablet
 	}
 	// The reverse return scroll (reversereturn.go), spent from the bag.
 	if ref.TypeIDs == [4]int64{3, 3, 3, 3} {
