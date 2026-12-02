@@ -656,12 +656,27 @@ export async function portraitsNeedViewer() {
 
 /*
 ================
+cachedStillPath
+
+The cache file for one reference under a fingerprint.
+================
+*/
+function cachedStillPath( fingerprint, refObjId ) {
+	return path.join( CACHE_ROOT, monsterPortraitCacheKey( fingerprint, refObjId ) + ".png" );
+}
+
+/*
+================
 cachedStillExists
+
+The one test of a usable cached still, shared by the cache check and the
+family: present and larger than a torn write.
 ================
 */
 async function cachedStillExists( fingerprint, refObjId ) {
-	const file = path.join( CACHE_ROOT, monsterPortraitCacheKey( fingerprint, refObjId ) + ".png" );
-	return stat( file ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false );
+	return stat( cachedStillPath( fingerprint, refObjId ) ).then( value => value.size > MIN_STILL_BYTES ).catch( () =>
+		false
+	);
 }
 
 /*
@@ -739,13 +754,8 @@ export async function buildMonsterPortraitAssets() {
 	try {
 		const collected = await collectPortraitRows( references, {
 			async cached( row ) {
-				const cacheFile = path.join(
-					CACHE_ROOT,
-					monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png"
-				);
-				return await stat( cacheFile ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ?
-					await readFile( cacheFile ) :
-					null;
+				if ( !await cachedStillExists( fingerprint, row.refObjId ) ) return null;
+				return readFile( cachedStillPath( fingerprint, row.refObjId ) );
 			},
 			async draw( row, lane ) {
 				viewer ??= await startViewer();
