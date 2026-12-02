@@ -557,10 +557,12 @@ test( "item localization is shared by published descriptions and server inventor
 	assertSameBytes( again, projected, "rebuilding must be idempotent" );
 	const before = source.toString( "utf16le" ).split( /\r\n?/ ),
 		after = projected.toString( "utf16le" ).split( /\r\n?/ );
-	// 17 retail-absent names plus every pet gear name and tooltip.
+	// 21 retail-absent names plus every pet gear name and tooltip: the 17
+	// native completions and the four Hwan time items of the Blue Berserk
+	// system (SN_ITEM_ETC_INCREASE_HWAN_TIME_01..04, #3869).
 	assert.equal(
 		after.length - before.length,
-		17 + PORT_ITEMS.length * 2,
+		21 + PORT_ITEMS.length * 2,
 		"only the absent name records are appended"
 	);
 	let changed = 0;
@@ -598,8 +600,9 @@ test( "item localization is shared by published descriptions and server inventor
 	}
 	assert.deepEqual( assertItemNameCoverage( retailTextdataRoot, published ), {
 		activeItems: 8439,
-		// Retail titles plus every ordinary/sealed pet gear name.
-		itemTitles: 7394 + PORT_ITEMS.length
+		// Retail titles, the four Hwan time items (#3869), and every
+		// ordinary/sealed pet gear name.
+		itemTitles: 7394 + 4 + PORT_ITEMS.length
 	} );
 	const broken = { ...published, SN_ITEM_ETC_DETECT_01: "-" };
 	assert.throws( () => assertItemNameCoverage( retailTextdataRoot, broken ), /SN_ITEM_ETC_DETECT_01/ );
