@@ -264,6 +264,13 @@ SPEC = later_world_import.WorldImport(
 	build_populations=_build_populations,
 	summarize_populations=_summarize_populations,
 	regions_of=_regions_of,
+	# Jupiter runs first and stages the kinds its skills summon (#5041);
+	# three of them (MOB_GOD_FLAME_CAPTAIN_A1, _CRAZY_A1 and _EVIL_A1) are
+	# Flame Mountain nest kinds too. One codename stands in one row, so
+	# with Jupiter on they stay on its rows and the nests here name them;
+	# with Jupiter off they are staged here. Their identities are released
+	# ones either way (published-identities.json).
+	place_standing=True,
 )
 
 

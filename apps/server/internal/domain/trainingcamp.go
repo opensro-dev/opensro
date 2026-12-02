@@ -327,6 +327,10 @@ type TrainingCampStore interface {
 	// SpendHonorPoints deducts cost from the character's camp HonorPoints in one
 	// transaction and returns the new balance and the camp's member list.
 	SpendHonorPoints(divisionID string, charID int64, cost uint32) (uint32, []TrainingCampMemberRecord, bool)
+	// SpendHonorPointsInDoor is SpendHonorPoints for a caller already inside a
+	// store door: the debit lands under the caller's lock and the caller's
+	// commit persists it, so a shop's honor payment and its goods land together.
+	SpendHonorPointsInDoor(divisionID string, charID int64, cost uint32) (uint32, []TrainingCampMemberRecord, bool)
 	// WriteMemberBuffs replaces the cumulated-buff state of the listed
 	// members of one camp under one lock (flush, pass and clear all land
 	// here). Members not in the camp are skipped; false means the camp

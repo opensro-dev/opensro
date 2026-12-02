@@ -33,6 +33,7 @@ import {
 	resLayoutFrameParts,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
+	RES_LAYOUT_V1696_IMAGE_ROOT,
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
@@ -370,6 +371,16 @@ export function createResLayoutWindow(
 				);
 			}
 		} else if ( control.type === RES_LAYOUT_TYPE_TEXT ) {
+			// Port-only, not native (v1.696 interface, #5118): a later CNIFStatic draws its texture under its text.
+			if ( layout.imageRoot === RES_LAYOUT_V1696_IMAGE_ROOT ) {
+				layoutImage(
+					frame,
+					r,
+					resLayoutImagePath( images.get( control.key ) ?? control.texture, layout.imageRoot ),
+					tint,
+					uv
+				);
+			}
 			const value = texts.get( control.key ) ??
 				(control.textKey && options?.text ? options.text( control.textKey, control.text ) : control.text);
 			if ( value ) {

@@ -146,3 +146,24 @@ func ResolveTactics(instance *Instance) Tactics {
 	}
 	return tactics
 }
+
+// SightAggressive is the sight aggression one activation of a tactics row
+// carries. The reference server's tactics reset (0053f4d0) latches the
+// row's AggressType as the activation's effective type, except type 2,
+// which it replaces with AggressData <= rand()%100: a type-2 activation
+// is sight-aggressive exactly when its roll lands below AggressData. The
+// acquisition query (005478f0) runs for effective types 0 and 3, so both
+// sight-aggro outright; type 1 and any other type never do. draw is the
+// activation's random word and only a type-2 row consumes one; a nil
+// draw (a template row, before any activation) reads a type-2 row as
+// passive until its activation re-derives with a real draw.
+func SightAggressive(controls TacticsControls, draw func() uint32) bool {
+	switch controls.AggressType {
+	case 0, 3:
+		return true
+	case 2:
+		return draw != nil && int64(draw()%100) < int64(controls.AggressData)
+	default:
+		return false
+	}
+}

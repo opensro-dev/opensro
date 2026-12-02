@@ -41,6 +41,27 @@ class InterfaceArtTest(unittest.TestCase):
 		self.assertTrue(importer.public_image("a.ddj").startswith("/assets/images/v1696/"))
 
 	# ================
+	# test_tab_faces - either authored state includes the available sibling faces.
+	# ================
+	def test_tab_faces(self):
+		names = {"tab_off.ddj", "tab_off_focus.ddj", "tab_on.ddj", "tab_on_press.ddj"}
+		for authored in ("tab_off.ddj", "tab_on.ddj"):
+			with self.subTest(authored=authored):
+				wanted, missing = importer.art_entries(names, [authored], [], ())
+				self.assertEqual(wanted, sorted(names))
+				self.assertEqual(missing, [])
+
+	# ================
+	# test_attendance_art - the exe-formatted digits and months are selected
+	# without any layout naming them (0xd4b450 / 0xd27090 formats them).
+	# ================
+	def test_attendance_art(self):
+		names = {"interface/event/summer_day_7.ddj", "interface/event/summer_holiday_9.ddj"}
+		wanted, missing = importer.art_entries(names, [], (), importer.ATTENDANCE_ART)
+		self.assertEqual(wanted, sorted(names))
+		self.assertEqual(missing, [])
+
+	# ================
 	# test_worldmap_chrome - exact names are allowed while expansions refuse.
 	# ================
 	def test_worldmap_chrome(self):
@@ -71,7 +92,7 @@ class InterfaceArtTest(unittest.TestCase):
 			"icon/etc/mail_box_black1.ddj", "icon/etc/itemmall_0.ddj", "icon/etc/location_1.ddj",
 			"icon/item/etc/mall_buff_01.ddj", "icon/item/etc/moon_buff1.ddj", "icon/etc/green_battery_buff.ddj",
 			"icon/etc/red_battery_buff.ddj", "icon/etc/event_probability_up.ddj", "interface/pet/a.ddj",
-			"interface/title/a.ddj", "interface/macro/a.ddj",
+			"interface/title/a.ddj", "interface/macro/a.ddj", "interface/event/summer_day_7.ddj",
 		}
 		wanted, missing = importer.art_entries(names, [], [])
 		self.assertEqual(set(wanted), names)

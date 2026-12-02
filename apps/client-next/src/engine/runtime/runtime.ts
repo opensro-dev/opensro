@@ -27,7 +27,8 @@ import { createNavigationStream } from "./navigation/navigation";
 import { createFrontend } from "./frontend/frontend";
 import { createUi } from "./ui/ui";
 import { createAudio } from "./audio/audio";
-import { createCharacterPresentation } from "./characters/characters";
+import { createCharacterPresentation, viewerCatalogueDemand } from "./characters/characters";
+import { parseViewerRequest } from "@/engine/foundation/ui/viewer-request";
 import { creationProtectorFloor } from "@/engine/foundation/ui/character-create";
 import { createWorldStream } from "./world/world";
 import { createPresentation } from "./presentation/presentation";
@@ -573,6 +574,7 @@ export function startRuntime(
 				},
 				gpu: () => renderer.adapterFacts(),
 				gpuAllocations: () => renderer.gpuAllocations(),
+				renderer: () => renderer.startState(),
 				network: () => simulation.netJournal(),
 				assets: () => assets.snapshot?.(),
 				// An uncaught error never reached an incident, only a bug
@@ -1876,6 +1878,25 @@ World admission: ${renderer.worldStats().sceneId ?? "none"}; ${renderer.worldSta
 
 /*
 ================
+viewerDemand
+
+The catalogue demand the viewer's presentation is built with, from the
+request the query names (characters.ts viewerCatalogueDemand). A query
+the viewer itself refuses (bad-request, answered on its own path) still
+gets the monster demand here: this presentation only has to not stand
+in the way of that answer.
+================
+*/
+function viewerDemand( search: string ): readonly string[] {
+	try {
+		return viewerCatalogueDemand( parseViewerRequest( search ).kind );
+	} catch {
+		return viewerCatalogueDemand( "monster" );
+	}
+}
+
+/*
+================
 startViewerRuntime
 
 Port-only, not native (docs/guides/VIEWER.md): the embeddable 3D viewer page. It
@@ -1899,7 +1920,15 @@ export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanv
 		renderer,
 		new URL( "/", import.meta.url ).href,
 		() => {},
-		random
+		random,
+		// Sound surface, health, sound gate and due rules keep their
+		// defaults; the subject's catalogue demand is the one port the
+		// viewer sets (#5237).
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		viewerDemand( search )
 	);
 	let scheduled = false, disposed = false;
 	/*

@@ -334,14 +334,14 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 			Respawn: row.Respawn, InitialDir: row.InitialDir, SpawnType: row.SpawnType, ChampionGenPercentage: row.ChampionGenPercentage,
 			HiveKey: row.HiveKey, HiveMaxCount: row.HiveMaxCount,
 			HiveDensity: cap110HiveDensity(row),
-			Controls:    row.Controls, HasControls: true, Aggressive: row.Controls.AggressType == 0,
+			Controls:    row.Controls, HasControls: true, Aggressive: SightAggressive(row.Controls, nil),
 			SightRange: float64(row.Controls.SightRange), TargetPolicy: row.Controls.ChangeTarget,
 			NativeTacticsFlags: row.Controls.Flags,
 		}
 		if row.Champion != nil {
 			c := *row.Champion
 			nest.HasChampionTactics = true
-			nest.ChampionTactics = ChampionTactics{Controls: c, HasControls: true, Aggressive: c.AggressType == 0,
+			nest.ChampionTactics = ChampionTactics{Controls: c, HasControls: true, Aggressive: SightAggressive(c, nil),
 				SightRange: float64(c.SightRange), TargetPolicy: c.ChangeTarget, NativeTacticsFlags: c.Flags}
 		}
 		nests = append(nests, nest)

@@ -49,7 +49,8 @@ export function validateEquipmentParticles(
 				!Array.isArray( row.offset ) || row.offset.length !== 3 ||
 				![ ...row.offset ].every( Number.isFinite ) ||
 				(row.threshold !== undefined &&
-					(!Number.isInteger( row.threshold ) || row.threshold < 1 || row.threshold > MAX_THRESHOLD))
+					(!Number.isInteger( row.threshold ) || row.threshold < 1 || row.threshold > MAX_THRESHOLD)) ||
+				(row.trail !== undefined && row.trail !== true)
 			) throw Error( "Invalid equipment particle row" );
 		}
 	}

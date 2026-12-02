@@ -56,7 +56,7 @@ const AUDIO_TESTS = [
 	"tests/runtime/shop.test.mjs",
 	"tests/architecture/audio-parity-audit.test.mjs"
 ];
-const NATIVE_VALIDATOR = "tools/verify-native-audio.py";
+const NATIVE_VALIDATOR = "tools/native/verify-native-audio.py";
 const REPORT_FOLDER = "audio-parity";
 // Repository files, relative to the client app.
 const read = p => fs.readFileSync( path.resolve( CLIENT_ROOT, p ) );

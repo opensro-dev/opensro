@@ -91,7 +91,7 @@ def client_lines(digest, rows, ranges):
 		"// Catalog rows: " + str(rows),
 		"",
 		# A shared client module holds only `as const` literal tables
-		# (apps/client-next/tools/verify-ownership.mjs).
+		# (apps/client-next/tools/check/verify-ownership.mjs).
 		"export const REGION_COMBAT_RANGES = [",
 	]
 	for first, last, allowed in ranges:

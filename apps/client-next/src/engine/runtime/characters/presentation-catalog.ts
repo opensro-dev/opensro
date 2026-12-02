@@ -271,10 +271,34 @@ const strIntUniqueModels: Readonly<Record<number, number>> = {
 
 /*
 ================
+PRESENTATION_MANIFESTS
+
+Every catalogue manifest, in admission order. A catalogue built for a
+lone viewer subject admits only its demanded subset of these, still in
+this order (characters.ts viewerCatalogueDemand); completeness
+(manifest === manifests.length) then means the demanded set, which is
+what the body, equipment and viewer gates read.
+================
+*/
+export const PRESENTATION_MANIFESTS: readonly string[] = [
+	"/assets/char/roster.json",
+	"/assets/npc/manifest.json",
+	"/assets/data/missionPresentation.json",
+	"/assets/audio/effectsound.json",
+	"/assets/anim/manifest.json",
+	"/assets/itemdrop/manifest.json",
+	// The skill sound plane and the characterInfo plane, published apart from
+	// the 27,835-row skill catalogue the HUD owns (buildSkillDataAsset.mjs).
+	"/assets/data/skillAudioData.json",
+	"/assets/data/characterActionData.json"
+];
+
+/*
+================
 createPresentationCatalog
 ================
 */
-export function createPresentationCatalog( owners: CatalogOwners ) {
+export function createPresentationCatalog( owners: CatalogOwners, demanded?: readonly string[] ) {
 	const { resources, sounds, referenceAppearances } = owners;
 	const recoveryByCodename = new Map<string, number>();
 	const catalog = new Map<number, Resource>();
@@ -288,18 +312,12 @@ export function createPresentationCatalog( owners: CatalogOwners ) {
 	const animationStates = new Map<string, Record<string, AnimationMetadata>>(),
 		soundProfiles = new Map<string, string>();
 	let skillSounds = skillSoundRoots( [] );
-	const manifests = [
-		"/assets/char/roster.json",
-		"/assets/npc/manifest.json",
-		"/assets/data/missionPresentation.json",
-		"/assets/audio/effectsound.json",
-		"/assets/anim/manifest.json",
-		"/assets/itemdrop/manifest.json",
-		// The skill sound plane and the characterInfo plane, published apart from
-		// the 27,835-row skill catalogue the HUD owns (buildSkillDataAsset.mjs).
-		"/assets/data/skillAudioData.json",
-		"/assets/data/characterActionData.json"
-	];
+	const manifests = demanded ?
+		PRESENTATION_MANIFESTS.filter( path => demanded.includes( path ) ) :
+		PRESENTATION_MANIFESTS;
+	if ( demanded && manifests.length !== demanded.length ) {
+		throw new Error( "Catalogue demand names an unpublished manifest" );
+	}
 	const shadowSizes = new Map<number, number>();
 	const heights = new Map<string, number>(), heightFactors = new Map<string, number>();
 	const bloodEffects = new Map<string, readonly [string | null, string | null]>(),

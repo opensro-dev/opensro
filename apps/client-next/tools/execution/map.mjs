@@ -23,7 +23,7 @@ import path from "node:path";
 import { isMainScript } from "../../../../scripts/lib/fsUtils.mjs";
 import { executionFlow } from "./flow.mjs";
 import { root } from "../project.mjs";
-import { verifyExecution } from "../verify-execution.mjs";
+import { verifyExecution } from "../check/verify-execution.mjs";
 
 const ARTIFACT_PATH = path.join( root, "temp", "artifacts", "execution", "execution-map.json" );
 // The argument that writes the resolved map for a person to read.
