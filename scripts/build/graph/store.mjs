@@ -59,10 +59,10 @@ const HASH_CACHE_NAME = "file-hash-cache.json";
 const PRUNE_STAMP_NAME = "last-prune.json";
 // A sweep at most once a day (#5204 item 8): a hit marks its record used
 // only once a day (markRecordUsed) and an entry goes after
-// CACHE_MAX_IDLE_MS, so a second sweep the same day finds nothing the
-// first could not; it read every record and object to say so, 77 s on
-// the hub's 39,809 records and 28,425 objects. An entry now lives at most
-// a day past the retention period.
+// CACHE_MAX_IDLE_MS, so sweeping daily lets an entry live at most a day
+// past the retention period. Every build swept, reading every record and
+// object to drop what had crossed the bound since the last one: 77 s on
+// the hub's 39,809 records and 28,425 objects, dropping nothing.
 const PRUNE_INTERVAL_MS = DAY_MS;
 
 /*
