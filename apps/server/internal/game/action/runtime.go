@@ -387,6 +387,9 @@ type Runtime struct {
 	// structureUpgrades is the siege structure upgrade table by codename
 	// (ConfigurePortals, fortress_upgrade.go).
 	structureUpgrades structureUpgradeTable
+	// siegeSummons is what each fortress's siege items may summon
+	// (ConfigurePortals, siege_tablet.go).
+	siegeSummons siegeSummonTable
 	// Fortresses is the fortress occupation and war-mode authority
 	// (ConfigurePortals installs it from siegefortress.txt).
 	Fortresses *fortress.Authority
