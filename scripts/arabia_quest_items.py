@@ -35,6 +35,7 @@ import cap110_items as items
 import cap110_monsters as monsters
 import cap110_rewards as rewards
 import import_vsro_alexandria as tables
+import later_world_import
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
@@ -130,6 +131,21 @@ def remove_quest_items(output):
 
 
 # ================
+# held_item_rows
+#
+# The item rows the build already holds: every shard itemdata.txt
+# names, our own shard aside (its rows are the ones being replaced, so
+# holding them would empty the selection on a rebuild). A listed name
+# resolves against the disk - the manifest spells the authored case
+# (ItemData_...) while a folded extraction holds another.
+# ================
+def held_item_rows(text_root):
+	manifest_names = [row[0].strip() for row in tables.table_rows((text_root / "itemdata.txt").read_bytes())]
+	return [row for name in manifest_names if name.lower() != OUTPUT_SHARD
+		for row in tables.table_rows(later_world_import.on_disk_path(text_root, name).read_bytes())]
+
+
+# ================
 # add_quest_items
 #
 # read(name) returns one later textdata table of the v1.696 client (the
@@ -155,12 +171,7 @@ def add_quest_items(read, root, native, output):
 			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
 			identities[name] = tables.sha256_of(data)
 
-		# What the build already holds, our own shard aside (its rows are
-		# the ones being replaced, so holding them would empty the
-		# selection on a rebuild).
-		manifest_names = [row[0].strip() for row in tables.table_rows((text_root / "itemdata.txt").read_bytes())]
-		held_rows = [row for name in manifest_names if name.lower() != OUTPUT_SHARD
-			for row in tables.table_rows((text_root / name).read_bytes())]
+		held_rows = held_item_rows(text_root)
 		later_rows = item_import.read_item_tables(read)
 		later = items.index_items(later_rows)
 		held = items.index_items(held_rows)

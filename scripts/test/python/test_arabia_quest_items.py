@@ -9,11 +9,15 @@ They follow the continent's switch, inside its layer.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from pathlib import Path
+import tempfile
 import unittest
 
+import alexandria_npcs as characters  # noqa: E402
 import arabia_quest_items as quest_items  # noqa: E402
 import cap110_items as items  # noqa: E402
 import cap110_rewards as rewards  # noqa: E402
+import import_vsro_alexandria as tables  # noqa: E402
 
 
 # ================
@@ -97,6 +101,23 @@ class ArabiaQuestItemsTest(unittest.TestCase):
 		self.assertTrue(all(identity not in {40329, 40330, 41000} for identity in identities))
 		again = rewards.convert_rows(selected, {40329, 40330, 41000}, {"ITEM_QNO_AR_007_01": identities[1]})
 		self.assertEqual(int(again[1][items.IDENTITY]), identities[1])
+
+	# ================
+	# test_held_rows_read_the_shards_in_their_disk_case
+	#
+	# itemdata.txt spells the authored case (ItemData_...) while the
+	# folded extraction holds another; the held rows still read (on a
+	# case-sensitive file system the as-spelled open misses them).
+	# ================
+	def test_held_rows_read_the_shards_in_their_disk_case(self):
+		with tempfile.TemporaryDirectory() as folder:
+			text_root = Path(folder)
+			write = lambda path, rows: path.write_bytes(
+				b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le"))
+			write(text_root / "itemdata.txt", [[quest_items.OUTPUT_SHARD.upper()], ["ItemData_90000.txt"]])
+			shard = text_root / "itemdata_90000.txt"
+			write(shard, [["ITEM_QNO_AR_006_01"]])
+			self.assertEqual(quest_items.held_item_rows(text_root), tables.table_rows(shard.read_bytes()))
 
 	# ================
 	# test_the_shard_is_its_own
