@@ -69,6 +69,10 @@ const WATER_NORMAL_BLOCK_TYPE = 0;
 // How many objects of a kept object store a build converts again to hold
 // the byte code's seed list to its claim (assertKeptObjectStoreRegenerates).
 const BYTE_CODE_SAMPLE_OBJECTS = 8;
+// A tracked read that is a directory listing, and the digest of a file
+// that is not there (contentDigestOfFileSet).
+const LISTING_PREFIX = "list:";
+const MISSING_DIGEST = "missing";
 
 /*
 ================
@@ -117,25 +121,40 @@ entry names in, so a file appearing in a listed directory counts too.
 export async function contentDigestOfFileSet( filePaths, keyBase = null ) {
 	const hash = createHash( "sha256" );
 	const entries = [ ...new Set( filePaths ) ].sort( compareText );
-	for ( const entry of entries ) {
-		if ( entry.startsWith( "list:" ) ) {
-			const names = await readdir( entry.slice( 5 ) ).catch( () => [] );
-			hash.update(
-				`list\0${portableReadKey( entry.slice( 5 ), keyBase )}\0${names.sort( compareText ).join( "\0" )}\n`
-			);
-			continue;
-		}
-		let digest = "missing";
-		try {
-			digest = await outdoorFileDigest( entry );
-		} catch ( error ) {
-			// Absence is a digestible fact; a permission or I/O failure
-			// is not "missing" and must not be folded into an identity.
-			if ( error.code !== "ENOENT" ) throw error;
-		}
-		hash.update( `${portableReadKey( entry, keyBase )}\0${digest}\n` );
-	}
+	for ( const entry of entries ) hash.update( await fileSetRow( entry, keyBase ) );
 	return hash.digest( "hex" );
+}
+
+/*
+================
+fileSetRow
+
+One entry's line in a file set's digest: a listed directory's entry
+names, or a file's content digest.
+================
+*/
+async function fileSetRow( entry, keyBase ) {
+	if ( !entry.startsWith( LISTING_PREFIX ) ) {
+		return `${portableReadKey( entry, keyBase )}\0${await digestOrMissing( entry )}\n`;
+	}
+	const directory = entry.slice( LISTING_PREFIX.length );
+	const names = await readdir( directory ).catch( () => [] );
+	return `list\0${portableReadKey( directory, keyBase )}\0${names.sort( compareText ).join( "\0" )}\n`;
+}
+
+/*
+================
+digestOrMissing
+
+Absence is a digestible fact; a permission or I/O failure is not
+"missing" and must not be folded into an identity.
+================
+*/
+async function digestOrMissing( file ) {
+	return outdoorFileDigest( file ).catch( ( error ) => {
+		if ( error.code !== "ENOENT" ) throw error;
+		return MISSING_DIGEST;
+	} );
 }
 
 /*
@@ -441,62 +460,65 @@ naming the stale store; used before routing may publish.
 export async function assertOutdoorSharedStoresCurrent( options ) {
 	return withOutdoorPublicationLock(
 		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
-		async () => {
-			const sourceRoot = options.extractedRoot ?? extractedRoot;
-			const outputPublicRoot = options.publicRoot ?? publicRoot;
-			const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
-			const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceRoot ));
-			const render = readSharedRecord( recordsRoot, "render-assets" );
-			const objects = readSharedRecord( recordsRoot, "object-index" );
-			if ( !render || !objects || render.builderHash !== builderHash || objects.builderHash !== builderHash ) {
-				throw new Error( "Outdoor shared stores have no current records under this builder" );
-			}
-			const renderReads = recordedReads( render, sourceRoot );
-			const renderDigest = await contentDigestOfFileSet(
-				[ ...(await renderDependencyFiles( sourceRoot )), ...renderReads ],
-				sourceRoot
-			);
-			if (
-				render.inputDigest !== renderDigest || !(await sharedRecordOutputsStand( render, outputPublicRoot ))
-			) {
-				throw new Error( "Outdoor shared render store is stale" );
-			}
-			const objectInfoPath = path.join( sourceRoot, "Map_extracted", "object.ifo" );
-			const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
-			const usage = await collectOutdoorObjectUsage( options.sectors, {
-				extractedRoot: sourceRoot,
-				jobs: options.jobs,
-				recordsRoot,
-				builderHash,
-				readOnly: true,
-				// The builder's verified generation flows through when
-				// the caller holds it (same action, same lock): those
-				// sectors are not re-read or re-parsed for this gate.
-				preparedSectorUsage: options.preparedSectorUsage ?? null
-			} );
-			const definitions = usage.objectIds.map( ( objectId ) => {
-				const entry = objectInfo.entriesById[String( objectId )];
-				if ( !entry ) {
-					throw new Error( `Outdoor object ${objectId} is missing from object.ifo` );
-				}
-				return {
-					objectId,
-					flags: entry.flags,
-					sourcePath: entry.sourcePath,
-					placementCount: usage.placementCountsByObjectId.get( objectId )
-				};
-			} );
-			const objectReads = recordedReads( objects, sourceRoot );
-			const dependencyDigest = await contentDigestOfFileSet( [ objectInfoPath, ...objectReads ], sourceRoot );
-			if (
-				objects.inputDigest !==
-					sha256Hex( Buffer.from( `${dependencyDigest}\0${objectUsageDigest( definitions )}`, "utf8" ) ) ||
-				!(await sharedRecordOutputsStand( objects, outputPublicRoot ))
-			) {
-				throw new Error( "Outdoor shared object store is stale" );
-			}
-		}
+		() => assertSharedStoresCurrentUnlocked( options )
 	);
+}
+
+async function assertSharedStoresCurrentUnlocked( options ) {
+	const sourceRoot = options.extractedRoot ?? extractedRoot;
+	const outputPublicRoot = options.publicRoot ?? publicRoot;
+	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
+	const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceRoot ));
+	const render = readSharedRecord( recordsRoot, "render-assets" );
+	const objects = readSharedRecord( recordsRoot, "object-index" );
+	if ( !render || !objects || render.builderHash !== builderHash || objects.builderHash !== builderHash ) {
+		throw new Error( "Outdoor shared stores have no current records under this builder" );
+	}
+	const renderReads = recordedReads( render, sourceRoot );
+	const renderDigest = await contentDigestOfFileSet(
+		[ ...(await renderDependencyFiles( sourceRoot )), ...renderReads ],
+		sourceRoot
+	);
+	if ( render.inputDigest !== renderDigest || !(await sharedRecordOutputsStand( render, outputPublicRoot )) ) {
+		throw new Error( "Outdoor shared render store is stale" );
+	}
+	const objectInfoPath = path.join( sourceRoot, "Map_extracted", "object.ifo" );
+	const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
+	const usage = await collectOutdoorObjectUsage( options.sectors, {
+		extractedRoot: sourceRoot,
+		jobs: options.jobs,
+		recordsRoot,
+		builderHash,
+		readOnly: true,
+		// The builder's verified generation flows through when
+		// the caller holds it (same action, same lock): those
+		// sectors are not re-read or re-parsed for this gate.
+		preparedSectorUsage: options.preparedSectorUsage ?? null
+	} );
+	const [uncatalogued] = uncataloguedObjectIds( objectInfo, usage );
+	if ( uncatalogued !== undefined ) throw new Error( `Outdoor object ${uncatalogued} is missing from object.ifo` );
+	const definitions = outdoorObjectDefinitions( objectInfo, usage );
+	const objectReads = recordedReads( objects, sourceRoot );
+	const dependencyDigest = await contentDigestOfFileSet( [ objectInfoPath, ...objectReads ], sourceRoot );
+	if (
+		objects.inputDigest !==
+			sha256Hex( Buffer.from( `${dependencyDigest}\0${objectUsageDigest( definitions )}`, "utf8" ) ) ||
+		!(await sharedRecordOutputsStand( objects, outputPublicRoot ))
+	) {
+		throw new Error( "Outdoor shared object store is stale" );
+	}
+}
+
+/*
+================
+uncataloguedObjectIds
+
+The object ids the sectors place that object.ifo does not hold, in usage
+order.
+================
+*/
+function uncataloguedObjectIds( objectInfo, usage ) {
+	return usage.objectIds.filter( ( objectId ) => !objectInfo.entriesById[String( objectId )] );
 }
 
 /*
@@ -531,9 +553,7 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		recordsRoot,
 		builderHash: options.builderHash
 	} );
-	const missingObjectIds = usage.objectIds.filter(
-		( objectId ) => !objectInfo.entriesById[String( objectId )]
-	);
+	const missingObjectIds = uncataloguedObjectIds( objectInfo, usage );
 	if ( missingObjectIds.length > 0 ) {
 		throw new Error(
 			`Outdoor MAPO2 sectors reference missing object.ifo ids: ${missingObjectIds.join( ", " )}`
@@ -563,14 +583,14 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		const index = JSON.parse( await readFile( objectIndexPath, "utf8" ) );
 		validateObjectResourceIndex( index );
 		if ( outdoorObjectIndexMatchesDefinitions( index, objectDefinitions ) ) {
-			// An injected resource builder is a test's: its bytes are not
-			// the production byte code's to vouch for.
-			if ( !options.buildObjectResources ) {
-				await holdKeptToItsCode( {
-					...storeProof( recordsRoot, previousRecord, options ),
-					regenerate: () => assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage )
-				} );
-			}
+			await holdKeptObjectStore( {
+				recordsRoot,
+				record: previousRecord,
+				index,
+				options,
+				objectDefinitions,
+				usage
+			} );
 			await claimKeptOutput( objectIndexPath );
 			return {
 				index,
@@ -845,6 +865,25 @@ function storeProof( recordsRoot, record, options ) {
 		parts: [ record.kind, record.builderHash, record.inputDigest, record.outputSha256 ],
 		programHash: options.programHash
 	};
+}
+
+/*
+================
+holdKeptObjectStore
+
+The kept object store held to its code, unless its proof stands. An
+injected resource builder is a test's: its bytes are not the production
+byte code's to vouch for. kept is { recordsRoot, record, index, options,
+objectDefinitions, usage }.
+================
+*/
+async function holdKeptObjectStore( kept ) {
+	const { recordsRoot, record, index, options, objectDefinitions, usage } = kept;
+	if ( options.buildObjectResources ) return;
+	await holdKeptToItsCode( {
+		...storeProof( recordsRoot, record, options ),
+		regenerate: () => assertKeptObjectStoreRegenerates( index, options, objectDefinitions, usage )
+	} );
 }
 
 /*
