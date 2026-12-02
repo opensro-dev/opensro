@@ -239,6 +239,11 @@ join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry ch
 not carried twice. The `MOB_GOD_*` kinds still roll the ordinary category passes like any monster;
 the overlay adds only their authored assigned rules, so nothing doubles up.
 
+The server rolls each assigned rule once per kill: one chance for the whole batch, so a level-4 box
+drops four talismans at the rule's ratio or none. The beta drop rate's extra assigned rounds skip
+talisman rules, because extra rounds would multiply the Collection Book's rate (port-only, not
+native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01).
+
 ## Talismans (#4898)
 
 The 32 raw talismans are native rows: four themed sets of eight (`TOGUI`, `FLAME`, `WRECK_A`,

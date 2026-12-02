@@ -456,7 +456,8 @@ startup logs. A requested drop rate of 1000 is outside the current 1..100 range.
 
 `DROP_MIX=on` keeps potion/cure/scroll/elixir/ammo/stone/tablet at 1× while
 equipment and assigned rewards use the general beta rate. `off` uses the
-uniform beta rate. A custom deployment example:
+uniform beta rate. Either way, the Forgotten World's talismans keep their one
+native roll. A custom deployment example:
 
 ```powershell
 $env:SRO_BETA_GROWTH = 'on'
