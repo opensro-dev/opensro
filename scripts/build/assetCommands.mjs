@@ -58,7 +58,8 @@ import { buildFontResources } from "./shared/fontResources.mjs";
 import { publishLooseFamily } from "./shared/looseFamilyPublication.mjs";
 import { refreshOwnedPackFiles } from "./shared/ownedPackRefresh.mjs";
 import { ASSET_PACK_INDEX_VERSIONS } from "./shared/packFormat.mjs";
-import { PACK_INDEX_PATH, PACKS_ROOT, refreshPackGroups, requireGroup, timedStep } from "./shared/packGroupRefresh.mjs";
+import { PACK_INDEX_PATH, PACKS_ROOT, refreshPackGroups, requireGroup } from "./shared/packGroupRefresh.mjs";
+import { timedStep } from "./shared/timedStep.mjs";
 import {
 	beginPublication,
 	claimPublicPaths,
@@ -329,12 +330,7 @@ mission minimap tiles).
 */
 async function repackPublicTree() {
 	const timings = {};
-	const timed = async ( label, task ) => {
-		const startedAt = performance.now();
-		const result = await task();
-		timings[label] = `${((performance.now() - startedAt) / 1000).toFixed( 1 )}s`;
-		return result;
-	};
+	const timed = timedStep( "repack", { record: ( step, seconds ) => (timings[step] = `${seconds.toFixed( 1 )}s`) } );
 	const uiImagePreload = await timed( "uiImagePreload", () => buildUiImagePreloadManifest() );
 	const missionMinimapTiles = await timed( "minimapTiles", () => copyMissionMinimapTileImages() );
 	const { assetPacks, manifest } = await packPublicTree( {

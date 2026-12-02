@@ -269,6 +269,14 @@ func (rt *Runtime) petTrainingStateFrames(pet *domain.CharacterCOS, nowMs int64)
 	if pet == nil {
 		return nil
 	}
+	// A companion with no design kind (companion.PetKind == "") has no
+	// training state: the frame is the client's Skills-tab entitlement,
+	// and building one would hand the window a point it can never spend
+	// over an empty grid (#5175). handlePetTraining refuses those kinds
+	// outright; the unasked pushes must not fabricate one either.
+	if companion.PetKind(pet.Codename) == "" {
+		return nil
+	}
 	t := &pet.Training
 	m := companion.ModifiersFor(pet)
 	p := companion.Profile(pet.Codename)

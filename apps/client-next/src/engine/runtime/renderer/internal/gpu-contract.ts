@@ -242,6 +242,8 @@ export interface DeviceOwner extends Disposable {
 	geometry(): GeometryCommands | null;
 	images(): ImageCommands | null;
 	recoverable(): boolean;
+	/** The leg this device's start has reached (foundation/rendering/device-start.ts, #5174). */
+	startStage(): import("@/engine/foundation/rendering/device-start").DeviceStartStage;
 	phase(): RuntimePhase;
 	error(): string | null;
 	/** Record a failure the frame met on this device (device.ts fail): a
