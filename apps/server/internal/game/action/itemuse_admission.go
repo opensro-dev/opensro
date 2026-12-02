@@ -77,6 +77,7 @@ const (
 	itemUseTempleHole
 	itemUseSummonFlower
 	itemUseCollectionBook
+	itemUseSiegeManual
 )
 
 /*
@@ -205,6 +206,11 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// bomb, a siege item.
 	if ref.TypeIDs == [4]int64{3, 3, 6, 1} {
 		return itemUseFirework
+	}
+	// The barricade and camp manuals: the server's expendable case for
+	// TID4 8, its siege summon check (siege_manual.go).
+	if ref.TypeIDs == siegeManualTypeIDs {
+		return itemUseSiegeManual
 	}
 	// The reverse return scroll (reversereturn.go), spent from the bag.
 	if ref.TypeIDs == [4]int64{3, 3, 3, 3} {

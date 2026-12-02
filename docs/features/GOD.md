@@ -38,6 +38,21 @@ bits, minimap tiles, and every Data file the native tree lacks.
 | Placements | 1,616 nests: 696 Togui, 552 Flame Mountain, 368 Shipwreck; 512 carry the database's second spawn kind |
 | Worlds | The 22 `INS_GOD_*` bands as already registered (instanced, 50 layers, 4 or 8 residents a layer); this import changes no registration |
 
+## Maps (minimap and M window)
+
+The worlds' field minimap (Togui's and the Shipwreck's sector tiles) was already merged by the GOD import's
+minimap pass; only the radar's dungeon floor and the M window's regional pages come from the later client's
+own tables.
+
+| World | Minimap | M window |
+| --- | --- | --- |
+| Flame Mountain (region `0x8012`) | 210 tiles, `minimap_d/flame_dungeon/flame_dungeon01_{x}x{y}.ddj`; `import_vsro_tomb_minimap.py` publishes them into `later-dungeon-minimap.json` | `worldmap_mapinfo.txt` Dungeonmap row 2019 (14 x 16 tiles, `interface\worldmap\dungeon\map_world_mountain_`), with 4 labels and 2 signs from `worldmap_localinfo.txt`; `import_vsro_dungeon_maps.py` publishes `later-dungeon-map.json` |
+| Togui Village, the Shipwreck ("Green Sea") | already merged field tiles, nothing imported | `worldmap_mapinfo.txt` WLocalmap rows 13-15 (kind 1, `map_ship_in`, `map_ship_out`, `map_togui`), captioned `UIIT_STT_GOD_WRECK`/`UIIT_STT_GOD_TOGUI`, with 8 labels and 5 signs from `worldmap_localinfo.txt`; `import_vsro_arena_maps.py` publishes `later-forgotten-world-map.json` |
+
+The three importers run only when the asset build has the pinned later client (`SRO_VSRO_ROOT`); no retail art
+or table is committed. The M window adds the Forgotten World's pages by the player's position, and the Battle
+Arena's (port-only, #3910) only while the shard runs it.
+
 ## Decisions recorded
 
 These are inferences and port choices, not native evidence:

@@ -20,10 +20,17 @@ trigger switches one on.
 INFERENCE: a fresh shard's fortress holds, on every placed zone of kinds 1
 (fort stone, guard towers) and 3 (gates), that zone's default structure.
 Kind 2 zones (barricades) are nests that start vacant: a barricade stands
-there only once construction (0x71E1 action 0x0A) places it. A default
-whose record has no hit points (the _00 defensive sites) is an unbuilt site,
-not a live object. Each structure is one ordinary population nest of its
-fortress world: one instance, no respawn, never roaming.
+there only once construction (0x71E1 action 0x0A) or the barricade manual
+places it. A default whose record has no hit points (the _00 defensive
+sites) is an unbuilt site, not a live object. The headquarters sites
+(STRUCTURE_HEADQUARTERS_00, TID4 5, no hit points) are nests that start
+vacant too: a camp stands there only once an attacking guild's camp manual
+raises it (action/siege_manual.go). The template keeps no hit-point-less
+reference, so a site's nest names the camp the site becomes, its first
+target in siegestructupgradedata.txt (_00 becomes _01), as the server's
+camp manual looks it up. Each structure is one ordinary
+population nest of its fortress world: one instance, no respawn, never
+roaming.
 
 ===========================================================================
 */
@@ -50,6 +57,9 @@ const (
 	// eventZoneGodObject is the Forgotten World gates' OBJECT kind (the
 	// zone's _RefEventZone Param1; forgotten-world-triggers-v1188.md claim 5).
 	eventZoneGodObject = "4"
+	// structureKindHeadquarters is a structure's TypeID4 for a camp and its
+	// site (the server's headquarters type test: 1/2/5/5).
+	structureKindHeadquarters = 5
 )
 
 /*
@@ -101,6 +111,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			refs[ref.Codename] = ref
 		}
 	}
+	camps := headquartersCamps(textdataDir, refs)
 	templeGateZones := template.TempleTriggers != nil
 	var nests []monster.NestRow
 	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, "eventzonedata.txt")) {
@@ -124,6 +135,11 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			continue
 		}
 		ref, ok := refs[strings.TrimSpace(row[9])]
+		camp, campSite := camps[strings.TrimSpace(row[9])]
+		campSite = campSite && !ok && !godZone
+		if campSite {
+			ref, ok = camp, true
+		}
 		if !ok || ref.MaxHP == 0 {
 			if godZone {
 				return monster.Template{}, fmt.Errorf("temple gate zone %q names missing structure %q", zoneName, row[9])
@@ -141,7 +157,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 				PolicyPinned:  true,
 				MaxCount:      1,
 				EventStructID: uint32(id),
-				StartVacant:   !godZone && row[4] == eventZoneBarricade,
+				StartVacant:   !godZone && (row[4] == eventZoneBarricade || campSite),
 			}
 		}
 		if godZone {
@@ -165,4 +181,26 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 		nests = append(nests, nest(world))
 	}
 	return template.WithAdditionalNests(nests), nil
+}
+
+/*
+================
+headquartersCamps
+
+Each headquarters site's camp: the first target its siegestructupgradedata
+row names, when that is a headquarters structure.
+================
+*/
+func headquartersCamps(textdataDir string, refs map[string]monster.MonsterRef) map[string]monster.MonsterRef {
+	camps := map[string]monster.MonsterRef{}
+	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, structureUpgradeFile)) {
+		if len(row) <= structureUpgradeTargetColumn || row[0] != "1" {
+			continue
+		}
+		camp, ok := refs[strings.TrimSpace(row[structureUpgradeTargetColumn])]
+		if ok && camp.TypeID4 == structureKindHeadquarters {
+			camps[strings.TrimSpace(row[1])] = camp
+		}
+	}
+	return camps
 }

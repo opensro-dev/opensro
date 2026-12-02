@@ -154,16 +154,22 @@ export async function importLaterDungeonMapsStep( stamped = stampedVsroRoot() ) 
 	return { maps: Array.isArray( catalog.maps ) ? catalog.maps.length : 0 };
 }
 
-// The later client's Battle Arena pages (#3910): one catalogue and the
-// pictures it names, beside the v1.150 world map pictures.
+// The later client's M window page sets: the Battle Arena's (#3910) and the
+// Forgotten World's (native), one catalogue each with the pictures they name,
+// beside the v1.150 world map pictures.
 const LATER_ARENA_MAP_CATALOG = "/assets/data/later-arena-map.json";
-const LATER_ARENA_MAP_PICTURE_ROOT = "/assets/images/Media_extracted/interface/worldmap/map/";
+const LATER_FORGOTTEN_WORLD_MAP_CATALOG = "/assets/data/later-forgotten-world-map.json";
+// A later page keeps its picture's own archive folder under the v1.150
+// extraction: interface/worldmap/map/ for the arena, the dungeon folder for
+// the Forgotten World's gate sign.
+const MEDIA_EXTRACTED_ROOT = "/assets/images/Media_extracted/";
+const WORLDMAP_ARCHIVE_ROOT = "interface/worldmap/";
 
 /*
 ================
 laterArenaMapImportPlan
 
-What the arena map step does with one environment: the dungeon pages'
+What the regional map step does with one environment: the dungeon pages'
 contract (SRO_VSRO_ROOT folder, else the one skip line), because one
 archive carries both.
 ================
@@ -171,8 +177,8 @@ archive carries both.
 export function laterArenaMapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
 	return vsroImportPlan(
 		{
-			label: "Later arena maps",
-			without: "the M window shows the overview in a Battle Arena",
+			label: "Later regional maps",
+			without: "the M window keeps the overview in a Battle Arena and on the Forgotten World's maps",
 			script: "scripts/import_vsro_arena_maps.py"
 		},
 		env,
@@ -185,30 +191,36 @@ export function laterArenaMapImportPlan( env = process.env, archiveThere = false
 ================
 laterArenaMapPublicPaths
 
-The public paths one arena import publishes, read back from its own
-catalogue: the catalogue, every page's picture and every sign's.
+The public paths one regional page set publishes, read back from its own
+catalogue: the catalogue, every page's picture and every sign's, each from
+the cell's own archive folder. Kind 1 rows carry label codes, not pictures,
+so only kind 2 rows name a sign picture.
 ================
 */
-export function laterArenaMapPublicPaths( catalog ) {
+export function laterArenaMapPublicPaths( catalog, catalogPath = LATER_ARENA_MAP_CATALOG ) {
 	const pictures = new Set();
 	const add = cell => {
-		const name = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).split( "/" ).pop().toLowerCase() : "";
-		if ( /^map_[a-z0-9_]+\.ddj$/.test( name ) ) {
-			pictures.add( LATER_ARENA_MAP_PICTURE_ROOT + name.replace( /\.ddj$/, ".png" ) );
-		}
+		const path = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).toLowerCase() : "";
+		if ( !path.startsWith( WORLDMAP_ARCHIVE_ROOT ) || !path.endsWith( ".ddj" ) || path.includes( ".." ) ) return;
+		pictures.add( MEDIA_EXTRACTED_ROOT + path.replace( /\.ddj$/, ".png" ) );
 	};
 	for ( const row of catalog?.rows ?? [] ) add( row?.[3] );
-	for ( const row of catalog?.signs ?? [] ) add( row?.[2] );
-	return [ LATER_ARENA_MAP_CATALOG, ...pictures ];
+	for ( const row of catalog?.signs ?? [] ) {
+		if ( row?.[1] !== "2" ) continue;
+		add( row?.[2] );
+	}
+	return [ catalogPath, ...pictures ];
 }
 
 /*
 ================
 importLaterArenaMapsStep
 
-The M window's Battle Arena pages are the later client's (#3910), so the
-build imports them from the pinned archive when one is configured, as
-the dungeon pages are, and claims them for the publication ledger.
+The M window's Battle Arena pages are the later client's (#3910) and its
+Forgotten World pages are native, so the build imports both page sets from
+the pinned archive when one is configured, as the dungeon pages are, and
+claims them for the publication ledger. One importer writes both
+catalogues, so one run publishes both.
 ================
 */
 export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
@@ -218,20 +230,28 @@ export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
 		return { skipped: true };
 	}
 	const result = await runPython( plan.args, {
-		task: "[arena-maps] later-client arena map import",
+		task: "[arena-maps] later-client regional map import",
 		cwd: rebuildRoot,
 		context: [
-			"The Battle Arena's M window pages are the later client's (#3910); the build imports them " +
-			"from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
+			"The Battle Arena's M window pages are the later client's (#3910) and its Forgotten World pages " +
+			"are native; the build imports both from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes " +
+			"them with the other loose assets."
 		]
 	} );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
-	const catalog = JSON.parse(
+	const arena = JSON.parse(
 		await readFile( path.join( publicRoot, "assets", "data", "later-arena-map.json" ), "utf8" )
 	);
-	claimPublicPaths( laterArenaMapPublicPaths( catalog ) );
-	return { pages: Array.isArray( catalog.rows ) ? catalog.rows.length : 0 };
+	const forgottenWorld = JSON.parse(
+		await readFile( path.join( publicRoot, "assets", "data", "later-forgotten-world-map.json" ), "utf8" )
+	);
+	claimPublicPaths( [
+		...laterArenaMapPublicPaths( arena ),
+		...laterArenaMapPublicPaths( forgottenWorld, LATER_FORGOTTEN_WORLD_MAP_CATALOG )
+	] );
+	const pages = ( catalog ) => Array.isArray( catalog.rows ) ? catalog.rows.length : 0;
+	return { pages: pages( arena ) + pages( forgottenWorld ) };
 }
 
 // The later client's M window chrome (issue #3210, the v1.188 layout):
@@ -817,18 +837,19 @@ export async function importLaterOptionalTeleportStep( stamped = stampedVsroRoot
 	return { imported: true };
 }
 
-// The Ch'in Tomb's floor minimap (the "jangan cave" radar background):
-// v1.150 ships floor art for Donwhang Stone Cave alone, the pinned later
-// client also has minimap_d/jinsi on the same grid. Its own catalogue sits
-// beside the retail one, which never changes; the client merges it into
-// the tomb's empty floors (runtime/ui/hud/minimap.ts).
+// The later client's dungeon floor minimaps: v1.150 ships floor art for
+// Donwhang Stone Cave alone, the pinned later client also has minimap_d/jinsi
+// (the Ch'in Tomb's floors) and minimap_d/flame_dungeon (Flame Mountain's) on
+// the same grid. Their own catalogue sits beside the retail one, which never
+// changes; the client merges it into the dungeons' empty floors
+// (runtime/ui/hud/minimap.ts).
 const LATER_TOMB_MINIMAP_CATALOG = "/assets/data/later-dungeon-minimap.json";
 
 /*
 ================
 laterTombMinimapImportPlan
 
-What the tomb minimap step does with one environment: the same contract
+What the dungeon minimap step does with one environment: the same contract
 as the dungeon maps (SRO_VSRO_ROOT folder, else the one skip line),
 because one archive carries both. The importer verifies the archive
 against its pin before reading a byte.
@@ -837,8 +858,8 @@ against its pin before reading a byte.
 export function laterTombMinimapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
 	return vsroImportPlan(
 		{
-			label: "Later tomb minimap",
-			without: "the tomb's floors keep an empty minimap",
+			label: "Later dungeon minimap",
+			without: "the Ch'in Tomb and Flame Mountain keep an empty minimap",
 			script: "scripts/import_vsro_tomb_minimap.py"
 		},
 		env,
@@ -869,10 +890,10 @@ export function laterTombMinimapPublicPaths( catalog ) {
 importLaterTombMinimapStep
 
 Before this step the import ran by hand only, so a full build retired a
-tree's tomb tiles and the radar lost its background in the tomb. Now the
-tiles land in the loose public tree with the other later-client imports,
-in time for the final pack tail, and the step claims them. Without the
-archive the build says so in one line.
+tree's dungeon tiles and the radar lost its background in the Ch'in Tomb
+and in Flame Mountain. Now the tiles land in the loose public tree with the
+other later-client imports, in time for the final pack tail, and the step
+claims them. Without the archive the build says so in one line.
 ================
 */
 export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) {
@@ -882,11 +903,11 @@ export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) 
 		return { skipped: true };
 	}
 	const result = await runPython( plan.args, {
-		task: "[tomb-minimap] later-client tomb minimap import",
+		task: "[tomb-minimap] later-client dungeon minimap import",
 		cwd: rebuildRoot,
 		context: [
-			"The Ch'in Tomb's floor minimap is native to the later client; the build imports it from the " +
-			"pinned VSRO archive (SRO_VSRO_ROOT) and publishes it with the other loose assets."
+			"The Ch'in Tomb's and Flame Mountain's floor minimaps are native to the later client; the build " +
+			"imports them from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
 		]
 	} );
 	const output = result.stdout.trim();

@@ -528,6 +528,56 @@
       ],
       "HasAggroType": false,
       "AggroType": 0
+    },
+    "MOB_GOD_GHOST_ENVY_A1": {
+      "ID": 43420,
+      "ObjectID": 36305,
+      "AIQoS": 0,
+      "MaxStamina": 150,
+      "StaminaVariance": 50,
+      "SightRange": 400,
+      "AggressType": 0,
+      "AggressData": 0,
+      "ChangeTarget": 2,
+      "HelpRequest": 2,
+      "HelpResponse": 2,
+      "BattleStyle": 0,
+      "BattleStyleData": 0,
+      "DiversionBasis": 5,
+      "DiversionKeepBasis": 4,
+      "KeepDistance": 0,
+      "KeepDistanceData": 0,
+      "TraceType": 0,
+      "TraceBoundary": 1,
+      "TraceData": 500,
+      "HomingType": 0,
+      "HomingData": 0,
+      "AggressOnHoming": 1,
+      "FleeType": 0,
+      "ChampionID": 0,
+      "Flags": 0,
+      "DiversionBasisData": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        30,
+        0,
+        0
+      ],
+      "DiversionKeepBasisData": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "HasAggroType": false,
+      "AggroType": 0
     }
   }
 }

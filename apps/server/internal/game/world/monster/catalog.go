@@ -183,6 +183,13 @@ type Template struct {
 	// map, never a MonsterRef field: every Instance copies its Ref, so
 	// the rare pillar rows must not widen the hot struct.
 	PillarControls map[uint32]TacticsControls
+	// TempleSummonControls is the default tactics of the pillar's Envy
+	// summons by RefObjID, attached at load only while
+	// SRO_FORGOTTEN_WORLD_ENTRY is on. Each row is the one the native
+	// spawner reads for that kind: its own, or, inferred, its original
+	// reference's (forgotten-world-envy-aggression-v1188.md claim 2). A
+	// side map for the same reason as PillarControls.
+	TempleSummonControls map[uint32]TacticsControls
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -360,12 +367,29 @@ func (t Template) WithAdditionalNests(nests []NestRow) Template {
 	combined := make([]NestRow, 0, len(t.Nests)+len(nests))
 	combined = append(combined, t.Nests...)
 	combined = append(combined, nests...)
-	result := TemplateFromParts(t.Refs, combined)
+	result := TemplateFromParts(t.Refs, combined).withTempleEntry(t)
 	result.EvidenceMatches = t.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), t.SummonRefs...)
-	result.TempleTriggers = t.TempleTriggers
-	result.PillarControls = t.PillarControls
 	return result
+}
+
+/*
+================
+withTempleEntry
+
+The Forgotten World entry's data rides beside the refs and nests: its
+triggers, the pillars' tactics and the Envy summons' tactics. Every append
+that rebuilds a template through TemplateFromParts must carry them from the
+template it replaces, or the boot appends that run after AppendTemple wipe
+them and the pillar dies with nothing to summon
+(forgotten-world-entry-v1188.md claim 2).
+================
+*/
+func (t Template) withTempleEntry(from Template) Template {
+	t.TempleTriggers = from.TempleTriggers
+	t.PillarControls = from.PillarControls
+	t.TempleSummonControls = from.TempleSummonControls
+	return t
 }
 
 /*
