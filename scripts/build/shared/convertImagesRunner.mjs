@@ -20,6 +20,12 @@ slice B2): each image is keyed on its source bytes, the converter's code
 and the toolchain, so a source rewritten with a fresh time is not
 reconverted. SRO_FORCE_IMAGE_CONVERT=1 still reconverts everything.
 
+Before it asks 30,087 images one by one, the unfiltered pass asks once
+whether anything it reads or writes has moved since the last one that
+succeeded (images/imagePassStamp.mjs). If not, it is skipped whole: the
+pass cost about 40 s to convert nothing, twice in every full build
+(#5087).
+
 A filtered pass (a model builder's own subtree) still keeps a PNG newer
 than its source, which says nothing about the code that wrote it. The
 converter's code stamp (codeStamp.mjs, over convert_images.py and the
@@ -32,12 +38,18 @@ an unfiltered pass under the current code succeeds.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertSourceImages } from "../images/imageActions.mjs";
+import { IMAGE_PASS_STAMP, imagePassKey } from "../images/imagePassStamp.mjs";
 import { codeHash, invalidateStamp, stampIsCurrent, writeStamp } from "./codeStamp.mjs";
 import { spawnPythonScript } from "./pythonRun.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
 const CONVERT_IMAGES_SCRIPT = path.join( rebuildRoot, "scripts", "core", "convert_images.py" );
 const CONVERTER_CODE_STAMP = "image-conversion";
+// "1" reconverts every image, whatever is recorded.
+const FORCE_CONVERT_ENV = "SRO_FORCE_IMAGE_CONVERT";
+// "1" reuses the converted images on disk (convertTextureTrees).
+const SKIP_CONVERT_ENV = "SRO_SKIP_TEXTURE_CONVERT";
+const ENV_ON = "1";
 
 /*
 ================
@@ -52,7 +64,7 @@ async function spawnConvertImages( args ) {
 	if ( args.length === 0 ) return convertAllImages();
 	const converterHash = await codeHash( CONVERT_IMAGES_SCRIPT );
 	const codeCurrent = await stampIsCurrent( CONVERTER_CODE_STAMP, converterHash );
-	const env = codeCurrent ? process.env : { ...process.env, SRO_FORCE_IMAGE_CONVERT: "1" };
+	const env = codeCurrent ? process.env : { ...process.env, [FORCE_CONVERT_ENV]: ENV_ON };
 	if ( !codeCurrent ) {
 		console.log( "[convert_images] converter code changed since the last full pass; reconverting" );
 		// This pass writes with other code: the old stamp must not survive it.
@@ -63,19 +75,54 @@ async function spawnConvertImages( args ) {
 
 /*
 ================
-convertAllImages
+fullImagePass
 
-Every image, by content. A success leaves the whole tree converted by the
-current code, so the code stamp the filtered passes read is written.
+Every image, by content, unless nothing the pass reads or writes has
+moved since the last one that succeeded. steps: codeHash (the
+converter's), passKey (imagePassStamp.mjs), the three stamp functions
+(codeStamp.mjs), convert (imageActions.mjs), force and log.
+
+A success leaves the whole tree converted by the current code, so the
+code stamp the filtered passes read is written with the pass's own. The
+pass's stamp is keyed after the pass: what it left is what the next one
+finds. Neither stamp survives a pass that fails.
 ================
 */
-async function convertAllImages() {
-	const converterHash = await codeHash( CONVERT_IMAGES_SCRIPT );
-	await invalidateStamp( CONVERTER_CODE_STAMP );
-	const force = process.env.SRO_FORCE_IMAGE_CONVERT === "1";
-	const result = await convertSourceImages( args => spawnPython( args, process.env ), { force } );
-	if ( result.status === 0 ) await writeStamp( CONVERTER_CODE_STAMP, converterHash );
-	return { status: result.status };
+export async function fullImagePass( steps ) {
+	const converterHash = await steps.codeHash();
+	if ( !steps.force && await steps.stampIsCurrent( IMAGE_PASS_STAMP, await steps.passKey( converterHash ) ) ) {
+		steps.log(
+			"[image-actions] sources, converter, toolchain and converted images unchanged since the last full pass; skipped"
+		);
+		return { status: 0 };
+	}
+	await steps.invalidateStamp( CONVERTER_CODE_STAMP );
+	await steps.invalidateStamp( IMAGE_PASS_STAMP );
+	const result = await steps.convert( steps.force );
+	if ( result.status !== 0 ) return { status: result.status };
+	await steps.writeStamp( CONVERTER_CODE_STAMP, converterHash );
+	await steps.writeStamp( IMAGE_PASS_STAMP, await steps.passKey( converterHash ) );
+	return { status: 0 };
+}
+
+/*
+================
+convertAllImages
+
+The full pass with this process's steps.
+================
+*/
+function convertAllImages() {
+	return fullImagePass( {
+		codeHash: () => codeHash( CONVERT_IMAGES_SCRIPT ),
+		passKey: imagePassKey,
+		stampIsCurrent,
+		invalidateStamp,
+		writeStamp,
+		convert: force => convertSourceImages( args => spawnPython( args, process.env ), { force } ),
+		force: process.env[FORCE_CONVERT_ENV] === ENV_ON,
+		log: console.log
+	} );
 }
 
 /*
@@ -100,16 +147,17 @@ export function createConvertImagesRunner( spawnConversion ) {
 	// never overlap even when parallel lanes call in concurrently.
 	let queueTail = Promise.resolve();
 	let fullConversionComplete = false;
+	// The full resource build runs the unfiltered pass first so a missing
+	// staging cache is recreated once; later model builders need not
+	// rescan the same extracted corpus.
+	async function pass( args ) {
+		if ( fullConversionComplete && args.length > 0 ) return { status: 0 };
+		const result = await spawnConversion( args );
+		if ( args.length === 0 && result.status === 0 ) fullConversionComplete = true;
+		return result;
+	}
 	return function runConvertImages( args ) {
-		const run = queueTail.then( async () => {
-			// The full resource build runs the unfiltered pass first so a missing
-			// staging cache is recreated once; later model builders need
-			// not rescan the same extracted corpus.
-			if ( fullConversionComplete && args.length > 0 ) return { status: 0 };
-			const result = await spawnConversion( args );
-			if ( args.length === 0 && result.status === 0 ) fullConversionComplete = true;
-			return result;
-		} );
+		const run = queueTail.then( () => pass( args ) );
 		queueTail = run.then( () => undefined, () => undefined );
 		return run;
 	};
@@ -134,7 +182,7 @@ fingerprinted build knob for iterating on a model builder).
 ================
 */
 export function textureConversionSkipped() {
-	return process.env.SRO_SKIP_TEXTURE_CONVERT === "1";
+	return process.env[SKIP_CONVERT_ENV] === ENV_ON;
 }
 
 /*
@@ -149,7 +197,7 @@ machine, and untextured ones on a fresh clone.
 */
 export async function convertTextureTrees( label, trees ) {
 	if ( textureConversionSkipped() ) {
-		console.log( `[${label}] skipping texture conversion (SRO_SKIP_TEXTURE_CONVERT=1)` );
+		console.log( `[${label}] skipping texture conversion (${SKIP_CONVERT_ENV}=${ENV_ON})` );
 		return;
 	}
 	const result = await runConvertImages( trees );
