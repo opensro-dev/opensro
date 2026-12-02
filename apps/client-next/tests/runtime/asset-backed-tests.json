@@ -223,6 +223,7 @@
 		"unique-notices.test.mjs",
 		"unique-rank.test.mjs",
 		"unique-status.test.mjs",
+		"v1696-windows-ui.test.mjs",
 		"weapon-switch-ui.test.mjs",
 		"weather-publication.test.mjs",
 		"window-fit.test.mjs",
