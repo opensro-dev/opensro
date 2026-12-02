@@ -47,6 +47,9 @@ const WHISPER_BLOCK_LIMIT = 20;
 const ERROR_GAP = 8; // Inference: keep the native error beside the later action buttons.
 const TABS = [ [ "72", "UIIT_CTL_FRIEND" ], [ "73", "UIIT_STT_BLOCKMAN_BLOCK" ], [ "74", "UIIT_STT_LETTER" ] ] as const;
 const BLOCK_TABS = [ [ "395", "UIIT_STT_GET_WHISPER" ], [ "396", "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" ] ] as const;
+// The v1.150 community tab ids: friends 3, block 4 (note 5 follows them).
+const FRIEND_TAB = 3;
+const BLOCK_TAB = 4;
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ .75, .75, .75, 1 ] as const;
 const DISABLED_TINT = [ .5, .5, .5, 1 ] as const;
@@ -346,8 +349,8 @@ communityTabs
 */
 function communityTabs( view: CommunityView ) {
 	for ( const [index, [key, text]] of TABS.entries() ) {
-		const id = "guild-tab:" + (index + 3), label = view.input.copy( text );
-		view.window.setChecked( key, view.input.tab === index + 3 );
+		const id = "guild-tab:" + (index + FRIEND_TAB), label = view.input.copy( text );
+		view.window.setChecked( key, view.input.tab === index + FRIEND_TAB );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
 		caption( view, key, label );
@@ -402,10 +405,10 @@ export function drawV1696Community(
 	// Port-only, not native (v1.696 interface, #5118): friends and blocking layouts.
 	const root = community.layout.root.rect;
 	const origin: readonly [number, number] = [ shell[0] + root[0] - shellRoot[0], shell[1] + root[1] - shellRoot[1] ];
-	community.show( "646", input.tab === 3 );
+	community.show( "646", input.tab === FRIEND_TAB );
 	const view: CommunityView = { frame, window: community, origin, input };
-	const result = drawWindow( view, input.tab === 3 ? "friend" : "tabs" );
-	if ( input.tab !== 4 || !block ) return result;
+	const result = drawWindow( view, input.tab === FRIEND_TAB ? "friend" : "tabs" );
+	if ( input.tab !== BLOCK_TAB || !block ) return result;
 	const blockRoot = block.layout.root.rect;
 	const blockOrigin: readonly [number, number] = [
 		shell[0] + blockRoot[0] - shellRoot[0],

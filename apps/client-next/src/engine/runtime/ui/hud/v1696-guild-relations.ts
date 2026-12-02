@@ -60,6 +60,12 @@ const CONTRIBUTION_ROWS = [ "250", "506", "510", "514", "515", "516" ] as const;
 const HOSTILE_VISIBLE = HOSTILE_ROWS.length;
 const WAR_VISIBLE = WAR_ROWS.length;
 const CONTRIBUTION_VISIBLE = CONTRIBUTION_ROWS.length;
+// Thumb travel: each scroll bar's authored height less its two 16 px arrows
+// (guild_r_ko 2000/61 is 254 high, guild_w_ko 246 is 114, 256 is 115).
+const HOSTILE_TRACK = 222;
+const WAR_TRACK = 82;
+const CONTRIBUTION_TRACK = 83;
+const WAR_TAB = 2; // The guild window's war tab; the hostile list is on the relations tab.
 const SCROLL_ARROW = 16;
 const TIME_MINUTE = 60;
 const TIME_HOUR = 3600;
@@ -159,6 +165,21 @@ function button( view: RelationsView, key: string, id: string, disabled = false,
 
 /*
 ================
+v1696WarScroll
+
+The later war lists' visible rows and thumb travel, for the v1.150 war
+scroll routes: the enemy list (hostile on the relations tab, wars on the war
+tab) or the war tab's contribution list.
+================
+*/
+export function v1696WarScroll( target: "enemies" | "members", tab: number ): { visible: number; track: number; } {
+	if ( target === "members" ) return { visible: CONTRIBUTION_VISIBLE, track: CONTRIBUTION_TRACK };
+	if ( tab === WAR_TAB ) return { visible: WAR_VISIBLE, track: WAR_TRACK };
+	return { visible: HOSTILE_VISIBLE, track: HOSTILE_TRACK };
+}
+
+/*
+================
 row
 ================
 */
@@ -172,6 +193,7 @@ function row(
 	const win = view.window;
 	win.show( key );
 	for ( const name of win.control( key )!.children ) win.show( name, !!entry );
+	win.setTint( key, null );
 	if ( !entry ) return;
 	// Inference: the brighter bar denotes selection without a traced select face.
 	win.setTint( key, selected ? SELECTED_TINT : UNSELECTED_TINT );
@@ -245,7 +267,6 @@ function unionPage( view: RelationsView ) {
 	win.setText( "86/137", input.copy( "UIIT_STT_NOT_EXIST_GUILD_RESPECT_ALLY" ) );
 	win.setText( "86/136", input.copy( "UIIT_STT_NOT_EXIST_GUILD" ) );
 	for ( const key of [ "86/178", "86/149" ] ) win.show( key, !!leader );
-	for ( const key of [ "86/161", "86/162" ] ) win.show( key, !!selected );
 	if ( leader ) {
 		win.setText( "86/158", leader.name );
 		win.setText( "86/179", leader.master );
@@ -295,7 +316,6 @@ function hostilePage( view: RelationsView ) {
 	}
 	win.show( "2000/135", !selected );
 	win.setText( "2000/135", input.copy( "UIIT_STT_NOT_EXIST_GUILD" ) );
-	win.show( "2000/161", !!selected );
 	if ( selected ) {
 		win.setText( "2000/155", selected.name );
 		win.setText( "2000/148", input.copy( "UIIT_CTL_GUILD_DONOTKNOW" ) );
@@ -478,7 +498,7 @@ export function drawV1696GuildRelations(
 		origin: [ shell[0] + root[0] - shellRoot[0], shell[1] + root[1] - shellRoot[1] ]
 	};
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
-	if ( tab === 1 ) relationPage( view );
+	if ( tab !== WAR_TAB ) relationPage( view );
 	else warPage( view );
 	const quads = frame.quads.splice( quadStart ),
 		paths = frame.paths.splice( pathStart ),

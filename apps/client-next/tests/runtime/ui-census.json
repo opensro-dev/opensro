@@ -4086,7 +4086,7 @@
 					"writes": 0
 				},
 				"event": {
-					"reads": 2,
+					"reads": 3,
 					"writes": 0
 				},
 				"guild": {
@@ -4094,7 +4094,7 @@
 					"writes": 1
 				},
 				"panel:Guild": {
-					"reads": 17,
+					"reads": 18,
 					"writes": 0
 				},
 				"step": {
@@ -4106,7 +4106,7 @@
 					"writes": 0
 				},
 				"war": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				}
 			},

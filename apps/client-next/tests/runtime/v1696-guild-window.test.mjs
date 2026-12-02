@@ -129,7 +129,17 @@ test("on: the guild page draws in the v1.696 shell over the v1.150 ids", t => {
 		[ origin[0] + INFO_TAB[0] - ROOT[0], origin[1] + INFO_TAB[1] - ROOT[1], INFO_TAB[2], INFO_TAB[3] ],
 		"the info tab sits at its authored offset"
 	);
-	for ( const id of [ "guild-tab:1", "guild-tab:2", "guild-tab:3", "social-member:1", "guild-invite" ] ) {
+	for (
+		const id of [
+			"guild-tab:1",
+			"guild-tab:2",
+			"guild-tab:3",
+			"social-member:1",
+			"guild-invite",
+			"guild-sort:121",
+			"guild-sort:126"
+		]
+	) {
 		control( out, id );
 	}
 	assert.ok( !out.controls.some( c => c.id === "guild-tab:5" ), "guild pages show the guild tabs only" );

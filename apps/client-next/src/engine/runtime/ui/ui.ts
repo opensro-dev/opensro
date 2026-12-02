@@ -311,7 +311,13 @@ import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
 import { createV1696Windows } from "./hud/v1696-windows";
-import { drawV1696Guild, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE_ROWS } from "./hud/v1696-guild-window";
+import {
+	drawV1696Guild,
+	V1696_GRANT_VISIBLE_ROWS,
+	V1696_GUILD_SCROLL_TRACK,
+	V1696_GUILD_VISIBLE_ROWS
+} from "./hud/v1696-guild-window";
+import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
@@ -5716,11 +5722,20 @@ export function createUi( ports: UiPorts ) {
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
+				// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
+				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
 				guildWarHud.scroll(
 					target,
 					id.endsWith( "up" ) ? -1 : 1,
 					count,
-					target === "combo" ? state.combo === 23 ? 8 : 7 : target === "members" ? 3 : guildTab === 2 ? 6 : 9
+					later?.visible ??
+						(target === "combo" ?
+							state.combo === 23 ? 8 : 7 :
+							target === "members" ?
+							3 :
+							guildTab === 2 ?
+							6 :
+							9)
 				);
 			} else {
 				if ( id === "war-confirm" && state.mode === "input" && social ) {
@@ -8771,11 +8786,13 @@ export function createUi( ports: UiPorts ) {
 					const state = guildWarHud.state(), social = view?.gameplay?.social;
 					const memberControl = controls.find( c => c.id === "war-members-up" );
 					const members = !!memberControl && event.y >= memberControl.rect[1] - 16;
+					// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
+					const later = skin.v1696() ? v1696WarScroll( members ? "members" : "enemies", guildTab ) : null;
 					guildWarHud.scroll(
 						members ? "members" : "enemies",
 						Math.sign( event.delta ),
 						members ? social?.guild?.members.length ?? 0 : social?.wars?.length ?? 0,
-						members ? 3 : guildTab === 2 ? 6 : 9
+						later?.visible ?? (members ? 3 : guildTab === 2 ? 6 : 9)
 					);
 				} else if ( compactGuildShown ) socialPage = Math.max( 0, socialPage + Math.sign( event.delta ) );
 				else guildMemberOffset = Math.max( 0, guildMemberOffset + Math.sign( event.delta ) );
@@ -10126,20 +10143,22 @@ export function createUi( ports: UiPorts ) {
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
-				const visible = target === "combo" ?
+				// Port-only, not native (v1.696 interface, #5118): the later lists' rows and tracks.
+				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
+				const visible = later?.visible ?? (target === "combo" ?
 					(state.combo === 23 ? 8 : 7) :
 					target === "members" ?
 					3 :
 					guildTab === 2 ?
 					6 :
-					9;
-				const travel = target === "combo" ?
+					9);
+				const travel = later?.track ?? (target === "combo" ?
 					visible * 18 - 48 :
 					target === "members" ?
 					24 :
 					guildTab === 2 ?
 					93 :
-					159;
+					159);
 				guildWarHud.scroll( target, event.dy * Math.max( 0, count - visible ) / travel, count, visible );
 				dirty = true;
 				return;
@@ -23910,7 +23929,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guildNameMode,
 						countries: hudData.countries,
 						grantOpen: grantPowerHud.isOpen(),
-						grantRows: grantPowerHud.visible( V1696_GUILD_VISIBLE_ROWS ),
+						grantRows: grantPowerHud.visible( V1696_GRANT_VISIBLE_ROWS, V1696_GRANT_VISIBLE_ROWS ),
+						grantFirst: grantPowerHud.span().first,
+						grantTotal: grantPowerHud.span().total,
 						grantRights: GRANT_RIGHTS,
 						grantEditable: guildSelf( social )?.grade === 0,
 						grantCanPrevious: grantPowerHud.canScroll( -1 ),
@@ -23932,7 +23953,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						blockError: game?.chat?.blockError ?? null,
 						copy: hudCopy
 					} );
-					if ( !result.drawn || !result.rect ) return false;
+					if ( !result.drawn || !result.rect ) {
+						// Nothing drew: drop the admitted common paths before v1.150 admits its own.
+						drawFrame.paths.length = admission[3];
+						return false;
+					}
 					guildMemberOffset = result.guildMemberOffset;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
