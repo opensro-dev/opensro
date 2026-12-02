@@ -37,6 +37,7 @@ const (
 	bootFillTestRandomMul  = uint64(6364136223846793005)
 	bootFillTestRandomAdd  = uint64(1442695040888963407)
 	bootFillTestRandomBits = 53
+	bootFillTestWordBits   = 64
 )
 
 /*
@@ -50,7 +51,7 @@ func bootFillTestRandom() func() float64 {
 	state := bootFillTestRandomSeed
 	return func() float64 {
 		state = state*bootFillTestRandomMul + bootFillTestRandomAdd
-		return float64(state>>(64-bootFillTestRandomBits)) / float64(uint64(1)<<bootFillTestRandomBits)
+		return float64(state>>(bootFillTestWordBits-bootFillTestRandomBits)) / float64(uint64(1)<<bootFillTestRandomBits)
 	}
 }
 

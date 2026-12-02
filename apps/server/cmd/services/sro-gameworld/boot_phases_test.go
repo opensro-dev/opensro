@@ -34,7 +34,34 @@ const (
 	bootFillFixtureSpacing  = 40
 	bootFillFixtureRefObjID = 1
 	bootFillFixtureShard    = "boot-fill-test"
+	// The fixture kind: a monster's type word (the simulation's own settle
+	// fixture uses the same one) and any hit points above zero.
+	bootFillFixtureTidWord = 0x00C6
+	bootFillFixtureMaxHP   = 100
+	// Loopback, any free port.
+	bootTestLoopback = "127.0.0.1:0"
 )
+
+/*
+================
+bootTestTransport
+
+A transport server on loopback ports of the kernel's choosing, as the
+bare application of these tests needs one.
+================
+*/
+func bootTestTransport(t *testing.T) *transport.Server {
+	t.Helper()
+	ts, err := transport.NewServer(transport.Config{
+		WTAddr:  bootTestLoopback,
+		WSAddr:  bootTestLoopback,
+		CertDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
+}
 
 /*
 ================
@@ -45,14 +72,7 @@ ready, and the recorded phases show the filling step's duration.
 ================
 */
 func TestAdmitClosesBootAtReady(t *testing.T) {
-	ts, err := transport.NewServer(transport.Config{
-		WTAddr:  "127.0.0.1:0",
-		WSAddr:  "127.0.0.1:0",
-		CertDir: t.TempDir(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ts := bootTestTransport(t)
 	application := &gameWorldApplication{
 		transport: ts,
 		readiness: readiness.NewGate(),
@@ -95,7 +115,9 @@ func bootFillFixtureWorld() *simulation.MonsterState {
 		})
 	}
 	state := simulation.NewMonsterState(monster.TemplateFromParts(
-		map[uint32]monster.MonsterRef{bootFillFixtureRefObjID: {TidWord: 0x00C6, RefObjID: bootFillFixtureRefObjID, Name: "Nest", MaxHP: 100}},
+		map[uint32]monster.MonsterRef{bootFillFixtureRefObjID: {
+			TidWord: bootFillFixtureTidWord, RefObjID: bootFillFixtureRefObjID, Name: "Nest", MaxHP: bootFillFixtureMaxHP,
+		}},
 		nests,
 	))
 	state.StartDivision(bootFillFixtureShard)
@@ -112,14 +134,7 @@ at its first look.
 ================
 */
 func TestTheBootFillLeavesAdmissionNothingToWaitFor(t *testing.T) {
-	ts, err := transport.NewServer(transport.Config{
-		WTAddr:  "127.0.0.1:0",
-		WSAddr:  "127.0.0.1:0",
-		CertDir: t.TempDir(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ts := bootTestTransport(t)
 	application := &gameWorldApplication{
 		transport:  ts,
 		readiness:  readiness.NewGate(),
