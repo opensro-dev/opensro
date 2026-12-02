@@ -128,6 +128,12 @@ PACKAGE_CODE_RAN = "ran installed package code"
 PROFILE_ROWS = 25
 # A first snapshot shorter than this is not worth a word in the step's line.
 SNAPSHOT_NOTE_SECONDS = 0.05
+# A step's record (classifying its reads, keying it, journaling it) and the
+# build's finish are named with their parts once they take this long. The
+# staging build of 2026-12-03 spent up to 114 s in one step after its
+# "importer, effect" line and 49 s after its last step, with no line for
+# either (#5204).
+RECORD_NOTE_SECONDS = 1.0
 MEBIBYTE = 1048576
 
 
@@ -234,6 +240,16 @@ def print_profile(name: str, profiler) -> None:
 
 
 # ================
+# lap
+# ================
+def lap(clock: list[float], seconds: dict[str, float], name: str) -> None:
+	"""The time since the last lap, kept under a name; clock holds the last lap's time."""
+	now = time.perf_counter()
+	seconds[name] = now - clock[0]
+	clock[0] = now
+
+
+# ================
 # append_lines
 # ================
 def append_lines(path, lines: list[str]) -> None:
@@ -283,6 +299,8 @@ class Runner:
 		self.code_root = REPO_ROOT if repository_root is None else Path(repository_root)
 		self.steps: list[dict] = []
 		self.journal: list[dict] | None = None
+		# What the step that just ran cost to record, by part (say_record).
+		self.record_seconds: dict[str, float] = {}
 		# How many of the journal's steps are this build's steps, in
 		# order (load): those keep their files where they lie. The rest
 		# are undone, and each that is still a step of this build keeps
@@ -1056,8 +1074,24 @@ class Runner:
 		"""One step settled; a step that ran is journaled at once (checkpoint)."""
 		value, how = self.named_step(index)
 		if how == RAN:
+			journaling = time.perf_counter()
 			self.checkpoint()
+			self.say_record(self.steps[index]["name"], time.perf_counter() - journaling)
 		return value, how
+
+	# ================
+	# say_record
+	#
+	# What a step cost after its importer and effect: classifying what it
+	# read, keying it, and journaling it. Said once it is worth a line.
+	# ================
+	def say_record(self, name: str, journal_seconds: float) -> None:
+		parts = {**self.record_seconds, "journal": journal_seconds}
+		total = sum(parts.values())
+		if total < RECORD_NOTE_SECONDS:
+			return
+		shown = ", ".join(f"{part} {seconds:.1f} s" for part, seconds in parts.items())
+		print(f"step {name}: record {total:.1f} s ({shown})", flush=True)
 
 	# ================
 	# named_step
@@ -1187,9 +1221,12 @@ class Runner:
 			+ (f", reads unknown: {last['readsUnknown']}" if last.get("readsUnknown") else ""),
 			flush=True,
 		)
+		classifying = time.perf_counter()
 		classified = self.classify_pin(self.classify_reads(reads, code, imported, functions), last.get("pin", ()))
 		classified["tree"] = tree_reads
+		keying = time.perf_counter()
 		encoded, key, parts = self.journaled(step, value, classified, later_key)
+		self.record_seconds = {"reads": keying - classifying, "key": time.perf_counter() - keying}
 		self.touched.update(relative for relative, _ in effect)
 		self.advance(effect)
 		self.records.append({
@@ -1300,15 +1337,23 @@ class Runner:
 	# finish_action
 	# ================
 	def finish_action(self):
+		clock = [time.perf_counter()]
+		seconds = {}
 		self.write_journal(partial=False)
+		lap(clock, seconds, "journal")
 		# The ledger the next build's verification trusts is settled here,
 		# over the tree the journal now describes: a fresh build records the
 		# whole tree, any other only the folders it wrote (the build's own
 		# settle in main() afterwards finds nothing left to do).
 		variant_settle.settle(self.variant, changed=None if self.fresh else self.touched)
 		variant_reuse.clear(self.variant)
+		lap(clock, seconds, "settle")
 		# The journal now names every blob a later build can lay; the rest
 		# are unreachable (variant_blobs.prune_unnamed).
 		removed, freed = variant_blobs.prune_unnamed(self.variant, variant_blobs.named_blobs(self.records))
+		lap(clock, seconds, "unnamed blobs")
 		if removed:
 			print(f"variant: dropped {removed} blob(s) the journal no longer names ({freed / MEBIBYTE:.1f} MB)", flush=True)
+		if sum(seconds.values()) >= RECORD_NOTE_SECONDS:
+			shown = ", ".join(f"{part} {taken:.1f} s" for part, taken in seconds.items())
+			print(f"variant: finish: {shown}", flush=True)

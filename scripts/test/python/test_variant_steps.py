@@ -1201,6 +1201,25 @@ class SettleReports(unittest.TestCase):
 		self.assertEqual(outside.read_bytes(), b"native")
 		self.assertEqual((self.tree / "a" / "linked.txt").read_bytes(), b"rewritten")
 
+	def test_a_slow_record_names_its_parts_and_a_fast_one_says_nothing(self):
+		# 2026-12-03: one step spent 114 s after its "importer, effect"
+		# line with no word of where (#5204).
+		runner = variant_steps.Runner(Path(self.enterContext(tempfile.TemporaryDirectory())), [])
+		said = io.StringIO()
+		with contextlib.redirect_stdout(said):
+			runner.record_seconds = {"reads": 0.3, "key": 2.0}
+			runner.say_record("later-magicPop", 0.5)
+			runner.record_seconds = {"reads": 0.1, "key": 0.2}
+			runner.say_record("titles", 0.1)
+		self.assertEqual(said.getvalue(), "step later-magicPop: record 2.8 s (reads 0.3 s, key 2.0 s, journal 0.5 s)\n")
+
+	def test_a_lap_keeps_the_time_since_the_last_one(self):
+		clock, seconds = [10.0], {}
+		with mock.patch.object(variant_steps.time, "perf_counter", side_effect=[12.5, 13.0]):
+			variant_steps.lap(clock, seconds, "journal")
+			variant_steps.lap(clock, seconds, "settle")
+		self.assertEqual(seconds, {"journal": 2.5, "settle": 0.5})
+
 
 if __name__ == "__main__":
 	unittest.main()
