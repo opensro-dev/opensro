@@ -56,6 +56,7 @@ def scroll(code, identity, assoc):
 	row[items.IDENTITY] = str(identity)
 	row[items.CODENAME] = code
 	row[items.NAME_KEY] = "SN_" + code
+	row[items.DESCRIPTION_KEY] = "SN_" + code + "_TT_DESC"
 	row[items.SUMMONED_CHARACTER] = assoc
 	return row
 
@@ -528,6 +529,64 @@ class ArchiveTests(unittest.TestCase):
 		self.assertEqual(report["nameTextTypos"],
 			{"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"})
 		self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A"), by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"])
+
+	def test_scroll_description_text_is_merged_with_the_name(self):
+		# #4859: the pass asks for the scroll's _TT_DESC key with its
+		# name key, so the imported scroll's tooltip carries a description.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG", "k", "", "", "Dog scroll", "Dog scroll", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG_TT_DESC", "k", "", "", "Summons a Dog", "Summons a Dog", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], [])
+			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG", "SN_ITEM_PET_DOG_TT_DESC"}
+				<= {row[1] for row in name_rows if len(row) > 1})
+
+	def test_a_missing_description_is_reported_apart_from_names(self):
+		# A description nobody ships is reported, not fatal - and under
+		# its own key, so the name follow-up is never polluted (#4859).
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG", "k", "", "", "Dog scroll", "Dog scroll", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], ["SN_ITEM_PET_DOG_TT_DESC"])
+
+	def test_the_listed_dark_griffin_typo_takes_its_twins_description(self):
+		# #4859: the Dark Griffin's description key carries the same
+		# doubled underscore as its title; the typo table heals it too.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A", "k", "", "", "Dark Griffin scroll", "Dark Griffin scroll", "a", "b", "c"],
+				["1", "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC", "k", "", "", "Summons a Dark Griffin", "Summons a Dark Griffin", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)],
+				[scroll("ITEM_PET2_SCROLL_ASS_GRYPHON_A", 9002, "COS_P_DOG"),
+					scroll("ITEM_PET2_SCROLL_ASS__GRYPHON_A", 9003, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], [])
+			self.assertEqual(report["nameTextTypos"]["SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"],
+				"SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC")
+			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			by_key = {row[1]: row[2:] for row in name_rows if len(row) > 1}
+			self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"),
+				by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC"])
 
 	def test_an_unlisted_doubled_underscore_key_stays_missing(self):
 		# Only a typo NAME_KEY_TYPOS names is healed: any other gap still
