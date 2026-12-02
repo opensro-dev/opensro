@@ -52,6 +52,12 @@ options:
   now        the sweep's clock, in ms (tests)
 ================
 */
+
+/**
+ * @param {string} root
+ * @param {{ accept?: ( name: string ) => boolean, keep?: ( name: string ) => boolean, touchKept?: boolean, now?: number }} [options]
+ * @returns {Promise<string[]>}
+ */
 export async function removeIdleEntries(
 	root,
 	{ accept = () => true, keep = () => false, touchKept = false, now = Date.now() } = {}
