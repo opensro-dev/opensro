@@ -30,6 +30,10 @@ const (
 	testFlagCodename  = "STRUCTURE_AGGRESSIVE_FLAG"
 	// testFlagRoleMask is the flags' Param5 role mask in the shipped rows.
 	testFlagRoleMask = 3
+	// testFlagClickMargin is the browser client's ground-click margin: a
+	// flag's click reaches its Range less 5 (siege-tablet.ts), so a
+	// shipped Range at or under it would refuse every placement.
+	testFlagClickMargin = 5
 )
 
 /*
@@ -227,7 +231,8 @@ func TestSiegeFlagAuraServesItsOwnersSide(t *testing.T) {
 ================
 TestShippedFlagsPlaceAuraFlags
 
-Each shipped flag item is a TID4 9 item whose Desc1 names a
+Each shipped flag item is a TID4 9 item, with a Range past the
+client's ground-click margin, whose Desc1 names a
 characterdata row the monster loader keeps as a siege flag, and that
 row's first default skill is the flag's standing aura
 (SKILL_FORT_STRUCTURE_*_FLAG).
@@ -241,6 +246,9 @@ func TestShippedFlagsPlaceAuraFlags(t *testing.T) {
 		item, ok := items.ItemRefByCodename("ITEM_FORT_" + kind + "_FLAG")
 		if !ok || item.TypeIDs != siegeFlagTypeIDs || item.AssociatedCharacterCodename != "STRUCTURE_"+kind+"_FLAG" {
 			t.Fatalf("ITEM_FORT_%s_FLAG loads as %+v (present %v)", kind, item, ok)
+		}
+		if item.Combat == nil || item.Combat.ActionRange <= testFlagClickMargin {
+			t.Fatalf("ITEM_FORT_%s_FLAG's Range is %+v, want past %d", kind, item.Combat, testFlagClickMargin)
 		}
 		var ref monster.MonsterRef
 		for _, row := range template.Refs {
