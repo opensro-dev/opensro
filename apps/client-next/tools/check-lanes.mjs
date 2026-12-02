@@ -66,10 +66,10 @@ export const GATES = [
 	[ "verify:ui-census", [ "tools/ui-census.mjs" ] ],
 	[ "verify:capabilities", [ "tools/verify-capabilities.mjs" ] ],
 	[ "verify:layout", [ "tools/verify-layout.mjs" ] ],
-	[ "verify:retail-panels", [ "tools/audit-retail-panels.mjs" ] ],
+	[ "verify:retail-panels", [ "tools/audit/retail-panels.mjs" ] ],
 	[ "verify:delivery", [ "../../scripts/checks/check_asset_delivery.mjs" ] ],
-	[ "verify:item-sounds", [ "tools/generate-item-sounds.mjs" ] ],
-	[ "audit:audio", [ "tools/audit-audio-parity.mjs" ] ]
+	[ "verify:item-sounds", [ "tools/generate/item-sounds.mjs" ] ],
+	[ "audit:audio", [ "tools/audit/audio.mjs" ] ]
 ];
 
 /*

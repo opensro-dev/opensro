@@ -1,39 +1,65 @@
 /*
 ===========================================================================
 
-audit-audio-parity.mjs - census of which runtime code produces each sound
+audio.mjs - census of which runtime code produces each sound (pnpm audit:audio)
 
 Classifies every row of the native sound table by the lane that can play it
 (UI handle, native item-category selector, animation cue, literal call) and
 records what is missing. It is a producer census, not a WAV-count parity
 claim: native edges it cannot see stay open rather than being assumed.
 
+The client check runs it as audit:audio. --verify also runs the production
+audio tests and the native validator; --strict fails on any open item.
+
 ===========================================================================
 */
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
-import { build } from "esbuild";
-import { itemSoundCatalogCurrent } from "./generate-item-sounds.mjs";
-import { gameRoot } from "../../../scripts/build/world/paths.mjs";
-import { pythonExecutable } from "../../../scripts/build/shared/pythonRun.mjs";
-import { readEffectCatalogSync } from "../../../scripts/lib/effectCatalog.mjs";
+import { isMainScript, listFiles } from "../../../../scripts/build/shared/fsUtils.mjs";
+import { gameRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
 import {
 	publishedAssetExistsSync,
 	readPackManifestSync,
 	readPublishedAssetBytesSync
-} from "../../../scripts/lib/publishedAsset.mjs";
-import { EFFECT_PROGRAM_INDEX } from "../src/engine/foundation/assets/effect-programs.ts";
+} from "../../../../scripts/lib/publishedAsset.mjs";
+import { EFFECT_PROGRAM_INDEX } from "../../src/engine/foundation/assets/effect-programs.ts";
+import { itemSoundCatalogCurrent } from "../generate/item-sounds.mjs";
+import { CLIENT_ROOT, loadClientModule, reportFolder, runCheck, sha256, writeReport } from "./harness.mjs";
 
 // A published sound resource, as the authored data names one.
 const SOUND_FILE = /\.(wav|mp3|ogg)$/i;
-export const root = path.resolve( import.meta.dirname, ".." );
-const hash = b => createHash( "sha256" ).update( b ).digest( "hex" );
+const NATIVE_SURFACE = "../../scripts/build/reference/native-audio-surface.json";
+const ITEM_SELECTOR_CASES = "tests/fixtures/native/item-sound-selector-cases.json";
+// Every item type id the native selector is asked about.
+const ITEM_TID_COUNT = 65536;
+// Native call sites a production regression test covers once --verify passes.
+const CLOSED_INVENTORY_SITES = [
+	"0x75754b",
+	"0x7576e2",
+	"0x7577c8",
+	"0x75791c",
+	"0x757f06",
+	"0x7578f2",
+	"0x759195",
+	"0x758038"
+];
+// The production closure tests --verify runs.
+const AUDIO_TESTS = [
+	"tests/runtime/item-sound-events.test.mjs",
+	"tests/runtime/ui-sound-events.test.mjs",
+	"tests/runtime/sound-presentation.test.mjs",
+	"tests/runtime/character-animation-audio.test.mjs",
+	"tests/runtime/environment-audio.test.mjs",
+	"tests/runtime/runtime-failures.test.mjs",
+	"tests/runtime/shop.test.mjs",
+	"tests/architecture/audio-parity-audit.test.mjs"
+];
+const NATIVE_VALIDATOR = "tools/verify-native-audio.py";
+const REPORT_FOLDER = "audio-parity";
 // Repository files, relative to the client app.
-const read = p => fs.readFileSync( path.resolve( root, p ) );
+const read = p => fs.readFileSync( path.resolve( CLIENT_ROOT, p ) );
 const json = p => JSON.parse( read( p ) );
 // Published files, by public path, loose or packed: the reader owns where
 // they live. Report inputs are keyed by public path, never a machine path.
@@ -102,40 +128,6 @@ export function sourceSoundCandidates( source, file ) {
 	}
 	visit( tree );
 	return out;
-}
-/*
-================
-files
-
-Every .ts file under dir, recursively.
-================
-*/
-function files( dir ) {
-	return fs.readdirSync( dir, { withFileTypes: true } ).flatMap( e =>
-		e.isDirectory() ?
-			files( path.join( dir, e.name ) ) :
-			e.name.endsWith( ".ts" ) ?
-			[ path.join( dir, e.name ) ] :
-			[]
-	);
-}
-/*
-================
-load
-
-Bundles one src/engine module and imports it, so the audit reads the
-production catalogs rather than a copy of them.
-================
-*/
-async function load( file ) {
-	const b = await build( {
-		entryPoints: [ path.join( root, "src/engine", file ) ],
-		bundle: true,
-		platform: "node",
-		format: "esm",
-		write: false
-	} );
-	return import( "data:text/javascript;base64," + Buffer.from( b.outputFiles[0].contents ).toString( "base64" ) );
 }
 /*
 ================
@@ -218,13 +210,12 @@ export async function audit(
 		sourceRead = p => fs.readFileSync( p, "utf8" )
 	} = {}
 ) {
-	const native = json( "../../scripts/build/reference/native-audio-surface.json" ),
-		oracle = json( "tests/fixtures/native/item-sound-selector-cases.json" );
+	const native = json( NATIVE_SURFACE ), oracle = json( ITEM_SELECTOR_CASES );
 	const catalogBytes = published( "/assets/audio/effectsound.json" ),
 		catalog = JSON.parse( catalogBytes ),
 		animation = JSON.parse( published( "/assets/anim/manifest.json" ) );
-	const { createUiSoundCatalog } = await load( "foundation/ui/sound-catalog.ts" );
-	const { itemSoundCategory } = await load( "foundation/audio/item-sounds.ts" );
+	const { createUiSoundCatalog } = await loadClientModule( "src/engine/foundation/ui/sound-catalog.ts" );
+	const { itemSoundCategory } = await loadClientModule( "src/engine/foundation/audio/item-sounds.ts" );
 	const sourceCandidates = [], inputs = {}, issues = [];
 	const ownership = json( "src/engine/ownership.json" );
 	function owned( file ) {
@@ -236,22 +227,22 @@ export async function audit(
 		}
 		return true;
 	}
-	for ( const file of files( path.join( root, "src/engine" ) ) ) {
-		const relative = path.relative( root, file ).replaceAll( "\\", "/" );
+	for ( const file of await listFiles( path.join( CLIENT_ROOT, "src/engine" ), { extensions: [ ".ts" ] } ) ) {
+		const relative = path.relative( CLIENT_ROOT, file ).replaceAll( "\\", "/" );
 		if ( relative.includes( "/runtime/" ) && !owned( relative ) ) continue;
 		const text = sourceRead( file );
-		inputs[relative] = hash( text );
+		inputs[relative] = sha256( text );
 		sourceCandidates.push( ...sourceSoundCandidates( text, relative ) );
 	}
 	const itemCategories = new Set();
-	for ( let tid = 0; tid < 65536; tid++ ) {
+	for ( let tid = 0; tid < ITEM_TID_COUNT; tid++ ) {
 		const label = itemSoundCategory( tid );
 		if ( label ) itemCategories.add( label );
 	}
 	const expected = new Map(
 		Object.entries( oracle.categories ).flatMap( ( [k, ids] ) => ids.map( id => [ id, k ] ) )
 	);
-	for ( let tid = 0; tid < 65536; tid++ ) {
+	for ( let tid = 0; tid < ITEM_TID_COUNT; tid++ ) {
 		if ( itemSoundCategory( tid ) !== (expected.get( tid ) ?? "") ) {
 			issues.push( { kind: "native-selector-mismatch", tid } );
 			break;
@@ -262,7 +253,7 @@ export async function audit(
 	}
 	if (
 		!itemSoundCatalogCurrent(
-			sourceRead( path.join( root, "src/engine/foundation/audio/item-sound-catalog.ts" ) ),
+			sourceRead( path.join( CLIENT_ROOT, "src/engine/foundation/audio/item-sound-catalog.ts" ) ),
 			catalogBytes
 		)
 	) issues.push( { kind: "item-catalog-drift" } );
@@ -304,7 +295,7 @@ export async function audit(
 		// as the value the reader already parsed (no text round trip).
 		const catalogValue = file === EFFECT_PROGRAM_INDEX ? readEffectCatalogSync() : undefined;
 		const bytes = catalogValue ? Buffer.from( JSON.stringify( catalogValue ) ) : published( file );
-		inputs[file] = hash( bytes );
+		inputs[file] = sha256( bytes );
 		for ( const found of soundResources( catalogValue ?? JSON.parse( bytes ), file ) ) resources.push( found );
 	}
 	const nativeSites = native.strings.map( s => ({
@@ -317,17 +308,7 @@ export async function audit(
 		),
 		status: "requires-callsite-and-branch-review"
 	}) );
-	const closedInventorySites = [
-		"0x75754b",
-		"0x7576e2",
-		"0x7577c8",
-		"0x75791c",
-		"0x757f06",
-		"0x7578f2",
-		"0x759195",
-		"0x758038"
-	];
-	const closed = new Set( closedInventorySites ),
+	const closed = new Set( CLOSED_INVENTORY_SITES ),
 		nativeCallsites = nativeSites.flatMap( s =>
 			s.codeReferences.map( r => ({
 				handle: s.value,
@@ -360,37 +341,29 @@ export async function audit(
 	// literal, no-op callback or matching filename cannot turn this check green.
 	let verification = { executed: false };
 	if ( verify ) {
-		const run = spawnSync( process.execPath, [
-			"--test",
-			"tests/runtime/item-sound-events.test.mjs",
-			"tests/runtime/ui-sound-events.test.mjs",
-			"tests/runtime/sound-presentation.test.mjs",
-			"tests/runtime/character-animation-audio.test.mjs",
-			"tests/runtime/environment-audio.test.mjs",
-			"tests/runtime/runtime-failures.test.mjs",
-			"tests/runtime/shop.test.mjs",
-			"tests/architecture/audio-parity-audit.test.mjs"
-		], { cwd: root, encoding: "utf8", timeout: 120000, windowsHide: true } );
-		const python = pythonExecutable();
-		const nativeRun = spawnSync( python.command, [
-			...python.args,
-			"tools/verify-native-audio.py",
-			"--binary",
-			path.join( gameRoot, "SRO_Client.exe" ),
-			"--output",
-			"temp/artifacts/audio-parity/native-validation.json"
-		], { cwd: root, encoding: "utf8", timeout: 120000, windowsHide: true } );
+		const folder = reportFolder( REPORT_FOLDER );
+		const run = runCheck( { args: [ "--test", ...AUDIO_TESTS ] } );
+		const nativeRun = runCheck( {
+			python: true,
+			args: [
+				NATIVE_VALIDATOR,
+				"--binary",
+				path.join( gameRoot, "SRO_Client.exe" ),
+				"--output",
+				path.join( folder, "native-validation.json" )
+			]
+		} );
 		verification = {
 			executed: true,
-			exitCode: run.status,
-			nativeExitCode: nativeRun.status,
-			log: run.stdout + "\n" + run.stderr + "\n" + nativeRun.stdout + "\n" + nativeRun.stderr
+			exitCode: run.exit,
+			nativeExitCode: nativeRun.exit,
+			log: run.output + "\n" + nativeRun.output
 		};
-		if ( run.status !== 0 ) issues.push( { kind: "production-regression-failed" } );
-		if ( nativeRun.status !== 0 ) {
-			issues.push( { kind: "native-machine-validation-failed", error: nativeRun.error?.message } );
+		if ( run.exit !== 0 ) issues.push( { kind: "production-regression-failed" } );
+		if ( nativeRun.exit !== 0 ) {
+			issues.push( { kind: "native-machine-validation-failed", error: nativeRun.error } );
 		}
-		if ( run.status === 0 && nativeRun.status === 0 ) {
+		if ( run.exit === 0 && nativeRun.exit === 0 ) {
 			for ( const row of nativeCallsites ) {
 				if ( closed.has( row.va ) ) row.status = "production-regression-covered";
 			}
@@ -403,8 +376,8 @@ export async function audit(
 		binarySha256: native.binarySha256,
 		inputs: {
 			...inputs,
-			catalog: hash( catalogBytes ),
-			nativeSurface: hash( read( "../../scripts/build/reference/native-audio-surface.json" ) )
+			catalog: sha256( catalogBytes ),
+			nativeSurface: sha256( read( NATIVE_SURFACE ) )
 		},
 		nativeSites,
 		nativeCallsites,
@@ -434,25 +407,25 @@ export async function audit(
 		}
 	};
 }
-if ( process.argv[1] && import.meta.url === pathToFileURL( process.argv[1] ).href ) {
+/*
+================
+main
+================
+*/
+async function main() {
 	const report = await audit( { verify: process.argv.includes( "--verify" ) } );
-	const dir = path.join( root, "temp/artifacts/audio-parity" );
-	fs.mkdirSync( dir, { recursive: true } );
-	fs.writeFileSync( path.join( dir, "report.json" ), JSON.stringify( report, null, 2 ) + "\n" );
-	if ( report.verification.executed ) fs.writeFileSync( path.join( dir, "tests.log" ), report.verification.log );
+	const folder = reportFolder( REPORT_FOLDER );
+	const destination = writeReport( folder, report );
+	if ( report.verification.executed ) fs.writeFileSync( path.join( folder, "tests.log" ), report.verification.log );
 	console.log(
 		JSON.stringify(
-			{
-				summary: report.summary,
-				open: report.open,
-				issues: report.issues,
-				report: path.join( dir, "report.json" )
-			},
+			{ summary: report.summary, open: report.open, issues: report.issues, report: destination },
 			null,
 			2
 		)
 	);
-	if ( report.issues.length || process.argv.includes( "--strict" ) && Object.values( report.open ).some( Boolean ) ) {
-		process.exitCode = 1;
-	}
+	const open = Object.values( report.open ).some( Boolean );
+	if ( report.issues.length || process.argv.includes( "--strict" ) && open ) process.exitCode = 1;
 }
+
+if ( isMainScript( import.meta.url ) ) await main();

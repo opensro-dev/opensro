@@ -11,7 +11,7 @@ gate only requires every native row to survive in place.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { itemSoundCatalogCurrent, itemSoundSource } from "../../tools/generate-item-sounds.mjs";
+import { itemSoundCatalogCurrent, itemSoundSource } from "../../tools/generate/item-sounds.mjs";
 
 function rule( event1, publicPath, handle = "SND_EQUIP" ) {
 	return { object: "ITEM", handle, skillId: "-", event1, event2: "-", event3: "-", publicPath, volume: 1 };
