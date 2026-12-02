@@ -37,6 +37,7 @@ import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { createDeviceRecovery, isOutOfMemoryRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
@@ -165,6 +166,9 @@ export function createRenderer(
 		characters = createCharacters( random );
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false );
 	const deviceRecovery = createDeviceRecovery();
+	// The clock of this renderer's device starts: a start that outlives
+	// its leg's bound is replaced like a loss (#5174, device-start.ts).
+	const startWatch = createStartWatch( performance.now() );
 	// The texture features of the first device that learns them; the variant
 	// is chosen once per page. A device lost before it learned them hands over
 	// to its replacement (followFeatures); once no device will, they are empty,
@@ -199,6 +203,62 @@ export function createRenderer(
 		// The text alone left live "Invalid animation layer" and "Buffer
 		// unmapped" failures with nothing to find their throw by (#4504).
 		failureStack = error instanceof Error && typeof error.stack === "string" ? error.stack : null;
+	};
+	/*
+	================
+	restartDevice
+
+	Replace the device with a fresh one and restart the start clock.
+	Only renderer state restarts: the runtime's simulation and assets
+	remain owned and live. The recovery paths (a due replacement, a
+	stalled start) share this; the caller counts the attempt
+	(deviceRecovery.began).
+	================
+	*/
+	const restartDevice = () => {
+		portraitDepth?.dispose();
+		portraitDepth = null;
+		portrait.invalidate();
+		for ( const child of partyPortraits ) child.invalidate();
+		dollDepth?.dispose();
+		dollDepth = null;
+		doll.invalidate();
+		doll2Depth?.dispose();
+		doll2Depth = null;
+		doll2.invalidate();
+		surface?.dispose();
+		surface = null;
+		frame = null;
+		draw = null;
+		meshDraw = null;
+		characters.invalidate();
+		world.invalidate();
+		device.dispose();
+		deviceRecovery.began();
+		residentUi.clear();
+		residentUiProduct = null;
+		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true );
+		startWatch.replaced( performance.now() );
+		followFeatures( device );
+		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
+		device.experimentalVideo( experimental );
+		for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+	};
+	/*
+	================
+	endStalledStart
+
+	A start that outlived its leg's bound: replaced like a lost device
+	while the watch and the recovery budget allow, then failed for good,
+	so the runtime surfaces the failure instead of playing blind.
+	================
+	*/
+	const endStalledStart = () => {
+		if ( startWatch.replaceStalled() && deviceRecovery.pending() ) {
+			restartDevice();
+			return;
+		}
+		device.fail( startStallError( device.startStage() ) );
 	};
 	// Port-only (the 3D viewer): the studio light written over the frame
 	// environment, or null for the environment's own.
@@ -637,6 +697,12 @@ export function createRenderer(
 		},
 		adapterFacts: () => device.adapterFacts(),
 		gpuAllocations: () => device.gpuAllocations(),
+		startState: () => ({
+			devicePhase: device.phase(),
+			startStage: device.startStage(),
+			devicesStarted: startWatch.devicesStarted(),
+			deviceAgeMs: startWatch.ageMs( performance.now() )
+		}),
 		gpuTiming: () => ({
 			enabled: diagnostics.gpuTiming === true,
 			...(device.gpuTiming() ??
@@ -674,33 +740,13 @@ export function createRenderer(
 			try {
 				const nowMs = performance.now();
 				if ( device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs ) ) {
-					// Only renderer state restarts. The runtime's simulation and assets remain owned and live.
-					portraitDepth?.dispose();
-					portraitDepth = null;
-					portrait.invalidate();
-					for ( const child of partyPortraits ) child.invalidate();
-					dollDepth?.dispose();
-					dollDepth = null;
-					doll.invalidate();
-					doll2Depth?.dispose();
-					doll2Depth = null;
-					doll2.invalidate();
-					surface?.dispose();
-					surface = null;
-					frame = null;
-					draw = null;
-					meshDraw = null;
-					characters.invalidate();
-					world.invalidate();
-					device.dispose();
-					deviceRecovery.began();
-					residentUi.clear();
-					residentUiProduct = null;
-					device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true );
-					followFeatures( device );
-					device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
-					device.experimentalVideo( experimental );
-					for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+					restartDevice();
+				}
+				// A start that never finishes is a loss that never reports:
+				// a request the browser never answers leaves the session in
+				// the world with nothing drawn and no error (#5174).
+				if ( device.phase() === "starting" && startWatch.stalled( device.startStage(), nowMs ) ) {
+					endStalledStart();
 				}
 				if ( device.phase() === "failed" && !(device.recoverable() && deviceRecovery.pending()) ) {
 					settleFeatures( [] );
@@ -709,6 +755,7 @@ export function createRenderer(
 					return;
 				}
 				deviceRecovery.running( nowMs );
+				startWatch.running();
 				open = device;
 				open.beginFrame();
 				if ( !surface ) {

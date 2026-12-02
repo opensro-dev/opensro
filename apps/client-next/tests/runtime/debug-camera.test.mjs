@@ -273,6 +273,7 @@ function cameraWorldFixture( t ) {
 		gpuWork: unexpectedCameraWork,
 		gpuAllocations: unexpectedCameraWork,
 		adapterFacts: unexpectedCameraWork,
+		startState: unexpectedCameraWork,
 		videoOptions: unexpectedCameraWork,
 		experimentalVideo: unexpectedCameraWork,
 		setSelectionDecal: unexpectedCameraWork,
