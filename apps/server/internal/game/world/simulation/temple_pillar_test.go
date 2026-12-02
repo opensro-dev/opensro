@@ -118,6 +118,101 @@ func TestTemplePillarDeathSummonsBothTuples(t *testing.T) {
 
 /*
 ================
+TestTemplePillarDeathEnvyAttacksAtOnce
+
+forgotten-world-envy-aggression-v1188.md claims 2-4: the pillar's Envy
+children carry their original reference's default tactics, an aggressive
+row with sight 400, so a child attacks the first player it sees without
+being hit first. The leg below runs the production tactics resolver.
+================
+*/
+func TestTemplePillarDeathEnvyAttacksAtOnce(t *testing.T) {
+	t.Setenv(monster.EnvCap110Temple, "on")
+	t.Setenv(monster.EnvForgottenWorldEntry, "on")
+	refs := map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: "MOB_GOD_PILLAR_TOGUI_35_50", MaxHP: 100, DimensionPillar: true},
+		2: {RefObjID: 2, Codename: "MOB_GOD_PILLAR_ENVY_DROP_35_50", OriginalCodename: "MOB_GOD_GHOST_ENVY_A1",
+			WalkSpeed: 8, RunSpeed: 22, BodyRadius: 4, MaxHP: 50},
+	}
+	template := monster.TemplateFromParts(refs, nil)
+	template.PillarControls = map[uint32]monster.TacticsControls{1: {}}
+	// Tab_RefTactics 43420, the single row of MOB_GOD_GHOST_ENVY_A1.
+	template.TempleSummonControls = map[uint32]monster.TacticsControls{2: {
+		ID: 43420, ObjectID: 36305, MaxStamina: 150, SightRange: 400,
+		AggressType: 0, ChangeTarget: 2, HelpRequest: 2, HelpResponse: 2,
+	}}
+	s := NewMonsterState(template)
+	s.StartDivision(monsterTestDivision)
+	lease, open := s.PopulationLease(monsterTestDivision, instance.Pack(1, 1))
+	if !open {
+		t.Fatal("default world")
+	}
+	gid, spawned := s.SpawnQuestMonsterGID(QuestMonsterSpawn{Division: monsterTestDivision, Population: lease,
+		Codename: refs[1].Codename, Position: Spawn{RegionID: monsterTestRegion, X: 1000, Y: 20, Z: 1000},
+		FixedPosition: true, NowMs: 1000})
+	if !spawned {
+		t.Fatal("pillar spawn")
+	}
+	parent, _ := s.Get(monsterTestDivision, gid)
+	s.ApplyDamage(monsterTestDivision, gid, parent.CurrentHP)
+	skill := monster.SummonSkill{Present: true}
+	skill.Entries[0] = monster.SummonEntry{RefObjID: 2, Grade: 1, Minimum: 1, Maximum: 1}
+	if got := s.SpawnTemplePillarDeath(monsterTestDivision, gid, skill, 1000); got != 1 {
+		t.Fatalf("death summoned %d children, want 1", got)
+	}
+	var child monster.Instance
+	for _, actor := range s.MaterializedInstances(monsterTestDivision) {
+		if actor.Gid != gid {
+			child = actor
+		}
+	}
+	if child.Gid == 0 {
+		t.Fatal("the death summon left no child")
+	}
+	if !child.Nest.HasControls || !child.Nest.Aggressive || child.Nest.SightRange != 400 {
+		t.Fatalf("child tactics %+v, want the aggressive sight-400 row", child.Nest)
+	}
+	mover, moving := s.Mover(monsterTestDivision, child.Gid)
+	if !moving {
+		t.Fatal("child mover")
+	}
+	if err := mover.Transition(monster.MoverEventSpawnHoldElapsed, 0); err != nil {
+		t.Fatalf("seed idle mover: %v", err)
+	}
+	// Acquisition reads an unexpired IDLE state; an expired native state
+	// runs its decision before scanning (monsterLegFixtureIn).
+	mover.BehaviorDeadlineMs = math.MaxInt64
+	if !s.CommitMover(monsterTestDivision, child.Gid, mover) {
+		t.Fatal("seed mover refused")
+	}
+	ops := &MonsterMoverOps{Monsters: s, Rand: func() float64 { return 0.5 }}
+	ops.AttackPlan = func(monster.Instance, uint32, AttackPick) (MonsterAttackPlan, bool) {
+		return MonsterAttackPlan{SkillID: 0x1234, Reach: ActionReach(6), CooldownMs: 1000, ActionLifecycleMs: 600}, true
+	}
+	player := playerSessionAt(1, child.Spawn.X+100, child.Spawn.Z)
+	player.World.Spawn.Y = child.Spawn.Y
+	player.CombatEligible = true
+	ops.RunMonsterLeg(2000, []SessionSnapshot{player}, &fakePusher{})
+	after, _ := s.Get(monsterTestDivision, child.Gid)
+	if after.CurrentHP != child.CurrentHP || after.CurrentHP == 0 {
+		t.Fatalf("the child was hurt before it acquired: hp %d of %d", after.CurrentHP, child.CurrentHP)
+	}
+	// A local acquisition writes the target identity, never a damage record:
+	// any damage here would mean the player struck first.
+	for _, opponent := range after.Opponents {
+		if opponent.Damage != 0 {
+			t.Fatalf("the child took damage before it acquired: %+v", opponent)
+		}
+	}
+	chasing, _ := s.Mover(monsterTestDivision, child.Gid)
+	if chasing.TargetGID() != PlayerObjectID(1) ||
+		(chasing.Mode() != monster.MoverChasing && chasing.Mode() != monster.MoverAttacking) {
+		t.Fatalf("child did not attack a player in sight: mode %v, target %d", chasing.Mode(), chasing.TargetGID())
+	}
+}
+
+/*
+================
 TestTemplePillarDeathSummonScatters
 
 Native summon placement: each child lands on its own point of the ordinary

@@ -69,7 +69,12 @@ class TempleEntryImportTest(unittest.TestCase):
 	def test_extracted_source_closure(self):
 		source = json.loads(entry.SOURCE.read_text(encoding="utf-8"))
 		self.assertEqual({(row["monster"], row["item"]) for row in source["fixed"]}, FW_DROP_PAIRS)
-		self.assertEqual(set(source["tactics"]), set(entry.KINDS[:7]))
+		self.assertEqual(set(source["tactics"]), set(entry.KINDS[:7]) | {"MOB_GOD_GHOST_ENVY_A1"})
+		# forgotten-world-envy-aggression-v1188.md claim 3: the Envy kinds'
+		# original reference is aggressive with a 400 sight range.
+		envy = source["tactics"]["MOB_GOD_GHOST_ENVY_A1"]
+		self.assertEqual(envy["AggressType"], 0)
+		self.assertEqual(envy["SightRange"], 400)
 		for row in source["fixed"]:
 			grade = int(row["item"].rsplit("_", 1)[1])
 			self.assertAlmostEqual(row["probability"], (0.3, 0.2, 0.2, 0.1)[grade - 1])

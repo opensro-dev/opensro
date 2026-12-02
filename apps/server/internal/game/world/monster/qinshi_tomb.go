@@ -172,7 +172,7 @@ func (t Template) WithQinShiArenaRefs(textdataDir string) (Template, error) {
 	if err != nil {
 		return Template{}, err
 	}
-	out := TemplateFromParts(withTomb.Refs, t.Nests)
+	out := TemplateFromParts(withTomb.Refs, t.Nests).withTempleEntry(t)
 	out.SummonRefs = slices.Clone(t.SummonRefs)
 	out.EvidenceMatches = t.EvidenceMatches
 	return out, nil
@@ -293,7 +293,7 @@ func (t Template) WithQinShiTomb(textdataDir string) (Template, error) {
 		evidenceMatches++
 	}
 
-	out := TemplateFromParts(refs, nests)
+	out := TemplateFromParts(refs, nests).withTempleEntry(t)
 	out.SummonRefs = slices.Clone(t.SummonRefs)
 	out.EvidenceMatches = evidenceMatches
 	return out, nil
