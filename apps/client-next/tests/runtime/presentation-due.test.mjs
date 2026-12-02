@@ -90,8 +90,12 @@ async function replay( session, rules ) {
 	// only on consecutive frames, since one rebuild on a changed input
 	// (a new appearance, a turned aim) is a copy by design and the churn
 	// is the violation.
-	let lastSource = new Map(), lastResolved = new Map(), clockShapedCount = 0, entrylessMoved = 0,
-		clockShapedGids = new Set(), frameClockShaped = new Set();
+	let lastSource = new Map(),
+		lastResolved = new Map(),
+		clockShapedCount = 0,
+		entrylessMoved = 0,
+		clockShapedGids = new Set(),
+		frameClockShaped = new Set();
 	const asked = { appearance: 0, motion: 0, record: 0 }, skipped = { appearance: 0, motion: 0, record: 0 };
 	const counted = kind => ( retained, stamp ) => {
 		asked[kind]++;

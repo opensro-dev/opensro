@@ -218,7 +218,15 @@ test("a stage actor is kept while its source holds, and rebuilt when the source'
 	const present = ( actor, clocks ) => {
 		const next = new Map();
 		auxiliary.presentStages(
-			{ orbActors: [], effectActors: [ actor ], next, seconds: 0, animationHolders: [], player: undefined, clocks },
+			{
+				orbActors: [],
+				effectActors: [ actor ],
+				next,
+				seconds: 0,
+				animationHolders: [],
+				player: undefined,
+				clocks
+			},
 			bindings
 		);
 		return next.get( -1 );

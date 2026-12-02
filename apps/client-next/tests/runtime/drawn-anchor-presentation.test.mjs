@@ -86,7 +86,20 @@ function driveEvents( heldPoses = new Map(), cast = {} ) {
 	/** @type {{ effectsPose: any, effectsEntities: any, effectsDrawn: any, resolve: any, socketRows: any }} */
 	const seen = { effectsPose: null, effectsEntities: null, effectsDrawn: null, resolve: null, socketRows: null };
 	const effects = {
-		step( rows, effectGameplay, _now, _ready, _duration, _triggers, socket, _presented, _detail, _blood, _bandit, drawnPoses ) {
+		step(
+			rows,
+			effectGameplay,
+			_now,
+			_ready,
+			_duration,
+			_triggers,
+			socket,
+			_presented,
+			_detail,
+			_blood,
+			_bandit,
+			drawnPoses
+		) {
 			seen.effectsEntities = rows;
 			seen.effectsPose = effectGameplay?.pose;
 			// The step's drawn poses (#1545), the twelfth argument; the

@@ -437,7 +437,7 @@ export function createCharacterEffects(
 	// holds, the same actor is pushed again and its time travels in the
 	// frame's clock table (actor-clock.ts). Keyed by the record that owns
 	// the visual, so a retired visual takes its entry with it.
-	const keptByPose = new WeakMap<object, { actor: CharacterActor; pose: CharacterActor["pose"] }>();
+	const keptByPose = new WeakMap<object, { actor: CharacterActor; pose: CharacterActor["pose"]; }>();
 	// The same, for an attached visual: its pose is rebuilt from its anchor
 	// each frame, so the anchor's values are what is compared, with the
 	// release fields that share the copy.
@@ -3930,49 +3930,49 @@ export function createCharacterEffects(
 								(command.released - (visualStarts.get( gid ) ?? visual.actor.time)) / period
 							) * period :
 							0;
-				const opacity = command?.opacity ?? family?.opacity ?? visual.actor.opacity;
-				const loop = command?.released !== undefined ? false : visual.actor.loop,
-					emissionEnd = command?.released !== undefined && command.loop ?
-						Math.max( 0, command.released - (visualStarts.get( gid ) ?? visual.actor.time) - cycle ) :
-						family?.end && family.stopEmission ?
-						Math.max( 0, family.end.at - (visualStarts.get( gid ) ?? visual.actor.time) ) :
-						undefined;
-				if ( !clocks ) {
-					result.push( {
-						...visual.actor,
-						pose,
-						time: Math.max( 0, elapsed - cycle ),
-						loop,
-						opacity,
-						emissionEnd
-					} );
-				} else {
-					// The pose is rebuilt from the anchor each frame; while
-					// its values and the release fields hold, only the time
-					// moves: the built actor is pushed again, its clock in
-					// the frame's table.
-					let kept = keptAttached.get( visual );
-					if (
-						!kept || kept.regionId !== pose.regionId || kept.x !== pose.x || kept.y !== pose.y ||
-						kept.z !== pose.z || kept.yaw !== pose.yaw || kept.opacity !== opacity ||
-						kept.loop !== loop || kept.emissionEnd !== emissionEnd
-					) {
-						kept = {
-							regionId: pose.regionId,
-							x: pose.x,
-							y: pose.y,
-							z: pose.z,
-							yaw: pose.yaw,
-							opacity,
+					const opacity = command?.opacity ?? family?.opacity ?? visual.actor.opacity;
+					const loop = command?.released !== undefined ? false : visual.actor.loop,
+						emissionEnd = command?.released !== undefined && command.loop ?
+							Math.max( 0, command.released - (visualStarts.get( gid ) ?? visual.actor.time) - cycle ) :
+							family?.end && family.stopEmission ?
+							Math.max( 0, family.end.at - (visualStarts.get( gid ) ?? visual.actor.time) ) :
+							undefined;
+					if ( !clocks ) {
+						result.push( {
+							...visual.actor,
+							pose,
+							time: Math.max( 0, elapsed - cycle ),
 							loop,
-							emissionEnd,
-							actor: { ...visual.actor, pose, time: 0, loop, opacity, emissionEnd }
-						};
-						keptAttached.set( visual, kept );
+							opacity,
+							emissionEnd
+						} );
+					} else {
+						// The pose is rebuilt from the anchor each frame; while
+						// its values and the release fields hold, only the time
+						// moves: the built actor is pushed again, its clock in
+						// the frame's table.
+						let kept = keptAttached.get( visual );
+						if (
+							!kept || kept.regionId !== pose.regionId || kept.x !== pose.x || kept.y !== pose.y ||
+							kept.z !== pose.z || kept.yaw !== pose.yaw || kept.opacity !== opacity ||
+							kept.loop !== loop || kept.emissionEnd !== emissionEnd
+						) {
+							kept = {
+								regionId: pose.regionId,
+								x: pose.x,
+								y: pose.y,
+								z: pose.z,
+								yaw: pose.yaw,
+								opacity,
+								loop,
+								emissionEnd,
+								actor: { ...visual.actor, pose, time: 0, loop, opacity, emissionEnd }
+							};
+							keptAttached.set( visual, kept );
+						}
+						clocks.set( kept.actor, { time: Math.max( 0, elapsed - cycle ) } );
+						result.push( kept.actor );
 					}
-					clocks.set( kept.actor, { time: Math.max( 0, elapsed - cycle ) } );
-					result.push( kept.actor );
-				}
 					for ( const auxiliary of visual.auxiliary ?? [] ) {
 						if ( auxiliary.expired || !ready( auxiliary.actor.model ) ) continue;
 						auxiliary.started ??= now;
@@ -3982,41 +3982,41 @@ export function createCharacterEffects(
 								period ?
 							Math.floor( Math.max( 0, end - auxiliary.started ) / period ) * period :
 							0;
-					const auxLoop = end === undefined,
-						auxEmissionEnd = end !== undefined ?
-							Math.max( 0, end - auxiliary.started - cycle ) :
-							undefined;
-					if ( !clocks ) {
-						result.push( {
-							...auxiliary.actor,
-							time: Math.max( 0, now - auxiliary.started - cycle ),
-							loop: auxLoop,
-							emissionEnd: auxEmissionEnd,
-							opacity: auxiliary.opacity
-						} );
-					} else {
-						let kept = keptAuxiliary.get( auxiliary );
-						if (
-							!kept || kept.loop !== auxLoop || kept.emissionEnd !== auxEmissionEnd ||
-							kept.opacity !== auxiliary.opacity
-						) {
-							kept = {
+						const auxLoop = end === undefined,
+							auxEmissionEnd = end !== undefined ?
+								Math.max( 0, end - auxiliary.started - cycle ) :
+								undefined;
+						if ( !clocks ) {
+							result.push( {
+								...auxiliary.actor,
+								time: Math.max( 0, now - auxiliary.started - cycle ),
 								loop: auxLoop,
 								emissionEnd: auxEmissionEnd,
-								opacity: auxiliary.opacity,
-								actor: {
-									...auxiliary.actor,
-									time: 0,
+								opacity: auxiliary.opacity
+							} );
+						} else {
+							let kept = keptAuxiliary.get( auxiliary );
+							if (
+								!kept || kept.loop !== auxLoop || kept.emissionEnd !== auxEmissionEnd ||
+								kept.opacity !== auxiliary.opacity
+							) {
+								kept = {
 									loop: auxLoop,
 									emissionEnd: auxEmissionEnd,
-									opacity: auxiliary.opacity
-								}
-							};
-							keptAuxiliary.set( auxiliary, kept );
+									opacity: auxiliary.opacity,
+									actor: {
+										...auxiliary.actor,
+										time: 0,
+										loop: auxLoop,
+										emissionEnd: auxEmissionEnd,
+										opacity: auxiliary.opacity
+									}
+								};
+								keptAuxiliary.set( auxiliary, kept );
+							}
+							clocks.set( kept.actor, { time: Math.max( 0, now - auxiliary.started - cycle ) } );
+							result.push( kept.actor );
 						}
-						clocks.set( kept.actor, { time: Math.max( 0, now - auxiliary.started - cycle ) } );
-						result.push( kept.actor );
-					}
 					}
 				}
 				for ( const gid of visualStarts.keys() ) if ( !active.has( gid ) ) visualStarts.delete( gid );

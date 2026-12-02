@@ -469,8 +469,20 @@ test("the portrait glow lane and the world lane keep separate emitter clocks in 
 	const shared = createModelEmission( () => sharedId-- ), sharedClocks = new Map();
 	shared.step( [ worldHolder ], 10, () => true, 8, undefined, sharedClocks );
 	shared.step( [ mannequin ], 10, () => true, 8, undefined, sharedClocks );
-	assert.equal( actorClock( defined( shared.step( [ worldHolder ], 11, () => true, 8, undefined, sharedClocks )[0] ), sharedClocks ).time, 0 );
-	assert.equal( actorClock( defined( shared.step( [ mannequin ], 11, () => true, 8, undefined, sharedClocks )[0] ), sharedClocks ).time, 0 );
+	assert.equal(
+		actorClock(
+			defined( shared.step( [ worldHolder ], 11, () => true, 8, undefined, sharedClocks )[0] ),
+			sharedClocks
+		).time,
+		0
+	);
+	assert.equal(
+		actorClock(
+			defined( shared.step( [ mannequin ], 11, () => true, 8, undefined, sharedClocks )[0] ),
+			sharedClocks
+		).time,
+		0
+	);
 	// The production wiring gives each lane its own owner over the shared
 	// allocator: stepped in frame order (world pass, then portrait pass),
 	// both emitters keep their ids and their clocks advance.
@@ -479,9 +491,13 @@ test("the portrait glow lane and the world lane keep separate emitter clocks in 
 	const worldLane = createModelEmission( allocate ), portraitLane = createModelEmission( allocate );
 	const worldClocks = new Map(), portraitClocks = new Map();
 	const worldFirst = defined( worldLane.step( [ worldHolder ], 10, () => true, 8, undefined, worldClocks )[0] );
-	const mannequinFirst = defined( portraitLane.step( [ mannequin ], 10, () => true, 8, undefined, portraitClocks )[0] );
+	const mannequinFirst = defined(
+		portraitLane.step( [ mannequin ], 10, () => true, 8, undefined, portraitClocks )[0]
+	);
 	const worldNext = defined( worldLane.step( [ worldHolder ], 11, () => true, 8, undefined, worldClocks )[0] );
-	const mannequinNext = defined( portraitLane.step( [ mannequin ], 11, () => true, 8, undefined, portraitClocks )[0] );
+	const mannequinNext = defined(
+		portraitLane.step( [ mannequin ], 11, () => true, 8, undefined, portraitClocks )[0]
+	);
 	assert.equal( worldNext.gid, worldFirst.gid );
 	assert.equal( actorClock( worldNext, worldClocks ).time, 1 );
 	assert.equal( mannequinNext.gid, mannequinFirst.gid );

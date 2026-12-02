@@ -92,7 +92,7 @@ takes its copy with it), never module state.
 ================
 */
 export function createRepublisher(): Republisher {
-	const copies = new WeakMap<CharacterActor, { changes: ActorChanges; copy: CharacterActor }>();
+	const copies = new WeakMap<CharacterActor, { changes: ActorChanges; copy: CharacterActor; }>();
 	return ( actor, changes, clocks ) => {
 		const held = copies.get( actor );
 		if ( held && sameChanges( held.changes, changes ) ) {

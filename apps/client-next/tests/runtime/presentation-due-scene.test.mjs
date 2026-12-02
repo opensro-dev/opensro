@@ -112,8 +112,14 @@ async function replay( rules ) {
 	// copies (clockShaped) count only on consecutive frames, since one
 	// rebuild on a changed input (a new appearance, a turned aim) is a
 	// copy by design and the churn is the violation.
-	let lastSource = new Map(), lastResolved = new Map(), clockShapedCount = 0, entrylessMoved = 0,
-		firstClockShaped = "", firstEntryless = "", clockShapedGids = new Set(), frameClockShaped = new Set();
+	let lastSource = new Map(),
+		lastResolved = new Map(),
+		clockShapedCount = 0,
+		entrylessMoved = 0,
+		firstClockShaped = "",
+		firstEntryless = "",
+		clockShapedGids = new Set(),
+		frameClockShaped = new Set();
 	const sources = sceneSources();
 	const harness = await createPresentationHarness( ROOT, sceneSession( SEED ), {
 		due: { appearance: counted( "appearance" ), motion: counted( "motion" ), record: counted( "record" ) },
@@ -243,8 +249,16 @@ test("on the invented scene, skipped resolves, decides and actor builds present 
 		assert.equal( run.rowsDiffer, -1, `renderer rows differ from frame ${run.rowsDiffer}` );
 		assert.deepEqual( run.broken, [] );
 	}
-	assert.equal( production.clockShapedCount, 0, `a producer built a copy that differs only in clocks (${production.firstClockShaped})` );
-	assert.equal( production.entrylessMoved, 0, `a producer republished without an entry while its clocks moved (${production.firstEntryless})` );
+	assert.equal(
+		production.clockShapedCount,
+		0,
+		`a producer built a copy that differs only in clocks (${production.firstClockShaped})`
+	);
+	assert.equal(
+		production.entrylessMoved,
+		0,
+		`a producer republished without an entry while its clocks moved (${production.firstEntryless})`
+	);
 	const { copies, clockCopies } = production.copies;
 	assert.ok(
 		clockCopies > (copies + clockCopies) * CLOCK_COPY_SHARE,

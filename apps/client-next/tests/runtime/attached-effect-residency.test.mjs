@@ -175,8 +175,19 @@ test("a live attached effect republishes its actor with its clock in the frame's
 		resources.poll();
 		const clocks = new Map();
 		actors = effects.step(
-			[ entity ], game, now, resources.ready, resources.duration, [], undefined, [ body ],
-			2, true, undefined, undefined, clocks
+			[ entity ],
+			game,
+			now,
+			resources.ready,
+			resources.duration,
+			[],
+			undefined,
+			[ body ],
+			2,
+			true,
+			undefined,
+			undefined,
+			clocks
 		);
 		resources.retainWanted( [] );
 		return clocks;
