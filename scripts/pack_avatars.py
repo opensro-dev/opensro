@@ -40,10 +40,10 @@ import sys
 import tempfile
 
 import alexandria_npcs as text_tables
-import avatar_archive
 import cap110_monsters
 import cap110_item_import as shared
 import cap110_items as items
+import child_outputs
 import import_vsro_alexandria as tables
 import mall_avatar_import as importer
 import pet_import as pets
@@ -53,6 +53,7 @@ import skilldata_enc as skill_tables
 import sro_pk2
 import later_tables
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT
+import pin_file
 
 SHARD_NAME = importer.AVATARS_SOURCE["shard"]
 TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
@@ -212,10 +213,13 @@ def export_text_row(row):
 # run_screen
 # ================
 def run_screen(mode, requests):
-	result = subprocess.run(
-		["node", str(REPO_ROOT / "scripts" / "analysis" / "avatar_model_screen.mjs"), mode],
-		input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
-	)
+	# The screen answers on stdout and writes no file, and reads only the
+	# requests on its stdin (avatar_model_screen.mjs reads fd 0).
+	with child_outputs.read_only(reads=()):
+		result = subprocess.run(
+			["node", str(REPO_ROOT / "scripts" / "analysis" / "avatar_model_screen.mjs"), mode],
+			input=json.dumps(requests), capture_output=True, text=True, encoding="utf-8", check=False
+		)
 	if result.returncode != 0:
 		raise ValueError(f"avatar model screen failed:\n{result.stderr}")
 	return json.loads(result.stdout)
@@ -581,7 +585,7 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 		entries["media/" + tables.TEXTDATA + name] = table_bytes(per_table[name])
 	output = Path(output)
 	output.parent.mkdir(parents=True, exist_ok=True)
-	avatar_archive.write_archive(output, entries)
+	pin_file.write_archive(output, entries)
 	return {
 		"format": "opensro-avatars-pack-v1", "portOnly": True,
 		"rows": len(final), "excluded": sorted(excluded, key=lambda entry: entry["code"]),

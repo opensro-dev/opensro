@@ -32,6 +32,7 @@ import { generatedPath } from "../../lib/generatedRoot.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { rebuildRoot } from "../world/paths.mjs";
 import { scriptKeys } from "./scriptReach.mjs";
+import { sourceText } from "./sourceText.mjs";
 
 // Static and dynamic imports with a relative specifier.
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\/[^"']+)["']/g;
@@ -198,7 +199,7 @@ async function walkClosure(
 		seen.set( file, ran );
 		const directory = path.dirname( file );
 		if ( file.endsWith( ".py" ) ) {
-			const text = await readFile( file, "utf8" );
+			const text = await sourceText( file );
 			for ( const match of text.matchAll( pythonImport ) ) {
 				for ( const module of python.get( `${match[1] ?? match[2]}.py` ) ?? [] ) {
 					pending.push( [ module, importsRun ] );
@@ -222,7 +223,7 @@ async function walkClosure(
 		}
 		if ( !file.endsWith( ".mjs" ) && !file.endsWith( ".js" ) ) continue;
 		// A script is walked in full: whatever names it ran it.
-		const source = (await readFile( file, "utf8" )).replace( COMMENTS, "" );
+		const source = (await sourceText( file )).replace( COMMENTS, "" );
 		for ( const match of source.matchAll( RELATIVE_IMPORT ) ) {
 			pending.push( [ path.resolve( directory, match[1] ), true ] );
 		}

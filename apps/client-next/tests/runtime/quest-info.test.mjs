@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 
 const load = relative => import( sourceFileUrl( path.join( root, relative ) ).href );
 const {
@@ -400,7 +401,7 @@ It now wraps onto two lines inside the field's columns, so every word
 shows and no ink passes the field's right edge.
 ================
 */
-test("a long link condition wraps onto two lines inside its field", () => {
+test( "a long link condition wraps onto two lines inside its field", { skip: nativeFontLayoutSkip() }, () => {
 	const condition = "Available Once. Link (2nd betting (Mamoje))";
 	const { f, step, scene } = armedQuestFixture( { SN_NC999: condition, SN_Q999: "Q", SN_NN999: "N" } );
 	try {
@@ -440,4 +441,4 @@ test("a long link condition wraps onto two lines inside its field", () => {
 	} finally {
 		f.dispose();
 	}
-});
+} );

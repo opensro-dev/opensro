@@ -32,6 +32,7 @@ import alexandria_npcs as text_tables
 import content_archive
 import import_vsro_alexandria as tables
 from prepare_client_resources import file_digest
+import pin_file
 
 AREAS_FORMAT = "opensro-content-areas-v1"
 SECTOR_EXTENSIONS = (".t", ".m", ".o", ".o2")
@@ -204,7 +205,7 @@ def pack(export_root, areas, output):
 	entries[content_archive.MANIFEST_ENTRY] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 	output = Path(output)
 	output.parent.mkdir(parents=True, exist_ok=True)
-	content_archive.write_archive(output, entries)
+	pin_file.write_archive(output, entries)
 	return {
 		"format": "opensro-content-pack-v1", "portOnly": True,
 		"areas": packed, "excludedAreas": excluded, "excludedRows": dropped_rows,

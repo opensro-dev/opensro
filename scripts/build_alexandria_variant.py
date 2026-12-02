@@ -55,6 +55,7 @@ from pathlib import Path
 
 # The steps are functions of their own modules, called by the runner: no
 # step runs code of this file, so its imports key none of them (#4251).
+import action_deadline  # noqa: E402
 import alexandria_map_tables  # noqa: E402
 import alexandria_npcs  # noqa: E402
 import area_music  # noqa: E402
@@ -68,7 +69,8 @@ import variant_gates  # noqa: E402
 import variant_settle  # noqa: E402
 import variant_stamp  # noqa: E402
 import variant_steps  # noqa: E402
-import build_progress  # noqa: E402
+import build_progress
+import extraction_lock  # noqa: E402
 import variant_reuse  # noqa: E402
 from build_parallelism import build_jobs  # noqa: E402
 from prepare_client_resources import write_atomically  # noqa: E402
@@ -124,11 +126,14 @@ def clear_content(variant, native):
 # ================
 # build_variant
 # ================
-def build_variant(vsro_root, native, variant, imported_root=None, force=False, explain=False):
+def build_variant(vsro_root, native, variant, imported_root=None, force=False, explain=False, control=None):
 	"""
 	Make the variant's extracted/ tree; returns its manifest. explain only
 	prints which steps a build would rerun and why, and changes nothing.
+	control (BuildControl) carries the action budget, the step to stop
+	after, whether a checkpoint must be resumed and the step to profile.
 	"""
+	control = control or BuildControl()
 	imported = Path(imported_root) if imported_root else native / stage1.OUTPUT_FOLDER
 	# Stage 1 of this build hashed these archives minutes ago (#3590); an
 	# unchanged file with today's pinned digest is not hashed again.
@@ -174,6 +179,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	runner = variant_steps.Runner(
 		variant, variant_stamp.source_roots(native, imported, vsro_root, variant, os.environ)
 	)
+	runner.budget, runner.stop_after, runner.profile = control.budget, control.step, control.profile
 	got: dict = {}
 	runner.register(
 		"base", variant_base.build_base, (vsro_root, native, imported, out, regions, stage_manifest),
@@ -279,17 +285,22 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		roots=(later,) if later else ()
 	)
 
+	control.budget.arm("start")
 	runner.load({
 		"native": str(Path(native).resolve()),
 		"imported": str(Path(imported).resolve()),
 		"vsro": str(Path(vsro_root).resolve()),
 		"variant": str(Path(variant).resolve()),
 	})
+	if control.resume and not runner.resumed:
+		raise SystemExit(f"--resume: {variant} holds no checkpoint of a stopped build with these arguments")
 	if explain:
 		for name, verdict in runner.explain():
 			log(f"step {name}: {verdict}")
+		control.budget.disarm()
 		return None
 	runner.begin(force)
+	control.budget.disarm()
 	if runner.fresh:
 		# A build with no usable journal lays the variant down from
 		# nothing, as it always did.
@@ -411,8 +422,24 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# The journal lands only with the manifest it describes: a build that
 	# died anywhere above leaves the previous journal (and its tree) the
 	# record, so the next build replays or reruns from it.
+	control.budget.arm("finish")
 	runner.finish()
+	control.budget.disarm()
 	return manifest
+
+
+# ================
+# BuildControl
+#
+# How one invocation drives the steps (main's --budget, --step, --resume
+# and --profile-phase): a budget each action must keep, the step to stop
+# after, whether a stopped build's checkpoint must be there to resume,
+# and the step (or "start") to profile.
+# ================
+class BuildControl:
+	def __init__(self, budget=None, step=None, resume=False, profile=None):
+		self.budget = budget or build_progress.Budget(None)
+		self.step, self.resume, self.profile = step, resume, profile
 
 
 # ================
@@ -423,6 +450,14 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 # passes for each store's official stock; on asks for the port's own
 # degree goods.
 # ================
+def control_of(args) -> BuildControl:
+	budget = getattr(args, "_budget", None)
+	if budget is None:
+		budget = build_progress.Budget(args.budget)
+		args._budget = budget
+	return BuildControl(budget, args.step, args.resume, args.profile_phase)
+
+
 def port_stock_enabled(environ=None):
 	return build_env.switch(PORT_STOCK_FLAG, environ)
 
@@ -439,11 +474,14 @@ def port_stock_enabled(environ=None):
 # ================
 def stamped_build(args, vsro_root, imported, variant):
 	phases = build_progress.Phases("variant")
+	control = control_of(args)
 	# Same code, flags and sources as the last successful build of this
 	# tree, and the tree untouched since: nothing to do (variant_stamp.py).
 	phases.enter("inputs")
+	control.budget.arm("inputs")
 	inputs = variant_stamp.read_inputs(EXTRACTED_ROOT, imported, vsro_root, variant)
 	stale = ["--force"] if args.force else variant_stamp.stale_parts(variant, inputs, (VARIANT_MANIFEST,) + LINKED_FILES)
+	control.budget.disarm()
 	phases.done()
 	if not stale:
 		log(f"unchanged since the last build of {variant}; skipped (pass --force to rebuild)")
@@ -451,13 +489,25 @@ def stamped_build(args, vsro_root, imported, variant):
 	log(f"rebuilding: {', '.join(stale[:8])}{' ...' if len(stale) > 8 else ''}")
 	variant_stamp.clear_stamp(variant)
 	phases.enter("steps")
-	manifest = build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, force=args.force)
+	try:
+		manifest = build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, force=args.force, control=control)
+	except variant_steps.StepReached as reached:
+		phases.done()
+		log(f"stopped after step {reached} as --step asked; the next build resumes after it")
+		return None
 	# Files the rebuild left byte-identical get their old mtime back, so the
 	# asset build's (size, mtime) caches still hit (variant_settle.py).
 	phases.enter("settle")
-	settled = variant_settle.settle(variant, build_jobs())
-	log(f"settle: {settled['files']} files, {settled['restored']} unchanged kept their time, "
-		f"{settled['changed']} changed, {settled['unread']} matched unread")
+	# The runner's finish settled every path its steps, replays, repairs
+	# and rollbacks moved. A second pass runs only when the directory check
+	# finds a folder that moved since (a write outside the runner).
+	moved = variant_settle.quick_difference(variant)
+	if moved is None:
+		log("settle: the runner's ledger covers the tree")
+	else:
+		settled = variant_settle.settle(variant, build_jobs(), changed=())
+		log(f"settle ({moved}): {settled['files']} files in {settled['folders']} folders settled, "
+			f"{settled['restored']} unchanged kept their time, {settled['changed']} changed, {settled['unread']} matched unread")
 	# Stamped with what the build read before it started; a source that
 	# moved under it leaves no stamp, so the next run rebuilds.
 	phases.enter("stamp")
@@ -480,7 +530,17 @@ def main():
 		"--explain", action="store_true",
 		help="print which steps a build would rerun and which key part moved; builds nothing (seconds)"
 	)
+	parser.add_argument(
+		"--action-deadline", type=float, default=None, metavar="SECONDS",
+		help="stop the build when one step runs longer (performance smokes: 5); default none, or "
+		"SRO_ACTION_DEADLINE_S; a cold rehearsal passes its own longer value (action_deadline.py)"
+	)
+	parser.add_argument("--budget", type=float, help="seconds each action (start, a step, finish) may take; one that overruns stops the build")
+	parser.add_argument("--step", help="stop once this step is committed; the next build resumes after it")
+	parser.add_argument("--resume", action="store_true", help="refuse unless a stopped build's checkpoint is there to resume")
+	parser.add_argument("--profile-phase", help="profile one step by name and print where its time went")
 	args = parser.parse_args()
+	action_deadline.configure(args.action_deadline)
 	if not stage1.flag_enabled():
 		raise SystemExit(f"{stage1.FLAG_ENV} is not on. Alexandria is port-only, not native.")
 	if not args.vsro_root:
@@ -491,12 +551,21 @@ def main():
 	vsro_root = Path(args.vsro_root)
 	imported = Path(args.imported_root) if args.imported_root else EXTRACTED_ROOT / stage1.OUTPUT_FOLDER
 	if args.explain:
-		build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, explain=True)
+		build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, explain=True, control=control_of(args))
 		return
 	# Every second of the build sits inside a named span, and a long one
 	# says it is alive (#4337, blind spots B3/B4).
-	with build_progress.Heartbeat():
-		manifest = stamped_build(args, vsro_root, imported, variant)
+	try:
+		# The outdoor builder reads <variant>/extracted under this lock;
+		# it never sees a half-rebuilt tree (#4337, PM point 1).
+		with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
+			manifest = stamped_build(args, vsro_root, imported, variant)
+	except KeyboardInterrupt:
+		if not control_of(args).budget.expired:
+			raise
+		# The budget named the action and its phase as it fired; the
+		# step's transaction was discarded on the way out.
+		raise SystemExit(build_progress.BUDGET_EXIT)
 	if manifest is None:
 		return
 	log(f"tile remap {manifest['tileRemap']}, {manifest['mapFilesAdded']} map files, {manifest['dataFilesAdded']} data files")

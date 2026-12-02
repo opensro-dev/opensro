@@ -34,22 +34,6 @@ PIN_FILE = "content_archive_pins.json"
 MANIFEST_ENTRY = "manifest.json"
 TABLES_PREFIX = "tables/"
 AREAS_PREFIX = "areas/"
-ZIP_TIME = (1980, 1, 1, 0, 0, 0)
-
-
-# ================
-# write_archive
-#
-# Sorted entries at a fixed timestamp, so packing the same export twice
-# yields the same sha256.
-# ================
-def write_archive(path, entries):
-	with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-		for name in sorted(entries):
-			info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
-			info.compress_type = zipfile.ZIP_DEFLATED
-			info.create_system = 0
-			archive.writestr(info, entries[name])
 
 
 # ================

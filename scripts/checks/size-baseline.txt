@@ -44,5 +44,10 @@ apps/server/internal/game/action/runtime.go # the action Runtime state owner: on
 apps/server/internal/game/enterworld/skilltimedeffect.go # one timed-effect program owner: the type, the compiler and every tag's admission share one complete-program contract; a split would divide the compiler from the tag rules it reads
 apps/server/internal/game/quest/runtime.go # one quest-runtime owner: definition lookup, acceptance, NPC option projection and the reward transaction share the character door and the active-quest list; the per-programme composition rows (acceptance grants, grant-day stamps, offer and re-grant hooks) join their programmes here, with no responsibility boundary inside the transaction owner
 scripts/build/shared/cifRuntimeImageCatalog.mjs # not yet analysed; split on its responsibility boundaries when formatted
+scripts/build/world/buildOutdoorWorldRegionResources.mjs # one builder owner: region build/restore/reuse, routing publication and the production loader share the publication lock, the records cache and the per-run reference cache in one call order; split on the routing/loader boundary when next touched
+scripts/build/world/outdoorRegionLedger.mjs # one action-store owner: the SQLite records, CAS blobs, publication lock and the identity/stale analysis read each other's rows in one transaction shape; split on the store/identity boundary when next touched
+scripts/build/world/outdoorSharedStores.mjs # one shared-store owner: the object-usage aggregate, sector hashes and placement counts share one transactional delta; split on the aggregate/geometry boundary when next touched
+scripts/test/python/test_variant_steps.py # test file for the variant step runner; split with the runner's next real boundary
+scripts/variant_steps.py # one variant-step runner: the journal digests, portable records and Runner share one current/stale/replay contract; split on the journal/runner boundary when next touched
 
 apps/client-next/src/engine/runtime/renderer/renderer.ts # GPU lifetime and ordered frame closure share one cohesive owner; splitting requires new mutable state plumbing.

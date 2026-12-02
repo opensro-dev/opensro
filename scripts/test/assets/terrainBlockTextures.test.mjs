@@ -14,7 +14,8 @@ loads), so fixtures never touch the real cache or published tree.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -200,116 +201,196 @@ test("terrain containers ship the authored levels only, verbatim", async () => {
 	}
 });
 
-test("a persisted tile ledger without recorded references is discarded, not trusted", async () => {
-	// The ledger-hit path the review named: a ledger whose tiles do not
-	// record the bundle's reference cannot be checked against the probe.
-	// Version 4 records it, version 5 adds each region's named paths, version
-	// 6 each region's input digest, version 7 each region's stat signature
-	// and the whole-set key; older ledgers are refused and re-read.
+test("tile records come from committed region records; a legacy ledger alone vouches for nothing", async () => {
+	// The ledger-hit path the review named: tiles are trusted only from
+	// a committed per-region record (outdoorRegionLedger.mjs). The old
+	// single-file ledgers (v3-v8) are migration evidence for the builder,
+	// never a tile source: a tree holding only one reads as empty here.
 	const { readTerrainTileLedger } = await import( "../../build/world/buildOutdoorWorldRegionResources.mjs" );
-	const ledgerDir = path.join( generatedRoot, "intermediate" );
-	await mkdir( ledgerDir, { recursive: true } );
-	await writeFile(
-		path.join( ledgerDir, "outdoor-terrain-tiles.json" ),
-		JSON.stringify( { version: 3, regions: { "27024": [ { ddjFileName: "x.ddj", sourcePath: "y" } ] } } )
+	const { closeOutdoorActionStore, commitRegionRecord } = await import(
+		"../../build/world/outdoorRegionLedger.mjs"
 	);
-	const stale = await readTerrainTileLedger();
-	assert.equal( stale.size, 0, "a v3 ledger is ignored" );
-	await writeFile(
-		path.join( ledgerDir, "outdoor-terrain-tiles.json" ),
-		JSON.stringify( {
-			version: 4,
-			regions: { "27024": [ { ddjFileName: "x.ddj", sourcePath: "y", imagePublicPath: "/z.png" } ] }
-		} )
-	);
-	assert.equal( (await readTerrainTileLedger()).size, 0, "a v4 ledger without named paths is ignored" );
-	await writeFile(
-		path.join( ledgerDir, "outdoor-terrain-tiles.json" ),
-		JSON.stringify( {
-			version: 5,
-			regions: { "27024": [ { ddjFileName: "x.ddj", sourcePath: "y", imagePublicPath: "/z.png" } ] },
-			references: { "27024": [ "/z.png" ] }
-		} )
-	);
-	assert.equal( (await readTerrainTileLedger()).size, 0, "a v5 ledger without input digests is ignored" );
-	await writeFile(
-		path.join( ledgerDir, "outdoor-terrain-tiles.json" ),
-		JSON.stringify( {
-			version: 6,
-			regions: { "27024": [ { ddjFileName: "x.ddj", sourcePath: "y", imagePublicPath: "/z.png" } ] },
-			references: { "27024": [ "/z.png" ] },
-			inputs: { "27024": "digest" }
-		} )
-	);
-	assert.equal( (await readTerrainTileLedger()).size, 0, "a v6 ledger without stat signatures is ignored" );
-	await writeFile(
-		path.join( ledgerDir, "outdoor-terrain-tiles.json" ),
-		JSON.stringify( {
-			version: 7,
-			regions: { "27024": [ { ddjFileName: "x.ddj", sourcePath: "y", imagePublicPath: "/z.png" } ] },
-			references: { "27024": [ "/z.png" ] },
-			inputs: { "27024": "digest" },
-			inputStats: { "27024": "1:2:3:4" }
-		} )
-	);
-	const fresh = await readTerrainTileLedger();
-	assert.equal( fresh.size, 1, "a v7 ledger is read" );
+	const recordsRoot = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-tiles-" ) );
+	try {
+		assert.equal( (await readTerrainTileLedger( recordsRoot )).size, 0, "no records, no tiles" );
+		await commitRegionRecord( recordsRoot, {
+			id: "27024",
+			builderHash: "builder-a",
+			inputDigest: "digest",
+			signature: "1:2:3:4",
+			sharedDigest: "shared",
+			outputSha256: "0".repeat( 64 ),
+			outputSize: 1,
+			outputMtimeMs: 1,
+			tiles: [ { ddjFileName: "x.ddj", sourcePath: "y", imagePublicPath: "/z.png" } ],
+			references: [ "/z.png" ]
+		} );
+		const fresh = await readTerrainTileLedger( recordsRoot );
+		assert.equal( fresh.size, 1, "a committed record's tiles are read" );
+		assert.equal( fresh.get( "27024" )[0].imagePublicPath, "/z.png" );
+	} finally {
+		closeOutdoorActionStore( recordsRoot );
+		await rm( recordsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+	}
 });
 
 test("a region whose inputs changed since its build is stale; one whose inputs match is not", async () => {
 	// 11-17: an import renumbered Baghdad's objects (.o2 and navmesh) after its
 	// bundle was built; reuse kept the old bundle and the client failed with
 	// "Missing navigation BSR 2631". The recorded input digest must notice.
-	const { findStaleOutdoorRegions, outdoorRegionInputDigest, outdoorSharedInputDigest } = await import(
+	const { findStaleOutdoorRegions, outdoorRegionInputDigest } = await import(
 		"../../build/world/buildOutdoorWorldRegionResources.mjs"
 	);
-	const { outdoorInputSetKey, outdoorRegionInputSignature } = await import(
-		"../../build/world/outdoorRegionLedger.mjs"
-	);
+	const {
+		closeOutdoorActionStore,
+		commitRegionRecord,
+		commitSectorUsage,
+		commitSharedRecord,
+		outdoorBuilderHash,
+		outdoorInputSetKey,
+		outdoorRegionInputSignature,
+		outdoorSharedScopeDigest,
+		prepareRegionSharedContext,
+		regionSharedDigest,
+		writeOutdoorSetRecord
+	} = await import( "../../build/world/outdoorRegionLedger.mjs" );
+	const { contentDigestOfFileSet } = await import( "../../build/world/outdoorSharedStores.mjs" );
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-inputs-" ) );
+	const recordsRoot = path.join( extracted, "records" );
+	const fixturePublicRoot = path.join( extracted, "public" );
 	try {
 		const mapRoot = path.join( extracted, "Map_extracted" );
 		await mkdir( path.join( mapRoot, "87" ), { recursive: true } );
 		await mkdir( path.join( extracted, "Data_extracted", "navmesh" ), { recursive: true } );
-		await writeFile( path.join( mapRoot, "object.ifo" ), "catalog v1" );
+		const objectInfoPath = path.join( mapRoot, "object.ifo" );
+		const catalogV1 = 'JMXVOBJI1000\n1\n7 0x1 "res/fixture.bsr"\n';
+		const catalogV2 = 'JMXVOBJI1000\n1\n8 0x1 "res/fixture.bsr"\n';
+		await writeFile( objectInfoPath, catalogV1 );
 		await writeFile( path.join( mapRoot, "tile2d.ifo" ), "tiles" );
 		const sector = {
 			id: "0x575a",
+			sectorX: 90,
+			sectorY: 87,
 			mapBasePath: path.join( mapRoot, "87", "90" ),
 			navmeshPath: path.join( extracted, "Data_extracted", "navmesh", "nv_575a.nvm" )
 		};
 		for ( const ext of [ ".m", ".t", ".o2" ] ) await writeFile( sector.mapBasePath + ext, "sector " + ext );
 		await writeFile( sector.navmeshPath, "navmesh ids 2600" );
+		const builderHash = await outdoorBuilderHash( extracted );
 
-		const shared = await outdoorSharedInputDigest( extracted );
-		const built = await outdoorRegionInputDigest( sector, shared );
-		const signature = await outdoorRegionInputSignature( sector );
-		await mkdir( path.join( generatedRoot, "intermediate" ), { recursive: true } );
-		await writeFile(
-			path.join( generatedRoot, "intermediate", "outdoor-terrain-tiles.json" ),
+		// The shared stores as their producers commit them: published
+		// bytes plus the SQLite records naming those bytes' hashes.
+		// The region identity below is the per-region subset identity
+		// (prepareRegionSharedContext), never a world-global digest.
+		const objectIndexPath = "/assets/world/outdoor/object-resources.json";
+		const sharedRenderPath = "/assets/world/outdoor/shared-render-resources.json";
+		const indexBytes = Buffer.from(
 			JSON.stringify( {
-				version: 7,
-				regions: {},
-				references: {},
-				inputs: { [sector.id]: built },
-				inputStats: { [sector.id]: signature },
-				setKey: outdoorInputSetKey( shared, new Map( [ [ sector.id, signature ] ] ) ),
-				sharedDigest: shared
-			} )
+				format: "sro-world-object-resource-index",
+				version: 1,
+				bsr: [],
+				materialSets: [],
+				meshFiles: []
+			} ),
+			"utf8"
 		);
-		const check = () => findStaleOutdoorRegions( { extractedRoot: extracted, sectors: [ sector ], jobs: 1 } );
+		for (
+			const [publicPath, bytes] of [ [ objectIndexPath, indexBytes ], [ sharedRenderPath, Buffer.from( "{}" ) ] ]
+		) {
+			const file = publicPathToFile( publicPath, fixturePublicRoot );
+			await mkdir( path.dirname( file ), { recursive: true } );
+			await writeFile( file, bytes );
+		}
+		const fingerprint = async ( publicPath ) => {
+			const file = publicPathToFile( publicPath, fixturePublicRoot );
+			const info = await stat( file );
+			return {
+				path: publicPath,
+				sha256: sha256Hex( await readFile( file ) ),
+				size: info.size,
+				mtimeMs: info.mtimeMs
+			};
+		};
+		commitSharedRecord( recordsRoot, {
+			kind: "object-index",
+			builderHash,
+			inputDigest: sha256Hex( Buffer.from(
+				`${await contentDigestOfFileSet( [ objectInfoPath ], extracted )}\0${sha256Hex( Buffer.from( "[]" ) )}`,
+				"utf8"
+			) ),
+			outputSha256: sha256Hex( indexBytes ),
+			references: [ await fingerprint( objectIndexPath ) ]
+		} );
+		commitSharedRecord( recordsRoot, {
+			kind: "render-assets",
+			builderHash,
+			inputDigest: await contentDigestOfFileSet( [], extracted ),
+			outputSha256: sha256Hex( Buffer.from( "{}" ) ),
+			references: [ await fingerprint( sharedRenderPath ) ]
+		} );
+		// The sector places nothing: its usage row (keyed by the .o2
+		// content hash, as the collector writes it) is empty.
+		commitSectorUsage( recordsRoot, sector.id, {
+			signature: `${builderHash}:${sha256Hex( await readFile( `${sector.mapBasePath}.o2` ) )}`,
+			ids: []
+		} );
+
+		const sharedContext = await prepareRegionSharedContext(
+			recordsRoot,
+			extracted,
+			fixturePublicRoot,
+			[ sector ],
+			builderHash
+		);
+		const regionShared = regionSharedDigest( sharedContext, sector.id );
+		assert.ok( regionShared, "the fixture sector has a shared dependency identity" );
+		const built = await outdoorRegionInputDigest( sector, regionShared );
+		const signature = await outdoorRegionInputSignature( sector );
+		const bundlePath = publicPathToFile( "/assets/world/outdoor/regions/region-575a.json", fixturePublicRoot );
+		await mkdir( path.dirname( bundlePath ), { recursive: true } );
+		await writeFile( bundlePath, "sector bundle" );
+		const bundleInfo = await stat( bundlePath );
+		await commitRegionRecord( recordsRoot, {
+			id: sector.id,
+			builderHash,
+			inputDigest: built,
+			signature,
+			sharedDigest: regionShared,
+			outputSha256: createHash( "sha256" ).update( "sector bundle" ).digest( "hex" ),
+			outputSize: bundleInfo.size,
+			outputMtimeMs: bundleInfo.mtimeMs,
+			tiles: [],
+			references: []
+		} );
+		const sharedScope = outdoorSharedScopeDigest( sharedContext, [ sector.id ] );
+		await writeOutdoorSetRecord( recordsRoot, {
+			builderHash,
+			sharedDigest: sharedScope,
+			setKey: outdoorInputSetKey( builderHash, sharedScope, new Map( [ [ sector.id, signature ] ] ) )
+		} );
+		const check = () =>
+			findStaleOutdoorRegions( {
+				extractedRoot: extracted,
+				sectors: [ sector ],
+				jobs: 1,
+				recordsRoot,
+				publicRoot: fixturePublicRoot
+			} );
 		assert.deepEqual( await check(), [], "unchanged inputs are current" );
 
 		await writeFile( sector.navmeshPath, "navmesh ids 2631" );
 		assert.deepEqual( await check(), [ sector.id ], "a renumbered navmesh makes the region stale" );
 		await writeFile( sector.navmeshPath, "navmesh ids 2600" );
 
-		await writeFile( path.join( mapRoot, "object.ifo" ), "catalog v2" );
-		assert.deepEqual( await check(), [ sector.id ], "a changed object catalog makes every region stale" );
-		assert.notEqual( await outdoorSharedInputDigest( extracted ), shared );
+		// A changed object catalog names no region: no region's
+		// consumed subset includes the catalog itself. The shared-store
+		// gate owns the catalog's freshness, and the production load
+		// below refuses through it.
+		await writeFile( objectInfoPath, catalogV2 );
+		assert.deepEqual( await check(), [], "a changed object catalog names no region by itself" );
 
-		// The production resource build loads the outdoor group through the
-		// same check: a stale region refuses the load, a current one passes.
+		// The production resource build loads the outdoor group through
+		// the same gates the publisher applies.
 		const { loadOutdoorWorldRegionResourceGroup, OUTDOOR_WORLD_AREA } = await import(
 			"../../build/world/buildOutdoorWorldRegionResources.mjs"
 		);
@@ -320,9 +401,17 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 				format: "sro-world-region-index",
 				version: 2,
 				area: OUTDOOR_WORLD_AREA,
+				regionSize: 1920,
+				seedRegionId: "0x0000",
 				bundleLayout: "one-region-per-bundle",
 				deliveryMode: "prebuilt",
-				regions: []
+				regions: [ {
+					id: "0x575a",
+					sectorX: 90,
+					sectorY: 87,
+					seedRegionId: "0x575a",
+					bundlePublicPath: "/assets/world/outdoor/regions/region-575a.json"
+				} ]
 			} )
 		);
 		const load = () =>
@@ -330,16 +419,16 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 				indexPath,
 				jobs: 1,
 				extractedRoot: extracted,
-				sectors: [ sector ]
+				sectors: [ sector ],
+				recordsRoot,
+				publicRoot: fixturePublicRoot
 			} );
-		await assert.rejects(
-			load(),
-			/built from other inputs than the variant holds.*pnpm assets build world-outdoor/s
-		);
-		await writeFile( path.join( mapRoot, "object.ifo" ), "catalog v1" );
+		await assert.rejects( load(), /Outdoor shared object store is stale/ );
+		await writeFile( objectInfoPath, catalogV1 );
 		assert.equal( (await load())?.incompleteBundleCount, 0, "a current region loads" );
 	} finally {
-		await rm( extracted, { recursive: true, force: true } );
+		closeOutdoorActionStore( recordsRoot );
+		await rm( extracted, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 	}
 });
 

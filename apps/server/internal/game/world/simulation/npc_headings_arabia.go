@@ -23,6 +23,10 @@ column. Two sources, marked per row:
 The heading word is the native yaw convention (atan2(dz, dx) over the full
 circle, headingWordFromDelta). Join by codename and exact position, as the
 other tables do; a key no later rebuild produces simply stops matching.
+Keys carry float32 tenths rounded half away from zero (npcHeadingTenth):
+a placement on a half tenth (1802.25, -313.25) keys at the farther tenth,
+and a regeneration that rounds half to even loses exactly those rows
+(#5002).
 
 ===========================================================================
 */
@@ -47,7 +51,7 @@ var arabiaNPCHeadings = map[npcHeadingKey]uint16{
 	{"NPC_AR_COMMERCE2", 22363, 8458, -3200, 9996}:                40959, // ISRO-R
 	{"NPC_AR_ESHARK", 22107, 1269, -4333, 14737}:                  14563, // ISRO-R
 	{"NPC_AR_FARMER1", 22357, 19149, -2, 12865}:                   29126, // ISRO-R
-	{"NPC_AR_FARMER2", 22357, 18022, -1, 12435}:                   16383, // ISRO-R
+	{"NPC_AR_FARMER2", 22357, 18023, -1, 12435}:                   16383, // ISRO-R
 	{"NPC_AR_FARMER3", 22869, 18516, 0, 12628}:                    49151, // ISRO-R
 	{"NPC_AR_FOUAD", 22875, 9721, -4306, 5487}:                    45510, // ISRO-R
 	{"NPC_AR_GUILD", 22107, 256, -4333, 17290}:                    49151, // ISRO-R
@@ -76,7 +80,7 @@ var arabiaNPCHeadings = map[npcHeadingKey]uint16{
 	{"NPC_AR_SPECIAL_INVESTIGATION_1", 20050, 2809, -7308, 14894}: 0,     // ISRO-R
 	{"NPC_AR_SPECIAL_INVESTIGATION_2", 20828, 8433, -1955, 15131}: 32767, // ISRO-R
 	{"NPC_AR_SPECIAL_SOLDIER_1", 22101, 3228, 0, 9288}:            6371,  // ISRO-R
-	{"NPC_AR_SPECIAL_SOLDIER_10", 18769, 13831, -3132, 6958}:      0,     // ISRO-R
+	{"NPC_AR_SPECIAL_SOLDIER_10", 18769, 13831, -3133, 6958}:      0,     // ISRO-R
 	{"NPC_AR_SPECIAL_SOLDIER_12", 21594, 10217, -3229, 12998}:     16383, // ISRO-R
 	{"NPC_AR_SPECIAL_SOLDIER_13", 21594, 11068, -3315, 13113}:     16383, // ISRO-R
 	{"NPC_AR_SPECIAL_SOLDIER_14", 21079, 6060, -3245, 2493}:       0,     // ISRO-R

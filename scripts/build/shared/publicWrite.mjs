@@ -148,7 +148,7 @@ export async function copyIntoPublicTree( source, target, options = {} ) {
 		if ( sourceBytes.equals( targetBytes ) ) {
 			cache.noteFileBytes( source, sourceStat, sourceBytes );
 			cache.noteFileBytes( target, targetStat, targetBytes );
-			claimPublicFile( target );
+			claimPublicFile( target, targetBytes );
 			return;
 		}
 	}
@@ -169,7 +169,7 @@ export async function writeIntoPublicTree( target, bytes ) {
 		await mkdir( path.dirname( target ), { recursive: true } );
 		await writeFile( target, bytes );
 	}
-	claimPublicFile( target );
+	claimPublicFile( target, bytes );
 }
 
 /*
@@ -185,5 +185,5 @@ export function writeIntoPublicTreeSync( target, bytes ) {
 		mkdirSync( path.dirname( target ), { recursive: true } );
 		writeFileSync( target, bytes );
 	}
-	claimPublicFile( target );
+	claimPublicFile( target, asBuffer( bytes ) );
 }

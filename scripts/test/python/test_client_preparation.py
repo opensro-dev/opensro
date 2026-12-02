@@ -22,6 +22,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 import prepare_client_resources as prepare  # noqa: E402
@@ -147,6 +148,61 @@ class ReaderTests(unittest.TestCase):
 	def test_refuses_another_signature(self):
 		with self.assertRaisesRegex(ValueError, "signature"):
 			sro_pk2.read_directory(b"not an archive".ljust(4096, b"\0"))
+
+
+def nested_archive(name=b"Inner.txt"):
+	"""A root folder holding one subfolder (its own directory block) with one file."""
+	builder = ArchiveBuilder()
+	root = builder.folder([])
+	inner = builder.folder([(sro_pk2.ENTRY_FILE, name, *builder.add_payload(b"payload"))])
+	builder.blocks[root] = [(sro_pk2.ENTRY_FOLDER, b"Folder", inner, 0)]
+	return builder.build()
+
+
+class KeptWalkTests(unittest.TestCase):
+	"""#4337: a directory is walked once for the same directory bytes, in a process and across builds."""
+
+	def setUp(self):
+		sro_pk2._walks.clear()
+		self.addCleanup(sro_pk2._walks.clear)
+		self.cache = self.enterContext(tempfile.TemporaryDirectory())
+		self.enterContext(mock.patch.dict(os.environ, {"SRO_SHARED_CACHE_ROOT": self.cache}))
+		self.walk = self.enterContext(mock.patch.object(sro_pk2, "walk_directory", wraps=sro_pk2.walk_directory))
+
+	def entries(self, data):
+		return [(entry.path, entry.offset, entry.size) for entry in sro_pk2.read_directory(data)]
+
+	def test_the_same_directory_is_walked_once(self):
+		data = nested_archive()
+		first = sro_pk2.read_directory(data)
+		walked = [(entry.path, entry.offset, entry.size) for entry in first]
+		first[0].offset = 0
+		self.assertEqual(self.entries(bytes(data)), walked, "a caller's edit stays in its own entries")
+		self.assertEqual(self.walk.call_count, 1)
+
+	def test_a_changed_inner_block_is_walked_again(self):
+		# Same length and the same root block: only the subfolder's block moved.
+		self.assertEqual(self.entries(nested_archive(b"Inner.txt")), [("Folder/Inner.txt", 5376, 7)])
+		self.assertEqual(self.entries(nested_archive(b"Other.txt")), [("Folder/Other.txt", 5376, 7)])
+		self.assertEqual(self.walk.call_count, 2)
+
+	def test_a_later_build_reads_the_shared_walk_and_never_trusts_a_bad_one(self):
+		data = nested_archive()
+		with mock.patch.object(sro_pk2, "DIRECTORY_CACHE_MIN_ENTRIES", 1):
+			walked = self.entries(data)
+			sro_pk2._walks.clear()
+			self.assertEqual(self.entries(data), walked)
+			self.assertEqual(self.walk.call_count, 1, "a new process read the shared walk")
+			[record] = Path(self.cache).rglob("*.json")
+			for bad in (b"not json", b'{"blocks": [[256, "' + b"0" * 64 + b'"]], "files": []}'):
+				record.write_bytes(bad)
+				sro_pk2._walks.clear()
+				self.assertEqual(self.entries(data), walked)
+		self.assertEqual(self.walk.call_count, 3)
+
+	def test_a_small_directory_stays_out_of_the_shared_cache(self):
+		self.entries(nested_archive())
+		self.assertEqual(list(Path(self.cache).rglob("*.json")), [])
 
 
 class ExtractionTests(unittest.TestCase):

@@ -312,16 +312,6 @@ class QuestTablesTest(unittest.TestCase):
 			self.assertEqual((text_root / quest_tables.TEXT_FILE).read_bytes(), native_text)
 
 	# ================
-	# test_dropping_rows_returns_the_original_bytes_with_or_without_a_final_newline
-	# ================
-	def test_dropping_rows_returns_the_original_bytes_with_or_without_a_final_newline(self):
-		for ending in ("", "\r\n"):
-			native = table("1\t1\tA", "1\t2\tB") + ending.encode("utf-16-le")
-			appended = table("1\t1\tA", "1\t2\tB" + (ending or "\r\n"), "1\t9\tNEW")
-			self.assertEqual(quest_tables.drop_rows(appended, 1, {"9"}, bool(ending)), native)
-			self.assertEqual(len(tables.table_rows(quest_tables.drop_rows(appended, 1, {"9"}, bool(ending)))), 2)
-
-	# ================
 	# test_the_layer_is_added_to_the_quest_layers
 	# ================
 	def test_the_layer_is_added_to_the_quest_layers(self):

@@ -18,7 +18,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
+import { FEW_ROOTS, STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
 
 const rebuildRoot = path.resolve( "." );
 
@@ -115,7 +115,7 @@ test("resource fingerprint covers the code the build runs outside scripts/build"
 });
 
 test("a pack-layout baseline changes the resource fingerprint", async ( t ) => {
-	const before = await treeFingerprint();
+	const before = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
 	const saved = process.env.SRO_ASSET_PACK_BASELINE;
 	t.after( () => {
 		if ( saved === undefined ) delete process.env.SRO_ASSET_PACK_BASELINE;
@@ -123,7 +123,7 @@ test("a pack-layout baseline changes the resource fingerprint", async ( t ) => {
 	} );
 	// The release builds against the live manifest; an up-to-date tree must not skip that.
 	process.env.SRO_ASSET_PACK_BASELINE = path.join( rebuildRoot, "package.json" );
-	const after = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
+	const after = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
 	assert.notEqual( after.hash, before.hash );
 	assert.ok( after.roots.some( ( root ) => root.label === "pack-baseline" ) );
 });

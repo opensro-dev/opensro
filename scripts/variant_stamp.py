@@ -47,13 +47,18 @@ single source file up to SMALL_FILE (the Arabia population).
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import build_progress
+import child_outputs
+import digest_cache
 import state_document
 import tree_scan
 import variant_settle
@@ -67,6 +72,7 @@ STAMP_VERSION = 1
 STAMP_NAME = "variant-stamp.json"
 BUILDER = Path(__file__).with_name("build_alexandria_variant.py")
 CODE_STAMP = REPO_ROOT / "scripts" / "build" / "shared" / "codeStamp.mjs"
+CODE_STAMP_WORKER = CODE_STAMP.with_name("codeStampWorker.mjs")
 # SRO_* variables the variant never reads: they name the asset build's own
 # outputs (sro_paths resolves them, the importers never open them) or set
 # how many workers run, not what they produce. SRO_CENSUS_JOBS is the UI
@@ -92,6 +98,8 @@ SOURCE_VARIABLE = re.compile(r"SRO_\w+_(?:ROOT|ZIP|DATABASE|NESTS)")
 # The roots that name the asset build's trees and caches, not the variant's sources.
 OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", SHARED_CACHE_ROOT_ENV))
 # A single source file up to this size is hashed by content, not stat.
+# The key prefix of a root inside the variant's staging (portable_path).
+STAGING_PREFIX = "@staging/"
 SMALL_FILE = 64 << 20
 # Calls one export of codeStamp.mjs and prints its result. Its arguments
 # (the entry - a file, or the files a step ran - and any after the
@@ -99,14 +107,6 @@ SMALL_FILE = 64 << 20
 # files never meets the command line's length limit; the repository root
 # is passed only by callers keying a tree other than this checkout (the
 # variant step tests).
-CODE_STAMP_SCRIPT = (
-	"const { pathToFileURL } = await import( 'node:url' );"
-	"const { readFileSync } = await import( 'node:fs' );"
-	"const [ owner, name, root ] = process.argv.slice( 1 );"
-	"const [ entry, ...rest ] = JSON.parse( readFileSync( 0, 'utf8' ) );"
-	"const stamp = await import( pathToFileURL( owner ).href );"
-	"console.log( JSON.stringify( await stamp[name]( entry, root || undefined, ...rest ) ) );"
-)
 
 
 # ================
@@ -126,18 +126,68 @@ def stamp_path(variant_root: Path) -> Path:
 # step from its own module through here (variant_steps.py).
 # ================
 def code_stamp(export: str, entry=BUILDER, repository_root: Path | None = None, rest=()):
-	argv = ["node", "--input-type=module", "-e", CODE_STAMP_SCRIPT, str(CODE_STAMP), export]
-	if repository_root is not None:
-		argv.append(str(repository_root))
 	def plain(value):
 		return [plain(item) for item in value] if isinstance(value, (list, tuple)) else str(value)
-	result = subprocess.run(
-		argv, cwd=REPO_ROOT, input=json.dumps([plain(entry)] + [plain(item) for item in rest]),
-		capture_output=True, text=True, encoding="utf-8", check=False
-	)
-	if result.returncode != 0:
-		raise SystemExit(f"variant stamp: {export} failed (exit {result.returncode}):\n{result.stderr}")
-	return json.loads(result.stdout)
+	root = None if repository_root is None else str(repository_root)
+	return stamp_worker().ask(export, [plain(entry), root] + [plain(item) for item in rest])
+
+
+# ================
+# StampWorker
+#
+# The build's one codeStampWorker.mjs process: started on the first ask,
+# asked over JSON lines, ended at exit. Each ask used to start Node and
+# load the stamp modules again (0.30 s of a 0.47 s answer, every step);
+# the worker also keeps each unchanged file's text and parse between
+# asks. Starts and asks are counted in the build's phase tally.
+# ================
+class StampWorker:
+	def __init__(self):
+		self.process = None
+
+	def ask(self, export: str, args: list):
+		with build_progress.measure("code-stamp"):
+			if self.process is None or self.process.poll() is not None:
+				# Started inside whichever step asks first: it writes nothing
+				# and reads only the checkout's code, never the variant tree,
+				# and its answers are code identities the asker keys on.
+				with build_progress.measure("start", files=1), child_outputs.read_only(reads=()):
+					self.process = subprocess.Popen(
+						["node", str(CODE_STAMP_WORKER)], cwd=REPO_ROOT, stdin=subprocess.PIPE,
+						stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+					)
+			self.process.stdin.write(json.dumps({"export": export, "args": args}) + "\n")
+			self.process.stdin.flush()
+			line = self.process.stdout.readline()
+		if not line:
+			raise SystemExit(f"variant stamp: the code stamp worker ended while answering {export}")
+		reply = json.loads(line)
+		if not reply.get("ok"):
+			raise SystemExit(f"variant stamp: {export} failed:\n{reply.get('error')}")
+		counts = reply.get("counts") or {}
+		build_progress.add("code-stamp/sources", 0.0, files=counts.get("reads", 0))
+		return reply["value"]
+
+	def close(self):
+		if self.process is not None and self.process.poll() is None:
+			self.process.stdin.close()
+			try:
+				self.process.wait(timeout=WORKER_EXIT_SECONDS)
+			except subprocess.TimeoutExpired:
+				self.process.kill()
+		self.process = None
+
+
+WORKER_EXIT_SECONDS = 5
+_worker: StampWorker | None = None
+
+
+def stamp_worker() -> StampWorker:
+	global _worker
+	if _worker is None:
+		_worker = StampWorker()
+		atexit.register(_worker.close)
+	return _worker
 
 
 # ================
@@ -187,7 +237,7 @@ def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, e
 	# The Arabia nest extraction has no default (arabia_import.nests_path
 	# refuses an unset SRO_ARABIA_NESTS); when set, the source-variable
 	# walk below takes it, so a build without it still stamps.
-	candidates = [native, imported, vsro_root, skytemple_import.source_root(environ)]
+	candidates = [native, imported, vsro_root, build_env.v1696_input_root(environ)]
 	for key, value in environ.items():
 		value = value.strip()
 		if SOURCE_VARIABLE.fullmatch(key) and key not in OUTPUT_ROOTS and value and Path(value).is_absolute():
@@ -205,11 +255,12 @@ def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, e
 # file_key
 #
 # One file's part of a fingerprint: its sha256 when content counts, else
-# its size and mtime.
+# its size and mtime. A digest cache (digest_cache.py) answers the sha256
+# of a file it already took, unread.
 # ================
-def file_key(path: Path, content: bool, stat: os.stat_result | None = None) -> str:
+def file_key(path: Path, content: bool, stat: os.stat_result | None = None, cache=None) -> str:
 	if content:
-		return file_digest(path)
+		return file_digest(path) if cache is None else cache.digest(path, stat)
 	stat = path.stat() if stat is None else stat
 	return f"{stat.st_size}\0{stat.st_mtime_ns}"
 
@@ -239,13 +290,13 @@ def native_skipped() -> tuple[str, ...]:
 # names top folders of root left out (native_skipped). The stat comes with
 # the directory listing (tree_scan.py): 58k native files in 0.2 s, not 7 s.
 # ================
-def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = ()) -> str:
+def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = (), cache=None) -> str:
 	digest = hashlib.sha256()
 	if root.is_file():
-		digest.update(file_key(root, content or root.stat().st_size <= SMALL_FILE).encode())
+		digest.update(file_key(root, content or root.stat().st_size <= SMALL_FILE, None, cache).encode())
 		return digest.hexdigest()
 	for relative, absolute, stat in tree_scan.scan_files(root, skip):
-		digest.update(f"{relative}\0{file_key(absolute, content, stat)}".encode("utf-8") + b"\n")
+		digest.update(f"{relative}\0{file_key(absolute, content, stat, cache)}".encode("utf-8") + b"\n")
 	return digest.hexdigest()
 
 
@@ -257,10 +308,44 @@ def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = 
 # folders native_skipped names. The stamp and the step journal both ask
 # here, so a root fingerprints the same way in both.
 # ================
-def source_fingerprint(root: Path, native=None, imported=None) -> str:
+def source_fingerprint(root: Path, native=None, imported=None, cache=None) -> str:
 	by_content = imported is not None and root == Path(imported).resolve()
 	skip = native_skipped() if native is not None and root == Path(native).resolve() else ()
-	return tree_fingerprint(root, by_content, skip)
+	return tree_fingerprint(root, by_content, skip, cache)
+
+
+# ================
+# portable_path
+#
+# A root's key text in the stamp. A root inside the staging that holds
+# the variant (its stage 1 import, the variant itself) keys relative to
+# that staging, so a staging copied or restored under another folder
+# keeps its stamp: the content keys say whether anything moved. A root
+# outside it (the checkout's native tree, the VSRO client) keys by its
+# absolute path, as before. Keyed absolute, a staging copy rebuilt every
+# step (#4337 bench: "rebuilding: arguments, sources:F:\...").
+# ================
+def portable_path(path: Path, variant: Path) -> str:
+	resolved = Path(path).resolve()
+	staging = Path(variant).resolve().parent
+	try:
+		return STAGING_PREFIX + resolved.relative_to(staging).as_posix()
+	except ValueError:
+		return str(resolved)
+
+
+# ================
+# env_text
+#
+# A variable's keyed text: an absolute path keys as portable_path does,
+# so SRO_GAME_ROOT naming the staging's variant keys the same wherever
+# that staging is; any other value keys as written.
+# ================
+def env_text(value: str, variant: Path) -> str:
+	stripped = value.strip()
+	if stripped and Path(stripped).is_absolute():
+		return portable_path(Path(stripped), variant)
+	return value
 
 
 # ================
@@ -268,28 +353,63 @@ def source_fingerprint(root: Path, native=None, imported=None) -> str:
 #
 # Everything the stamp covers, as one JSON-able record. The code digest is
 # computed unless given (it runs node; a caller that already holds it
-# passes it).
+# passes it). It waits on node for about 0.7 s while the sources are stat
+# calls, so the two run side by side: that 0.7 s was a quarter of the
+# time an unchanged variant took to say so (#4337).
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
 	environ = build_env.environment(environ)
-	return {
-		"code": code_hash() if code is None else code,
+	cache = digest_cache.DigestCache(source_digests_path(variant))
+	with ThreadPoolExecutor(max_workers=1) as pool:
+		pending = pool.submit(code_hash) if code is None else None
+		sources = {
+			portable_path(root, variant): source_fingerprint(root, native, imported, cache)
+			for root in source_roots(native, imported, vsro_root, variant, environ)
+		}
+		code = code if pending is None else pending.result()
+	inputs = {
+		"code": code,
 		"env": {
-			key: hashlib.sha256(environ[key].encode("utf-8")).hexdigest()
+			key: hashlib.sha256(env_text(environ[key], variant).encode("utf-8")).hexdigest()
 			for key in sorted(environ)
 			if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV and is_named_variable(REPO_ROOT, key)
 		},
 		"arguments": {
-			"native": str(Path(native).resolve()),
-			"imported": str(Path(imported).resolve()),
-			"vsro": str(Path(vsro_root).resolve()),
-			"variant": str(Path(variant).resolve())
+			"native": portable_path(native, variant),
+			"imported": portable_path(imported, variant),
+			"vsro": portable_path(vsro_root, variant),
+			"variant": portable_path(variant, variant)
 		},
-		"sources": {
-			str(root): source_fingerprint(root, native, imported)
-			for root in source_roots(native, imported, vsro_root, variant, environ)
-		}
+		"sources": sources
 	}
+	cache.save()
+	return inputs
+
+
+# ================
+# source_digests_path
+#
+# The digest cache of a variant's source files (digest_cache.py), in the
+# tree's build state: the stamp and the step journal share it.
+# ================
+def source_digests_path(variant: Path) -> Path:
+	return tree_state_root(variant) / SOURCE_DIGESTS_NAME
+
+
+SOURCE_DIGESTS_NAME = "variant-source-digests.json"
+
+
+# ================
+# code_digests_path
+#
+# Where the code keys' syntax-tree digests are kept between builds
+# (variant_code.content_digest).
+# ================
+def code_digests_path(variant: Path) -> Path:
+	return tree_state_root(variant) / CODE_DIGESTS_NAME
+
+
+CODE_DIGESTS_NAME = "variant-code-digests.json"
 
 
 # ================
@@ -309,12 +429,75 @@ def differences(before: dict, after: dict) -> list[str]:
 
 
 # ================
+# portable_stamp
+#
+# A stamp written before the staging-relative keys (portable_path) named
+# its staging by absolute path. It is read as the record this code writes
+# for the same build: its own variant argument says where that staging
+# was, so the roots under it key relative. Read as written, every staging
+# built before the change rebuilt once after it, on the spot or moved
+# ("rebuilding: arguments, sources:H:\...\Alexandria_extracted"). The
+# variables are kept as hashed: no release variable names a path inside
+# its staging (the r-3e603747c stamp: 113 variables, none), and one that
+# did rebuilds once.
+# ================
+def portable_stamp(stamp: dict) -> dict:
+	arguments = stamp.get("arguments") or {}
+	staging = recorded_staging(arguments)
+	if staging is None:
+		return stamp
+	return {**stamp, "arguments": {name: portable_text(text, staging) for name, text in arguments.items()},
+		"sources": {portable_text(root, staging): digest for root, digest in (stamp.get("sources") or {}).items()}}
+
+
+# ================
+# recorded_staging
+#
+# The staging a record's absolute arguments were written under (the
+# folder that held its variant), or None for a record already keyed
+# relative, or one that names no variant. The stamp and the step journal
+# (variant_steps.py) both read their older records through it.
+# ================
+def recorded_staging(arguments: dict) -> Path | None:
+	variant = arguments.get("variant") or ""
+	if not variant or variant.startswith(STAGING_PREFIX):
+		return None
+	return Path(variant).parent
+
+
+# ================
+# portable_text
+#
+# A recorded absolute path as portable_path keys it, given the staging
+# the record was written under; a path outside that staging is kept.
+# ================
+def portable_text(text: str, staging: Path) -> str:
+	try:
+		return STAGING_PREFIX + Path(text).relative_to(staging).as_posix()
+	except ValueError:
+		return text
+
+
+# ================
+# located_path
+#
+# The path a portable key text names for this variant: the reverse of
+# portable_path.
+# ================
+def located_path(text: str, variant: Path) -> Path:
+	if text.startswith(STAGING_PREFIX):
+		return Path(variant).resolve().parent / text[len(STAGING_PREFIX):]
+	return Path(text)
+
+
+# ================
 # load_stamp
 #
 # The inputs the last successful build recorded, or None.
 # ================
 def load_stamp(variant_root: Path) -> dict | None:
-	return state_document.read_document(stamp_path(variant_root), STAMP_FORMAT, "inputs", STAMP_VERSION)
+	stamp = state_document.read_document(stamp_path(variant_root), STAMP_FORMAT, "inputs", STAMP_VERSION)
+	return None if stamp is None else portable_stamp(stamp)
 
 
 # ================
@@ -333,7 +516,7 @@ def stale_parts(variant_root: Path, inputs: dict, required_files=()) -> list[str
 	missing = [name for name in required_files if not (Path(variant_root) / name).exists()]
 	if missing:
 		return [f"missing {name}" for name in missing]
-	difference = variant_settle.ledger_difference(variant_root)
+	difference = variant_settle.tree_difference(variant_root)
 	if difference:
 		return [f"the variant tree changed since it was built: {difference}"]
 	return []

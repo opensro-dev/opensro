@@ -43,6 +43,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import extraction_lock  # noqa: E402
 import sro_pk2  # noqa: E402
 from sro_paths import GAME_ROOT  # noqa: E402
 
@@ -234,6 +235,15 @@ def main():
 	ffmpeg = find_ffmpeg() if MUSIC_ARCHIVE in selected else None
 	extracted = GAME_ROOT / "extracted"
 	extracted.mkdir(exist_ok=True)
+	# The outdoor builder reads this tree under the same lock (#4337).
+	with extraction_lock.hold_extraction(extracted, "client extraction"):
+		extract_selected(extracted, selected, ffmpeg)
+
+
+# ================
+# extract_selected
+# ================
+def extract_selected(extracted: Path, selected: list[str], ffmpeg) -> None:
 	manifest = read_manifest(extracted)
 	log(f"Game root: {GAME_ROOT}")
 

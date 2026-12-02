@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+import zipfile
 
 
 # ================
@@ -136,3 +137,23 @@ def forget_verified_archives():
 def require_pinned_archive(pin_path, format: str, root, name: str, where: str) -> Path:
 	pins = read_pin_field(pin_path, format, "archives")
 	return verify_pinned_archive(PinnedClient(Path(pin_path), where), root, name, pins)
+
+
+# A pinned archive's entries are written at this fixed time, so packing
+# the same export twice yields the same sha256.
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+# ================
+# write_archive
+#
+# A pinned archive (the avatars and content zips): sorted entries at
+# ZIP_TIME, so the bytes depend on the entries alone.
+# ================
+def write_archive(path, entries):
+	with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+		for name in sorted(entries):
+			info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
+			info.compress_type = zipfile.ZIP_DEFLATED
+			info.create_system = 0
+			archive.writestr(info, entries[name])

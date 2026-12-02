@@ -17,7 +17,7 @@ import {
 	buildOutdoorWorldRegionResources
 } from "./build/world/buildOutdoorWorldRegionResources.mjs";
 import { runConvertImages } from "./build/shared/convertImagesRunner.mjs";
-import { beginPublication, commitPublication } from "./build/shared/publicationLedger.mjs";
+import { beginPublication, commitPublication, publicationInterrupted } from "./build/shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "./rebuildLock.mjs";
 import { assertClientInputs } from "./build/shared/clientInputs.mjs";
 
@@ -65,7 +65,11 @@ const runBuild = async () => {
 	}
 	// A --region run claims only its regions and merges into the full record.
 	if ( !options.planOnly ) beginPublication( "outdoor-world", { complete: options.regionIds.length === 0 } );
-	const result = await buildOutdoorWorldRegionResources( options );
+	// An unfinished earlier run may have overwritten outputs: every region
+	// and shared store rebuilds instead of keeping them (publicationLedger.mjs).
+	const result = await buildOutdoorWorldRegionResources(
+		publicationInterrupted() ? { ...options, force: true } : options
+	);
 	if ( !options.planOnly ) await commitPublication();
 	if ( result.planOnly ) {
 		console.log(

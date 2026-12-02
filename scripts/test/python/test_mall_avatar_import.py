@@ -21,12 +21,12 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import avatar_archive  # noqa: E402
 import avatar_effects as auras  # noqa: E402
 import cap110_items as items  # noqa: E402
 import mall_avatar_import as importer  # noqa: E402
 import sro_pk2  # noqa: E402
 from test_cap110_items import archive_bytes, utf16  # noqa: E402
+import pin_file  # noqa: E402
 
 FIRST_ID = 24371
 
@@ -697,7 +697,7 @@ def zip_bytes(codes=ZIP_CODES):
 	}
 	with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
 		path = Path(handle.name)
-	avatar_archive.write_archive(path, entries)
+	pin_file.write_archive(path, entries)
 	raw = path.read_bytes()
 	path.unlink()
 	return raw

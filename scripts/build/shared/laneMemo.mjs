@@ -35,14 +35,23 @@ and mtime it had when recorded, so an output edited or deleted since is
 rebuilt. The replay re-claims those files for the publication and returns
 the recorded result. A lane that runs says which part changed.
 
-Records are written only after the whole build succeeds (commit). A lane
-whose result is not plain data (Map, Set, bytes and plain objects only) is
-not recorded.
+A lane whose result is not plain data (Map, Set, bytes and plain objects
+only) is not recorded.
+
+Recovery is per lane. A lane that runs first writes its running marker
+(<name>.running); when it finishes, its record (result, claimed outputs
+with their signatures, reads) is written at once and the marker removed.
+A build killed in lane C after lanes A and B finished leaves A's and B's
+records and C's marker: the restart replays A and B, re-claiming their
+outputs for the publication, and runs C, whose outputs may be partial.
+commit(), after the whole build, writes the records of the lanes that ran
+again, so their output signatures follow the pack tail. An unfinished run
+used to rerun every lane (publicationInterrupted, #4337).
 
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
@@ -67,6 +76,7 @@ const READ_KEY_PARTS = [ "environment", "entry", "roots" ];
 // A read path that names a directory rather than a file.
 const DIRECTORY_DIGEST = "dir";
 const HASH_CACHE_NAME = "file-hash-cache.json";
+const RUNNING_SUFFIX = ".running";
 
 /*
 ================
@@ -318,6 +328,8 @@ export function createLaneMemo( {
 	memoRoot = MEMO_ROOT
 } ) {
 	const pending = new Map();
+	// Every lane that ran in this build: its running marker goes at commit.
+	const ran = new Set();
 	const environment = environmentHash();
 	let entryHash, hashCache;
 
@@ -361,10 +373,12 @@ export function createLaneMemo( {
 	replay
 
 	The recorded result when the record's parts match and its outputs are
-	untouched, else undefined.
+	untouched, else undefined. interrupted: the lane ran in a build that
+	did not finish (its running marker), so even a matching record is not
+	replayed.
 	================
 	*/
-	async function replay( name, parts ) {
+	async function replay( name, parts, interrupted ) {
 		let record;
 		try {
 			record = JSON.parse( await readFile( path.join( memoRoot, `${name}.json` ), "utf8" ) );
@@ -382,6 +396,10 @@ export function createLaneMemo( {
 		const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
 		if ( moved ) {
 			log( `[resource-build] lane ${name}: runs (output ${moved[0]} changed)` );
+			return undefined;
+		}
+		if ( interrupted ) {
+			log( `[resource-build] lane ${name}: runs (its last run did not finish)` );
 			return undefined;
 		}
 		// Data keys the record predates (the per-folder keys #4337 added
@@ -403,6 +421,28 @@ export function createLaneMemo( {
 		return decodeResult( record.result );
 	}
 
+	/*
+	================
+	writeRecord
+
+	One lane's record as the tree now stands: its reads' digests (a
+	read-keyed record drops the coarse parts its reads replace), its
+	claimed outputs' signatures and its result.
+	================
+	*/
+	async function writeRecord( name, record ) {
+		const { data, startup, ...rest } = record.parts;
+		const parts = record.reads ?
+			{ ...rest, reads: await readDigests( record.reads, await fileHashes() ) } :
+			record.parts;
+		await writeStateJson( path.join( memoRoot, `${name}.json` ), {
+			version: MEMO_VERSION,
+			parts,
+			outputs: await outputSignatures( record.claims, publicRoot ),
+			result: record.result
+		} );
+	}
+
 	return {
 		/*
 		================
@@ -416,13 +456,19 @@ export function createLaneMemo( {
 		*/
 		async lane( name, inputs, run ) {
 			const parts = await laneParts( inputs );
+			const marker = path.join( memoRoot, `${name}${RUNNING_SUFFIX}` );
+			const interrupted = await stat( marker ).then( () => true, () => false );
 			if ( !force ) {
-				const replayed = await replay( name, parts );
+				const replayed = await replay( name, parts, interrupted );
 				if ( replayed !== undefined ) {
 					log( `[resource-build] lane ${name}: unchanged, replayed` );
 					return replayed;
 				}
 			}
+			// Written before the lane writes anything; removed by the commit
+			// that records it.
+			await writeStateJson( marker, { lane: name, started: new Date().toISOString() } );
+			ran.add( name );
 			const claims = new Set();
 			const { result, reads, opaque } = await trackReads( () => recordClaims( claims, run ), { complete: true } );
 			const encoded = encodeResult( result );
@@ -430,8 +476,16 @@ export function createLaneMemo( {
 				log( `[resource-build] lane ${name}: result is not plain data; not recorded` );
 			} else {
 				if ( opaque ) log( `[resource-build] lane ${name}: keyed on the data roots (it started a ${opaque})` );
-				pending.set( name, { parts, claims, result: encoded, reads: opaque ? undefined : reads } );
+				const record = { parts, claims, result: encoded, reads: opaque ? undefined : reads };
+				pending.set( name, record );
+				// Committed the moment the lane finishes: a build that dies in a
+				// later lane leaves this one's result, claims and outputs on
+				// record, and the restart replays it. commit() writes it again
+				// after the pack tail, with the signatures the next build finds.
+				await writeRecord( name, record );
+				await hashCache?.save();
 			}
+			await rm( marker, { force: true } );
 			return result;
 		},
 
@@ -445,23 +499,10 @@ export function createLaneMemo( {
 		================
 		*/
 		async commit() {
-			for ( const [name, record] of pending ) {
-				const file = path.join( memoRoot, `${name}.json` );
-				// A read-keyed record drops the coarse parts its reads replace.
-				const { data, startup, ...rest } = record.parts;
-				const parts = record.reads ?
-					{ ...rest, reads: await readDigests( record.reads, await fileHashes() ) } :
-					record.parts;
-				const payload = {
-					version: MEMO_VERSION,
-					parts,
-					outputs: await outputSignatures( record.claims, publicRoot ),
-					result: record.result
-				};
-				await writeStateJson( file, payload );
-			}
+			for ( const [name, record] of pending ) await writeRecord( name, record );
 			pending.clear();
 			await hashCache?.save();
+			ran.clear();
 		}
 	};
 }

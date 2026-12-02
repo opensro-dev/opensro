@@ -83,6 +83,7 @@ import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
 import build_env  # noqa: E402
+import later_items_import
 
 MARKER = ".opensro-later-mall-items.json"
 TEXT_ROOT = shared.TEXT_ROOT
@@ -213,18 +214,6 @@ def select_skill_rows(later_rows):
 
 
 # ================
-# remove_assets
-#
-# The later files a marker records, under output (reset_scroll_import
-# keeps the same rule: a native-sourced copy may be another layer's).
-# ================
-def remove_assets(output, records):
-	for record in records:
-		if record.get("source") == "later":
-			safe_target(output / shared.FOLDERS[record["archive"]], record["path"]).unlink(missing_ok=True)
-
-
-# ================
 # restore_overlaps
 #
 # Put back the native overlap words a marker records. A shard this
@@ -301,7 +290,7 @@ def remove_import(native, output, prior, marker):
 			kept = [name for name in names if sro_pk2.fold_ascii(name) != shard_name]
 			if len(kept) != len(names):
 				write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	remove_assets(output, prior.get("assets", []))
+	later_items_import.remove_assets(output, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 

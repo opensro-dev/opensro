@@ -36,7 +36,6 @@ as the temple itself is.
 """
 from pathlib import Path
 
-import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
 import build_env  # noqa: E402
