@@ -128,6 +128,7 @@ import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { fileURLToPath } from "node:url";
 import { pruneSharedActionStore } from "./graph/store.mjs";
+import { timedStep } from "./shared/timedStep.mjs";
 import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
 
 /*
@@ -326,21 +327,10 @@ after the publication. Without it every lane runs, as tests and focused callers 
 export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options = {} ) {
 	const log = options.log ?? console.log;
 	const stepTimings = [];
-	const timed = async ( label, task ) => {
-		const startedAt = performance.now();
-		log( `[resource-build] ${label}: start` );
-		try {
-			const result = await task();
-			const seconds = (performance.now() - startedAt) / 1000;
-			stepTimings.push( [ label, seconds ] );
-			log( `[resource-build] ${label}: done (${seconds.toFixed( 1 )}s)` );
-			return result;
-		} catch ( error ) {
-			const seconds = (performance.now() - startedAt) / 1000;
-			console.error( `[resource-build] ${label}: failed after ${seconds.toFixed( 1 )}s` );
-			throw error;
-		}
-	};
+	const timed = timedStep( "resource-build", {
+		log,
+		record: ( step, seconds ) => stepTimings.push( [ step, seconds ] )
+	} );
 	const resourceLaneCount = options.laneCount ?? buildJobs();
 	const runResourceTasks = ( tasks ) => mapWithConcurrency( tasks, resourceLaneCount, ( task ) => task() );
 	log( `[resource-build] worker lanes: ${resourceLaneCount}` );
