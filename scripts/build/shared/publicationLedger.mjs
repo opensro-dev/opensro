@@ -35,6 +35,7 @@ build, the ledger report and the packager refuse it.
 ===========================================================================
 */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { containedPublicFile } from "./assetPaths.mjs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -605,11 +606,15 @@ anything but an empty report (verifyIndexClaims).
 */
 export async function indexClaimReport( index ) {
 	const status = await ledgerStatus();
-	const { localOnly, unclaimed } = classify(
-		index.assets.map( asset => ({ path: asset.path, group: asset.group, bytes: asset.length }) ),
-		status
-	);
-	const indexPaths = new Set( index.assets.map( asset => asset.path.toLowerCase() ) );
+	// Every served path claims as itself: an alias (assetPackAliases.mjs)
+	// is published by its group as surely as a member, at its member's size.
+	const rows = resolveIndexRows( index );
+	const served = indexedPaths( index ).map( publicPath => {
+		const row = rows.get( publicPath.toLowerCase() );
+		return { path: publicPath, group: row.group, bytes: row.length };
+	} );
+	const { localOnly, unclaimed } = classify( served, status );
+	const indexPaths = new Set( served.map( row => row.path.toLowerCase() ) );
 	const missingClaimed = [];
 	for ( const [key, spelling] of status.spellings ) {
 		if ( PACK_TAIL_PREFIXES.some( prefix => key.startsWith( prefix ) ) || PACK_TAIL_FILES.has( key ) ) continue;

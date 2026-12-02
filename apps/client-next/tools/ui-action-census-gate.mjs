@@ -79,6 +79,9 @@ export const ACTION_CENSUS_FILES = [
 	"apps/client-next/tools/censusWorkers.mjs",
 	"apps/client-next/tools/replaced-windows.mjs",
 	"scripts/lib/publishedAsset.mjs",
+	// publishedAsset resolves pack aliases (#5038).
+	"scripts/build/assetPackAliases.mjs",
+	"scripts/build/shared/textOrder.mjs",
 	"scripts/build/shared/packFormat.mjs",
 	"scripts/build/shared/hash.mjs",
 	"scripts/lib/expandedBuild.mjs",

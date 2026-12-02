@@ -285,7 +285,9 @@ test("generated asset families land in their expected pack groups", async () => 
 		)
 	);
 
-	for ( const asset of packIndex.assets ) {
+	// An alias row names its member's group (assetPackAliases.mjs), so it is
+	// held to the same expected group as a member at its path.
+	for ( const asset of [ ...packIndex.assets, ...(packIndex.aliases ?? []) ] ) {
 		const publicPath = normalizePublicPath( asset.path );
 		const expectedGroup = dedicatedGroup.get( publicPath.toLowerCase() ) ??
 			expectedPackGroup( publicPath, uiPreloadImages );

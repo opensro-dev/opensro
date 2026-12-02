@@ -21,6 +21,7 @@ family is a new row, never a new script.
 
 ===========================================================================
 */
+import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -229,7 +230,7 @@ full build left it.
 ================
 */
 function packedRepresentations( index, publicPaths ) {
-	const packed = new Set( index.assets.map( row => row.path ) );
+	const packed = new Set( indexedPaths( index ) );
 	return publicPaths.flatMap( logical => [ logical, logical + ".gz" ].filter( path => packed.has( path ) ) );
 }
 
@@ -241,7 +242,7 @@ The pack group that holds a public path in the index, for a default group.
 ================
 */
 function groupOf( index, publicPath ) {
-	return index.assets.find( row => row.path.toLowerCase() === publicPath.toLowerCase() )?.group;
+	return resolveIndexRows( index ).get( publicPath.toLowerCase() )?.group;
 }
 
 /*
@@ -339,7 +340,7 @@ client requesting the plain path on the old bytes.
 ================
 */
 function entityBsrPackFiles( output, index ) {
-	const existing = new Set( index.assets.map( row => row.path ) );
+	const existing = new Set( indexedPaths( index ) );
 	return [
 		...new Set( [
 			...output.other,
@@ -374,8 +375,7 @@ are packed, so the publication owner keeps their original groups.
 ================
 */
 function slotEffectPackFiles( output, index ) {
-	const catalog = index.assets.filter( row => row.path === SPRITE_CATALOG || row.path === SPRITE_CATALOG + ".gz" )
-		.map( row => row.path );
+	const catalog = indexedPaths( index ).filter( path => path === SPRITE_CATALOG || path === SPRITE_CATALOG + ".gz" );
 	return [ ...output.sheets, ...(catalog.length ? catalog : [ SPRITE_CATALOG ]) ];
 }
 
@@ -388,7 +388,7 @@ packed-only siblings and all incoming files when applying UI preload rules.
 ================
 */
 function mixedUiImageGroup( file, index, files = [] ) {
-	const inventory = new Set( [ ...(index.assets ?? []).map( row => row.path ), ...files ]
+	const inventory = new Set( [ ...indexedPaths( index ), ...files ]
 		.map( path => path.toLowerCase() ) );
 	return uiImagePreloadReason( file, inventory ) ? "native-ui" : imagePackGroup( file );
 }
@@ -791,7 +791,7 @@ export const LOOSE_FAMILIES = {
 			const catalog = JSON.parse(
 				readFileSync( publicFile( "/assets/data/mission-dungeon-minimap.json" ), "utf8" )
 			);
-			const packed = new Set( index.assets.map( row => row.path.toLowerCase() ) );
+			const packed = new Set( indexedPaths( index ).map( path => path.toLowerCase() ) );
 			const missing = catalog.tilePaths.filter( tile => !packed.has( tile.toLowerCase() ) );
 			if ( missing.length > 0 ) throw new Error( `Retail minimap tile missing from publication: ${missing[0]}` );
 			return output.files;
