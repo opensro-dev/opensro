@@ -20,6 +20,10 @@ import {
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
 
+// Port-only, not native (v1.696 interface, #5118): the row stays hidden until the
+// HUD is complete (owner decision D5); developers use the ?v1696ui=1 preview.
+export const V1696_INTERFACE_ROW_VISIBLE = false;
+
 /*
 ================
 ExperimentalOptions
@@ -330,6 +334,10 @@ export interface ExperimentalOptions {
 	// as one notice line. Off by default; off, the title never reads the
 	// feed and shows the native screens exactly.
 	readonly maintenanceNotice: boolean;
+	// Port-only, not native (v1.696 interface, #5118): the later client's
+	// interface (CNIFUnderMenuBar, CNIFMinimap, the v1.696 resinfo windows)
+	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
+	readonly v1696Interface: boolean;
 }
 
 /*
@@ -571,7 +579,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		eventCalendar: enabled( "eventCalendar" ),
 		jobHonor: enabled( "jobHonor" ),
 		attendanceCalendar: enabled( "attendanceCalendar" ),
-		maintenanceNotice: enabled( "maintenanceNotice" )
+		maintenanceNotice: enabled( "maintenanceNotice" ),
+		v1696Interface: enabled( "v1696Interface" )
 	};
 }
 
@@ -771,4 +780,16 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 			(options.petFilterOther ? PICKUP_KIND_OTHER : 0) :
 			undefined
 	};
+}
+
+/*
+================
+previewInterfaceOption
+
+Parses the developer preview switch while the Experimental row is hidden (#5118).
+================
+*/
+export function previewInterfaceOption( search: string ): boolean | null {
+	const value = new URLSearchParams( search ).get( "v1696ui" );
+	return value === "1" ? true : value === "0" ? false : null;
 }

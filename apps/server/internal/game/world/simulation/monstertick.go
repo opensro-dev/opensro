@@ -219,6 +219,11 @@ type MonsterMoverOps struct {
 	// the body-status test the war branch reads. nil makes every siege
 	// object hostile to nobody.
 	SiegeObjectHostile func(divisionID string, ownerGuildID, playerGID uint32, bodyAdmits bool) bool
+	// SiegeObjectHostileMonster is the same owner's rule toward another
+	// guild's siege object, by owner guilds: at fortress war a candidate
+	// of an enemy guild is hostile, its own and its union's are not.
+	// nil makes every siege object hostile to no monster.
+	SiegeObjectHostileMonster func(divisionID string, ownerGuildID, candidateGuildID uint32, bodyAdmits bool) bool
 	// Companions lists a player's summoned, living, unmounted companions in
 	// its owner's container order.
 	// nil means no companion is ever a target.

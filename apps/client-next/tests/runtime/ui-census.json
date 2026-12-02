@@ -2753,7 +2753,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 96
+					"writes": 97
 				},
 				"structure": {
 					"reads": 0,
@@ -8026,7 +8026,7 @@
 					"writes": 0
 				},
 				"sendGameplay": {
-					"reads": 11,
+					"reads": 13,
 					"writes": 0
 				},
 				"sendGlobalChat": {

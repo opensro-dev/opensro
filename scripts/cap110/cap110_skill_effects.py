@@ -640,9 +640,18 @@ def stage_later_effects(stage):
 	effect_bases = {base for base, _ in selected.get(EFFECT_SET_SECTION, [])} - native_bases(text) - effect_set_keys(text)
 	text, _ = merge_skill_effect_text(text, selected)
 	known = characterinfo_codenames(text)
-	info = [row for row in later_characterinfo_rows(stage.later_text) if stage.info_owned(row[0]) and row[0] not in known]
 	refs = set(stage.refs)
-	owned = {code for code in known if code in refs or stage.info_owned(code)}
+
+	# One rule admits a row and keeps it: a kind the pass claims by prefix
+	# or stages. A staged skill's summons stage kinds outside the pass's
+	# prefixes (Jupiter's skills summon the MOB_GOD_FLAME_* kinds, #5136),
+	# and a claimed kind another layer stages keeps the row this pass wrote
+	# (place_standing, #5133).
+	def ours(code):
+		return stage.info_owned(code) or code in refs
+
+	info = [row for row in later_characterinfo_rows(stage.later_text) if ours(row[0]) and row[0] not in known]
+	owned = {code for code in known if ours(code)}
 	stale = set(stage.prior.get("characterInfo", [])) - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)

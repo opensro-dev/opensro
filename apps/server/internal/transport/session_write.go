@@ -29,6 +29,17 @@ only keeps the writer from starting before the tick has finished
 pushing. Frames queued before the hold began, and every frame of a
 session the tick has not pushed to, are written at once as before.
 
+A session's own request does not wait for the tick. When the session
+has answered a PING, or its handler has returned from a frame the
+client sent, the session ends its own hold (answerNow): the answer
+leaves with whatever the tick had queued ahead of it, in order, and
+the tick's next push holds the session again. The hold batches the
+tick's broadcast; an answer the player is waiting for was never part
+of that, and behind a tick that overruns it waited the tick's whole
+length (130 ms of work per tick at 205 sessions, 2026-12-02), which a
+player reads as ping. The cost is at most one more write per frame the
+client sends.
+
 ===========================================================================
 */
 package transport
@@ -37,6 +48,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -135,6 +147,7 @@ func (s *Session) HoldTickWrites() bool {
 	}
 	s.writeHold = true
 	s.writeHoldAhead = len(s.queue)
+	s.writeHoldSince = s.now()
 	s.writeHeld.Store(true)
 	return true
 }
@@ -165,6 +178,22 @@ func (s *Session) ReleaseTickWrites() {
 
 /*
 ================
+answerNow
+
+The session's own request was just handled: end its hold, if the tick
+holds it, so the answer is written now. Called on the session's read
+goroutine after a PONG is queued and after a dispatched frame's handler
+returns. One atomic load when the session is not held.
+================
+*/
+func (s *Session) answerNow() {
+	if s.writeHeld.Load() {
+		s.ReleaseTickWrites()
+	}
+}
+
+/*
+================
 releaseWriteHoldLocked
 
 Caller holds s.mu.
@@ -177,7 +206,61 @@ func (s *Session) releaseWriteHoldLocked() {
 	s.writeHold = false
 	s.writeHoldAhead = 0
 	s.writeHeld.Store(false)
+	s.hub.metrics.writeWaits.hold.Add(s.now().Sub(s.writeHoldSince))
 	s.cond.Broadcast()
+}
+
+//============================================================================
+// The waits the window adds
+//============================================================================
+
+/*
+================
+writeWaitStats
+
+What the tick's write window costs a session's output, as histograms
+served on /transport/metrics: hold is each hold's length, pong the wait
+of each PONG from its PING's read to the write that carried it. The
+PONG is the frame a player's ping display times, so pong is the
+server's share of that number.
+================
+*/
+type writeWaitStats struct {
+	hold liveHistogram
+	pong liveHistogram
+}
+
+/*
+================
+notePingRead
+
+Stamps the read of a PING whose PONG is about to queue. The oldest
+unanswered PING keeps the stamp: a second PING before the first PONG is
+written measures from the first, the longer wait.
+================
+*/
+func (s *Session) notePingRead() {
+	s.mu.Lock()
+	if s.pongDue.IsZero() {
+		s.pongDue = s.now()
+	}
+	s.mu.Unlock()
+}
+
+/*
+================
+notePongWrittenLocked
+
+Records the wait of the PONG a write just carried, from its PING's read
+to sentAt, and clears the stamp. Caller holds s.mu.
+================
+*/
+func (s *Session) notePongWrittenLocked(sentAt time.Time) {
+	if s.pongDue.IsZero() {
+		return
+	}
+	s.hub.metrics.writeWaits.pong.Add(sentAt.Sub(s.pongDue))
+	s.pongDue = time.Time{}
 }
 
 /*
@@ -368,12 +451,17 @@ func (s *Session) flushWriteBatch(b *writeBatch) bool {
 		s.detachGen(gen, err)
 		return false
 	}
-	s.mu.Lock()
-	s.lastSent = s.now()
-	s.mu.Unlock()
+	pong := false
 	for _, f := range frames {
 		s.hub.recordFrameOut(f)
+		pong = pong || f.Opcode == OpPong
 	}
+	s.mu.Lock()
+	s.lastSent = s.now()
+	if pong {
+		s.notePongWrittenLocked(s.lastSent)
+	}
+	s.mu.Unlock()
 	b.reset()
 	if welcome {
 		s.mu.Lock()

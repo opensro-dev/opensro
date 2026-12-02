@@ -13,6 +13,7 @@ every tab edits the same draft.
 
 import {
 	experimentalOptions,
+	V1696_INTERFACE_ROW_VISIBLE,
 	type ExperimentalKey,
 	type ExperimentalOptions,
 	renderScales,
@@ -81,6 +82,8 @@ Map, Notices, Pets - each one scrolling list of titled sections
 and every title reads in full. Opening the window returns to Graphics.
 ================
 */
+export { V1696_INTERFACE_ROW_VISIBLE };
+
 export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 	{
 		title: "Graphics",
@@ -251,6 +254,13 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-touch-inspect",
 						label: "Tap shows item details",
 						description: "On touch, a tap on an item or skill keeps its tooltip up."
+					},
+					// Port-only, not native (v1.696 interface, #5118): the later interface.
+					{
+						key: "v1696Interface",
+						id: "experimental-v1696-interface",
+						label: "v1.696 interface",
+						description: "Later client's HUD and windows."
 					}
 				]
 			},
@@ -656,17 +666,21 @@ Port-only, not native. The shard's published reference is the capability;
 a saved local preference cannot reveal an option the shard has disabled.
 The same rule hides the HD row (#2800): it is listed only while the
 published build carries the set's index (the main pack index certifies
-it; hdAvailable). A section left with no rows goes with it, then a tab
-left with no sections.
+it; hdAvailable). The v1.696 interface row is listed only when
+v1696RowVisible is true; its default V1696_INTERFACE_ROW_VISIBLE stays false
+until the HUD is complete (#5118). A section left with no rows goes with it,
+then a tab left with no sections.
 ================
 */
 export function experimentalTabs(
 	session: SessionState | null | undefined,
-	hdAvailable: boolean
+	hdAvailable: boolean,
+	v1696RowVisible = V1696_INTERFACE_ROW_VISIBLE
 ): readonly ExperimentalTab[] {
 	const guide = session?.phase === "world" && !!session.huntingGuide?.overlay;
 	const listed = ( row: ExperimentalRow ) =>
-		(guide || row.key !== "monsterGuide") && (hdAvailable || row.key !== "hdTextures");
+		(guide || row.key !== "monsterGuide") && (hdAvailable || row.key !== "hdTextures") &&
+		(v1696RowVisible || row.key !== "v1696Interface");
 	return EXPERIMENTAL_TABS
 		.map( tab => ({
 			...tab,

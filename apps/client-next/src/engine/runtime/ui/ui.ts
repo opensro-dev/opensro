@@ -130,6 +130,7 @@ import {
 	spiritExtensionWornNotice
 } from "@/engine/foundation/gameplay/cos-item-use";
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
+import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
 	createStoragePanel,
 	firstFreeSlot,
@@ -302,6 +303,8 @@ import { createQuestBanner, questBannerPaths } from "./hud/quest-banner";
 import { createQuestTimers } from "./hud/quest-timers";
 import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
+import { createInterfaceSkin } from "./hud/interface-skin";
+import { createV1696Resources } from "./hud/v1696-resources";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createCosHud } from "./hud/cos-hud";
@@ -2053,8 +2056,12 @@ export function createUi( ports: UiPorts ) {
 	const hud = createHudResources( assets, base ),
 		guideResources = createGuideResources( assets, base ),
 		resLayoutResources = createResLayoutResources( assets, base ),
+		// Port-only, not native (v1.696 interface, #5118): optional resources.
+		v1696Resources = createV1696Resources( assets, base, resLayoutResources ),
 		minimapResources = createMinimapResources( assets, base ),
 		stallCategories = createStallNetworkCategories( assets, base );
+	// Port-only, not native (v1.696 interface, #5118): one skin owner.
+	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } );
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
@@ -3287,6 +3294,26 @@ export function createUi( ports: UiPorts ) {
 						structures: catalog.structures,
 						pose,
 						range: item.tooltip?.fields.actionRange23c ?? 0
+					} )
+				} );
+				return;
+			}
+			// 560C66 / 560A72: a fortress tablet or guard scroll is judged
+			// where the fortress state and guild live; the worker arms the
+			// ground pick or shows the refusal. With no guild nothing
+			// happens at all.
+			const siegeGround = item && siegeGroundKind( item.typeFlags );
+			if ( item && siegeGround && command.siegeArm === undefined ) {
+				const game = view?.gameplay, guild = game?.social?.guild;
+				if ( !game?.fortress || !guild ) return;
+				sendGameplay( {
+					...command,
+					siegeArm: siegeGroundPlan( {
+						kind: siegeGround,
+						fortress: game.fortress,
+						guild: { id: guild.id, name: guild.name },
+						range: item.tooltip?.fields.actionRange23c ?? 0,
+						position: partyLocalPose( game, view?.entities ?? [] ) !== null
 					} )
 				} );
 				return;
@@ -11585,6 +11612,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			const guideNeeded = next.session?.phase === "world";
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
+			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
+			if ( v1696Resources.step( skin.v1696() ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -33050,6 +33079,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					resources,
 					hud,
 					guideResources,
+					v1696Resources,
 					minimapResources,
 					mapHud,
 					stallCategories,

@@ -44,6 +44,13 @@ import {
 	type SiegeManualPlan,
 	type SiegeSite
 } from "@/engine/foundation/gameplay/siege-manual";
+import {
+	createSiegeGroundPlacement,
+	siegeGroundClickRefusal,
+	siegeGroundKind,
+	SIEGE_GROUND_REFUSAL_NO_GROUND,
+	type SiegeGroundPlan
+} from "@/engine/foundation/gameplay/siege-tablet";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
 import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
@@ -183,6 +190,7 @@ import {
 	advanceFortressCountdowns,
 	fortressCountdownNotices,
 	fortressPacket,
+	localFortress,
 	fortressMusicActive,
 	fortressMusicMode,
 	fortressInteraction,
@@ -1529,6 +1537,68 @@ its {fortress, zone} and the previews go. Undefined when gid is no preview.
 		return inventory.use( pick.slot, now, { records: [ ...cosRecords.values() ], siegeTarget: pick } );
 	}
 	/*
+================
+showSiegeGroundRefusal
+
+A fortress ground item's local refusal, shown as its self-dispatched
+0xB5BD answer would be (item notice category 1).
+================
+	*/
+	function showSiegeGroundRefusal( code: number ): void {
+		const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+		if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+	}
+	/*
+================
+armSiegeGround
+
+560C66 / 560A72 for a fortress tablet or guard scroll: the local
+judgement's refusal is shown as its self-dispatched 0xB5BD answer would
+be (item notice category 1); otherwise the bag row arms and the next
+ground click places it. Nothing is sent. Arming takes the previews and
+any other ground placement down, as any other item use does.
+================
+	*/
+	function armSiegeGround( slot: number, plan: SiegeGroundPlan ): null {
+		removeSiegePreviews();
+		siegeGroundPlacement.disarm();
+		summonFlowerPlacement = null;
+		dirty = true;
+		if ( "refusal" in plan ) {
+			showSiegeGroundRefusal( plan.refusal );
+			return null;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		if ( !row ) return null;
+		siegeGroundPlacement.arm( { slot, refObjId: row.refObjId, fortress: plan.fortress, range: plan.range } );
+		return null;
+	}
+	/*
+================
+reconcileSiegeGround
+
+The worker's arm is valid only while its exact row (slot, reference and
+ground-item type word) still stands in the bag and the player lives.
+Reports whether the arm was dropped, so the caller can mark the
+published state dirty.
+================
+	*/
+	function reconcileSiegeGround(): boolean {
+		const arm = siegeGroundPlacement.armed();
+		if ( !arm ) return false;
+		// Death drops the arm: a dead player's next click is the corpse
+		// dialog, never a placement.
+		const local = localGid ? readEntity( localGid ) : undefined;
+		if ( local && local.appearanceState?.[0] === 2 ) {
+			siegeGroundPlacement.disarm();
+			return true;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === arm.slot );
+		if ( row && row.refObjId === arm.refObjId && siegeGroundKind( row.typeFlags ) ) return false;
+		siegeGroundPlacement.disarm();
+		return true;
+	}
+	/*
 	================
 	reconcileSummonFlower
 
@@ -1737,6 +1807,9 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let summonFlowerSentAtMs: number | null = null;
 	// A siege manual's armed bag row and its standing previews (siege-manual.ts).
 	const siegePlacement = createSiegePlacement();
+	// A fortress tablet's or guard scroll's armed bag row, waiting for its
+	// ground click (siege-tablet.ts).
+	const siegeGroundPlacement = createSiegeGroundPlacement();
 	let flagWarTeam: number | null = null;
 	let progression: Progression = { masteries: [] };
 	const skillGroups = new Map<number, { group: number; level: number; }>();
@@ -3130,6 +3203,12 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "item-use" && command.siegePlan ) {
 				return armSiegeManual( command.slot, command.siegePlan );
 			}
+			// A fortress tablet or guard scroll (siege-tablet.ts): its use
+			// arms a ground pick or shows the local refusal; the ground
+			// click below sends it.
+			if ( command.kind === "item-use" && command.siegeArm ) {
+				return armSiegeGround( command.slot, command.siegeArm );
+			}
 			if ( command.kind === "select" || command.kind === "attack" ) {
 				const picked = siegePick( command.gid, now );
 				if ( picked !== undefined ) return picked;
@@ -3138,15 +3217,24 @@ state here before a command can claim a native wire conversation.
 				removeSiegePreviews();
 				dirty = true;
 			}
+			if ( siegeGroundPlacement.armed() && command.kind === "item-use" ) {
+				siegeGroundPlacement.disarm();
+				dirty = true;
+			}
 			// Port-only, not native (summon-flower placement): the flower's
 			// right click only arms its bag row. The next ground click places
 			// it; the explicit cancel, another item use, or the row leaving
 			// or changing drops the arm. Every command reconciles against the
 			// bag first, so a moved, emptied or replaced row never places.
 			if ( reconcileSummonFlower() ) dirty = true;
+			if ( reconcileSiegeGround() ) dirty = true;
 			if ( command.kind === "summon-flower-cancel" ) {
 				if ( summonFlowerPlacement ) {
 					summonFlowerPlacement = null;
+					dirty = true;
+				}
+				if ( siegeGroundPlacement.armed() ) {
+					siegeGroundPlacement.disarm();
 					dirty = true;
 				}
 				summonFlowerSentAtMs = null;
@@ -3167,6 +3255,51 @@ state here before a command can claim a native wire conversation.
 				) dirty = true;
 				summonFlowerPlacement = next;
 				if ( flower ) return null;
+			}
+			if ( command.kind === "ground-move" && siegeGroundPlacement.armed() ) {
+				const arm = siegeGroundPlacement.armed()!;
+				const state = movement.state();
+				const pose = state.pose;
+				const picked = pose ? movement.pick( command.query ) : null;
+				if ( !pose || !picked ) {
+					// No ground under the cursor (51A150 / 51A5DA): the
+					// click refuses and the arm stands for another.
+					showSiegeGroundRefusal( SIEGE_GROUND_REFUSAL_NO_GROUND );
+					dirty = true;
+					return null;
+				}
+				// An inventory transaction in flight is not an error: the
+				// arm waits (without recording a send) and the next click
+				// places it, as the summon flower's does.
+				if ( inventory.state().inventoryPending ) {
+					dirty = true;
+					return null;
+				}
+				const refusal = siegeGroundClickRefusal( pose, picked, arm.range );
+				if ( refusal ) {
+					showSiegeGroundRefusal( refusal );
+					dirty = true;
+					return null;
+				}
+				// The arm was made under a fortress record; leaving that
+				// fortress ends it without a word.
+				if ( localFortress( fortress )?.id !== arm.fortress ) {
+					siegeGroundPlacement.disarm();
+					dirty = true;
+					return null;
+				}
+				siegeGroundPlacement.disarm();
+				dirty = true;
+				return inventory.use( arm.slot, now, {
+					records: [ ...cosRecords.values() ],
+					siegePoint: {
+						fortress: arm.fortress,
+						region: picked.regionId,
+						x: picked.x,
+						y: picked.y,
+						z: picked.z
+					}
+				} );
 			}
 			if ( command.kind === "ground-move" && summonFlowerPlacement ) {
 				const state = movement.state();

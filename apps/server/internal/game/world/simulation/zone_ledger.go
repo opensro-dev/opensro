@@ -17,6 +17,15 @@ cumulative total keyed by (kind, name). Two snapshots of
 /transport/metrics tick_zones give the exact milliseconds per tick of
 every zone over that window: no sampling, no bucket midpoints.
 
+A zone names its parent where the kind alone does not. A hook that
+runs before the divisions is a before_hook, inside phase:before_hooks,
+and a step carries the hook it ran in ("step:action/advancePets"). A
+reader can then nest every row and print, per hook, the time no step
+claims; with one hook kind and bare step names the budget read put
+the before-hook under phase:hooks (children above their parent in
+every capture) and could not say which hook an unclaimed millisecond
+belonged to.
+
 Cost: one time.Now pair and one uncontended mutex per zone (a few
 hundred per tick, a few microseconds in all). The keys are a closed
 set of code-named zones; a new key allocates once, then never again.
@@ -34,12 +43,17 @@ import (
 
 // The zone kinds tick_zones keys carry ("<kind>:<name>").
 const (
-	ZoneKindPhase    = "phase"
-	ZoneKindDivision = "division"
-	ZoneKindSub      = "sub"
-	ZoneKindHook     = "hook"
-	ZoneKindStep     = "step"
+	ZoneKindPhase      = "phase"
+	ZoneKindDivision   = "division"
+	ZoneKindSub        = "sub"
+	ZoneKindBeforeHook = "before_hook"
+	ZoneKindHook       = "hook"
+	ZoneKindStep       = "step"
 )
+
+// zoneOwnerSeparator joins a step's hook and its name in a tick_zones
+// key: "step:<hook>/<step>".
+const zoneOwnerSeparator = "/"
 
 /*
 ================
@@ -48,6 +62,10 @@ zoneKey
 */
 type zoneKey struct {
 	kind, name string
+	// owner is the hook a step ran in; empty for every other kind and
+	// for a step timed outside any hook. A field, not a joined name, so
+	// adding a step builds no string.
+	owner string
 }
 
 /*
@@ -121,10 +139,23 @@ that owns the steps (wiring_runtime.go).
 ================
 */
 func (l *ZoneLedger) AddStep(name string, elapsed time.Duration) {
+	l.AddHookStep("", name, elapsed)
+}
+
+/*
+================
+ZoneLedger.AddHookStep
+
+AddStep for a step that ran inside a hook: the row is keyed by both, so
+two hooks' steps never share a row and each hook's steps can be summed
+against it.
+================
+*/
+func (l *ZoneLedger) AddHookStep(hook, name string, elapsed time.Duration) {
 	if l == nil {
 		return
 	}
-	l.add(zoneKey{kind: ZoneKindStep, name: name}, elapsed)
+	l.add(zoneKey{kind: ZoneKindStep, name: name, owner: hook}, elapsed)
 }
 
 /*
@@ -142,7 +173,11 @@ func (l *ZoneLedger) Snapshot() []ZoneTotal {
 	l.mu.Lock()
 	out := make([]ZoneTotal, 0, len(l.zones))
 	for key, total := range l.zones {
-		out = append(out, ZoneTotal{Kind: key.kind, Name: key.name, Count: total.count, Total: total.total})
+		name := key.name
+		if key.owner != "" {
+			name = key.owner + zoneOwnerSeparator + key.name
+		}
+		out = append(out, ZoneTotal{Kind: key.kind, Name: name, Count: total.count, Total: total.total})
 	}
 	l.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {

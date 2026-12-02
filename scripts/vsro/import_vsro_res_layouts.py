@@ -108,7 +108,9 @@ def art_entries(names, textures, frames):
 		stem = texture[:-len(".ddj")]
 		wanted.update(stem + face + ".ddj" for face in BUTTON_FACES if stem + face + ".ddj" in names)
 	for frame in frames:
-		pieces = [frame] if frame.endswith(".ddj") else [name for name in names if name.startswith(frame) and name.endswith(".ddj")]
+		pieces = [frame] if frame.endswith(".ddj") else [
+			name for name in names if name.startswith(frame) and name.endswith(".ddj")
+		]
 		if not pieces or any(piece not in names for piece in pieces):
 			raise SystemExit(f"The pinned archive has no art for the frame {frame}.")
 		wanted.update(pieces)
@@ -127,6 +129,13 @@ def public_image(entry):
 	return f"{IMAGE_ROOT}/{entry[:-len('.ddj')]}.png"
 
 
+"""
+================
+main
+
+Import the pinned VSRO layouts and their art using the legacy v1 format.
+================
+"""
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument(
@@ -148,7 +157,7 @@ def main():
 		entry = f"res_ui/{name}.2dt"
 		if entry not in entries:
 			raise SystemExit(f"The pinned archive has no {entry}.")
-		layout = res_ui_layout.read_layout(name, bytes(sro_pk2.payload(data, entries[entry])))
+		layout = res_ui_layout.read_layout(name, bytes(sro_pk2.payload(data, entries[entry])), version=1)
 		named, framed = res_ui_layout.layout_art(layout)
 		textures.update(named)
 		frames.update(framed)

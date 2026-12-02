@@ -8,7 +8,8 @@ its tracker (issue #4245), and the v1.188 Collection Book's two windows
 (#4898), which are asked for only while the shard runs the book. The UI
 calls step every frame, demand gates admission only, completions are
 always collected so a closed window cannot retain the shared asset slots.
-Dispose cancels any request this module still owns.
+Named request/take calls also admit layouts from the v1.696 set, decoded
+with its own image root. Dispose cancels any request this module still owns.
 
 A missing Collection Book layout (a build whose VSRO import never ran) is
 not a game error: the book window stays unoffered, and the quest windows
@@ -17,18 +18,30 @@ are unaffected.
 ===========================================================================
 */
 
-import { decodeResLayout, type ResLayout } from "@/engine/foundation/ui/res-layout";
+import {
+	decodeResLayout,
+	RES_LAYOUT_IMAGE_ROOT,
+	RES_LAYOUT_V1696_IMAGE_ROOT,
+	type ResLayout,
+	type ResLayoutSet
+} from "@/engine/foundation/ui/res-layout";
 import type { AssetOwner } from "@/engine/contracts/assets";
+
+// Quest and Collection Book published paths (#4245, #4898).
 const QUEST_LIST_PATH = "/assets/data/res-ui/questlist.json";
 const QUEST_MINI_LIST_PATH = "/assets/data/res-ui/questminilist.json";
 // The v1.188 Collection Book: CNIFCollectionWnd and
 // CNIFCollectionItemStoryWnd (scripts/vsro/import_vsro_res_layouts.py).
 const COLLECTION_WINDOW_PATH = "/assets/data/res-ui/nifcollectionwnd.json";
 const COLLECTION_STORY_PATH = "/assets/data/res-ui/nifcollectionitemstory.json";
+// Bound each JSON layout request to one MiB.
 const MAX_LAYOUT_BYTES = 1 << 20;
 // The quest pair is always admitted; the book pair only on demand.
 const QUEST_PATHS = [ QUEST_LIST_PATH, QUEST_MINI_LIST_PATH ] as const;
 const COLLECTION_PATHS = [ COLLECTION_WINDOW_PATH, COLLECTION_STORY_PATH ] as const;
+// Seed positions follow the ordered quest pair and Collection Book pair.
+const COLLECTION_FIRST = QUEST_PATHS.length;
+const SEEDED_LAYOUTS = QUEST_PATHS.length + COLLECTION_PATHS.length;
 /*
 ================
 Load
@@ -40,6 +53,58 @@ type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "read
 } | { kind: "disposed"; };
 /*
 ================
+LayoutLoads
+
+Mutable state for named layout admission and the quest error line.
+================
+*/
+interface LayoutLoads {
+	readonly assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
+	readonly base: string;
+	readonly paths: string[];
+	readonly sets: ResLayoutSet[];
+	readonly states: Load[];
+	error: string | null;
+}
+/*
+================
+collectLayout
+
+Collect one completion, retaining only quest errors for the HUD.
+================
+*/
+function collectLayout( loads: LayoutLoads, i: number ): boolean {
+	const state = loads.states[i]!;
+	if ( state.kind !== "loading" ) return false;
+	const result = loads.assets.take( state.id );
+	if ( !result ) return false;
+	try {
+		if ( result.kind !== "bytes" ) throw Error( "Res layout unavailable" );
+		const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+		const root = loads.sets[i] === "res-ui-v1696" ? RES_LAYOUT_V1696_IMAGE_ROOT : RES_LAYOUT_IMAGE_ROOT;
+		loads.states[i] = { kind: "ready", value: decodeResLayout( value, root ) };
+	} catch ( e ) {
+		loads.states[i] = { kind: "failed", message: String( e ) };
+		if ( i < QUEST_PATHS.length ) loads.error = String( e );
+	}
+	return true;
+}
+/*
+================
+admitLayout
+
+Admit only an idle wanted entry while an asset slot is free.
+================
+*/
+function admitLayout( loads: LayoutLoads, i: number, wanted: boolean | undefined ) {
+	if ( !wanted || loads.states[i]?.kind !== "idle" || !(loads.assets.available() > 0) ) return;
+	loads.states[i] = {
+		kind: "loading",
+		id: loads.assets.request( new URL( loads.paths[i]!, loads.base ).href, MAX_LAYOUT_BYTES )
+	};
+}
+/*
+================
 createResLayoutResources
 ================
 */
@@ -47,10 +112,44 @@ export function createResLayoutResources(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
 	base: string
 ) {
-	const paths = [ ...QUEST_PATHS, ...COLLECTION_PATHS ] as const;
+	const paths: string[] = [ ...QUEST_PATHS, ...COLLECTION_PATHS ];
+	const sets: ResLayoutSet[] = paths.map( () => "res-ui" );
+	const requested: boolean[] = paths.map( () => false );
 	const states: Load[] = paths.map( () => ({ kind: "idle" }) );
-	let error: string | null = null;
+	const loads: LayoutLoads = { assets, base, paths, sets, states, error: null };
 	return {
+		/*
+================
+		request
+
+		Port-only, not native (v1.696 interface, #5118): mark named layout
+		demand sticky, reusing an existing entry when present.
+================
+		*/
+		request( set: ResLayoutSet, name: string ) {
+			if ( !/^[a-z0-9_]+$/.test( name ) ) throw Error( "Invalid res layout name" );
+			const path = `/assets/data/${set}/${name}.json`;
+			let i = paths.indexOf( path );
+			if ( i < 0 ) {
+				i = paths.length;
+				paths.push( path );
+				sets.push( set );
+				states.push( { kind: "idle" } );
+			}
+			requested[i] = true;
+		},
+		/*
+================
+		take
+
+		Read a ready layout without consuming it, unlike AssetOwner.take.
+================
+		*/
+		take( set: ResLayoutSet, name: string ): ResLayout | null {
+			if ( !/^[a-z0-9_]+$/.test( name ) ) throw Error( "Invalid res layout name" );
+			const state = states[paths.indexOf( `/assets/data/${set}/${name}.json` )];
+			return state?.kind === "ready" ? state.value : null;
+		},
 		/*
 ================
 		step
@@ -64,29 +163,13 @@ export function createResLayoutResources(
 			let changed = false;
 			for ( let i = 0; i < states.length; i++ ) {
 				const s = states[i]!;
-				const wanted = i < QUEST_PATHS.length ? needed : collectionNeeded;
+				const wanted = (i < QUEST_PATHS.length ? needed : i < SEEDED_LAYOUTS ? collectionNeeded : false) ||
+					requested[i];
 				if ( s.kind === "loading" ) {
-					const r = assets.take( s.id );
-					if ( !r ) continue;
-					changed = true;
-					try {
-						if ( r.kind !== "bytes" ) throw Error( "Res layout unavailable" );
-						const value = JSON.parse(
-							new TextDecoder( "utf-8", { fatal: true } ).decode( r.buffer )
-						);
-						states[i] = { kind: "ready", value: decodeResLayout( value ) };
-					} catch ( e ) {
-						states[i] = { kind: "failed", message: String( e ) };
-						// Only the native quest windows feed the HUD's error line;
-						// a missing book layout just leaves the book unoffered.
-						if ( i < QUEST_PATHS.length ) error = String( e );
-					}
-				} else if ( wanted && s.kind === "idle" && assets.available() > 0 ) {
-					states[i] = {
-						kind: "loading",
-						id: assets.request( new URL( paths[i]!, base ).href, MAX_LAYOUT_BYTES )
-					};
+					changed = collectLayout( loads, i ) || changed;
+					continue;
 				}
+				admitLayout( loads, i, wanted );
 			}
 			return changed;
 		},
@@ -109,7 +192,7 @@ export function createResLayoutResources(
 ================
 		*/
 		collection(): { window: ResLayout; story: ResLayout; } | null {
-			const [window, story] = states.slice( QUEST_PATHS.length );
+			const window = states[COLLECTION_FIRST], story = states[COLLECTION_FIRST + 1];
 			if ( window?.kind !== "ready" || story?.kind !== "ready" ) return null;
 			return { window: window.value, story: story.value };
 		},
@@ -119,7 +202,7 @@ export function createResLayoutResources(
 ================
 		*/
 		error(): string | null {
-			return error;
+			return loads.error;
 		},
 		/*
 ================

@@ -25,6 +25,17 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// The re-hold test's fixture: one session, two tick frames by label, and
+// how long it waits for a write and for the absence of one.
+const (
+	reholdPlayers          = 1
+	reholdFirstLabel  byte = 1
+	reholdSecondLabel byte = 2
+	reholdEntryWait        = 5 * time.Second
+	reholdEventually       = 3 * time.Second
+	reholdQuiet            = 50 * time.Millisecond
+)
+
 /*
 ================
 windowFrame
@@ -191,4 +202,45 @@ mustOrdered
 func mustOrdered(writes [][]transport.Frame) []byte {
 	ordered, _ := splitLanes(writes)
 	return ordered
+}
+
+/*
+================
+TestTickHoldsASessionAgainAfterItAnsweredItsOwnRequest
+
+A session ends its own hold when it answers its client inside a tick
+(transport Session.answerNow). The tick's next push must hold it again,
+and EndTick must write that push: the bridge's held list then names the
+session twice, and the second release is a no-op.
+================
+*/
+func TestTickHoldsASessionAgainAfterItAnsweredItsOwnRequest(t *testing.T) {
+	c := newCrowd(t, crowdConfig{players: reholdPlayers})
+	t.Cleanup(c.close)
+	wait.Eventually(t, reholdEntryWait, "the entry frames written", func() bool {
+		return c.hub.Metrics().OutboundQueueDepth == 0
+	})
+	mem := c.mems[0]
+	mem.record()
+	bridge := c.ticker.Push.(*Bridge)
+	sess := c.sessions[0]
+	id := SessionSceneID(sess)
+
+	bridge.BeginTick()
+	bridge.PushToSession(id, []simulation.Frame{windowFrame(reholdFirstLabel)})
+	wait.Consistently(t, reholdQuiet, "the tick's frame held", func() bool { return len(mem.recorded()) == 0 })
+	// What answerNow does when the session's handler returns.
+	sess.ReleaseTickWrites()
+	wait.Eventually(t, reholdEventually, "the held frame written with the answer", func() bool { return countFrames(mem.recorded()) == 1 })
+
+	bridge.PushToSession(id, []simulation.Frame{windowFrame(reholdSecondLabel)})
+	wait.Consistently(t, reholdQuiet, "the tick's next push held again", func() bool { return countFrames(mem.recorded()) == 1 })
+	bridge.EndTick()
+	wait.Eventually(t, reholdEventually, "the rest written at the tick's end", func() bool { return countFrames(mem.recorded()) == 2 })
+	if got, want := mustOrdered(mem.recorded()), []byte{reholdFirstLabel, reholdSecondLabel}; !bytes.Equal(got, want) {
+		t.Fatalf("delivered %v, want %v", got, want)
+	}
+	if sess.TickWritesHeld() {
+		t.Fatal("the session is still held after EndTick")
+	}
 }

@@ -1,12 +1,14 @@
 /*
 ===========================================================================
 
-temptation.go - monster hits on monsters in a Temptation fight
+temptation.go - monster hits on monsters in a Temptation or siege fight
 
 The Bard's Temptation (SKILL_EU_BARD_FORGETA_TARGET_A/B, ca) lands
 Confusion on a regular monster, which then plans against the monsters
-around it (world/simulation/monstertemptation.go). Its attack reaches the
-action owner as an ordinary monster action whose target is a monster; this
+around it (world/simulation/monstertemptation.go). A fortress guard or
+tablet monster likewise fights the enemy guild's siege objects at war
+(#5095, siegeobjecthostility.go). Either fight reaches the action owner
+as an ordinary monster action whose target is a monster; this
 module resolves that hit, and the struck monster's answer, through the
 shared combat formula and the one monster HP door, and publishes it as the
 same B245 bracket a monster's attack on a player uses.
@@ -43,14 +45,19 @@ import (
 ================
 monsterFightAdmitted
 
-A monster may strike another monster only inside a Temptation fight: the
-attacker is tempted, or it answers the tempted monster that is its target.
-Both must live in the same population.
+A monster may strike another monster only inside a Temptation fight
+(the attacker is tempted, or it answers the tempted monster that is
+its target) or a siege fight (two siege objects of enemy guilds at
+fortress war, siegeobjecthostility.go). Both must live in the same
+population.
 ================
 */
 func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instance, targetGID uint32) (monster.Instance, bool) {
 	target, ok := rt.Monsters.Get(division, targetGID)
-	if !ok || target.CurrentHP == 0 || target.Gid == attacker.Gid || !attacker.Tempted() && !target.Tempted() {
+	if !ok || target.CurrentHP == 0 || target.Gid == attacker.Gid {
+		return monster.Instance{}, false
+	}
+	if !attacker.Tempted() && !target.Tempted() && !rt.siegeFightAdmitted(division, attacker, target) {
 		return monster.Instance{}, false
 	}
 	lease, ok := rt.Monsters.ObjectPopulation(division, attacker.Gid)
@@ -58,6 +65,31 @@ func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instan
 		return monster.Instance{}, false
 	}
 	return target, true
+}
+
+/*
+================
+siegeFightAdmitted
+
+A siege fight: the attacker and the target both answer the siege
+object mask (monster.SiegeObjectCandidate) and the war rule calls the
+target hostile. The body-status half reads the target's standing body
+mode through the attacker's observer, as the acquisition scan does.
+================
+*/
+func (rt *Runtime) siegeFightAdmitted(division string, attacker, target monster.Instance) bool {
+	if !monster.SiegeObjectCandidate(attacker.Ref) || !monster.SiegeObjectCandidate(target.Ref) {
+		return false
+	}
+	observer := attacker.Observer()
+	if attacker.Abnormal != nil {
+		fear := attacker.Abnormal.Slots[abnormal.Fear]
+		observer.RestrictionD34 = attacker.Abnormal.Mask
+		observer.Restriction118C = fear.Active
+		observer.ExcludedGID = fear.SourceGID
+	}
+	body := monster.AllowsBodyStatus(observer, monster.HostilityTarget{GID: target.Gid, BodyStatus: target.BodyStatus})
+	return rt.SiegeObjectHostileMonster(division, attacker.SiegeGuildID, target.SiegeGuildID, body)
 }
 
 /*

@@ -75,6 +75,9 @@ type hubMetrics struct {
 	handshakes durationStats
 	ticks      tickStats
 	timing     timingStats // timing.go
+	// writeWaits are the waits the tick's write window adds to a
+	// session's output (session_write.go).
+	writeWaits writeWaitStats
 
 	// spikes is the tick-overrun spike journal (tick_spikes.go); nil
 	// until Hub.EnableTickSpikeJournal installs one.
@@ -151,9 +154,18 @@ type Metrics struct {
 	// WritesOut counts the transport writes that carried FramesOut
 	// (session_write.go): frames_out / writes_out is the frames one
 	// write carries, about one tick's output per session in a crowd.
-	WritesOut        uint64 `json:"writes_out"`
-	DatagramsOut     uint64 `json:"datagrams_out"`
-	DatagramBytesOut uint64 `json:"datagram_bytes_out"`
+	WritesOut uint64 `json:"writes_out"`
+	// TickWriteHoldMs is how long the tick's write window kept a
+	// session's writer held, one sample per hold (the tick's first
+	// push to the session, to its release). PongWaitMs is the server's
+	// share of the ping a player reads: from a PING read off the wire
+	// to the write that carried its PONG. A PONG queues in order, so
+	// behind a hold it waits for the tick to finish. Neither figure
+	// includes the network.
+	TickWriteHoldMs  Histogram `json:"tick_write_hold_ms"`
+	PongWaitMs       Histogram `json:"pong_wait_ms"`
+	DatagramsOut     uint64    `json:"datagrams_out"`
+	DatagramBytesOut uint64    `json:"datagram_bytes_out"`
 	// DatagramsDropped counts loss-tolerant frames dropped at a full
 	// per-connection datagram queue (#2142); DatagramsOut counts the
 	// frames the datagram lane accepted.
@@ -465,6 +477,8 @@ func (h *Hub) Metrics() Metrics {
 		FramesOut:                  h.metrics.framesOut.Load(),
 		BytesOut:                   h.metrics.bytesOut.Load(),
 		WritesOut:                  h.metrics.writesOut.Load(),
+		TickWriteHoldMs:            h.metrics.writeWaits.hold.Snapshot(),
+		PongWaitMs:                 h.metrics.writeWaits.pong.Snapshot(),
 		DatagramsOut:               h.metrics.datagramsOut.Load(),
 		DatagramBytesOut:           h.metrics.datagramBytesOut.Load(),
 		DatagramsDropped:           h.metrics.datagramsDropped.Load(),
