@@ -143,6 +143,21 @@ test("the tomb's six regions are one dungeon of floors, by layer", () => {
 	assert.deepEqual( caveDungeonFloors( catalog, 250 ), [] );
 });
 
+test("Flame Mountain is one page on its one floor", () => {
+	const flame = {
+		...PAGE,
+		regionId: 0x8012,
+		layer: 1,
+		floorLabel: "FLAME_DUNGEON01",
+		image: "map_world_mountain",
+		caption: "Flame Mountain"
+	};
+	const catalog = caveMapCatalog( { ...CATALOG, maps: [ flame ] } );
+	assert.equal( caveMapPage( catalog, 0x8012, 0 )?.floorLabel, "FLAME_DUNGEON01" );
+	assert.deepEqual( caveDungeonFloors( catalog, 0x8012 ).map( page => page.floorLabel ), [ "FLAME_DUNGEON01" ] );
+	assert.deepEqual( caveDungeonFloors( catalog, 0x8012 ), [ flame ] );
+});
+
 test("a page is found by region and floor, and a bad catalogue is refused", () => {
 	assert.equal( caveMapPage( caveMapCatalog( CATALOG ), 0x8006, 0 ), PAGE );
 	assert.equal( caveMapPage( caveMapCatalog( CATALOG ), 0x8006, 1 ), undefined );
