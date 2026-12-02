@@ -273,22 +273,6 @@ SPEC = later_world_import.WorldImport(
 
 
 # ================
-# archive_pins
-# ================
-def archive_pins():
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return later_world_import.archive_pins(SPEC)
-
-
-# ================
-# require_v1696_pin
-# ================
-def require_v1696_pin(root, names):
-	"""The v1.696 archives against their pins, before any of them is read."""
-	return later_world_import.require_pin(SPEC, root, names, archive_pins)
-
-
-# ================
 # read_population
 # ================
 def read_population(source_root):
@@ -308,7 +292,7 @@ def project_population(rows, worlds):
 # add_monsters
 # ================
 def add_monsters(v1696_root, native, output, source_root=None):
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), entry_enabled(), archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), entry_enabled())
 
 
 # ================
@@ -338,7 +322,7 @@ def add_god(native, out, v1696_root=None, source_root=None):
 		god_rewards.remove_rewards(Path(out) / TEXT_ROOT)
 		later_world_import.reap_world(SPEC, native, out)
 		return {"enabled": False}
-	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, entry_enabled(), archive_pins)
+	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, entry_enabled())
 	summary["rewards"] = god_rewards.add_rewards(Path(out) / TEXT_ROOT)
 	return summary
 

@@ -22,6 +22,7 @@ from unittest import mock
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
+from core import pin_file
 from content import jupiter_import as jupiter
 from content import magic_pop_import as pop
 from avatars import mall_avatar_import as avatars
@@ -319,7 +320,7 @@ class MagicPopImportTest(unittest.TestCase):
 			return [{"archive": "Data", "path": path, "source": "later", "sha256": "x"}]
 
 		with mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
 				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return pop.add_magic_pop(native, output, later, env=env)

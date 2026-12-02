@@ -73,7 +73,6 @@ from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
@@ -83,6 +82,7 @@ from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
+from core import pin_file
 from content import later_items_import
 
 MARKER = ".opensro-later-mall-items.json"
@@ -315,7 +315,7 @@ def add_later_mall_items(native, output, v1696_root=None, env=None):
 		remove_import(native, output, prior, marker)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	root = Path(root_named)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	item_codes = [code for code, _ in ITEMS]
 	# A rebuild starts from the tables without this import's own rows.
 	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))

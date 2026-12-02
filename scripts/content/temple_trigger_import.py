@@ -204,7 +204,7 @@ def add_temple_triggers(vsro_root, native, output, env=None):
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	v1696_root = later_world_import.client_root(None, build_env.V1696_ROOT_ENV, env)
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
-	god_import.require_v1696_pin(v1696_root, ("Data",))
+	later_world_import.require_pin(god_import.SPEC, v1696_root, ("Data",))
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))
 	attendant_evidence = json.loads(ATTENDANT_SOURCE.read_text(encoding="utf-8"))
 	if attendant_evidence.get("format") != ATTENDANT_FORMAT:

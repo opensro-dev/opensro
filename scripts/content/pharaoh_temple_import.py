@@ -105,14 +105,6 @@ def flag_enabled(env=None):
 
 
 # ================
-# archive_pins
-# ================
-def archive_pins():
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return later_world_import.archive_pins(SPEC)
-
-
-# ================
 # family_admits
 #
 # One of the temple's named kinds, inside its level window, at a grade
@@ -270,5 +262,4 @@ def add_pharaoh_temple_monsters(native, out, v1696_root=None, source_root=None):
 	enabled = flag_enabled()
 	if enabled:
 		v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False,
-		archive_pins)
+	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False)

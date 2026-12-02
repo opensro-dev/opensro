@@ -260,7 +260,7 @@ class GodImportTest(unittest.TestCase):
 			nest(3, "MOB_GOD_GHOST_KIND", 77, spawn_type=1)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					summary = god.add_monsters(v1696, native, output, source)
 			self.assertEqual(sorted(summary["areas"]), ["flame", "togui", "wreck"])
@@ -288,7 +288,7 @@ class GodImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_CAP110_TEMPLE": "on", "SRO_CAP110_MONSTERS": ""}):
 					with self.assertRaisesRegex(ValueError, "SRO_CAP110_TEMPLE requires SRO_CAP110_MONSTERS"):
 						god.add_monsters(v1696, native, output, source)
@@ -301,7 +301,7 @@ class GodImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					god.add_monsters(v1696, native, output, source)
 				with mock.patch.dict(os.environ, OFF):
@@ -373,7 +373,7 @@ class GodImportTest(unittest.TestCase):
 		extra = [later_row("NPC_INS_TOGUI_01", "UIO_OBJ_NPC_INS_TOGUI_01", 0)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows, extra)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					summary = god.add_monsters(v1696, native, output, source)
 			self.assertEqual(summary["npcRows"], 1)
@@ -389,7 +389,7 @@ class GodImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, "MOB_GOD_TOGUI_GHOST", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					with self.assertRaises(ValueError):
 						god.add_monsters(v1696, native, output, source)
@@ -412,7 +412,7 @@ class GodImportTest(unittest.TestCase):
 				v1696, native, output, export, text_root, pins = self.fixture(base, rows, [summoned])
 				trigger_source = base / "triggers.json"
 				trigger_source.write_text(json.dumps(source), encoding="utf-8")
-				with mock.patch.object(god, "archive_pins", return_value=pins), \
+				with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), \
 						mock.patch.object(god, "TRIGGER_SOURCE", trigger_source), \
 						mock.patch.dict(os.environ, {**ON, god.ENTRY_FLAG: entry}):
 					god.add_monsters(v1696, native, output, export)

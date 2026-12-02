@@ -60,7 +60,6 @@ from cap110 import cap110_item_import as item_import
 from cap110 import cap110_monsters as cap110
 from core import published_ids
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from content import winter_event_import as winter
 from core import sro_pk2
@@ -228,7 +227,7 @@ def add_rigid(native, out, env=None):
 		reap_items(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
-	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
+	later_world_import.require_pin(SPEC, root, ARCHIVES)
 	with ExitStack() as stack:
 		archives = {}
 		for name in ARCHIVES:

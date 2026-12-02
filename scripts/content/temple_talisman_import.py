@@ -49,7 +49,6 @@ from cap110 import cap110_item_import as shared
 from core import convert_images
 from content import god_import
 from vsro import import_vsro_tomb_minimap as minimap
-from content import jupiter_import as jupiter
 from content import later_items_import
 from content import later_tables
 from content import later_world_import
@@ -58,6 +57,7 @@ from core import sro_pk2
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import PUBLIC_ROOT, build_state_path, trees_overlap
 from core import build_env
+from core import pin_file
 
 FLAG = "SRO_CAP110_TEMPLE"
 MARKER = ".opensro-temple-talismans.json"
@@ -283,7 +283,7 @@ def reap_catalog(output):
 # ================
 def read_archive_book(v1696_root):
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	with later_tables.Archive.open(root) as source:
 		themes, entries, keys, icons = read_book(source)
 		require_book_texts(source, keys)
@@ -341,7 +341,7 @@ def publish_collection_book(v1696_root=None):
 	if not later_items_import.flag_enabled(SPEC):
 		return {"enabled": False, "files": []}
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	with later_tables.Archive.open(root) as source:
 		themes, entries, keys, _ = read_book(source)
 		require_book_texts(source, keys)

@@ -19,20 +19,11 @@ import zipfile
 
 from cap110 import cap110_item_import as shared
 from core import sro_pk2
-from core.pin_file import read_pin_field
+from core.pin_file import pinned_sha256
 
 PIN_FORMAT = "opensro-avatars-archive-pin-v1"
 FOLDERS = shared.FOLDERS
 KINDS = {"data": "Data", "media": "Media", "particles": "Particles"}
-
-
-# ================
-# read_pin
-#
-# The pinned sha256 of the avatar archive, from its pin file.
-# ================
-def read_pin(pin_file):
-	return read_pin_field(pin_file, PIN_FORMAT, "sha256", str)
 
 
 # ================
@@ -42,7 +33,7 @@ def read_pin(pin_file):
 # archive holds only avatar resources, so it is read whole.
 # ================
 def open_archive(path, pin_file):
-	expected = read_pin(pin_file)
+	expected = pinned_sha256(pin_file, PIN_FORMAT)
 	raw = Path(path).read_bytes()
 	actual = sro_pk2.digest(raw)
 	if actual != expected:

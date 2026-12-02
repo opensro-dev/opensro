@@ -77,7 +77,7 @@ from content import pet_fellows
 from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
-from core.pin_file import read_pin_field
+from core import pin_file
 from core.prepare_client_resources import safe_target, write_atomically
 from core import sro_pk2
 from content import later_tables
@@ -92,7 +92,6 @@ FLAG_DEFAULT = "on"
 # has one optional supply chain, not two.
 AVATARS_PIN_FILE = AVATARS_ARCHIVE_PINS
 V1696_PIN_FILE = V1696_ARCHIVE_PINS
-PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 FOLDERS = shared.FOLDERS
 TEXT_ROOT = shared.TEXT_ROOT
 # Where a row's icon column points (Media icon/, under the staging tree).
@@ -717,7 +716,7 @@ def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=Non
 		if not Path(source["pins"]).is_file():
 			remove_import(output, source)
 			return _disabled(source, "archive pins not in tree")
-		tables.require_vsro_pin(root, tuple(FOLDERS), read_pin_field(source["pins"], PIN_FORMAT, "archives"))
+		tables.require_vsro_pin(root, tuple(FOLDERS), pin_file.archive_pins(source["pins"]))
 	own_shards = (source["char_shard"], source["item_shard"], source["skill_shard"])
 	native_chars, native_items = native_tables(native, exclude_shards=own_shards)
 	later_chars, later_items, later_text = later_tables_from_pk2(root)

@@ -1,0 +1,28 @@
+{
+	"format": "opensro-v1150-client-pins-v1",
+	"source": "SilkroadOnline GlobalOfficial v1.150 (Legend III) installer: its zip payload read with 7-Zip, never run",
+	"files": {
+		"Data.pk2": { "retail": "ea5bdefae20312d80525309f47be12e2e097f6e320e557967a306c3ed3a4cdae", "variants": [] },
+		"Map.pk2": { "retail": "078a11d5303af8602cb90b097640f7984990645f55a246401a81b8c7d321df4b", "variants": [] },
+		"Media.pk2": {
+			"retail": "0bf187785c3cb956f98678c77d4c086fab2c90d70259177d99760960ec28c61a",
+			"variants": [
+				{
+					"sha256": "9478e7771dfab61c5b2abbd8c15ac90080b4723b4bf23b561631fe6627c01842",
+					"differs": "DIVISIONINFO.TXT only (55 bytes): both gateways (gwgt1/gwgt2.joymax.com) set to localhost"
+				}
+			]
+		},
+		"Music.pk2": { "retail": "a48839a003c7300073b53ab5f87c1702e87fb8fbb54a83e8172cfafb0f355654", "variants": [] },
+		"Particles.pk2": { "retail": "bd90c5b31d263f98eeaadd3c8ccbbb60b782dfae5c029c4d5bb1c00fc0fe5cf4", "variants": [] },
+		"SRO_Client.exe": {
+			"retail": "f6580bf65213c0c074efe312514c55c73040667e7a9ad1aae9b8595d48ccd3a2",
+			"variants": [
+				{
+					"sha256": "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a",
+					"differs": "three one-byte research patches: VA 0x711c7b 75->eb (launcher bypass), 0xa1b95d 04->00 and 0xa1df0f 01->00 (windowed mode)"
+				}
+			]
+		}
+	}
+}

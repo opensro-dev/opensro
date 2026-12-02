@@ -39,7 +39,6 @@ from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
@@ -49,6 +48,7 @@ from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
+from core import pin_file
 from content import later_items_import
 
 MARKER = ".opensro-reset-scrolls.json"
@@ -138,7 +138,7 @@ def add_reset_scrolls(native, output, v1696_root=None):
 		remove_import(output, prior, marker, shard, manifest)
 		return {"enabled": False}
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
+	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	codes = [code for _, code, _, _ in scrolls]
 	shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "reset scroll")
 	with ExitStack() as stack:

@@ -23,6 +23,7 @@ from unittest import mock
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
+from core import pin_file
 from content import god_import
 from content import god_rewards
 from content import jupiter_import as jupiter
@@ -183,7 +184,7 @@ class TalismanImportTest(unittest.TestCase):
 
 		with mock.patch.dict(os.environ, env), \
 				mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
 				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return talismans.add_temple_talismans(native, output, later)

@@ -21,6 +21,7 @@ from unittest import mock
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
+from core import pin_file
 from content import jupiter_import as jupiter
 from avatars import mall_avatar_import as avatars
 from content import reset_scroll_import as resets
@@ -117,7 +118,7 @@ class ResetScrollImportTest(unittest.TestCase):
 
 		with mock.patch.dict(os.environ, env), \
 				mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
 			return resets.add_reset_scrolls(native, output, later)
 

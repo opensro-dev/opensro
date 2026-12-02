@@ -63,13 +63,11 @@ from content.later_world_staging import allocation_codes, fill_layer_english, la
 from core import sro_pk2
 from content import later_tables
 from core import pin_file
-from core.pin_file import read_pin_field
 from core.prepare_client_resources import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
-PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # The English cell of a staged textdataname row, in the v1.150 layout
 # (alexandria_map_tables.native_text_row).
 
@@ -154,14 +152,6 @@ class WorldImport:
 
 
 # ================
-# archive_pins
-# ================
-def archive_pins(spec):
-	"""The pinned v1.696 archive hashes (v1696_archive_pins.json beside this tool)."""
-	return read_pin_field(spec.pin_file, PIN_FORMAT, "archives")
-
-
-# ================
 # client_root
 #
 # The v1.696 client folder an import reads: the caller's, else the root
@@ -181,12 +171,12 @@ def client_root(given, root_env, env=None):
 #
 # The v1.696 archives against their pins, before any of them is read:
 # a missing or changed archive fails the build. A process verifies
-# each archive once. The pins come through the caller's own
-# archive_pins so a test can stand pins in for an import module.
+# each archive once. The pins are spec.pin_file's (pin_file.archive_pins,
+# where a test stands its own in).
 # ================
-def require_pin(spec, root, names, pins_for):
+def require_pin(spec, root, names):
 	client = pin_file.PinnedClient(spec.pin_file, "--v1696-root must be the pinned v1.696 client folder", spec.pin_sentence)
-	pin_file.require_pinned_archives(client, root, names, pins_for())
+	pin_file.require_pinned_archives(client, root, names)
 
 
 # ================
@@ -277,7 +267,7 @@ def reap_monsters(spec, output, prior):
 # before it delegates). Off, only the enrolled outputs are reaped and
 # no archive is read.
 # ================
-def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_enabled, pins_for):
+def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_enabled):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError(f"{spec.label} overlay must be separate from native extraction")
@@ -292,7 +282,7 @@ def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_ena
 	require_pairing(spec)
 	if not v1696_root:
 		raise SystemExit(f"Pass the v1.696 client folder or set {spec.root_env}.")
-	require_pin(spec, v1696_root, ("Media",), pins_for)
+	require_pin(spec, v1696_root, ("Media",))
 	source_root = source_root or build_env.path_setting(spec.source_env)
 	if not source_root:
 		raise missing_export(spec.flag, spec.source_env, "its population export folder")
@@ -418,7 +408,7 @@ def merge_region_tables(native, later, region_ids):
 # itself (merge_world). A spec with no export-driving shape refuses
 # here: that world drives its own monster pass (see WorldImport).
 # ================
-def add_world(spec, native, out, v1696_root, source_root, sub_enabled, pins_for):
+def add_world(spec, native, out, v1696_root, source_root, sub_enabled):
 	if spec.regions_of is None:
 		raise ValueError(f"{spec.label} import drives its own monster pass; add_world does not serve it")
 	native, out = Path(native), Path(out)
@@ -427,11 +417,11 @@ def add_world(spec, native, out, v1696_root, source_root, sub_enabled, pins_for)
 	source_root = source_root or build_env.setting(spec.source_env)
 	if not source_root:
 		raise missing_export(spec.flag, spec.source_env, "its population export folder")
-	require_pin(spec, v1696_root, MERGE_ARCHIVES, pins_for)
+	require_pin(spec, v1696_root, MERGE_ARCHIVES)
 	export = later_world_population.read_population(spec, source_root)
 	regions = spec.regions_of(export, sub_enabled)
 	return merge_world(spec, native, out, v1696_root, regions,
-		lambda: add_monsters(spec, v1696_root, native, out, source_root, True, sub_enabled, pins_for))
+		lambda: add_monsters(spec, v1696_root, native, out, source_root, True, sub_enabled))
 
 
 # ================
@@ -827,12 +817,12 @@ def write_map_marker(spec, out, build_kinds=None):
 # build_kinds(prior, v1696_root) stages the layer's own NPC kinds in its
 # monster pass (later_npc_kinds.stage_npc_kinds).
 # ================
-def add_map_world(spec, native, out, v1696_root, regions_of, pins_for=None, build_kinds=None):
+def add_map_world(spec, native, out, v1696_root, regions_of, build_kinds=None):
 	if not map_world_enabled(spec):
 		reap_world(spec, native, out)
 		return {"enabled": False}
 	v1696_root = client_root(v1696_root, spec.root_env)
-	require_pin(spec, v1696_root, MERGE_ARCHIVES, pins_for or (lambda: archive_pins(spec)))
+	require_pin(spec, v1696_root, MERGE_ARCHIVES)
 	_, handle, media = tables.open_archive(v1696_root, "Media")
 	try:
 		regions = regions_of(later_tables.Archive.media(media, tables.archive_index(media)).rows)
