@@ -309,24 +309,26 @@ function auditEffects( report, decoder, programs, effects ) {
 ================
 auditNativeEmpty
 
-The published native-empty list is the archive certificate's absent
-effects plus effects whose archive files are all zero-length
-(isEmptyArchiveEffect, the builder's rule), and an absent effect compiles
-to nothing.
+The builder's rule (buildEffectPrograms.mjs): an effect the build
+references whose files the archive certificate proves absent, or whose
+archive files are all zero-length (isEmptyArchiveEffect), publishes as
+native-empty, and it must compile to nothing. An absent effect the build
+does not reference publishes nothing at all: the cap-110 expansion's
+system_hwan2_* effects on a native shard (#4466).
 ================
 */
 function auditNativeEmpty( report, decoder, programs ) {
 	const archive = JSON.parse( fs.readFileSync( path.join( CLIENT_ROOT, PARTICLE_ARCHIVE ), "utf8" ) );
 	const published = programs.nativeUnavailable?.effects ?? [];
 	const drifted = programs.nativeUnavailable?.archiveSha256 !== archive.sha256 ||
-		archive.absent.some( name => !published.includes( name ) ) ||
-		published.some( name => !archive.absent.includes( name ) && !isEmptyArchiveEffect( name ) );
+		published.some( name => !archive.absent.includes( name ) && !isEmptyArchiveEffect( name ) ) ||
+		archive.absent.some( name => programs.effects.includes( name ) );
 	if ( drifted ) {
 		report.issues.push( {
 			reason: "published native-empty resource list differs from original archive certificate"
 		} );
 	}
-	for ( const resource of archive.absent ) {
+	for ( const resource of published ) {
 		try {
 			const { model, imagePaths } = compileEffect( decoder, resource );
 			if ( model.nodes.length || model.primitives.length || imagePaths.length ) {
