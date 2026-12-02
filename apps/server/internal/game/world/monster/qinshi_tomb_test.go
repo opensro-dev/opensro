@@ -43,6 +43,41 @@ func TestQinShiTombFromEnv(t *testing.T) {
 
 /*
 ================
+TestQinShiTombTakesAKindTheTreeAlreadyCarries
+
+A later layer stages the tomb snakes one of its skills summons (#5041:
+the Rigid Black Snake). The tomb's reference stands for such a row; a
+tomb identity or codename held by a different monster is still refused.
+================
+*/
+func TestQinShiTombTakesAKindTheTreeAlreadyCarries(t *testing.T) {
+	native := MonsterRef{RefObjID: 1933, Codename: "MOB_CH_MANGNYANG", Level: 1, MaxHP: 59}
+	staged := MonsterRef{RefObjID: 14818, Codename: "MOB_TQ_SNAKEMAN_CLON", Level: 1, MaxHP: 1}
+	seed := TemplateFromParts(map[uint32]MonsterRef{native.RefObjID: native, staged.RefObjID: staged}, nil)
+	withTomb, err := seed.WithQinShiTomb("")
+	if err != nil {
+		t.Fatalf("WithQinShiTomb over a staged tomb kind failed: %v", err)
+	}
+	if got, want := len(withTomb.Refs)-len(seed.Refs), 77; got != want {
+		t.Fatalf("added monster refs = %d, want %d (78 less the one the tree carried)", got, want)
+	}
+	if ref := withTomb.Refs[staged.RefObjID]; ref.Codename != staged.Codename || ref.MaxHP == staged.MaxHP {
+		t.Fatalf("the tomb's reference must stand for the staged row, got %+v", ref)
+	}
+	clashes := map[string]MonsterRef{
+		"another monster under a tomb identity":  {RefObjID: staged.RefObjID, Codename: "MOB_OTHER", Level: 1, MaxHP: 1},
+		"a tomb codename under another identity": {RefObjID: 99999, Codename: staged.Codename, Level: 1, MaxHP: 1},
+	}
+	for name, clash := range clashes {
+		seed := TemplateFromParts(map[uint32]MonsterRef{native.RefObjID: native, clash.RefObjID: clash}, nil)
+		if _, err := seed.WithQinShiTomb(""); err == nil || !strings.Contains(err.Error(), "collides") {
+			t.Fatalf("%s: err = %v, want a collision", name, err)
+		}
+	}
+}
+
+/*
+================
 TestQinShiTombEmbeddedOverlay
 ================
 */

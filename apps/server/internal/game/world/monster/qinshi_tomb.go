@@ -180,6 +180,36 @@ func (t Template) WithQinShiArenaRefs(textdataDir string) (Template, error) {
 
 /*
 ================
+admitTombRef
+
+One tomb reference joined to the template's. A reference the tree already
+carries under the same identity and codename is the tomb's own monster:
+since #5041 a later layer stages the kinds its skills summon, and the
+Rigid Black Snake summons ten of the tomb's snakes (MOB_TQ_SNAKE*, under
+their released identities 14809..14824). The tomb's reference stands for
+such a row, as it did before the tree carried one, so the tomb's monsters
+keep the stats this family gives them. Refused as a collision, the load
+failed for every tree built with that layer and SRO_QINSHI_TOMB on: the
+asset build's roster export, and the server's start (#5153). An identity
+or a codename held by a different monster is still refused. Returns
+whether the tree carried the reference already.
+================
+*/
+func admitTombRef(refs map[uint32]MonsterRef, byCode map[string]MonsterRef, id uint32, ref MonsterRef) (bool, error) {
+	existing, carried := refs[id]
+	if carried && existing.Codename != ref.Codename {
+		return false, fmt.Errorf("qinshi tomb monster ID %d (%s) collides with %s", id, ref.Codename, existing.Codename)
+	}
+	if named, exists := byCode[ref.Codename]; exists && named.RefObjID != id {
+		return false, fmt.Errorf("qinshi tomb monster codename %s (%d) collides with %d", ref.Codename, id, named.RefObjID)
+	}
+	refs[id] = ref
+	byCode[ref.Codename] = ref
+	return carried, nil
+}
+
+/*
+================
 WithQinShiTomb
 
 Returns a copy of the Template with the 78 Qin-Shi Emperor Tomb monster
@@ -201,15 +231,21 @@ func (t Template) WithQinShiTomb(textdataDir string) (Template, error) {
 		refs[id] = ref
 		byCode[ref.Codename] = ref
 	}
+	carried := 0
 	for id, ref := range tombRefs {
-		if existing, exists := refs[id]; exists {
-			return Template{}, fmt.Errorf("qinshi tomb monster ID %d (%s) collides with %s", id, ref.Codename, existing.Codename)
+		already, err := admitTombRef(refs, byCode, id, ref)
+		if err != nil {
+			return Template{}, err
 		}
-		if existing, exists := byCode[ref.Codename]; exists {
-			return Template{}, fmt.Errorf("qinshi tomb monster codename %s (%d) collides with %d", ref.Codename, id, existing.RefObjID)
+		if already {
+			carried++
 		}
-		refs[id] = ref
-		byCode[ref.Codename] = ref
+	}
+	// A tree carries the few tomb kinds a layer's skills summon, never the
+	// whole family: every reference found in place is this overlay applied
+	// a second time, which would lay the tomb's nests twice.
+	if carried == len(tombRefs) {
+		return Template{}, fmt.Errorf("qinshi tomb monsters collide: all %d are in the template already", carried)
 	}
 
 	evidenceRows := mustLoadPopulationEvidence(qinshiTombNestsTSV)
