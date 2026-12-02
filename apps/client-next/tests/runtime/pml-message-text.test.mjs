@@ -96,7 +96,7 @@ function filled( key, args = [] ) {
 	return args.reduce( ( text, arg ) => text.replace( "%s", arg ), value );
 }
 
-test("every affected shipped string draws no '<' and stays inside its box", { skip: nativeFontLayoutSkip() }, () => {
+test( "every affected shipped string draws no '<' and stays inside its box", { skip: nativeFontLayoutSkip() }, () => {
 	const lt = atlas.fonts["0"].glyphs["60"];
 	const ltUv = lt && [ lt.x / atlas.atlasWidth, lt.y / atlas.atlasHeight ].join( "," );
 	const cases = [
@@ -126,9 +126,9 @@ test("every affected shipped string draws no '<' and stays inside its box", { sk
 			if ( ltUv ) assert.notEqual( q.uv.slice( 0, 2 ).join( "," ), ltUv, `${value} drew '<'` );
 		}
 	}
-});
+} );
 
-test("the join confirm centres its three lines", { skip: nativeFontLayoutSkip() }, () => {
+test( "the join confirm centres its three lines", { skip: nativeFontLayoutSkip() }, () => {
 	const value = filled( "UIIT_STT_JOBGUILD_JOIN_WINDOW" );
 	const out = guideContent( atlas, guideTokens( value ), [ 0, 0, BOX_WIDTH, 400 ], [ 0, 0, BOX_WIDTH, 400 ], [
 		1,
@@ -146,7 +146,7 @@ test("the join confirm centres its three lines", { skip: nativeFontLayoutSkip() 
 	assert.ok( rows.size >= 3, "Join job league? / the reset warning / the gold line" );
 	const first = [ ...rows.values() ][0];
 	assert.ok( Math.abs( first.left - (BOX_WIDTH - first.right) ) <= 2, "the first line is centred" );
-});
+} );
 
 test("the job league's confirm box draws its words, not its tags", async () => {
 	const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );

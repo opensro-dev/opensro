@@ -181,29 +181,33 @@ test("edit overflow preserves all input glyphs, alignment and clipping for caret
 	assert.deepEqual( quads[0].clip, box );
 });
 
-test("overflow prefixes agree with 350 bounded executions of native 782AC0", { skip: nativeFontLayoutSkip() }, async () => {
-	const oracle = JSON.parse( await readFile( "tests/fixtures/native/native-text-prefix.json", "utf8" ) );
-	assert.equal( oracle.cases.length, 350 );
-	assert.equal( oracle.function, "0x00782AC0" );
-	let compared = 0;
-	for ( const row of oracle.cases ) {
-		const font = row.fontStyle === 2 ? atlas.fonts[row.fontIndex].styles["2"] : atlas.fonts[row.fontIndex];
-		const advance = s => Array.from( s ).reduce( ( n, c ) => n + font.glyphs[c.codePointAt( 0 )].advanceX, 0 ),
-			width = row.budget + advance( "..." );
-		// Native admits a too-wide first glyph. The port deliberately bounds that
-		// edge case too, tested separately; compare the common nonempty domain here.
-		if ( advance( row.value ) <= width || advance( row.value[0] ) > row.budget ) continue;
-		const effective = { ...atlas, fonts: { ...atlas.fonts, [row.fontIndex + ":2"]: font } };
-		const quads = glyphQuads( effective, row.value, [ 0, 0, width, 20 ], clip, color, {
-			fontIndex: row.fontIndex,
-			fontStyle: row.fontStyle,
-			overflow: "ellipsis"
-		} );
-		assert.equal( readText( quads, font ), row.prefix + "...", JSON.stringify( row ) );
-		compared++;
+test(
+	"overflow prefixes agree with 350 bounded executions of native 782AC0",
+	{ skip: nativeFontLayoutSkip() },
+	async () => {
+		const oracle = JSON.parse( await readFile( "tests/fixtures/native/native-text-prefix.json", "utf8" ) );
+		assert.equal( oracle.cases.length, 350 );
+		assert.equal( oracle.function, "0x00782AC0" );
+		let compared = 0;
+		for ( const row of oracle.cases ) {
+			const font = row.fontStyle === 2 ? atlas.fonts[row.fontIndex].styles["2"] : atlas.fonts[row.fontIndex];
+			const advance = s => Array.from( s ).reduce( ( n, c ) => n + font.glyphs[c.codePointAt( 0 )].advanceX, 0 ),
+				width = row.budget + advance( "..." );
+			// Native admits a too-wide first glyph. The port deliberately bounds that
+			// edge case too, tested separately; compare the common nonempty domain here.
+			if ( advance( row.value ) <= width || advance( row.value[0] ) > row.budget ) continue;
+			const effective = { ...atlas, fonts: { ...atlas.fonts, [row.fontIndex + ":2"]: font } };
+			const quads = glyphQuads( effective, row.value, [ 0, 0, width, 20 ], clip, color, {
+				fontIndex: row.fontIndex,
+				fontStyle: row.fontStyle,
+				overflow: "ellipsis"
+			} );
+			assert.equal( readText( quads, font ), row.prefix + "...", JSON.stringify( row ) );
+			compared++;
+		}
+		assert.ok( compared > 100 );
 	}
-	assert.ok( compared > 100 );
-});
+);
 
 test("shared projection fits actual neighboring-column collisions, preserving native overflow into free space", () => {
 	const box = [ 34, 106, 64, 19 ],

@@ -32,14 +32,14 @@ itself follows: GDI exists only on Windows.
 ================
 */
 export function nativeFontLayoutSkipReason( atlas, env = process.env ) {
-	const renderer = atlas?.renderer ?? ( process.platform === "win32" ? "gdi" : "freetype" );
+	const renderer = atlas?.renderer ?? (process.platform === "win32" ? "gdi" : "freetype");
 	if ( renderer !== "freetype" ) {
 		return false;
 	}
 	if ( env.SRO_REQUIRE_GAME_DATA === "1" ) {
 		throw new Error(
 			"native font layout tests require a GDI-drawn font atlas under SRO_REQUIRE_GAME_DATA=1, " +
-			"but the published atlas was drawn by freetype"
+				"but the published atlas was drawn by freetype"
 		);
 	}
 	return "native font layout: the font atlas was drawn by freetype, not the native gdi renderer";

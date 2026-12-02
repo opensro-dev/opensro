@@ -401,7 +401,7 @@ It now wraps onto two lines inside the field's columns, so every word
 shows and no ink passes the field's right edge.
 ================
 */
-test("a long link condition wraps onto two lines inside its field", { skip: nativeFontLayoutSkip() }, () => {
+test( "a long link condition wraps onto two lines inside its field", { skip: nativeFontLayoutSkip() }, () => {
 	const condition = "Available Once. Link (2nd betting (Mamoje))";
 	const { f, step, scene } = armedQuestFixture( { SN_NC999: condition, SN_Q999: "Q", SN_NN999: "N" } );
 	try {
@@ -441,4 +441,4 @@ test("a long link condition wraps onto two lines inside its field", { skip: nati
 	} finally {
 		f.dispose();
 	}
-});
+} );

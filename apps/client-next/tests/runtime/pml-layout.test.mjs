@@ -151,7 +151,9 @@ test("PML runs bottom-align against taller images; block alignment and VAlign sh
 	}
 });
 
-test("Alchemy processing rolls back an overflowing separator; Att.Grant keeps its native inline placement", { skip: nativeFontLayoutSkip() }, () => {
+test( "Alchemy processing rolls back an overflowing separator; Att.Grant keeps its native inline placement", {
+	skip: nativeFontLayoutSkip()
+}, () => {
 	const node = decodeAuthoredLayout( published( "cif/layouts/ifalchemybox.json" ) ).GDR_ALCHEMYBOX_PML_TEXT;
 	assert.ok( node );
 	const processing = lines( draw( copy.UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT, node.rect[2] ) );
@@ -164,9 +166,11 @@ test("Alchemy processing rolls back an overflowing separator; Att.Grant keeps it
 		{ y: 20, value: "grant attributes or change basic stats of your " },
 		{ y: 40, value: "equipment items." }
 	] );
-});
+} );
 
-test("Auto Potion and Item Mall retain authored widths, break pitch and paragraph margins", { skip: nativeFontLayoutSkip() }, () => {
+test( "Auto Potion and Item Mall retain authored widths, break pitch and paragraph margins", {
+	skip: nativeFontLayoutSkip()
+}, () => {
 	const potion = decodeAuthoredLayout( published( "cif/layouts/ifautopotion.json" ) ).GDR_AUTO_POTION_DESC_PML;
 	assert.ok( potion );
 	assert.deepEqual( lines( draw( copy[potion.text], potion.rect[2] ) ), [
@@ -188,4 +192,4 @@ test("Auto Potion and Item Mall retain authored widths, break pitch and paragrap
 	] );
 	assert.ok( rows.some( row => row.y === 80 && row.value === "Buying silk" ) );
 	assert.ok( rows.some( row => row.value.startsWith( "Bookmark(Currently" ) ) );
-});
+} );
