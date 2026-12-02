@@ -255,17 +255,11 @@ import { renewalMallPictures, renewalMallView } from "./hud/renewal-mall-view";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
 	quickslotCooldownQuads,
-	quickslotItemCooldownQuads,
 	inventoryItemCooldownQuads,
 	quickslotTimerPaths
 } from "@/engine/foundation/ui/quickslot-cooldown";
 import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
-import { skillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
-import {
-	skillPressFeedback,
-	skillPressFeedbackActive,
-	skillQueueChip
-} from "@/engine/foundation/ui/skill-press-feedback";
+import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import {
 	masteryTrainingReason,
 	skillMetadataById,
@@ -739,7 +733,7 @@ import {
 } from "@/engine/foundation/gameplay/party-matching";
 import { EXPANSION_LEVEL_CAP, NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { createSkillGauge, createGaugePresentation } from "./hud/progression-bars";
-import { experienceBar, EXPERIENCE_BAR, gaugeFill } from "@/engine/foundation/ui/progression-bars";
+import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
 import { regionBannerQuads } from "@/engine/foundation/ui/region-banner";
@@ -925,7 +919,6 @@ import { chatLayout, sunDropChatColor } from "@/engine/foundation/ui/chat-layout
 import { worldMapFrame, worldMapImagePaths, worldMapQuads } from "@/engine/foundation/ui/world-map";
 import { chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
-	experienceReadout,
 	minimapAreaName,
 	minimapCoordinates,
 	minimapRotation,
@@ -996,6 +989,11 @@ import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import * as frameDraw from "./frame/frame";
+import { createHudView } from "./hud/hud-view";
+import { createHudDraw } from "./hud/hud-draw";
+import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
+import { createHotbarHud } from "./hud/hotbar-hud";
+import { createUnderBarHud } from "./hud/under-bar-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
@@ -2142,6 +2140,8 @@ export function createUi( ports: UiPorts ) {
 	type HudSection = { quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; };
 	const playerLayoutCache = createRetainedLayout<HudSection>(), barLayoutCache = createRetainedLayout<HudSection>();
 	const petLayoutCache = createRetainedLayout<HudSection>();
+	const hudView = createHudView();
+	const hudDraw = createHudDraw( frameDraw );
 	let layoutResourcesRevision = 0;
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
 	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
@@ -2159,6 +2159,7 @@ export function createUi( ports: UiPorts ) {
 		pressed: string | null = null;
 	const text = createUiText( assets, base ),
 		resources = createUiAssets( assets, texture, base );
+	const underBarHud = createUnderBarHud( { resources, levels, spGauge, hudCopy, barLayoutCache, draw: hudDraw } );
 	let diagnosticError: string | null = null;
 	// The world was on screen at the last step. A UI image still retrying
 	// then draws nothing until it arrives: it is neither a loading failure
@@ -2457,6 +2458,32 @@ export function createUi( ports: UiPorts ) {
 	let extDraft = [ true, false, false, true ];
 	/*
 	================
+	askPetTrainingState
+	================
+	*/
+	function askPetTrainingState( game: UiView["gameplay"] ) {
+		// Different attack pets reuse the same band GID; refresh by reference identity.
+		const attackPet = game?.cosRecords?.find( record => record.band === 3 && !record.dead && record.hp > 0 );
+		if ( !attackPet ) petTrainingAskedRef = 0;
+		const stateAsk = petStateAsk(
+			petStateAsked,
+			attackPet,
+			game?.petTraining?.gid,
+			Date.now()
+		);
+		petStateAsked = stateAsk.next;
+		if ( stateAsk.ask && attackPet ) {
+			petTrainingAskedRef = attackPet.refObjId;
+			sendGameplay( {
+				kind: "cos-training",
+				gid: attackPet.gid,
+				operation: PET_TRAINING_OP.state,
+				arg: 2
+			} );
+		}
+	}
+	/*
+	================
 	persistQuickslots
 	================
 	*/
@@ -2492,6 +2519,28 @@ export function createUi( ports: UiPorts ) {
 			Math.max( 0, Math.min( width - headerWidth, extPosition[0] ) ),
 			Math.max( 0, Math.min( height - headerHeight, extPosition[1] ) )
 		];
+	}
+	/*
+	================
+	extendedOrigin
+	================
+	*/
+	function extendedOrigin(
+		w: number,
+		h: number,
+		header: AuthoredControl,
+		compact: boolean
+	): readonly [number, number] {
+		if ( !extPosition ) {
+			extPosition = windowPlacement.takeRemembered( "extendedQuickslot", w, h, [
+				header.rect[2],
+				header.rect[3]
+			] ) ??
+				(compact ? null : [ w - header.rect[2] - 26, 181 ]);
+		}
+		return compact ?
+			extendedCompactOrigin( w, h, header.rect[2], header.rect[3] ) :
+			[ extPosition![0], extPosition![1] ];
 	}
 	/*
 	================
@@ -2573,6 +2622,23 @@ export function createUi( ports: UiPorts ) {
 		message = "";
 	// The UI resolves the same icons on every layout; its resolver remembers them.
 	const iconPath = createIconPaths();
+	const hotbarHud = createHotbarHud( {
+		localization,
+		experimental,
+		iconPath,
+		cosCommandContext,
+		hudCopy,
+		resources,
+		askPetTrainingState,
+		draw: hudDraw
+	} );
+	const extendedQuickslotHud = createExtendedQuickslotHud( {
+		draw: hudDraw,
+		hotbar: hotbarHud,
+		hudCopy,
+		extendedOrigin,
+		compactWindowDrag
+	} );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a
 	// window does not wait on them. A storage that waited on a deposited
@@ -15020,6 +15086,8 @@ export function createUi( ports: UiPorts ) {
 				}
 				const barX = compact ? 0 : Math.trunc( (w - UNDERBAR_WIDTH) / 2 ),
 					barY = compact ? compact.top : h - UNDERBAR_HEIGHT;
+				hudView.barX = barX;
+				hudView.barY = barY;
 				// Port-only, not native: a fine pointer on a window narrower than the
 				// underbar keeps the native bottom HUD; the whole strip
 				// (bar, slots, pets, whisper list, system filter, queue chip) scales
@@ -15028,147 +15096,12 @@ export function createUi( ports: UiPorts ) {
 				const barStrip = compact || w >= UNDERBAR_WIDTH ?
 					null :
 					[ quads.length, controls.length, blocks.length ] as const;
-				if ( hudData && !compact ) {
-					retainedHud( barLayoutCache, [
-						hudData,
-						layoutResourcesRevision,
-						w,
-						h,
-						hover,
-						pressed,
-						focus,
-						hotbarPage,
-						game?.progression?.experience,
-						game?.progression?.level,
-						game?.progression?.skillExperience,
-						game?.progression?.skillPoints,
-						spGauge.current(),
-						spGauge.target()
-					], () => {
-						const bar = hudData.bar, root = hudData.root.GDR_UNDERBAR!;
-						authoredImage( root, barX - root.rect[0], barY - root.rect[1] );
-						blocks.push( [ barX, barY, 800, 52 ] );
-						for ( const name of [ "GDR_DECORATE_1", "GDR_DECORATE_2", "GDR_DECORATE_3" ] ) {
-							authoredImage( bar[name]!, barX, barY );
-						}
-						authoredButton( bar.GDR_BTN_MENU!, barX, barY, "hud-menu", "Menu" );
-						authoredButton( bar.GDR_BTN_OPTION!, barX, barY, "toggle-window:System", "System" );
-						authoredButton( bar.GDR_BTN_COMMUNITY!, barX, barY, "toggle-window:Guild", "Community" );
-						// CIFButton 7 (ub_mall_button, with focus and press art): a
-						// region never activates, so the mall opened only from F10.
-						authoredButton(
-							bar.GDR_BTN_ITEM_MALL!,
-							barX,
-							barY,
-							"item-mall",
-							hudCopy( "UIIT_STT_SILKMALL_SHORT_KEY" )
-						);
-						// CIFUnderBar's message map (initialized by BB2C90): control 13
-						// (QUICKSLOTUP) runs 572760, page + 1; control 12 (QUICKSLOTDOWN)
-						// runs 572750, page - 1. Both wrap through 571E40.
-						authoredButton( bar.GDR_BTN_QUICKSLOTUP!, barX, barY, "hotbar-next", "Next quickslot bar" );
-						authoredButton(
-							bar.GDR_BTN_QUICKSLOTDOWN!,
-							barX,
-							barY,
-							"hotbar-prev",
-							"Previous quickslot bar"
-						);
-						authoredText( bar.GDR_STATIC_QUICKSLOT!, barX, barY, "F" + (hotbarPage + 1) );
-						const required = levels.get( game?.progression?.level ?? 0 )?.[0];
-						paths.push( EXPERIENCE_BAR );
-						if (
-							required && game?.progression?.experience !== undefined && resources.has( EXPERIENCE_BAR )
-						) quads.push( ...experienceBar( game.progression.experience, required, barX, barY, full ) );
-						if ( game?.progression?.experience !== undefined && game.progression.level !== undefined ) {
-							authoredText(
-								bar.GDR_STATIC_EXP!,
-								barX,
-								barY,
-								experienceReadout( game.progression.experience, game.progression.level, levels )
-							);
-						}
-						const sp = bar.GDR_GAUGE_SP!;
-						paths.push( sp.texture );
-						if ( resources.has( sp.texture ) ) {
-							quads.push(
-								...gaugeFill(
-									authoredRect( sp, barX, barY ),
-									sp.uv,
-									sp.texture,
-									spGauge.current(),
-									spGauge.target(),
-									full
-								)
-							);
-						}
-						if ( game?.progression?.skillPoints !== undefined ) {
-							authoredSkillPoints( bar.GDR_STATIC_SP!, barX, barY, game.progression.skillPoints );
-						}
-					} );
-				} else if ( hudData && compact && compact.exp ) {
-					const expW = compact.exp[2];
-					retainedHud( barLayoutCache, [
-						hudData,
-						layoutResourcesRevision,
-						w,
-						h,
-						game?.progression?.experience,
-						game?.progression?.level,
-						game?.progression?.skillExperience,
-						game?.progression?.skillPoints,
-						expW >= 406 ? spGauge.current() : 0,
-						expW >= 406 ? spGauge.target() : 0
-					], () => {
-						const bar = hudData.bar, [expX, expY, , expH] = compact.exp!;
-						rect( [ expX, expY + 2, 200, 16 ], [ 0, 0, 0, 0.55 ] );
-						blocks.push( [ expX, expY, expW, expH ] );
-						const required = levels.get( game?.progression?.level ?? 0 )?.[0];
-						paths.push( EXPERIENCE_BAR );
-						if (
-							required && game?.progression?.experience !== undefined && resources.has( EXPERIENCE_BAR )
-						) {
-							quads.push(
-								...experienceBar( game.progression.experience, required, expX - 18, expY - 27, full )
-							);
-						}
-						if ( game?.progression?.experience !== undefined && game.progression.level !== undefined ) {
-							authoredText(
-								bar.GDR_STATIC_EXP!,
-								expX - 18,
-								expY - 27,
-								experienceReadout( game.progression.experience, game.progression.level, levels )
-							);
-						}
-						if ( expW >= 406 ) {
-							const sp = bar.GDR_GAUGE_SP!, spOx = expX + 208 - 17, spOy = expY + 4 - 9;
-							rect( [ expX + 208, expY + 5, 144, 10 ], [ 0, 0, 0, 0.55 ] );
-							paths.push( sp.texture );
-							if ( resources.has( sp.texture ) ) {
-								quads.push(
-									...gaugeFill(
-										authoredRect( sp, spOx, spOy ),
-										sp.uv,
-										sp.texture,
-										spGauge.current(),
-										spGauge.target(),
-										full
-									)
-								);
-							}
-							if ( game?.progression?.skillPoints !== undefined ) {
-								authoredSkillPoints( bar.GDR_STATIC_SP!, spOx, spOy, game.progression.skillPoints );
-							}
-						} else if ( expW >= 256 && game?.progression?.skillPoints !== undefined ) {
-							authoredSkillPoints(
-								bar.GDR_STATIC_SP!,
-								expX + 208 - 167,
-								expY + 4 - 9,
-								game.progression.skillPoints
-							);
-						}
-					} );
-				}
+				hudView.hudData = hudData;
+				hudView.game = game;
+				hudView.compact = compact;
+				hudView.layoutResourcesRevision = layoutResourcesRevision;
+				hudView.hotbarPage = hotbarPage;
+				underBarHud.draw( drawFrame, hudView );
 				// The LetterAlarmGuide (ginterface child 55, 69D400): an
 				// arrival the player has not seen lights the authored 40x40
 				// letteralarm icon at the frame's bottom right, clear of the
@@ -15279,218 +15212,10 @@ export function createUi( ports: UiPorts ) {
 						} );
 					} );
 				}
-				/*
-				================
-				quickSlotCell
-				================
-				*/
-				function quickSlotCell(
-					slot: number,
-					r: UiRect,
-					label: string,
-					options: { locked?: boolean; iconAlpha?: number; } = {}
-				) {
-					// Different attack pets reuse the same band GID; refresh by reference identity.
-					const attackPet = game?.cosRecords?.find( record =>
-						record.band === 3 && !record.dead && record.hp > 0
-					);
-					if ( !attackPet ) petTrainingAskedRef = 0;
-					const stateAsk = petStateAsk(
-						petStateAsked,
-						attackPet,
-						game?.petTraining?.gid,
-						Date.now()
-					);
-					petStateAsked = stateAsk.next;
-					if ( stateAsk.ask && attackPet ) {
-						petTrainingAskedRef = attackPet.refObjId;
-						sendGameplay( {
-							kind: "cos-training",
-							gid: attackPet.gid,
-							operation: PET_TRAINING_OP.state,
-							arg: 2
-						} );
-					}
-					const { locked = false, iconAlpha = 1 } = options;
-					const binding = game?.quickSlots?.find( row => row.slot === slot ),
-						skill = binding?.kind === 0x49 ? training.skill( binding.payload ) : undefined;
-					const item = binding ?
-						game?.inventory.find( item => item.slot === quickSlotItemSlot( binding ) ) :
-						undefined;
-					const action = binding?.kind === 0x4a ?
-						offeredActions( hudData?.actions ?? [], experimental.state().saved.autoSelect ).find( a =>
-							a.id === (binding.payload & 0xffffff)
-						) :
-						undefined;
-					const petDesign = binding?.kind === 0x4a && binding.payload > PET_SKILL_SHORTCUT_BASE ?
-						petSkillDesign( binding.payload - PET_SKILL_SHORTCUT_BASE ) :
-						undefined;
-					const petAvailable = !!(petDesign && binding && game &&
-						quickSlotCommand( binding, game ));
-					// A kind 0x25 binding wears the command bar's own icon and
-					// label (cos-command.ts), greyed while the command is off.
-					const petCommand = binding?.kind === 0x25 ? binding.payload : undefined,
-						petContext = petCommand !== undefined ? cosCommandContext() : undefined,
-						petLabel = petCommand !== undefined ? cosCommandLabel( petCommand, petContext! ) : "";
-					const name = skill ?
-						localization.text( skill.nameSymbol, skill.name ) :
-						item ?
-						(item.name ?? String( item.refObjId )) + " x" + item.quantity :
-						petDesign ?
-						petDesign.name :
-						petLabel ?
-						hudCopy( petLabel ) :
-						action ?
-						hudCopy( action.name ) :
-						binding?.kind === 0x4e ?
-						"Quickslot page " + (binding.payload + 1) :
-						binding ?
-						"Unavailable" :
-						"Empty";
-					controls.push( {
-						id: "hotbar:" + slot,
-						label: label + ": " + name,
-						kind: "button",
-						rect: r,
-						rightActivate: !!binding,
-						draggable: !!binding && !locked
-					} );
-					blocks.push( r );
-					const icon = petDesign ?
-						petSkillIcon( petDesign ) :
-						petCommand !== undefined ?
-						cosCommandIcon( petCommand, petContext! ) :
-						iconPath( skill?.icon ?? item?.icon ?? action?.icon );
-					// A held press outlines the slot; a denied one shakes and tints it.
-					const feedback = skill ? skillPressFeedback( game, skill.id, r, full, quickslotTime ) : undefined;
-					if ( icon ) {
-						paths.push( icon );
-						const ir: UiRect = feedback?.offsetX ? [ r[0] + feedback.offsetX, r[1], r[2], r[3] ] : r;
-						if ( resources.has( icon ) ) {
-							rect(
-								ir,
-								[ 1, 1, 1, petDesign && !petAvailable ? iconAlpha * 0.35 : iconAlpha ],
-								icon,
-								petDesign ? petSkillIconUV( petDesign ) : undefined
-							);
-						}
-					}
-					const cooldown = skill ?
-						// Character and pet timers use the same presentation below.
-						skillCooldown( game?.skillCooldowns ?? [], skill.id, skill.cooldownGroup ?? 0, quickslotTime ) :
-						null;
-					if ( petDesign && petAvailable && game?.petTraining ) {
-						const timer = petCooldownQuads( game.petTraining, petDesign.row, quickslotTime, r, full );
-						for ( const q of timer ) if ( q.texture ) paths.push( q.texture );
-						quads.push( ...timer.filter( q => !q.texture || resources.has( q.texture ) ) );
-					}
-					if ( petDesign && petAvailable && game?.petTraining ) {
-						const entry = game.petTraining.skills.find( s => s.id === petDesign.id );
-						if ( entry ) {
-							const badges = petStackQuads(
-								petSkillStack( game.petTraining, petDesign, entry ),
-								r,
-								full
-							);
-							for ( const q of badges ) if ( q.texture ) paths.push( q.texture );
-							quads.push( ...badges.filter( q => !q.texture || resources.has( q.texture ) ) );
-						}
-					}
-					if ( skill ) {
-						paths.push( ...quickslotTimerPaths() );
-						const timer = quickslotCooldownQuads(
-							game?.skillCooldowns ?? [],
-							skill.id,
-							skill.cooldownGroup ?? 0,
-							quickslotTime,
-							r,
-							full
-						);
-						quads.push( ...timer.filter( q => resources.has( q.texture ) ) );
-						if ( feedback ) quads.push( ...feedback.quads );
-					}
-					if ( item ) {
-						itemEffects( "hotbar:" + slot, item, r );
-						paths.push( ...quickslotTimerPaths() );
-						quads.push(
-							...quickslotItemCooldownQuads(
-								game?.itemCooldowns ?? [],
-								item,
-								quickslotTime,
-								r,
-								full
-							).filter( q => resources.has( q.texture ) )
-						);
-					}
-					itemCount( item, r );
-				}
-				if ( compact ) {
-					const tools = [
-						[ "hud-menu", "Menu" ],
-						[ "toggle-window:System", "Opts" ],
-						[ "toggle-window:Guild", "Guild" ],
-						[ "item-mall", "Mall" ],
-						[ "compact-chat", "Chat" ],
-						[ "compact-status", "Log" ],
-						[ "compact-extra", "Extra" ],
-						[ "compact-map", "Map" ],
-						[ "compact-pets", "Pets" ],
-						[ "hotbar-prev", "<" ],
-						[ "hotbar-next", ">" ]
-					];
-					tools.forEach( ( [id, caption], index ) => {
-						const r = compact.tools[index]!;
-						button( id!, caption!, r[0], r[1] + 8, r[2], false, id === "compact-" + compact.overlay );
-						controls[controls.length - 1] = { ...controls[controls.length - 1]!, rect: r };
-						blocks.push( r );
-					} );
-				}
-				for ( let n = 0; n <= 10; n++ ) {
-					const node = hudData?.bar["GDR_TMPQS_" + n];
-					if ( !node ) continue;
-					if ( compact ) {
-						const r = compact.slots[n]!;
-						const backing = hudData!.root.GDR_UNDERBAR!;
-						image( [ r[0] + 2, r[1] + 2, 40, 40 ], backing.texture, white, [
-							(node.rect[0] - 4) / backing.rect[2],
-							(node.rect[1] - 4) / backing.rect[3],
-							40 / backing.rect[2],
-							40 / backing.rect[3]
-						] );
-						blocks.push( r );
-					}
-					quickSlotCell(
-						hotbarSlot( hotbarPage, n ),
-						compact ?
-							[ compact.slots[n]![0] + 6, compact.slots[n]![1] + 6, 32, 32 ] :
-							authoredRect( node, barX, barY ),
-						n === 0 ? "M" : String( n % 10 )
-					);
-					const number = hudData!.bar["GDR_QS_NUMBER_" + (n === 0 ? "M" : n % 10)];
-					if ( number ) {
-						const r = compact?.slots[n];
-						authoredImage( number, r ? r[0] + 6 - node.rect[0] : barX, r ? r[1] + 6 - node.rect[1] : barY );
-					}
-				}
-				// The skill that casts next, over shortcut slot 1 (skill-press-feedback.ts).
-				const slotOne = hudData?.bar.GDR_TMPQS_1;
-				if ( slotOne ) {
-					const chip = skillQueueChip(
-						game,
-						compact ?
-							[ compact.slots[1]![0] + 6, compact.slots[1]![1] + 6, 32, 32 ] :
-							authoredRect( slotOne, barX, barY ),
-						full,
-						quickslotTime
-					);
-					const icon = chip ? iconPath( training.skill( game!.skillQueue!.skill )?.icon ) : undefined;
-					if ( chip && icon ) {
-						paths.push( icon );
-						quads.push( ...chip.under );
-						if ( resources.has( icon ) ) rect( chip.icon, [ 1, 1, 1, chip.alpha ], icon );
-						quads.push( ...chip.over );
-					}
-				}
+				hudView.quickslotTime = quickslotTime;
+				hudView.itemSlots = itemSlots;
+				hudView.training = training;
+				hotbarHud.draw( drawFrame, hudView );
 				if ( barStrip ) {
 					// The bounds are the strip's own extent at the width's scale, so
 					// fitUiGroup lands the group bottom-center anchored exactly where
@@ -15520,127 +15245,15 @@ export function createUi( ports: UiPorts ) {
 						);
 					}
 				}
-				if ( hudData && (!compact || compact.overlay === "extra") ) {
-					const compactMark = beginWindow();
-					const layout = hudData.extended[Number( extVertical ) * 2 + Number( extDouble )]!;
-					const header = Object.values( layout ).find( n => n.id === 10 )!;
-					if ( !extPosition ) {
-						extPosition = windowPlacement.takeRemembered( "extendedQuickslot", w, h, [
-							header.rect[2],
-							header.rect[3]
-						] ) ??
-							(compact ? null : [ w - header.rect[2] - 26, 181 ]);
-					}
-					const [ex, ey] = compact ?
-							extendedCompactOrigin( w, h, header.rect[2], header.rect[3] ) :
-							[ extPosition![0], extPosition![1] ],
-						alpha = extTransparent ? 110 / 255 : 1;
-					controls.push( {
-						id: "ext-drag",
-						label: "Move extended quickslot bar",
-						kind: "button",
-						rect: authoredRect( header, ex, ey ),
-						draggable: !extPositionLock
-					} );
-					for ( const node of authoredPaintOrder( layout ) ) {
-						// 548700 sets alpha 0x6E on the bar's own boards and on its slot
-						// proxies (ids 100-109), but a proxy draws nothing itself: 548E70
-						// moves the linked under-bar slot onto it and renders that slot
-						// (A00F20), whose alpha is its own times its real parent's, the
-						// opaque under-bar (5405D0 reads 53CF20). Icons stay opaque; only
-						// the frames below fade.
-						if ( node.id >= 100 ) {
-							if ( extOpen ) {
-								quickSlotCell(
-									extendedSlot( node.id - 100 ),
-									authoredRect( node, ex, ey ),
-									String( node.id - 99 ),
-									{ locked: extSlotLock }
-								);
-							}
-							continue;
-						}
-						const firstQuad = quads.length;
-						if ( node.id >= 20 ) { if ( extOpen ) authoredImage( node, ex, ey ); }
-						else if ( node.id === 10 ) authoredImage( node, ex, ey );
-						else if ( node.id >= 11 && node.id <= 14 ) {
-							const ids = [ "ext-options", "ext-horizontal", "ext-vertical", "ext-open" ],
-								labels = [
-									"Extended quickslot options",
-									"Horizontal quickslots",
-									"Vertical quickslots",
-									extOpen ? "Collapse quickslots" : "Expand quickslots"
-								];
-							authoredButton( node, ex, ey, ids[node.id - 11]!, labels[node.id - 11]! );
-						}
-						if ( extTransparent ) {
-							for ( let i = firstQuad; i < quads.length; i++ ) {
-								const q = quads[i]!;
-								quads[i] = { ...q, color: [ q.color[0], q.color[1], q.color[2], q.color[3] * alpha ] };
-							}
-						}
-					}
-					if ( extOptions ) {
-						const option = hudData.windows.ifextquickslotoption!,
-							frame = Object.values( hudData.extended[4]! )[0]!,
-							ox = Math.max(
-								0,
-								Math.min( w - 290, extVertical ? (ex < w / 2 ? ex + header.rect[2] : ex - 290) : ex )
-							),
-							oy = Math.max(
-								0,
-								Math.min( h - 223, extVertical ? ey : ey < h / 2 ? ey + header.rect[3] : ey - 223 )
-							);
-						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "ext-options-close" );
-						for ( const node of authoredPaintOrder( option ) ) {
-							const index = node.id - 25;
-							if ( index >= 0 && index < 4 ) {
-								const values = extDraft,
-									ids = [ "ext-transparent", "ext-slot-lock", "ext-position-lock", "ext-double" ];
-								const r = authoredRect( node, ox, oy ),
-									path = ROOT + "interface/ifcommon/com_checkbutton_" +
-										(values[index] ? "on" : "off") + ".png";
-								image( r, path );
-								controls.push( {
-									id: ids[index]!,
-									label: [
-										"Transparency",
-										"Lock shortcuts",
-										"Lock position",
-										"Two rows or columns"
-									][index]!,
-									kind: "button",
-									rect: r,
-									selected: values[index]
-								} );
-							} else if ( node.id === 35 || node.id === 36 ) {
-								authoredLabeledButton(
-									node,
-									ox,
-									oy,
-									node.id === 35 ? "ext-options-ok" : "ext-options-apply",
-									hudCopy( node.text )
-								);
-							} else authoredChrome( node, ox, oy );
-						}
-					}
-					if ( compact ) {
-						// The fit still scales the group to the band height, but a
-						// dragged bar carries its band with it: the band top follows
-						// the stored position instead of pinning the bar at 80.
-						const bandHeight = Math.max( 1, compact.top - 80 ),
-							bandTop = Math.min( ey, Math.max( 0, h - bandHeight ) );
-						fitUiGroup(
-							quads,
-							controls,
-							compactMark[0],
-							compactMark[1],
-							[ 0, bandTop, w, bandHeight ],
-							full,
-							{ blocks, firstBlock: compactMark[2], disableDrag: compactWindowDrag }
-						);
-					}
-				}
+				hudView.extVertical = extVertical;
+				hudView.extDouble = extDouble;
+				hudView.extOpen = extOpen;
+				hudView.extTransparent = extTransparent;
+				hudView.extSlotLock = extSlotLock;
+				hudView.extPositionLock = extPositionLock;
+				hudView.extOptions = extOptions;
+				hudView.extDraft = extDraft;
+				extendedQuickslotHud.draw( drawFrame, hudView );
 				if ( clearHotbar ) {
 					button(
 						"hotbar-clear",

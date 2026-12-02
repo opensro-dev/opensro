@@ -3035,6 +3035,131 @@
 			"consumer": "src/engine/runtime/ui/hud/v1696-resources.ts",
 			"provider": "src/engine/runtime/ui/res-layout/res-layout-resources.ts",
 			"functions": ["request", "take"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-view.ts",
+			"functions": [
+				"createHudView"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"functions": [
+				"createUnderBarHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"retainedHud",
+				"rect",
+				"authoredImage",
+				"authoredButton",
+				"authoredText",
+				"authoredSkillPoints"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/progression-bars.ts",
+			"functions": [
+				"current",
+				"target"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"functions": [
+				"createHotbarHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"rect",
+				"image",
+				"button",
+				"authoredImage",
+				"itemEffects",
+				"itemCount"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"askPetTrainingState"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"createHudDraw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"functions": [
+				"createExtendedQuickslotHud",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"beginWindow",
+				"authoredImage",
+				"authoredButton",
+				"nativeFrame",
+				"image",
+				"authoredLabeledButton",
+				"authoredChrome"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"functions": [
+				"quickSlotCell"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"extendedOrigin"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/retained-layout.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"callback:read:1"
+			]
 		}
 	],
 	"boundaries": [
@@ -4997,6 +5122,167 @@
 			"function": "drawControl",
 			"kind": "callback",
 			"reason": "The window owner supplies localized text for authored keys."
+		},
+		{
+			"file": "src/engine/foundation/ui/layout.ts",
+			"expression": "options.disableDrag",
+			"function": "fitUiGroup",
+			"kind": "callback",
+			"reason": "The extended HUD lends its compact drag policy to the group fit."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "experimental.state",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "cosCommandContext",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "localization.text",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "hudCopy",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "iconPath",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "iconPath",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "resources.has",
+			"function": "quickSlotCell",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "resources.has",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.image",
+			"function": "image",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.button",
+			"function": "button",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.beginWindow",
+			"function": "beginWindow",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredImage",
+			"function": "authoredImage",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredText",
+			"function": "authoredText",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredSkillPoints",
+			"function": "authoredSkillPoints",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredButton",
+			"function": "authoredButton",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredLabeledButton",
+			"function": "authoredLabeledButton",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.authoredChrome",
+			"function": "authoredChrome",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.nativeFrame",
+			"function": "nativeFrame",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.itemEffects",
+			"function": "itemEffects",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.itemCount",
+			"function": "itemCount",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"expression": "resources.has",
+			"function": "callback:filter:0",
+			"kind": "callback",
+			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
 		}
 	],
 	"sequences": [

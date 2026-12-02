@@ -867,10 +867,6 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"quickSlotCell": {
-					"reads": 1,
-					"writes": 0
-				},
 				"retainedHud": {
 					"reads": 1,
 					"writes": 0
@@ -880,7 +876,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 54,
+					"reads": 52,
 					"writes": 52
 				},
 				"step#anon37": {
@@ -888,18 +884,6 @@
 					"writes": 0
 				},
 				"step#anon43": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon56": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon57": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon64": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -1937,10 +1921,6 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"quickSlotCell": {
-					"reads": 1,
-					"writes": 0
-				},
 				"retainedHud": {
 					"reads": 1,
 					"writes": 0
@@ -1974,26 +1954,26 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 102,
+					"reads": 99,
 					"writes": 65
 				},
-				"step#anon145": {
+				"step#anon141": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon306": {
+				"step#anon302": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon345": {
+				"step#anon341": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon350": {
+				"step#anon346": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon362": {
+				"step#anon358": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2001,32 +1981,28 @@
 					"reads": 3,
 					"writes": 0
 				},
+				"step#anon404": {
+					"reads": 1,
+					"writes": 0
+				},
+				"step#anon407": {
+					"reads": 1,
+					"writes": 0
+				},
 				"step#anon408": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon411": {
+				"step#anon449": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon412": {
+				"step#anon60": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon453": {
+				"step#anon61": {
 					"reads": 1,
-					"writes": 0
-				},
-				"step#anon62": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon63": {
-					"reads": 1,
-					"writes": 0
-				},
-				"step#anon64": {
-					"reads": 4,
 					"writes": 0
 				},
 				"unionPage": {
@@ -3012,7 +2988,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 3,
+					"reads": 1,
 					"writes": 0
 				}
 			},
@@ -3043,6 +3019,10 @@
 					"reads": 3,
 					"writes": 0
 				},
+				"extendedOrigin": {
+					"reads": 3,
+					"writes": 1
+				},
 				"persistQuickslots": {
 					"reads": 1,
 					"writes": 0
@@ -3052,8 +3032,8 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 6,
-					"writes": 3
+					"reads": 3,
+					"writes": 2
 				}
 			},
 			"name": "extPosition",
@@ -3122,7 +3102,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 2,
+					"reads": 1,
 					"writes": 0
 				}
 			},
@@ -3144,7 +3124,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 4,
+					"reads": 2,
 					"writes": 0
 				}
 			},
@@ -4080,12 +4060,8 @@
 					"writes": 3
 				},
 				"step": {
-					"reads": 2,
-					"writes": 1
-				},
-				"step#anon56": {
 					"reads": 1,
-					"writes": 0
+					"writes": 1
 				}
 			},
 			"name": "hotbarPage",
@@ -4186,10 +4162,10 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 19,
+					"reads": 18,
 					"writes": 2
 				},
-				"step#anon438": {
+				"step#anon434": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4396,7 +4372,7 @@
 		{
 			"buckets": {
 				"step": {
-					"reads": 6,
+					"reads": 5,
 					"writes": 4
 				}
 			},
@@ -4863,7 +4839,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon247": {
+				"step#anon243": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5159,7 +5135,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon306": {
+				"step#anon302": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5641,10 +5617,6 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"quickSlotCell": {
-					"reads": 5,
-					"writes": 0
-				},
 				"retainedHud": {
 					"reads": 1,
 					"writes": 0
@@ -5662,10 +5634,10 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 116,
+					"reads": 115,
 					"writes": 2
 				},
-				"step#anon145": {
+				"step#anon141": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5677,15 +5649,7 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"step#anon56": {
-					"reads": 2,
-					"writes": 0
-				},
-				"step#anon57": {
-					"reads": 2,
-					"writes": 0
-				},
-				"step#anon63": {
+				"step#anon61": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5815,7 +5779,7 @@
 		},
 		{
 			"buckets": {
-				"quickSlotCell": {
+				"askPetTrainingState": {
 					"reads": 1,
 					"writes": 1
 				},
@@ -5833,6 +5797,10 @@
 		},
 		{
 			"buckets": {
+				"askPetTrainingState": {
+					"reads": 0,
+					"writes": 2
+				},
 				"cos": {
 					"reads": 0,
 					"writes": 1
@@ -5840,10 +5808,6 @@
 				"panel:COS inventory": {
 					"reads": 1,
 					"writes": 1
-				},
-				"quickSlotCell": {
-					"reads": 0,
-					"writes": 2
 				},
 				"setPanel": {
 					"reads": 0,
@@ -6078,7 +6042,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 17,
+					"reads": 16,
 					"writes": 1
 				},
 				"step#anon47": {
@@ -6163,7 +6127,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon145": {
+				"step#anon141": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6275,10 +6239,6 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"quickSlotCell": {
-					"reads": 5,
-					"writes": 0
-				},
 				"quickslotTime": {
 					"reads": 1,
 					"writes": 0
@@ -6373,7 +6333,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon145": {
+				"step#anon141": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6487,7 +6447,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon143": {
+				"step#anon139": {
 					"reads": 1,
 					"writes": 0
 				}
