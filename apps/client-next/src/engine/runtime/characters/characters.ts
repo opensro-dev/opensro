@@ -699,9 +699,15 @@ export function createCharacterPresentation(
 			const held = heldPose( gid );
 			if ( held ) heldPoses.set( gid, held );
 		}
+		// The clocks of the actors the frame republishes unchanged: a new
+		// table each frame, published with next (actor-clock.ts). It is made
+		// before the event step so effect actors publish into it as the
+		// bodies do below.
+		const clocks: FrameClocks = new Map();
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
 				entities,
+				clocks,
 				selectedGids: new Set( selected.map( entity => entity.gid ) ),
 				gameplay,
 				seconds,
@@ -734,9 +740,6 @@ export function createCharacterPresentation(
 			published
 		);
 		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
-		// The clocks of the actors next republishes unchanged: a new table each
-		// frame, published with next (actor-clock.ts).
-		const clocks: FrameClocks = new Map();
 		// Admission order owns idle RNG, before distance/camera presentation selection.
 		const deadGids = new Set( gameplay?.vitals.filter( v => v.hp === 0 ).map( v => v.gid ) ?? [] );
 		probe?.detailEnd( "presentation-events" );
@@ -923,6 +926,7 @@ export function createCharacterPresentation(
 				animationHolders,
 				particleHolders,
 				player: gameplay?.pose ?? undefined,
+				clocks,
 				arenaLoot: presented.survival ?
 					entities.filter( entity => entity.groundItem && entity.refObjId !== 9272 ) :
 					undefined
@@ -952,7 +956,7 @@ export function createCharacterPresentation(
 			}
 		);
 		auxiliary.presentBooths(
-			{ entities, seconds, next, animationHolders, particleHolders },
+			{ entities, seconds, next, animationHolders, particleHolders, clocks },
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );

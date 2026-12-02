@@ -26,6 +26,7 @@ import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectTrigger, EffectImpactEvent, HawkImpact, ImpactFeedback } from "@/engine/contracts/effects";
 import type { Renderer } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
+import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { Resource, PresentationOutput } from "./internal/presentation-contract";
 import { isKnockback, KNOCKBACK_IMPACT } from "@/engine/foundation/gameplay/cast-knockback";
 import { SYSTEM_KNOCKBACK } from "@/engine/contracts/orb";
@@ -67,7 +68,8 @@ interface PresentationEventEffects {
 		effectDetail: number,
 		bloodEnabled: boolean,
 		banditTable: ReadonlyMap<number, { readonly imbue: number; }>,
-		drawnPoses: ReadonlyMap<number, Pose>
+		drawnPoses: ReadonlyMap<number, Pose>,
+		clocks?: FrameClocks
 	): CharacterActor[];
 	attachedInstances(): readonly { key: string; gid: number; skill: number; stopped: boolean; }[];
 	takeActivations(): readonly { gid: number; skill: number; at: number; }[];
@@ -95,7 +97,8 @@ interface PresentationEventEffects {
 		blood: readonly [string | null, string | null] | undefined,
 		bloodEnabled: boolean,
 		now: number,
-		ready: ( path: string ) => boolean
+		ready: ( path: string ) => boolean,
+		clocks?: FrameClocks
 	): CharacterActor[];
 }
 
@@ -123,6 +126,9 @@ interface PresentationEventFrame {
 	readonly entities: readonly EntityState[];
 	readonly selectedGids?: ReadonlySet<number>;
 	readonly gameplay: GameplayState | null;
+	// The frame's clock table (actor-clock.ts), created before this step:
+	// effect actors publish their clocks into it as bodies do.
+	readonly clocks: FrameClocks;
 	readonly seconds: number;
 	readonly simulationMs: number | undefined;
 	readonly entitiesByGid: ReadonlyMap<number, EntityState>;
@@ -254,6 +260,7 @@ export function createPresentationEvents() {
 				effectDetail,
 				bloodEnabled,
 				damageNumbers,
+				clocks,
 				resources,
 				renderer,
 				feedback,
@@ -428,7 +435,8 @@ export function createPresentationEvents() {
 				effectDetail,
 				bloodEnabled,
 				published.tradeBandits,
-				effectPoses
+				effectPoses,
+				clocks
 			);
 			// 008DD6F0 calls snd_activate once after constructing the effect,
 			// including restored instances and immediate-stop instances.
@@ -570,7 +578,8 @@ export function createPresentationEvents() {
 						undefined,
 						bloodEnabled,
 						seconds,
-						resources.ready
+						resources.ready,
+						clocks
 					) );
 					continue;
 				}
@@ -643,7 +652,8 @@ export function createPresentationEvents() {
 								targetResource ? published.bloodEffects.get( targetResource.codename ) : undefined,
 								bloodEnabled,
 								seconds,
-								resources.ready
+								resources.ready,
+								clocks
 							)
 						);
 					}
