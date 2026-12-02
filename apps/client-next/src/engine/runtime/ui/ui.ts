@@ -130,6 +130,7 @@ import {
 	spiritExtensionWornNotice
 } from "@/engine/foundation/gameplay/cos-item-use";
 import { siegeManualKind, siegeManualPlan } from "@/engine/foundation/gameplay/siege-manual";
+import { siegeGroundKind, siegeGroundPlan } from "@/engine/foundation/gameplay/siege-tablet";
 import {
 	createStoragePanel,
 	firstFreeSlot,
@@ -3287,6 +3288,26 @@ export function createUi( ports: UiPorts ) {
 						structures: catalog.structures,
 						pose,
 						range: item.tooltip?.fields.actionRange23c ?? 0
+					} )
+				} );
+				return;
+			}
+			// 560C66 / 560A72: a fortress tablet or guard scroll is judged
+			// where the fortress state and guild live; the worker arms the
+			// ground pick or shows the refusal. With no guild nothing
+			// happens at all.
+			const siegeGround = item && siegeGroundKind( item.typeFlags );
+			if ( item && siegeGround && command.siegeArm === undefined ) {
+				const game = view?.gameplay, guild = game?.social?.guild;
+				if ( !game?.fortress || !guild ) return;
+				sendGameplay( {
+					...command,
+					siegeArm: siegeGroundPlan( {
+						kind: siegeGround,
+						fortress: game.fortress,
+						guild: { id: guild.id, name: guild.name },
+						range: item.tooltip?.fields.actionRange23c ?? 0,
+						position: partyLocalPose( game, view?.entities ?? [] ) !== null
 					} )
 				} );
 				return;

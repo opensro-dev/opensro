@@ -549,6 +549,10 @@ export type GameplayCommand =
 		// A siege manual's local judgement (siege-manual.ts), made where the
 		// fortress map catalog lives: a refusal, or the previews to stand.
 		readonly siegePlan?: import("@/engine/foundation/gameplay/siege-manual").SiegeManualPlan;
+		// A fortress tablet's or guard scroll's local judgement
+		// (siege-tablet.ts), made where the fortress state and guild live:
+		// a refusal, or the fortress and Range the ground pick sends under.
+		readonly siegeArm?: import("@/engine/foundation/gameplay/siege-tablet").SiegeGroundPlan;
 	}
 	// Port-only, not native: cancel a Magic POP summon flower's placement
 	// mode (right-click, Escape, or the slot changing or emptying).
