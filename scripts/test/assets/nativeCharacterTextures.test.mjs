@@ -12,7 +12,7 @@ The warm-build ledger trusts a verdict only while its entry's bytes stand.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
@@ -21,6 +21,7 @@ import {
 	openTextureLedger,
 	pendingTextures,
 	preserveAuthoredMips,
+	pruneUnnamedTextures,
 	saveSweep,
 	validateCharacterTexture,
 	verdictHolds
@@ -183,6 +184,27 @@ test("a portable verdict on Windows is never trusted, since D3DX may replace it"
 	const { root, hashCache, verdict } = await withLedgerRoot( t );
 	const portable = { ...verdict, kind: PORTABLE };
 	assert.equal( await verdictHolds( portable, hashCache, root ), process.platform !== "win32" );
+});
+
+test("the prune removes unnamed idle entries and keeps named, recent and foreign files", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-texture-prune-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	for ( const name of [ "named.texture", "stale.texture", "fresh.texture", "notes.txt" ] ) {
+		await writeFile( path.join( root, name ), "entry" );
+	}
+	await utimes( path.join( root, "named.texture" ), old, old );
+	await utimes( path.join( root, "stale.texture" ), old, old );
+	await utimes( path.join( root, "notes.txt" ), old, old );
+	const verdicts = {
+		abc: { kind: D3DX, target: "named.texture", targetSha256: "0".repeat( 64 ) },
+		def: { plain: true }
+	};
+	assert.deepEqual( await pruneUnnamedTextures( verdicts, root ), [ "stale.texture" ] );
+	await stat( path.join( root, "named.texture" ) );
+	await stat( path.join( root, "fresh.texture" ) );
+	await stat( path.join( root, "notes.txt" ) );
+	await assert.rejects( stat( path.join( root, "stale.texture" ) ) );
 });
 
 test("the ledger round-trips and is void under other code or generators", async ( t ) => {
