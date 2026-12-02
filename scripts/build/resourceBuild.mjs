@@ -54,7 +54,7 @@ import { buildSiegeFortressDataAsset } from "./data/buildSiegeFortressDataAsset.
 import { buildMissionPresentationAsset } from "./data/buildMissionPresentationAsset.mjs";
 import { buildNameFilterAsset } from "./data/buildNameFilterAsset.mjs";
 import { buildStallNetworkAssets } from "./data/buildStallNetworkAssets.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
+import { identifyImageDataRoots, runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildNativeLensResources } from "./shared/nativeLensResources.mjs";
 import { buildNativeCharacterTextures } from "./shared/nativeCharacterTextures.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
@@ -353,6 +353,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// narrower duplicate passes below.
 	// The start-up steps always run; what they publish is part of every lane's
 	// upstream, so their claims are recorded for the lane memo.
+	// The full image pass is skipped while nothing it reads or writes has
+	// moved (imagePassStamp.mjs); this build's fingerprint says what moved.
+	identifyImageDataRoots( dataRootsHash );
 	const startupClaims = new Set();
 	const startup = ( task ) => options.laneMemo ? recordClaims( startupClaims, task ) : task();
 	await startup( () => timed( "nativeLensResources", () => steps.buildNativeLensResources() ) );
