@@ -33,6 +33,9 @@ jobs:
     steps:
       # The base branch's gate selector: a pull request cannot narrow which
       # jobs prove it by editing the selector or the input sets it reads.
+      # fsUtils.mjs is listed at both homes (scripts/lib since #5072, before
+      # that scripts/build/shared): the base may be either, and a sparse path
+      # the base lacks is skipped.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -41,6 +44,7 @@ jobs:
             scripts/lib/inputSets.mjs
             scripts/data/input-sets.json
             scripts/lib/fsUtils.mjs
+            scripts/build/shared/fsUtils.mjs
             scripts/build/shared/textOrder.mjs
           sparse-checkout-cone-mode: false
       - id: diff
