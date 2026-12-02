@@ -4,8 +4,8 @@
 itemuse_finish.go - what settles after the item-use door closes
 
 Some uses cannot finish inside the session door: the name change, the
-crest delete, the warehouse growth, the guild recall and the reverse
-party move commit store or guild work that must never nest inside it,
+crest delete, the warehouse growth, the guild recall, the reverse
+party move and the siege manuals commit store or guild work that must never nest inside it,
 so their door arms only admit and queue (itemuse.go). This file owns
 the settlement that runs once the door has closed: the committed use's
 own tail (the revival rebind, then the success visual) and one finish
@@ -64,6 +64,10 @@ type itemUseFinishes struct {
 	// standing point is judged and the cast started after this door
 	// closes (reverseuser.go).
 	reverseParty *reversePartyMove
+	// A siege manual the closure admitted: the fortress and guild
+	// checks judge, the manual is spent and the structure raised after
+	// this door closes (siege_manual.go).
+	siegeManual *siegeManualUse
 }
 
 /*
@@ -97,6 +101,9 @@ func (rt *Runtime) settleItemUseFinishes(divisionID string, character *enterworl
 	}
 	if finishes.reverseParty != nil {
 		rt.finishReversePartyMove(divisionID, character, request, finishes.used, finishes.reverseParty, result)
+	}
+	if finishes.siegeManual != nil {
+		rt.finishSiegeManualUse(divisionID, character, request, finishes.used, finishes.siegeManual, result)
 	}
 }
 
@@ -136,4 +143,36 @@ func (rt *Runtime) publishItemUseVisual(character *enterworld.Character, ref *en
 		Payload: wire.NewWriter(8).U32(target).U32(ref.RefObjID).Payload()}
 	result.Frames = append(result.Frames[:at+1], append([]wire.Frame{reference, visual}, result.Frames[at+1:]...)...)
 	result.Broadcast = append(result.Broadcast, reference, visual)
+}
+
+/*
+================
+spendQueuedItemUse
+
+Spend one unit of a queued use's row once its outside-door judgement
+holds, and answer the 0xB5BD success. False when the row left the slot
+in between, which leaves the result alone for the caller to refuse.
+================
+*/
+func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, reason string, result *OpResult) bool {
+	return rt.deps.Update(character, reason, func() bool {
+		rowIndex := -1
+		for index := range character.MissionInventory {
+			if character.MissionInventory[index].Slot == int64(request.Slot) &&
+				character.MissionInventory[index].Codename == ref.Codename {
+				rowIndex = index
+				break
+			}
+		}
+		if rowIndex < 0 {
+			return false
+		}
+		remaining := rt.consumeItemUseRow(character, rowIndex)
+		*result = OpResult{Frames: []wire.Frame{
+			{Opcode: wire.OpItemUseResponse,
+				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
+		}}
+		result.Frames = append(result.Frames, rt.updateQuestInventory(character)...)
+		return true
+	})
 }

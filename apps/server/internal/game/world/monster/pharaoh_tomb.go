@@ -113,7 +113,7 @@ func appendPharaohTombData(template Template, data []byte, gearRate int) (Templa
 		ref.PharaohGearRate = uint8(gearRate)
 		refs[nest.RefObjID] = ref
 	}
-	marked := TemplateFromParts(refs, result.Nests)
+	marked := TemplateFromParts(refs, result.Nests).withTempleEntry(template)
 	marked.SummonRefs = result.SummonRefs
 	marked.EvidenceMatches = result.EvidenceMatches
 	return marked, nil

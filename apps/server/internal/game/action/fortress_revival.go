@@ -19,8 +19,9 @@ Each kind picks one matching teleport at random (rand() % count).
 INFERENCE: the native teleport lookup joins a field gate to its fortress through the
 building's fortress codename, which the v1.150 teleportbuilding rows leave
 empty for STORE_CH_FORT_GATE1..3; this server joins them through the
-teleport link that leads from the gate into the fortress world. No camps
-are placed yet, so an attacker revives at a field gate.
+teleport link that leads from the gate into the fortress world. An
+attacker's camp is the one its guild's camp manual raised
+(siege_manual.go); a destroyed camp no longer counts.
 
 ===========================================================================
 */
@@ -33,6 +34,7 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -76,6 +78,9 @@ func (rt *Runtime) fortressRevival(division string, c *enterworld.Character) (tr
 		if point, ok := rt.randomGate(rt.worldGates(definition.ID, kind)); ok {
 			return point, true
 		}
+	} else if camp, ok := rt.guildCamp(division, fortressID, guildID); ok {
+		return travelPoint{spawn: simulation.Spawn{RegionID: camp.Spawn.RegionID, X: camp.Spawn.X, Y: camp.Spawn.Y, Z: camp.Spawn.Z},
+			world: instance.Pack(definition.ID, portalWorldLayer)}, true
 	}
 	point, ok := rt.randomGate(rt.fieldGates(definition.ID))
 	return point, ok
