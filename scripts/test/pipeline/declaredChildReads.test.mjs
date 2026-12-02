@@ -20,7 +20,8 @@ import path from "node:path";
 import test from "node:test";
 import { runGraph } from "../../build/graph/graph.mjs";
 import { LISTED, runDeclared, trackReads } from "../../build/graph/reads.mjs";
-import { openStore } from "../../build/graph/store.mjs";
+import { keyOf, openStore } from "../../build/graph/store.mjs";
+import { defineAction } from "../../build/graph/action.mjs";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
 
 /*
@@ -96,4 +97,38 @@ test("a graph action that starts a child keeps its lane read-keyed on the action
 	} finally {
 		await store.shutdown();
 	}
+});
+
+test("the installed Python toolchain moves the key of an action whose code runs Python, and only that", async ( t ) => {
+	const root = await tempRoot( t );
+	await writeFile( path.join( root, "a.txt" ), "alpha" );
+	let toolchain = "python 3.13.0 Pillow==13.0.0";
+	const keyUnder = async ( closure ) => {
+		const store = await openStore( {
+			root: path.join( root, "store" ),
+			hashCache: await openFileHashCache( path.join( root, "hash-cache.json" ) ),
+			codeHashOf: async () => "code-1",
+			codeFilesOf: async () => closure,
+			toolchainOf: async () => toolchain
+		} );
+		const action = {
+			name: "convert",
+			inputRoot: root,
+			inputs: [ "a.txt" ],
+			code: [ closure[0] ],
+			env: [],
+			outputs: [ "A.txt" ]
+		};
+		try {
+			return await keyOf( store, defineAction( { ...action, outputRoot: root, run: async () => {} } ), {} );
+		} finally {
+			await store.shutdown();
+		}
+	};
+	const python = [ path.join( root, "tool.mjs" ), path.join( root, "convert.py" ) ];
+	const plain = [ path.join( root, "tool.mjs" ) ];
+	const before = { python: await keyUnder( python ), plain: await keyUnder( plain ) };
+	toolchain = "python 3.13.0 Pillow==13.1.0";
+	assert.notEqual( await keyUnder( python ), before.python, "a Pillow upgrade reruns the Python action" );
+	assert.equal( await keyUnder( plain ), before.plain, "an action with no Python keeps its key" );
 });

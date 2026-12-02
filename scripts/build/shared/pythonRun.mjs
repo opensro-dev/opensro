@@ -26,6 +26,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runDeclared } from "../graph/reads.mjs";
+import { PYTHON_BUILD_MODULES } from "./clientInputs.mjs";
 import { codeClosure } from "./codeStamp.mjs";
 
 // scripts/, the root the scripts tree's Python imports from (#5038): a root
@@ -50,6 +51,15 @@ export function pythonEnvironment( env = process.env ) {
 // The one runner of scripts/ Python programs (core/run.py): the modules
 // carry no __main__ block; it imports one by package and calls its main().
 const SCRIPT_RUNNER = path.join( SCRIPTS_ROOT, "core", "run.py" );
+// Prints the interpreter's version, then "pip==version" for each package
+// named in argv ("missing" when it is not installed).
+const TOOLCHAIN_PROBE = [
+	"import sys, importlib.metadata as m",
+	"def v(p):",
+	"\ttry: return m.version(p)",
+	"\texcept m.PackageNotFoundError: return 'missing'",
+	"print(' '.join(['python ' + sys.version.split()[0]] + [p + '==' + v(p) for p in sys.argv[1:]]))"
+].join( "\n" );
 // Interpreter options that take the next argument as their value.
 const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
 // Interpreter options after which the rest is code or a module, not a script.
@@ -515,4 +525,29 @@ export async function runDeclaredPython( pythonArgs, options, declared = {} ) {
 		reads: [ ...code, ...(declared.reads ?? []) ],
 		listings: declared.listings ?? []
 	} );
+}
+
+/*
+================
+pythonToolchain
+
+The installed interpreter and build packages (clientInputs.mjs
+PYTHON_BUILD_MODULES) as one line, probed once per process. A Python
+step's output can move with Pillow or fontTools while no file moves, and
+the build checks only that they import, not their versions; the graph
+store mixes this line into the code hash of every Python closure. The
+probe reads nothing a build scope tracks, so it runs declared with no
+reads and leaves the enclosing lane complete (graph/reads.mjs).
+================
+*/
+let toolchainProbe;
+export function pythonToolchain() {
+	const packages = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.pip );
+	toolchainProbe ??= runDeclared( () =>
+		runPython( [ "-c", TOOLCHAIN_PROBE, ...packages ], {
+			task: "[graph] Python toolchain",
+			context: [ "Actions that run Python are keyed on the installed interpreter and build packages." ]
+		} )
+	).then( probe => probe.stdout.trim() );
+	return toolchainProbe;
 }
