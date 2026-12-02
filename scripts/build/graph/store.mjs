@@ -40,9 +40,10 @@ import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:f
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
-import { codeHash } from "../shared/codeStamp.mjs";
+import { codeClosure, codeHash } from "../shared/codeStamp.mjs";
+import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
-import { sha256File } from "../shared/hash.mjs";
+import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
 import { actionKey, discoveredName, MISSING_DIGEST, outputPath } from "./action.mjs";
@@ -64,6 +65,9 @@ const PRUNE_STAMP_NAME = "last-prune.json";
 // object to drop what had crossed the bound since the last one: 77 s on
 // the hub's 39,809 records and 28,425 objects, dropping nothing.
 const PRUNE_INTERVAL_MS = DAY_MS;
+// A code closure holding one of these runs under the installed Python
+// toolchain, which joins its hash (pythonToolchain).
+const PYTHON_SOURCE = ".py";
 
 /*
 ================
@@ -73,14 +77,19 @@ Init for the cache. root defaults to the shared build state; hashCache
 defaults to a file hash cache of the store's own (tests pass theirs). Not
 the asset build's: a cache saves whole, so two owners of one file in one
 build would each drop the other's entries. Call shutdown() once the build
-is done: it saves the hash cache.
+is done: it saves the hash cache. codeHashOf and codeFilesOf replace the
+code closure's hash and files, toolchainOf the Python toolchain line
+(tests); a store given only codeHashOf names each entry as its own one
+file and has no toolchain.
 ================
 */
 export async function openStore( options = {} ) {
 	const root = path.resolve( options.root ?? DEFAULT_STORE_ROOT );
 	const hashCache = options.hashCache ?? (await openFileHashCache( path.join( root, HASH_CACHE_NAME ) ));
 	const codeHashOf = options.codeHashOf ?? codeHash;
-	const codeHashes = new Map();
+	const codeFilesOf = options.codeFilesOf ?? (options.codeHashOf ? entry => [ entry ] : codeClosure);
+	const toolchainOf = options.toolchainOf ?? (options.codeHashOf ? async () => "" : pythonToolchain);
+	const codeHashes = new Map(), codeFiles = new Map();
 	const store = {
 		root,
 		async hashFile( absolutePath ) {
@@ -93,14 +102,37 @@ export async function openStore( options = {} ) {
 		},
 		codeHash( entry ) {
 			// One closure walk per entry per build, however many actions share it.
-			if ( !codeHashes.has( entry ) ) codeHashes.set( entry, codeHashOf( entry ) );
+			if ( !codeHashes.has( entry ) ) {
+				codeHashes.set( entry, toolchainHash( store, entry, { codeHashOf, toolchainOf } ) );
+			}
 			return codeHashes.get( entry );
+		},
+		codeFiles( entry ) {
+			// The files that hash covers: what an action's run may read (graph.mjs).
+			if ( !codeFiles.has( entry ) ) codeFiles.set( entry, codeFilesOf( entry ) );
+			return codeFiles.get( entry );
 		},
 		async shutdown() {
 			await hashCache.save();
 		}
 	};
 	return store;
+}
+
+/*
+================
+toolchainHash
+
+The entry's code hash; for a closure holding Python, the hash of that
+and the installed toolchain, so a Pillow upgrade reruns exactly the
+actions that run Python (#5204).
+================
+*/
+async function toolchainHash( store, entry, { codeHashOf, toolchainOf } ) {
+	const code = await codeHashOf( entry );
+	const files = await store.codeFiles( entry );
+	if ( !files.some( file => file.endsWith( PYTHON_SOURCE ) ) ) return code;
+	return sha256Hex( `${code}\n${await toolchainOf()}` );
 }
 
 /*
