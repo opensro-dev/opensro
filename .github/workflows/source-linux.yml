@@ -40,7 +40,7 @@ jobs:
             scripts/checks/changed_gates.mjs
             scripts/lib/inputSets.mjs
             scripts/data/input-sets.json
-            scripts/build/shared/fsUtils.mjs
+            scripts/lib/fsUtils.mjs
             scripts/build/shared/textOrder.mjs
           sparse-checkout-cone-mode: false
       - id: diff
