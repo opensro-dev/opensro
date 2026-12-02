@@ -63,8 +63,9 @@ func dismantle(rt *Runtime, c *enterworld.Character, action uint8, target, fortr
 ================
 TestFortressDismissRefusesWithoutASummonedObject
 
-The native dismissal: no summoned siege object stands in the port yet (#483), so any
-target, a structure included, answers 0x282A.
+The native dismissal: the target is a structure, not a summoned siege
+object, so it answers 0x282A. A standing object's dismissal lives in
+fortress_siege_objects_test.go.
 ================
 */
 func TestFortressDismissRefusesWithoutASummonedObject(t *testing.T) {

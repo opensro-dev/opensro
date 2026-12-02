@@ -52,7 +52,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
-import { codeHash } from "../shared/codeStamp.mjs";
+import { exportsCodeHash } from "../shared/codeStamp.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
@@ -77,6 +77,44 @@ const OUTDOOR_STORE_NAME = "outdoor-actions.sqlite";
 // change lands as an explicit numbered migration in
 // migrateOutdoorActionStore, never as an implicit shape drift.
 const OUTDOOR_SCHEMA_VERSION = 1;
+
+// The outdoor builder's byte code: the exports every region bundle and
+// both shared stores are a function of, by file beside this one. The
+// builder's identity is what these reach (codeStamp.mjs exportsCodeHash)
+// and nothing else of the pass: its records, claims, locks, archives and
+// logging change without rebuilding a region. A function that decides a
+// byte of a bundle, a mesh file, an index or a record's derived fields
+// belongs to one of these, or is named here.
+const OUTDOOR_BYTE_CODE = [
+	// A region: its bundle and published bytes, and the tiles and public
+	// paths its record keeps of them.
+	{
+		file: "buildOutdoorWorldRegionResources.mjs",
+		names: [ "generateOutdoorRegionBundle", "outdoorRegionRecordFields" ]
+	},
+	// The catalogues every bundle and the object store resolve through.
+	{ file: "jmx/index.mjs", names: [ "readJmxMapObjectInfo", "readJmxMapTileCatalog" ] },
+	// The render store: its textures and its document.
+	{ file: "outdoorSharedStores.mjs", names: [ "publishSharedRenderImages", "sharedRenderResources" ] },
+	// The object store: which objects the sectors place, what is asked of
+	// the resource builder, and the mesh files, index and collision
+	// resources made of its answer.
+	{
+		file: "outdoorSharedStores.mjs",
+		names: [
+			"collectOutdoorObjectUsage",
+			"outdoorObjectDefinitions",
+			"outdoorObjectResourceRequest",
+			"objectMeshPublication",
+			"objectMeshFileRow",
+			"objectCollisionMesh",
+			"builtCollisionResources",
+			"objectResourceIndex",
+			"collisionResourcesFromIndex"
+		]
+	},
+	{ file: "objects/buildTitleSectorObjectResources.mjs", names: [ "buildTitleSectorObjectResources" ] }
+];
 
 // Open stores by records root: one connection a process and root.
 const stores = new Map();
@@ -1071,17 +1109,21 @@ export async function readTerrainTileLedger( recordsRoot ) {
 ================
 outdoorBuilderHash
 
-The builder identity every region record is keyed by: the code closure
-of buildOutdoorWorldRegionResources.mjs (codeStamp.mjs) plus the
+The builder identity every region and shared-store record is keyed by:
+what the builder's byte code reaches (OUTDOOR_BYTE_CODE) plus the
 seasonal layer table's bytes, which change the bundles' layer tags
 without touching any code. It names what built a region; it forces
 nothing.
+
+Until 2026-12-02 it was the code closure of the whole builder program,
+so a change to anything the pass reached rebuilt every region: a fix to
+the claim audit's path walker cost 2,123 regions (#5087).
 ================
 */
 export async function outdoorBuilderHash( extractedRootPath ) {
-	const builderFile = path.join(
-		path.dirname( fileURLToPath( import.meta.url ) ),
-		"buildOutdoorWorldRegionResources.mjs"
+	const directory = path.dirname( fileURLToPath( import.meta.url ) );
+	const byteCode = await exportsCodeHash(
+		OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( directory, file ), names }) )
 	);
 	const layerTable = await readFile( path.join( extractedRootPath, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
 		( error ) => {
@@ -1089,7 +1131,7 @@ export async function outdoorBuilderHash( extractedRootPath ) {
 			throw error;
 		}
 	);
-	return sha256Hex( `${await codeHash( builderFile )}:${sha256Hex( layerTable )}` );
+	return sha256Hex( `${byteCode}:${sha256Hex( layerTable )}` );
 }
 
 /*

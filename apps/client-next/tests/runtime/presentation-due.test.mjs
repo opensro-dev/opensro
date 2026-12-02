@@ -27,16 +27,19 @@ const { SCENARIOS } = await import( "../../tools/perf/presentation/scenarios.mjs
 const { createPresentationHarness } = await import( "../../tools/perf/presentation/harness.mjs" );
 const { PRESENTATION_DUE } = await import( "../../src/engine/runtime/characters/presentation-due.ts" );
 const { createActorSnapshots } = await import( "../../src/engine/runtime/renderer/characters/actor-snapshots.ts" );
-const { sameRow } = await import( "../helpers/renderer-row.mjs" );
+const { sameRow, clockShaped } = await import( "../helpers/renderer-row.mjs" );
+const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 // The settle scenario's seed, and the share of presented entities the
 // production rule must skip: its crowd stands still most of the run.
 const SEED = 1;
 const SKIPPED_SHARE = .5;
-// The share of renderer copies that must copy only clocks: a fading
-// actor's opacity changes every frame; a rebuilt actor keeps its unchanged
-// value objects (actor-advance.ts carried) and every published actor is
-// frozen (presentation-finalize.ts): 91% of copies here.
-const CLOCK_COPY_SHARE = .88;
+// The share of renderer copies that must copy only clocks (#4751): a
+// producer whose fields hold republishes its actor with a clock entry,
+// and the renderer copies its clocks alone; a producer that instead
+// publishes its stored actor without an entry copies in full here, so
+// this share falls. The rest are honest copies: the local player and
+// the moving peers are rebuilt as their poses change. 79% here.
+const CLOCK_COPY_SHARE = .75;
 /*
 ================
 freezeDeep
@@ -68,14 +71,31 @@ replay
 
 Every frame's outputs of one run of the session, encoded, and how often
 each rule was asked and answered not due. The published actors also enter
-two of the renderer's snapshot owners, one that copies only the clocks of
-a frozen actor whose other fields did not change and one that copies every
-actor in full: every frame's rows must be the same (sameRow).
+the renderer's snapshot owner and, each frame, a fresh owner that has
+seen nothing and so copies every actor in full: every frame's rows must
+be the same (sameRow). The republication is audited as it passes (#4751):
+no effect actor may differ from its row's last source only in its clocks
+on consecutive frames (it should have been that source, republished
+with an entry), and no actor may be its row's last source without an
+entry while its clocks move (a body held while its model loads is
+republished clock-frozen, and may). Bodies are outside the first half:
+the local player and riders are decided fresh every frame by design.
 ================
 */
 async function replay( session, rules ) {
-	const reused = createActorSnapshots(), full = createActorSnapshots( false );
+	const reused = createActorSnapshots();
 	let rowsDiffer = -1, frame = 0;
+	// Each frame's last source per gid and its resolved clocks, for the
+	// republication audit above: clock-shaped copies (clockShaped) count
+	// only on consecutive frames, since one rebuild on a changed input
+	// (a new appearance, a turned aim) is a copy by design and the churn
+	// is the violation.
+	let lastSource = new Map(),
+		lastResolved = new Map(),
+		clockShapedCount = 0,
+		entrylessMoved = 0,
+		clockShapedGids = new Set(),
+		frameClockShaped = new Set();
 	const asked = { appearance: 0, motion: 0, record: 0 }, skipped = { appearance: 0, motion: 0, record: 0 };
 	const counted = kind => ( retained, stamp ) => {
 		asked[kind]++;
@@ -88,7 +108,32 @@ async function replay( session, rules ) {
 		actors: ( actors, portraits, clocks = new Map() ) => {
 			for ( const actor of actors ) freezeDeep( actor );
 			for ( const clock of clocks.values() ) freezeDeep( clock );
-			if ( !sameRow( reused.update( actors, clocks ), full.update( actors, clocks ) ) && rowsDiffer < 0 ) {
+			for ( const actor of actors ) {
+				const previous = lastSource.get( actor.gid );
+				if ( previous === actor ) {
+					if ( !clocks.has( actor ) ) {
+						const resolved = clocked( actor, clocks ), before = lastResolved.get( actor.gid );
+						if (
+							!before || resolved.time !== before.time || resolved.layers !== before.layers ||
+							resolved.modelAnimation !== before.modelAnimation
+						) entrylessMoved++;
+					}
+				} else if (
+					previous && (actor.effectEntity || actor.deferredParticle || actor.attachment) &&
+					clockShaped( actor, previous )
+				) {
+					frameClockShaped.add( actor.gid );
+					if ( clockShapedGids.has( actor.gid ) ) clockShapedCount++;
+				}
+			}
+			clockShapedGids = frameClockShaped;
+			frameClockShaped = new Set();
+			lastSource = new Map( actors.map( actor => [ actor.gid, actor ] ) );
+			lastResolved = new Map( actors.map( actor => [ actor.gid, clocked( actor, clocks ) ] ) );
+			if (
+				!sameRow( reused.update( actors, clocks ), createActorSnapshots().update( actors, clocks ) ) &&
+				rowsDiffer < 0
+			) {
 				rowsDiffer = frame;
 			}
 		}
@@ -99,7 +144,7 @@ async function replay( session, rules ) {
 	} finally {
 		harness.dispose();
 	}
-	return { frames, asked, skipped, rowsDiffer, copies: reused.stats() };
+	return { frames, asked, skipped, rowsDiffer, copies: reused.stats(), clockShapedCount, entrylessMoved };
 }
 
 /*
@@ -120,6 +165,12 @@ test("skipped resolves, decides and actor builds present every frame as doing th
 	}
 	assert.equal( production.rowsDiffer, -1, `renderer rows differ from frame ${production.rowsDiffer}` );
 	assert.equal( forced.rowsDiffer, -1, `renderer rows differ from frame ${forced.rowsDiffer}` );
+	// Producers publish clocks through the table (#4751): they republish
+	// their last actor with an entry rather than build a copy that
+	// differs only in clocks, and never republish it entry-less while
+	// its clocks move.
+	assert.equal( production.clockShapedCount, 0, "a producer built a copy that differs only in clocks" );
+	assert.equal( production.entrylessMoved, 0, "a producer republished without an entry while its clocks moved" );
 	const { copies, clockCopies } = production.copies;
 	assert.ok(
 		clockCopies > (copies + clockCopies) * CLOCK_COPY_SHARE,

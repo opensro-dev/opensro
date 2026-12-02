@@ -119,3 +119,92 @@ test("live attached effects retain duration and release tails under a full model
 		resources.dispose();
 	}
 });
+
+test("a live attached effect republishes its actor with its clock in the frame's table", () => {
+	const stage = {
+		phase: "ACT_L",
+		resource: "test.efp",
+		action: "AT_LOOP",
+		move: "MOV_NONE",
+		scripts: [],
+		startEvent: 0,
+		count: 1,
+		offset: [ 0, 0, 0 ],
+		life: 0
+	};
+	const model = { nodes: [], primitives: [], images: [], clips: [ { name: "effect", duration: 1, channels: [] } ] };
+	let serial = 0;
+	const jobs = new Map();
+	const assets = {
+		available: () => 4,
+		request( url, limit, decode ) {
+			const result = decode === "effects" ?
+				{ kind: "effects", catalog: { 1: { stages: [ stage ] } } } :
+				decode === "effect" || decode === "character" ?
+				{ kind: "character", model, images: [] } :
+				{
+					kind: "bytes",
+					buffer:
+						new TextEncoder().encode( JSON.stringify( { format: "sro-skill-stage-models", models: {} } ) )
+							.buffer
+				};
+			jobs.set( ++serial, result );
+			return serial;
+		},
+		take( id ) {
+			const r = jobs.get( id );
+			jobs.delete( id );
+			return r;
+		},
+		cancel( id ) {
+			jobs.delete( id );
+		}
+	};
+	const resources = createCharacterResources(
+		assets,
+		{ setCharacterModel() {}, retainCharacterModels() {} },
+		"http://fixture.invalid"
+	);
+	const effects = createCharacterEffects( assets, "http://fixture.invalid", () => {}, createPresentationRandom( 1 ) );
+	const entity = { gid: 1, regionId: 257, x: 0, y: 0, z: 0, heading: 0 },
+		body = { gid: 1, pose: { ...entity, yaw: 0 }, scale: 1, height: 20 };
+	const game = { casts: [], attachedEffects: [ { gid: 1, skill: 1, token: 7, phase: 0 } ] };
+	let actors = [];
+	function step( now ) {
+		resources.begin( now );
+		resources.poll();
+		const clocks = new Map();
+		actors = effects.step(
+			[ entity ],
+			game,
+			now,
+			resources.ready,
+			resources.duration,
+			[],
+			undefined,
+			[ body ],
+			2,
+			true,
+			undefined,
+			undefined,
+			clocks
+		);
+		resources.retainWanted( [] );
+		return clocks;
+	}
+	try {
+		for ( let i = 0; i < 8; i++ ) step( 0 );
+		assert.equal( actors.length, 1 );
+		// The visual holds: the same actor object again, and only its
+		// clock advances, in each frame's table (#4751).
+		const clocksA = step( .25 ), held = actors[0];
+		const clocksB = step( .5 );
+		assert.equal( actors[0], held, "the same actor is published while the effect holds" );
+		assert.equal( clocksA.get( held )?.time, .25, "its clock is in the frame's table" );
+		assert.equal( clocksB.get( held )?.time, .5, "and advances there" );
+		assert.equal( effects.error(), null );
+	} finally {
+		effects.dispose();
+		resources.dispose();
+	}
+});

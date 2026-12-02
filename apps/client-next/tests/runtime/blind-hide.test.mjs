@@ -17,6 +17,7 @@ import test from "node:test";
 const { publishCharacters } = await import(
 	"../../src/engine/runtime/characters/presentation-finalize.ts"
 );
+const { createRepublisher } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
 // The clock table the last fixture frame handed the renderer.
 let handedClocks;
@@ -116,6 +117,7 @@ function fixture( { blindHeld, vHidesCompanions = false, clock = /** @type {obje
 		gameplay: null,
 		next,
 		clocks,
+		republish: createRepublisher(),
 		seconds: 0,
 		blindHeld,
 		modelParticles: 0

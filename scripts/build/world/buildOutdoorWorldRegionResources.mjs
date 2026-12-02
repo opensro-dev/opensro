@@ -100,6 +100,14 @@ export {
 } from "./outdoorRegionLedger.mjs";
 export { outdoorObjectIndexMatchesDefinitions } from "./outdoorSharedStores.mjs";
 
+// An outdoor bundle carries its own sector's terrain alone: neighbours
+// stream as their own bundles (a title scene bakes a margin in).
+const OUTDOOR_TERRAIN_SECTOR_MARGIN = 0;
+// How many kept regions a build regenerates to hold the byte code's seed
+// list to its claim (assertKeptRegionsRegenerate): spread over the map,
+// about a tenth of a second each.
+const BYTE_CODE_SAMPLE_REGIONS = 8;
+
 /*
 ================
 bundleTerrainTiles
@@ -116,6 +124,100 @@ function bundleTerrainTiles( bundle ) {
 		sourcePath: kept( tile.sourcePath ),
 		imagePublicPath: kept( tile.imagePublicPath )
 	}) );
+}
+
+/*
+================
+generateOutdoorRegionBundle
+
+One region's bundle and its published bytes, from its sector and the
+shared context the build resolved: everything a region's bytes are a
+function of besides its input files. A seed of the outdoor builder's
+identity (outdoorRegionLedger.mjs OUTDOOR_BYTE_CODE): what this function
+reaches keys every region record, and nothing around the call does, so
+it holds no record, claim or lock. Returns { bundle, json, bytes }; the
+bytes are the published .json.gz form, the one form a bundle is stored
+in.
+================
+*/
+export async function generateOutdoorRegionBundle( sector, context ) {
+	const bundle = await buildJmxWorldRegionBundle( {
+		area: OUTDOOR_WORLD_AREA,
+		sectorId: sector.regionId,
+		sectorX: sector.sectorX,
+		sectorY: sector.sectorY,
+		terrainSectorMargin: OUTDOOR_TERRAIN_SECTOR_MARGIN,
+		extractedRoot: context.extractedRoot,
+		gameRoot: context.gameRoot,
+		objectInfo: context.objectInfo,
+		tileCatalog: context.tileCatalog,
+		objectResources: context.collisionResources,
+		objectResourceIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+		sharedRenderResourcesPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
+		skyResources: context.sky,
+		waterResources: context.water
+	} );
+	assertIndependentOutdoorBundle( bundle, sector );
+	const json = JSON.stringify( bundle );
+	return { bundle, json, bytes: publishedGzipJson( Buffer.from( json, "utf8" ) ) };
+}
+
+/*
+================
+outdoorRegionRecordFields
+
+What a region's record keeps of its bundle beside the bytes' hash: the
+terrain tiles it references and the public paths its text names. A seed
+of the builder's identity too: a record made under another rule for
+either would describe its bundle wrongly.
+================
+*/
+export function outdoorRegionRecordFields( bundle, json ) {
+	return { tiles: bundleTerrainTiles( bundle ), references: namedPublicPaths( json ) };
+}
+
+/*
+================
+byteCodeSample
+
+The kept sectors a build regenerates: BYTE_CODE_SAMPLE_REGIONS of them
+at even steps through the map's order, so the same kept set gives the
+same sample and the sample spans the map.
+================
+*/
+export function byteCodeSample( sectors, count = BYTE_CODE_SAMPLE_REGIONS ) {
+	const ordered = [ ...sectors ].sort( compareSectors );
+	if ( ordered.length <= count ) return ordered;
+	return Array.from( { length: count }, ( _, step ) => ordered[Math.floor( step * ordered.length / count )] );
+}
+
+/*
+================
+assertKeptRegionsRegenerate
+
+Holds the builder's identity to its claim. A kept bundle is reused
+because its record names this builder hash and these inputs; the hash
+covers what OUTDOOR_BYTE_CODE reaches (outdoorRegionLedger.mjs), which
+is a list people maintain. If a function that decides a bundle byte is
+ever left out of it, a change there keeps every record and ships stale
+bundles without a word. Each sampled region is generated again from
+the same context and must hash to its record; a difference names the
+region and the fix. check is { context, getRecord, jobs }; a test passes
+its own generate.
+================
+*/
+export async function assertKeptRegionsRegenerate( sample, check ) {
+	const { context, getRecord, jobs, generate = generateOutdoorRegionBundle } = check;
+	await mapWithConcurrency( sample, jobs, async ( sector ) => {
+		const regionId = String( sector.id );
+		const { bytes } = await generate( sector, context );
+		if ( sha256Hex( bytes ) === getRecord( regionId )?.outputSha256 ) return;
+		throw new Error(
+			`outdoor ${regionId}: its kept bundle is not what this code generates from the same inputs. ` +
+				"Something that decides a bundle's bytes changed outside the builder's byte code: name it in " +
+				"OUTDOOR_BYTE_CODE (outdoorRegionLedger.mjs), which rebuilds every region under the new identity."
+		);
+	} );
 }
 
 /*
@@ -477,8 +579,9 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		};
 	}
 
-	// The builder hash (code closure plus the seasonal layer table, whose
-	// bytes change the bundles' layer tags without touching any code) keys
+	// The builder hash (what the byte code reaches, outdoorRegionLedger.mjs
+	// OUTDOOR_BYTE_CODE, plus the seasonal layer table, whose bytes change
+	// the bundles' layer tags without touching any code) keys
 	// every region's record in the ledger: a region this hash does not
 	// vouch for rebuilds, and no other does. The old single code stamp was
 	// deleted here before anything built, so one interrupted run with
@@ -575,6 +678,18 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	// discovery found, never records of regions that are gone.
 	const runSignatures = new Map();
 	const currentSectors = new Set();
+	// What every region of this run is generated from besides its own
+	// files, and the sectors whose bundles were kept instead of generated.
+	const regionContext = {
+		extractedRoot: sourceExtractedRoot,
+		gameRoot: sourceGameRoot,
+		objectInfo,
+		tileCatalog,
+		collisionResources: sharedObjects.collisionResources,
+		sky: sharedRender.sky,
+		water: sharedRender.water
+	};
+	const keptSectors = [];
 	await mapWithConcurrency( selectedSectors, jobs, async ( sector ) => {
 		const regionId = String( sector.id );
 		const publicPath = outdoorRegionBundlePublicPath( sector.id );
@@ -638,6 +753,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 				}
 				// A kept bundle claims itself and what it names (its lightmaps).
 				await claimKeptOutput( outputPath, record.references ?? [] );
+				keptSectors.push( sector );
 				reused += 1;
 				currentSectors.add( regionId );
 				completed += 1;
@@ -686,6 +802,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 					await commitRegionRecord( recordsRoot, restoredRecord );
 					records.set( regionId, restoredRecord );
 					await claimKeptOutput( outputPath, restoredRecord.references ?? [] );
+					keptSectors.push( sector );
 					restored += 1;
 					currentSectors.add( regionId );
 					completed += 1;
@@ -701,23 +818,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			}
 		}
 
-		const bundle = await buildJmxWorldRegionBundle( {
-			area: OUTDOOR_WORLD_AREA,
-			sectorId: sector.regionId,
-			sectorX: sector.sectorX,
-			sectorY: sector.sectorY,
-			terrainSectorMargin: 0,
-			extractedRoot: sourceExtractedRoot,
-			gameRoot: sourceGameRoot,
-			objectInfo,
-			tileCatalog,
-			objectResources: sharedObjects.collisionResources,
-			objectResourceIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
-			sharedRenderResourcesPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
-			skyResources: sharedRender.sky,
-			waterResources: sharedRender.water
-		} );
-		assertIndependentOutdoorBundle( bundle, sector );
+		const { bundle, json, bytes } = await generateOutdoorRegionBundle( sector, regionContext );
 		// Generate, store, materialize, verify, commit - in that order.
 		// Nothing before the record commit is believed by any later run:
 		// the blob is immutable and unreferenced until a record names it,
@@ -725,8 +826,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		// is about to replace it, never the other way round.
 		// The blob, the record's digest and the public file are all the
 		// published .json.gz form: one form of the bundle, stored once.
-		const json = JSON.stringify( bundle );
-		const bytes = publishedGzipJson( Buffer.from( json, "utf8" ) );
 		const outputSha256 = await storeBundleBlob( recordsRoot, bytes );
 		// The whole build runs under the publication lock, so
 		// materialize, verify, stat and commit cannot interleave with
@@ -745,8 +844,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			outputSha256,
 			outputSize: info.size,
 			outputMtimeMs: info.mtimeMs,
-			tiles: bundleTerrainTiles( bundle ),
-			references: namedPublicPaths( json )
+			...outdoorRegionRecordFields( bundle, json )
 		};
 		record.referenceDigests = await fingerprintRegionReferences(
 			record.references,
@@ -775,6 +873,11 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			status: "built"
 		} );
 	} );
+
+	// Kept bundles are believed on their records' word that this code
+	// would generate the same bytes; a sample is held to it before
+	// routing may publish.
+	await assertKeptRegionsRegenerate( byteCodeSample( keptSectors ), { context: regionContext, getRecord, jobs } );
 
 	// A partial run (regionIds) proves nothing about the sectors it did
 	// not select: routing is published only when every sector of the

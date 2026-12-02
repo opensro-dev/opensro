@@ -86,16 +86,28 @@ function driveEvents( heldPoses = new Map(), cast = {} ) {
 	/** @type {{ effectsPose: any, effectsEntities: any, effectsDrawn: any, resolve: any, socketRows: any }} */
 	const seen = { effectsPose: null, effectsEntities: null, effectsDrawn: null, resolve: null, socketRows: null };
 	const effects = {
-		step( rows, effectGameplay, ...rest ) {
+		step(
+			rows,
+			effectGameplay,
+			_now,
+			_ready,
+			_duration,
+			_triggers,
+			socket,
+			_presented,
+			_detail,
+			_blood,
+			_bandit,
+			drawnPoses
+		) {
 			seen.effectsEntities = rows;
 			seen.effectsPose = effectGameplay?.pose;
-			// The step's last argument is the frame's drawn poses (#1545),
-			// the fifth after the gameplay view the socket query a bone
-			// launch samples.
-			seen.effectsDrawn = rest.at( -1 );
+			// The step's drawn poses (#1545), the twelfth argument; the
+			// frame's clock table follows them (#4751).
+			seen.effectsDrawn = drawnPoses;
 			if ( cast.displayed ) {
 				const trigger = { cast: { token: 7, caster: 2 }, phase: "SHOT", event: 0, at: SECONDS };
-				rest[4]( 2, "Bip01 L Hand", [ 0, 0, 0 ], trigger );
+				socket( 2, "Bip01 L Hand", [ 0, 0, 0 ], trigger );
 			}
 			return [];
 		},
@@ -123,6 +135,7 @@ function driveEvents( heldPoses = new Map(), cast = {} ) {
 			simulationMs: undefined,
 			entitiesByGid: new Map( entities.map( row => [ row.gid, row ] ) ),
 			actionClocks: new Map(),
+			clocks: new Map(),
 			combatStanceEnds: new Map(),
 			triggers: [],
 			samples: new Map( [ [ 1, {} ], [ 2, {} ] ] ),

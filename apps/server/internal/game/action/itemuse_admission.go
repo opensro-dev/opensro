@@ -217,9 +217,9 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	if ref.TypeIDs == siegeManualTypeIDs {
 		return itemUseSiegeManual
 	}
-	// The fortress tablets and guard scrolls: the server's expendable
-	// cases for TID4 6 and 7, its siege summon check (siege_tablet.go).
-	if ref.TypeIDs == siegeTabletTypeIDs || ref.TypeIDs == siegeGuardTypeIDs {
+	// The fortress tablets, guard scrolls and flags: the server's
+	// expendable cases for TID4 6, 7 and 9 (siege_tablet.go).
+	if ref.TypeIDs == siegeTabletTypeIDs || ref.TypeIDs == siegeGuardTypeIDs || ref.TypeIDs == siegeFlagTypeIDs {
 		return itemUseSiegeTablet
 	}
 	// The reverse return scroll (reversereturn.go), spent from the bag.

@@ -11,12 +11,11 @@ here too instead of surviving from an older frame.
 
 A producer that freezes its actor promises more: neither it nor anything it
 references changes after publication (the character presentation's actors,
-actor-advance.ts). When a frozen actor follows a frozen one for the same gid
-and differs from it only in its clocks (time, layers, model animation),
-only the clocks are validated and copied: every other field is the same
-value the row already holds. A producer that republishes the row's last
-source object hands its clocks in an ActorClocks entry (actor-clock.ts):
-that actor's clocks are copied from the entry, with no comparison at all.
+actor-advance.ts). A producer that republishes the row's last source object
+hands its clocks in an ActorClocks entry (actor-clock.ts): that actor's
+clocks are copied from the entry, and nothing else is compared or copied.
+Every other actor is copied in full: which fields changed is the
+producer's to know, never this owner's to infer (#4751).
 
 ===========================================================================
 */
@@ -55,16 +54,15 @@ createActorSnapshots
 Renderer-owned snapshots. Producers may reuse/mutate their records after admission.
 ================
 */
-export function createActorSnapshots( reuse = true ) {
+export function createActorSnapshots() {
 	const index = new Map<number, Actor>(), rows: Actor[] = [];
 	// The gids of the publication being read. A new set for each pass, never
 	// one cleared and refilled: V8 keeps a long-lived set's next table in
 	// the old generation, so every frame's table became garbage only a full
 	// collection frees (the largest single source of it in a crowded town).
 	let seen = new Set<number>();
-	// The source each row was last brought up to, by gid: a frozen one is
-	// what the row still holds (reuse is a test seam: false copies every
-	// actor in full).
+	// The source each row was last brought up to, by gid: the same object
+	// again, with a clock entry, is a republication (see the banner).
 	const sources = new Map<number, CharacterActor>();
 	let copies = 0, clockCopies = 0;
 	// Snapshot admission owns model references. Pose/order updates cannot change
@@ -218,54 +216,6 @@ export function createActorSnapshots( reuse = true ) {
 			layers.length = clock.layers.length;
 			target.layers = layers;
 		} else target.layers = undefined;
-	}
-	/*
-	================
-	clocksOnly
-
-	Whether a frozen source differs from the frozen one its row was last
-	brought up to only in what copyModelAnimation, copyTime and copyLayers
-	copy: every other field copy reads is the same value or the same
-	(frozen, never changed) object.
-	================
-	*/
-	function clocksOnly( source: CharacterActor, previous: CharacterActor | undefined ) {
-		return previous !== undefined && Object.isFrozen( source ) && Object.isFrozen( previous ) &&
-			source.animationLod === previous.animationLod && source.deferredParticle === previous.deferredParticle &&
-			source.holderVisible === previous.holderVisible && source.modifierId === previous.modifierId &&
-			source.groundItem === previous.groundItem && source.dungeonBlock === previous.dungeonBlock &&
-			source.previewClip === previous.previewClip && source.gid === previous.gid &&
-			source.model === previous.model && source.clip === previous.clip && source.loop === previous.loop &&
-			source.scale === previous.scale && source.shadowSize === previous.shadowSize &&
-			source.shadowAttachment === previous.shadowAttachment && source.blindable === previous.blindable &&
-			source.blindableCompanion === previous.blindableCompanion &&
-			source.drawGeometry === previous.drawGeometry && source.height === previous.height &&
-			source.pickable === previous.pickable && source.pickWhenFiltered === previous.pickWhenFiltered &&
-			source.pickOwner === previous.pickOwner && source.bodyVolume === previous.bodyVolume &&
-			source.opacity === previous.opacity && source.effectEntity === previous.effectEntity &&
-			source.mountedOn === previous.mountedOn && source.emissionEnd === previous.emissionEnd &&
-			source.pose === previous.pose && source.attachment === previous.attachment &&
-			source.effectBasis === previous.effectBasis && source.effectRotation === previous.effectRotation &&
-			source.pointLight === previous.pointLight && source.bloodEffects === previous.bloodEffects &&
-			source.materialTint === previous.materialTint && source.heightFactor === previous.heightFactor &&
-			source.effectBaseScale === previous.effectBaseScale &&
-			source.absoluteEffectScale === previous.absoluteEffectScale &&
-			source.effectAnchor === previous.effectAnchor &&
-			sameBoneRotation( source.boneRotation, previous.boneRotation );
-	}
-	/*
-	================
-	sameBoneRotation
-
-	A spine aim is a new object on every rebuild (spine-aim.ts), so it is
-	compared by value: the same bone at the same four rotation components.
-	================
-	*/
-	function sameBoneRotation( a: CharacterActor["boneRotation"], b: CharacterActor["boneRotation"] ) {
-		if ( a === b ) return true;
-		if ( !a || !b || a.bone !== b.bone ) return false;
-		const x = a.rotation, y = b.rotation;
-		return x[0] === y[0] && x[1] === y[1] && x[2] === y[2] && x[3] === y[3];
 	}
 	/*
 	================
@@ -432,16 +382,12 @@ export function createActorSnapshots( reuse = true ) {
 		update( value: readonly CharacterActor[], entries?: ActorClocks ) {
 			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
-			// Which actors differ from their row's frozen source only in
-			// their clocks: the fields they share were validated with it.
-			// The row's last source republished with a clock entry is one by
-			// its producer's word; any other is compared.
+			// A clock copy is the row's last source object republished with
+			// a clock entry: its fields were validated with it, and only
+			// its clocks are read. Every other actor is validated in full.
 			const clocks: boolean[] = [];
 			for ( const actor of value ) {
-				const previous = sources.get( actor.gid );
-				clocks.push(
-					reuse && (previous === actor && entries?.has( actor ) === true || clocksOnly( actor, previous ))
-				);
+				clocks.push( sources.get( actor.gid ) === actor && entries?.has( actor ) === true );
 			}
 			for ( let i = 0; i < value.length; i++ ) {
 				const actor = value[i]!;

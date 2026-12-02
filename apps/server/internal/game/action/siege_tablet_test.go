@@ -45,7 +45,7 @@ siegeTabletFixture
 The construction fixture at war, the user (level 1, a commander of the
 holder 77) at x 180, a tablet in the bag, and Jangan listing the
 monster in its siegefortressguard rows. The template also holds two
-guard rows for the guard scroll tests.
+guard rows for the guard scroll tests and a flag for the flag tests.
 ================
 */
 func siegeTabletFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32) {
@@ -56,6 +56,8 @@ func siegeTabletFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32) 
 		// The guard scroll tests' rows (siege_guard_test.go).
 		testGuardBase:   {RefObjID: testGuardBase, Codename: testGuardGroup, OriginalCodename: testGuardGroup, Level: 1, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
 		testGuardLevel2: {RefObjID: testGuardLevel2, Codename: "COS_GUARD_CH_BOW_01_002", OriginalCodename: testGuardGroup, Level: 2, MaxHP: 830, ScaleDenom: 100, TidWord: testGuardTidWord, TypeID4: testGuardTypeID4},
+		// The flag tests' row (siege_flag_test.go).
+		testFlagStructure: testFlagMonsterRef(),
 	}
 	rt, c, _, jangan, _ := constructionFixtureWith(t, refs, nil)
 	items := testItems()
