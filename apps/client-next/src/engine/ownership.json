@@ -330,7 +330,9 @@
     "src/engine/runtime/renderer/device/sun-shadow.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/environment-block.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/characters/resources/effect-model.ts": "src/engine/runtime/characters/resources/resources.ts",
-    "src/engine/runtime/characters/resources/blizzard-resources.ts": "src/engine/runtime/characters/resources/resources.ts"
+    "src/engine/runtime/characters/resources/blizzard-resources.ts": "src/engine/runtime/characters/resources/resources.ts",
+    "src/engine/runtime/ui/hud/interface-skin.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-resources.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",

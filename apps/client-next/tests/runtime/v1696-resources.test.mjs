@@ -1,0 +1,93 @@
+/*
+===========================================================================
+v1696-resources.test.mjs - later HUD admission and fallback
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+const { createV1696Resources, V1696_HUD_LAYOUTS } = await import(
+	"../../src/engine/runtime/ui/hud/v1696-resources.ts"
+);
+const { nativeWindowSections } = await import( "../../src/engine/foundation/ui/native-window-sections.ts" );
+test("requests are opt-in, index-driven, and cancel on disposal", () => {
+	const requests = [], pending = new Map(), cancelled = [], admitted = [];
+	const assets = /** @type {any} */ ({
+		available: () => 100,
+		request: url => {
+			requests.push( new URL( url ).pathname );
+			return requests.length;
+		},
+		take: id => {
+			const result = pending.get( id );
+			pending.delete( id );
+			return result;
+		},
+		cancel: id => cancelled.push( id )
+	});
+	const resUi = { name: "minimap" };
+	const layouts = /** @type {any} */ ({
+		request: ( set, name ) => admitted.push( [ set, name ] ),
+		take: ( set, name ) => name === "minimap" ? resUi : null
+	});
+	const owner = createV1696Resources( assets, "https://example.test", layouts );
+	owner.step( false );
+	assert.equal( requests.length, 0 );
+	owner.step( true );
+	assert.equal( requests.length, V1696_HUD_LAYOUTS.length + 2 );
+	assert.equal( owner.hud(), null );
+	const bytes = value => ({ kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( value ) ) });
+	pending.set( 1, bytes( { KEY: "English", BAD: 7 } ) );
+	pending.set( 2, bytes( { layouts: [ "minimap" ] } ) );
+	for ( let id = 3; id <= requests.length; id++ ) pending.set( id, { kind: "error" } );
+	const sections = (nativeWindowSections( "ginterface" ) ?? []).map( name => ({ name, nodes: [] }) );
+	pending.set( 3, bytes( { controlsByName: {}, sections } ) );
+	owner.step( false );
+	assert.deepEqual( admitted, [ [ "res-ui-v1696", "minimap" ] ] );
+	assert.equal( owner.text( "KEY" ), "English" );
+	assert.equal( owner.text( "BAD" ), null );
+	assert.deepEqual( owner.hud()?.layouts.ginterface, {} );
+	assert.equal( owner.hud()?.layouts.ifplayerminiinfo, undefined );
+	assert.equal( owner.hud()?.resUi.minimap, resUi );
+	const cached = owner.hud();
+	owner.step( false );
+	assert.equal( owner.hud(), cached );
+	const other = createV1696Resources( assets, "https://example.test", layouts );
+	other.step( true );
+	other.dispose();
+	assert.equal( cancelled.length, V1696_HUD_LAYOUTS.length + 2 );
+});
+
+test("disposal is terminal and idempotent", () => {
+	const calls = { available: 0, request: 0, take: 0, cancel: 0, resTake: 0 };
+	const assets = /** @type {any} */ ({
+		available: () => {
+			calls.available++;
+			return 1;
+		},
+		request: () => ++calls.request,
+		take: () => {
+			calls.take++;
+			return null;
+		},
+		cancel: () => {
+			calls.cancel++;
+		}
+	});
+	const layouts = /** @type {any} */ ({
+		request: () => {},
+		take: () => {
+			calls.resTake++;
+			return null;
+		}
+	});
+	const owner = createV1696Resources( assets, "https://example.test", layouts );
+	owner.step( true );
+	owner.dispose();
+	assert.equal( calls.cancel, V1696_HUD_LAYOUTS.length + 2 );
+	const before = { ...calls };
+	owner.dispose();
+	assert.equal( owner.step( true ), false );
+	assert.equal( owner.step( false ), false );
+	assert.deepEqual( calls, before );
+});
