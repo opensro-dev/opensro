@@ -412,6 +412,46 @@ cache and names each one's part.
 ================
 */
 export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
+	const { files, reached } = await exportsClosure( seeds, repositoryRoot );
+	const hash = createHash( "sha256" );
+	for ( const file of files ) {
+		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
+		if ( !Object.hasOwn( reached, file ) ) {
+			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
+			continue;
+		}
+		const key = reached[file];
+		if ( key === null ) continue;
+		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
+	}
+	return hash.digest( "hex" );
+}
+
+/*
+================
+exportsReach
+
+The files exportsCodeHash keys for these seeds: every file of the
+closure but the scripts the seeds' names never reach. A caller that must
+know what a reach key covers (laneMemo's upgrade of older records) asks
+here instead of walking the closure itself.
+================
+*/
+export async function exportsReach( seeds, repositoryRoot = rebuildRoot ) {
+	const { files, reached } = await exportsClosure( seeds, repositoryRoot );
+	return files.filter( file => !Object.hasOwn( reached, file ) || reached[file] !== null );
+}
+
+/*
+================
+exportsClosure
+
+The closure exportsCodeHash walks, with each script's reach key (null:
+not reached). Reaching more code can name more Python, so the two settle
+together.
+================
+*/
+async function exportsClosure( seeds, repositoryRoot ) {
 	const indexes = await sourceIndexes( repositoryRoot );
 	const named = seeds.map( ( seed ) => ({ file: path.resolve( seed.file ), names: [ ...seed.names ] }) );
 	const scripts = await walkClosure(
@@ -453,19 +493,7 @@ export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
 		}
 		if ( python.size === before ) break;
 	}
-	const reached = await scriptKeys( files, [ ...entries ], named );
-	const hash = createHash( "sha256" );
-	for ( const file of files ) {
-		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
-		if ( !Object.hasOwn( reached, file ) ) {
-			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
-			continue;
-		}
-		const key = reached[file];
-		if ( key === null ) continue;
-		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
-	}
-	return hash.digest( "hex" );
+	return { files, reached: await scriptKeys( files, [ ...entries ], named ) };
 }
 
 /*

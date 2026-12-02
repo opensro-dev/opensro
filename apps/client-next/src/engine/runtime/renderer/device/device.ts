@@ -36,6 +36,7 @@ import { createImages } from "./images";
 import { createGeometryResources } from "./geometry";
 import { ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES, frameStages, packStages } from "./environment-block";
 import { isOutOfMemoryRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { DEVICE_START_STAGES, type DeviceStartStage } from "@/engine/foundation/rendering/device-start";
 import type { DeviceOwner, FrameCommands, SurfaceCommands } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { createRetirement } from "./retirement";
 import type { RuntimePhase } from "@/engine/contracts/runtime";
@@ -179,6 +180,9 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 	};
 	// The adapter's features and limits for bug reports (gpuFacts above).
 	let facts: GpuFacts | null = null;
+	// The leg this start has reached (device-start.ts), for a stalled
+	// start's error and for bug reports.
+	let startStage: DeviceStartStage = DEVICE_START_STAGES[0];
 	// A rejected request for the device says the GPU is unavailable now, not
 	// that it never will be (#2337: requestDevice rejects after a GPU reset).
 	// Failures past that point are the device's own and stay permanent.
@@ -195,6 +199,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				throw new Error( "No WebGPU adapter" );
 			}
 			facts = gpuFacts( adapter );
+			startStage = "device";
 			const requiredFeatures: GPUFeatureName[] = [];
 			if ( adapter.features.has( "texture-compression-bc" ) ) requiredFeatures.push( "texture-compression-bc" );
 			// The port-only variant formats (texture-variants.ts) a device without
@@ -216,6 +221,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				return;
 			}
 			device = created;
+			startStage = "pipelines";
 			// Every allocation this device hands out joins the page's
 			// standing GPU totals (#4545).
 			instrumentGpuAllocations( created, allocations );
@@ -893,6 +899,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 		================
 		*/
 		recoverable: () => phase === "failed" && recoverable,
+		startStage: () => startStage,
 		/*
 		================
 		phase

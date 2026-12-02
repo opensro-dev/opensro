@@ -31,7 +31,7 @@ difference. On an expanded build (scripts/lib/expandedBuild.mjs: the
 Alexandria variant, Arabia's map guide rows) the published controls hold
 more than the native table, so the check there requires every committed
 scene, control and row to survive unchanged and lets added ones pass. Scenes build on long-lived worker processes (`--worker` takes scene
-names on stdin; `--scene <name>` runs one and prints its row), capped by census/workers.mjs so two
+names on stdin; `--scene <name>` runs one and prints its row), capped by workers.mjs so two
 checks on one PC cannot fan out into memory exhaustion (#2766); nothing
 in ui.ts moves under this tool.
 

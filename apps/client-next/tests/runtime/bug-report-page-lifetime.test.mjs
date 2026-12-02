@@ -28,6 +28,9 @@ const {
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
+// The renderer's state as a report taken in the #5174 black world would
+// have carried it: a device request unanswered for half a minute.
+const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
 const T0 = 1_700_000_000_000;
 
 /*
@@ -204,6 +207,7 @@ test("a dead page's marker rides the shared environment, private fields do not",
 			userAgent: "test",
 			cpuThreads: 4,
 			gpuAllocations: { buffers: 10, bufferBytes: 100, textures: 2, textureBytes: 200 },
+			renderer: { ...RENDERER_STARTING, failure: "PRIVATE_FREE_TEXT" },
 			previousPage: {
 				died: true,
 				uptimeS: 240,
@@ -232,5 +236,6 @@ test("a dead page's marker rides the shared environment, private fields do not",
 		secondsSinceLastBeat: 60
 	} );
 	assert.deepEqual( environment.gpuAllocations, { buffers: 10, bufferBytes: 100, textures: 2, textureBytes: 200 } );
+	assert.deepEqual( environment.renderer, RENDERER_STARTING, "the renderer's state is shared, free text is not" );
 	assert.equal( "preferences" in environment, false );
 });
