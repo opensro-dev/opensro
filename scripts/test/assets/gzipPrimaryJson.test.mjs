@@ -6,8 +6,8 @@ gzipPrimaryJson.test.mjs - JSON published as .json.gz alone (#5038)
 The outdoor region bundles and object meshes are written straight to
 .json.gz with no raw .json beside them. These tests hold the contract
 around that: the .gz bytes are the ones the sidecar pass would have made
-(so no pack member changes), the sidecar retirement keeps them, and every
-loose-tree reader takes either form.
+(so no pack member changes), the sidecar retirement keeps them, the web
+manifest registers them, and every loose-tree reader takes either form.
 
 ===========================================================================
 */
@@ -32,6 +32,7 @@ import {
 	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH
 } from "../../build/world/constants.mjs";
 import { publishedFile, retireRawJson, writeGzipPrimaryJson } from "../../build/world/io.mjs";
+import { isRegisterableAssetFile, publicAssetRoot } from "../../build/webManifest.mjs";
 import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
 
 const DOCUMENT = { format: "fixture", rows: [ { id: 1, path: "/assets/world/a.png" }, { id: 2, path: "/assets/b" } ] };
@@ -149,4 +150,21 @@ test("writeGzipPrimaryJson publishes the sidecar pass's bytes, drops the raw cop
 	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
 	await writeGzipPrimaryJson( raw, DOCUMENT );
 	assert.equal( (await stat( gzip )).mtimeMs, before );
+});
+
+test("the web manifest registers a gzip-only file as an asset and still leaves sidecars out", () => {
+	const file = ( publicPath ) => path.join( publicAssetRoot, ...publicPath.split( "/" ) );
+	// The asset itself: no raw .json exists to carry its size and sha256.
+	assert.equal(
+		isRegisterableAssetFile( file( `${OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH}/region-60a8.json.gz` ) ),
+		true
+	);
+	assert.equal(
+		isRegisterableAssetFile( file( `${OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH}/00ab.json.gz` ) ),
+		true
+	);
+	// Derived bytes beside a raw file that is registered itself.
+	assert.equal( isRegisterableAssetFile( file( "/assets/world/outdoor/world-regions.json.gz" ) ), false );
+	assert.equal( isRegisterableAssetFile( file( "/assets/world/outdoor/world-regions.json" ) ), true );
+	assert.equal( isRegisterableAssetFile( file( "/assets/manifest.json" ) ), false );
 });

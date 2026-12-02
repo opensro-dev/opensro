@@ -41,13 +41,16 @@ function sidecarBase( file ) {
 
 /*
 ================
-gzipPrimary
+isGzipPrimaryFile
 
-Whether a .json.gz is a published asset in its own right: it sits in a
-folder whose builder writes only the .gz form.
+Whether a .json.gz is a published asset in its own right: its builder
+writes only the .gz form (constants.mjs isGzipPrimaryJson). The file-side
+form of that rule, for the sweeps that walk the tree: the sidecar
+retirement here and the web manifest (webManifest.mjs), which registers
+such a file as the asset it is.
 ================
 */
-function gzipPrimary( publicRoot, file ) {
+export function isGzipPrimaryFile( publicRoot, file ) {
 	if ( !file.toLowerCase().endsWith( ".json.gz" ) ) return false;
 	const publicPath = "/" + path.relative( publicRoot, file.slice( 0, -".gz".length ) ).split( path.sep ).join( "/" );
 	return isGzipPrimaryJson( publicPath );
@@ -74,7 +77,7 @@ export async function retireUnownedSidecars( { publicRoot, apply = false } ) {
 		if ( !base ) continue;
 		const published = PUBLISHED_SIDECAR_SUFFIXES.some( ( suffix ) => file.endsWith( suffix ) );
 		if ( published && base.toLowerCase().endsWith( ".json" ) && existsSync( base ) ) continue;
-		if ( gzipPrimary( publicRoot, file ) ) continue;
+		if ( isGzipPrimaryFile( publicRoot, file ) ) continue;
 		retired.push( { file, bytes: (await stat( file )).size } );
 	}
 	if ( apply ) {
