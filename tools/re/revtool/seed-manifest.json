@@ -2,7 +2,7 @@
 	"format": "sro-revtool-seed-manifest",
 	"version": 2,
 	"tag": "revtool-seed-2026-12-02",
-	"note": "Pins for the released seed assets (GitHub release assets, never git history). Rebuild with revtool.py seed build from the maintainer overlay DBs; seed verify checks a download against these pins, the target binary's hash, and the .text run scan. Each asset's builds pins every verified build of its target (#4467): the first build is the one the seed describes. A build whose text_sha256 matches the seed build's is byte-identical in .text and takes the seed unchanged; a build with an offsets table takes the seed with its function addresses translated; a build with neither is known but unmapped - revtool names it and says what to do instead of refusing silently. A build whose hash is not recorded yet keeps binary_sha256 null (a slot, never a guess).",
+	"note": "Pins for the released seed assets (GitHub release assets, never git history). Rebuild with revtool.py seed build from the maintainer overlay DBs; seed verify checks a download against these pins, the target binary's hash, and the .text run scan. Each asset's builds pins every verified build of its target (#4467): the first build is the one the seed describes. A build whose text_sha256 matches the seed build's is byte-identical in .text and takes the seed unchanged; a build with an offsets table takes the seed with its function addresses translated; a build with neither is known but unmapped - revtool names it and says what to do instead of refusing silently. A build whose hash is not recorded yet keeps binary_sha256 null (a slot, never a guess). The server seed's own build is the MaxiGuard guard build (#4478): an added import section over stock code bytes - at every byte where Edynu's privately patched copy (a recorded build below) differs, ours holds the original bytes, so the seed reads the original code. The server ledger also carries short function descriptions imported from Edynu's checked function map (#4478), each credited to his research and re-checked against the seed build before import.",
 	"assets": [
 		{
 			"target": "client",
@@ -30,16 +30,22 @@
 		{
 			"target": "server",
 			"file": "revtool-seed-server.xz",
-			"sha256": "8cc8f0113bc34c38975e026c164107fe24a64537b8c043837d3422e5078bbd45",
-			"bytes": 332564,
+			"sha256": "3e7a236b802a11b802e19830537557a9e363fd3cb25a8579312dc5a9055610d6",
+			"bytes": 347728,
 			"binary_sha256": "bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290",
 			"functions": 77256,
-			"ledger_lines": 1053,
+			"ledger_lines": 1463,
 			"builds": [
 				{
-					"label": "v1.188 server, guard-patched - the build the seed describes",
+					"label": "v1.188 server, MaxiGuard guard build (added import section, stock code bytes) - the build the seed describes",
 					"binary_sha256": "bec2375e2c4c1073e3bf7761571470c430de251de74b452dbb86537348ef5290",
-					"text_sha256": "c2dc9aab84dcd818dbadcb833282a798e9baf2549210285a9cee900d00e48f75",
+					"text_sha256": "3b268ff63b3b705d84009734647e6609776664fbf452df77488b00b811c2fa96",
+					"offsets": null
+				},
+				{
+					"label": "v1.188 server, Edynu's copy: 25 .text bytes patched by a private server (#4478) - known, unmapped",
+					"binary_sha256": "71ce79152ec4c23465e81d7936e5f913e83098c6e7c570593cdb78b665a29a1d",
+					"text_sha256": null,
 					"offsets": null
 				},
 				{
