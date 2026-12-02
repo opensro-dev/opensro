@@ -22,6 +22,7 @@ import unittest
 from content import alexandria_npcs as text_tables
 from variant import content_archive
 from variant import pack_content
+from vsro import import_vsro_alexandria as tables
 
 
 def write_table(path, rows):
@@ -36,7 +37,7 @@ def export_tree(root):
 			path = root / "96" / f"{sector_x}{extension}"
 			path.parent.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(f"sector {sector_x} {extension}".encode())
-		navmesh = root / "navmesh" / f"nv_{pack_content.region_id(sector_x, 96):04x}.nvm"
+		navmesh = root / "navmesh" / f"nv_{tables.region_id(sector_x, 96):04x}.nvm"
 		navmesh.parent.mkdir(parents=True, exist_ok=True)
 		navmesh.write_bytes(b"nvm")
 	short = root / "10" / "10.m"

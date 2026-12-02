@@ -94,7 +94,8 @@ class ContentArchive:
 #
 # Verify the archive against the pin, then index it: every entry must
 # be the manifest, a shared table, or an entry of an area the manifest
-# declares. Nothing is read before the sha256 matches.
+# declares. Nothing is read before the sha256 matches, and an archive
+# that fails any check is closed before the refusal leaves.
 # ================
 def open_archive(path, pin_file):
 	expected = pinned_sha256(pin_file, PIN_FORMAT)
@@ -105,33 +106,71 @@ def open_archive(path, pin_file):
 			"The archive is packed once by pack_content.py and never committed (#3263)."
 		)
 	archive = zipfile.ZipFile(Path(path))
-	infos = {}
-	for info in archive.infolist():
-		if info.is_dir():
-			continue
-		if info.filename in infos:
-			archive.close()
-			raise SystemExit(f"{path}: duplicate entry {info.filename!r}")
-		infos[info.filename] = info
+	try:
+		infos = entry_infos(path, archive)
+		manifest = read_manifest(path, archive)
+		require_declared_areas(path, infos, manifest)
+	except BaseException:
+		archive.close()
+		raise
+	return ContentArchive(path, archive, manifest, infos)
+
+
+# ================
+# entry_infos
+#
+# The archive's file entries by name; a name held twice is refused.
+# ================
+def entry_infos(path, archive):
+	files = [info for info in archive.infolist() if not info.is_dir()]
+	infos = {info.filename: info for info in files}
+	if len(infos) != len(files):
+		names = [info.filename for info in files]
+		repeated = next(name for name in names if names.count(name) > 1)
+		raise SystemExit(f"{path}: duplicate entry {repeated!r}")
+	return infos
+
+
+# ================
+# read_manifest
+#
+# The archive's manifest, refused when it is unreadable or not this
+# format's.
+# ================
+def read_manifest(path, archive):
 	try:
 		manifest = json.loads(archive.read(MANIFEST_ENTRY).decode("utf-8"))
 	except (KeyError, ValueError) as error:
-		archive.close()
 		raise SystemExit(f"{path}: the manifest is unreadable: {error}")
 	if manifest.get("format") != ARCHIVE_FORMAT or not isinstance(manifest.get("areas"), dict):
-		archive.close()
 		raise SystemExit(f"{path}: the manifest is not a {ARCHIVE_FORMAT} manifest")
-	declared = set(manifest["areas"])
-	seen = set()
-	for name in infos:
-		if name == MANIFEST_ENTRY or name.startswith(TABLES_PREFIX):
-			continue
-		area, _, rest = name[len(AREAS_PREFIX):].partition("/") if name.startswith(AREAS_PREFIX) else ("", "", "")
-		if not area or not rest:
-			archive.close()
-			raise SystemExit(f"{path}: entry {name!r} is outside the manifest, tables/ and areas/ layout")
-		seen.add(area)
+	return manifest
+
+
+# ================
+# entry_area
+#
+# The area an areas/<area>/<file> entry belongs to, or "" for a name
+# that is not laid out that way.
+# ================
+def entry_area(name):
+	if not name.startswith(AREAS_PREFIX):
+		return ""
+	area, _, rest = name[len(AREAS_PREFIX):].partition("/")
+	return area if rest else ""
+
+
+# ================
+# require_declared_areas
+#
+# Every entry is the manifest, a shared table or an area's file, and the
+# areas the entries cover are exactly the ones the manifest declares.
+# ================
+def require_declared_areas(path, infos, manifest):
+	packed = [name for name in infos if name != MANIFEST_ENTRY and not name.startswith(TABLES_PREFIX)]
+	stray = [name for name in packed if not entry_area(name)]
+	if stray:
+		raise SystemExit(f"{path}: entry {stray[0]!r} is outside the manifest, tables/ and areas/ layout")
+	seen, declared = {entry_area(name) for name in packed}, set(manifest["areas"])
 	if seen != declared:
-		archive.close()
 		raise SystemExit(f"{path}: entries cover areas {sorted(seen)} but the manifest declares {sorted(declared)}")
-	return ContentArchive(path, archive, manifest, infos)

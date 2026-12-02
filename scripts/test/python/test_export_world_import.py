@@ -23,6 +23,7 @@ from content import alexandria_npcs as text_tables
 from variant import content_archive
 from content import export_world_import as exporter
 from variant import pack_content
+from vsro import import_vsro_alexandria as tables
 from core import pin_file
 
 MAPINFO_SIZE = 8192
@@ -40,7 +41,7 @@ def export_tree(root):
 			path = root / "96" / f"{sector_x}{extension}"
 			path.parent.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(f"sector {sector_x} {extension}".encode())
-		navmesh = root / "navmesh" / f"nv_{pack_content.region_id(sector_x, 96):04x}.nvm"
+		navmesh = root / "navmesh" / f"nv_{tables.region_id(sector_x, 96):04x}.nvm"
 		navmesh.parent.mkdir(parents=True, exist_ok=True)
 		navmesh.write_bytes(b"nvm")
 	tile = root / "map" / "map_world_182x96.ddj"
@@ -125,7 +126,7 @@ class ExportWorldImportTest(unittest.TestCase):
 			"regions": 2, "files": 11, "navmesh": 2, "tiles": 1, "regionRows": 3,
 		}}})
 		self.assertEqual((self.out / "Map_extracted" / "96" / "182.m").read_bytes(), b"sector 182 .m")
-		region = pack_content.region_id(182, 96)
+		region = tables.region_id(182, 96)
 		self.assertEqual(
 			(self.out / "Data_extracted" / "navmesh" / f"nv_{region:04x}.nvm").read_bytes(), b"nvm")
 		self.assertEqual((self.out / "Media_extracted" / "map" / "map_world_182x96.ddj").read_bytes(), b"tile")
@@ -141,7 +142,7 @@ class ExportWorldImportTest(unittest.TestCase):
 		manifest = json.loads(
 			(self.out / "Media_extracted" / "textdata" / "export-world.json").read_text(encoding="utf-8"))
 		self.assertEqual(manifest, {"areas": {"alpha": {
-			"regions": [pack_content.region_id(182, 96), pack_content.region_id(183, 96)],
+			"regions": [tables.region_id(182, 96), tables.region_id(183, 96)],
 			"kinds": [],
 		}}})
 

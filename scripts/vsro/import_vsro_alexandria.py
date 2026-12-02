@@ -109,6 +109,11 @@ MAPM_VERTEX_TEXTURE_OFFSET = 4
 MAPM_TEXTURE_ID_MASK = 0x03FF
 
 MFO_PATH = "navmesh/mapinfo.mfo"
+# A region id packs its sector: sectorY in the high byte over sectorX.
+REGION_SECTOR_BITS = 8
+REGION_SECTOR_MASK = 0xFF
+# A region's navmesh in Data.pk2, by its region id.
+NAVMESH_PATH = "navmesh/nv_{:04x}.nvm"
 # The native v1.150 copy of MFO_PATH, under an extracted root.
 NATIVE_MAPINFO = Path("Data_extracted") / "navmesh" / "mapinfo.mfo"
 PLACEHOLDER_TILE = re.compile(r"^x+\.ddj$", re.IGNORECASE)
@@ -192,9 +197,14 @@ def table_rows(raw):
 #============================================================================
 
 
-def region_xy(region_id):
+def region_xy(region):
 	"""(sectorX, sectorY) of a region id: id = (sectorY << 8) | sectorX."""
-	return region_id & 0xFF, (region_id >> 8) & 0xFF
+	return region & REGION_SECTOR_MASK, (region >> REGION_SECTOR_BITS) & REGION_SECTOR_MASK
+
+
+def region_id(sector_x, sector_y):
+	"""A sector's region id, the (sectorY << 8) | sectorX the tables name it by."""
+	return (sector_y << REGION_SECTOR_BITS) | sector_x
 
 
 def city_regions(regioncode_raw, code=CITY_REGION_CODE):
@@ -300,7 +310,7 @@ def region_files(sector_x, sector_y):
 
 def navmesh_path(sector_x, sector_y):
 	"""Data.pk2 path of a region's navmesh (nv_<region id as 4 hex digits>)."""
-	return f"navmesh/nv_{(sector_y << 8) | sector_x:04x}.nvm"
+	return NAVMESH_PATH.format(region_id(sector_x, sector_y))
 
 
 def terrain_tile_ids(terrain):

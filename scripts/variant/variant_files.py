@@ -15,6 +15,9 @@ whole build, into every step's code key.
 
 ===========================================================================
 """
+import collections
+import contextlib
+import itertools
 import os
 import re
 import shutil
@@ -26,23 +29,37 @@ from core import sro_pk2
 from variant import variant_reuse
 from core.prepare_client_resources import log, safe_target, write_atomically
 
-
 TEXTDATA = stage1.TEXTDATA
+# The availability file's layout is stage 1's to name.
+MFO_SIGNATURE = stage1.MFO_SIGNATURE
+MFO_HEADER_BYTES = stage1.MFO_HEADER_BYTES
+# A region's bit in the availability file: bit (id & 7) from the high end
+# of byte (id >> 3).
+MFO_BYTE_SHIFT = 3
+MFO_BIT_MASK = 7
+MFO_HIGH_BIT = 0x80
 
-
-MFO_SIGNATURE = b"JMXVMFO 1000"
-
-
-MFO_HEADER_BYTES = 24
-
-
+# tile2d.ifo holds ten bits of tile id: a remapped tile needs a free one.
 TILE_ID_LIMIT = 0x0400
-
-
+# The bits of a terrain vertex's texture word that are not the tile id.
 MAPM_TEXTURE_SCALE_MASK = 0xFC00
+# The texture word of a terrain vertex, little-endian.
+MAPM_TEXTURE_WORD = "<H"
 
-
+# A catalog (tile2d.ifo, object.ifo): a signature line, a count line, then
+# one row an id, CRLF-terminated, in the client's code page.
 CATALOG_ROW = re.compile(r"^(\d+)(\s.*)$")
+CATALOG_HEADER_LINES = 2
+CATALOG_NEWLINE = "\r\n"
+CATALOG_ENCODING = "cp949"
+# Tile ids are five digits in tile2d.ifo.
+TILE_ID_FORMAT = "{:05d}"
+
+# What lay_file did with one file of a linked tree.
+PRESENT = "present"
+REUSED = "reused"
+LINKED = "linked"
+COPIED = "copied"
 
 
 #============================================================================
@@ -56,12 +73,9 @@ CATALOG_ROW = re.compile(r"^(\d+)(\s.*)$")
 def catalog_lines(raw):
 	"""(header lines, {id: row line}) of a tile2d.ifo or object.ifo."""
 	lines = stage1.decode_table(raw).splitlines()
-	rows = {}
-	for line in lines[2:]:
-		match = CATALOG_ROW.match(line.strip())
-		if match:
-			rows[int(match.group(1))] = line.strip()
-	return lines[:2], rows
+	matches = [CATALOG_ROW.match(line.strip()) for line in lines[CATALOG_HEADER_LINES:]]
+	rows = {int(match.group(1)): match.group(0) for match in matches if match}
+	return lines[:CATALOG_HEADER_LINES], rows
 
 
 # ================
@@ -70,15 +84,15 @@ def catalog_lines(raw):
 def format_catalog(signature, rows):
 	"""A catalog file's text: signature, count, then rows in id order."""
 	ordered = [rows[key] for key in sorted(rows)]
-	return "\r\n".join([signature, str(len(ordered)), *ordered]) + "\r\n"
+	return CATALOG_NEWLINE.join([signature, str(len(ordered)), *ordered]) + CATALOG_NEWLINE
 
 
 # ================
 # with_id
 # ================
 def with_id(row, tile_id):
-	"""A catalog row renumbered; ids are five digits in tile2d.ifo."""
-	return f"{tile_id:05d}" + CATALOG_ROW.match(row).group(2)
+	"""A catalog row renumbered."""
+	return TILE_ID_FORMAT.format(tile_id) + CATALOG_ROW.match(row).group(2)
 
 
 # ================
@@ -98,19 +112,14 @@ def merge_tile_catalog(native_raw, vsro_raw, used_ids):
 	# Only ids the native catalog lacks are filled in place. A native
 	# placeholder is not: native regions may paint it, and giving it a real
 	# name would ask the build for a texture they never had.
-	merged, remap = dict(native_rows), {}
-	for key, row in vsro_rows.items():
-		if key not in native_rows:
-			merged[key] = row
-	next_id = max(max(native_rows), max(vsro_rows)) + 1
-	for key in sorted(used_ids):
-		if key in native_rows and native_tiles[key] != vsro_tiles[key]:
-			if next_id >= TILE_ID_LIMIT:
-				raise SystemExit("tile2d.ifo has no free tile id left for the remap")
-			merged[next_id] = with_id(vsro_rows[key], next_id)
-			remap[key] = next_id
-			next_id += 1
-	return format_catalog(native_head[0], merged).encode("cp949"), remap
+	merged = {**vsro_rows, **native_rows}
+	moved = [key for key in sorted(used_ids) if key in native_rows and native_tiles[key] != vsro_tiles[key]]
+	first_free = max(max(native_rows), max(vsro_rows)) + 1
+	if moved and first_free + len(moved) > TILE_ID_LIMIT:
+		raise SystemExit("tile2d.ifo has no free tile id left for the remap")
+	remap = {key: first_free + offset for offset, key in enumerate(moved)}
+	merged.update({new: with_id(vsro_rows[key], new) for key, new in remap.items()})
+	return format_catalog(native_head[0], merged).encode(CATALOG_ENCODING), remap
 
 
 # ================
@@ -122,10 +131,34 @@ def merge_object_catalog(native_raw, vsro_raw):
 	_, vsro_rows = catalog_lines(vsro_raw)
 	native_objects = stage1.object_catalog(native_raw)
 	merged = dict(native_rows)
-	for key, row in vsro_rows.items():
-		if key not in native_rows or stage1.object_placeholder(native_objects[key]):
-			merged[key] = row
-	return format_catalog(native_head[0], merged).encode("cp949")
+	merged.update({
+		key: row for key, row in vsro_rows.items()
+		if key not in native_rows or stage1.object_placeholder(native_objects[key])
+	})
+	return format_catalog(native_head[0], merged).encode(CATALOG_ENCODING)
+
+
+# ================
+# terrain_texture_offsets
+#
+# The byte offset of every vertex's texture word in a .m terrain file.
+# ================
+def terrain_texture_offsets():
+	for block, vertex in itertools.product(range(stage1.MAP_BLOCKS), range(stage1.MAPM_VERTICES)):
+		first = stage1.MAPM_SIGNATURE_BYTES + block * stage1.MAPM_BLOCK_BYTES + stage1.MAPM_BLOCK_HEAD_BYTES
+		yield first + vertex * stage1.MAPM_VERTEX_BYTES + stage1.MAPM_VERTEX_TEXTURE_OFFSET
+
+
+# ================
+# remap_texture_word
+#
+# One vertex's texture word with its tile id remapped, its scale bits kept.
+# ================
+def remap_texture_word(data, at, remap):
+	value = struct.unpack_from(MAPM_TEXTURE_WORD, data, at)[0]
+	tile = value & stage1.MAPM_TEXTURE_ID_MASK
+	if tile in remap:
+		struct.pack_into(MAPM_TEXTURE_WORD, data, at, (value & MAPM_TEXTURE_SCALE_MASK) | remap[tile])
 
 
 # ================
@@ -137,14 +170,8 @@ def remap_terrain(terrain, remap):
 	if not remap:
 		return terrain
 	data = bytearray(terrain)
-	for block in range(stage1.MAP_BLOCKS):
-		first = stage1.MAPM_SIGNATURE_BYTES + block * stage1.MAPM_BLOCK_BYTES + stage1.MAPM_BLOCK_HEAD_BYTES
-		for vertex in range(stage1.MAPM_VERTICES):
-			at = first + vertex * stage1.MAPM_VERTEX_BYTES + stage1.MAPM_VERTEX_TEXTURE_OFFSET
-			value = struct.unpack_from("<H", data, at)[0]
-			tile = value & stage1.MAPM_TEXTURE_ID_MASK
-			if tile in remap:
-				struct.pack_into("<H", data, at, (value & MAPM_TEXTURE_SCALE_MASK) | remap[tile])
+	for at in terrain_texture_offsets():
+		remap_texture_word(data, at, remap)
 	return bytes(data)
 
 
@@ -157,8 +184,8 @@ def enable_regions(mapinfo, regions):
 		raise ValueError("not a JMXVMFO availability file")
 	data = bytearray(mapinfo)
 	for sector_x, sector_y in regions:
-		region_id = (sector_y << 8) | sector_x
-		data[MFO_HEADER_BYTES + (region_id >> 3)] |= 0x80 >> (region_id & 7)
+		region = stage1.region_id(sector_x, sector_y)
+		data[MFO_HEADER_BYTES + (region >> MFO_BYTE_SHIFT)] |= MFO_HIGH_BIT >> (region & MFO_BIT_MASK)
 	return bytes(data)
 
 
@@ -181,42 +208,62 @@ def link_tree(source, target, reuse=None):
 	file whose source is unchanged since is renamed back, not copied
 	again (#4337).
 	"""
-	count = copied = reused = 0
-	for folder, _, names in os.walk(source):
-		relative = Path(folder).relative_to(source)
-		destination = target / relative
-		destination.mkdir(parents=True, exist_ok=True)
-		for name in names:
-			link = destination / name
-			if link.exists():
-				continue
-			origin = Path(folder) / name
-			if reuse is not None and variant_reuse.take(reuse / relative / name, origin.stat(), link):
-				reused += 1
-				count += 1
-				continue
-			try:
-				os.link(origin, link)
-			except OSError:
-				shutil.copy2(origin, link)
-				copied += 1
-			count += 1
-	if reused:
-		log(f"{target.name}: {reused} of {count} files kept from the last build (source unchanged)")
-	if copied:
-		log(f"{target.name}: {copied} of {count} files copied, not linked (links refused, as across volumes)")
+	folders, files = tree_layout(source)
+	for relative in folders:
+		(target / relative).mkdir(parents=True, exist_ok=True)
+	outcomes = collections.Counter()
+	for relative in files:
+		kept = None if reuse is None else reuse / relative
+		outcomes[lay_file(source / relative, target / relative, kept)] += 1
+	count = outcomes[REUSED] + outcomes[LINKED] + outcomes[COPIED]
+	if outcomes[REUSED]:
+		log(f"{target.name}: {outcomes[REUSED]} of {count} files kept from the last build (source unchanged)")
+	if outcomes[COPIED]:
+		log(f"{target.name}: {outcomes[COPIED]} of {count} files copied, not linked (links refused, as across volumes)")
 	return count
+
+
+# ================
+# tree_layout
+#
+# A tree's folders and its files, each relative to its root, in walk
+# order: every folder is made before any file is laid into it, an empty
+# one included.
+# ================
+def tree_layout(root):
+	walked = [(Path(folder).relative_to(root), names) for folder, _, names in os.walk(root)]
+	folders = [relative for relative, _ in walked]
+	files = [relative / name for relative, names in walked for name in names]
+	return folders, files
+
+
+# ================
+# lay_file
+#
+# One file of a linked tree laid at link: left alone when it is there,
+# renamed back from the reuse folder when the copy kept there is still
+# the source's (variant_reuse.take), else linked, else copied. Returns
+# which.
+# ================
+def lay_file(origin, link, kept):
+	if link.exists():
+		return PRESENT
+	if kept is not None and variant_reuse.take(kept, origin.stat(), link):
+		return REUSED
+	return LINKED if link_file(origin, link) else COPIED
 
 
 # ================
 # link_file
 # ================
 def link_file(source, link):
-	"""Hard-link one file (copy if links are refused)."""
+	"""Hard-link one file (copy if links are refused); whether it linked."""
 	try:
 		os.link(source, link)
+		return True
 	except OSError:
 		shutil.copy2(source, link)
+		return False
 
 
 # ================
@@ -246,18 +293,31 @@ def replace_file(target, content):
 
 
 # ================
-# read_vsro_file
+# vsro_archive
+#
+# One VSRO archive open for reading, as (its path, its mapped bytes), and
+# closed when the caller is done with it.
 # ================
-def read_vsro_file(vsro_root, archive, name):
+@contextlib.contextmanager
+def vsro_archive(vsro_root, archive):
 	path, handle, data = stage1.open_archive(vsro_root, archive)
 	try:
-		entry = stage1.archive_index(data).get(name.lower())
-		if entry is None:
-			raise SystemExit(f"{path} has no {name}")
-		return sro_pk2.payload(data, entry)
+		yield path, data
 	finally:
 		data.close()
 		handle.close()
+
+
+# ================
+# read_vsro_file
+# ================
+def read_vsro_file(vsro_root, archive, name):
+	with vsro_archive(vsro_root, archive) as (path, data):
+		entry = stage1.archive_index(data).get(name.lower())
+		payload = None if entry is None else sro_pk2.payload(data, entry)
+	if payload is None:
+		raise SystemExit(f"{path} has no {name}")
+	return payload
 
 
 # ================
@@ -265,20 +325,24 @@ def read_vsro_file(vsro_root, archive, name):
 # ================
 def add_missing_files(vsro_root, archive, destination, present, skip_prefix=()):
 	"""Extract the VSRO archive's files whose lower-case path is not in present."""
-	path, handle, data = stage1.open_archive(vsro_root, archive)
-	try:
-		added = 0
-		for entry in sro_pk2.read_directory(data):
-			key = entry.path.replace("\\", "/").lower()
-			if key in present or key.startswith(skip_prefix):
-				continue
-			write_atomically(safe_target(destination, entry.path), sro_pk2.payload(data, entry))
-			added += 1
-		log(f"{destination.name}: {added} VSRO files added")
-		return added
-	finally:
-		data.close()
-		handle.close()
+	with vsro_archive(vsro_root, archive) as (_, data):
+		added = extract_missing(data, destination, present, skip_prefix)
+	log(f"{destination.name}: {added} VSRO files added")
+	return added
+
+
+# ================
+# extract_missing
+#
+# The archive's entries the destination lacks, written there; how many.
+# An entry under one of skip_prefix is someone else's to lay.
+# ================
+def extract_missing(data, destination, present, skip_prefix):
+	keys = [(entry, entry.path.replace("\\", "/").lower()) for entry in sro_pk2.read_directory(data)]
+	missing = [entry for entry, key in keys if key not in present and not key.startswith(skip_prefix)]
+	for entry in missing:
+		write_atomically(safe_target(destination, entry.path), sro_pk2.payload(data, entry))
+	return len(missing)
 
 
 # ================
@@ -290,7 +354,6 @@ def add_missing_files(vsro_root, archive, destination, present, skip_prefix=()):
 def copy_vsro_file(vsro_root, archive, name, target):
 	replace_file(target, read_vsro_file(vsro_root, archive, name))
 	return {"file": name}
-
 
 
 # ================

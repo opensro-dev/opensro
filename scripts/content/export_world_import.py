@@ -41,6 +41,7 @@ from core.prepare_client_resources import write_atomically
 from core import build_env
 from content import later_world_import
 from core.sro_paths import SCRIPTS_DATA
+from vsro import import_vsro_alexandria as tables
 
 FLAG = "SRO_EXPORT_WORLD"
 ZIP_ENV = "SRO_CONTENT_ZIP"
@@ -78,14 +79,6 @@ def open_pinned_archive(env=None):
 	if not named or not PIN_FILE.is_file():
 		return None
 	return content_archive.open_archive(named, PIN_FILE)
-
-
-# ================
-# region_id
-# ================
-def region_id(sector_x, sector_y):
-	"""A sector's region id, the (y << 8) | x the tables name it by."""
-	return (sector_y << 8) | sector_x
 
 
 # ================
@@ -225,7 +218,7 @@ def reap(native, out, prior):
 			native_bits = later_world_import.availability(variant, native_mapinfo)
 			data = bytearray(later_world_import.availability(variant, mapinfo))
 			for sector_x, sector_y in sectors:
-				rid = region_id(sector_x, sector_y)
+				rid = tables.region_id(sector_x, sector_y)
 				at, bit = variant.MFO_HEADER_BYTES + (rid >> 3), 0x80 >> (rid & 7)
 				if native_bits and at < len(native_bits) and native_bits[at] & bit:
 					continue
@@ -293,7 +286,7 @@ def merge_archive(archive, variant, native, out, prior):
 		prefix = f"areas/{area}/"
 		files, navmesh, tiles = 0, 0, 0
 		sector_files = {f"{y}/{x}{ext}" for x, y in keys for ext in (".t", ".m", ".o", ".o2")}
-		nav_files = {f"navmesh/nv_{region_id(x, y):04x}.nvm" for x, y in keys}
+		nav_files = {tables.navmesh_path(x, y) for x, y in keys}
 		for name in names:
 			relative = name[len(prefix):]
 			if relative in sector_files or relative in nav_files or relative.startswith(("map/", "minimap/")):
@@ -329,7 +322,7 @@ def merge_archive(archive, variant, native, out, prior):
 		# the server refuses any population row outside this index.
 		manifest = {"areas": {
 			area: {
-				"regions": sorted({region_id(x, y) for x, y in archive.regions(area)}),
+				"regions": sorted({tables.region_id(x, y) for x, y in archive.regions(area)}),
 				"kinds": [],
 			} for area in sorted(areas)
 		}}
