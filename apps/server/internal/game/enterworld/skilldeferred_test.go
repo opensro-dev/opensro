@@ -65,7 +65,7 @@ anti-bot bomb's attack (skill 3032), at its whole current HP.
 ================
 */
 func TestShippedDeferredVitalRows(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	skills := NewTextdataSkills(gamedatatest.TextdataDir(t))
 	row, ok := skills.SkillByID(3032)
 	if !ok {
