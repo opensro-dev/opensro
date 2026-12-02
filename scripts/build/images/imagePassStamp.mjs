@@ -31,8 +31,11 @@ before it. What a full pass reads and writes is named here as one key:
 	cannot find.
 
 convertImagesRunner.mjs stamps the key after a successful full pass and
-skips the next one while the key still holds. A converted image that is gone or was
-rewritten moves the key, so the pass runs and lays it down again.
+skips the next one while the key still holds. A tree whose converted images do not
+stand has no key at all: such a pass is never skipped and never stamped.
+Were it keyed as "moved", a converter that left no record of its outputs
+would stamp that key, and every pass after it would match and skip, with
+the images gone (review of #5181).
 
 ===========================================================================
 */
@@ -58,9 +61,6 @@ const OUTPUT_RECORD_NAME = "image-output-digests.json";
 const OUTPUT_RECORD_FORMAT = "sro-image-output-digests";
 // Stats in flight while the converted images are checked.
 const STAT_CONCURRENCY = 64;
-// The converted images as the key names them.
-const OUTPUTS_STAND = "stand";
-const OUTPUTS_MOVED = "moved";
 
 /*
 ================
@@ -135,9 +135,10 @@ const PASS_SOURCES = Object.freeze( { toolchain: converterToolchain, dataRoots, 
 ================
 imagePassKey
 
-The key of a full image pass as the tree stands now. sources: the
-toolchain, the data roots and the converted images' check (tests hand in
-their own).
+The key of a full image pass as the tree stands now, or null when the
+converted images do not stand: nothing then says the last pass's result
+is still on disk, so there is nothing to key. sources: the toolchain,
+the data roots and the converted images' check (tests hand in their own).
 ================
 */
 export async function imagePassKey( converterHash, sources = PASS_SOURCES ) {
@@ -146,11 +147,7 @@ export async function imagePassKey( converterHash, sources = PASS_SOURCES ) {
 		sources.dataRoots(),
 		sources.convertedImagesStand()
 	] );
-	const parts = [
-		converterHash,
-		toolchain,
-		...PASS_ROOTS.map( label => `${label}=${roots[label] ?? ABSENT_ROOT}` ),
-		stand ? OUTPUTS_STAND : OUTPUTS_MOVED
-	];
+	if ( !stand ) return null;
+	const parts = [ converterHash, toolchain, ...PASS_ROOTS.map( label => `${label}=${roots[label] ?? ABSENT_ROOT}` ) ];
 	return createHash( "sha256" ).update( parts.join( KEY_SEPARATOR ) ).digest( "hex" );
 }

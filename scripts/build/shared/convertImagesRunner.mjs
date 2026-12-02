@@ -85,12 +85,15 @@ converter's), passKey (imagePassStamp.mjs), the three stamp functions
 A success leaves the whole tree converted by the current code, so the
 code stamp the filtered passes read is written with the pass's own. The
 pass's stamp is keyed after the pass: what it left is what the next one
-finds. Neither stamp survives a pass that fails.
+finds. Neither stamp survives a pass that fails. A tree with no key
+(its converted images do not stand, imagePassKey) is never skipped and
+never stamped.
 ================
 */
 export async function fullImagePass( steps ) {
 	const converterHash = await steps.codeHash();
-	if ( !steps.force && await steps.stampIsCurrent( IMAGE_PASS_STAMP, await steps.passKey( converterHash ) ) ) {
+	const found = steps.force ? null : await steps.passKey( converterHash );
+	if ( found !== null && await steps.stampIsCurrent( IMAGE_PASS_STAMP, found ) ) {
 		steps.log(
 			"[image-actions] sources, converter, toolchain and converted images unchanged since the last full pass; skipped"
 		);
@@ -101,7 +104,8 @@ export async function fullImagePass( steps ) {
 	const result = await steps.convert( steps.force );
 	if ( result.status !== 0 ) return { status: result.status };
 	await steps.writeStamp( CONVERTER_CODE_STAMP, converterHash );
-	await steps.writeStamp( IMAGE_PASS_STAMP, await steps.passKey( converterHash ) );
+	const left = await steps.passKey( converterHash );
+	if ( left !== null ) await steps.writeStamp( IMAGE_PASS_STAMP, left );
 	return { status: 0 };
 }
 
@@ -143,24 +147,31 @@ filtered passes once an unfiltered pass has succeeded.
 ================
 */
 export function createConvertImagesRunner( spawnConversion ) {
-	// Tail of the serialization chain: each call appends itself, so two runs
-	// never overlap even when parallel lanes call in concurrently.
-	let queueTail = Promise.resolve();
-	let fullConversionComplete = false;
-	// The full resource build runs the unfiltered pass first so a missing
-	// staging cache is recreated once; later model builders need not
-	// rescan the same extracted corpus.
-	async function pass( args ) {
-		if ( fullConversionComplete && args.length > 0 ) return { status: 0 };
-		const result = await spawnConversion( args );
-		if ( args.length === 0 && result.status === 0 ) fullConversionComplete = true;
-		return result;
-	}
+	// queueTail is the tail of the serialization chain: each call appends
+	// itself, so two runs never overlap even when parallel lanes call in
+	// concurrently.
+	const runner = { spawnConversion, queueTail: Promise.resolve(), fullConversionComplete: false };
 	return function runConvertImages( args ) {
-		const run = queueTail.then( () => pass( args ) );
-		queueTail = run.then( () => undefined, () => undefined );
+		const run = runner.queueTail.then( () => queuedPass( runner, args ) );
+		runner.queueTail = run.then( () => undefined, () => undefined );
 		return run;
 	};
+}
+
+/*
+================
+queuedPass
+
+One pass of a runner, in its turn. The full resource build runs the
+unfiltered pass first so a missing staging cache is recreated once;
+later model builders need not rescan the same extracted corpus.
+================
+*/
+async function queuedPass( runner, args ) {
+	if ( runner.fullConversionComplete && args.length > 0 ) return { status: 0 };
+	const result = await runner.spawnConversion( args );
+	if ( args.length === 0 && result.status === 0 ) runner.fullConversionComplete = true;
+	return result;
 }
 
 /*

@@ -44,6 +44,8 @@ function world() {
 		toolchain: "python 3.12; pillow 12; ffmpeg 6",
 		roots: { extracted: "tree-1", "rebuild-assets": "images-1" },
 		imagesStand: true,
+		// Whether the converter leaves its record of the images it wrote.
+		recordsOutputs: true,
 		stamps: new Map(),
 		conversions: [],
 		logged: [],
@@ -70,7 +72,7 @@ function passSteps( tree, force = false ) {
 		writeStamp: async ( name, hash ) => tree.stamps.set( name, hash ),
 		convert: async forced => {
 			tree.conversions.push( forced );
-			tree.imagesStand = tree.status === 0;
+			tree.imagesStand = tree.status === 0 && tree.recordsOutputs;
 			return { status: tree.status };
 		},
 		force,
@@ -134,6 +136,43 @@ test("a failed pass leaves no stamp, so the next pass runs", async () => {
 	tree.roots = { ...tree.roots, extracted: "tree-1" };
 	await fullImagePass( passSteps( tree ) );
 	assert.equal( tree.conversions.length, 3 );
+});
+
+test("a pass that leaves no record of its outputs is never stamped, so every pass after it runs", async () => {
+	// A converter that succeeds and leaves no image-output-digests.json (or
+	// an empty or foreign one): nothing says its images are on disk.
+	const tree = world();
+	tree.recordsOutputs = false;
+	assert.deepEqual( await fullImagePass( passSteps( tree ) ), { status: 0 } );
+	assert.equal( tree.stamps.has( IMAGE_PASS_STAMP ), false, "no stamp for a tree with no key" );
+	await fullImagePass( passSteps( tree ) );
+	await fullImagePass( passSteps( tree ) );
+	assert.equal( tree.conversions.length, 3, "each pass ran" );
+	// Once the converter records its outputs again, the pass after it is skipped.
+	tree.recordsOutputs = true;
+	await fullImagePass( passSteps( tree ) );
+	await fullImagePass( passSteps( tree ) );
+	assert.equal( tree.conversions.length, 4 );
+});
+
+test("images that stop standing after a stamped pass are not skipped over", async () => {
+	const tree = world();
+	await fullImagePass( passSteps( tree ) );
+	tree.imagesStand = false;
+	tree.recordsOutputs = false;
+	await fullImagePass( passSteps( tree ) );
+	await fullImagePass( passSteps( tree ) );
+	assert.equal( tree.conversions.length, 3, "the stamped key is never matched by a tree with no key" );
+});
+
+test("the key of a tree whose converted images do not stand is null", async () => {
+	const sources = stand => ({
+		toolchain: async () => "t",
+		dataRoots: async () => ({ extracted: "x", "rebuild-assets": "y" }),
+		convertedImagesStand: async () => stand
+	});
+	assert.equal( await imagePassKey( "c", sources( false ) ), null );
+	assert.equal( typeof await imagePassKey( "c", sources( true ) ), "string" );
 });
 
 test("the force switch runs the pass whatever is stamped, and says so to the converter", async () => {
