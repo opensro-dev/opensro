@@ -31,19 +31,31 @@ jobs:
       client: ${{ steps.diff.outputs.client }}
       server: ${{ steps.diff.outputs.server }}
     steps:
+      # The base branch's gate selector: a pull request cannot narrow which
+      # jobs prove it by editing the selector or the input sets it reads.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: |
+            scripts/checks/changed_gates.mjs
+            scripts/lib/inputSets.mjs
+            scripts/data/input-sets.json
+            scripts/build/shared/fsUtils.mjs
+            scripts/build/shared/textOrder.mjs
+          sparse-checkout-cone-mode: false
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then printf 'client=true\nserver=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename')
-          # Shared inputs (workflows, lockfile, task runner) affect both sides.
-          shared='^(\.github/|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|scripts/tasks/)'
-          match() { printf '%s\n' "$files" | grep -qE "$1|$shared" && echo true || echo false; }
-          echo "client=$(match '^(apps/client-next/|packages/)')" >> "$GITHUB_OUTPUT"
-          # The Go gate also reads the pipeline paths and its own scripts.
-          echo "server=$(match '^(apps/server/|scripts/checks/(check_go_server|checkStamps)\.mjs|scripts/build/world/paths\.mjs)')" >> "$GITHUB_OUTPUT"
+          # A push to main, or a base from before the selector, runs every gate.
+          if [ -z "$PR" ] || [ ! -f scripts/checks/changed_gates.mjs ]; then
+            printf 'client=true\nserver=true\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # One list of what each gate reads (scripts/data/input-sets.json),
+          # the same one the local stamps and the release graph key on.
+          gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename' |
+            node scripts/checks/changed_gates.mjs >> "$GITHUB_OUTPUT"
 
   client-source:
     needs: changes

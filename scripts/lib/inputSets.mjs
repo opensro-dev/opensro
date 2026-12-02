@@ -7,8 +7,9 @@ scripts/data/input-sets.json names each set once: the client check's inputs,
 the Go server gate's inputs. run_if_changed.mjs fingerprints a set to skip
 a gate whose inputs did not change, and the release graph (opensro-ops
 release_data.py) keys its steps on the same sets read from the freeze, so
-a release reruns only the steps whose inputs moved. A path is a file or
-directory of the checkout; `@cmd,arg` is a command whose output counts (a
+a release reruns only the steps whose inputs moved, and CI runs a pull
+request's client and server jobs only when a changed file is in their set
+(changed_gates.mjs). A path is a file or directory of the checkout; `@cmd,arg` is a command whose output counts (a
 toolchain version); `!path` is a git-ignored file that still counts (a
 generated manifest).
 
@@ -45,4 +46,18 @@ export function inputSet( name, file = INPUT_SETS_PATH ) {
 		throw new Error( `${file} names no input set "${name}"` );
 	}
 	return inputs;
+}
+
+/*
+================
+inputSetTouched
+
+Whether any changed file (repository-relative, forward slashes) is one of
+the set's paths or lies under one. Commands (@) have no file, and an
+ignored input (!) is never in a diff, so neither matches.
+================
+*/
+export function inputSetTouched( inputs, changedFiles ) {
+	const paths = inputs.filter( ( input ) => !input.startsWith( "@" ) && !input.startsWith( "!" ) );
+	return changedFiles.some( ( file ) => paths.some( ( input ) => file === input || file.startsWith( `${input}/` ) ) );
 }
