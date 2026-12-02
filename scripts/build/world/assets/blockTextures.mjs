@@ -192,6 +192,24 @@ export function authoredBlockContainer( bytes, origin ) {
 
 /*
 ================
+authoredChainIsFull
+
+True when the source carries every mip level of its surface, so its block
+container is the authored bytes remapped (authoredBlockContainer) and no
+generator runs. On 12-02 every one of the 2,385 published full-chain
+object textures matched that remap byte for byte (#5029).
+================
+*/
+export function authoredChainIsFull( bytes ) {
+	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === "JMXVDDJ ";
+	const dds = isDdj ? bytes.subarray( DDJ_HEADER_SIZE ) : bytes;
+	if ( !blockFormatOfDdsHeader( dds ) ) return false;
+	const width = dds.readUInt32LE( DDS_WIDTH_OFFSET ), height = dds.readUInt32LE( DDS_HEIGHT_OFFSET );
+	return authoredLevelCount( dds, width, height ) === 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
+}
+
+/*
+================
 writeAuthoredBlockContainer
 
 Validate the remapped container before it publishes, so the write can
@@ -252,12 +270,27 @@ function validateAuthoredContainer( bytes, origin ) {
 publishBlockTextureFile
 
 Resolve when the NTX1 container of the authored source exists at target
-(the world object lane: authored levels plus the generated suffix).
+(the world object lane: authored levels plus the generated suffix). A
+source with its full chain is remapped in process; only one missing
+levels reaches the encoder and its cache.
 ================
 */
 export async function publishBlockTextureFile( source, target ) {
 	// The encoder opens the source itself: hand it the on-disk spelling (#4468).
-	const result = await enqueueBlockTexture( { source: await resolveOnDiskPath( source ), target } );
+	const onDisk = await resolveOnDiskPath( source );
+	// A source with its whole mip chain needs no generator and no cache
+	// entry: remap it here, as the encoder would (#5029).
+	const bytes = await readFile( onDisk );
+	if ( authoredChainIsFull( bytes ) ) {
+		await publishContainer(
+			applyObjectTextureLevels( authoredBlockContainer( bytes, onDisk ), onDisk ),
+			onDisk,
+			target
+		);
+		claimPublicFile( target );
+		return;
+	}
+	const result = await enqueueBlockTexture( { source: onDisk, target } );
 	// A cache hit resolves without writing; the existing container is still this run's.
 	claimPublicFile( target );
 	return result;
@@ -435,8 +468,23 @@ fails the build here instead of shipping.
 ================
 */
 async function copyCached( cachedTexture, target, source ) {
-	const bytes = applyObjectTextureLevels( await readFile( cachedTexture ), source );
-	validateBlockContainer( bytes, cachedTexture );
+	await publishContainer(
+		applyObjectTextureLevels( await readFile( cachedTexture ), source ),
+		cachedTexture,
+		target
+	);
+}
+
+/*
+================
+publishContainer
+
+Validates one block container and publishes it at target through a staged
+file, so a crash never leaves a truncated container in the public tree.
+================
+*/
+async function publishContainer( bytes, origin, target ) {
+	validateBlockContainer( bytes, origin );
 	await mkdir( path.dirname( target ), { recursive: true } );
 	const staged = `${target}.${randomUUID()}.tmp`;
 	try {

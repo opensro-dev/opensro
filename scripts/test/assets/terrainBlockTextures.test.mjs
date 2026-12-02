@@ -14,7 +14,7 @@ loads), so fixtures never touch the real cache or published tree.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,6 +22,7 @@ const generatedRoot = await mkdtemp( path.join( os.tmpdir(), "sro-block-generate
 process.env.SRO_GENERATED_ROOT = generatedRoot;
 
 const {
+	authoredBlockContainer,
 	probeBlockDdsPayload,
 	probeBlockTextureFile,
 	publishBlockTextureFile,
@@ -640,6 +641,37 @@ test("a failed dependency publication preserves the persisted bundle and its ear
 		assert.equal( await readFile( output, "utf8" ), original );
 		assert.equal( await readFile( previous, "utf8" ), "previous published bytes" );
 		assert.equal( await exists( publicPathToFile( terrainTileTexturePublicPath( name ), publicRoot ) ), false );
+	} finally {
+		await rm( extracted, { recursive: true, force: true } );
+	}
+});
+
+/*
+================
+A full mip chain skips the encoder and the cache
+
+A source that already carries every level is remapped in process: the
+published container is authoredBlockContainer's bytes and no cache entry is
+written (#5029: such sources were cached a second time beside the
+character textures).
+================
+*/
+test("a source with its full mip chain is remapped without a cache entry", async () => {
+	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-full-chain-" ) );
+	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+	try {
+		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
+		// 4x4 DXT1 with all three levels (4x4, 2x2, 1x1).
+		const source = fixtureDdj( { levels: 3, fill: 0x6d } );
+		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", "zzz_test_tile_08.ddj" );
+		await writeFile( sourcePath, source );
+		const before = await readdir( cacheRoot ).catch( () => [] );
+
+		const target = path.join( extracted, "out", "tile.texture" );
+		await publishBlockTextureFile( sourcePath, target );
+
+		assert.ok( (await readFile( target )).equals( authoredBlockContainer( source, sourcePath ) ) );
+		assert.deepEqual( await readdir( cacheRoot ).catch( () => [] ), before, "no cache entry was written" );
 	} finally {
 		await rm( extracted, { recursive: true, force: true } );
 	}
