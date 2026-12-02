@@ -25,16 +25,13 @@ import argparse
 import hashlib
 import json
 import mmap
-import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as stage1  # noqa: E402
 import sro_pk2  # noqa: E402
 from prepare_client_resources import file_digest, safe_target, write_atomically  # noqa: E402
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_VSRO_ROOT"
 MANIFEST_FORMAT = "opensro-vsro-item-glow-v1"
 MANIFEST_NAME = ".opensro-vsro-item-glow.json"
 OUTPUT_FOLDER = "VsroItemGlow_extracted"
@@ -83,11 +80,11 @@ main
 """
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.split("\n")[3])
-	parser.add_argument("--vsro-root", default=os.environ.get(ROOT_ENV), help=f"VSRO client folder (else {ROOT_ENV})")
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help=f"VSRO client folder (else {build_env.VSRO_ROOT_ENV})")
 	stage1.add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not args.vsro_root:
-		raise SystemExit(f"Pass --vsro-root or set {ROOT_ENV} to the VSRO client folder.")
+		raise SystemExit(f"Pass --vsro-root or set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
 	media = Path(args.vsro_root) / "Media.pk2"
 	if not media.is_file():
 		raise SystemExit(f"{media} not found; --vsro-root must be a VSRO client folder")

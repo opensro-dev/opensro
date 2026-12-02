@@ -8,7 +8,7 @@ cross-source chains, rebuild stability, and refusal to drop published content.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import json
 import tempfile

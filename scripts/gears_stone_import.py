@@ -35,7 +35,6 @@ is reported in the marker.
 """
 import json
 import mmap
-import os
 from pathlib import Path
 
 import cap110_item_import as shared
@@ -50,9 +49,9 @@ import nasrun_import as nasrun
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_MALL_CATEGORIES"
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-gears-stones.json"
 ITEM_SHARD = "itemdata_190000.txt"
 NAME_TABLE = "textdataname.txt"
@@ -77,9 +76,9 @@ STONE_TYPES = (["3", "3", "11", "1"], ["3", "3", "11", "7"])
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_MALL_CATEGORIES names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -164,7 +163,7 @@ def add_stones(native, output, v1696_root=None):
 				write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
 		marker.unlink(missing_ok=True)
 		return {"enabled": False}
-	v1696_root = later_world_import.client_root(v1696_root, ROOT_ENV)
+	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(v1696_root, ("Media",))
 	with open(v1696_root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)

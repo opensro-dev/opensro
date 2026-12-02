@@ -42,6 +42,7 @@ import import_vsro_alexandria as tables
 import later_tables
 import later_world_import
 from prepare_client_resources import write_atomically
+import build_env  # noqa: E402
 
 FLAG = "SRO_TOMB_TREASURE_BOXES"
 MARKER = ".opensro-tomb-boxes.json"
@@ -67,7 +68,7 @@ KINDS = {
 SPEC = later_world_import.WorldImport(
 	label="tomb treasure boxes",
 	flag=FLAG,
-	root_env=tables.ROOT_ENV,
+	root_env=build_env.VSRO_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -81,9 +82,9 @@ SPEC = later_world_import.WorldImport(
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_TOMB_TREASURE_BOXES names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -119,7 +120,7 @@ def select_kinds(later):
 # release build names it by argument and strips every SRO_ shell
 # variable, so a root read from the environment was never there.
 # ================
-def add_tomb_boxes(vsro_root, native, out, env=os.environ):
+def add_tomb_boxes(vsro_root, native, out, env=None):
 	native, output = Path(native).resolve(), Path(out).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("tomb treasure boxes overlay must be separate from native extraction")
@@ -129,7 +130,7 @@ def add_tomb_boxes(vsro_root, native, out, env=os.environ):
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
 	if not vsro_root:
-		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {tables.ROOT_ENV}.")
+		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {build_env.VSRO_ROOT_ENV}.")
 	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, ("Media",))
 	text_root = output / TEXT_ROOT
@@ -159,7 +160,7 @@ def add_tomb_boxes(vsro_root, native, out, env=os.environ):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--vsro-root", default=os.environ.get(tables.ROOT_ENV))
+	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()

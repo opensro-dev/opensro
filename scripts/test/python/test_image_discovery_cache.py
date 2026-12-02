@@ -21,7 +21,7 @@ import sys
 import tempfile
 import unittest
 
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sro_paths  # noqa: E402
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-discovery-"))

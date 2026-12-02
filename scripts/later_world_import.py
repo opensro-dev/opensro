@@ -44,13 +44,10 @@ import build_progress
 import contextlib
 import json
 import mmap
-import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "build"))
 
 import alexandria_npcs as characters
 from alexandria_map_tables import (
@@ -68,6 +65,7 @@ import pin_file
 from pin_file import read_pin_field
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
@@ -170,8 +168,8 @@ def archive_pins(spec):
 # Path("") tested by str(): that is ".", the working directory, which
 # then fails the pin check with a misleading archive message.
 # ================
-def client_root(given, root_env, env=os.environ):
-	named = str(given or "").strip() or env.get(root_env, "").strip()
+def client_root(given, root_env, env=None):
+	named = str(given or "").strip() or build_env.setting(root_env, env)
 	if not named:
 		raise SystemExit(f"Pass the v1.696 client folder or set {root_env}.")
 	return Path(named)
@@ -197,8 +195,8 @@ def require_pin(spec, root, names, pins_for):
 # switch without that import's, before anything is read - the same
 # refusal the server makes at load.
 # ================
-def require_pairing(spec, env=os.environ):
-	if spec.requires and env.get(spec.requires, "").strip().lower() not in tables.FLAG_ON:
+def require_pairing(spec, env=None):
+	if spec.requires and not build_env.switch(spec.requires, env):
 		raise ValueError(f"{spec.flag} requires {spec.requires} (its population and drops)")
 
 
@@ -304,9 +302,10 @@ def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_ena
 	if not v1696_root:
 		raise SystemExit(f"Pass the v1.696 client folder or set {spec.root_env}.")
 	require_pin(spec, v1696_root, ("Media",), pins_for)
-	if not source_root and not os.environ.get(spec.source_env):
+	source_root = source_root or build_env.path_setting(spec.source_env)
+	if not source_root:
 		raise missing_export(spec.flag, spec.source_env, "its population export folder")
-	source_root = Path(source_root or os.environ[spec.source_env])
+	source_root = Path(source_root)
 	export = later_world_population.read_population(spec, source_root)
 	# The export's nests also place the worlds' NPCs (believers, commerce
 	# and garrison rows, all level 0): roster content, not monsters.
@@ -564,7 +563,7 @@ def add_world(spec, native, out, v1696_root, source_root, sub_enabled, pins_for)
 	native, out = Path(native), Path(out)
 	require_pairing(spec)
 	v1696_root = client_root(v1696_root, spec.root_env)
-	source_root = source_root or os.environ.get(spec.source_env, "")
+	source_root = source_root or build_env.setting(spec.source_env)
 	if not source_root:
 		raise missing_export(spec.flag, spec.source_env, "its population export folder")
 	require_pin(spec, v1696_root, MERGE_ARCHIVES, pins_for)
@@ -930,9 +929,9 @@ def reap_world(spec, native, out):
 # ================
 # map_world_enabled
 # ================
-def map_world_enabled(spec, env=os.environ):
+def map_world_enabled(spec, env=None):
 	"""True only when the world's switch names an on value; unset is native."""
-	return env.get(spec.flag, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(spec.flag, env)
 
 
 # ================

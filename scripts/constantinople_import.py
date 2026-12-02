@@ -54,11 +54,8 @@ Muhan's. 210000 is this fortress's.
 """
 import argparse
 import json
-import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import later_fortress_import as fortress  # noqa: E402
 import skytemple_import as sky  # noqa: E402
 
@@ -97,7 +94,7 @@ SPEC = fortress.FortressSpec(
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
+def enabled(env=None):
 	return fortress.enabled(SPEC, env)
 
 

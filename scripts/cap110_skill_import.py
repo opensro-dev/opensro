@@ -15,7 +15,6 @@ import argparse
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as text_tables
@@ -29,6 +28,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
+import build_env  # noqa: E402
 
 # One of three switches that must agree (#1746): this one publishes the
 # client tier, SRO_CAP110_SKILL_DATABASE adds the 101-110 database tier,
@@ -44,8 +44,8 @@ NAME_INDEX = "textdataname.txt"
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -108,7 +108,7 @@ def add_skills(vsro_root, native, output, database_export=None):
 		# only the plain manifest.
 		native_rows = skill_tables.client_skill_rows(later_tables.Archive(read_native, base_paths.__contains__, str(base)))
 		later_rows = skill_tables.client_skill_rows(read_later)
-		database_path = database_export or os.environ.get(database_skills.DATABASE_ENV)
+		database_path = database_export or build_env.setting(database_skills.DATABASE_ENV) or None
 		database_rows, database_hash = database_skills.load_database_rows(database_path) if database_path else ([], None)
 		added, summary = database_skills.merge_database_tier(native_rows, later_rows, database_rows, prior,
 			pinned=published_ids.published(published_ids.SKILLS))

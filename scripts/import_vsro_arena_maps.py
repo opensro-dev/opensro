@@ -29,7 +29,6 @@ retail art or table is committed to Git.
 """
 import argparse
 import json
-import os
 import shutil
 import tempfile
 from collections import namedtuple
@@ -42,6 +41,7 @@ from import_vsro_alexandria import verify_vsro_archive
 from import_vsro_dungeon_maps import english_text, required_text, table_text
 from import_vsro_tomb_minimap import ddj_payload, entry_name
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
 CATALOG_VERSION = 1
 MAP_TABLE = "worldmap_mapinfo.txt"
@@ -242,7 +242,7 @@ def write_catalog(page_set, rows, captions, strings, signs):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument(
-		"--vsro-root", default=os.environ.get("SRO_VSRO_ROOT"),
+		"--vsro-root", default=build_env.setting("SRO_VSRO_ROOT") or None,
 		help="the pinned VSRO client folder (else SRO_VSRO_ROOT)"
 	)
 	args = parser.parse_args()

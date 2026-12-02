@@ -28,7 +28,6 @@ the last scroll, the marker.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -39,6 +38,7 @@ import nasrun_import as nasrun
 import published_ids
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 MARKER = ".opensro-switch-scrolls.json"
 # The 290000 shard band: no other importer writes this file (one importer
@@ -75,8 +75,8 @@ DESCRIPTION_COLUMN = 6
 #
 # The scrolls whose flag names an on value; unset is native.
 # ================
-def enabled_scrolls(env=os.environ):
-	return [scroll for scroll in SCROLLS if env.get(scroll[0], "").strip().lower() in tables.FLAG_ON]
+def enabled_scrolls(env=None):
+	return [scroll for scroll in SCROLLS if build_env.switch(scroll[0], env)]
 
 
 # ================

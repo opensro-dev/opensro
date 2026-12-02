@@ -15,7 +15,7 @@ Alchemy luck scroll from the Hit Scroll.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_tables  # noqa: E402
 import alexandria_npcs as characters  # noqa: E402
 import tempfile
@@ -26,6 +26,7 @@ from pathlib import Path
 import cap110_monsters as cap110
 import later_world_import
 import winter_event_import as winter
+import build_env  # noqa: E402
 
 
 # ================
@@ -111,7 +112,7 @@ class WinterSwitchTest(unittest.TestCase):
 					raise Staged()
 
 				with mock.patch.object(later_world_import, "require_pin", staged), self.assertRaises(Staged):
-					winter.add_winter_monsters(native, out, {**env, winter.ROOT_ENV: str(root / "client")})
+					winter.add_winter_monsters(native, out, {**env, build_env.V1696_ROOT_ENV: str(root / "client")})
 
 	def test_without_the_later_client_a_build_reaps_without_reading_an_archive(self):
 		with tempfile.TemporaryDirectory() as folder:
@@ -120,7 +121,7 @@ class WinterSwitchTest(unittest.TestCase):
 			native.mkdir()
 			out.mkdir()
 			summary = winter.add_winter_monsters(native, out, {winter.FLAG: "on"})
-			self.assertEqual(summary, {"enabled": False, "reason": f"{winter.ROOT_ENV} is not set"})
+			self.assertEqual(summary, {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"})
 
 
 # ================

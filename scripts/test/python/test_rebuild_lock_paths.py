@@ -12,7 +12,7 @@ relative_lock_path must fall back to the absolute path instead.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import sys
 import unittest

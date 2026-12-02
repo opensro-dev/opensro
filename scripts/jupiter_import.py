@@ -38,16 +38,15 @@ the two population files and the family summary.
 ===========================================================================
 """
 import json
-import os
 from pathlib import Path
 
 import import_vsro_alexandria as tables
 import later_world_import
 import later_world_population
+import build_env  # noqa: E402
 
 FLAG = "SRO_JUPITER"
 TEMPLE_FLAG = "SRO_JUPITER_TEMPLE"
-ROOT_ENV = "SRO_V1696_ROOT"
 SOURCE_ENV = "SRO_JUPITER_DATABASE"
 MARKER = ".opensro-jupiter.json"
 # The 170000 identity band: 120000 is the cap-110 family's, 130000 the
@@ -88,17 +87,17 @@ later_text_row = later_world_import.later_text_row
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_JUPITER names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================
 # temple_enabled
 # ================
-def temple_enabled(env=os.environ):
+def temple_enabled(env=None):
 	"""True only when SRO_JUPITER_TEMPLE names an on value."""
-	return env.get(TEMPLE_FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(TEMPLE_FLAG, env)
 
 
 #============================================================================
@@ -182,7 +181,7 @@ SPEC = later_world_import.WorldImport(
 	label="jupiter",
 	flag=FLAG,
 	requires=None,
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,
 	source_sha256=POPULATION_SOURCE_SHA256,
@@ -289,10 +288,10 @@ def add_jupiter(native, out, v1696_root=None, source_root=None):
 def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--v1696-root", default=os.environ.get(ROOT_ENV))
+	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
 	parser.add_argument("--native-extracted", required=True)
 	parser.add_argument("--output", required=True)
-	parser.add_argument("--source-root", default=os.environ.get(SOURCE_ENV))
+	parser.add_argument("--source-root", default=build_env.setting(SOURCE_ENV) or None)
 	args = parser.parse_args()
 	# Off, add_monsters only removes its owned outputs and reads no archive.
 	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output, args.source_root), indent=2))

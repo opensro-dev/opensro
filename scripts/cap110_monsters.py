@@ -41,7 +41,6 @@ server's rules for any nest, as they do for the native population.
 import argparse
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -54,6 +53,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_CAP110_MONSTERS"
 SOURCE_ENV = "SRO_CAP110_MONSTER_DATABASE"
@@ -131,7 +131,7 @@ CLIENT_NEST_GENERATE_RADIUS = 600
 # family_enabled
 # ================
 def family_enabled(family):
-	return os.environ.get(family["Flag"], "").lower() in tables.FLAG_ON
+	return build_env.switch(family["Flag"])
 
 
 # ================
@@ -661,7 +661,7 @@ def add_monsters(vsro_root, native, output, source_root=None):
 	# The database export is optional (#3246): named, it is pinned and
 	# enriches; unnamed, the field family builds from the client alone
 	# and the other families - whose worlds are the export's - refuse.
-	named = source_root or os.environ.get(SOURCE_ENV, "")
+	named = source_root or build_env.setting(SOURCE_ENV)
 	if named:
 		source_root = Path(named)
 		require_pinned_export(source_root)
@@ -834,7 +834,7 @@ def main():
 		help=f"the monster database export (else {SOURCE_ENV}, else the client alone)")
 	args = parser.parse_args()
 	# Off, add_monsters only removes its owned outputs and reads no archive.
-	if os.environ.get(FLAG, "").lower() in tables.FLAG_ON:
+	if build_env.switch(FLAG):
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
 	print(json.dumps(add_monsters(args.vsro_root, args.native_extracted, args.output, args.source_root), indent=2))
 

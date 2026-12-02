@@ -10,7 +10,7 @@ seams; the real ones run against the real export in the pack report.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import json
 from pathlib import Path
@@ -34,6 +34,7 @@ import sro_pk2  # noqa: E402
 from test_cap110_items import utf16  # noqa: E402
 from test_mall_avatar_import import avatar, native_row  # noqa: E402
 from test_pet_import import char_row, native_wolf, scroll  # noqa: E402
+import build_env  # noqa: E402
 
 FIRST_ID = 24371
 GOOD = "ITEM_CREDDY_AVATAR_M_SUIT"
@@ -442,7 +443,7 @@ class PetPackTests(unittest.TestCase):
 			staged = Path(folder) / "staged"
 			shutil.copytree(native / importer.TEXT_ROOT, staged / importer.TEXT_ROOT)
 			with patch.object(pet_import, "AVATARS_PIN_FILE", pin), \
-					patch.dict(os.environ, {pet_import.AVATARS_ENV: str(output)}, clear=True):
+					patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(output)}, clear=True):
 				imported = pet_import.add_archive_pets(native, staged)
 			self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
 			self.assertTrue((staged / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())

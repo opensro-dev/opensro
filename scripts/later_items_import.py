@@ -28,7 +28,6 @@ the later icon files and the marker.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,8 +47,8 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_V1696_ROOT"
 TEXT_ROOT = shared.TEXT_ROOT
 NAME_TABLE = "textdataname.txt"
 UI_TABLE = "textuisystem.txt"
@@ -90,9 +89,9 @@ class ItemsImport:
 # ================
 # flag_enabled
 # ================
-def flag_enabled(spec, env=os.environ):
+def flag_enabled(spec, env=None):
 	"""True only when the spec's switch names an on value; unset is native."""
-	return env.get(spec.flag, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(spec.flag, env)
 
 
 # ================
@@ -243,7 +242,7 @@ def add_items(spec, native, output, v1696_root=None, extra_texts=(), extra_asset
 	if not flag_enabled(spec):
 		remove_import(spec, output, prior, marker, shard, manifest)
 		return {"enabled": False}
-	root = later_world_import.client_root(v1696_root, ROOT_ENV)
+	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	jupiter.require_v1696_pin(root, tuple(shared.FOLDERS))
 	# A rebuild starts from the tables without this import's own rows.
 	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))

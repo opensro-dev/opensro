@@ -53,7 +53,6 @@ marker records.
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -67,8 +66,8 @@ import winter_event_import as winter
 import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
+import build_env  # noqa: E402
 
-ROOT_ENV = "SRO_V1696_ROOT"
 MARKER = ".opensro-rigid-scrolls.json"
 # The 320000 identity band: every earlier band is a named layer's (test_later_shard_bands.py).
 CHARACTER_SHARD = "characterdata_320000.txt"
@@ -121,7 +120,7 @@ KIND_NAMES = {
 SPEC = later_world_import.WorldImport(
 	label="rigid scrolls",
 	flag="",
-	root_env=ROOT_ENV,
+	root_env=build_env.V1696_ROOT_ENV,
 	character_shard=CHARACTER_SHARD,
 	skill_shard=SKILL_SHARD,
 	marker=MARKER,
@@ -216,18 +215,18 @@ def authored_texts(rows):
 # on with the later content: without the v1.696 client a previous
 # import is reaped and no archive is read.
 # ================
-def add_rigid(native, out, env=os.environ):
+def add_rigid(native, out, env=None):
 	native, output = Path(native).resolve(), Path(out).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("rigid scroll overlay must be separate from native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	text_root = output / later_world_import.TEXT_ROOT
-	root = env.get(ROOT_ENV, "").strip()
+	root = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not root:
 		reap_items(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
-		return {"enabled": False, "reason": f"{ROOT_ENV} is not set"}
+		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	later_world_import.require_pin(SPEC, root, ARCHIVES, jupiter.archive_pins)
 	with ExitStack() as stack:
 		archives = {}

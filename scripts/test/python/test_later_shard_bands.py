@@ -12,7 +12,7 @@ profile's shard entries (the pet import's per-source dicts), across the
 character, skill and item tables.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import importlib
 import os
 import re
@@ -45,6 +45,7 @@ import styria_items_import as styria_items  # noqa: E402
 import switch_scroll_import as switch_scrolls  # noqa: E402
 import temple_talisman_import as temple_talismans  # noqa: E402
 import winter_event_import as winter  # noqa: E402
+import build_env  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 # A module-level shard assignment, the shape most importers' headers use.
@@ -146,7 +147,7 @@ class TestShardBands(unittest.TestCase):
 			(text_root / muhan.CHARACTER_SHARD).write_bytes(b"muhan kinds")
 			(text_root / muhan.SKILL_SHARD).write_bytes(b"muhan skills")
 			(text_root / "skilldata.txt").write_bytes(cap110.encode_rows([["skilldata_5000.txt"], [muhan.SKILL_SHARD]]))
-			env = {key: value for key, value in os.environ.items() if key not in (*LAYER_FLAGS, winter.ROOT_ENV)}
+			env = {key: value for key, value in os.environ.items() if key not in (*LAYER_FLAGS, build_env.V1696_ROOT_ENV)}
 			with mock.patch.dict(os.environ, env, clear=True):
 				self.assertFalse(winter.add_winter_monsters(native, out)["enabled"])
 			self.assertEqual((text_root / muhan.CHARACTER_SHARD).read_bytes(), b"muhan kinds")

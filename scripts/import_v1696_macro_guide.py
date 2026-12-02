@@ -20,8 +20,8 @@ from convert_images import extract_ddj_payload, save_image_payload
 from import_vsro_alexandria import archive_index
 from pin_file import require_pinned_archive
 from sro_paths import PUBLIC_ROOT
+import build_env  # noqa: E402
 
-V1696_ENV = "SRO_V1696_ROOT"
 PIN_FILE = Path( __file__ ).with_name( "v1696_archive_pins.json" )
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # OnCreate at 0xab8fe0 pushes this one path; no mecro_1 exists in Media.pk2.
@@ -35,7 +35,7 @@ PUBLIC_PATH = "/" + PUBLIC_RELATIVE.replace( "\\", "/" )
 # verify_media
 # ================
 def verify_media( root ):
-	return require_pinned_archive( PIN_FILE, PIN_FORMAT, root, "Media", f"{V1696_ENV} must be the pinned v1.696 client folder" )
+	return require_pinned_archive( PIN_FILE, PIN_FORMAT, root, "Media", f"{build_env.V1696_ROOT_ENV} must be the pinned v1.696 client folder" )
 
 
 # ================
@@ -81,7 +81,7 @@ class tempfile_ddj:
 # ================
 def main( argv=None ):
 	parser = argparse.ArgumentParser( description=__doc__ )
-	parser.add_argument( "--v1696-root", required=True, help=f"Pinned v1.696 client folder ({V1696_ENV})" )
+	parser.add_argument( "--v1696-root", required=True, help=f"Pinned v1.696 client folder ({build_env.V1696_ROOT_ENV})" )
 	args = parser.parse_args( argv )
 	publish( args.v1696_root )
 

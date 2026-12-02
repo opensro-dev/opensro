@@ -18,7 +18,6 @@ as for the entry layer. Nothing here runs without both switches.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -37,6 +36,7 @@ import sro_pk2
 import later_items_import as item_assets
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
 MARKER = ".opensro-temple-triggers.json"
@@ -56,8 +56,8 @@ NAVMESH = Path("Data_extracted") / "navmesh"
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -189,7 +189,7 @@ def check_population(text_root, evidence):
 # ================
 # add_temple_triggers
 # ================
-def add_temple_triggers(vsro_root, native, output, env=os.environ):
+def add_temple_triggers(vsro_root, native, output, env=None):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("Forgotten World trigger output must be separate from native extraction")
@@ -198,11 +198,11 @@ def add_temple_triggers(vsro_root, native, output, env=os.environ):
 	if not enabled(env):
 		remove_owned(output, prior)
 		return {"enabled": False}
-	if env.get(god_import.TEMPLE_FLAG, "").strip().lower() not in tables.FLAG_ON:
+	if not build_env.switch(god_import.TEMPLE_FLAG, env):
 		raise ValueError(f"{FLAG} requires {god_import.TEMPLE_FLAG}")
 	if not vsro_root:
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
-	v1696_root = later_world_import.client_root(None, god_import.ROOT_ENV, env)
+	v1696_root = later_world_import.client_root(None, build_env.V1696_ROOT_ENV, env)
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
 	god_import.require_v1696_pin(v1696_root, ("Data",))
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))

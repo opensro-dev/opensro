@@ -12,7 +12,7 @@ and a journal written before reads were recorded replays unchanged.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import io
 import os

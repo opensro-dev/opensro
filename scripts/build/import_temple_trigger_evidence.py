@@ -23,7 +23,7 @@ import json
 import struct
 from pathlib import Path
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data/temple-trigger-source.json"
 # The same pinned retail shard as import_temple_entry_evidence.py.

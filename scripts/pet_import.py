@@ -60,7 +60,6 @@ import argparse
 import collections
 import json
 import mmap
-import os
 from pathlib import Path
 import re
 
@@ -83,15 +82,15 @@ from prepare_client_resources import safe_target, write_atomically
 import sro_pk2
 import later_tables
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path
+import build_env  # noqa: E402
 
 FLAG = "SRO_PETS"
-FLAG_OFF = ("0", "off", "false", "no")
+# Build-only (the server has no row): unset imports the pets.
+FLAG_DEFAULT = "on"
 # The one pinned archive the avatar pass reads (#3254): the v2.355
 # export's pets ride the same zip and the same sha256 pin, so the build
 # has one optional supply chain, not two.
-AVATARS_ENV = "SRO_AVATARS_ZIP"
 AVATARS_PIN_FILE = Path(__file__).with_name("avatars_archive_pins.json")
-V1696_ENV = "SRO_V1696_ROOT"
 V1696_PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 FOLDERS = shared.FOLDERS
@@ -153,18 +152,13 @@ LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # The import as a whole defaults on like the mall avatars: an unset or
 # empty value is on, only an explicit off value turns it off. An
 # unreadable value is refused rather than guessed. The archive source
-# has its own gate (AVATARS_ENV names the pinned archive; unset imports
+# has its own gate (build_env.AVATARS_ZIP_ENV names the pinned archive; unset imports
 # nothing). Gate names, confirmed against #3262 for #3328: there is no
 # SRO_PETS_ARCHIVE; the archive source rides the shared pinned zip
 # (SRO_AVATARS_ZIP) under this same SRO_PETS switch.
 # ================
-def enabled(env=os.environ):
-	value = env.get(FLAG, "").strip().lower()
-	if value in ("", "1", "on", "true", "yes"):
-		return True
-	if value in FLAG_OFF:
-		return False
-	raise ValueError(f"{FLAG} must be on or off, not {value!r}")
+def enabled(env=None):
+	return build_env.switch(FLAG, env, FLAG_DEFAULT)
 
 
 # ================
@@ -724,7 +718,7 @@ def _disabled(source, note):
 # against the pins file; without the pins file in the tree the pass
 # refuses (the supply chain is pinned, never guessed).
 # ================
-def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=os.environ):
+def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=None):
 	output = Path(output)
 	if root is None or not enabled(env) or not all((Path(root) / f"{name}.pk2").is_file() for name in FOLDERS):
 		remove_import(output, source)
@@ -784,16 +778,16 @@ def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=os.
 # add_archive_pets
 #
 # The pinned-archive source: the v2.355 export's custom pets ride the
-# one opensro archive the avatar pass reads (AVATARS_ENV), opened
+# one opensro archive the avatar pass reads (build_env.AVATARS_ZIP_ENV), opened
 # through avatar_archive so its sha256 is verified against
 # avatars_archive_pins.json before a byte is read; a mismatch stops the
-# build. Unset AVATARS_ENV, a missing archive, an archive carrying no
+# build. Unset build_env.AVATARS_ZIP_ENV, a missing archive, an archive carrying no
 # pet tables or the master flag off removes the pass's previous import.
 # The archive is read, never the export folder.
 # ================
-def add_archive_pets(native, output, earlier_codes=(), env=os.environ):
+def add_archive_pets(native, output, earlier_codes=(), env=None):
 	output = Path(output)
-	zip_path = env.get(AVATARS_ENV, "").strip()
+	zip_path = build_env.setting(build_env.AVATARS_ZIP_ENV, env)
 	if not zip_path or not enabled(env) or not Path(zip_path).is_file():
 		remove_import(output, ARCHIVE_SOURCE)
 		return _disabled(ARCHIVE_SOURCE, "no pets archive")
@@ -863,12 +857,12 @@ def lay_archive_resources(output, archives):
 # The four passes in order over the variant staging tree, each seeing
 # the row codenames the earlier ones imported.
 # ================
-def v1696_root(env=os.environ):
-	value = env.get(V1696_ENV, "").strip()
+def v1696_root(env=None):
+	value = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	return Path(value) if value else None
 
 
-def add_all_sources(vsro_root, native, output, env=os.environ):
+def add_all_sources(vsro_root, native, output, env=None):
 	vsro = add_pets(vsro_root, native, output, VSRO_SOURCE, env=env)
 	codes = set(read_marker(output, VSRO_SOURCE).get("idMap", {}))
 	v1696 = add_pets(v1696_root(env), native, output, V1696_SOURCE, earlier_codes=codes, env=env)
@@ -885,7 +879,7 @@ def add_all_sources(vsro_root, native, output, env=os.environ):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {V1696_ENV})")
+	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {build_env.V1696_ROOT_ENV})")
 	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "pets", "extracted"))
 	args = parser.parse_args()

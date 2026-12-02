@@ -36,3 +36,19 @@ in [tasks/](tasks/README.md). The pipeline itself is described in
 | `tasks/` | Task definitions and check pipelines |
 
 Output goes to the ignored `temp/` or `.generated/`, never into `scripts/`.
+
+## Python imports
+
+Every Python file here imports from `scripts/` (#5038): a root module by name
+(`import sro_paths`), a module in a folder by package
+(`from build import loot_sql_pages`, `from analysis import compare_cap110`).
+Python puts `scripts/` on the path by itself only for a root script, so a
+script in a folder runs through the build's launcher, which adds it
+(`pythonEnvironment` in `build/shared/pythonRun.mjs`):
+
+```
+node scripts/task.mjs python scripts/build/generate_loot_catalog.py --check
+```
+
+Tests import through `test/python/script_paths.py`. No file edits `sys.path`
+itself; `check:python-imports` refuses one.

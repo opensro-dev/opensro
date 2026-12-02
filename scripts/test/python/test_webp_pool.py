@@ -14,7 +14,7 @@ through an existing link into the cache.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import shutil
 import sys
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import webp_pool  # noqa: E402
+from build.catalogue import webp_pool  # noqa: E402
 
 # Distinct images and how many copies of each the pairs name.
 DISTINCT = 6

@@ -46,7 +46,7 @@ const NAMESPACE = "*";
 // are computed, so the module is reached whole.
 // The environment flags a reached text names (variant_code.py keys their
 // values): the same pattern the Python side scans.
-const FLAG_LITERAL = /SRO_[A-Z0-9_]+/g;
+const FLAG_LITERAL = /\bSRO_[A-Z0-9_]+/g;
 
 /*
 ================

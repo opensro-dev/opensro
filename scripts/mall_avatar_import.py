@@ -42,7 +42,6 @@ import collections
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 import re
 
@@ -62,9 +61,9 @@ from mall_tables import (  # noqa: F401  (re-exported: the tests and callers rea
 )
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_MALL_AVATARS"
-FLAG_OFF = ("0", "off", "false", "no")
 REPORT_NAME = ".opensro-mall-avatars.json"
 OUTPUT_SHARD = "itemdata_100000.txt"
 
@@ -76,7 +75,6 @@ OUTPUT_SHARD = "itemdata_100000.txt"
 # the earliest client that has it.
 VSRO_SOURCE = {"name": "vsro", "shard": OUTPUT_SHARD, "report": REPORT_NAME, "pins": None}
 V1696_PIN_FILE = Path(__file__).with_name("v1696_archive_pins.json")
-V1696_ENV = "SRO_V1696_ROOT"
 V1696_SOURCE = {"name": "v1696", "shard": "itemdata_100001.txt", "report": ".opensro-mall-avatars-v1696.json",
 	"pins": V1696_PIN_FILE}
 # The v2.355 export's avatars (owner ask #3254): one pinned archive the
@@ -84,7 +82,6 @@ V1696_SOURCE = {"name": "v1696", "shard": "itemdata_100001.txt", "report": ".ope
 # absent removes this source's import and changes nothing else. Its rows
 # are listed on authored boards (below), not on a later client's tabs.
 AVATARS_PIN_FILE = Path(__file__).with_name("avatars_archive_pins.json")
-AVATARS_ENV = "SRO_AVATARS_ZIP"
 AVATARS_PIN_FORMAT = avatar_archive.PIN_FORMAT
 AVATARS_SOURCE = {"name": "avatars", "shard": "itemdata_100002.txt", "report": ".opensro-mall-avatars-archive.json",
 	"pins": AVATARS_PIN_FILE, "zip": True, "boards": True}
@@ -119,6 +116,8 @@ ATTACH_CODE = re.compile(r"_ATTACH(_|$)")
 # authorMallPackage): a package drawn as the item, one plain scrap, the
 # native silk tier. Off lists only what the later mall sold.
 LIST_ALL_FLAG = "SRO_MALL_AVATARS_LIST_ALL"
+# Build-only (the server has no row): unset lists them all.
+LIST_ALL_DEFAULT = "on"
 KIND_TAB = {"dress": "MALL_AVATAR_DRESS", "hat": "MALL_AVATAR_HAT", "attach": ATTACH_TAB}
 PACKAGE_PREFIX = "PACKAGE_"
 SCRAP_ZERO_COLUMNS = 16
@@ -143,13 +142,15 @@ EVENT_WORD = "EVENT"
 # is on, and only an explicit off value turns it off. An unreadable value is
 # refused rather than guessed.
 # ================
-def enabled(env=os.environ, flag=FLAG):
-	value = env.get(flag, "").strip().lower()
-	if value in ("", "1", "on", "true", "yes"):
-		return True
-	if value in FLAG_OFF:
-		return False
-	raise ValueError(f"{flag} must be on or off, not {value!r}")
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
+
+
+# ================
+# list_all_enabled
+# ================
+def list_all_enabled(env=None):
+	return build_env.switch(LIST_ALL_FLAG, env, LIST_ALL_DEFAULT)
 
 
 # ================
@@ -756,7 +757,7 @@ def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 			current = without_packages(current, stale_packages)
 			mall, mall_summary = mall_rows(
 				later_mall, avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
-				enabled(flag=LIST_ALL_FLAG),
+				list_all_enabled(),
 			)
 			for name, _ in MALL_TABLES:
 				raw = mall_files[name].read_bytes() if mall_files[name].exists() else read_native(name)
@@ -869,8 +870,8 @@ def add_source(root, native, output, source):
 #
 # The v1.696 client folder from SRO_V1696_ROOT, or None when unset.
 # ================
-def v1696_root(env=os.environ):
-	value = env.get(V1696_ENV, "").strip()
+def v1696_root(env=None):
+	value = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	return Path(value) if value else None
 
 
@@ -880,8 +881,8 @@ def v1696_root(env=os.environ):
 # The pinned avatar archive from SRO_AVATARS_ZIP, or None when unset.
 # The game builds without it; the archive is never committed.
 # ================
-def avatars_zip(env=os.environ):
-	value = env.get(AVATARS_ENV, "").strip()
+def avatars_zip(env=None):
+	value = build_env.setting(build_env.AVATARS_ZIP_ENV, env)
 	return Path(value) if value else None
 
 
@@ -891,8 +892,8 @@ def avatars_zip(env=os.environ):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {V1696_ENV})")
-	parser.add_argument("--avatars-zip", type=Path, default=avatars_zip(), help=f"the pinned avatar archive (else {AVATARS_ENV})")
+	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {build_env.V1696_ROOT_ENV})")
+	parser.add_argument("--avatars-zip", type=Path, default=avatars_zip(), help=f"the pinned avatar archive (else {build_env.AVATARS_ZIP_ENV})")
 	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "mall-avatars", "extracted"))
 	args = parser.parse_args()

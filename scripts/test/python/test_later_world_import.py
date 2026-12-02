@@ -13,7 +13,7 @@ always reaped. The self-driven worlds enter that reap through
 their public add functions, pinned below.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import dataclasses
 import json
@@ -601,7 +601,7 @@ class MapWorldTest(unittest.TestCase):
 	def test_off_reaps_and_reads_no_archive(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			with mock.patch.dict(os.environ, {self.SPEC.flag: ""}), 				mock.patch.object(later, "reap_world") as reap, 				mock.patch.object(later, "require_pin") as pin, 				mock.patch.object(later.tables, "open_archive") as opened, 				mock.patch.object(later, "merge_world") as merge:
+			with mock.patch.dict(os.environ, {self.SPEC.flag: "off"}), 				mock.patch.object(later, "reap_world") as reap, 				mock.patch.object(later, "require_pin") as pin, 				mock.patch.object(later.tables, "open_archive") as opened, 				mock.patch.object(later, "merge_world") as merge:
 				self.assertEqual(later.add_map_world(self.SPEC, native, out, temp, lambda rows_of: [1]),
 					{"enabled": False})
 			reap.assert_called_once_with(self.SPEC, native, out)

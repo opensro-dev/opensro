@@ -13,7 +13,7 @@ and later-archive entries carry their own bytes (payload is injected too).
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from pathlib import Path
 import shutil
 import tempfile

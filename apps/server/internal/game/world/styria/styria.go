@@ -29,7 +29,7 @@ import (
 // Env is the one switch the build import and the server both read
 // (shardsettings.go): on builds the arena ground and runs the engine,
 // off is native v1.150. The on values are the import's own set
-// (scripts' FLAG_ON), so the two readers can never disagree.
+// (scripts/build_env.py SWITCH_ON), so the two readers can never disagree.
 const Env = "SRO_STYRIA_CLASH"
 
 // The arena world (the v1.696 client's gameworlddata row 107:

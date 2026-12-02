@@ -16,7 +16,6 @@ import base64
 from contextlib import ExitStack
 import json
 import mmap
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -30,6 +29,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, shared_cache_path, trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_CAP110_ITEMS"
 REPORT_NAME = ".opensro-cap110-items.json"
@@ -45,8 +45,8 @@ PARSED_EXTENSIONS = (".bsr", ".bmt", ".efp", ".cpd")
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================

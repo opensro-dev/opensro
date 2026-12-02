@@ -28,13 +28,11 @@ The 290000 identity band: one importer owns one shard file in a build
 
 ===========================================================================
 """
-import os
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import import_vsro_alexandria as tables  # noqa: E402
 import later_fortress_import as fortress  # noqa: E402
+import build_env  # noqa: E402
 
 MARKER = ".opensro-bandit-fortress.json"
 CHARACTER_SHARD = "characterdata_290000.txt"
@@ -49,10 +47,10 @@ ARCHIVES = ("Map", "Media", "Data", "Particles")
 # it stops by name (the variant build itself always names one: stage 1
 # reads the same client).
 # ================
-def vsro_root(env=os.environ):
-	configured = env.get(tables.ROOT_ENV, "").strip()
+def vsro_root(env=None):
+	configured = build_env.setting(build_env.VSRO_ROOT_ENV, env)
 	if not configured:
-		raise SystemExit(f"set {tables.ROOT_ENV} to the VSRO client folder.")
+		raise SystemExit(f"set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
 	return Path(configured)
 
 

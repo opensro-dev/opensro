@@ -13,12 +13,12 @@ import ctypes
 import ctypes.wintypes as win
 import hashlib
 import json
-import os
 import sys
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageFont
+import build_env
 
 
 GDI_ERROR = 0xFFFFFFFF
@@ -287,7 +287,7 @@ FREETYPE_FACES = {
 # ================
 def freetype_face(style_name):
 	variable, candidates = FREETYPE_FACES[style_name]
-	override = os.environ.get(variable)
+	override = build_env.setting(variable)
 	for candidate in ((override,) if override else ()) + candidates:
 		if Path(candidate).is_file():
 			return candidate

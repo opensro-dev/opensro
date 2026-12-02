@@ -12,7 +12,7 @@ test_roc_rewards.py - the Roc kinds' database rewards joined to a variant (#3399
 	row per trophy; its rows join as fixed rules under the same checks.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_fixtures  # noqa: E402
 import copy
 import json

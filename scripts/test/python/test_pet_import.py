@@ -11,7 +11,7 @@ refusal and removal, all without a real client tree.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import later_tables  # noqa: E402
 import hashlib
 import json
@@ -27,6 +27,7 @@ import avatar_archive  # noqa: E402
 import cap110_items as items  # noqa: E402
 import pet_import as importer  # noqa: E402
 import pet_rows  # noqa: E402
+import build_env  # noqa: E402
 
 # A later client's characterdata width (VSRO and v1.696 alike).
 CHAR_COLUMNS = characters.VSRO_CHARACTER_COLUMNS
@@ -68,7 +69,7 @@ class SwitchTests(unittest.TestCase):
 			self.assertTrue(importer.enabled())
 
 	def test_explicit_off_is_off(self):
-		for value in importer.FLAG_OFF:
+		for value in build_env.SWITCH_OFF:
 			with unittest.mock.patch.dict(os.environ, {importer.FLAG: value}):
 				self.assertFalse(importer.enabled())
 
@@ -246,7 +247,7 @@ class ArchiveTests(unittest.TestCase):
 
 	def _run(self, zip_path, pin_path, native, output, env=None):
 		if env is None:
-			env = {importer.AVATARS_ENV: str(zip_path)}
+			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
 		with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
 				unittest.mock.patch.dict(os.environ, env, clear=True):
 			return importer.add_archive_pets(native, output)
@@ -421,7 +422,7 @@ class ArchiveTests(unittest.TestCase):
 			pin_path.write_text(json.dumps({
 				"format": avatar_archive.PIN_FORMAT, "sha256": "0" * 64}), encoding="utf-8")
 			with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
-					unittest.mock.patch.dict(os.environ, {importer.AVATARS_ENV: str(zip_path)}, clear=True):
+					unittest.mock.patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(zip_path)}, clear=True):
 				with self.assertRaises(SystemExit):
 					importer.add_archive_pets(native, output)
 			# The refusal lands before a byte is read: nothing imported.

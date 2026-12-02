@@ -12,7 +12,6 @@ Native values: forgotten-world-entry-v1188.md claims 2-4, 0x596e9b/0x4a08e0.
 ===========================================================================
 """
 import json
-import os
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -31,6 +30,7 @@ import sro_pk2
 import later_items_import as item_assets
 from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
 MARKER = ".opensro-temple-entry.json"
@@ -57,7 +57,7 @@ KINDS = tuple(f"MOB_GOD_PILLAR_{family}_{band}" for family, band, _ in BANDS) + 
 HOLES = tuple(f"ITEM_ETC_TELEPORT_HOLE_{family}_{band}_LEVEL_{grade}"
 	for family, band, grades in BANDS for grade in range(1, grades + 1))
 SPEC = later_world_import.WorldImport(label="Forgotten World entry", flag=FLAG,
-	root_env=tables.ROOT_ENV, character_shard=CHARACTER_SHARD, skill_shard=SKILL_SHARD,
+	root_env=build_env.VSRO_ROOT_ENV, character_shard=CHARACTER_SHARD, skill_shard=SKILL_SHARD,
 	marker=MARKER, pin_file=tables.PIN_FILE, population_files=(),
 	pin_sentence="Entry content uses the pinned v1.188 client.", region_label="Forgotten World entry")
 
@@ -65,8 +65,8 @@ SPEC = later_world_import.WorldImport(label="Forgotten World entry", flag=FLAG,
 # ================
 # enabled
 # ================
-def enabled(env=os.environ):
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+def enabled(env=None):
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -172,7 +172,7 @@ def stage_holes(read, archives, native, output, prior):
 # ================
 # add_temple_entry
 # ================
-def add_temple_entry(vsro_root, native, output, env=os.environ):
+def add_temple_entry(vsro_root, native, output, env=None):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("Forgotten World entry output must be separate from native extraction")
@@ -183,7 +183,7 @@ def add_temple_entry(vsro_root, native, output, env=os.environ):
 		remove_items(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
-	if env.get(god_import.TEMPLE_FLAG, "").strip().lower() not in tables.FLAG_ON:
+	if not build_env.switch(god_import.TEMPLE_FLAG, env):
 		raise ValueError(f"{FLAG} requires {god_import.TEMPLE_FLAG}")
 	if not vsro_root:
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")

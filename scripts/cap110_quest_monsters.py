@@ -33,7 +33,6 @@ committed to Git.
 import argparse
 import json
 import mmap
-import os
 from pathlib import Path
 
 import alexandria_npcs as characters
@@ -45,6 +44,7 @@ import import_vsro_alexandria as tables
 import sro_pk2
 import later_tables
 from prepare_client_resources import write_atomically
+import build_env  # noqa: E402
 
 FLAG = "SRO_CAP110_QUESTS"
 MARKER = ".opensro-cap110-quest-monsters.json"
@@ -65,9 +65,8 @@ MONSTERS = (
 #
 # The quest switch and the expansion level cap.
 # ================
-def enabled(env=os.environ):
-	cap = env.get(variant_gates.LEVEL_CAP_FLAG, "").strip().lower()
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON and cap in variant_gates.LEVEL_CAP_EXPANSION_VALUES
+def enabled(env=None):
+	return build_env.switch(FLAG, env) and variant_gates.gate_level_cap(env) == variant_gates.EXPANSION_LEVEL_CAP
 
 
 # ================

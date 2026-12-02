@@ -48,13 +48,10 @@ What a source authors, and what the engine does with it:
 ===========================================================================
 """
 import json
-import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alexandria_npcs as characters  # noqa: E402
 import variant_files as variant  # noqa: E402
 import cap110_monsters as monsters  # noqa: E402
@@ -66,6 +63,7 @@ import later_tables  # noqa: E402
 from alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, later_zone_rows, native_text_row  # noqa: E402
 from prepare_client_resources import safe_target, write_atomically  # noqa: E402
 from sro_paths import trees_overlap  # noqa: E402
+import build_env  # noqa: E402
 
 TEXT_ROOT = sky.TEXT_ROOT
 NAVMESH = Path("Data_extracted") / "navmesh"
@@ -116,10 +114,10 @@ class FortressSpec:
 # A flagged spec follows its switch. A spec with no flag is shipped
 # content and is always enabled, whatever the environment carries.
 # ================
-def enabled(spec, env=os.environ):
+def enabled(spec, env=None):
 	if spec.flag is None:
 		return True
-	return env.get(spec.flag, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(spec.flag, env)
 
 
 # ================

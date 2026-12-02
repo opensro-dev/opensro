@@ -64,6 +64,7 @@ import tree_scan
 import variant_settle
 from prepare_client_resources import file_digest
 from sro_paths import REPO_ROOT, tree_state_root, trees_overlap
+import build_env
 
 STAMP_FORMAT = "sro-variant-stamp"
 STAMP_VERSION = 1
@@ -356,7 +357,7 @@ def env_text(value: str, variant: Path) -> str:
 # time an unchanged variant took to say so (#4337).
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
-	environ = os.environ if environ is None else environ
+	environ = build_env.environment(environ)
 	cache = digest_cache.DigestCache(source_digests_path(variant))
 	with ThreadPoolExecutor(max_workers=1) as pool:
 		pending = pool.submit(code_hash) if code is None else None

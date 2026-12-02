@@ -45,7 +45,6 @@ resources stay, as the other imports leave theirs: no row names them.
 """
 import json
 from contextlib import ExitStack
-import os
 import re
 import shutil
 from pathlib import Path
@@ -63,6 +62,7 @@ import sro_pk2
 import later_tables
 from prepare_client_resources import safe_target, write_atomically
 from sro_paths import trees_overlap
+import build_env  # noqa: E402
 
 FLAG = "SRO_NASRUN"
 MARKER = ".opensro-nasrun.json"
@@ -119,9 +119,9 @@ ELIXIR_CLASS_PARAMS = (items.PARAM_FIRST, items.PARAM_FIRST + 4 * items.PARAM_ST
 # ================
 # flag_enabled
 # ================
-def flag_enabled(env=os.environ):
+def flag_enabled(env=None):
 	"""True only when SRO_NASRUN names an on value; unset is native."""
-	return env.get(FLAG, "").strip().lower() in tables.FLAG_ON
+	return build_env.switch(FLAG, env)
 
 
 # ================

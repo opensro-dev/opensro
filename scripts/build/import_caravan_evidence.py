@@ -18,7 +18,7 @@ import json
 import pathlib
 import struct
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 CARAVAN_TACTICS = (2001, 2002, 2003, 2004, 2011, 2012, 2013, 2014)
 

@@ -40,11 +40,9 @@ import mmap
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extraction_lock  # noqa: E402
 import sro_pk2  # noqa: E402
 from sro_paths import GAME_ROOT  # noqa: E402
