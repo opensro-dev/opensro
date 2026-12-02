@@ -21,7 +21,7 @@ import (
 
 // The tactics row flags that pick the acquisition selector, tested in
 // this order by the native acquire routines in outdoor and dungeon
-// regions (CAITactics_AcquireTargetByTacticsQuery, GS:0x5478F0).
+// regions.
 const (
 	// tacticsQueryVehicle (flag 4) is selector 3: players and COSes,
 	// type mask 5.

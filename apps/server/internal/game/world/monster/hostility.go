@@ -14,8 +14,8 @@ first-attack protection the Bard's Noise (pola) installs.
 package monster
 
 // The native type word's fields (NativeTypeWord) the siege-object bit
-// (0x10) of a tactics query's type mask tests: TID 1/2/4 with TID4 1, 3
-// or 4 (CAITactics_AcquireTargetByTacticsQuery, GS:0x5478F0, mask 0x11).
+// (0x10) of a tactics query's type mask (0x11: players and siege
+// objects) tests: TID 1/2/4 with TID4 1, 3 or 4.
 const (
 	siegeObjectBionicBit  uint16 = 0x2    // the character bit
 	siegeObjectTID1Mask   uint16 = 0x1c   // TID1, bits 2..4
