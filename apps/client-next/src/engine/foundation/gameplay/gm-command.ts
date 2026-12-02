@@ -16,6 +16,7 @@ resolve.
 */
 import type { WireFrame } from "@/engine/contracts/network";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF } from "@/engine/foundation/gameplay/jobwar";
 
 const OP_GM_COMMAND = 0x75b6;
 const MAX_REFERENCE_ROWS = 65536;
@@ -591,6 +592,74 @@ function warpFrame( region: number, x: number, y: number, z: number, heading: nu
 	return { opcode: OP_GM_COMMAND, payload };
 }
 
+// Job war (port-only, not native): the GM console rides /LOADMONSTER of the
+// Behemoth's reference, the operation in the type byte and its value in the
+// count byte (the server's jobwar_gm.go owns the table).
+const JOB_WAR_MAX_VALUE = 255;
+const JOB_WAR_OPS = {
+	start: 1,
+	here: 2,
+	stop: 3,
+	heal: 4,
+	"aoe on": 5,
+	"aoe off": 6,
+	status: 7,
+	mark: 8,
+	reload: 9,
+	"record on": 10,
+	"record off": 11,
+	ferry: 12,
+	"immune on": 13,
+	"immune off": 14,
+	who: 15,
+	settle: 16,
+	animal: 17
+} as const;
+// The tuning operations carry their value in the count byte.
+const JOB_WAR_TUNING = {
+	damage: 20,
+	heaps: 21,
+	qty: 22,
+	cooldown: 23,
+	radius: 24,
+	contribution: 25
+} as const;
+
+/*
+================
+jobWarFrame
+
+/JOBWAR start [route], here, stop, heal, aoe on|off, status, mark, reload,
+record on|off, ferry, immune on|off, who, settle, animal <0-4> (the next
+caravans' animal: 1 Behemoth, 2 Dark Lizard, 3 White Elephant,
+4 Rhinoceros, 0 drawn), or
+/JOBWAR tune damage|heaps|qty|cooldown|radius|contribution <0-255>.
+Anything else, or a value past a byte, is refused (null).
+================
+*/
+function jobWarFrame( tokens: readonly string[] ): WireFrame | null {
+	const rest = tokens.slice( 1 ).join( " " ).toLowerCase();
+	let op: number | undefined, value = 0;
+	const tuning = /^tune ([a-z]+) ([0-9]{1,3})$/.exec( rest ), start = /^start(?: ([0-9]{1,3}))?$/.exec( rest );
+	const animal = /^animal ([0-9]{1,3})$/.exec( rest );
+	if ( animal ) {
+		op = JOB_WAR_OPS.animal;
+		value = Number( animal[1] );
+	} else if ( tuning ) {
+		op = (JOB_WAR_TUNING as Readonly<Record<string, number>>)[tuning[1]!];
+		value = Number( tuning[2] );
+	} else if ( start ) {
+		op = JOB_WAR_OPS.start;
+		value = Number( start[1] ?? 0 );
+	} else {
+		op = (JOB_WAR_OPS as Readonly<Record<string, number>>)[rest];
+	}
+	if ( op === undefined || value > JOB_WAR_MAX_VALUE ) return null;
+	const payload = Uint8Array.of( 6, 0, 0, 0, 0, value, op );
+	new DataView( payload.buffer ).setUint32( 1, JOB_WAR_REF, true );
+	return { opcode: OP_GM_COMMAND, payload };
+}
+
 /*
 ================
 gmRequest
@@ -623,6 +692,8 @@ export function gmRequest(
 			undefined;
 		return point ? warpFrame( point[0], point[1], point[2], point[3], heading ) : null;
 	}
+	// Job war: rides /LOADMONSTER of the Behemoth's reference.
+	if ( name?.toUpperCase() === "/JOBWAR" ) return jobWarFrame( tokens );
 	// Port-only: dedicated dummy references exist only with SRO_GM_TRAINING_DUMMY on.
 	if ( name?.toUpperCase() === "/TRAININGDUMMY" && tokens.length <= 2 ) {
 		const level = tokens.length === 1 ? 1 : /^\d+$/.test( arg ?? "" ) ? Number( arg ) : 0;

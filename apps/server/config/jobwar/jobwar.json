@@ -1,0 +1,34 @@
+{
+  "schedule": [],
+  "announceMinutes": [10, 5, 1],
+  "radius": 600,
+  "routes": {
+    "donwhang-hotan": {
+      "file": "routes/donwhang-hotan.json", "title": "Donwhang to Hotan",
+      "speed": 35, "ferryWaitS": 10, "ferryGraceS": 60, "arrivalS": 30,
+      "hunterBaseMinutes": 11, "hunterBonusMinutes": 14
+    }
+  },
+  "load": {
+    "damagePct": 10, "groupWindowS": 30, "minContributionPct": 5,
+    "heaps": 234, "heapsMax": 234, "goodsQty": 40, "cooldownS": 90,
+    "maxLoadsPerRun": 15, "goodsLifetimeS": 300, "area": true,
+    "goods": [
+      "ITEM_ETC_TRADE_WC_01", "ITEM_ETC_TRADE_WC_02", "ITEM_ETC_TRADE_WC_03",
+      "ITEM_ETC_TRADE_WC_04", "ITEM_ETC_TRADE_WC_05", "ITEM_ETC_TRADE_WC_06",
+      "ITEM_ETC_TRADE_WC_07"
+    ]
+  },
+  "teleport": { "cooldownS": 60 },
+  "kills": { "cap": 10, "victimCooldownS": 300 },
+  "thiefSales": { "partyMinutes": 5, "saleWindowMinutes": 60 },
+  "dailyGoldCap": 0,
+  "dailyRunCap": 3,
+  "rewards": {
+    "hunterBase":  { "gold": 100000000, "jobExp": 4000, "honor": 20 },
+    "hunterBonus": { "gold": 0, "jobExp": 2000, "honor": 0 },
+    "hunterKill":  { "gold": 10000000, "jobExp": 0, "honor": 0 },
+    "thiefKill":   { "gold": 10000000, "jobExp": 0, "honor": 0 },
+    "thiefSale":   { "goldPerStar": 12000000, "honorPerStar": 2, "goldCap": 160000000, "honorCap": 20 }
+  }
+}

@@ -398,7 +398,7 @@ never reaches the board.
 */
 func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64, countSeals bool) monsterSettlement {
 	var out monsterSettlement
-	if !impact.Fatal || impact.Instance.Ref.TrainingDummy {
+	if !impact.Fatal || impact.Instance.Ref.Scripted() {
 		return out
 	}
 	// Port-only (#3910): a kill inside a Battle Arena match's layer

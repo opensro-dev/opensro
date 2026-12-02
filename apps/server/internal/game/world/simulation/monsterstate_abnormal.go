@@ -125,13 +125,18 @@ monsterAbnormalInput
 */
 type monsterAbnormalInput struct {
 	division string
-	ctx      MonsterAbnormalContext
-	state    *divisionMonsterState
+	// jobWar debits the job war's Behemoth (jobwar_actor.go).
+	jobWar *jobWarSwitches
+	ctx    MonsterAbnormalContext
+	state  *divisionMonsterState
 	// ground re-grounds a halted pose (see groundedLivePose).
 	ground   MonsterSpawnGroundResolver
 	instance *monster.Instance
 	now      int64
 	sources  map[uint32]MonsterAbnormalSource
+	// scripted marks a status the job war places on its own caravan
+	// (StunJobWar): the one status an event actor takes.
+	scripted bool
 }
 
 /*
@@ -416,6 +421,9 @@ func (o *monsterAbnormalOwner) Hit(source uint32, credited bool, damage uint32, 
 	hit := MonsterAbnormalHit{Status: status, SourceGID: source, SourceName: o.names[source], CreditGID: o.sources[source].CreditGID, Credited: credited, Damage: damage, Reason: reason}
 	hit.SavageRend = status == abnormal.Bleeding && o.block.Slots[status].SavageRend
 	hit.Applied = min(o.instance.CurrentHP, damage)
+	if o.instance.Ref.EventActor {
+		hit.Applied = o.jobWar.debit(jobWarDebit{kind: "status", gid: o.instance.Gid, credit: o.sources[source].CreditGID, hp: o.instance.CurrentHP, maxHP: o.instance.EffectiveMaxHP(), damage: damage, nowMs: o.now}) // job war: jobwar_actor.go
+	}
 	o.fx.Hits = append(o.fx.Hits, hit)
 	o.instance.CurrentHP -= hit.Applied
 }
@@ -453,6 +461,12 @@ applyAbnormalLocked
 */
 func (s *MonsterState) applyAbnormalLocked(input monsterAbnormalInput, hit abnormal.HitContext, records []abnormal.Record) MonsterAbnormalEffects {
 	instance, state, now := input.instance, input.state, input.now
+	if instance.Ref.EventActor && !input.scripted {
+		// Job war (jobwar_actor.go): the scripted Behemoth takes no status:
+		// a stun, a knockdown or a slow would stall its route walk. Only
+		// the run's own load stun (StunJobWar) reaches it.
+		records = nil
+	}
 	if instance.CurrentHP == 0 || !hit.Magical && !hit.Attack && len(records) == 0 {
 		return MonsterAbnormalEffects{}
 	}
@@ -689,8 +703,10 @@ func (s *MonsterState) PlanAbnormalUpdate(division string, gid uint32, now int64
 	plan := MonsterAbnormalPlan{Division: division, GID: gid, before: instance.Abnormal, beforeHP: instance.CurrentHP}
 	copyInstance := instance
 	// The dry run must not mutate the live mover; StopMove is a start-only
-	// callback, so updates never reach it.
-	o := newMonsterAbnormalOwner(monsterAbnormalInput{division: division, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &copyInstance, now: now, sources: sources})
+	// callback, so updates never reach it. It gets no job war switches
+	// either (the debit is nil-safe: floor only): the commit debits the
+	// Behemoth and records its group hit once (jobwar_actor.go).
+	o := newMonsterAbnormalOwner(monsterAbnormalInput{division: division, jobWar: nil, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &copyInstance, now: now, sources: sources})
 	if instance.CurrentHP == 0 {
 		o.block.ClearAll(o)
 		o.fx.MaskChanged = true
@@ -733,6 +749,9 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 		}
 		state.recordContribution(plan.GID, credit, hit.Damage)
 		debit := min(next.CurrentHP, hit.Damage)
+		if next.Ref.EventActor {
+			debit = s.jobWar.debit(jobWarDebit{kind: "periodic", gid: plan.GID, credit: credit, hp: next.CurrentHP, maxHP: next.EffectiveMaxHP(), damage: hit.Damage, nowMs: now}) // job war: jobwar_actor.go
+		}
 		next = finishSummonAction(next, now)
 		next.CurrentHP -= debit
 		next.DamageSinceSummon += debit

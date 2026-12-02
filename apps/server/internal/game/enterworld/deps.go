@@ -155,6 +155,9 @@ type Deps struct {
 	// (action/moonlitthiefsuit.go); false is native.
 	MoonlitThiefSuit bool
 	InventorySort    bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
+	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
+	// H guide then lists the Job War articles; false is native.
+	JobWar bool
 	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
 	// (world/alexandria); false is native.
 	Alexandria bool

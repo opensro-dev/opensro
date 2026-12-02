@@ -434,7 +434,8 @@ func (s *MonsterState) ArmRetaliation(divisionID string, gid, attackerGID uint32
 
 	state := s.populationForObject(divisionID, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure {
+	// Job war (jobwar_actor.go): the scripted Behemoth never retaliates.
+	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure || instance.Ref.EventActor {
 		return false
 	}
 	if state.movers == nil {
