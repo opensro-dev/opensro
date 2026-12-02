@@ -29,10 +29,8 @@ they were drawn by an older renderer.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { launchProbeBrowser } from "../../lib/probeBrowser.mjs";
 import { generatedRoot, publicRoot } from "../world/paths.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
@@ -536,8 +534,10 @@ export async function buildMonsterPortraitAssets() {
 	================
 	*/
 	async function startViewer() {
-		const require = createRequire( path.join( CLIENT, "package.json" ) );
-		const { createServer } = await import( pathToFileURL( require.resolve( "vite" ) ).href );
+		// The workspace's one Vite (the root package declares it). A literal
+		// specifier: a computed one made the code key take this module whole
+		// (scriptReach.mjs), so any unused export here reran every caller.
+		const { createServer } = await import( "vite" );
 		const server = await createServer( {
 			configFile: false,
 			root: CLIENT,

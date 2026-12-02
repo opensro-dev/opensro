@@ -12,7 +12,7 @@ delivery.json are not live. Everything else under the packs root is a
 superseded build output.
 
 Both the full pack build (assetPacks.mjs) and the pack garbage collector
-(gc_asset_packs.mjs) use this one rule, so they cannot disagree about what
+(assetCommands.mjs gc) use this one rule, so they cannot disagree about what
 may be retired.
 
 ===========================================================================

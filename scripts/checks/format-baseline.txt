@@ -280,11 +280,9 @@ scripts/build/world/navmesh/parseNavmesh.mjs
 scripts/build/world/objects/compound.mjs
 scripts/build/world/sworld/deriveTitleTerrainSectorCoverage.mjs
 scripts/checks/lib/methodBlock.mjs
-scripts/lib/clipOracleWalkPlane.mjs
 scripts/lib/missionMovementFixture.mjs
 scripts/lib/probeCharacter.mjs
 scripts/lib/probeEndpoints.mjs
-scripts/lib/probeTransportProtocol.mjs
 scripts/setup_git_hooks.mjs
 scripts/task.mjs
 scripts/tasks/define.mjs

@@ -871,6 +871,38 @@ export function createEntities(
 		},
 		/*
 		================
+		placePreview
+
+		A siege manual's preview structure (CIFInventory 560EF4
+		CEntityManager_AddEntity): a client object of the site's structure
+		reference, standing on the site. False when the reference is not a
+		structure this session knows.
+		================
+		*/
+		placePreview(
+			gid: number,
+			refObjId: number,
+			at: { readonly regionId: number; readonly x: number; readonly y: number; readonly z: number; }
+		): boolean {
+			const ref = refs.get( refObjId );
+			if ( ref?.kind !== "structure" ) return false;
+			const { regionId, x, y, z } = at;
+			apply( {
+				kind: "spawn",
+				entity: { ...ref, gid, refObjId, regionId, x, y, z, heading: 0, name: ref.name ?? "" }
+			} );
+			return true;
+		},
+		/*
+		================
+		removePreview
+		================
+		*/
+		removePreview( gid: number ) {
+			if ( entities.has( gid ) ) apply( { kind: "despawn", gid } );
+		},
+		/*
+		================
 		playerModels
 
 		The player models of one country in reference order, each with its

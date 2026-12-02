@@ -58,7 +58,7 @@ function groupFiles( groups, name ) {
 // when its world lane produced an outdoor group, and each caller supplies its
 // ui-preload image list and minimap tile list.
 //
-// scripts/refresh_outdoor_asset_packs.mjs is deliberately outside this contract:
+// assetCommands.mjs outdoor is deliberately outside this contract:
 // it is an incremental refresh that rebuilds only game-data/game-images/
 // outdoor-world, takes their membership and load modes from the previous pack
 // manifest rather than a fresh sweep, and merges into the manifest the full
