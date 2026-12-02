@@ -13,7 +13,10 @@ the data-holding PC:
   node apps/client-next/tools/ui-action-census-refresh.mjs [--dry-run]
 
 Once a day it checks the census at origin/main in a throwaway worktree
-(never the hub checkout): the gate runs there, and only a failure pays
+cut in the running tree's ignored temp/ (never the hub checkout, never
+the system temp: every worktree lives under the workstation's worktrees
+root, and the ops post-checkout hook refuses one anywhere else): the gate
+runs there, and only a failure pays
 for a real `ui-action-census.mjs --write`. When the write moves the
 committed census and no refresh pull request is already open, it pushes
 a dated branch holding only the census file and opens the refresh PR.
@@ -30,15 +33,16 @@ Safety shape:
 
 Operator wiring (opensro3, mirroring the release train's Daily task in
 workflow/ops/register_tasks.ps1): one Daily scheduled task running the
-command above from the hub checkout. `--dry-run` rehearses the whole
+command above from a worktree under the worktrees root, not from the hub:
+the scratch tree goes in the running tree's temp/, so a hub run would cut
+it outside that root. `--dry-run` rehearses the whole
 pass and reports the decision without branching, pushing or opening.
 
 ===========================================================================
 */
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,6 +51,9 @@ export const CENSUS_REPO_PATH = "apps/client-next/tests/runtime/ui-action-census
 
 const TOOLS_DIR = path.dirname( fileURLToPath( import.meta.url ) );
 const REPO_ROOT = path.resolve( TOOLS_DIR, "../../.." );
+// The scratch worktree's parent: the running tree's ignored temp/.
+const SCRATCH_FOLDER = "temp";
+const SCRATCH_PREFIX = "census-refresh-";
 
 /*
 ================
@@ -274,7 +281,9 @@ async function main() {
 	const options = parseRefreshArgs( process.argv.slice( 2 ) );
 	git( [ "fetch", "-q", "origin", "main" ], REPO_ROOT );
 	git( [ "worktree", "prune" ], REPO_ROOT );
-	const scratch = await mkdtemp( path.join( os.tmpdir(), "sro-census-refresh-" ) );
+	const scratchParent = path.join( REPO_ROOT, SCRATCH_FOLDER );
+	await mkdir( scratchParent, { recursive: true } );
+	const scratch = await mkdtemp( path.join( scratchParent, SCRATCH_PREFIX ) );
 	try {
 		git( [ "worktree", "add", "-q", "--detach", scratch, "origin/main" ], REPO_ROOT );
 		installScratch( scratch );
@@ -323,7 +332,8 @@ async function main() {
 		try {
 			git( [ "worktree", "remove", "--force", scratch ], REPO_ROOT );
 		} catch {
-			// The tree stays in the temp dir for the OS to reap.
+			// The rm below removes the tree; the next run's prune drops
+			// the registration.
 		}
 		await rm( scratch, { recursive: true, force: true } ).catch( () => {} );
 	}
