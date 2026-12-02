@@ -178,7 +178,7 @@ class Hunting2ImportTest(unittest.TestCase):
 	def test_import_writes_shard_population_and_marker(self):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on"}):
 					summary = hunting2.add_monsters(v1696, native, output)
 			self.assertEqual(summary["families"]["field"]["nests"], 3)
@@ -209,7 +209,7 @@ class Hunting2ImportTest(unittest.TestCase):
 	def test_off_rebuild_reaps_owned_outputs(self):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on"}):
 					hunting2.add_monsters(v1696, native, output)
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": ""}):
@@ -232,7 +232,7 @@ class Hunting2ImportTest(unittest.TestCase):
 		placed = [["9004", str(REGION_A), "7", "8", "9"]]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root), extra, placed)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on"}):
 					with self.assertRaises(ValueError):
 						hunting2.add_monsters(v1696, native, output)
@@ -258,7 +258,7 @@ class Hunting2ImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
 			self.standing_row(text_root, "MOB_TQ_INSIDE", 300, 80)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on"}):
 					summary = hunting2.add_monsters(v1696, native, output)
 			shard = (text_root / hunting2.CHARACTER_SHARD).read_bytes().decode("utf-16")
@@ -280,7 +280,7 @@ class Hunting2ImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, text_root, pins = self.fixture(Path(root))
 			self.standing_row(text_root, "MOB_TQ_INSIDE", 300, 30)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on"}):
 					with self.assertRaisesRegex(ValueError, "MOB_TQ_INSIDE"):
 						hunting2.add_monsters(v1696, native, output)
@@ -300,7 +300,7 @@ class Hunting2ImportTest(unittest.TestCase):
 		for tomb, staged in (("on", False), ("off", True)):
 			with tempfile.TemporaryDirectory() as root:
 				v1696, native, output, text_root, pins = self.fixture(Path(root))
-				with mock.patch.object(jupiter, "archive_pins", return_value=pins), 						mock.patch.object(hunting2.shard_switch, "overlay_rows", return_value=[overlay]):
+				with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), 						mock.patch.object(hunting2.shard_switch, "overlay_rows", return_value=[overlay]):
 					with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on", hunting2.QINSHI_TOMB_FLAG: tomb}):
 						hunting2.add_monsters(v1696, native, output)
 				shard = (text_root / hunting2.CHARACTER_SHARD).read_bytes().decode("utf-16")

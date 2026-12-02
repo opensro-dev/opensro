@@ -42,7 +42,6 @@ from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
 from core import published_ids
 from vsro import import_vsro_alexandria as tables
-from content import jupiter_import as jupiter
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
@@ -50,6 +49,7 @@ from content import later_tables
 from core.prepare_client_resources import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env  # noqa: E402
+from core import pin_file
 
 FLAG = "SRO_MALL_CATEGORIES"
 MARKER = ".opensro-gears-stones.json"
@@ -164,7 +164,7 @@ def add_stones(native, output, v1696_root=None):
 		marker.unlink(missing_ok=True)
 		return {"enabled": False}
 	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	jupiter.require_v1696_pin(v1696_root, ("Media",))
+	pin_file.require_pinned_archives(pin_file.V1696, v1696_root, ("Media",))
 	with open(v1696_root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)
 

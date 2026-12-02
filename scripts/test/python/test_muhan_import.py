@@ -281,7 +281,7 @@ class MuhanImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, _, pins = self.fixture(Path(root), self.kinds(), export_waves(),
 				untranslated=("UIO_OBJ_MOB_MUHAN_L84",))
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": "on"}):
 					with self.assertRaisesRegex(ValueError, r"missing muhan monster names: \['UIO_OBJ_MOB_MUHAN_L84'\]"):
 						muhan.add_monsters(v1696, native, output, source)
@@ -297,7 +297,7 @@ class MuhanImportTest(unittest.TestCase):
 		]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), self.kinds(), export_waves(), extra)
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": "on"}):
 					summary = muhan.add_monsters(v1696, native, output, source)
 			self.assertEqual(sorted(summary["characters"].values()), list(range(101, 116)))
@@ -340,14 +340,14 @@ class MuhanImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			kinds = self.kinds() + [later_row("MOB_MUHAN_L75_TWIN", "UIO_OBJ_MOB_MUHAN_L75_TWIN", 75)]
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), kinds, export_waves())
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": "on"}):
 					with self.assertRaises(ValueError):
 						muhan.add_monsters(v1696, native, output, source)
 		with tempfile.TemporaryDirectory() as root:
 			kinds = [row for row in self.kinds() if row[2] != "MOB_MUHAN_L85"]
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), kinds, export_waves())
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": "on"}):
 					with self.assertRaises(ValueError):
 						muhan.add_monsters(v1696, native, output, source)
@@ -358,7 +358,7 @@ class MuhanImportTest(unittest.TestCase):
 	def test_off_rebuild_reaps_owned_outputs(self):
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), self.kinds(), export_waves())
-			with mock.patch.object(jupiter, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": "on"}):
 					muhan.add_monsters(v1696, native, output, source)
 				with mock.patch.dict(os.environ, {"SRO_MUHAN": ""}):
