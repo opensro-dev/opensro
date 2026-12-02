@@ -100,3 +100,27 @@ func TestShippedUniqueSummonReferenceClosure(t *testing.T) {
 		t.Fatalf("Tiger Girl tuple: %+v", tiger.Summon)
 	}
 }
+
+/*
+==================
+TestSummonClosureResolvesOnShippedTree
+
+The bootstrap closure itself, on whatever tree the run holds: native
+counts and tuples stay pinned by TestShippedUniqueSummonReferenceClosure,
+but a tree built with content imports must also admit every summon its
+unique seeds reach. An import that stages a summoning skill without
+its summoned kinds fails here with the bootstrap's own refusal (#5001).
+==================
+*/
+func TestSummonClosureResolvesOnShippedTree(t *testing.T) {
+	clientdata.RequireGameData(t)
+	dir := gamedatatest.TextdataDir(t)
+	refs := monster.LoadMonsterRefs(dir)
+	if len(refs) == 0 {
+		t.Fatal("a shipped game-data tree is required")
+	}
+	skills := NewTextdataSkills(dir)
+	if _, err := WithMonsterSummonReferences(monster.TemplateFromParts(refs, nil), skills); err != nil {
+		t.Fatal(err)
+	}
+}

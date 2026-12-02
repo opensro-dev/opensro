@@ -44,8 +44,6 @@ ITEM_SHARD = "itemdata_380000.txt"
 REWARDS_FILE = "temple-entry-rewards.txt"
 TEXT_ROOT = later_world_import.TEXT_ROOT
 SOURCE = Path(__file__).with_name("data") / "temple-entry-source.json"
-SUMMON_TAG = 0x73736f75
-SUMMON_SLOTS = 9
 HOLE_TYPE = ["3", "3", "12", "7"]
 # The later client's own text for the Hole's instance-world refusal (result
 # word 0x1C37, which arrives with the party recall slice).
@@ -96,29 +94,6 @@ def select_holes(rows):
 			raise ValueError("Hole parameters disagree with claim 4.2: " + code)
 		selected.append(row)
 	return selected
-
-
-# ================
-# remap_summons
-#
-# stage_kinds renumbers objects. ssou operands must follow the same map;
-# only nine four-word records following the tag are references (claim 2.2).
-# ================
-def remap_summons(rows, identities):
-	for row in rows:
-		for at in range(69, len(row)):
-			if row[at] != str(SUMMON_TAG):
-				continue
-			if len(row) < at + 1 + SUMMON_SLOTS * 4:
-				raise ValueError("truncated pillar summon")
-			for slot in range(SUMMON_SLOTS):
-				column = at + 1 + slot * 4
-				identity = int(row[column])
-				if identity:
-					if identity not in identities:
-						raise ValueError("pillar summons an unimported reference")
-					row[column] = str(identities[identity])
-			break
 
 
 # ================
@@ -196,12 +171,8 @@ def add_temple_entry(vsro_root, native, output, env=os.environ):
 		media, index = archives["Media"]
 		read = later_tables.Archive.media(media, index)
 		refs = select_kinds(later_tables.characters(read))
-		source_ids = {code: int(row[1]) for code, row in refs.items()}
 		staged = later_world_import.stage_kinds("Forgotten World pillars", read, refs, text_root, prior,
 			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in KINDS)
-		skills = tables.table_rows((text_root / SKILL_SHARD).read_bytes())
-		remap_summons(skills, {source_ids[code]: int(row[1]) for code, row in refs.items()})
-		write_atomically(text_root / SKILL_SHARD, cap110.encode_rows(skills))
 		holes = stage_holes(read, archives, native, output, prior)
 		# Models join the same resource closure as ordinary later monsters.
 		model_assets = shared.copy_resource_closure(

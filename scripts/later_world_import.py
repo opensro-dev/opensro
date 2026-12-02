@@ -417,7 +417,11 @@ def allocation_codes(codes, first=()):
 # identities beside every other shard, merge the skills they name into
 # the import's skill shard, write the character and skill shards and
 # the skill manifest, add their names, and merge their skill effects
-# and characterinfo rows. refs maps codename to its converted row and
+# and characterinfo rows. A staged skill's summon references close the
+# same way its chain links do: the summoned kind is staged with the
+# summoner (or renumbered onto the standing kind it names), so no
+# staged summon is left naming a later-client identity. refs maps
+# codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
 # import claims; allocation_order names codes that allocate before the
 # rest (allocation_codes); extra_skills names skills to stage that no
@@ -447,29 +451,74 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	if standing:
 		raise ValueError(f"{label} kinds {standing}: each already stands in the character tables")
 	occupied = published_ids.occupied_objects(text_root, (character_shard,))
-	allocated = cap110.allocate_characters(occupied,
-		allocation_codes(sorted(refs), allocation_order), prior.get("characters", {}))
-	for code, row in refs.items():
-		row[1] = str(allocated[code])
 	native_skills = cap110.tree_skills(text_root, skill_shard)
-	needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}
 	client_skills = [r for r in skill_tables.client_skill_rows(read) if len(r) > 3 and r[1].isdigit()]
 	# Skills no staged kind names in its skill columns (a Muhan change
 	# form's BUFF01, cast by its NPC) are staged by codename.
 	extra = {r[3]: int(r[1]) for r in client_skills if r[3] in set(extra_skills)}
 	if set(extra_skills) - set(extra):
 		raise ValueError(f"{label} skills absent from the later client: {sorted(set(extra_skills) - set(extra))}")
-	needed |= set(extra.values())
+	authored = []
 	if authored_skills:
-		later_codes = {r[3] for r in client_skills}
-		clashing = sorted(r[3] for r in authored_skills if r[3] in later_codes)
+		later_skill_codes = {r[3] for r in client_skills}
+		clashing = sorted(r[3] for r in authored_skills if r[3] in later_skill_codes)
 		if clashing:
 			raise ValueError(f"{label} authored skills the later client already has: {clashing}")
 		top = max(int(r[1]) for r in client_skills)
 		authored = [[row[0], str(top + i + 1), *row[2:]] for i, row in enumerate(authored_skills)]
 		client_skills = client_skills + authored
-		needed |= {int(row[1]) for row in authored}
+	# A staged skill's summon references name later-client characters.
+	# Grow refs until every summon a staged skill carries resolves: a
+	# kind the tree already holds is renumbered to its tree identity
+	# below, any other is staged with the kinds that summoned it, with
+	# its own skills (and their summons) joining the same closure. A
+	# reference no later character carries refuses: joined by codename,
+	# never by the later client's identity.
+	later_chars = later_tables.characters(read)
+	later_char_codes = {int(r[1]): code for code, r in later_chars.items() if len(r) > 1 and r[1].isdigit()}
+	native_char_ids = {r[2]: int(r[1]) for r in native_chars if len(r) > 2 and r[1].isdigit()}
+	native_skill_codes = {r[3] for r in native_skills if r[0] == "1"}
+	while True:
+		needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}
+		needed |= set(extra.values()) | {int(row[1]) for row in authored}
+		selected = cap110.skill_closure(client_skills, needed, native_skill_codes)
+		grown = False
+		for row in selected.values():
+			if row[3] in native_skill_codes:
+				continue
+			for cell in cap110.skill_summon_ref_cells(row):
+				summoned = int(row[cell])
+				if not summoned:
+					continue
+				code = later_char_codes.get(summoned)
+				if code is None:
+					raise ValueError(f"{label} skill {row[3]} summons character {summoned}, "
+						"which the later client does not carry")
+				if code in refs or code in native_char_ids:
+					continue
+				refs[code] = characters.convert_character(later_chars[code])
+				grown = True
+		if not grown:
+			break
+	allocated = cap110.allocate_characters(occupied,
+		allocation_codes(sorted(refs), allocation_order), prior.get("characters", {}))
+	for code, row in refs.items():
+		row[1] = str(allocated[code])
 	added, skill_map = cap110.merge_skills(native_skills, client_skills, needed, prior.get("skills", {}))
+	# merge_skills copies the summon references raw; renumber them like
+	# every other identity it rewrites, onto the staged or standing
+	# kind each names.
+	tree_char_ids = {**native_char_ids, **allocated}
+	for row in added:
+		for cell in cap110.skill_summon_ref_cells(row):
+			summoned = int(row[cell])
+			if not summoned:
+				continue
+			code = later_char_codes.get(summoned)
+			if code is None or code not in tree_char_ids:
+				raise ValueError(f"{label} skill {row[3]} summons character {summoned}, "
+					"which no staged or standing kind carries")
+			row[cell] = str(tree_char_ids[code])
 	for row in refs.values():
 		row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
 	# Sorted by identity: the codename set has no stable order, and a
