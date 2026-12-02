@@ -19,10 +19,9 @@ The scene runs with the production rules (presentation-due.ts) and with
 always-due rules that resolve, decide and build the actor of every entity
 every frame: every frame's outputs must be the same, the forced run must
 skip nothing and the production run must skip most of each rule's answers.
-Each run's published actors also enter two of the renderer's snapshot
-owners, one that copies only the clocks of a frozen actor whose other
-fields did not change and one that copies every actor in full: every
-frame's rows must be the same. Three contracts are checked every frame:
+Each run's published actors also enter the renderer's snapshot owner
+and, each frame, a fresh owner that has seen nothing and so copies every
+actor in full: every frame's rows must be the same. Three contracts are checked every frame:
 an attached actor's holder is published with it, a model particle hides
 exactly when its holder is past nine tenths of the detail distance
 (model-emission.ts; the scene's holders select no override), and every
@@ -41,7 +40,7 @@ const { sceneSession, sceneSources } = await import( "../helpers/presentation-sc
 const { createPresentationHarness } = await import( "../../tools/perf/presentation/harness.mjs" );
 const { PRESENTATION_DUE } = await import( "../../src/engine/runtime/characters/presentation-due.ts" );
 const { createActorSnapshots } = await import( "../../src/engine/runtime/renderer/characters/actor-snapshots.ts" );
-const { sameRow } = await import( "../helpers/renderer-row.mjs" );
+const { sameRow, clockShaped } = await import( "../helpers/renderer-row.mjs" );
 const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 const SEED = 1;
 const RULES = [ "appearance", "motion", "record" ];
@@ -50,11 +49,13 @@ const RULES = [ "appearance", "motion", "record" ];
 const SKIPPED_SHARE = .5;
 // The detail fraction past which a model particle hides (model-emission.ts).
 const PARTICLE_HIDDEN_FRACTION = Math.fround( .9 );
-// The share of renderer copies that must copy only clocks: the crowd
-// stands still for most of the scene, and a rebuilt actor keeps its
-// unchanged value objects (actor-advance.ts carried) and every published
-// actor is frozen (presentation-finalize.ts): 95% of copies here.
-const CLOCK_COPY_SHARE = .93;
+// The share of renderer copies that must copy only clocks (#4751): a
+// producer whose fields hold republishes its actor with a clock entry,
+// and the renderer copies its clocks alone; a producer that instead
+// publishes its stored actor without an entry copies in full here, so
+// this share falls. The rest are honest copies: the local player and
+// the moving peers are rebuilt as their poses change. 74% on the scene.
+const CLOCK_COPY_SHARE = .7;
 // The share of a body's publications that are its last actor object again:
 // 75% on the scene, whose walkers and record refreshes rebuild the rest.
 const STEADY_REPUBLISHED_SHARE = .72;
@@ -101,11 +102,24 @@ async function replay( rules ) {
 		if ( !due ) skipped[kind]++;
 		return due;
 	};
-	const reused = createActorSnapshots(), full = createActorSnapshots( false );
+	const reused = createActorSnapshots();
 	let frame = 0, rowsDiffer = -1, published = [];
 	// Each frame's actors by gid, and how often a body's actor was the same
 	// object as on the frame before (republished) or a new one (rebuilt).
 	let lastByGid = new Map(), republishedCount = 0, rebuiltCount = 0;
+	// Each frame's last source per gid and its resolved clocks, for the
+	// republication audit in the actors callback (#4751): clock-shaped
+	// copies (clockShaped) count only on consecutive frames, since one
+	// rebuild on a changed input (a new appearance, a turned aim) is a
+	// copy by design and the churn is the violation.
+	let lastSource = new Map(),
+		lastResolved = new Map(),
+		clockShapedCount = 0,
+		entrylessMoved = 0,
+		firstClockShaped = "",
+		firstEntryless = "",
+		clockShapedGids = new Set(),
+		frameClockShaped = new Set();
 	const sources = sceneSources();
 	const harness = await createPresentationHarness( ROOT, sceneSession( SEED ), {
 		due: { appearance: counted( "appearance" ), motion: counted( "motion" ), record: counted( "record" ) },
@@ -114,17 +128,56 @@ async function replay( rules ) {
 			for ( const actor of actors ) freezeDeep( actor );
 			for ( const clock of clocks.values() ) freezeDeep( clock );
 			for ( const actor of actors ) {
-				// Bodies only: stage effects and particles are rebuilt until
-				// they adopt the table (#4751), a fade is a copy by design.
+				// The republication audit (#4751): no effect actor may
+				// differ from its row's last source only in its clocks on
+				// consecutive frames (it should have been that source,
+				// republished with an entry), and no actor may be that
+				// source without an entry while its clocks move (a body
+				// held while its model loads is republished clock-frozen,
+				// and may). Bodies are outside the first half: the local
+				// player and riders are decided fresh every frame by
+				// design, and a body's measure is the republished share
+				// below.
+				const previous = lastSource.get( actor.gid );
+				if ( previous === actor ) {
+					if ( !clocks.has( actor ) ) {
+						const resolved = clocked( actor, clocks ), before = lastResolved.get( actor.gid );
+						if (
+							!before || resolved.time !== before.time || resolved.layers !== before.layers ||
+							resolved.modelAnimation !== before.modelAnimation
+						) {
+							entrylessMoved++;
+							if ( !firstEntryless ) firstEntryless = `frame ${frame} gid ${actor.gid} ${actor.model}`;
+						}
+					}
+				} else if (
+					previous && (actor.effectEntity || actor.deferredParticle || actor.attachment) &&
+					clockShaped( actor, previous )
+				) {
+					frameClockShaped.add( actor.gid );
+					if ( clockShapedGids.has( actor.gid ) ) {
+						clockShapedCount++;
+						if ( !firstClockShaped ) firstClockShaped = `frame ${frame} gid ${actor.gid} ${actor.model}`;
+					}
+				}
+				// Bodies only, for the republished share below: a fade is
+				// a copy by design.
 				if ( actor.effectEntity || actor.deferredParticle || actor.attachment || actor.opacity !== undefined ) {
 					continue;
 				}
 				if ( lastByGid.get( actor.gid ) === actor ) republishedCount++;
 				else if ( lastByGid.has( actor.gid ) ) rebuiltCount++;
 			}
+			clockShapedGids = frameClockShaped;
+			frameClockShaped = new Set();
+			lastSource = new Map( actors.map( actor => [ actor.gid, actor ] ) );
+			lastResolved = new Map( actors.map( actor => [ actor.gid, clocked( actor, clocks ) ] ) );
 			lastByGid = new Map( actors.map( actor => [ actor.gid, actor ] ) );
 			published = [ ...actors.map( actor => clocked( actor, clocks ) ), ...portraits ];
-			if ( !sameRow( reused.update( actors, clocks ), full.update( actors, clocks ) ) && rowsDiffer < 0 ) {
+			if (
+				!sameRow( reused.update( actors, clocks ), createActorSnapshots().update( actors, clocks ) ) &&
+				rowsDiffer < 0
+			) {
 				rowsDiffer = frame;
 			}
 		}
@@ -169,6 +222,10 @@ async function replay( rules ) {
 		rowsDiffer,
 		broken,
 		copies: reused.stats(),
+		clockShapedCount,
+		firstClockShaped,
+		entrylessMoved,
+		firstEntryless,
 		republished: republishedCount / Math.max( 1, republishedCount + rebuiltCount )
 	};
 }
@@ -192,6 +249,16 @@ test("on the invented scene, skipped resolves, decides and actor builds present 
 		assert.equal( run.rowsDiffer, -1, `renderer rows differ from frame ${run.rowsDiffer}` );
 		assert.deepEqual( run.broken, [] );
 	}
+	assert.equal(
+		production.clockShapedCount,
+		0,
+		`a producer built a copy that differs only in clocks (${production.firstClockShaped})`
+	);
+	assert.equal(
+		production.entrylessMoved,
+		0,
+		`a producer republished without an entry while its clocks moved (${production.firstEntryless})`
+	);
 	const { copies, clockCopies } = production.copies;
 	assert.ok(
 		clockCopies > (copies + clockCopies) * CLOCK_COPY_SHARE,

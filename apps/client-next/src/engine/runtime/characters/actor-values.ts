@@ -4,13 +4,15 @@
 actor-values.ts - a rebuilt actor's value objects, carried while they hold
 
 A published actor is frozen and keeps every object it references unchanged
-(actor-advance.ts). The renderer copies only the clocks of an actor whose
-other fields are the same objects as its last one (actor-snapshots.ts
-clocksOnly); a new object of the same value makes it copy and validate the
-whole actor again. A decision that changes nothing (most decides of a
-crowd member, of a walker between path samples, of a held tint) rebuilds
-the actor, so actor-advance hands each value object through here: the
-last actor's object while the value holds, the new one once it changes.
+(actor-advance.ts). Only the row's last source object itself, republished
+with a clock entry, is copied for its clocks alone (actor-snapshots.ts);
+any other actor is validated and copied in full. Carrying a held value's
+object forward is what lets a rebuilt actor stay one a later frame can
+republish, and keeps the renderer's full copy cheap in what it allocates:
+a decision that changes nothing (most decides of a crowd member, of a
+walker between path samples, of a held tint) rebuilds the actor, so
+actor-advance hands each value object through here: the last actor's
+object while the value holds, the new one once it changes.
 
 ===========================================================================
 */

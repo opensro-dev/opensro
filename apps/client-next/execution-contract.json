@@ -3633,6 +3633,27 @@
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "republish",
+			"function": "applyCharacterVisibility",
+			"kind": "callback",
+			"reason": "Characters.ts lends the frame's republisher (actor-clock.ts) to the visibility phase; held copies republish through it (#4751)."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "republish",
+			"function": "presentEmission",
+			"kind": "callback",
+			"reason": "Characters.ts lends the frame's republisher (actor-clock.ts) to the emission phase; the hidden SILK COS copy republishes through it (#4751)."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "republish",
+			"function": "publishCharacters",
+			"kind": "callback",
+			"reason": "Characters.ts lends the frame's republisher (actor-clock.ts) to the publication point; a hidden actor's copy republishes through it (#4751)."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
 			"expression": "entityLod.distance",
 			"function": "applyCharacterVisibility",
 			"kind": "callback",
