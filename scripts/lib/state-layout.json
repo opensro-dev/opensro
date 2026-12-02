@@ -21,6 +21,7 @@
 		"client-warm-cache": "cache",
 		"code-closure": "cache",
 		"equipment-plain": "cache",
+		"cache-sweep.json": "ledgers",
 		"file-hash-cache.json": "cache",
 		"json-minify-cache.json": "cache",
 		"lane-memo": "cache",

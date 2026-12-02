@@ -145,11 +145,30 @@ async function build() {
 	// run only the lanes that ran in it rerun (their running markers): the
 	// rest did not write, and replay checks their outputs.
 	const results = await buildSroResources( undefined, { laneMemo: posture.laneMemo } );
-	await commitPublication();
-	await results.laneMemo?.commit();
+	await timedStep( "commitPublication", commitPublication );
+	await timedStep( "laneMemoCommit", () => results.laneMemo?.commit() );
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
 
-	await writeRecordedFingerprint( await computeResourceBuildFingerprint() );
+	await writeRecordedFingerprint( await timedStep( "recordFingerprint", computeResourceBuildFingerprint ) );
+}
+
+/*
+================
+timedStep
+
+One of the entry's own steps, with the line every step of the build
+prints when it is done. These said nothing: the staging build of
+2026-12-03 spent 39 s between its last step and its summary (the
+ledger's commit hashes every claim no writer held the bytes of) and
+more on the fingerprint after it, with no line for either.
+================
+*/
+async function timedStep( label, task ) {
+	const startedAt = performance.now();
+	const result = await task();
+	const seconds = (performance.now() - startedAt) / MS_PER_SECOND;
+	console.log( `[resource-build] ${label}: done (${seconds.toFixed( 1 )}s)` );
+	return result;
 }
 
 refuseArguments( process.argv.slice( OWN_ARGUMENTS ) );
