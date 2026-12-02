@@ -20,7 +20,7 @@ one call.
 
 ===========================================================================
 */
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { createLimiter } from "../shared/asyncUtils.mjs";
@@ -114,8 +114,12 @@ export async function runGraph( specs, options ) {
 			}
 			await dropRecord( store, key );
 			// The action writes its declared outputs; their folders are the graph's.
+			// Each is removed first, so the run always writes a new file: a
+			// writer that writes in place can never write through a hard link
+			// into the stored object an earlier hit laid there (store.mjs).
 			for ( const name of action.outputs ) {
 				await mkdir( path.dirname( outputPath( action, name ) ), { recursive: true } );
+				await rm( outputPath( action, name ), { force: true } );
 			}
 			// A step that finds its inputs as it runs has them recorded
 			// (reads.mjs); any other step's reads are its declared inputs.

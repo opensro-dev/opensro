@@ -23,8 +23,12 @@ Materialization copies by default. A hard link is faster, but a tool that
 later writes an output in place through the link would rewrite the stored
 object, and every other path linked to it, without a trace; read-only
 objects do not help on Windows, where they make the tools' own rm fail.
-An action whose outputs are only ever replaced whole (rename, rm then
-write) asks for links (action.link). Either way a target that already
+An action whose outputs are only ever replaced whole asks for links
+(action.link): runGraph removes every declared output before a run, so
+the run itself always writes new files, and the action vouches that no
+later step writes its outputs in place. A linked action stores each
+output once for the store and the tree together; until 2026-12-02 only
+the images did, and every other action's outputs were held twice (#5087). Either way a target that already
 holds the recorded bytes is left alone, and an object whose size or time
 moved since it was stored (an in-place write through a link) is not
 trusted: the record is dropped and the action runs again.
@@ -417,7 +421,12 @@ export async function materialize( store, action, record, outputRoot = action.ou
 	let placed = 0;
 	for ( const output of record.outputs ) {
 		const target = outputPath( action, output.name, outputRoot );
-		if ( (await store.hashFile( target )) === output.sha256 ) continue;
+		// A target holding the bytes stays, unless the action links and the
+		// target is a copy: it is then replaced by the link, so a tree laid
+		// down before the action linked stops holding a second copy.
+		if ( (await store.hashFile( target )) === output.sha256 ) {
+			if ( !action.link || (await sameFile( target, objectPath( store, output.sha256 ) )) ) continue;
+		}
 		await mkdir( path.dirname( target ), { recursive: true } );
 		const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
 		try {
@@ -430,6 +439,22 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		placed += 1;
 	}
 	return placed;
+}
+
+/*
+================
+sameFile
+
+Whether two paths name one file (a hard link), by volume and file id.
+BigInt stats: an NTFS file id does not fit a double.
+================
+*/
+async function sameFile( one, other ) {
+	const [a, b] = await Promise.all( [
+		stat( one, { bigint: true } ).catch( () => null ),
+		stat( other, { bigint: true } ).catch( () => null )
+	] );
+	return Boolean( a && b && a.dev === b.dev && a.ino === b.ino );
 }
 
 /*

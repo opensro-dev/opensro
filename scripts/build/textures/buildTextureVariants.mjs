@@ -229,6 +229,9 @@ alone: a miss goes through the pass's worker, which stores what it wrote.
 function textureVariantAction( publicPath, roots ) {
 	return defineAction( {
 		name: `texture-variant:${publicPath}`,
+		// The pass replaces a variant whole (it removes the target first):
+		// the store and the tree share one copy (graph/store.mjs).
+		link: true,
 		inputRoot: roots.source,
 		inputs: [ publicPath.slice( 1 ) ],
 		outputRoot: roots.output,
@@ -377,6 +380,8 @@ export async function buildTextureVariants( flags = {} ) {
 				const variant = Buffer.concat( [ levels, mask ] );
 				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
+				// A new file, never a write through the link a stored hit laid.
+				rmSync( target, { force: true } );
 				await writeFile( target, variant );
 				if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
 				if ( store ) await storeOutputs( store, action, key );

@@ -78,6 +78,9 @@ export function itemSetAction( set, donorWithReads ) {
 	const fileName = `${set.key.toLowerCase()}.glb`;
 	return {
 		name: `equipment:${set.key}`,
+		// Written whole inside its run (the glow step only reads a held
+		// set's plain GLB): the store and the tree share one copy.
+		link: true,
 		outputRoot: set.held ? PLAIN_ITEM_SET_ROOT : path.join( publicAssetsRoot, "char", "equipment" ),
 		outputs: [ fileName ],
 		code: [ MODULE_FILE ],
@@ -125,6 +128,7 @@ function glowedSetAction( fileName, ids, glows ) {
 	const glowIds = ids ? [ ...ids ] : [];
 	return {
 		name: `equipment-glow:${fileName}`,
+		link: true,
 		inputRoot: PLAIN_ITEM_SET_ROOT,
 		inputs: [ fileName ],
 		outputRoot: path.join( publicAssetsRoot, "char", "equipment" ),
