@@ -53,7 +53,12 @@ export const V1696_WINDOW_LAYOUTS = [
 	"ifghachaselectwnd",
 	"ifcosinfo"
 ] as const;
-export const V1696_WINDOW_RES_UI = [ "stallnetwork", "nifstallnetworkmsgbox" ] as const;
+export const V1696_WINDOW_RES_UI = [
+	"stallnetwork",
+	"nifstallnetworkmsgbox",
+	// Port-only, not native (v1.696 interface, #5118): summon party layout.
+	"nifsummonpartyuserwnd"
+] as const;
 const FIRST_WINDOW_SLOT = FIRST_LAYOUT_SLOT + V1696_HUD_LAYOUTS.length;
 /*
 ================
