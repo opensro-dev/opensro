@@ -25,6 +25,10 @@ Set SRO_OUTDOOR_PAYLOAD_VERDICT_CACHE=off to ignore and skip writing the
 cache (forces the full deep validation of every payload). A corrupt or
 stale cache file is discarded, never trusted.
 
+The cache file lives under a scratch state root the caller owns and
+passes (options.stateRoot): a test never writes the shared build state
+(AGENTS.md), so the verdicts live exactly as long as the caller's root.
+
 ===========================================================================
 */
 
@@ -32,17 +36,18 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { gunzipSync } from "node:zlib";
 import { GZIP_SUFFIX } from "../../build/shared/compressionUtils.mjs";
 import { publishedFile } from "../../build/world/io.mjs";
 import { writeStateFile } from "../../build/shared/stateFile.mjs";
-import { buildStatePath } from "../../lib/generatedRoot.mjs";
 
 const CACHE_FORMAT = "sro-outdoor-payload-verdicts";
-// Beside the generated tree whose payloads it vouches for (generatedRoot.mjs).
-const CACHE_PATH = buildStatePath( "outdoorPayloadVerdicts.json" );
+// The verdict cache's file name inside the caller-owned scratch state
+// root (options.stateRoot).
+const CACHE_FILE = "outdoorPayloadVerdicts.json";
 const CACHE_DISABLED = /^(1|on|true|yes)$/i.test( process.env.SRO_OUTDOOR_PAYLOAD_VERDICT_CACHE_DISABLE ?? "" ) ||
 	/^(0|off|false|no)$/i.test( process.env.SRO_OUTDOOR_PAYLOAD_VERDICT_CACHE ?? "" );
 
@@ -57,6 +62,7 @@ validation.
 
 options:
   publicRoot              absolute path of .generated/client-public
+  stateRoot               caller-owned scratch state root (the verdict cache lives there)
   regions                 [{ id, bundlePublicPath }] from world-regions.json
   meshReferences          objectIndex.meshFiles entries
   indexSha256             sha256 hex of the raw world-regions.json text
@@ -66,8 +72,12 @@ options:
 ================
 */
 export async function verifyOutdoorPayloadContracts( options ) {
+	if ( typeof options.stateRoot !== "string" || !options.stateRoot ) {
+		throw Error( "verifyOutdoorPayloadContracts requires options.stateRoot (a caller-owned scratch state root)" );
+	}
+	const cachePath = path.join( options.stateRoot, CACHE_FILE );
 	const contextDigest = await computeContextDigest( options );
-	const cache = CACHE_DISABLED ? emptyCache() : await loadCache( contextDigest );
+	const cache = CACHE_DISABLED ? emptyCache() : await loadCache( contextDigest, cachePath );
 
 	const tasks = [
 		...options.regions.map( ( region ) => ({
@@ -128,7 +138,7 @@ export async function verifyOutdoorPayloadContracts( options ) {
 	}
 
 	if ( !CACHE_DISABLED ) {
-		await writeCache( contextDigest, nextEntries );
+		await writeCache( contextDigest, nextEntries, cachePath );
 	}
 
 	return { failures, referencedImages };
@@ -197,9 +207,9 @@ Load the verdict cache, discarding it entirely when unreadable, malformed,
 or recorded under a different context digest.
 ================
 */
-async function loadCache( contextDigest ) {
+async function loadCache( contextDigest, cachePath ) {
 	try {
-		const parsed = JSON.parse( await readFile( CACHE_PATH, "utf8" ) );
+		const parsed = JSON.parse( await readFile( cachePath, "utf8" ) );
 		if (
 			parsed?.format !== CACHE_FORMAT ||
 			parsed?.contextDigest !== contextDigest ||
@@ -223,7 +233,7 @@ Persist passing verdicts whole (stateFile.mjs) so a crashed run can never
 leave a half-written cache that the next run would trust.
 ================
 */
-async function writeCache( contextDigest, nextEntries ) {
+async function writeCache( contextDigest, nextEntries, cachePath ) {
 	const imageTable = [];
 	const imageIndexByPath = new Map();
 	const regions = {};
@@ -248,7 +258,7 @@ async function writeCache( contextDigest, nextEntries ) {
 		meshes: nextEntries.meshes
 	} );
 	try {
-		await writeStateFile( CACHE_PATH, payload );
+		await writeStateFile( cachePath, payload );
 	} catch {
 		// A cache that fails to persist only costs the next run time, never
 		// correctness; writeStateFile leaves no temp file behind.
