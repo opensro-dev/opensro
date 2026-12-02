@@ -1,6 +1,5 @@
 {
 	"world-hud": {
-		"bytesPerFrame": 35895,
-		"named": "Diffuse steady-state creep across the 2026-11-24..12-02 world-HUD feature wave (honor/job-war titles, battle arena, Dimension Hole tooltip, Forgotten World minimap, mall/consignment): the floor statistic reads 33.8K B/frame on the 006e54f55 baseline tree and 35.9K here, and the investigation checkpoints rose gradually with no step at any single commit; four bisect candidates (Go bump, dprint format pass, FPS-perf pass, gold-drop) each measured within noise of their parents, so no single removable allocation accounts for it. Named under #5022."
+		"bytesPerFrame": 31546
 	}
 }
