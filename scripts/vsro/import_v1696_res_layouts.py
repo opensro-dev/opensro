@@ -73,10 +73,11 @@ BUFF_ICON_ART = (
 PET_ART = ("interface/pet/*.ddj",)  # Pet window art.
 TITLE_ART = ("interface/title/*.ddj",)  # Title window art.
 MACRO_ART = ("interface/macro/*.ddj",)  # Macro window art.
+ATTENDANCE_ART = ("interface/event/summer_*.ddj",)  # Attendance digits and months (exe-formatted).
 # All curated code-placed patterns.
 CODE_PLACED_ART = (
 	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
-	+ PET_ART + TITLE_ART + MACRO_ART
+	+ PET_ART + TITLE_ART + MACRO_ART + ATTENDANCE_ART
 )
 # Version-specific image and layout publication roots.
 IMAGE_ROOT = "assets/images/v1696"  # Public image root.

@@ -1977,23 +1977,23 @@
 					"reads": 102,
 					"writes": 65
 				},
-				"step#anon145": {
+				"step#anon143": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon306": {
+				"step#anon304": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon345": {
+				"step#anon343": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon350": {
+				"step#anon348": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon362": {
+				"step#anon360": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2001,19 +2001,19 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"step#anon408": {
+				"step#anon406": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon411": {
+				"step#anon409": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon412": {
+				"step#anon410": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon453": {
+				"step#anon451": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2601,7 +2601,7 @@
 				},
 				"panel:Auto Potion": {
 					"reads": 0,
-					"writes": 1
+					"writes": 2
 				},
 				"panel:Battle Arena": {
 					"reads": 0,
@@ -2753,7 +2753,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 97
+					"writes": 98
 				},
 				"structure": {
 					"reads": 0,
@@ -4189,7 +4189,7 @@
 					"reads": 19,
 					"writes": 2
 				},
-				"step#anon438": {
+				"step#anon436": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4863,7 +4863,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon247": {
+				"step#anon245": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5002,7 +5002,7 @@
 					"writes": 0
 				},
 				"panel:Auto Potion": {
-					"reads": 2,
+					"reads": 4,
 					"writes": 0
 				},
 				"panel:Battle Arena": {
@@ -5159,7 +5159,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon306": {
+				"step#anon304": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5665,7 +5665,7 @@
 					"reads": 116,
 					"writes": 2
 				},
-				"step#anon145": {
+				"step#anon143": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5934,7 +5934,7 @@
 		{
 			"buckets": {
 				"panel:Auto Potion": {
-					"reads": 6,
+					"reads": 7,
 					"writes": 0
 				},
 				"potion": {
@@ -6163,7 +6163,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon145": {
+				"step#anon143": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6373,7 +6373,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon145": {
+				"step#anon143": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6487,7 +6487,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon143": {
+				"step#anon141": {
 					"reads": 1,
 					"writes": 0
 				}
