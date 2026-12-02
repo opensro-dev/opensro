@@ -69,6 +69,8 @@ class RequirePinnedArchive(unittest.TestCase):
 		self.root = Path(self.directory.name)
 		(self.root / "Media.pk2").write_bytes(b"archive")
 		self.digest = file_digest(self.root / "Media.pk2")
+		pin_file.forget_verified_archives()
+		self.addCleanup(pin_file.forget_verified_archives)
 
 	def pins(self, archives):
 		path = self.root / "pins.json"
@@ -98,6 +100,21 @@ class RequirePinnedArchive(unittest.TestCase):
 			with self.subTest(label), self.assertRaisesRegex(SystemExit, message):
 				pin_file.require_pinned_archive(self.pins(archives), FORMAT, self.root, name, "name the folder")
 
+
+	# ================
+	# test_a_record_is_trusted_only_under_the_pin_it_matched
+	#
+	# One process-wide record serves every pinned client (#5038): an
+	# archive verified once is not hashed again for the same pin, but a
+	# check against another pin hashes it again and refuses it.
+	# ================
+	def test_a_record_is_trusted_only_under_the_pin_it_matched(self):
+		client = pin_file.PinnedClient(self.root / "pins.json", "name the folder")
+		pin_file.verify_pinned_archive(client, self.root, "Media", {"Media": self.digest})
+		(self.root / "Media.pk2").write_bytes(b"swapped after the check")
+		pin_file.verify_pinned_archive(client, self.root, "Media", {"Media": self.digest})
+		with self.assertRaisesRegex(SystemExit, "does not match its pin in pins.json"):
+			pin_file.verify_pinned_archive(client, self.root, "Media", {"Media": "0" * 64})
 
 if __name__ == "__main__":
 	unittest.main()

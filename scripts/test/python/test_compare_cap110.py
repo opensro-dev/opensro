@@ -9,6 +9,7 @@ experience changes and rejection of unsafe archive manifest entries.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import pin_file  # noqa: E402
 import sys
 import tempfile
 import unittest
@@ -76,7 +77,7 @@ class ComparisonTests(unittest.TestCase):
 
 class MainPinTests(unittest.TestCase):
 	def setUp(self):
-		comparison.archive._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		self.vsro = Path(self.root.name)
@@ -88,7 +89,7 @@ class MainPinTests(unittest.TestCase):
 
 	def test_main_refuses_a_client_that_is_not_the_pinned_one(self):
 		(self.vsro / "Media.pk2").write_bytes(b"some other client")
-		with self.assertRaisesRegex(SystemExit, "does not match the pinned"):
+		with self.assertRaisesRegex(SystemExit, "does not match its pin"):
 			self.run_main()
 
 	def test_main_refuses_a_missing_archive(self):

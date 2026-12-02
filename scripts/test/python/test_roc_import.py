@@ -25,6 +25,7 @@ two lists, and their trophies' drops join the rewards file's fixed rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import pin_file  # noqa: E402
 import later_fixtures  # noqa: E402
 import hashlib
 import json
@@ -141,7 +142,7 @@ def symbol_of(code):
 # ================
 class RocImportTest(unittest.TestCase):
 	def setUp(self):
-		tables._verified_archives.clear()
+		pin_file.forget_verified_archives()
 
 	# ================
 	# fixture

@@ -64,8 +64,9 @@ import published_ids
 import skilldata_enc as skill_tables
 import sro_pk2
 import later_tables
+import pin_file
 from pin_file import read_pin_field
-from prepare_client_resources import file_digest, write_atomically
+from prepare_client_resources import write_atomically
 from sro_paths import trees_overlap
 
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
@@ -73,7 +74,6 @@ PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 # The English cell of a staged textdataname row, in the v1.150 layout
 # (alexandria_map_tables.native_text_row).
 
-_verified_archives = set()
 # The v1.696 archives a region merge reads. Particles carries the effect
 # programs the merged models name (particle_closure); every caller pins
 # this set before merge_world reads it.
@@ -186,24 +186,8 @@ def client_root(given, root_env, env=os.environ):
 # archive_pins so a test can stand pins in for an import module.
 # ================
 def require_pin(spec, root, names, pins_for):
-	pins = pins_for()
-	for name in names:
-		path = Path(root) / f"{name}.pk2"
-		key = str(path.resolve())
-		if key in _verified_archives:
-			continue
-		expected = pins.get(name)
-		if expected is None:
-			raise SystemExit(f"{spec.pin_file.name} pins no {name}.pk2; pin the archive before reading it")
-		if not path.is_file():
-			raise SystemExit(f"{path} not found; --v1696-root must be the pinned v1.696 client folder")
-		actual = file_digest(path)
-		if actual != expected:
-			raise SystemExit(
-				f"{path} does not match the pinned v1.696 archive: sha256 is {actual}, pinned is {expected}. "
-				+ spec.pin_sentence
-			)
-		_verified_archives.add(key)
+	client = pin_file.PinnedClient(spec.pin_file, "--v1696-root must be the pinned v1.696 client folder", spec.pin_sentence)
+	pin_file.require_pinned_archives(client, root, names, pins_for())
 
 
 # ================

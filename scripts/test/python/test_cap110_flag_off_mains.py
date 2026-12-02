@@ -12,6 +12,7 @@ not refuse them: each main runs against an empty VSRO root and returns.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import pin_file  # noqa: E402
 import contextlib
 import io
 import os
@@ -36,7 +37,7 @@ FLAGS = ("SRO_CAP110_MONSTERS", "SRO_CAP110_ITEMS", "SRO_CAP110_SKILLS", "SRO_PH
 
 class FlagOffMainTests(unittest.TestCase):
 	def setUp(self):
-		import_vsro_alexandria._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		base = Path(self.root.name)
 		self.vsro, self.native = base / "vsro", base / "native"

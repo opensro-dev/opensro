@@ -102,9 +102,6 @@ AREAS = {
 }
 ALL_WORLDS = tuple(world for area in AREAS.values() for world in area["worlds"])
 
-# The engine's process-wide set of verified archives, under this
-# module's name.
-_verified_archives = later_world_import._verified_archives
 
 # The later name-table readers, re-exported under this import's names.
 later_object_text = later_world_import.later_object_text
