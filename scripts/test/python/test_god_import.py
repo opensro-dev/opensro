@@ -23,6 +23,7 @@ from unittest import mock
 
 from content import god_import as god
 from content import god_rewards
+from content import jupiter_import as jupiter
 from content import later_world_import as later
 
 CONTROLS = {
@@ -280,6 +281,35 @@ class GodImportTest(unittest.TestCase):
 			self.assertEqual(len(converted), 120)
 			# Identities allocate in codename order above the native 100.
 			self.assertEqual(converted[1], "103")
+
+	# ================
+	# test_a_kind_jupiter_staged_stays_on_its_row
+	#
+	# Jupiter runs before this layer and stages the kinds its skills
+	# summon (#5041), three of which Flame Mountain's nests place. The
+	# layer refused them as already standing, which failed every build
+	# with both layers on at the later-god step. The kind stays on
+	# Jupiter's row, and the population still places it.
+	# ================
+	def test_a_kind_jupiter_staged_stays_on_its_row(self):
+		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, "MOB_GOD_FLAME_KIND", 69)]
+		native_char, standing = ["0"] * 104, ["0"] * 120
+		native_char[1], native_char[2] = "100", "MOB_NATIVE"
+		standing[0], standing[1], standing[2] = "1", "50573", "MOB_GOD_FLAME_KIND"
+		with tempfile.TemporaryDirectory() as root:
+			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
+			later_fixtures.write_sharded(text_root, "characterdata.txt", {
+				"characterdata_5000.txt": [native_char], jupiter.CHARACTER_SHARD: [standing]})
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), mock.patch.dict(os.environ, ON):
+				summary = god.add_monsters(v1696, native, output, source)
+			self.assertEqual(summary["nests"], 2)
+			population = json.loads((text_root / god.POPULATION_FILE).read_text(encoding="utf-8"))
+			self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_GOD_TOGUI_KIND", "MOB_GOD_FLAME_KIND"])
+			shard = (text_root / god.CHARACTER_SHARD).read_bytes().decode("utf-16")
+			self.assertIn("MOB_GOD_TOGUI_KIND", shard)
+			self.assertNotIn("MOB_GOD_FLAME_KIND", shard)
+			held = (text_root / jupiter.CHARACTER_SHARD).read_bytes().decode("utf-16")
+			self.assertIn("50573\tMOB_GOD_FLAME_KIND", held)
 
 	# ================
 	# test_temple_without_its_pairing_refuses
