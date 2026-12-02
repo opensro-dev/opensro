@@ -43,7 +43,7 @@ export const publicAssetRoot = publicRoot;
 // and precompressed sidecars (derived bytes: the .json.gz the packs hold, and older
 // .br/.zst copies the full build retires). A .json.gz whose builder publishes no raw
 // .json (isGzipPrimaryFile) is no sidecar: it is the asset, and is registered under the
-// name it has on disk, or 8,064 outdoor files had no size or sha256 on record (#5038).
+// name it has on disk, or no gzip-only file had a size or sha256 on record (#5038, #5065).
 // Exported so the membership
 // guard in scripts/test/assets/generatedAssetMembership.test.mjs tests the tree against this
 // rule rather than a second copy of it that can drift.

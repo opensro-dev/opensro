@@ -500,11 +500,11 @@ function validateMeshWrapper( task, wrapper ) {
 ================
 readPublishedText
 
-The text of a published file as publishedFile names it: a region bundle
-or a mesh wrapper exists only as its .json.gz (world/constants.mjs
-GZIP_PRIMARY_PUBLIC_ROOTS, #5038), every other file as itself. The
-verdict cache keys on that file's size and mtime, so it is the .gz that
-must not move.
+The text of a published file as publishedFile names it: a gzip-only
+document (world/constants.mjs isGzipPrimaryJson: the outdoor region
+bundles and mesh wrappers here) exists only as its .json.gz, every other
+file as itself. The verdict cache keys on that file's size and mtime, so
+it is the .gz that must not move.
 ================
 */
 async function readPublishedText( filePath ) {
