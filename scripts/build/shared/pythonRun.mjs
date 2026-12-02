@@ -509,6 +509,11 @@ stays keyed on what it read instead of the whole data root (#5204 item
 11). pythonArgs[0] is the script.
 ================
 */
+/**
+ * @param {string[]} pythonArgs
+ * @param {{ task: string, context?: string[], cwd?: string }} options
+ * @param {{ reads?: string[], listings?: string[] }} [declared]
+ */
 export async function runDeclaredPython( pythonArgs, options, declared = {} ) {
 	const code = await codeClosure( pythonArgs[0] );
 	return runDeclared( () => runPython( pythonArgs, options ), {
