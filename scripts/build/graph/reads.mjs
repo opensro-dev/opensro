@@ -137,6 +137,12 @@ undeclared read of the child is the caller's bug, as an undeclared action
 input is (action.mjs).
 ================
 */
+/**
+ * @template T
+ * @param {() => T | Promise<T>} step
+ * @param {{ reads?: string[], listings?: string[], contain?: boolean }} [declared]
+ * @returns {Promise<T>}
+ */
 export async function runDeclared( step, { reads = [], listings = [], contain = true } = {} ) {
 	for ( const file of reads ) noteHooked( path.resolve( file ) );
 	for ( const directory of listings ) noteHooked( LISTED + path.resolve( directory ) );
