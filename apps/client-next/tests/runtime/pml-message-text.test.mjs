@@ -16,6 +16,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 const { guideTokens, guideContent, hasSml2Markup, groupedNumber, markupArg, fillMarkup } = await import(
 	"../../src/engine/foundation/ui/guide-content.ts"
 );
@@ -95,7 +96,7 @@ function filled( key, args = [] ) {
 	return args.reduce( ( text, arg ) => text.replace( "%s", arg ), value );
 }
 
-test("every affected shipped string draws no '<' and stays inside its box", () => {
+test("every affected shipped string draws no '<' and stays inside its box", { skip: nativeFontLayoutSkip() }, () => {
 	const lt = atlas.fonts["0"].glyphs["60"];
 	const ltUv = lt && [ lt.x / atlas.atlasWidth, lt.y / atlas.atlasHeight ].join( "," );
 	const cases = [
@@ -127,7 +128,7 @@ test("every affected shipped string draws no '<' and stays inside its box", () =
 	}
 });
 
-test("the join confirm centres its three lines", () => {
+test("the join confirm centres its three lines", { skip: nativeFontLayoutSkip() }, () => {
 	const value = filled( "UIIT_STT_JOBGUILD_JOIN_WINDOW" );
 	const out = guideContent( atlas, guideTokens( value ), [ 0, 0, BOX_WIDTH, 400 ], [ 0, 0, BOX_WIDTH, 400 ], [
 		1,

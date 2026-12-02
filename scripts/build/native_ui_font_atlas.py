@@ -408,6 +408,11 @@ def main():
 	atlas = {
 		"source": "SRO_Client.exe v1.150 native font path: sub_a122b0 -> sub_a17690 -> GetGlyphOutlineW(GGO_BITMAP)",
 		"image": "/assets/fonts/native-ui-font-atlas.png", "face": FACE_NAME,
+		# Which renderer drew the glyphs: the native GDI path, or the FreeType
+		# stand-in other hosts use. Tests comparing against native-recorded
+		# layout read this to skip on a FreeType atlas (a non-native atlas
+		# legitimately measures a few strings differently).
+		"renderer": "gdi" if gdi else "freetype",
 		"styleSlots": {"0": "normal", "2": "bold"}, "atlasWidth": image.width, "atlasHeight": image.height,
 		"fonts": fonts, "imageSha256": hashlib.sha256(png_bytes).hexdigest(),
 	}

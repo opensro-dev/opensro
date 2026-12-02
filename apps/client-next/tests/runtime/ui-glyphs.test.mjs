@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { defined } from "../helpers/defined.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { titleText, titleTextBox, titleColoredText, resolveTextOverlaps } = await import(
@@ -180,7 +181,7 @@ test("edit overflow preserves all input glyphs, alignment and clipping for caret
 	assert.deepEqual( quads[0].clip, box );
 });
 
-test("overflow prefixes agree with 350 bounded executions of native 782AC0", async () => {
+test("overflow prefixes agree with 350 bounded executions of native 782AC0", { skip: nativeFontLayoutSkip() }, async () => {
 	const oracle = JSON.parse( await readFile( "tests/fixtures/native/native-text-prefix.json", "utf8" ) );
 	assert.equal( oracle.cases.length, 350 );
 	assert.equal( oracle.function, "0x00782AC0" );

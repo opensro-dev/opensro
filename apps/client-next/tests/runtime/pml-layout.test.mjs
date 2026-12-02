@@ -13,6 +13,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 
 const { guideTokens, guideContent } = await import( "../../src/engine/foundation/ui/guide-content.ts" );
 const { decodeUiFont } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
@@ -150,7 +151,7 @@ test("PML runs bottom-align against taller images; block alignment and VAlign sh
 	}
 });
 
-test("Alchemy processing rolls back an overflowing separator; Att.Grant keeps its native inline placement", () => {
+test("Alchemy processing rolls back an overflowing separator; Att.Grant keeps its native inline placement", { skip: nativeFontLayoutSkip() }, () => {
 	const node = decodeAuthoredLayout( published( "cif/layouts/ifalchemybox.json" ) ).GDR_ALCHEMYBOX_PML_TEXT;
 	assert.ok( node );
 	const processing = lines( draw( copy.UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT, node.rect[2] ) );
@@ -165,7 +166,7 @@ test("Alchemy processing rolls back an overflowing separator; Att.Grant keeps it
 	] );
 });
 
-test("Auto Potion and Item Mall retain authored widths, break pitch and paragraph margins", () => {
+test("Auto Potion and Item Mall retain authored widths, break pitch and paragraph margins", { skip: nativeFontLayoutSkip() }, () => {
 	const potion = decodeAuthoredLayout( published( "cif/layouts/ifautopotion.json" ) ).GDR_AUTO_POTION_DESC_PML;
 	assert.ok( potion );
 	assert.deepEqual( lines( draw( copy[potion.text], potion.rect[2] ) ), [
