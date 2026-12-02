@@ -34,6 +34,16 @@ client authors a "use it now?" question for exactly these two items,
 and an irreversible, account-limited use asks first whatever the
 row's CanUse.
 
+The v1.188 client asks before a Dimension Hole (3/3/12/7) is used:
+666F80 matches the packed type word (bit 1 clear, & 0x1C == 0xC,
+& 0x60 == 0x60, & 0x780 == 0x600 for TID3 12, & 0xF800 == 0x3800 for
+TID4 7), the slot use 676570 opens confirm mode 46 for it at 677039
+(push 0x2E), and 644C90's 46 case (6478C2) shows
+UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE under UIIT_STT_CONFIRM_BOX. Its OK
+reaches 796660(slot, -1, -1) at 798644 - the plain use of the same
+slot - and Cancel does nothing. So a Hole asks its own question
+whatever its CanUse says.
+
 ===========================================================================
 */
 
@@ -48,6 +58,10 @@ const TYPE_TID2_MASK = 0x60;
 const TYPE_TID2_ETC = 0x60;
 const TYPE_TID3_MASK = 0x780;
 const TYPE_TID3_MALL = 0x680;
+// The v1.188 client's Dimension Hole (3/3/12/7): TID3 12 under the same
+// mask, TID4 7.
+const TYPE_TID3_HOLE = 0x600;
+const HOLE_TID4 = 7;
 const TYPE_TID4_SHIFT = 11;
 const TYPE_TID4_MASK = 31;
 // TID4 kinds that open the target picker (cursor mode 0xA6) instead.
@@ -61,11 +75,29 @@ const STORAGE_EXPANSION_INVENTORY = 0;
 const STORAGE_EXPANSION_WAREHOUSE = 1;
 // The question the native box asks for every other gated item.
 export const MALL_USE_QUESTION = "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE";
+// The v1.188 client's own question for a Dimension Hole.
+const HOLE_USE_QUESTION = "UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE";
 // Keyed by Param2: 0 (STORAGE_EXPANSION_INVENTORY), 1 (_WAREHOUSE).
 const STORAGE_EXPANSION_QUESTIONS = {
 	0: "UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE",
 	1: "UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE"
 } as const;
+
+/*
+================
+etcTid4
+
+A 3/3/<tid3> item's TID4, or -1 for any other type: bit 1 clear, TID1 3,
+TID2 3 and the given TID3 (already shifted, as TYPE_TID3_MALL).
+================
+*/
+function etcTid4( word: number, tid3: number ): number {
+	if ( (word & TYPE_NOT_ITEM_BIT) !== 0 ) return -1;
+	if ( (word & TYPE_TID1_MASK) !== TYPE_TID1_ETC ) return -1;
+	if ( (word & TYPE_TID2_MASK) !== TYPE_TID2_ETC ) return -1;
+	if ( (word & TYPE_TID3_MASK) !== tid3 ) return -1;
+	return (word >>> TYPE_TID4_SHIFT) & TYPE_TID4_MASK;
+}
 
 /*
 ================
@@ -75,11 +107,7 @@ A 3/3/13 item's TID4, or -1 for any other type.
 ================
 */
 function mallTid4( word: number ): number {
-	if ( (word & TYPE_NOT_ITEM_BIT) !== 0 ) return -1;
-	if ( (word & TYPE_TID1_MASK) !== TYPE_TID1_ETC ) return -1;
-	if ( (word & TYPE_TID2_MASK) !== TYPE_TID2_ETC ) return -1;
-	if ( (word & TYPE_TID3_MASK) !== TYPE_TID3_MALL ) return -1;
-	return (word >>> TYPE_TID4_SHIFT) & TYPE_TID4_MASK;
+	return etcTid4( word, TYPE_TID3_MALL );
 }
 
 /*
@@ -101,15 +129,29 @@ function storageExpansionQuestion( item: InventoryItem ): string | null {
 
 /*
 ================
+holeUseQuestion
+
+The v1.188 client's own question for a Dimension Hole, or null for any
+other item: bit 1 clear, TID1 3, TID2 3, TID3 12 and TID4 7. This is
+not mallTid4's family (that one is TID3 13 only).
+================
+*/
+function holeUseQuestion( item: InventoryItem ): string | null {
+	return etcTid4( item.typeFlags, TYPE_TID3_HOLE ) === HOLE_TID4 ? HOLE_USE_QUESTION : null;
+}
+
+/*
+================
 isMallUseConfirmItem
 
 True when a bag item's plain use asks first: type 3/3/13, CanUse with
 both low bits set, and not a target-picker kind (TID4 8/12/15); or a
-later storage expansion item, whatever its CanUse.
+later storage expansion item or a Dimension Hole, whatever CanUse says.
 ================
 */
 export function isMallUseConfirmItem( item: InventoryItem ): boolean {
 	if ( storageExpansionQuestion( item ) !== null ) return true;
+	if ( holeUseQuestion( item ) !== null ) return true;
 	const tid4 = mallTid4( item.typeFlags );
 	if ( tid4 < 0 || PICKER_TID4.includes( tid4 ) ) return false;
 	return ((item.nativeFields?.canUse ?? 0) & CAN_USE_ASK_BITS) === CAN_USE_ASK_BITS;
@@ -120,9 +162,10 @@ export function isMallUseConfirmItem( item: InventoryItem ): boolean {
 mallUseQuestion
 
 The text key the confirmation asks for a gated item: a storage
-expansion item's own question, else the native mall-use question.
+expansion item's or a Dimension Hole's own question, else the native
+mall-use question.
 ================
 */
 export function mallUseQuestion( item: InventoryItem ): string {
-	return storageExpansionQuestion( item ) ?? MALL_USE_QUESTION;
+	return storageExpansionQuestion( item ) ?? holeUseQuestion( item ) ?? MALL_USE_QUESTION;
 }
