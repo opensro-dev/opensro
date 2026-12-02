@@ -45,6 +45,7 @@ const alwaysRemovable = [
 const supersededCaches = [
 	"file-hash-cache.json",
 	"json-minify-cache.json",
+	"outdoorPayloadVerdicts.json",
 	"asset-integrity-hash-cache.json",
 	"resource-build-fingerprint.json",
 	"lane-memo",

@@ -201,35 +201,28 @@ test("published retail routing has a renderable independent payload for every en
 	// parse work, with verdicts cached by (path, size, mtime) under a context
 	// digest of both index planes and the validator source. Every sector is
 	// still verified on every run; only re-parsing byte-identical payloads is
-	// skipped. The cache lives in a scratch root this test owns, never the
-	// shared build state (AGENTS.md).
-	const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-verdicts-" ) );
-	try {
-		const verdict = await verifyOutdoorPayloadContracts( {
-			publicRoot: CLIENT_PUBLIC_ROOT,
-			stateRoot: tempRoot,
-			regions: publishedIndex.regions.map( ( region ) => ({
-				id: region.id,
-				bundlePublicPath: region.bundlePublicPath
-			}) ),
-			meshReferences: objectIndex.meshFiles,
-			indexSha256: createHash( "sha256" ).update( publishedIndexText, "utf8" ).digest( "hex" ),
-			objectIndexSha256: createHash( "sha256" ).update( objectIndexText, "utf8" ).digest( "hex" ),
-			sharedRenderPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
-			objectIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH
-		} );
-		if ( verdict.failures.length > 0 ) {
-			assert.fail(
-				`${verdict.failures.length} published payload(s) violate the routing contract:\n` +
-					verdict.failures.join( "\n" )
-			);
-		}
+	// skipped.
+	const verdict = await verifyOutdoorPayloadContracts( {
+		publicRoot: CLIENT_PUBLIC_ROOT,
+		regions: publishedIndex.regions.map( ( region ) => ({
+			id: region.id,
+			bundlePublicPath: region.bundlePublicPath
+		}) ),
+		meshReferences: objectIndex.meshFiles,
+		indexSha256: createHash( "sha256" ).update( publishedIndexText, "utf8" ).digest( "hex" ),
+		objectIndexSha256: createHash( "sha256" ).update( objectIndexText, "utf8" ).digest( "hex" ),
+		sharedRenderPublicPath: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
+		objectIndexPublicPath: OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH
+	} );
+	if ( verdict.failures.length > 0 ) {
+		assert.fail(
+			`${verdict.failures.length} published payload(s) violate the routing contract:\n` +
+				verdict.failures.join( "\n" )
+		);
+	}
 
-		for ( const publicPath of verdict.referencedImages ) {
-			await access( publicAssetUrl( publicPath ) );
-		}
-	} finally {
-		await rm( tempRoot, { recursive: true, force: true } );
+	for ( const publicPath of verdict.referencedImages ) {
+		await access( publicAssetUrl( publicPath ) );
 	}
 });
 
