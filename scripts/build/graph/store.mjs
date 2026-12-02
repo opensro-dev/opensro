@@ -461,11 +461,13 @@ async function sameFile( one, other ) {
 ================
 placeObject
 
-A hard link when the action asked for one and the volume allows it, else
-a copy (a clone where the filesystem supports one).
+A hard link when the caller asked for one and the volume allows it, else
+a copy (a clone where the filesystem supports one). The target must not
+exist; callers place under a temp name and rename it over the real one,
+so no writer ever changes a linked file in place.
 ================
 */
-async function placeObject( object, target, wantLink ) {
+export async function placeObject( object, target, wantLink ) {
 	if ( wantLink ) {
 		try {
 			await link( object, target );

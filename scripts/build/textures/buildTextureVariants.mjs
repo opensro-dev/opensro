@@ -53,10 +53,10 @@ the variant reads, for side-by-side frames on a machine without ASTC.
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { codeHash } from "../shared/codeStamp.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { defineAction, outputPath } from "../graph/action.mjs";
-import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
+import { keyOf, materialize, openStore, placeObject, readRecord, storeOutputs } from "../graph/store.mjs";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";
@@ -163,6 +163,29 @@ function writeCacheFile( target, bytes ) {
 	const temporary = `${target}.${process.pid}.tmp`;
 	writeFileSync( temporary, bytes );
 	renameSync( temporary, target );
+}
+
+/*
+================
+publishVariant
+
+Lays one variant into the output tree. A variant with no picking mask is
+exactly its encoder cache file, so it becomes a hard link to that file
+(a copy where the volume refuses one) instead of a second 1 GB of the
+same bytes (#5065). Every placement goes through a temp name renamed over
+the target: a linked file is never written in place, which would change
+the cache entry and the store object sharing its bytes.
+================
+*/
+async function publishVariant( target, bytes, sameBytesFile ) {
+	const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
+	try {
+		if ( sameBytesFile ) await placeObject( sameBytesFile, temporary, true );
+		else await writeFile( temporary, bytes );
+		await rename( temporary, target );
+	} finally {
+		await rm( temporary, { force: true } );
+	}
 }
 
 /*
@@ -321,12 +344,12 @@ export async function buildTextureVariants( flags = {} ) {
 		if ( existsSync( cachedVariant ) && (!flags.roundtrip || existsSync( cachedBack )) ) {
 			const variant = await readFile( cachedVariant );
 			const back = flags.roundtrip ? await readFile( cachedBack ) : null;
-			return { variant, back, mask, hit: true };
+			return { variant, back, mask, hit: true, cacheFile: cachedVariant };
 		}
 		const result = await encodeTexture( astcenc, source, scratch, !!flags.roundtrip );
 		writeCacheFile( cachedVariant, result.variant );
 		if ( result.roundtrip ) writeCacheFile( cachedBack, result.roundtrip );
-		return { variant: result.variant, back: result.roundtrip, mask, hit: false };
+		return { variant: result.variant, back: result.roundtrip, mask, hit: false, cacheFile: cachedVariant };
 	}
 	/*
 	================
@@ -373,16 +396,16 @@ export async function buildTextureVariants( flags = {} ) {
 					job = produce( digest, source, texture, scratch ).finally( () => inFlight.delete( digest ) );
 					inFlight.set( digest, job );
 				}
-				const { variant: levels, back, mask, hit } = await job;
+				const { variant: levels, back, mask, hit, cacheFile } = await job;
 				if ( hit ) cached++;
 				else encoded++;
 				if ( mask.length ) masked++;
 				const variant = Buffer.concat( [ levels, mask ] );
 				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
-				// A new file, never a write through the link a stored hit laid.
-				rmSync( target, { force: true } );
-				await writeFile( target, variant );
+				// A new file renamed over the target, never a write through the
+				// link a stored hit laid (publishVariant).
+				await publishVariant( target, variant, mask.length ? null : cacheFile );
 				if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
 				if ( store ) await storeOutputs( store, action, key );
 				if ( back ) {
