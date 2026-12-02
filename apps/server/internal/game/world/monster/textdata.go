@@ -323,20 +323,6 @@ func structureTidGate(w uint16) bool {
 
 /*
 ==================
-SiegeGuardTidGate
-
-The fortress guards' band (COS_GUARD_*): TID1=1, TID2=2, TID3=4, with or
-without the character bit, the word the client's guard type test
-(client 516810) selects CICGuard by. A guard scroll raises one as a
-siege object; it fights as a monster, so it shares the population owner.
-==================
-*/
-func SiegeGuardTidGate(w uint16) bool {
-	return w&0x7FC == 0x0244
-}
-
-/*
-==================
 godEventZoneStructure
 
 The Forgotten World gate rows are OBJECT event zones, not the fortress
@@ -462,8 +448,9 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 ||
 				math.IsNaN(bodyRadius) || math.IsInf(bodyRadius, 0) || bodyRadius < 0 ||
 				// A structure's body is its model's collision (its record
-				// radius is zero); every character has a radius.
-				bodyRadius == 0 && !structure {
+				// radius is zero), and so is a fortress flag's; every
+				// character has a radius.
+				bodyRadius == 0 && !structure && !(SiegeGuardTidGate(word) && tid4 == SiegeFlagTID4) {
 				continue
 			}
 			level, levelOK := columnUint(cols, colLevel)

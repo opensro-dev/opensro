@@ -49,6 +49,8 @@ func auraFixture(t *testing.T) (*Runtime, *enterworld.Character, *fakeClock) {
 				DefaultSkillIDs: [10]uint32{skillID("SKILL_FORT_STRUCTURE_HEADQUARTERS")}},
 			19563: {RefObjID: 19563, MaxHP: 900, ScaleDenom: 100, Structure: true, CombatPinned: true, TypeID4: structureKindGuardTower,
 				DefaultSkillIDs: [10]uint32{skillID("SKILL_FORT_STRUCTURE_HEALING_FLAG")}},
+			// A placed flag (siege_flag_test.go); no nest raises it.
+			testFlagStructure: withSkills(testFlagMonsterRef(), skillID("SKILL_FORT_STRUCTURE_AGGRESSIVE_FLAG")),
 		},
 		[]monster.NestRow{
 			{WorldCode: "INS_FORT_JA", SpawnPoint: monster.SpawnPoint{RefObjID: 19561, RegionID: 0x62aa, X: 100, Y: 20, Z: 100}, PolicyPinned: true, MaxCount: 1, EventStructID: 91},
