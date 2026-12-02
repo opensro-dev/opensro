@@ -221,8 +221,6 @@
     "src/engine/runtime/ui/hud/unique-banner.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-banner.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-info.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/res-layout/res-layout.ts": "src/engine/runtime/ui/hud/quest-list.ts",
     "src/engine/runtime/ui/res-layout/res-layout-resources.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/scroll.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/speech.ts": "src/engine/runtime/ui/ui.ts",
@@ -332,7 +330,13 @@
     "src/engine/runtime/characters/resources/effect-model.ts": "src/engine/runtime/characters/resources/resources.ts",
     "src/engine/runtime/characters/resources/blizzard-resources.ts": "src/engine/runtime/characters/resources/resources.ts",
     "src/engine/runtime/ui/hud/interface-skin.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/v1696-resources.ts": "src/engine/runtime/ui/ui.ts"
+    "src/engine/runtime/ui/hud/v1696-resources.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/res-layout/res-layout.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-windows.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-guild-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-guild-relations.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/v1696-community-window.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",
