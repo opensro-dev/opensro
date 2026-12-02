@@ -36,7 +36,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { discoverOutdoorWorldSectors } from "../../build/world/buildOutdoorWorldRegionResources.mjs";
+import {
+	discoverOutdoorWorldSectors,
+	outdoorRegionBundleFile
+} from "../../build/world/buildOutdoorWorldRegionResources.mjs";
 import {
 	parseJmxMapObjectPlacementO2,
 	parseJmxMapTerrain,
@@ -583,15 +586,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 		).href;
 		await writeFile( driverPath, driverSource( builderUrl ) );
 		const sectors = entries.map( ( entry ) => entry.sector );
-		const bundlePathFor = ( sector ) =>
-			path.join(
-				fixture.publicRoot,
-				"assets",
-				"world",
-				"outdoor",
-				"regions",
-				`region-${sector.id.slice( 2 )}.json`
-			);
+		const bundlePathFor = ( sector ) => outdoorRegionBundleFile( sector.id, fixture.publicRoot );
 		const bundleHashes = async () => {
 			const hashes = {};
 			for ( const sector of sectors ) {

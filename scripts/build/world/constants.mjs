@@ -36,6 +36,16 @@ export const MAPO2_PLACEMENT_BYTES = 30;
 export const REGION_SIZE = 1920;
 export const OUTDOOR_WORLD_AREA = "outdoor";
 export const OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH = "/assets/world/outdoor/shared-render-resources.json";
+// The region bundles and the content-addressed object meshes: the two
+// outdoor folders whose JSON is published straight as .json.gz, with no
+// raw .json beside it (#5038). Clients and packs read the .gz form; the
+// public names still end in .json.
+export const OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH = "/assets/world/outdoor/regions";
+export const OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH = "/assets/world/outdoor/object-meshes";
+export const GZIP_PRIMARY_PUBLIC_ROOTS = [
+	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH,
+	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
+];
 export const TITLE_TERRAIN_SECTOR_MARGIN = 1;
 
 export const TITLE_REGION_694E = Object.freeze( {

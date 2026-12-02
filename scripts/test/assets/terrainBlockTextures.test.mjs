@@ -45,7 +45,9 @@ const { publicRoot, imageSourceRoot } = await import( "../../build/world/paths.m
 const { exists } = await import( "../../build/world/io.mjs" );
 const { publicPathToFile } = await import( "../../build/shared/assetPaths.mjs" );
 const { sha256Hex } = await import( "../../build/shared/hash.mjs" );
-const { refreshCachedTerrainTileBundle } = await import( "../../build/world/buildOutdoorWorldRegionResources.mjs" );
+const { outdoorRegionBundleFile, refreshCachedTerrainTileBundle } = await import(
+	"../../build/world/buildOutdoorWorldRegionResources.mjs"
+);
 
 test.after( () => rm( generatedRoot, { recursive: true, force: true } ) );
 
@@ -346,7 +348,7 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 		assert.ok( regionShared, "the fixture sector has a shared dependency identity" );
 		const built = await outdoorRegionInputDigest( sector, regionShared );
 		const signature = await outdoorRegionInputSignature( sector );
-		const bundlePath = publicPathToFile( "/assets/world/outdoor/regions/region-575a.json", fixturePublicRoot );
+		const bundlePath = outdoorRegionBundleFile( 0x575a, fixturePublicRoot );
 		await mkdir( path.dirname( bundlePath ), { recursive: true } );
 		await writeFile( bundlePath, "sector bundle" );
 		const bundleInfo = await stat( bundlePath );

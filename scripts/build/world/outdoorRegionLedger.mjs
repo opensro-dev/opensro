@@ -57,7 +57,12 @@ import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { compareText } from "../shared/textOrder.mjs";
-import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH } from "./constants.mjs";
+import {
+	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
+	OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH,
+	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH
+} from "./constants.mjs";
+import { publishedFile } from "./io.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
 import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
@@ -939,7 +944,7 @@ async function referencedDigest( reference, root, digestCache ) {
 	if ( inFlight ) {
 		return inFlight;
 	}
-	const pending = outdoorFileDigest( publicPathToFile( reference, root ) );
+	const pending = outdoorFileDigest( publishedFile( reference, root ) );
 	digestCache.set( key, pending );
 	try {
 		return await pending;
@@ -1549,8 +1554,8 @@ export async function findStaleOutdoorRegions( options = {} ) {
 		return recordCache.get( id ) ?? undefined;
 	};
 	const outputPath = ( sector ) =>
-		publicPathToFile(
-			`/assets/world/outdoor/regions/region-${String( sector.id ).replace( /^0x/, "" )}.json`,
+		publishedFile(
+			`${OUTDOOR_WORLD_REGION_ROOT_PUBLIC_PATH}/region-${String( sector.id ).replace( /^0x/, "" )}.json`,
 			outputPublicRoot
 		);
 	const referenceCache = new Map();
