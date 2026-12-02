@@ -106,3 +106,24 @@ test("a hit replaces a copied target with the link", async t => {
 	assert.ok( await sameFile( f.output, object ), "the copy became the link" );
 	assert.equal( await readFile( f.output, "utf8" ), "ALPHA" );
 });
+
+test("a miss whose bytes the store already holds leaves the output linked, not a copy", async t => {
+	const f = await fixture( t );
+	await runGraph( [ f.action ], { store: f.store, jobs: 1, env: {} } );
+	const object = objectPath(
+		f.store,
+		(await import( "node:crypto" )).createHash( "sha256" ).update( "ALPHA" ).digest( "hex" )
+	);
+	const { mtimeMs } = await stat( object );
+
+	// A new key (a parameter moved) that writes the same bytes: a rerun.
+	const results = await runGraph( [ { ...f.action, params: { revision: 2 } } ], {
+		store: f.store,
+		jobs: 1,
+		env: {}
+	} );
+
+	assert.equal( results.upper.hit, false );
+	assert.ok( await sameFile( f.output, object ), "the rerun's file became the object" );
+	assert.equal( (await stat( object )).mtimeMs, mtimeMs, "the object's mtime, the record's trust check, stays" );
+});
