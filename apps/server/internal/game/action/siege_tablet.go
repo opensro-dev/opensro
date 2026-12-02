@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-siege_tablet.go - the fortress tablets and guard scrolls: a siege summon for the user's guild
+siege_tablet.go - the fortress tablets, guard scrolls and flags: a siege summon for the user's guild
 
 The ten tablet kinds (TID 3/3/3/6, ITEM_FORT_TABLET_*, made by the
 fortress trainer) summon the fortress war's own monsters (MOB_FW_*). The
@@ -49,6 +49,19 @@ The guard (COS_GUARD_*, TID 1/2/4, a CICGuard to the client) is the
 level row of the scroll's param's group (COS_GUARD_CH_BOW_01_001 for
 the first Chinese bow), owned by the user's guild; its spawn row names
 that guild (client 855F80).
+
+The fortress flags (TID 3/3/3/9, ITEM_FORT_AGGRESSIVE_FLAG,
+_DEFENSIVE_ and _HEALING_) take the same path again: the client appends
+the guard scroll's tail for TID4 9 too, and the server's TID4 9 case is
+the same check without the summon list and the level row. In order:
+no fortress war running 0x18E2; the guild check with no side rule; the
+point out of Range 0x18D8; a point no monster can stand on 0x18D9;
+Desc1 empty or no such object 5; an unknown fortress 0x18D7. The flag
+(STRUCTURE_*_FLAG, TID 1/2/4/2, monster.SiegeFlag) is Desc1's own row,
+raised at the point with the user's guild as its owner. It never
+fights; its default skill is a standing aura the structure aura lane
+(fortress_structure_aura.go) keeps on its guild's side at war, and it
+falls to its enemies like any siege object.
 
 INFERENCE: the native count walks the fortress's own siege objects; the
 port counts the living guards of the user's world, where the summon
@@ -110,10 +123,12 @@ const (
 )
 
 // siegeTabletTypeIDs is the tablets' item type (the server's TID4 6 case),
-// siegeGuardTypeIDs the guard scrolls' (its TID4 7 case).
+// siegeGuardTypeIDs the guard scrolls' (its TID4 7 case) and
+// siegeFlagTypeIDs the flags' (its TID4 9 case).
 var (
 	siegeTabletTypeIDs = [4]int64{3, 3, 3, 6}
 	siegeGuardTypeIDs  = [4]int64{3, 3, 3, 7}
+	siegeFlagTypeIDs   = [4]int64{3, 3, 3, 9}
 )
 
 /*
@@ -227,7 +242,8 @@ func (rt *Runtime) finishSiegeTabletUse(division string, c *enterworld.Character
 judgeSiegeTablet
 
 The server's siege summon check for TID4 6 (a tablet) and 7 (a guard
-scroll), in order: the row it raises, or a refusal's low byte.
+scroll), and its TID4 9 flag check, in order: the row it raises, or a
+refusal's low byte.
 ================
 */
 func (rt *Runtime) judgeSiegeTablet(division string, c *enterworld.Character, ref *enterworld.ItemRef, use *siegeTabletUse) (monster.MonsterRef, uint8) {
@@ -264,6 +280,12 @@ func (rt *Runtime) judgeSiegeTablet(division string, c *enterworld.Character, re
 	base, known := rt.Monsters.ReferenceByCodename(ref.AssociatedCharacterCodename)
 	if !known {
 		return none, siegeTabletUnknownMonster
+	}
+	if ref.TypeIDs == siegeFlagTypeIDs {
+		if _, known := rt.Fortresses.Get(division, use.fortress); !known {
+			return none, siegeManualOtherFortress
+		}
+		return base, 0
 	}
 	if !rt.siegeSummons[use.fortress][base.RefObjID] {
 		return none, siegeTabletNotListed

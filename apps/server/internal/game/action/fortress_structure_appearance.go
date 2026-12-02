@@ -69,7 +69,7 @@ func (rt *Runtime) advanceFortressStructureAppearances() {
 	}
 	for _, division := range rt.Fortresses.Divisions() {
 		for _, world := range rt.fortressWorlds() {
-			for _, structure := range rt.Monsters.WorldStructures(division, world) {
+			for _, structure := range rt.auraStructures(division, world) {
 				skillID, ok := rt.structureStandingSkill(structure)
 				if !ok {
 					continue

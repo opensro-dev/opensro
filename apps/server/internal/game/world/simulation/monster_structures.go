@@ -101,6 +101,9 @@ StandingSiegeGuards
 
 How many fortress guards (monster.SiegeGuardTidGate) still live in a
 world's population: the fortress's guard count the guard cap compares.
+INFERENCE: a fortress flag shares the guard band but is not a guard (a
+flag item is used at war, when no guard scroll may be), so it is not
+counted.
 ================
 */
 func (s *MonsterState) StandingSiegeGuards(divisionID string, world instance.ID) int {
@@ -116,7 +119,7 @@ func (s *MonsterState) StandingSiegeGuards(divisionID string, world instance.ID)
 	}
 	standing := 0
 	for _, row := range state.instances.values() {
-		if monster.SiegeGuardTidGate(row.Ref.TidWord) && row.CurrentHP > 0 {
+		if monster.SiegeGuardTidGate(row.Ref.TidWord) && !monster.SiegeFlag(row.Ref) && row.CurrentHP > 0 {
 			standing++
 		}
 	}
@@ -433,6 +436,34 @@ func (s *MonsterState) WorldStructures(divisionID string, world instance.ID) []m
 	var out []monster.Instance
 	for _, row := range state.instances.values() {
 		if row.Ref.Structure {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+/*
+================
+WorldSiegeFlags
+
+Every fortress flag (monster.SiegeFlag) of a world's population,
+standing or fallen.
+================
+*/
+func (s *MonsterState) WorldSiegeFlags(divisionID string, world instance.ID) []monster.Instance {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return nil
+	}
+	var out []monster.Instance
+	for _, row := range state.instances.values() {
+		if monster.SiegeFlag(row.Ref) {
 			out = append(out, row)
 		}
 	}

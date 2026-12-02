@@ -43,6 +43,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/skillobject"
@@ -143,7 +144,7 @@ func (rt *Runtime) advanceFortressStructureAuras(nowMs int64) []simulation.Divis
 			if !ok {
 				continue
 			}
-			for _, structure := range rt.Monsters.WorldStructures(division, world) {
+			for _, structure := range rt.auraStructures(division, world) {
 				if structure.CurrentHP == 0 {
 					continue
 				}
@@ -180,6 +181,37 @@ func (rt *Runtime) advanceFortressStructureAuras(nowMs int64) []simulation.Divis
 		}
 	}
 	return out
+}
+
+/*
+================
+auraStructures
+
+The objects that carry a standing skill in a fortress world: its
+structures and the flags a flag item placed (siege_tablet.go).
+================
+*/
+func (rt *Runtime) auraStructures(division string, world instance.ID) []monster.Instance {
+	return append(rt.Monsters.WorldStructures(division, world), rt.Monsters.WorldSiegeFlags(division, world)...)
+}
+
+/*
+================
+structureAuraSide
+
+Whether a resident's guild stands on the structure's side: a flag's
+owner guild and its union, else the fortress's holder and its allies.
+INFERENCE: the structure skills' native target check resolves the side
+through the casting object's owner guild; a flag belongs to the guild
+that placed it, a structure to the holder.
+================
+*/
+func (rt *Runtime) structureAuraSide(division string, record fortress.Record, structure monster.Instance, guildID int64) bool {
+	owner := int64(structure.SiegeGuildID)
+	if owner == 0 {
+		return rt.fortressDefender(division, record, guildID)
+	}
+	return guildID != 0 && (guildID == owner || rt.Unions != nil && rt.Unions.Allied(division, owner, guildID))
 }
 
 /*
@@ -255,7 +287,7 @@ func (rt *Runtime) structureAuraBeneficiaries(division string, record fortress.R
 		if candidate.owner.GuildID != nil {
 			guildID = *candidate.owner.GuildID
 		}
-		if !rt.fortressDefender(division, record, guildID) {
+		if !rt.structureAuraSide(division, record, structure, guildID) {
 			continue
 		}
 		if math.Hypot(simulation.WorldDistance2D(center, candidate.pose), candidate.pose.Y-center.Y) >
