@@ -86,7 +86,7 @@ function fixture( verdict ) {
 }
 
 for ( const [name, verdict] of [ [ "absent", { absent: true } ], [ "stale", { stale: true } ] ] ) {
-	test( `a program answered ${name} files one degradation naming the program`, () => {
+	test(`a program answered ${name} files one degradation naming the program`, () => {
 		const f = fixture( verdict );
 		f.run( 2, [ FIRE ] );
 		const taken = f.resources.takeDegradations();
@@ -102,10 +102,10 @@ for ( const [name, verdict] of [ [ "absent", { absent: true } ], [ "stale", { st
 		f.run( 2, [ FIRE ] );
 		assert.equal( f.requests.length, 1, "a new world asks for it no more often (#4114)" );
 		assert.deepEqual( f.resources.takeDegradations(), [], "and files it no second time" );
-	} );
+	});
 }
 
-test( "two missing programs file one degradation each", () => {
+test("two missing programs file one degradation each", () => {
 	const f = fixture( { absent: true } );
 	f.run( 2, [ FIRE, ICE ] );
 	const taken = f.resources.takeDegradations();
@@ -118,19 +118,19 @@ test( "two missing programs file one degradation each", () => {
 		]
 	);
 	assert.ok( taken.every( row => row.code === "effect-program-missing" ) );
-} );
+});
 
-test( "a failure that may still succeed files nothing and keeps retrying", () => {
+test("a failure that may still succeed files nothing and keeps retrying", () => {
 	const f = fixture( {} );
 	f.run( 10, [ FIRE ] );
 	assert.deepEqual( f.resources.takeDegradations(), [] );
 	assert.ok( f.requests.length >= 4, `retried after each deadline (${f.requests.length} requests in 10 s)` );
 	assert.ok( f.requests.length <= 6, `but never every frame (${f.requests.length} requests in 10 s)` );
-} );
+});
 
-test( "a missing character model files no effect program report", () => {
+test("a missing character model files no effect program report", () => {
 	const f = fixture( { absent: true } );
 	f.run( 2, [ BODY ] );
 	assert.equal( f.resources.failed( BODY ), true, "the model still reads as failed" );
 	assert.deepEqual( f.resources.takeDegradations(), [] );
-} );
+});
