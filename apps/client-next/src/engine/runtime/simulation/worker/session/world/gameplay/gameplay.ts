@@ -2072,14 +2072,19 @@ useAutomaticItem
 The use gates every automatic item attempt shares (the v1.150 auto-potion
 and the port-only SRO Macro): interaction refusals, the category cooldown,
 the use target and one open inventory transaction. True when the use
-request went out.
+request went out. The macro's attempt passes throughScrollCast: its
+executor's chain (0x6910d0 → 0x6931b0 → the row readers, e.g. 0x692e00)
+tests the macro-on byte and the rows' vitals/abnormal words, never an
+in-flight cast, so a return scroll does not latch it (#5176). The dialog
+keeps the scroll latch, as before.
 ================
 	*/
 	function useAutomaticItem(
 		slot: number,
 		now: number,
 		quiet = false,
-		override?: CosItemUseContext
+		override?: CosItemUseContext,
+		throughScrollCast = false
 	): boolean {
 		// 561E57..561E6B tests the visible stall control, including the owner
 		// editing a closed stall and a visitor. Naming and network are separate windows.
@@ -2089,7 +2094,10 @@ request went out.
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if ( stallVisible || autoPotionItemMallOpen || returnScroll || shopActive || storage.state() ) {
+		if (
+			stallVisible || autoPotionItemMallOpen || (returnScroll && !throughScrollCast) ||
+			shopActive || storage.state()
+		) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
 			if ( notice && !quiet ) api.notice( notice );
 			return false;
@@ -2260,7 +2268,7 @@ refusal would otherwise repeat its notice.
 					records: [ ...cosRecords.values() ],
 					selectedGid: cosSelection.selected(),
 					revivalSlot: summonSlot
-				} );
+				}, true );
 			} else if (
 				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
 			) {
@@ -2273,9 +2281,9 @@ refusal would otherwise repeat its notice.
 					null :
 					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
 				if ( !aimed ) continue;
-				used = useAutomaticItem( slot, now, true, aimed );
+				used = useAutomaticItem( slot, now, true, aimed, true );
 			} else {
-				used = useAutomaticItem( slot, now, true );
+				used = useAutomaticItem( slot, now, true, undefined, true );
 			}
 			if ( !used ) continue;
 			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
@@ -2891,8 +2899,6 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
-			cosRefs.clear();
-			bodyRadii.clear();
 			cosItemRefs.clear();
 			cosItemCaps.clear();
 			for (
@@ -2900,14 +2906,23 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 					of (value as { refItemSnapshot?: { refObjId: number; typeFlags: number; }[]; }).refItemSnapshot ??
 						[]
 			) cosItemRefs.set( row.refObjId, row.typeFlags );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; bodyRadius?: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed object table stands, so the maps derived from it
+			// keep their rows. Rebuilding them from the absent snapshot
+			// emptied cosRefs, decodeCosRecord then dropped every re-sent
+			// COS record, and the pet lost its controls and its pickup
+			// until a full reload (#5173).
+			const refObjRows = (value as {
+				refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; bodyRadius?: number; }[] | null;
+			}).refObjSnapshot;
+			if ( Array.isArray( refObjRows ) ) {
+				cosRefs.clear();
+				bodyRadii.clear();
+				for ( const row of refObjRows ) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
+				for ( const row of refObjRows ) {
+					if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+				}
+			}
 			for (
 				const row
 					of (value as { refItemSnapshot?: { refObjId: number; nativeFields?: { maxStack?: number; }; }[]; })
