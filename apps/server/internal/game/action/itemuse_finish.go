@@ -18,6 +18,8 @@ outside-door commit lands; a refusal there leaves the item in the bag.
 package action
 
 import (
+	"math"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -150,11 +152,12 @@ func (rt *Runtime) publishItemUseVisual(character *enterworld.Character, ref *en
 spendQueuedItemUse
 
 Spend one unit of a queued use's row once its outside-door judgement
-holds, and answer the 0xB5BD success. False when the row left the slot
-in between, which leaves the result alone for the caller to refuse.
+holds, start the item's COOLTIME group, and answer the 0xB5BD success.
+False when the row left the slot in between, which leaves the result
+alone for the caller to refuse.
 ================
 */
-func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, reason string, result *OpResult) bool {
+func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, reason string, nowMs int64, result *OpResult) bool {
 	return rt.deps.Update(character, reason, func() bool {
 		rowIndex := -1
 		for index := range character.MissionInventory {
@@ -168,6 +171,13 @@ func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request w
 			return false
 		}
 		remaining := rt.consumeItemUseRow(character, rowIndex)
+		// The v1.188 use handler arms the group only once a use succeeded.
+		if group, cooltimeMs, has := nativeItemCooltime(ref); has {
+			if character.ItemGroupCooldowns == nil {
+				character.ItemGroupCooldowns = map[uint32]int64{}
+			}
+			character.ItemGroupCooldowns[group] = nowMs + cooltimeMs
+		}
 		*result = OpResult{Frames: []wire.Frame{
 			{Opcode: wire.OpItemUseResponse,
 				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
@@ -175,4 +185,22 @@ func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request w
 		result.Frames = append(result.Frames, rt.updateQuestInventory(character)...)
 		return true
 	})
+}
+
+/*
+================
+nativeItemCooltime
+
+The item's COOLTIME group and length wherever its row declares it: the
+v1.188 server's item reader scans every parameter for the declaration,
+as the client does (enterworld/itemrefs.go), and its use handler gates
+only a non-zero length. False when the row declares none.
+================
+*/
+func nativeItemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
+	duration := ref.NativeFields.Get("useCooldownDuration528")
+	if duration <= 0 || math.IsNaN(duration) || math.Trunc(duration) != duration || duration > math.MaxInt32 {
+		return 0, 0, false
+	}
+	return uint32(ref.NativeFields.Get("useCooldownGroup524")), int64(duration), true
 }
