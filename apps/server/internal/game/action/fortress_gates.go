@@ -41,9 +41,9 @@ const (
 	characterOriginalCodenameColumn       = 4
 	eventZoneIDColumn                     = 1
 	eventZoneCodenameColumn               = 2
-	// eventZoneParam1Column is the zone's type: 3 is a fortress GATE, 4 the
-	// Forgotten World OBJECT gate (the type the server's event callback
-	// tests; gate_blocking.go).
+	// eventZoneParam1Column is the zone's type: 1 is a guard TOWER, 2 a
+	// BARRICADE, 3 a fortress GATE, 4 the Forgotten World OBJECT gate (the
+	// types the server's event callback tests; gate_blocking.go).
 	eventZoneParam1Column = 4
 )
 
