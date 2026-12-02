@@ -62,7 +62,7 @@ Also:
 
 ## ✍️ 4. Write code that reads like the rest
 
-- 🎨 **id Software (Quake III) style:** a banner at the top of every file saying what it owns, a banner on every function, plain data and functions, explicit `Init` / `Shutdown` / `Frame` lifecycles, named constants for every magic number. Details and examples are in [AGENTS.md](https://github.com/opensro-dev/opensro/blob/main/AGENTS.md).
+- 🎨 **id Software (Quake III) style:** a banner at the top of every file saying what it owns, a banner on every function, plain data and functions, explicit `Init` / `Shutdown` / `Frame` lifecycles, named constants for every magic number in one block at the top of the file, and at most two levels of nesting in a function (an early return, `continue` or a helper instead). Details and examples are in [AGENTS.md](https://github.com/opensro-dev/opensro/blob/main/AGENTS.md).
 - 🧹 **Formatting:** `pnpm exec dprint fmt <path>` for JavaScript/TypeScript, `gofmt` for Go. Files are UTF-8 without a BOM, with LF line endings.
 - 🔍 **Search before you edit** (`rg`): find every caller and test of what you change, and reuse an existing helper instead of adding a second one.
 - 📏 **Files over 1000 lines** are split only at a real responsibility boundary.

@@ -118,10 +118,19 @@ Structure the code the way id did:
 - Explicit lifecycles: `Init` / `Shutdown` / `Frame` (or `Tick`) style entry
   points, owned by one module, called in a visible order.
 - One module owns each piece of state; others go through its functions.
-- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`).
+- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`):
+  masks, flags, type words, offsets, timings, sizes and limits. They sit in
+  one block at the top of the file, after the imports and before the first
+  type or function, each with a short comment and its native evidence. A
+  bare literal in a function body is limited to 0, 1, -1 and the like, where
+  the number means nothing beyond itself.
 - Few parameters. More than about four, or a list of optional callbacks,
   becomes one plain struct/object.
 - Straight-line code over clever code. Early returns over nesting.
+- At most two levels of nesting inside a function body: a loop holding an
+  `if` is the limit. Deeper code becomes an early return, a `continue`, or a
+  helper with its own banner. A closure's body counts from the enclosing
+  function.
 - Short native provenance: cite an address as evidence in a comment, name the
   value in a constant, keep long disassembly trails in `../research`.
 
