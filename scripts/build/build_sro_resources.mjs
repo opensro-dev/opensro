@@ -24,6 +24,7 @@ import {
 	writeRecordedFingerprint
 } from "./shared/resourceBuildFingerprint.mjs";
 import { buildSroResources } from "./resourceBuild.mjs";
+import { resourceBuildPosture } from "./shared/resourceBuildPosture.mjs";
 import { formatResourceBuildSummary } from "./resourceBuildSummary.mjs";
 import { beginPublication, commitPublication, ownerUnfinished } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
@@ -76,9 +77,11 @@ await withGeneratedAssetsLock( "SRO resource build", async () => {
 	// a skip can never hide a change - at worst a bare timestamp touch causes an
 	// unnecessary (and internally incremental) rebuild.
 	// An unfinished earlier run (its ledger marker) may have overwritten
-	// outputs the fingerprint recorded: never skip past it.
-	const force = process.env.SRO_FORCE_RESOURCE_BUILD === "1" || ownerUnfinished( "resource-build" );
-	const recorded = force ? null : await readRecordedFingerprint();
+	// outputs the fingerprint recorded: never skip past it. That is all
+	// it costs: the lanes it finished still replay
+	// (resourceBuildPosture.mjs).
+	const posture = resourceBuildPosture( process.env, ownerUnfinished( "resource-build" ) );
+	const recorded = posture.trustFingerprint ? await readRecordedFingerprint() : null;
 
 	if ( recorded !== null ) {
 		const current = await computeResourceBuildFingerprint();
@@ -107,8 +110,7 @@ await withGeneratedAssetsLock( "SRO resource build", async () => {
 	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane. After an unfinished
 	// run only the lanes that ran in it rerun (their running markers): the
 	// rest did not write, and replay checks their outputs.
-	const laneMemo = process.env.SRO_LANE_MEMO === "0" ? undefined : { force };
-	const results = await buildSroResources( undefined, { laneMemo } );
+	const results = await buildSroResources( undefined, { laneMemo: posture.laneMemo } );
 	await commitPublication();
 	await results.laneMemo?.commit();
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
