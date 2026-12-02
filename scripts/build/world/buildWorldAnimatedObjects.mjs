@@ -25,7 +25,7 @@ import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan, parseCharacterBsr } from "../char/formats.mjs";
 import { parseJmxResourceBsr } from "./objects/formats.mjs";
 import { dataAssetPathOnDisk, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 
 const isCli = isMainScript( import.meta.url );
 

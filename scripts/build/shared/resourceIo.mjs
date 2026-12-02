@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { uniqueStrings } from "./collections.mjs";
-import { listFiles, pathExists } from "./fsUtils.mjs";
+import { listFiles, pathExists } from "../../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "./jsonOut.mjs";
 import { stripFullLineComment } from "./textDataIo.mjs";
 import {

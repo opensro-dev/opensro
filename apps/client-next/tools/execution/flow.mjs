@@ -1,10 +1,32 @@
-import { fileURLToPath } from "node:url";
+/*
+===========================================================================
+
+flow.mjs - the client's resolved execution graph, computed and cached
+
+Resolves which function calls which, which capability each module holds
+and which timers and callbacks it stores, from the type checker's per-file
+facts (facts.mjs) and a fixed point over all of them. map.mjs checks the
+graph against execution-contract.json; the architecture tests read it too.
+
+The real client's graph is cached under temp/cache/execution-flow, keyed
+by every input, and seeded from another checkout's identical graph through
+warm-cache.mjs. A scratch tree (the tests' fixtures) is computed fresh.
+
+===========================================================================
+*/
+
 import { createHash } from "node:crypto";
-import path from "node:path";
 import fs from "node:fs";
-import { root, ts } from "./project.mjs";
-import { loadFacts } from "./execution-facts.mjs";
-import { seedExecutionGraph } from "./warm-cache.mjs";
+import path from "node:path";
+import { root, ts } from "../project.mjs";
+import { loadFacts } from "./facts.mjs";
+import { seedExecutionGraph } from "../warm-cache.mjs";
+import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
+import { listFilesSync } from "../../../../scripts/lib/fsUtils.mjs";
+
+// The analysis tools whose text keys the graph: a change to any of them
+// can change the graph it computes.
+const ANALYSIS_TOOLS = [ "flow.mjs", "facts.mjs", "../project.mjs" ];
 
 /*
 ================
@@ -34,11 +56,9 @@ export function executionFlow( base = root ) {
 	for ( const stale of fs.readdirSync( directory ) ) {
 		if ( !stale.startsWith( key ) ) fs.rmSync( path.join( directory, stale ), { force: true } );
 	}
-	// Write then rename: concurrent checks may compute the same graph at once,
-	// and a reader must never see a half-written file.
-	const temporary = `${cacheFile}.${process.pid}.tmp`;
-	fs.writeFileSync( temporary, JSON.stringify( graph ) );
-	fs.renameSync( temporary, cacheFile );
+	// Concurrent checks may compute the same graph at once; a reader must
+	// never see a half-written file (stateFile.mjs owns the rule).
+	writeStateFileSync( cacheFile, JSON.stringify( graph ) );
 	return graph;
 }
 
@@ -57,22 +77,8 @@ function executionFlowKey( base ) {
 		hash.update( "\0" );
 	};
 	for ( const file of [ "tsconfig.json", "src/engine/ownership.json" ] ) add( path.join( base, file ) );
-	const tools = path.dirname( fileURLToPath( import.meta.url ) );
-	for ( const file of [ "execution-flow.mjs", "execution-facts.mjs", "project.mjs" ] ) {
-		add( path.join( tools, file ) );
-	}
-	const walk = directory => {
-		for (
-			const entry of fs.readdirSync( directory, { withFileTypes: true } ).sort( ( a, b ) =>
-				a.name.localeCompare( b.name )
-			)
-		) {
-			const full = path.join( directory, entry.name );
-			if ( entry.isDirectory() ) walk( full );
-			else add( full );
-		}
-	};
-	walk( path.join( base, "src" ) );
+	for ( const file of ANALYSIS_TOOLS ) add( path.join( import.meta.dirname, file ) );
+	for ( const file of listFilesSync( path.join( base, "src" ) ) ) add( file );
 	return hash.digest( "hex" );
 }
 
@@ -84,7 +90,7 @@ Inclusion-based value flow. Function values, returned objects, aliases and
 parent-issued callbacks propagate to a fixed point. This is conservative:
 branches are unioned, never assumed unreachable to make a gate pass.
 
-The checker's part, each file's facts, comes from execution-facts.mjs (per
+The checker's part, each file's facts, comes from facts.mjs (per
 file, cached by type closure); the fixed point runs here over all of them.
 The real client uses the shared store; a scratch tree extracts in process.
 ================

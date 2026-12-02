@@ -46,7 +46,7 @@ test("GPU UI routes IME, focus, selection and authoritative inventory without ma
   const fpsBounds=await page.locator('#fps-chip').boundingBox();assert.ok(fpsBounds&&fpsBounds.x+fpsBounds.width<=1600-129-6,'FPS toggle stays outside the native minimap');
   assert.deepEqual(await page.evaluate(()=>['open-window:Option','open-window:Game Guide','system-restart','system-exit'].map(id=>document.querySelector(`[data-ui-id="${id}"]`)?.textContent)),['Option','Help','Restart','Exit']);
   await mkdir('temp/artifacts/native-windows',{recursive:true});await page.screenshot({path:'temp/artifacts/native-windows/system.png'});
-  await runPython(['tools/compare-native-system.py','temp/artifacts/native-windows/system.png'],{task:'Retail System window pixel comparison'});
+  await runPython(['tools/native/compare-system-window.py','temp/artifacts/native-windows/system.png'],{task:'Retail System window pixel comparison'});
   // Use a published map neighborhood; 0x5c62 has no minimap tiles.
   await page.evaluate(async()=>{const data=await (await fetch('/assets/data/skillUi.json')).json();fixture.state.gameplay={...fixture.state.gameplay,progression:{level:20,skillPoints:100,masteries:[257,258,259,273,274,275,276].map(id=>({id,level:10}))},skills:data.skills.filter(s=>s.mastery===257&&s.level===1).map(s=>s.id),quests:[],academy:{member:false,page:0,pages:0,rows:[],request:null,result:null}};});
   for(const name of ['Character','Party','Skills','Quests','Party Matching','Academy Matching','Option']){

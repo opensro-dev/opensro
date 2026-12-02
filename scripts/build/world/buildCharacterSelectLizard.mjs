@@ -26,7 +26,7 @@ import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan } from "../char/formats.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { gameRoot, publicAssetsRoot } from "./paths.mjs";
 
 const isCli = isMainScript( import.meta.url );

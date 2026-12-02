@@ -52,7 +52,7 @@ import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { dataAssetPathOnDisk, loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { splitTextDataRow } from "../shared/textDataIo.mjs";
 import {
 	clientV150ResinfoRoot,

@@ -33,7 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { containedPublicFile } from "../shared/assetPaths.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrNullSync } from "../shared/jsonOut.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";

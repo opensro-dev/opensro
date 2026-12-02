@@ -23,7 +23,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { PRECOMPRESSED_ASSET_SUFFIXES, PUBLISHED_SIDECAR_SUFFIXES } from "./shared/compressionUtils.mjs";
 import { GZIP_PRIMARY_PUBLIC_ROOTS } from "./world/constants.mjs";
 

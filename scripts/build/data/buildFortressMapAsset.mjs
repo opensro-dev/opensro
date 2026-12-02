@@ -35,7 +35,7 @@ import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { parseObjectStringIfo } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
 import { mapExtractedRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 

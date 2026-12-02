@@ -88,8 +88,6 @@ tests/browser/mob-death-motion-live.test.mjs
 tests/browser/monster-wander-spread-live.test.mjs
 tests/browser/movement-cadence.test.mjs
 tests/browser/movement-snap-live.test.mjs
-tests/browser/native-filtered-alpha.test.mjs
-tests/browser/native-flares.test.mjs
 tests/browser/native-menu-windows.test.mjs
 tests/browser/native-service-windows.test.mjs
 tests/browser/nested-particle-motion.test.mjs

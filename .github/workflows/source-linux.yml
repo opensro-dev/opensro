@@ -33,6 +33,9 @@ jobs:
     steps:
       # The base branch's gate selector: a pull request cannot narrow which
       # jobs prove it by editing the selector or the input sets it reads.
+      # fsUtils.mjs is listed at both homes (scripts/lib since #5072, before
+      # that scripts/build/shared): the base may be either, and a sparse path
+      # the base lacks is skipped.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -40,6 +43,7 @@ jobs:
             scripts/checks/changed_gates.mjs
             scripts/lib/inputSets.mjs
             scripts/data/input-sets.json
+            scripts/lib/fsUtils.mjs
             scripts/build/shared/fsUtils.mjs
             scripts/build/shared/textOrder.mjs
           sparse-checkout-cone-mode: false
@@ -79,7 +83,7 @@ jobs:
         env:
           SRO_TEST_FILE_BUDGET_MS: "20000"
           SRO_TEST_SUITE_BUDGET_MS: "300000"
-        run: node apps/client-next/tools/check.mjs --source=gates
+        run: node apps/client-next/tools/check/run.mjs --source=gates
 
   # Every runtime test file that reads no built asset (ops #335 row 1: the
   # lane ran a hand-picked 17 of 766, so the rest regressed unseen until a
@@ -102,7 +106,7 @@ jobs:
         env:
           SRO_TEST_FILE_BUDGET_MS: "20000"
           SRO_TEST_SUITE_BUDGET_MS: "300000"
-        run: node apps/client-next/tools/check.mjs --source=runtime
+        run: node apps/client-next/tools/check/run.mjs --source=runtime
 
   # The repository source policies that cover server files too. source-check
   # (check.yml) skips a server-only pull request, so without this job such a

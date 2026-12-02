@@ -35,7 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { imagePublicPath } from "../shared/cifResources.mjs";
 import { readTextDataRowsSync } from "../shared/textDataIo.mjs";
 

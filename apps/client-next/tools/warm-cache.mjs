@@ -5,14 +5,14 @@ warm-cache.mjs - one checkout pays the cold type-check, every worktree reuses it
 
 Measured 2026-11-08 (issue #2907) in a fresh worktree on this machine:
 `pnpm run typecheck` took 223 s cold and 13 s with
-temp/cache/tsc/client.tsbuildinfo present; generate-execution-map took
+temp/cache/tsc/client.tsbuildinfo present; execution/map.mjs took
 104 s cold and 1 s warm. Both caches live under the checkout's own temp/,
 so every new worktree started cold and paid minutes before its first gate.
 
 The caches are content-addressed, so they can be shared safely. tsc's
 .tsbuildinfo stores paths relative to its own location and revalidates
 every input hash before trusting it; the execution graph is stored under
-a key that hashes every input (execution-flow.mjs). This module copies
+a key that hashes every input (execution/flow.mjs). This module copies
 them between a checkout's temp/cache and one shared store,
 <main checkout>/.state/client-warm-cache:
 
@@ -42,6 +42,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { mainStatePath } from "../../../scripts/lib/generatedRoot.mjs";
+import { listFilesSync } from "../../../scripts/lib/fsUtils.mjs";
 import { root, ts } from "./project.mjs";
 
 // The tsc programs with a buildinfo under temp/cache/tsc: tsconfig.json,
@@ -90,17 +91,9 @@ export function warmCacheKey( base = root ) {
 		}
 	};
 	for ( const file of KEY_INPUT_FILES ) addFile( path.join( base, file ) );
-	const walk = directory => {
-		if ( !fs.existsSync( directory ) ) return;
-		const entries = fs.readdirSync( directory, { withFileTypes: true } )
-			.sort( ( a, b ) => a.name.localeCompare( b.name ) );
-		for ( const entry of entries ) {
-			const full = path.join( directory, entry.name );
-			if ( entry.isDirectory() ) walk( full );
-			else if ( entry.isFile() ) addFile( full );
-		}
-	};
-	for ( const directory of KEY_INPUT_DIRS ) walk( path.join( base, directory ) );
+	for ( const directory of KEY_INPUT_DIRS ) {
+		for ( const file of listFilesSync( path.join( base, directory ), { missing: "empty" } ) ) addFile( file );
+	}
 	return hash.digest( "hex" );
 }
 
@@ -127,7 +120,7 @@ linkAtomically
 copyAtomically for a file nobody writes in place: a hard link, so a
 worktree's execution graphs (about 0.6 GB on 2026-12-02) are one file
 with the store's, not a second copy per worktree. Safe only because
-execution-flow.mjs writes a graph to a temporary and renames it over the
+execution/flow.mjs writes a graph to a temporary and renames it over the
 old one, which replaces the link instead of writing through it; a
 .tsbuildinfo, which tsc rewrites in place, is always copied. Falls back
 to a copy where a link is refused (another volume, a file system without

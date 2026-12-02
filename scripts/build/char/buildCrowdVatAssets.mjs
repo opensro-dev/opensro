@@ -16,7 +16,7 @@ import { Logger } from "@babylonjs/core/Misc/logger.js";
 import fs from "node:fs";
 import { normalizePublicPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { readJsonOrNullSync } from "../shared/jsonOut.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

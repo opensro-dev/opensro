@@ -22,7 +22,7 @@ import path from "node:path";
 
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
 import { livePackFiles } from "./assetPackLiveSet.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 
 const PACK_ARTIFACT = /\.bin(?:\.zst)?$/iu;
 

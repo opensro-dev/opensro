@@ -5,7 +5,7 @@ import path from "node:path";
 import { readFile, unlink } from "node:fs/promises";
 
 import { PRECOMPRESSED_ASSET_SUFFIXES } from "../shared/compressionUtils.mjs";
-import { listFiles } from "../shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { normalizePublicPath } from "../shared/assetPaths.mjs";
 import { readJsonOrNullSync, writeJsonIfChanged } from "../shared/jsonOut.mjs";

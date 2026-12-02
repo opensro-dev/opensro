@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { extractedRoot, imageSourceRoot } from "../world/paths.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
-import { isMainScript } from "./fsUtils.mjs";
+import { isMainScript } from "../../lib/fsUtils.mjs";
 import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
 import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
