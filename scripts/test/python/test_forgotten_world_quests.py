@@ -36,13 +36,17 @@ PROJECTED, PENDING, SKILL_POINT_QUESTS = 79, 19, 15
 # One quest's calls: start condition, NPC, settings, menu, then the
 # missions given.
 # ================
-def chunk(code, missions, start="NPC_START", end="NPC_END", extra=()):
+def chunk(code, missions, start="NPC_START", end="NPC_END", extra=(), daily=False):
 	menu = ["BASIC_MENUSTRING_GREETING", "SN_NPC_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", f"SN_TALK_{code}_01",
 		"BASIC_MENUSTRING_AT_ACCEPT", f"SN_TALK_{code}_02", "BASIC_MENUSTRING_AT_DENY", f"SN_TALK_{code}_03",
 		"BASIC_MENUSTRING_NOT_ACHIEVED", f"SN_TALK_{code}_04"]
+	if daily:
+		menu += ["BASIC_MENUSTRING_COUNT_LIMIT", f"SN_TALK_{code}_08"]
 	calls = [["LuaGetQuestID", code], ["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 90, 71],
 		["LuaSetStartMethod", 1, 1, start], ["LuaInsertMissionOrCompleteNpc", end], ["LuaSetAchievementLimit", 1],
 		["LuaSetDivideType", 5], ["LuaSetMissionDataSize", QUEST, len(missions)]]
+	if daily:
+		calls.append(["LuaSetRealTime"])
 	calls += list(missions) + list(extra)
 	calls.append(["InsertQuestMenuStringList", start, len(menu) // 2] + menu)
 	calls.append(["InsertQuestMenuStringList", end, 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_QS",
@@ -124,6 +128,17 @@ class ProjectionTest(unittest.TestCase):
 		self.assertEqual([(m["ContentsSymbol"], m["KillCount"]) for m in spec["Objectives"]], [("SN_CON_0", 8), ("SN_CON_1", 1)])
 
 	# ================
+	# test_a_real_time_quest_is_a_daily_with_its_limit_line
+	# ================
+	def test_a_real_time_quest_is_a_daily_with_its_limit_line(self):
+		spec = self.project("QNO_FW_T_8", [kill(0, ["MOB_A"], 3)], daily=True)
+		self.assertEqual(spec["DailyReset"], True)
+		self.assertEqual(spec["CountLimitSymbol"], "SN_TALK_QNO_FW_T_8_08")
+		plain = self.project("QNO_FW_T_9", [kill(0, ["MOB_A"], 3)])
+		self.assertNotIn("DailyReset", plain)
+		self.assertNotIn("CountLimitSymbol", plain)
+
+	# ================
 	# test_a_dependency_becomes_a_required_quest
 	# ================
 	def test_a_dependency_becomes_a_required_quest(self):
@@ -179,6 +194,13 @@ class CommittedCatalogTest(unittest.TestCase):
 		self.assertEqual(sum(reason == "reward skillPoints" for reason in audit.values()), SKILL_POINT_QUESTS)
 		for spec in specs:
 			self.assertEqual((spec["DivideType"], spec["MaxCompletions"]), (5, 1), spec["Codename"])
+		# The LuaSetRealTime quests are the dailies (#4933 slice 3), each
+		# with its count-limit line: 52 in the snapshot, 42 projected (the
+		# rest wait in the audit and project as dailies when they land).
+		dailies = [spec for spec in specs if spec.get("DailyReset")]
+		self.assertEqual(len(dailies), 42)
+		for spec in dailies:
+			self.assertIn("CountLimitSymbol", spec, spec["Codename"])
 
 
 # ================

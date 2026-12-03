@@ -315,7 +315,7 @@ offer's place (the class's offer condition).
 */
 func (rt *Runtime) easteu21NoPartyOption(c *enterworld.Character, def *Definition, npcCodename string, level int64) (NpcOption, bool) {
 	if def.Codename != easteu21QuestCodename || admissionLevel(def) > level ||
-		!canAcceptAgain(c, def) || !prerequisitesMet(c, def) ||
+		!rt.canAcceptAgain(c, def) || !prerequisitesMet(c, def) ||
 		!rt.calendarAvailable(def, false) || !questNpcMatches(def, def.StartNpcCodename, npcCodename) ||
 		rt.easteu21SharedParty(c) {
 		return NpcOption{}, false
@@ -328,14 +328,13 @@ func (rt *Runtime) easteu21NoPartyOption(c *enterworld.Character, def *Definitio
 easteu21GrantedToday
 
 Whether a Call was already granted (at acceptance or by re-grant) on
-the current calendar day: the persisted quest-supply day under this
-quest's reference id (capture supplies never read this quest's entry -
-it has no supply row).
+the current calendar day: the daily owner's quest-supply day under
+this quest's reference id (daily.go; capture supplies never read this
+quest's entry - it has no supply row).
 ================
 */
 func (rt *Runtime) easteu21GrantedToday(c *enterworld.Character, def *Definition) bool {
-	state, exists := c.QuestSupplies[def.RefID]
-	return exists && state.Day == rt.CalendarNow().Day
+	return rt.supplyDaySpent(c, def.RefID)
 }
 
 /*
@@ -351,7 +350,6 @@ func (rt *Runtime) easteu21GrantCall(c *enterworld.Character, def *Definition) e
 		return fmt.Errorf("quest inventory owner unavailable")
 	}
 	var refusal error
-	day := rt.CalendarNow().Day
 	changed := rt.deps.Update(c, "easteu21-grant", func() bool {
 		if c == nil || c.DeletePending || activeQuestIndex(c, def.RefID) < 0 {
 			refusal = fmt.Errorf("quest %s is not active", easteu21QuestCodename)
@@ -366,7 +364,7 @@ func (rt *Runtime) easteu21GrantCall(c *enterworld.Character, def *Definition) e
 			return false
 		}
 		c.MissionInventory = rows
-		setCaptureSupply(c, def.RefID, day, false)
+		rt.stampSupplyDay(c, def.RefID)
 		return true
 	})
 	if refusal != nil {
@@ -439,7 +437,7 @@ the grant). Called from the quest acceptance composition.
 ================
 */
 func (rt *Runtime) stampEasteu21Acceptance(c *enterworld.Character, def *Definition) {
-	setCaptureSupply(c, def.RefID, rt.CalendarNow().Day, false)
+	rt.stampSupplyDay(c, def.RefID)
 }
 
 /*

@@ -323,7 +323,7 @@ place (the class's offer condition).
 */
 func (rt *Runtime) ivy3NoPartyOption(c *enterworld.Character, def *Definition, npcCodename string, level int64) (NpcOption, bool) {
 	if def.Codename != ivy3QuestCodename || admissionLevel(def) > level ||
-		!canAcceptAgain(c, def) || !prerequisitesMet(c, def) ||
+		!rt.canAcceptAgain(c, def) || !prerequisitesMet(c, def) ||
 		!rt.calendarAvailable(def, false) || !questNpcMatches(def, def.StartNpcCodename, npcCodename) ||
 		rt.ivy3SharedParty(c) {
 		return NpcOption{}, false
@@ -336,14 +336,13 @@ func (rt *Runtime) ivy3NoPartyOption(c *enterworld.Character, def *Definition, n
 ivy3GrantedToday
 
 Whether Horns were already granted (at acceptance or by re-grant) on
-the current calendar day: the persisted quest-supply day under this
-quest's reference id (capture supplies never read this quest's
-entry - it has no supply row).
+the current calendar day: the daily owner's quest-supply day under
+this quest's reference id (daily.go; capture supplies never read this
+quest's entry - it has no supply row).
 ================
 */
 func (rt *Runtime) ivy3GrantedToday(c *enterworld.Character, def *Definition) bool {
-	state, exists := c.QuestSupplies[def.RefID]
-	return exists && state.Day == rt.CalendarNow().Day
+	return rt.supplyDaySpent(c, def.RefID)
 }
 
 /*
@@ -359,7 +358,6 @@ func (rt *Runtime) ivy3GrantHorns(c *enterworld.Character, def *Definition) erro
 		return fmt.Errorf("quest inventory owner unavailable")
 	}
 	var refusal error
-	day := rt.CalendarNow().Day
 	changed := rt.deps.Update(c, "ivy3-grant", func() bool {
 		if c == nil || c.DeletePending || activeQuestIndex(c, def.RefID) < 0 {
 			refusal = fmt.Errorf("quest %s is not active", ivy3QuestCodename)
@@ -374,7 +372,7 @@ func (rt *Runtime) ivy3GrantHorns(c *enterworld.Character, def *Definition) erro
 			return false
 		}
 		c.MissionInventory = rows
-		setCaptureSupply(c, def.RefID, day, false)
+		rt.stampSupplyDay(c, def.RefID)
 		return true
 	})
 	if refusal != nil {
@@ -454,7 +452,7 @@ the grant). Called from the quest acceptance composition.
 ================
 */
 func (rt *Runtime) stampIvy3Acceptance(c *enterworld.Character, def *Definition) {
-	setCaptureSupply(c, def.RefID, rt.CalendarNow().Day, false)
+	rt.stampSupplyDay(c, def.RefID)
 }
 
 /*

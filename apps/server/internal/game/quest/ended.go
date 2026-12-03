@@ -69,7 +69,7 @@ The native talk offers a quest only in state 4: not active, not used up,
 prerequisites met. Level and country gate it as StartQuest does.
 ================
 */
-func offerAvailable(c *enterworld.Character, def *Definition) bool {
+func (rt *Runtime) offerAvailable(c *enterworld.Character, def *Definition) bool {
 	level := int64(1)
 	if c.Level != nil {
 		level = *c.Level
@@ -77,7 +77,7 @@ func offerAvailable(c *enterworld.Character, def *Definition) bool {
 	if level < admissionLevel(def) || (def.CountryByte != 3 && int(def.CountryByte) != enterworld.NativeCountryByte9C(c)) {
 		return false
 	}
-	return activeQuestIndex(c, def.RefID) < 0 && canAcceptAgain(c, def) && prerequisitesMet(c, def)
+	return activeQuestIndex(c, def.RefID) < 0 && rt.canAcceptAgain(c, def) && prerequisitesMet(c, def)
 }
 
 /*
@@ -101,7 +101,7 @@ func (rt *Runtime) endOnAccept(character *enterworld.Character, def *Definition,
 		return
 	}
 	rt.deps.Update(character, "quest-accept-ends", func() bool {
-		if character.DeletePending || !offerAvailable(character, def) {
+		if character.DeletePending || !rt.offerAvailable(character, def) {
 			return false
 		}
 		return markQuestsEnded(character, ids)
@@ -127,7 +127,7 @@ func (rt *Runtime) RefuseQuestOffer(character *enterworld.Character, codename st
 	var refusal error
 	settled := false
 	changed := rt.deps.Update(character, "quest-refuse", func() bool {
-		if character.DeletePending || !offerAvailable(character, def) {
+		if character.DeletePending || !rt.offerAvailable(character, def) {
 			refusal = fmt.Errorf("quest refuse: %s is not on offer", codename)
 			return false
 		}

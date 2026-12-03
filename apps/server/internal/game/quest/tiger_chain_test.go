@@ -49,30 +49,31 @@ func TestTigerChainHeadsLoadAndGate(t *testing.T) {
 		t.Fatalf("SPECIAL_2 prerequisites = %v, want [48]", special2.RequiredQuestIDs)
 	}
 
+	rt := &Runtime{}
 	c := questCharacter()
 	level := int64(30)
 	c.Level = &level
-	if !offerAvailable(c, general1) {
+	if !rt.offerAvailable(c, general1) {
 		t.Fatal("GENARAL_1 not offered to a fresh level-30 character")
 	}
-	if offerAvailable(c, general2) {
+	if rt.offerAvailable(c, general2) {
 		t.Fatal("GENARAL_2 offered before GENARAL_1 completion")
 	}
-	if offerAvailable(c, special2) {
+	if rt.offerAvailable(c, special2) {
 		t.Fatal("SPECIAL_2 offered before SPECIAL_1 completion")
 	}
 	c.CompletedQuestIds = append(c.CompletedQuestIds, 57, 48)
 	c.QuestCompletionCounts = map[uint32]uint32{57: 1, 48: 1}
-	if !offerAvailable(c, general2) {
+	if !rt.offerAvailable(c, general2) {
 		t.Fatal("GENARAL_2 not offered after GENARAL_1 completion")
 	}
-	if !offerAvailable(c, special2) {
+	if !rt.offerAvailable(c, special2) {
 		t.Fatal("SPECIAL_2 not offered after SPECIAL_1 completion")
 	}
 	// SPECIAL_2 pays out twice (achievement limit 2), never a third time.
 	c.CompletedQuestIds = append(c.CompletedQuestIds, 61)
 	c.QuestCompletionCounts[61] = 2
-	if offerAvailable(c, special2) {
+	if rt.offerAvailable(c, special2) {
 		t.Fatal("SPECIAL_2 offered after its two completions")
 	}
 }
