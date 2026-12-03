@@ -15,7 +15,8 @@ its on-disk spelling, because the table names it with authored case.
 
 import { readFile } from "node:fs/promises";
 import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { gameImagePng } from "../../textures/gameImages.mjs";
+import { gameImageTexture } from "../../textures/gameImages.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../../shared/assetPaths.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import path from "node:path";
 import { imagePublicRoot, publicRoot, toHex16 } from "../paths.mjs";
@@ -52,9 +53,9 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 
 	// Publish only tiles whose target is missing or stale: unconditionally rewriting
 	// all ~3.3k tiles refreshed their mtimes every run, defeating downstream hash
-	// caches. A block-compressed retail DDJ (DXT1, 3326 of 3331) ships its own
-	// blocks as an NTX1 .texture, bit-exact with the PNG the converter decoded
-	// from it and a third of its size; the rest keep the converted PNG.
+	// caches. Every tile ships as an NTX1 .texture: a block-compressed retail
+	// DDJ (DXT1, 3326 of 3331) with its authored blocks, the rest with their
+	// own surface (gameImageTexture).
 	const tree = buildGameTree();
 	await mapWithConcurrency( tiles, 16, async ( tile ) => {
 		// Fresh only when the published bytes are exactly what this code
@@ -62,7 +63,7 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 		const source = await tree.read( tile.gamePath );
 		const bytes = tile.block ?
 			authoredBlockContainer( source, tile.gamePath ) :
-			await gameImagePng( tile.gamePath, tree );
+			gameImageTexture( tile.gamePath, tree );
 		const published = await readFile( tile.targetPath ).catch( () => null );
 		if ( published?.equals( bytes ) ) {
 			claimPublicFile( tile.targetPath );
@@ -93,7 +94,7 @@ export async function retailMinimapArt( tiles, tree = buildGameTree() ) {
 			);
 		}
 	}
-	// A tile ships as .texture or .png; the retail inventory compares bases.
+	// The retail inventory compares names without their file type.
 	const converted = new Map(
 		tiles.map( tile => [ tile.publicPath.replace( /\.[a-z]+$/i, "" ).toLowerCase(), tile ] )
 	);
@@ -186,7 +187,7 @@ async function listConvertedMinimapImages( directoryName ) {
 		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, ".png" );
 		const ddj = await tree.read( gamePath );
 		const block = probeBlockDdsPayload( ddj.subarray( DDJ_HEADER_BYTES ) ) === "dxt1";
-		const publishedPath = block ? relativePath.replace( /\.png$/i, ".texture" ) : relativePath;
+		const publishedPath = relativePath.replace( /\.png$/i, NATIVE_IMAGE_SUFFIX );
 		const parsedNormalTile = directoryName === "minimap" ? parseMissionMinimapTileName( relativePath ) : undefined;
 		const parsedDungeonTile = directoryName === "minimap_d" ?
 			parseMissionDungeonMinimapTileName( relativePath ) :
