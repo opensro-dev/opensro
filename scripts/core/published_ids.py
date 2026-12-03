@@ -138,17 +138,41 @@ def stop_recording() -> list[list]:
 # The answers the pin gives now to the questions a step asked (the rows
 # stop_recording gave): equal keys mean every answer the step used is
 # the same. None when it read the whole pin: its step keys by the file.
+# One view a space for the whole call: a view a row read the pin file
+# again and inverted it for every holder asked, 48 of explain's 66 s on
+# the release staging (#5204 item 12). One call reads one pin, so
+# nothing it keeps can go stale.
 # ================
 def observation_key(rows) -> str | None:
 	if any(kind in WHOLE_KINDS for _, kind, _ in rows):
 		return None
 	digest = hashlib.sha256()
+	views: dict[str, PinView] = {}
 	for space, kind, argument in rows:
-		view = PinView(merged_pin(tuple(space.split(","))), None)
-		answer = {"code": lambda: view.get(argument), "holder": lambda: view.holder(argument),
-			"top": view.top, "any": lambda: bool(view), "below": lambda: view.below(argument)}[kind]()
+		if space not in views:
+			views[space] = PinView(merged_pin(tuple(space.split(","))), None)
+		answer = pin_answer(views[space], kind, argument)
 		digest.update(json.dumps([space, kind, argument, answer]).encode("utf-8") + b"\n")
 	return digest.hexdigest()
+
+
+# ================
+# pin_answer
+#
+# What one recorded question (kind, argument) answers of a view now.
+# ================
+def pin_answer(view: PinView, kind: str, argument):
+	if kind == "code":
+		return view.get(argument)
+	if kind == "holder":
+		return view.holder(argument)
+	if kind == "top":
+		return view.top()
+	if kind == "any":
+		return bool(view)
+	if kind == "below":
+		return view.below(argument)
+	raise KeyError(kind)
 
 
 # ================

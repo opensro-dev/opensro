@@ -220,7 +220,7 @@
 		{
 			"buckets": {
 				"event": {
-					"reads": 2,
+					"reads": 3,
 					"writes": 1
 				},
 				"step": {
@@ -401,6 +401,10 @@
 					"reads": 0,
 					"writes": 1
 				},
+				"step": {
+					"reads": 4,
+					"writes": 0
+				},
 				"updateAudioDraft": {
 					"reads": 1,
 					"writes": 1
@@ -466,6 +470,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "beginnerDraft",
@@ -538,6 +546,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 2,
+					"writes": 0
 				}
 			},
 			"name": "bindingDraft",
@@ -556,6 +568,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "bindingScroll",
@@ -578,6 +594,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "bindingSelected",
@@ -830,6 +850,10 @@
 					"writes": 0
 				},
 				"panel:System": {
+					"reads": 1,
+					"writes": 0
+				},
+				"stallNetworkV1696Window": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1813,6 +1837,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window#anon3": {
+					"reads": 1,
+					"writes": 0
+				},
 				"stallNetworkWindow": {
 					"reads": 2,
 					"writes": 0
@@ -1825,39 +1853,39 @@
 					"reads": 77,
 					"writes": 65
 				},
-				"step#anon113": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon275": {
+				"step#anon277": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon314": {
+				"step#anon316": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon319": {
+				"step#anon321": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon331": {
+				"step#anon333": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon379": {
+				"step#anon381": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon382": {
+				"step#anon384": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon383": {
+				"step#anon385": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon424": {
+				"step#anon426": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2078,7 +2106,7 @@
 					"writes": 1
 				},
 				"panel:COS inventory": {
-					"reads": 13,
+					"reads": 14,
 					"writes": 3
 				},
 				"panel:Shop": {
@@ -2309,7 +2337,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 84
+					"writes": 87
 				},
 				"executeAction": {
 					"reads": 0,
@@ -2589,7 +2617,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 98
+					"writes": 99
 				},
 				"structure": {
 					"reads": 0,
@@ -2877,7 +2905,7 @@
 					"reads": 6,
 					"writes": 4
 				},
-				"event#anon100": {
+				"event#anon101": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -3835,7 +3863,7 @@
 					"reads": 15,
 					"writes": 2
 				},
-				"step#anon409": {
+				"step#anon411": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4381,6 +4409,10 @@
 					"reads": 0,
 					"writes": 1
 				},
+				"step": {
+					"reads": 1,
+					"writes": 0
+				},
 				"submit": {
 					"reads": 1,
 					"writes": 1
@@ -4420,6 +4452,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 2,
+					"writes": 1
 				}
 			},
 			"name": "optionTab",
@@ -4443,7 +4479,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon216": {
+				"step#anon218": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4630,7 +4666,7 @@
 					"writes": 0
 				},
 				"panel:Option": {
-					"reads": 7,
+					"reads": 8,
 					"writes": 0
 				},
 				"panel:Party": {
@@ -4727,7 +4763,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon275": {
+				"step#anon277": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5205,7 +5241,7 @@
 					"reads": 100,
 					"writes": 2
 				},
-				"step#anon113": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5671,7 +5707,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon113": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5859,7 +5895,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon113": {
+				"step#anon115": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5973,7 +6009,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon111": {
+				"step#anon113": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6479,7 +6515,7 @@
 				},
 				"option": {
 					"reads": 1,
-					"writes": 2
+					"writes": 3
 				},
 				"setPanel": {
 					"reads": 1,
@@ -6497,7 +6533,7 @@
 				},
 				"option": {
 					"reads": 1,
-					"writes": 2
+					"writes": 3
 				},
 				"panel:Option": {
 					"reads": 2,
@@ -6506,6 +6542,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "sightDraft",
@@ -6803,6 +6843,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window": {
+					"reads": 0,
+					"writes": 1
+				},
 				"stallNetworkWindow": {
 					"reads": 0,
 					"writes": 1
@@ -6951,6 +6995,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"event": {
+					"reads": 1,
+					"writes": 0
+				},
 				"gachaInput": {
 					"reads": 1,
 					"writes": 0
@@ -6965,6 +7013,10 @@
 				},
 				"stall": {
 					"reads": 2,
+					"writes": 0
+				},
+				"stallNetworkV1696Window": {
+					"reads": 1,
 					"writes": 0
 				},
 				"stallNetworkWindow": {
@@ -7014,6 +7066,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "videoCombo",
@@ -7036,6 +7092,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 3,
+					"writes": 0
 				}
 			},
 			"name": "videoDraft",
@@ -7054,6 +7114,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "videoScroll",
@@ -7166,10 +7230,10 @@
 					"writes": 0
 				},
 				"event": {
-					"reads": 54,
+					"reads": 59,
 					"writes": 0
 				},
-				"event#anon35": {
+				"event#anon36": {
 					"reads": 3,
 					"writes": 0
 				},
@@ -7306,7 +7370,7 @@
 					"writes": 0
 				},
 				"main": {
-					"reads": 5,
+					"reads": 9,
 					"writes": 0
 				},
 				"mall": {
@@ -7334,7 +7398,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 29,
+					"reads": 30,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -7394,7 +7458,7 @@
 					"writes": 0
 				},
 				"persistWindowPositions": {
-					"reads": 9,
+					"reads": 11,
 					"writes": 0
 				},
 				"pet": {
@@ -11005,6 +11069,12 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "npc-gate-pulley:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "npc-gate-row:"
 		},
 		{
@@ -12853,7 +12923,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 286,
-		"routes": 873,
+		"routes": 874,
 		"sharedFields": 231
 	}
 }

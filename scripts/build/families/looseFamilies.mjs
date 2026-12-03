@@ -40,7 +40,7 @@ import { buildFortressMapAsset } from "../data/buildFortressMapAsset.mjs";
 import { buildUniqueNestsAsset } from "../data/buildUniqueNestsAsset.mjs";
 import { parseWeatherEvents } from "../char/weatherEvents.mjs";
 import { buildEffectProgramsAsset } from "../effects/buildEffectPrograms.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
+import { packedJsonSource } from "../assetPacks.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
 import {
@@ -79,7 +79,6 @@ import {
 } from "../world/assets/copySkyImages.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
-import { WORLD_GZIP_LEVEL } from "../world/constants.mjs";
 import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
 import {
@@ -124,8 +123,6 @@ const DDPF_FOURCC = 0x4;
 const RGB16_LAYOUTS = [ [ 0x7c00, 0x8000 ], [ 0xf800, 0 ] ];
 const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
-// Lighter sidecar levels for the large world files these families rewrite.
-const WORLD_SIDECAR_LEVELS = { gzipLevel: WORLD_GZIP_LEVEL };
 const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
 const SKILL_MASTERY_DATA = "/assets/data/skillmasterydata.json.gz";
 
@@ -189,30 +186,26 @@ async function publishImages( references ) {
 registerSprites
 
 Code-selected CIF art must stay in the shared sprite catalog, or the client
-draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs). The
-browser is served the catalog's precompressed sidecars, so they follow a
-rewrite.
+draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs).
 ================
 */
 async function registerSprites( references ) {
 	const catalog = await readPublicJson( SPRITE_CATALOG );
 	for ( const reference of references ) await registerSpriteResource( catalog, reference );
-	if ( await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog ) ) {
-		await refreshPrecompressedSidecars( [ publicFile( SPRITE_CATALOG ) ] );
-	}
+	await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog );
 }
 
 /*
 ================
 packedJson
 
-Refreshes stale sidecars of loose JSON records and returns the .json.gz
-members the packs hold for them.
+The loose JSON records themselves: the packs derive each .json.gz
+member from the raw file at pack time, so a family's file list names
+the source.
 ================
 */
 async function packedJson( publicPaths ) {
-	await refreshPrecompressedSidecars( publicPaths.map( publicFile ), { onlyWhenStale: true } );
-	return publicPaths.map( publicPath => publicPath + ".gz" );
+	return publicPaths;
 }
 
 /*
@@ -255,7 +248,15 @@ full build left it.
 */
 function packedRepresentations( index, publicPaths ) {
 	const packed = new Set( indexedPaths( index ) );
-	return publicPaths.flatMap( logical => [ logical, logical + ".gz" ].filter( path => packed.has( path ) ) );
+	// The pack input for each representation the index holds is its loose
+	// source: a derived .json.gz member reads its raw .json; a
+	// gzip-primary member is its own source.
+	return publicPaths.flatMap( logical => {
+		const sources = [];
+		if ( packed.has( logical ) ) sources.push( logical );
+		if ( packed.has( logical + ".gz" ) ) sources.push( packedJsonSource( logical + ".gz" ) );
+		return sources;
+	} );
 }
 
 /*
@@ -277,21 +278,18 @@ Rewrites the sky block of every published world file through update( sky,
 world, file ), which returns true when it changed it. The whole set is
 validated (update may throw) before any file is replaced. Returns the world
 files carrying a sky, changed or not, so an interrupted run is repaired by
-refreshing their sidecars too.
+republishing them on the next run.
 
 Six of 12,523 world files carry a sky. worldSkyFiles finds them by content
 hash instead of reading 3.7 GB per call, and only they are parsed.
 ================
 */
 async function rewriteWorldSkies( update ) {
-	const changes = [], published = [], raw = [];
+	const changes = [], published = [];
 	for ( const { file, bytes, gzipPrimary } of await worldSkyFiles( WORLD_ROOT ) ) {
 		const value = JSON.parse( bytes.toString( "utf8" ) );
 		if ( !value.sky ) continue;
 		published.push( file );
-		// A gzip-only bundle (constants.mjs isGzipPrimaryJson) is its .gz:
-		// no raw file to keep, no sidecar to refresh.
-		if ( !gzipPrimary ) raw.push( file );
 		if ( update( value.sky, value, file ) ) changes.push( { file, gzipPrimary, json: JSON.stringify( value ) } );
 	}
 	for ( const { file, gzipPrimary, json } of changes ) {
@@ -299,7 +297,6 @@ async function rewriteWorldSkies( update ) {
 		if ( gzipPrimary ) await writeGzipPrimaryBytes( file, publishedGzipJson( bytes ) );
 		else await publishBytesAtomically( file, bytes );
 	}
-	await refreshPrecompressedSidecars( raw, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
 	return { changed: changes.length, published: published.map( toPublic ) };
 }
 
@@ -343,7 +340,6 @@ async function produceEntityBsr( flags ) {
 		manifests.push( "/assets/npc/animation-catalog.json" );
 	}
 	const dependencies = [ ...new Set( manifests ) ];
-	await refreshPrecompressedSidecars( dependencies.map( publicFile ), { onlyWhenStale: true } );
 	const json = dependencies.filter( url => url.endsWith( ".json" ) );
 	const other = [
 		...new Set( [
@@ -352,7 +348,7 @@ async function produceEntityBsr( flags ) {
 		] )
 	];
 	return {
-		files: [ ...other, ...json.map( url => url + ".gz" ) ],
+		files: [ ...other, ...json ],
 		json,
 		other,
 		note: flags.has( "--rebuilt-npc" ) ?
@@ -365,19 +361,14 @@ async function produceEntityBsr( flags ) {
 ================
 entityBsrPackFiles
 
-Preserve and refresh every existing logical representation. VAT JSON was
-originally packed without gzip; refreshing only its sidecar would leave a
-client requesting the plain path on the old bytes.
+Every JSON record republishes from its raw file: the pack derives the
+.json.gz member and the plain path resolves to that member, so no
+representation can keep old bytes (the stale-sidecar failure listing
+both spellings once guarded against).
 ================
 */
 function entityBsrPackFiles( output, index ) {
-	const existing = new Set( indexedPaths( index ) );
-	return [
-		...new Set( [
-			...output.other,
-			...output.json.flatMap( url => existing.has( url ) ? [ url, url + ".gz" ] : [ url + ".gz" ] )
-		] )
-	];
+	return [ ...new Set( [ ...output.other, ...output.json ] ) ];
 }
 
 /*
@@ -401,13 +392,13 @@ async function produceSlotEffects() {
 ================
 slotEffectPackFiles
 
-Republish whichever catalog representations the index owns, both when both
-are packed, so the publication owner keeps their original groups.
+Republish the sprite catalog from its raw file (the pack derives its
+member) beside the sheets the run produced, so the publication owner
+keeps its original group.
 ================
 */
 function slotEffectPackFiles( output, index ) {
-	const catalog = indexedPaths( index ).filter( path => path === SPRITE_CATALOG || path === SPRITE_CATALOG + ".gz" );
-	return [ ...output.sheets, ...(catalog.length ? catalog : [ SPRITE_CATALOG ]) ];
+	return [ ...output.sheets, SPRITE_CATALOG ];
 }
 
 /*
@@ -488,21 +479,13 @@ export const LOOSE_FAMILIES = {
 			completeItemText( catalog.entries );
 			await writeJsonIfChanged( publicFile( names ), catalog );
 			const manifest = "/assets/itemdrop/manifest.json", presentation = "/assets/data/missionPresentation.json";
-			await refreshPrecompressedSidecars( [
-				publicFile( manifest ),
-				publicFile( presentation ),
-				publicFile( names )
-			] );
 			const drops = await readPublicJson( manifest );
 			return {
 				files: [
 					...icons,
 					manifest,
-					manifest + ".gz",
 					presentation,
-					presentation + ".gz",
 					names,
-					names + ".gz",
 					...Object.values( drops.models ).map( row => row.glb )
 				]
 			};
@@ -541,9 +524,9 @@ export const LOOSE_FAMILIES = {
 			await buildSkillDataAsset();
 			return {
 				files: [
-					"/assets/data/skillData.json.gz",
-					"/assets/data/skillAudioData.json.gz",
-					"/assets/data/characterActionData.json.gz"
+					"/assets/data/skillData.json",
+					"/assets/data/skillAudioData.json",
+					"/assets/data/characterActionData.json"
 				]
 			};
 		}
@@ -762,17 +745,12 @@ export const LOOSE_FAMILIES = {
 			} finally {
 				await store.shutdown();
 			}
-			// The region bundles are their .json.gz alone; only the manifest
-			// keeps a raw file with a sidecar.
-			await refreshPrecompressedSidecars( [ result.manifestFile ], {
-				onlyWhenStale: true,
-				...WORLD_SIDECAR_LEVELS
-			} );
+			// The region bundles are their .json.gz alone (gzip-primary);
+			// the manifest packs from its raw file.
 			const manifest = toPublic( result.manifestFile );
 			return {
 				files: [
 					manifest,
-					manifest + ".gz",
 					...result.files.map( file => toPublic( file ) + ".gz" ),
 					...result.textures
 				],
@@ -929,9 +907,8 @@ export const LOOSE_FAMILIES = {
 			await publishBytesAtomically( npcPath, Buffer.from( JSON.stringify( npc ) ), {
 				logLabel: "weather event metadata"
 			} );
-			await refreshPrecompressedSidecars( [ npcPath ], { onlyWhenStale: true } );
 			const sounds = await buildWeatherSoundResources();
-			return { files: [ "/assets/npc/manifest.json.gz", ...sounds ] };
+			return { files: [ "/assets/npc/manifest.json", ...sounds ] };
 		}
 	}
 };

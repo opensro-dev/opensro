@@ -9,6 +9,9 @@ import test from "node:test";
 
 import { ASSET_PACK_MAGIC, buildAssetPacks, listPublicAssetFiles } from "../../build/assetPacks.mjs";
 import { minifyJsonBytes, optimizeJsonAssets } from "../../build/jsonAssetCompression.mjs";
+import { publishedGzipJson } from "../../build/shared/compressionUtils.mjs";
+import { sha256Hex } from "../../build/shared/hash.mjs";
+import { openJsonMemberGzip } from "../../build/shared/jsonMemberGzip.mjs";
 import { decodeStoredMember, parsePackHeader, storedMemberBytes } from "../../build/shared/packFormat.mjs";
 import { buildUiImagePreloadManifest } from "../../build/uiImagePreload.mjs";
 
@@ -35,7 +38,7 @@ test("minifyJsonBytes removes only whitespace outside JSON strings", () => {
 	assert.deepEqual( JSON.parse( minified ), JSON.parse( source.toString( "utf8" ) ) );
 });
 
-test("optimizeJsonAssets writes minified JSON and reversible precompressed sidecars", async ( t ) => {
+test("optimizeJsonAssets minifies JSON in place and writes no sidecar", async ( t ) => {
 	const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-json-compression-" ) );
 	t.after( () => rm( tempRoot, { recursive: true, force: true } ) );
 
@@ -63,32 +66,22 @@ test("optimizeJsonAssets writes minified JSON and reversible precompressed sidec
 	const summary = await optimizeJsonAssets( {
 		root: assetRoot,
 		publicRoot: assetRoot,
-		encodings: [ "gzip" ],
-		compressMinBytes: 0,
 		force: true
 	} );
 
 	const minified = await readFile( jsonPath );
-	const gzip = await gunzipAsync( await readFile( `${jsonPath}.gz` ) );
-
 	assert.equal( minified.toString( "utf8" ), JSON.stringify( JSON.parse( minified.toString( "utf8" ) ) ) );
-	assert.deepEqual( JSON.parse( gzip.toString( "utf8" ) ), JSON.parse( minified.toString( "utf8" ) ) );
 	assert.equal( summary.jsonFiles, 1 );
-	assert.equal( summary.byEncoding.gzip.files, 1 );
+	assert.equal( summary.minifiedFiles, 1 );
 	assert.equal( summary.files[0].path, "world/region-test.json" );
-	await assert.rejects(
-		stat( `${jsonPath}.br` ),
-		( error ) => error instanceof Error && "code" in error && error.code === "ENOENT"
-	);
-});
-
-test("optimizeJsonAssets refuses a sidecar encoding nothing publishes", async ( t ) => {
-	const assetRoot = await mkdtemp( path.join( os.tmpdir(), "sro-json-encoding-" ) );
-	t.after( () => rm( assetRoot, { recursive: true, force: true } ) );
-	await assert.rejects(
-		optimizeJsonAssets( { root: assetRoot, publicRoot: assetRoot, encodings: [ "br" ] } ),
-		/No published sidecar encoding br/
-	);
+	// The retired form: no .json.gz (or .br/.zst) beside the raw file; the
+	// pack member is derived at pack time instead.
+	for ( const suffix of [ ".gz", ".br", ".zst" ] ) {
+		await assert.rejects(
+			stat( `${jsonPath}${suffix}` ),
+			( error ) => error instanceof Error && "code" in error && error.code === "ENOENT"
+		);
+	}
 });
 
 test("optimizeJsonAssets can exclude generated pack-owned JSON manifests", async ( t ) => {
@@ -106,8 +99,6 @@ test("optimizeJsonAssets can exclude generated pack-owned JSON manifests", async
 	const summary = await optimizeJsonAssets( {
 		root: assetRoot,
 		publicRoot: assetRoot,
-		encodings: [ "gzip" ],
-		compressMinBytes: 0,
 		force: true,
 		exclude: [ /[/\\]char[/\\]vat[/\\].*\.vat\.json$/i ]
 	} );
@@ -115,6 +106,107 @@ test("optimizeJsonAssets can exclude generated pack-owned JSON manifests", async
 	assert.equal( summary.jsonFiles, 1 );
 	assert.equal( summary.files[0].path, "world/region-test.json" );
 	assert.equal( await readFile( vatPath, "utf8" ), '{ "format": "sro-avatar-vat" }\n' );
+});
+
+test("buildAssetPacks derives identical pack bytes with or without loose JSON sidecars", async ( t ) => {
+	// The pack byte-identity guarantee of the sidecar retirement (#5005):
+	// the same raw JSON yields the same members and pack bytes whether the
+	// retired loose .json.gz is present or not, because the member is
+	// derived from the raw file, never read from the loose copy.
+	const bigJson = Buffer.from(
+		JSON.stringify( {
+			format: "fixture",
+			records: Array.from( { length: 64 }, ( _, id ) => ({ id, path: "/assets/world/example/texture.png" }) )
+		} ),
+		"utf8"
+	);
+	const regionJson = Buffer.from( JSON.stringify( { format: "region-fixture", cells: [ 1, 2, 3 ] } ), "utf8" );
+
+	const build = async ( withSidecar ) => {
+		const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-pack-invariance-" ) );
+		t.after( () => rm( tempRoot, { recursive: true, force: true } ) );
+		const publicRoot = path.join( tempRoot, "public" );
+		const dataRoot = path.join( publicRoot, "assets", "data" );
+		const regionRoot = path.join( publicRoot, "assets", "world", "dungeon", "regions" );
+		await mkdir( dataRoot, { recursive: true } );
+		await mkdir( regionRoot, { recursive: true } );
+		await writeFile( path.join( dataRoot, "big.json" ), bigJson );
+		if ( withSidecar ) await writeFile( path.join( dataRoot, "big.json.gz" ), publishedGzipJson( bigJson ) );
+		await writeFile( path.join( dataRoot, "tiny.json" ), Buffer.from( '{"a":1}', "utf8" ) );
+		await writeFile( path.join( regionRoot, "0x8001.json.gz" ), publishedGzipJson( regionJson ) );
+
+		const result = await buildAssetPacks( {
+			publicRoot,
+			outputRoot: path.join( publicRoot, "assets", "packs" ),
+			hashCachePath: path.join( tempRoot, "file-hash-cache.json" ),
+			jsonMemberCacheRoot: path.join( tempRoot, "json-member-cache" ),
+			targetBytes: 50 * 1024 * 1024,
+			groups: [ {
+				name: "game-data",
+				load: "startup",
+				files: [
+					"/assets/data/big.json",
+					"/assets/data/tiny.json",
+					"/assets/world/dungeon/regions/0x8001.json.gz"
+				]
+			} ]
+		} );
+		const index = JSON.parse( await readFile( result.outputPath, "utf8" ) );
+		const packHashes = [];
+		for ( const pack of index.groups[0].packs ) {
+			const bytes = await readFile( path.join( publicRoot, pack.path.replace( /^\/+/, "" ) ) );
+			packHashes.push( { path: pack.path, sha256: sha256Hex( bytes ) } );
+		}
+		return {
+			assets: index.assets.map( ( asset ) => ({
+				path: asset.path,
+				sha256: asset.sha256,
+				length: asset.length,
+				stored: asset.stored
+			}) ),
+			packHashes,
+			index,
+			publicRoot
+		};
+	};
+
+	const withSidecar = await build( true );
+	const withoutSidecar = await build( false );
+	assert.deepEqual( withSidecar.assets, withoutSidecar.assets );
+	assert.deepEqual( withSidecar.packHashes, withoutSidecar.packHashes );
+
+	// The derived member decodes to the raw file; the sub-floor JSON and
+	// the gzip-primary bundle keep their own forms.
+	const byPath = new Map( withoutSidecar.index.assets.map( ( asset ) => [ asset.path, asset ] ) );
+	assert.deepEqual( [ ...byPath.keys() ].sort(), [
+		"/assets/data/big.json.gz",
+		"/assets/data/tiny.json",
+		"/assets/world/dungeon/regions/0x8001.json.gz"
+	] );
+	const packBytes = await readFile(
+		path.join(
+			withoutSidecar.publicRoot,
+			byPath.get( "/assets/data/big.json.gz" ).packPath.replace( /^\/+/, "" )
+		)
+	);
+	const { dataStart } = parsePackHeader( packBytes, byPath.get( "/assets/data/big.json.gz" ).packPath );
+	const member = decodeStoredMember(
+		storedMemberBytes(
+			packBytes,
+			dataStart,
+			byPath.get( "/assets/data/big.json.gz" ),
+			byPath.get( "/assets/data/big.json.gz" ).packPath
+		),
+		byPath.get( "/assets/data/big.json.gz" )
+	);
+	assert.deepEqual( await gunzipAsync( member ), bigJson );
+
+	// The derivation itself is the published gzip of the raw bytes, so a
+	// builder-written gzip-primary file and a derived member agree.
+	const derivationRoot = await mkdtemp( path.join( os.tmpdir(), "sro-invariance-derivation-" ) );
+	t.after( () => rm( derivationRoot, { recursive: true, force: true } ) );
+	const derivation = openJsonMemberGzip( { cacheRoot: derivationRoot } );
+	assert.deepEqual( await derivation.derive( bigJson, sha256Hex( bigJson ) ), publishedGzipJson( bigJson ) );
 });
 
 test("buildUiImagePreloadManifest indexes native interface images and interactive state siblings", async ( t ) => {

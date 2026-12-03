@@ -5,9 +5,10 @@ gzipPrimaryJson.test.mjs - JSON published as .json.gz alone (#5038)
 
 The outdoor region bundles and object meshes are written straight to
 .json.gz with no raw .json beside them. These tests hold the contract
-around that: the .gz bytes are the ones the sidecar pass would have made
-(so no pack member changes), the sidecar retirement keeps them, the web
-manifest registers them, and every loose-tree reader takes either form.
+around that: the .gz bytes are the ones the pack derivation makes from
+the raw file (so no pack member changes), the sidecar retirement keeps
+them, the web manifest registers them, and every loose-tree reader takes
+either form.
 
 ===========================================================================
 */
@@ -26,6 +27,8 @@ import {
 	readPublishedJsonBytes,
 	readPublishedJsonBytesSync
 } from "../../build/shared/compressionUtils.mjs";
+import { sha256Hex } from "../../build/shared/hash.mjs";
+import { openJsonMemberGzip } from "../../build/shared/jsonMemberGzip.mjs";
 import { readJson } from "../../build/server/projectionFiles.mjs";
 import {
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH,
@@ -60,21 +63,21 @@ async function writePublic( root, publicPath, bytes ) {
 	return file;
 }
 
-test("a builder's .json.gz is byte for byte the sidecar the JSON pass makes", async ( t ) => {
+test("a builder's .json.gz is byte for byte the member the packer derives", async ( t ) => {
 	const root = await scratchPublicRoot( t );
 	const assetsRoot = path.join( root, "assets" );
 	const file = await writePublic( root, "/assets/world/sample.json", JSON.stringify( DOCUMENT ) );
 	await optimizeJsonAssets( {
 		root: assetsRoot,
 		publicRoot: root,
-		encodings: [ "gzip" ],
-		compressMinBytes: 0,
 		force: true
 	} );
-	assert.deepEqual(
-		await readFile( `${file}.gz` ),
-		publishedGzipJson( Buffer.from( JSON.stringify( DOCUMENT ), "utf8" ) )
-	);
+	// The JSON pass writes no sidecar any more; the builder's published
+	// gzip equals the member the packer derives from the same raw bytes.
+	assert.equal( existsSync( `${file}.gz` ), false );
+	const raw = await readFile( file );
+	const derivation = openJsonMemberGzip( { cacheRoot: path.join( root, "derivation-cache" ) } );
+	assert.deepEqual( await derivation.derive( raw, sha256Hex( raw ) ), publishedGzipJson( raw ) );
 });
 
 test("publishedFile names the .gz under a gzip-primary root and the raw file elsewhere", () => {
@@ -139,7 +142,7 @@ test("loose-tree readers take the raw file, else its .json.gz, else ENOENT", asy
 	assert.throws( () => readPublishedJsonBytesSync( missing ), ( error ) => error.code === "ENOENT" );
 });
 
-test("writeGzipPrimaryJson publishes the sidecar pass's bytes, drops the raw copy and keeps an unchanged file", async ( t ) => {
+test("writeGzipPrimaryJson publishes the derivation's bytes, drops the raw copy and keeps an unchanged file", async ( t ) => {
 	const root = await scratchPublicRoot( t );
 	const raw = await writePublic( root, "/assets/world/china/region-62a8.json", JSON.stringify( DOCUMENT ) );
 	const gzip = await writeGzipPrimaryJson( raw, DOCUMENT );

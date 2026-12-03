@@ -54,7 +54,6 @@ import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { gameRoot, modelReadRoots, publicAssetsRoot } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
@@ -447,7 +446,6 @@ export async function buildRoster( options = {} ) {
 	manifest.dress.equipment = await buildEquipmentVisuals( manifest.dress );
 	fs.mkdirSync( path.dirname( manifestPath ), { recursive: true } );
 	writeJsonIfChangedSync( manifestPath, manifest );
-	await refreshPrecompressedSidecars( [ manifestPath ], { onlyWhenStale: true } );
 	const removed = retireUnpublishedRosterOutputs( manifest );
 	if ( removed.length ) console.log( `[roster] retired ${removed.length} unpublished GLB output(s)` );
 	console.log(

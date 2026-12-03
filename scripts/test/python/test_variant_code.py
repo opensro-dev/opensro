@@ -19,6 +19,7 @@ from unittest import mock
 
 from core import state_document
 from variant import variant_code
+from variant import variant_journal
 
 SHARED = "import os\nLIMIT = 3\n\n\ndef shared():\n\treturn os.environ.get(\"SRO_SHARED_FLAG\")\n"
 STEP = "import shared\n\n\ndef run():\n\treturn shared.shared()\n"
@@ -106,6 +107,63 @@ class CodeKeys(unittest.TestCase):
 			self.assertNotEqual(self.keys({"SRO_SHARED_FLAG": "2"})[0], on[0])
 		# A warm memo answers without parsing anything again.
 		self.assertEqual(parsed, [])
+
+	def test_where_the_content_caches_sit_never_moves_a_step_key(self):
+		# Every step imports the module that names the caches' root; the
+		# release tool sets it and a bare shell does not.
+		named = SHARED + "\n\nCACHE = \"" + variant_code.variant_stamp.SHARED_CACHE_ROOT_ENV + "\"\n"
+		self.shared.write_bytes(named.encode("utf-8"))
+		cache = variant_code.variant_stamp.SHARED_CACHE_ROOT_ENV
+		with variant_code.one_reading():
+			unset = self.keys()
+			self.assertEqual(self.keys({cache: "H:/build/cache"}), unset)
+			self.assertEqual(self.keys({cache: "D:/another/cache"}), unset)
+			# The stamp's whole list keys as unset: a worker count is on it.
+			self.assertEqual(variant_code.KEYED_AS_UNSET, variant_code.variant_stamp.IGNORED_ENV)
+			self.assertEqual(variant_code.flag_key("SRO_BUILD_JOBS", {"SRO_BUILD_JOBS": "8"}), variant_code.flag_key("SRO_BUILD_JOBS", {}))
+			# A flag that does decide the bytes still moves the key beside it.
+			self.assertNotEqual(self.keys({cache: "H:/build/cache", "SRO_SHARED_FLAG": "1"}), unset)
+
+	def test_a_source_variable_keys_by_whether_it_names_a_source_not_by_its_text(self):
+		# build_env names the VSRO root's variable and every step imports it.
+		self.shared.write_bytes((SHARED + "\n\nVSRO = \"SRO_VSRO_ROOT\"\n").encode("utf-8"))
+		folder = str(self.root)
+		with variant_code.one_reading():
+			named = self.keys({"SRO_VSRO_ROOT": folder})
+			# One folder spelled two ways, and another folder: where it sits is not code.
+			self.assertEqual(self.keys({"SRO_VSRO_ROOT": folder.replace("\\", "/")}), named)
+			self.assertEqual(self.keys({"SRO_VSRO_ROOT": str(self.root / "elsewhere")}), named)
+			# Named against not named is a difference: an unset root skips imports.
+			self.assertNotEqual(self.keys(), named)
+			self.assertNotEqual(self.keys({"SRO_VSRO_ROOT": "  "}), named)
+		# An output root of the asset build is no source, and a switch keys by its value.
+		self.assertFalse(variant_code.variant_stamp.names_source("SRO_GAME_ROOT", folder))
+		self.assertNotEqual(variant_code.flag_key("SRO_SHARED_FLAG", {"SRO_SHARED_FLAG": "1"}),
+			variant_code.flag_key("SRO_SHARED_FLAG", {"SRO_SHARED_FLAG": "2"}))
+
+	def test_white_space_around_a_value_no_reader_sees_never_moves_a_key(self):
+		on = self.keys({"SRO_SHARED_FLAG": "on"})
+		# What a bash read over Python's output leaves on Windows, and friends.
+		for dressed in ("on\r", " on", "on\r\n", "\ton "):
+			self.assertEqual(self.keys({"SRO_SHARED_FLAG": dressed}), on, repr(dressed))
+		self.assertNotEqual(self.keys({"SRO_SHARED_FLAG": "off\r"}), on)
+
+	def test_a_code_key_is_the_digest_of_its_components_and_they_name_what_moved(self):
+		with variant_code.one_reading():
+			was = variant_code.code_key_parts([self.steps[0], self.shared], self.root, {"SRO_SHARED_FLAG": "1"},
+				frozenset({"first.py", "shared.py"}), {"first.py": ("run",), "shared.py": ("shared",)})
+			self.assertEqual(variant_code.parts_code_key(was), self.keys({"SRO_SHARED_FLAG": "1"})[0])
+		self.assertEqual(sorted(was), ["file first.py", "file shared.py", "flag SRO_SHARED_FLAG"])
+		self.assertEqual(variant_code.flag_values(was, {"SRO_SHARED_FLAG": "1"}), {"SRO_SHARED_FLAG": "1"})
+		self.shared.write_bytes(SHARED.replace("LIMIT = 3", "LIMIT = 4").encode("utf-8"))
+		now = variant_code.code_key_parts([self.steps[0], self.shared], self.root, {},
+			frozenset({"first.py", "shared.py"}), {"first.py": ("run",), "shared.py": ("shared",)})
+		moved = variant_journal.moved_code(
+			{"parts": was, "values": {"SRO_SHARED_FLAG": "1"}}, {"parts": now, "values": {"SRO_SHARED_FLAG": None}}
+		)
+		self.assertEqual(moved, ["file shared.py: content", "flag SRO_SHARED_FLAG: '1' -> unset"])
+		# An entry journaled before components were kept says so, and names nothing it does not know.
+		self.assertEqual(variant_journal.moved_code(None, {"parts": now, "values": {}}), [variant_journal.CODE_NOT_ITEMIZED])
 
 	def test_a_flag_in_a_function_the_step_never_ran_is_not_its_flag(self):
 		self.shared.write_bytes((SHARED + "\n\ndef other():\n\treturn \"SRO_OTHER_FLAG\"\n").encode("utf-8"))

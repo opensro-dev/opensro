@@ -119,10 +119,9 @@ import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArch
 pruneBuildCachesStep
 
 The build's last step: the shared action store keeps only what a build
-used in the retention period (swept at most once a day, #5204), and this
-checkout's archive of superseded
-output (temp/archives/generated-artifacts) loses its day folders older
-than that.
+used in the retention period (swept at most once a day, #5204), and the
+shared archive of superseded output (the build state's
+generated-artifacts-archive) loses its day folders older than that.
 ================
 */
 async function pruneBuildCachesStep() {

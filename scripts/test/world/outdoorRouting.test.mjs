@@ -40,6 +40,7 @@ import {
 	regionSharedDigest
 } from "../../build/world/outdoorRegionLedger.mjs";
 import { buildOutdoorSharedObjectResources, contentDigestOfFileSet } from "../../build/world/outdoorSharedStores.mjs";
+import { installGameTree, layGameFile } from "./gameFiles.mjs";
 
 const BUILDER = "fixture-builder";
 const SMOKE_BUDGET_MS = 5000;
@@ -96,29 +97,25 @@ usage row the object store's first pass would cache.
 */
 async function makeFixture() {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-routing-" ) );
-	const extractedRoot = path.join( root, "extracted" );
-	const mapRoot = path.join( extractedRoot, "Map_extracted" );
 	const publicRoot = path.join( root, "public" );
 	const recordsRoot = path.join( root, "records" );
-	await mkdir( path.join( mapRoot, "1" ), { recursive: true } );
-	await mkdir( path.join( mapRoot, "res" ), { recursive: true } );
-	await writeFile( path.join( mapRoot, "object.ifo" ), 'JMXVOBJI1000\n1\n7 0x1 "res/fixture.bsr"\n' );
-	await writeFile( path.join( mapRoot, "tile2d.ifo" ), "tiles" );
+	layGameFile( root, "Map/object.ifo", 'JMXVOBJI1000\n1\n7 0x1 "res/fixture.bsr"\n' );
+	layGameFile( root, "Map/tile2d.ifo", "tiles" );
 	const o2Bytes = encodeO2();
 	const sector = {
 		id: "0x0102",
 		regionId: 0x0102,
 		sectorX: 2,
 		sectorY: 1,
-		mapBasePath: path.join( mapRoot, "1", "2" ),
-		navmeshPath: path.join( mapRoot, "1", "2.nvm" )
+		mapBasePath: "Map/1/2",
+		navmeshPath: "Data/navmesh/nv_0102.nvm"
 	};
-	for ( const suffix of [ ".m", ".t", ".o2" ] ) {
-		await writeFile( `${sector.mapBasePath}${suffix}`, suffix === ".o2" ? o2Bytes : `fixture ${suffix}` );
+	for ( const suffix of [ "m", "t", "o2" ] ) {
+		layGameFile( root, `${sector.mapBasePath}.${suffix}`, suffix === "o2" ? o2Bytes : `fixture ${suffix}` );
 	}
-	await writeFile( sector.navmeshPath, "fixture navmesh" );
-	const geometryPath = path.join( mapRoot, "res", "fixture.bsr" );
-	await writeFile( geometryPath, "geometry generation A" );
+	layGameFile( root, sector.navmeshPath, "fixture navmesh" );
+	const geometryPath = layGameFile( root, "Map/res/fixture.bsr", "geometry generation A" );
+	const restoreTree = installGameTree( root );
 	commitSectorUsage( recordsRoot, sector.id, {
 		signature: `${BUILDER}:${sha256( o2Bytes )}`,
 		ids: [ [ 7, 2 ] ]
@@ -142,7 +139,7 @@ async function makeFixture() {
 			} ]
 		};
 	};
-	return { root, extractedRoot, publicRoot, recordsRoot, sector, buildObjectResources };
+	return { root, publicRoot, recordsRoot, sector, buildObjectResources, restoreTree };
 }
 
 /*
@@ -151,6 +148,7 @@ cleanup
 ================
 */
 async function cleanup( fixture ) {
+	fixture.restoreTree();
 	closeOutdoorActionStore( fixture.recordsRoot );
 	await rm( fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 }
@@ -161,7 +159,6 @@ test("production routing publishes prebuilt and the production loader validates 
 		// The shared object store, built for real under fixture roots.
 		await buildOutdoorSharedObjectResources( {
 			sectors: [ fixture.sector ],
-			extractedRoot: fixture.extractedRoot,
 			publicRoot: fixture.publicRoot,
 			recordsRoot: fixture.recordsRoot,
 			builderHash: BUILDER,
@@ -193,7 +190,7 @@ test("production routing publishes prebuilt and the production loader validates 
 		commitSharedRecord( fixture.recordsRoot, {
 			kind: "render-assets",
 			builderHash: identity,
-			inputDigest: await contentDigestOfFileSet( [], fixture.extractedRoot ),
+			inputDigest: await contentDigestOfFileSet( [] ),
 			outputSha256: renderSha,
 			references: [ {
 				path: OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH,
@@ -210,7 +207,6 @@ test("production routing publishes prebuilt and the production loader validates 
 		await writeFile( bundlePath, bundleBytes );
 		const sharedContext = await prepareRegionSharedContext(
 			fixture.recordsRoot,
-			fixture.extractedRoot,
 			fixture.publicRoot,
 			[ fixture.sector ],
 			BUILDER
@@ -235,7 +231,6 @@ test("production routing publishes prebuilt and the production loader validates 
 			sectors: [ fixture.sector ],
 			publicRoot: fixture.publicRoot,
 			recordsRoot: fixture.recordsRoot,
-			extractedRoot: fixture.extractedRoot,
 			builderHash: identity,
 			jobs: 1,
 			updateCatalog: false
@@ -265,7 +260,6 @@ test("production routing publishes prebuilt and the production loader validates 
 			sectors: [ fixture.sector ],
 			publicRoot: fixture.publicRoot,
 			recordsRoot: fixture.recordsRoot,
-			extractedRoot: fixture.extractedRoot,
 			builderHash: identity,
 			jobs: 1
 		} );
@@ -283,7 +277,6 @@ test("production routing publishes prebuilt and the production loader validates 
 				sectors: [ fixture.sector ],
 				publicRoot: fixture.publicRoot,
 				recordsRoot: fixture.recordsRoot,
-				extractedRoot: fixture.extractedRoot,
 				builderHash: identity,
 				jobs: 1
 			} ),
@@ -303,7 +296,6 @@ test("sector usage is trusted only under the full parser and content key", async
 	try {
 		await buildOutdoorSharedObjectResources( {
 			sectors: [ fixture.sector ],
-			extractedRoot: fixture.extractedRoot,
 			publicRoot: fixture.publicRoot,
 			recordsRoot: fixture.recordsRoot,
 			builderHash: BUILDER,
@@ -314,7 +306,7 @@ test("sector usage is trusted only under the full parser and content key", async
 		commitSharedRecord( fixture.recordsRoot, {
 			kind: "render-assets",
 			builderHash: identity,
-			inputDigest: await contentDigestOfFileSet( [], fixture.extractedRoot ),
+			inputDigest: await contentDigestOfFileSet( [] ),
 			outputSha256: sha256( Buffer.from( "{}" ) ),
 			references: []
 		} );
@@ -324,7 +316,6 @@ test("sector usage is trusted only under the full parser and content key", async
 
 		const before = await prepareRegionSharedContext(
 			fixture.recordsRoot,
-			fixture.extractedRoot,
 			fixture.publicRoot,
 			[ fixture.sector ],
 			BUILDER
@@ -340,7 +331,6 @@ test("sector usage is trusted only under the full parser and content key", async
 		await assert.rejects(
 			prepareRegionSharedContext(
 				fixture.recordsRoot,
-				fixture.extractedRoot,
 				fixture.publicRoot,
 				[ fixture.sector ]
 			),
@@ -352,14 +342,13 @@ test("sector usage is trusted only under the full parser and content key", async
 		// hash as a suffix, with invented ids: the context must ignore
 		// it and parse the actual .o2 buffer, landing on exactly the
 		// identity the genuine row produced.
-		const o2Bytes = await readFile( `${fixture.sector.mapBasePath}.o2` );
+		const o2Bytes = await readFile( path.join( fixture.root, "Map", "1", "2.o2" ) );
 		commitSectorUsage( fixture.recordsRoot, fixture.sector.id, {
 			signature: `other-parser:${sha256( o2Bytes )}`,
 			ids: [ [ 9, 9 ] ]
 		} );
 		const after = await prepareRegionSharedContext(
 			fixture.recordsRoot,
-			fixture.extractedRoot,
 			fixture.publicRoot,
 			[ fixture.sector ],
 			BUILDER

@@ -54,6 +54,11 @@ const VITALS_GRANT_BYTES = 14;
 // CBattleArena_WriteManagerState 669DD0's word after the event byte).
 // A shard without the arena never sends it.
 const ARENA_MANAGER_GRANT_BYTES = NPC_GRANT_BYTES + 2;
+// 764E82: a grant whose word carries the gate pulley bit (option 0x1F)
+// ends with the gate's state word instead of the arena word; the
+// capability word says which of the two arrived in those bytes.
+const GATE_PULLEY_FLAG = 0x40000000;
+const GATE_PULLEY_GRANT_BYTES = NPC_GRANT_BYTES + 2;
 // CPSMission_OnNpcSelectResponse0xB45A gates a CICMonster or CICCos
 // target's talk pane on its grant word: talk 0x2 set and 0x10 clear.
 const MONSTER_TALK_BIT = 0x2;
@@ -134,6 +139,10 @@ export function createTargeting(
 	let capabilities = 0, taxRate = 0, flagWarMode = 0;
 	// Port-only (#3910): the Battle Arena manager's word, or undefined.
 	let arenaManager: number | undefined;
+	// The gate pulley's requested-state latch (the talk context's +0x92):
+	// the grant's tail seeds it and each pulley click overwrites it, so
+	// the operate row always offers the opposite of the last request.
+	let gateState: number | undefined;
 	// talkPane is the granted target's talk-pane decision (talkPaneOpens).
 	let talkPane = false;
 	let gateRows: GateRow[] = [];
@@ -151,6 +160,7 @@ transaction are each caller's own to settle.
 		capabilities = 0;
 		flagWarMode = 0;
 		arenaManager = undefined;
+		gateState = undefined;
 		taxRate = 0;
 		gateRows = [];
 		talkPane = false;
@@ -348,8 +358,14 @@ receive
 			// The NPC grant's trailing byte is the flag-war row mode
 			// (the reference server's event byte: 1 offers sign-up, 2 offers cancel, else no row).
 			flagWarMode = npcGrant ? p[10]! : 0;
-			// Port-only (#3910): a Battle Arena manager's word follows it.
-			arenaManager = npcGrant && p.length === ARENA_MANAGER_GRANT_BYTES ?
+			// The two bytes after the event byte are the arena manager's
+			// word (port-only, #3910) or, when the word carries the pulley
+			// bit, the gate's state word seeding the pulley latch (764E82).
+			gateState = npcGrant && p.length === GATE_PULLEY_GRANT_BYTES &&
+					(capabilities & GATE_PULLEY_FLAG) !== 0 ?
+				viewOf( p ).getUint16( NPC_GRANT_BYTES, true ) :
+				undefined;
+			arenaManager = npcGrant && p.length === ARENA_MANAGER_GRANT_BYTES && gateState === undefined ?
 				viewOf( p ).getUint16( NPC_GRANT_BYTES, true ) :
 				undefined;
 			gateRows = rows ?? [];
@@ -425,6 +441,18 @@ target window lags the grant too, yet an immediate press casts.
 		*/
 		selectionIntent: () =>
 			localSelection ? target : pending?.kind === "select" ? pending.gid : pending ? 0 : target,
+		/*
+================
+noteGateRequest
+
+5D8E45: a pulley click copies the row's state into the talk latch
+(+0x88A) as it sends, so the next menu offers the opposite row; the
+0x15 answer's state is never copied back.
+================
+		*/
+		noteGateRequest( state: number ) {
+			gateState = state;
+		},
 		state: () => ({
 			targetTaxRate: taxRate,
 			target,
@@ -432,6 +460,7 @@ target window lags the grant too, yet an immediate press casts.
 			...(capabilities ? { targetCapabilities: capabilities } : {}),
 			...(flagWarMode ? { targetFlagWarMode: flagWarMode } : {}),
 			...(arenaManager !== undefined ? { targetArenaManager: arenaManager } : {}),
+			...(gateState !== undefined ? { targetGateState: gateState } : {}),
 			...(gateRows.length ? { targetGateRows: gateRows } : {})
 		})
 	};

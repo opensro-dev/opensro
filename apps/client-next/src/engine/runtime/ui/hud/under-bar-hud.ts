@@ -5,7 +5,7 @@ under-bar-hud.ts - draw the native and compact experience and skill bars
 
 ===========================================================================
 */
-import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
+import type { UiRect, UiQuad, UiControl, UiEvent } from "@/engine/contracts/ui";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import { experienceBar, EXPERIENCE_BAR, gaugeFill } from "@/engine/foundation/ui/progression-bars";
@@ -17,11 +17,16 @@ import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
+import { createUnderMenuBarV1696 } from "./under-menu-bar-v1696";
+import type { InterfaceSkin } from "./interface-skin";
+import type { V1696HudData } from "./v1696-resources";
 
 // Authored underbar extents, from the GDR_UNDERBAR layout.
 const UNDERBAR_WIDTH = 800;
 // Authored GDR_UNDERBAR height.
 const UNDERBAR_HEIGHT = 52;
+const LATER_UNDERBAR_HEIGHT = 68; // CNIFUnderMenuBar 0x7ed981
+const LATER_POPUP_LIFT = 104; // 0x80aa6d versus 0x6a0ca9
 // Rectangle tuple width index, shared by authored and compact layouts.
 const RECT_WIDTH = 2;
 // Compact SP visibility thresholds and the port's compact panel geometry.
@@ -71,6 +76,12 @@ export interface UnderBarHudDeps {
 	barLayoutCache: ReturnType<
 		typeof createRetainedLayout<{ quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; }>
 	>;
+	// Port-only, not native (v1.696 interface, #5118): optional later bar dependencies.
+	skin: InterfaceSkin;
+	v1696: { hud(): V1696HudData | null; };
+	route( id: string ): void;
+	runAction( id: number ): void;
+	collectionBook(): boolean;
 }
 
 /*
@@ -80,6 +91,56 @@ createUnderBarHud
 */
 export function createUnderBarHud( deps: UnderBarHudDeps ) {
 	const { retainedHud, authoredImage, authoredButton, authoredText, authoredSkillPoints, rect } = deps.draw;
+	let later: ReturnType<typeof createUnderMenuBarV1696> | null = null;
+	/*
+	================
+	layout
+	================
+	*/
+	function layout( compact: boolean ) {
+		// Port-only, not native (v1.696 interface, #5118): do not create the later owner while off.
+		return !compact && deps.skin.v1696() ? deps.v1696.hud()?.resUi.nifundermenubar_title ?? null : null;
+	}
+	/*
+	================
+	active
+	================
+	*/
+	function active( compact: boolean ) {
+		return layout( compact ) !== null;
+	}
+	/*
+	================
+	height
+	================
+	*/
+	function height( compact: boolean ) {
+		return active( compact ) ? LATER_UNDERBAR_HEIGHT : UNDERBAR_HEIGHT;
+	}
+	/*
+	================
+	popupLift
+	================
+	*/
+	function popupLift( compact = false ) {
+		return active( compact ) ? LATER_POPUP_LIFT : 0;
+	}
+	/*
+	================
+	event
+	================
+	*/
+	function event( event: UiEvent ) {
+		return later?.event( event ) ?? false;
+	}
+	/*
+	================
+	dismiss
+	================
+	*/
+	function dismiss() {
+		later?.dismiss();
+	}
 	/*
 	================
 	drawNativeBar
@@ -243,6 +304,13 @@ export function createUnderBarHud( deps: UnderBarHudDeps ) {
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
+		// Port-only, not native (v1.696 interface, #5118): switch only after the later layout loads.
+		if ( active( !!view.compact ) ) {
+			later ??= createUnderMenuBarV1696( deps );
+			later.draw( frame, view );
+			return;
+		}
+		later?.dismiss();
 		const { hudData, game, compact, layoutResourcesRevision, hotbarPage } = view;
 		const { spGauge, barLayoutCache } = deps;
 		const { w, h, hover, pressed, focus } = frame;
@@ -289,7 +357,16 @@ export function createUnderBarHud( deps: UnderBarHudDeps ) {
 	================
 	*/
 	function activate( _id: string ): HudActivation {
-		return ACTIVATION_NONE;
+		return later?.activate( _id ) ?? ACTIVATION_NONE;
 	}
-	return { draw, activate };
+	return {
+		draw,
+		activate,
+		active,
+		height,
+		popupLift,
+		layout,
+		event,
+		dismiss
+	};
 }
