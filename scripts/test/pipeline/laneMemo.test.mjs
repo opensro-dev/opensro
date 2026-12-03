@@ -22,7 +22,6 @@ import test from "node:test";
 
 import { noteRead, trackReads } from "../../build/graph/reads.mjs";
 import { createLaneMemo, decodeResult, encodeResult } from "../../build/shared/laneMemo.mjs";
-import { rebuildRoot } from "../../build/world/paths.mjs";
 import {
 	abandonPublication,
 	beginPublication,

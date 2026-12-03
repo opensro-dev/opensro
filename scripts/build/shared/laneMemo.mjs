@@ -65,12 +65,11 @@ import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs"
 import { trackReads } from "../graph/reads.mjs";
 import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
-import { codeClosure, codeHash, exportsCodeHash, exportsReach } from "./codeStamp.mjs";
+import { exportsCodeHash, exportsReach } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { buildKnobLines, buildKnobsHash, hashRoots } from "./resourceBuildFingerprint.mjs";
-import { rebuildRoot } from "../world/paths.mjs";
 
 // v4: the knobs are buildKnobLines, the effective tomb posture included.
 const MEMO_VERSION = 4;
