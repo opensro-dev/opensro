@@ -9,9 +9,18 @@ a gate whose inputs did not change, and the release graph (opensro-ops
 release_data.py) keys its steps on the same sets read from the freeze, so
 a release reruns only the steps whose inputs moved, and CI runs a pull
 request's client and server jobs only when a changed file is in their set
-(changed_gates.mjs). A path is a file or directory of the checkout; `@cmd,arg` is a command whose output counts (a
-toolchain version); `!path` is a git-ignored file that still counts (a
-generated manifest).
+(changed_gates.mjs). A path is a git pathspec: a file or directory of the
+checkout, or git's own exclusion (`:(exclude,glob)` magic, as the data set
+uses for Go test files), which every reader hands to git unchanged so git
+alone decides what matches.
+`@cmd,arg` is a command whose output counts (a toolchain version); `!path`
+is a git-ignored file that still counts (a generated manifest).
+
+The "data" set is what the release's data steps read (opensro-ops #598):
+the variant import and root, the asset build and the server data bundle.
+It is the build's code minus test sources, so a change to tests alone
+reruns none of them. Test folders are not excluded whole: a build imports
+from them (buildCatalogue.mjs loads tests/helpers/native-source-loader.mjs).
 
 ===========================================================================
 */
@@ -54,10 +63,12 @@ inputSetTouched
 
 Whether any changed file (repository-relative, forward slashes) is one of
 the set's paths or lies under one. Commands (@) have no file, and an
-ignored input (!) is never in a diff, so neither matches.
+ignored input (!) is never in a diff, so neither matches. A pathspec with
+magic (:) is not matched here: an exclusion then still counts as touched,
+which runs a job more often, never less.
 ================
 */
 export function inputSetTouched( inputs, changedFiles ) {
-	const paths = inputs.filter( ( input ) => !input.startsWith( "@" ) && !input.startsWith( "!" ) );
+	const paths = inputs.filter( ( input ) => !/^[@!:]/.test( input ) );
 	return changedFiles.some( ( file ) => paths.some( ( input ) => file === input || file.startsWith( `${input}/` ) ) );
 }
