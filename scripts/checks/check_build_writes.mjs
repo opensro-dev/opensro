@@ -85,6 +85,8 @@ const EXCEPTIONS = {
 	"scripts/build/server/serverGameDataArchive.mjs": { createWriteStream: STAGED },
 	"scripts/build/server/structureZones.mjs": { writeFile: FRESH },
 	"scripts/build/shared/nativeCharacterTextures.mjs": { writeFile: SCRATCH },
+	// The lens archive files laid in a mkdtemp folder for the mip generator.
+	"scripts/build/shared/nativeLensResources.mjs": { writeFile: SCRATCH },
 	"scripts/build/shared/publicationLedger.mjs": {
 		writeFile: "the ledger's marker (wx) and its record by temp and rename"
 	},
