@@ -117,7 +117,7 @@ order with its reference and hit points. A player outside gets none.
 */
 func TestFortressRosterOnEntryAndEveryThirtySeconds(t *testing.T) {
 	rt, c, _, _ := constructionFixture(t)
-	frames := rt.FortressRosterFrames(testDivision, c)
+	frames := rt.fortressRosterFramesFor(testDivision, entrantOf(c))
 	if len(frames) != 1 {
 		t.Fatalf("entry roster frames = %d, want 1", len(frames))
 	}
@@ -146,7 +146,7 @@ func TestFortressRosterOnEntryAndEveryThirtySeconds(t *testing.T) {
 	}
 
 	outside, field, _ := fortressFixtureWithPopulation(t, testFieldFortGate, monster.TemplateFromParts(nil, nil))
-	if got := outside.FortressRosterFrames(testDivision, field); len(got) != 0 {
+	if got := outside.fortressRosterFramesFor(testDivision, entrantOf(field)); len(got) != 0 {
 		t.Fatalf("a player outside a fortress got a roster: %+v", got)
 	}
 }

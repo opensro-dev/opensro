@@ -30,7 +30,6 @@ import (
 
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -336,23 +335,6 @@ lane config's word. No holder or no word counts nobody.
 */
 func (l *Lane) defenderAlly(holder, guildID int64) bool {
 	return holder != 0 && l.config.Allied != nil && l.config.Allied(holder, guildID)
-}
-
-/*
-================
-WorldBound
-
-The fortress state an entering player starts from.
-================
-*/
-func (l *Lane) WorldBound(s *transport.Session, guildID int64) {
-	if l == nil || s == nil {
-		return
-	}
-	_ = s.Send(OpFortressWarState, l.FortressList(guildID))
-	for _, record := range l.config.Fortresses.Records(l.config.Division) {
-		_ = s.Send(OpFortressWarState, l.WarGuilds(record))
-	}
 }
 
 /*

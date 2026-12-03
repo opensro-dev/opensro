@@ -175,6 +175,23 @@ func (rt *Runtime) pushFortressState(division string, name string, record fortre
 
 /*
 ================
+FortressEntryFrames
+
+The login's fortress state: the same per-entry frames a teleport's
+re-entry carries, so the two can never drift apart. The retail server
+runs one per-entry handler for both, and it sends no fortress's
+war-guild registry but the entered one's, in the war only; a login that
+sent every fortress's set left the client holding the last one (#5405).
+================
+*/
+func (rt *Runtime) FortressEntryFrames(division string, c *enterworld.Character) []wire.Frame {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	return rt.fortressEntryFrames(division, c)
+}
+
+/*
+================
 fortressEntryFrames
 
 The fortress state a player starts from on every world entry, with the

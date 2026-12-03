@@ -19,7 +19,6 @@ package action
 import (
 	"sort"
 
-	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/instance"
@@ -113,31 +112,11 @@ func (rt *Runtime) advanceFortressRosters(nowMs int64) {
 
 /*
 ================
-FortressRosterFrames
-
-The roster a player entering a fortress world starts from, sent with the
-rest of the world-entry state; nothing outside one.
-================
-*/
-func (rt *Runtime) FortressRosterFrames(division string, c *enterworld.Character) []wire.Frame {
-	if rt.Fortresses == nil || rt.Monsters == nil {
-		return nil
-	}
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	snapshot := rt.characterSnapshot(division, c)
-	if snapshot == nil {
-		return nil
-	}
-	return rt.fortressRosterFramesFor(division, entrantOf(snapshot))
-}
-
-/*
-================
 fortressRosterFramesFor
 
-FortressRosterFrames for an entrant read by the caller, with the division
-lock held.
+The roster a player entering a fortress world starts from, sent with the
+rest of the world-entry state, with the division lock held; nothing
+outside one.
 ================
 */
 func (rt *Runtime) fortressRosterFramesFor(division string, entrant fortressEntrant) []wire.Frame {

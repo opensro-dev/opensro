@@ -24,7 +24,10 @@ the v1.150 client has no code of its own for it: it reads FAIL_01
 dungeon, the fortress itself - returns freely there. The job-suit
 refusal is the v1.150 client's FAIL_02; the v1.188 handler leaves it
 to the job system's teleport gate, and its holder test runs before
-the suit test, as here.
+the suit test, as here. The holder is the fortress's temporary holder
+while the war has one, else its owner (Record.Holder), so during the
+war the guild that broke the stone returns and the displaced owner
+hears code 7 (#5400).
 
 ===========================================================================
 */
@@ -90,7 +93,7 @@ func (rt *Runtime) fortressReturnGate(division string, c *enterworld.Character) 
 	if c.GuildID == nil || rt.Fortresses == nil || rt.portals == nil {
 		return travelPoint{}, fortressReturnNoFortress
 	}
-	fortressID, ok := rt.Fortresses.OwnedFortress(division, *c.GuildID)
+	fortressID, ok := rt.Fortresses.HeldFortress(division, *c.GuildID)
 	if !ok {
 		return travelPoint{}, fortressReturnNoFortress
 	}
