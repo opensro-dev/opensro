@@ -29,11 +29,10 @@ test(
 					const depth = device.surfaceCommands().createDepth( 512, 384 ),
 						frame = createFrame( device.commands() ),
 						images = new Map();
+					const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
 					for ( const name of [ "rain1", "snow1", "snow2" ] ) {
-						const path = "/assets/images/Map_extracted/weather/" + name + ".png";
-						const response = await fetch( path );
-						if ( !response.ok ) throw Error( "Missing weather texture " + path );
-						const bitmap = await createImageBitmap( await response.blob(), {
+						const path = "/assets/images/Map_extracted/weather/" + name + ".texture";
+						const bitmap = await publishedBitmap( path, {
 							premultiplyAlpha: "none",
 							colorSpaceConversion: "none"
 						} );
