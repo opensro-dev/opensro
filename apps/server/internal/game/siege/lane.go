@@ -24,6 +24,7 @@ package siege
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -70,6 +71,10 @@ type LaneConfig struct {
 	Location   *time.Location
 	// GuildName names an occupying guild for the list; empty when unknown.
 	GuildName func(guildID int64) string
+	// Allied reports whether a guild stands in the holder's union, the
+	// defending side of a fortress (WarGuilds). Nil counts nobody allied,
+	// so an unwired lane names the holder alone rather than an attacker.
+	Allied func(holder, guildID int64) bool
 	// WarChanged runs after the war period turns on or off, for the
 	// fortress worlds' own war phases.
 	WarChanged func(nowMs int64, active bool) []simulation.DivisionFrames
@@ -232,21 +237,40 @@ func (l *Lane) FortressList(guildID int64) []byte {
 ================
 WarGuilds
 
-The subtype-0x10 registry for a fortress: its occupying guild and its
-applicants.
+The subtype-0x10 registry for a fortress: the defending side only, the
+holder and the applicants standing in its union. The client rates two
+guilds inside the set as not attackable, so an attacking applicant
+listed here would read as a defender to every client (the reference
+server builds the same holder-side set). The holder leads; its allied
+applicants follow in id order, so the frame's bytes are steady.
 ================
 */
 func (l *Lane) WarGuilds(record fortress.Record) []byte {
+	holder := record.Holder()
 	var ids []uint32
-	if record.GuildID != 0 {
-		ids = append(ids, uint32(record.GuildID))
+	if holder != 0 {
+		ids = append(ids, uint32(holder))
 	}
+	var allies []uint32
 	for guild := range record.Applicants {
-		if guild != record.GuildID {
-			ids = append(ids, uint32(guild))
+		if guild != holder && l.defenderAlly(holder, guild) {
+			allies = append(allies, uint32(guild))
 		}
 	}
-	return EncodeWarGuildRegistry3887(record.ID, ids)
+	slices.Sort(allies)
+	return EncodeWarGuildRegistry3887(record.ID, append(ids, allies...))
+}
+
+/*
+================
+defenderAlly
+
+Whether an applicant stands on the holder's side: in its union, by the
+lane config's word. No holder or no word counts nobody.
+================
+*/
+func (l *Lane) defenderAlly(holder, guildID int64) bool {
+	return holder != 0 && l.config.Allied != nil && l.config.Allied(holder, guildID)
 }
 
 /*

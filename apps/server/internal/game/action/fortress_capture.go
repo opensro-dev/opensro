@@ -201,9 +201,7 @@ func (rt *Runtime) captureFortress(division string, record fortress.Record, worl
 	for _, c := range rt.worldResidents(division, world) {
 		switch rt.captureSide(division, record, fresh, c) {
 		case captureSideDefender:
-			if rt.FortressList != nil && rt.PushCharacterFrames != nil {
-				rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(guild)}})
-			}
+			rt.pushFortressState(division, c.Name, fresh, guild)
 		case captureSideAttacker:
 			if haveGate {
 				rt.relocateCharacter(division, c, "fortress-capture-reset", func() (travelPoint, bool) { return gate, true })

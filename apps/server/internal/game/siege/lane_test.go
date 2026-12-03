@@ -161,6 +161,48 @@ func TestFortressListMatchesTheClientReadOrder(t *testing.T) {
 
 /*
 ================
+TestWarGuildsListsOnlyTheDefendingSide
+
+The subtype-0x10 registry is the defending side: the holder and the
+applicants in its union, never the attackers (two of them would rate
+each other not attackable). After a capture the new holder's side is
+listed and the dethroned owner is not.
+================
+*/
+func TestWarGuildsListsOnlyTheDefendingSide(t *testing.T) {
+	authority := fortress.New([]fortress.Catalog{{ID: 1, CodeName: "FORTRESS_JANGAN", MaxEntrance: 300}})
+	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority,
+		Allied: func(holder, guild int64) bool {
+			return (holder == 10 && guild == 11) || (holder == 12 && guild == 13)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u32 := func(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+	registry := func(ids ...uint32) []byte {
+		out := append([]byte{0x10}, u32(1)...)
+		out = append(out, byte(len(ids)))
+		for _, id := range ids {
+			out = append(out, u32(id)...)
+		}
+		return out
+	}
+	record := fortress.Record{ID: 1, GuildID: 10, Applicants: map[int64]fortress.RequestKind{
+		11: fortress.RequestAlly, 12: fortress.RequestAttack, 13: fortress.RequestAttack,
+	}}
+	if got := lane.WarGuilds(record); !bytes.Equal(got, registry(10, 11)) {
+		t.Fatalf("defending side\n got %x\nwant %x", got, registry(10, 11))
+	}
+	record.TempGuildID = 12
+	record.Applicants[10] = fortress.RequestAttack
+	record.Applicants[12] = fortress.RequestAttack
+	if got := lane.WarGuilds(record); !bytes.Equal(got, registry(12, 13)) {
+		t.Fatalf("after the capture\n got %x\nwant %x", got, registry(12, 13))
+	}
+}
+
+/*
+================
 TestWindowsFollowTheWarSchedule
 
 The calendar's windows come from the schedules that drive the war: on war
