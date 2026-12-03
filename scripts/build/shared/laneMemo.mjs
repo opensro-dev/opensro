@@ -91,8 +91,10 @@ const PREFIX_END = "_";
 // The one code key of a lane: what its seeds reach.
 const LANE_CODE = "lane";
 // The part only a record from before the reach keys holds: the whole
-// text of resourceBuild.mjs (underReachKeys).
+// text of resourceBuild.mjs. Such a record is a plain miss (replay).
 const LEGACY_ENTRY = "entry";
+// Why a lane with such a record runs, in its log line.
+const LEGACY_REASON = "its record predates the reach keys (#5205)";
 // A claimed output that is not there, in its signature.
 const MISSING_SIZE = -1;
 const HASH_CACHE_NAME = "file-hash-cache.json";
@@ -282,60 +284,6 @@ function changedCode( recordedCode, currentCode ) {
 	return [ ...new Set( [ ...Object.keys( recordedCode ), ...Object.keys( currentCode ) ] ) ]
 		.filter( key => recordedCode[key] !== currentCode[key] )
 		.map( key => `code ${key}` );
-}
-
-/*
-================
-underReachKeys
-
-A record's parts as this build keys a lane, and the code that moved
-under the keys it was written with. A record from before the reach keys
-holds the whole text of resourceBuild.mjs (entry) and one whole-module
-hash for each module listed for its lane. Those modules, hashed again
-the old way, say whether the lane's code moved since; when none did, the
-record takes today's code key and loses its entry, and the lane replays.
-The listed modules vouch only for what their closures held: a file the
-lane's seeds reach outside them was never keyed (the world lane's list
-left out the animated objects, the lizard and the interface models), so
-it could have moved unseen, and such a record runs instead of upgrading.
-The entry is not asked: it is the over-broad part this replaces, and the
-change that removed it moved its text. Without this the first build
-under the reach keys would rerun every lane for a change of format.
-================
-*/
-async function underReachKeys( recorded, current, seeds ) {
-	if ( !recorded || !(LEGACY_ENTRY in recorded) ) return { parts: recorded, moved: [] };
-	const moved = [];
-	const listed = Object.keys( recorded.code ?? {} ).map( file => path.resolve( rebuildRoot, file ) );
-	for ( const [file, hash] of Object.entries( recorded.code ?? {} ) ) {
-		const now = await codeHash( path.resolve( rebuildRoot, file ) ).catch( () => null );
-		if ( now !== hash ) moved.push( `code ${file}` );
-	}
-	const keyed = await closureOf( listed );
-	const reached = (await exportsReach( seeds )).map( file => path.resolve( file ) );
-	for ( const file of reached.filter( file => !keyed.has( file ) ) ) {
-		moved.push(
-			`code ${path.relative( rebuildRoot, file ).split( path.sep ).join( "/" )} (not under the old keys)`
-		);
-	}
-	const { [LEGACY_ENTRY]: _entry, ...kept } = recorded;
-	return { parts: { ...kept, code: current.code }, moved };
-}
-
-/*
-================
-closureOf
-
-Every source file the given modules can run (codeClosure), as one set.
-A module that no longer exists reaches nothing.
-================
-*/
-async function closureOf( files ) {
-	const reached = new Set();
-	for ( const file of files ) {
-		for ( const found of await codeClosure( file ).catch( () => [] ) ) reached.add( path.resolve( found ) );
-	}
-	return reached;
 }
 
 /*
@@ -542,22 +490,28 @@ The recorded result when the record's parts match and its outputs are
 untouched, else undefined. interrupted: the lane ran in a build that
 did not finish (its running marker), so even a matching record is not
 replayed.
+
+A record from before the reach keys (its entry part) runs once and is
+written again under today's keys. #5205 tried to upgrade such records
+in place, but every lane's reach holds resourceLanes.mjs, which no
+record written before it could list, so the upgrade never succeeded on
+a real record (checked against the eight records of the 2026-12-03
+staging); it is gone, and the miss says why.
 ================
 */
-async function replay( memo, name, { parts, seeds }, interrupted ) {
+async function replay( memo, name, { parts }, interrupted ) {
 	const record = await readRecord( memo, name );
 	if ( record?.version !== MEMO_VERSION ) return undefined;
-	const recorded = await underReachKeys( underKnobKeys( record.parts, parts ), parts, seeds );
-	const changed = recorded.moved.length > 0 ?
-		recorded.moved :
-		await changedParts( recorded.parts, parts, await fileHashes( memo ) );
+	if ( record.parts && LEGACY_ENTRY in record.parts ) return runs( memo, name, LEGACY_REASON );
+	const recorded = underKnobKeys( record.parts, parts );
+	const changed = await changedParts( recorded, parts, await fileHashes( memo ) );
 	if ( changed.length > 0 ) return runs( memo, name, `${changed.join( ", " )} changed` );
 	const claims = record.outputs.map( row => row[0] );
 	const now = await outputSignatures( claims, memo.publicRoot );
 	const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
 	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
-	await learnKeys( memo, name, { record, recorded: recorded.parts, parts } );
+	await learnKeys( memo, name, { record, recorded, parts } );
 	claimPublicPaths( claims );
 	return decodeResult( record.result );
 }
@@ -567,7 +521,7 @@ async function replay( memo, name, { parts, seeds }, interrupted ) {
 learnKeys
 
 A record that replayed learns the keys it predates, on the replay it
-earned: the reach keys (underReachKeys), and the per-folder data keys
+earned: the knobs part (underKnobKeys), and the per-folder data keys
 #4337 added beside each root hash, which are instrumentation, not a
 change (changedParts already proved every shared key equal). Without
 this the first build carrying new keys reruns every lane and names
