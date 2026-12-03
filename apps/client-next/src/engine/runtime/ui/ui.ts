@@ -361,7 +361,7 @@ import {
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
-import { createExperimentalHud, experimentalRows, experimentalTabs } from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalRows, experimentalTabs, installStatusText } from "./hud/experimental-hud";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import { createAttendanceHud } from "./hud/attendance-hud";
@@ -1579,7 +1579,7 @@ defaultUiPorts.
 ================
 */
 export interface UiPorts {
-	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel" | "hdAvailable">;
+	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel" | "hdAvailable" | "installStatus">;
 	commands: ( command: SessionCommand ) => void;
 	publish: ( scene: UiScene | null ) => void;
 	texture: ( id: string, image: UiTexture | null ) => void;
@@ -15874,7 +15874,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								},
 								px,
 								py,
-								row.description
+								// Port-only (#3926): the whole-game row's description
+								// carries the installer's live progress, pause reason
+								// and storage after its static text.
+								row.key === "wholeGameInstall" ?
+									row.description + installStatusText( assets.installStatus?.() ?? null ) :
+									row.description
 							);
 						}
 					}

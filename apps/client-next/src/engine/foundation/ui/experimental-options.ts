@@ -122,6 +122,13 @@ export interface ExperimentalOptions {
 	// downloads with progress, and the retail texture stays the fallback
 	// for every path the set does not hold.
 	readonly hdTextures: boolean;
+	// Port-only, not native (#3926): "Download the whole game". Off, the
+	// background install makes the interface, combat and world sounds
+	// local, exactly as it always has; on, it goes on to every other
+	// delivered file in the background while the device and connection
+	// allow (worker/install.ts). Off unless turned on, so each player
+	// opts in to the download and the storage it takes.
+	readonly wholeGameInstall: boolean;
 	// Port-only, not native: the shard's job-kill announcements (their own
 	// 0x3667 channel, server wire.JobKillNoticeChannel). On unless turned off
 	// (the owner's choice, 2026-10-15); off hides them from the banner and
@@ -539,6 +546,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		enchantSparks: record.enchantSparks !== false,
 		compressedTextures: record.compressedTextures !== false,
 		hdTextures: enabled( "hdTextures" ),
+		wholeGameInstall: enabled( "wholeGameInstall" ),
 		jobKillNotices: record.jobKillNotices !== false,
 		dropPlusNotices: record.dropPlusNotices !== false,
 		breakNotices: record.breakNotices !== false,

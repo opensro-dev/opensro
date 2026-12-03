@@ -144,6 +144,69 @@ export interface AssetRequestTiming {
 
 /*
 ================
+BackgroundInstallPauseReason
+
+Why the background installer's whole-game pass is waiting (#3926): the
+player's own data saver, a connection too slow for a whole game, or too
+little room under the storage quota.
+================
+*/
+export type BackgroundInstallPauseReason = "data-saver" | "slow-network" | "quota";
+
+/*
+================
+BackgroundInstallPhase
+
+waiting: the list has not been read. essential: the essentials are walking.
+rest: the whole-game tier is walking. paused: it waits out a pause reason.
+complete: nothing more walks under the row's current state.
+================
+*/
+export type BackgroundInstallPhase = "waiting" | "essential" | "rest" | "paused" | "complete";
+
+/*
+================
+BackgroundInstallStorage
+
+The asset store's usage against its quota and whether the browser keeps
+it between visits (StorageManager.persisted), or null in a status before
+any estimate.
+================
+*/
+export interface BackgroundInstallStorage {
+	readonly usage: number;
+	readonly quota: number;
+	readonly persisted: boolean;
+}
+
+/*
+================
+BackgroundInstallStatus
+
+The background installer's whole state (worker/install.ts), published to
+the main thread for the Experimental row (#3926). installed counts files
+fetched or already local; total counts the whole list, essentials and
+rest.
+================
+*/
+export interface BackgroundInstallStatus {
+	readonly started: boolean;
+	readonly done: boolean;
+	readonly fetched: number;
+	readonly skipped: number;
+	readonly failed: number;
+	readonly wholeGame: boolean;
+	readonly phase: BackgroundInstallPhase;
+	readonly pauseReason: BackgroundInstallPauseReason | null;
+	readonly installed: number;
+	readonly total: number;
+	readonly essentialsTotal: number;
+	readonly restTotal: number;
+	readonly storage: BackgroundInstallStorage | null;
+}
+
+/*
+================
 AssetWorkerMessage
 
 Worker replies transfer decoded resources or acknowledge a cancellation:
@@ -175,6 +238,10 @@ export type AssetWorkerMessage =
 	// Port-only (#2800): the published build carries the HD set's index
 	// (the main pack index says so), learned once that index is read.
 	| { kind: "hd-availability"; available: boolean; }
+	// Port-only (#3926): the background installer's state for the
+	// Experimental row - progress, pause reason, storage - published on
+	// phase or pause changes and at intervals between files.
+	| { kind: "install-status"; status: BackgroundInstallStatus; }
 	// A pack this page's manifest names answered 404: the release moved
 	// under the page (#3104). The release watch checks at once.
 	| { kind: "release-stale"; }
@@ -231,8 +298,17 @@ export type AssetRequest = {
 	id: number;
 } | {
 	// Background install of the build's ordered list (worker/install.ts).
+	// wholeGame is the Experimental row's state as the install starts
+	// (#3926); later changes arrive as "whole-game-install" below.
 	kind: "install";
 	url: string;
+	wholeGame: boolean;
+} | {
+	// Port-only (#3926): the "Download the whole game" row's live state.
+	// Unlike the texture variant it may change while the worker runs:
+	// on starts (or resumes) the list's rest tier, off stops it.
+	kind: "whole-game-install";
+	enabled: boolean;
 } | {
 	// Port-only: the re-encoded texture set this device is served, or null
 	// for the originals (foundation/assets/texture-variants.ts). Sent once.
@@ -373,5 +449,12 @@ export interface AssetOwner {
 	cancel( id: number ): void;
 	// Starts the worker's background install once; uses no request slot.
 	install( listUrl: string ): void;
+	// Port-only (#3926): the "Download the whole game" row's live state;
+	// the saved state is also read when the worker starts and rides the
+	// install message.
+	wholeGameInstall( enabled: boolean ): void;
+	// Port-only (#3926): the installer's latest published state for the
+	// Experimental row, or null before the worker first reports.
+	installStatus?(): BackgroundInstallStatus | null;
 	dispose(): void;
 }

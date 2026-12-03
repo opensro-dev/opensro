@@ -31,7 +31,8 @@ import type {
 	AssetRequest,
 	AssetRequestTiming,
 	AssetResult,
-	AssetWorkerMessage
+	AssetWorkerMessage,
+	BackgroundInstallStatus
 } from "@/engine/contracts/assets";
 import type { Degradation } from "@/engine/contracts/network";
 import { storedExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
@@ -363,6 +364,12 @@ export function createAssets(): AssetOwner {
 			if ( !disposed && !failure ) noteJobFetching( event.data.id );
 			return;
 		}
+		if ( event.data.kind === "install-status" ) {
+			// Port-only (#3926): the Experimental row polls this; nothing
+			// here acts on it.
+			if ( !disposed && !failure ) latestInstallStatus = event.data.status;
+			return;
+		}
 		if ( event.data.kind === "hd-availability" ) {
 			if ( !disposed && !failure && event.data.available !== hdSetAvailable ) {
 				hdSetAvailable = event.data.available;
@@ -465,10 +472,16 @@ export function createAssets(): AssetOwner {
 	// all, told by the worker with the main pack index. Until it does,
 	// the saved row is inert: no format is ever sent.
 	let hdTexturesEnabled = false, hdSetAvailable = false, lastFeatures: readonly string[] | null = null;
+	// Port-only (#3926): the "Download the whole game" row, read from the
+	// same stored record; it rides the install message when the install
+	// starts, and a live toggle re-sends it. The installer's published
+	// state is kept here for the Experimental row to poll.
+	let wholeGameInstallEnabled = false, latestInstallStatus: BackgroundInstallStatus | null = null;
 	try {
 		const options = storedExperimentalOptions( globalThis.localStorage ).options;
 		compressedTextures = options.compressedTextures;
 		hdTexturesEnabled = options.hdTextures;
+		wholeGameInstallEnabled = options.wholeGameInstall;
 	} catch {}
 	if ( !compressedTextures ) {
 		send( { kind: "texture-variant", variant: null } );
@@ -689,7 +702,33 @@ export function createAssets(): AssetOwner {
 		*/
 		install( listUrl ) {
 			if ( disposed || failure ) return;
-			send( { kind: "install", url: new URL( listUrl ).href } );
+			send( { kind: "install", url: new URL( listUrl ).href, wholeGame: wholeGameInstallEnabled } );
+		},
+
+		/*
+		================
+		wholeGameInstall
+
+		The whole-game row's live state (#3926): sent on to the worker,
+		whose installer starts or stops the list's rest tier.
+		================
+		*/
+		wholeGameInstall( enabled: boolean ) {
+			if ( disposed ) return;
+			wholeGameInstallEnabled = enabled;
+			send( { kind: "whole-game-install", enabled } );
+		},
+
+		/*
+		================
+		installStatus
+
+		The installer's latest published state (#3926), or null before
+		the worker first reports; the Experimental row renders it.
+		================
+		*/
+		installStatus() {
+			return latestInstallStatus;
 		},
 
 		/*

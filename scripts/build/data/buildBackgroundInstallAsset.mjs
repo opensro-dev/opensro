@@ -29,6 +29,12 @@ Tiers are installed in order:
   models;
 - world-sounds: every other effect sound (monster families, ambience,
   fireworks).
+- rest: every other published file (world art, models, maps, data).
+  The interface, combat and world-sounds tiers are the essentials and
+  install whether or not the player asks for more; the rest installs
+  only behind the Experimental "Download the whole game" row (#3926),
+  so off is exactly the install above. The client, not this list,
+  holds that gate.
 Music is not listed: it streams per region, as retail does.
 
 ===========================================================================
@@ -49,6 +55,9 @@ export const BACKGROUND_INSTALL_FORMAT = "sro-background-install";
 export const BACKGROUND_INSTALL_VERSION = 1;
 
 const EFFECT_SOUND_ROOT = "/assets/audio/sfx/prim/snd/";
+// Music streams per region and is never installed (audioResources.mjs
+// publishes it under this root).
+const MUSIC_ROOT = "/assets/audio/music/";
 const COMBAT_SOUND_FOLDERS = [ "player", "skill", "skill2", "common", "cos", "ui" ];
 const PARTICLE_TEXTURE_ROOT = "/assets/images/particles_extracted/";
 const SKILL_STAGE_MODEL_ROOT = "/assets/skillfx/";
@@ -57,13 +66,16 @@ const SKILL_STAGE_MODEL_ROOT = "/assets/skillfx/";
 ================
 backgroundInstallTier
 
-The tier a published file belongs to, or null when it is not installed in
-the background. `publicPath` is lower-case; `inventory` holds every
-published path, lower-case (an image's state siblings decide whether it is
-interface art).
+The tier a published file belongs to, or null when it is never installed
+in the background (music alone: it streams per region). Everything else
+delivered is in some tier, so the whole game is listed (#3926); which
+tiers the client walks is its own gate. `publicPath` is lower-case;
+`inventory` holds every published path, lower-case (an image's state
+siblings decide whether it is interface art).
 ================
 */
 export function backgroundInstallTier( publicPath, inventory ) {
+	if ( publicPath.startsWith( MUSIC_ROOT ) ) return null;
 	if ( publicPath.startsWith( EFFECT_SOUND_ROOT ) ) {
 		const folder = publicPath.slice( EFFECT_SOUND_ROOT.length ).split( "/" )[0];
 		return COMBAT_SOUND_FOLDERS.includes( folder ) ? "combat" : "world-sounds";
@@ -73,7 +85,7 @@ export function backgroundInstallTier( publicPath, inventory ) {
 	if ( uiImagePreloadReason( publicPath, inventory ) || imagePackGroup( publicPath ) === "ui-icons" ) {
 		return "interface";
 	}
-	return null;
+	return "rest";
 }
 
 /*
@@ -111,7 +123,7 @@ tree, so their route set is the authority rather than a development sidecar.
 ================
 */
 export function backgroundInstallDocument( paths ) {
-	const tiers = { "interface": [], "combat": [], "world-sounds": [] };
+	const tiers = { "interface": [], "combat": [], "world-sounds": [], "rest": [] };
 	const inventory = new Set( paths.map( publicPath => publicPath.toLowerCase() ) );
 	for ( const publicPath of new Set( paths ) ) {
 		// Precompressed sidecars are served in place of their base file.

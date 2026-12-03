@@ -20,9 +20,8 @@ const experimentalModule = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
 const { experimentalOptions, experimentalVideo } = experimentalModule;
-const { createExperimentalHud, experimentalRows, experimentalTabs, EXPERIMENTAL_TABS } = await import(
-	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
-);
+const { createExperimentalHud, experimentalRows, experimentalTabs, EXPERIMENTAL_TABS, installStatusText } =
+	await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
 
 test("safe loading defaults off and persists only after Confirm", () => {
 	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {
@@ -212,11 +211,12 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// reload (#4527) joined Combat; 65: the queued-cast prediction (#4740)
 	// joined Combat; 66: the Attendance Calendar (#3255) joined Game; 67:
 	// Staff nameplates (#4851) joined Textures and effects; 68: Hide
-	// weather joined Light and sky; 69: the v1.696 interface (#5118) joined Windows, hidden until the HUD is complete.
+	// weather joined Light and sky; 69: the v1.696 interface (#5118) joined Windows, hidden until the HUD is complete;
+	// 70: the whole-game download (#3926) joined Downloads.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 69 );
+	assert.equal( keys.length, 70 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
@@ -281,6 +281,65 @@ test("gating drops the guide row without a world session, and no HD set drops HD
 	const atlasOnly = /** @type {any} */ ({ phase: "world", huntingGuide: { url: "fixture", bytes: 1 } });
 	assert.deepEqual( worldMap( atlasOnly )?.rows.map( row => row.key ), [ "uniqueSpawnPoints" ] );
 	assert.ok( !experimentalRows( experimentalTabs( null, false )[0] ).some( row => row.key === "hdTextures" ) );
+});
+
+test("the whole-game row's status line: progress, pause reasons and storage (#3926)", () => {
+	const status = ( overrides = {} ) => ({
+		started: true,
+		done: false,
+		fetched: 0,
+		skipped: 0,
+		failed: 0,
+		wholeGame: true,
+		phase: "rest",
+		pauseReason: null,
+		installed: 0,
+		total: 10,
+		essentialsTotal: 4,
+		restTotal: 6,
+		storage: null,
+		...overrides
+	});
+	// Nothing reported yet: the static description stands alone.
+	assert.equal( installStatusText( null ), "" );
+	assert.equal( installStatusText( status( { phase: "waiting" } ) ), "" );
+	assert.equal( installStatusText( status( { phase: "essential", installed: 2 } ) ), " Essentials 2 of 4" );
+	assert.equal( installStatusText( status( { installed: 7 } ) ), " 7 of 10 files" );
+	assert.equal(
+		installStatusText( status( { phase: "paused", pauseReason: "data-saver", installed: 4 } ) ),
+		" Paused: data saver is on"
+	);
+	assert.equal(
+		installStatusText( status( { phase: "paused", pauseReason: "slow-network" } ) ),
+		" Paused: the connection is slow"
+	);
+	assert.equal(
+		installStatusText( status( { phase: "paused", pauseReason: "quota" } ) ),
+		" Paused: not enough storage room"
+	);
+	// Off with the essentials settled: no whole-game progress is claimed.
+	assert.equal(
+		installStatusText( status( { phase: "complete", wholeGame: false, installed: 4 } ) ),
+		" Essentials are in"
+	);
+	assert.equal(
+		installStatusText( status( {
+			phase: "complete",
+			installed: 10,
+			storage: { usage: 3 * (1 << 30), quota: 10 * (1 << 30), persisted: true }
+		} ) ),
+		" The whole game is on this device · 3.0 GB of 10.0 GB stored · Kept between visits"
+	);
+	// Storage the browser may clear says so.
+	assert.equal(
+		installStatusText( status( {
+			phase: "complete",
+			wholeGame: false,
+			installed: 4,
+			storage: { usage: 512 << 20, quota: 2 * (1 << 30), persisted: false }
+		} ) ),
+		" Essentials are in · 512 MB of 2.0 GB stored · The browser may clear it"
+	);
 });
 
 test("scroll clamps to its range and resets on tab change and open", () => {

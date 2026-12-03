@@ -455,6 +455,17 @@ test("HD textures are off unless explicitly true, so an old profile never downlo
 	assert.equal( experimentalOptions( { hdTextures: true } ).hdTextures, true );
 });
 
+test("the whole-game download is off unless explicitly true, so an old profile installs the essentials only", () => {
+	for (
+		const value of [ undefined, null, {}, { wholeGameInstall: 1 }, { wholeGameInstall: "true" }, {
+			wholeGameInstall: false
+		} ]
+	) {
+		assert.equal( experimentalOptions( value ).wholeGameInstall, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { wholeGameInstall: true } ).wholeGameInstall, true );
+});
+
 test("profiles saved before the flips load with WebTransport and the SRO Macro on; a choice under the current key is kept", () => {
 	const {
 		storedExperimentalOptions,
