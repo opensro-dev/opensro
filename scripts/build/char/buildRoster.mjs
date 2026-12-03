@@ -48,7 +48,7 @@ import { defaultAttachedMotionRequests } from "./attachedMotionClips.mjs";
 import { buildEquipmentVisuals } from "./buildEquipmentVisuals.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { parseAttachPartLink } from "./formats.mjs";
-import { dataRoot, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
@@ -62,7 +62,7 @@ const MODULE_FILE = fileURLToPath( import.meta.url );
 const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 // The trees a model's build reads: extracted game data and converted images.
-const MODEL_READ_ROOTS = modelReadRoots( dataRoot );
+const MODEL_READ_ROOTS = modelReadRoots();
 // "pick" = the ground-item pickup scoop (motion 0x26 / ANI_PICK): the mission
 // local player renders from this GLB, and the 0x35C7 -> state-10 chain plays
 // the scoop once with a 200ms blend.

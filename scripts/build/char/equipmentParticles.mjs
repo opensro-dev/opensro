@@ -16,7 +16,7 @@ import path from "node:path";
 import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { vsroItemGlowRoot } from "./equipmentGlowMetadata.mjs";
-import { dataAssetPathOnDisk, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, loadDataAsset, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr, parseBsk } from "./formats.mjs";
 
 const WEAPON_TYPE = 6;
@@ -303,13 +303,12 @@ export function equipmentSources( record, female ) {
 ================
 readEquipmentModel
 
-A worn resource's parsed BSR from the extracted tree, or null when the
-tree does not hold it.
+A worn resource's parsed BSR from the game, or null when the game does
+not hold it.
 ================
 */
 function readEquipmentModel( source ) {
-	const file = dataAssetPathOnDisk( source );
-	return fs.existsSync( file ) ? parseCharacterBsr( fs.readFileSync( file ), source ) : null;
+	return dataAssetExists( source ) ? parseCharacterBsr( readDataAssetSync( source ), source ) : null;
 }
 
 /*

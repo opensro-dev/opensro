@@ -44,7 +44,7 @@ import { assembleCompoundCharacter } from "./itemAttachments.mjs";
 import { parseSkillAniSet } from "./parseSkillEffect.mjs";
 import { parseBan, parseCharacterBsr } from "./formats.mjs";
 import { SKILL_EFFECT_ANIMATION_ID_BY_NAME } from "./native/skillEffectAnimationRegistry.ts";
-import { dataAssetPathOnDisk, dataRoot, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { normalizeAssetPath } from "../shared/assetPaths.mjs";
@@ -56,7 +56,7 @@ const MODULE_FILE = fileURLToPath( import.meta.url );
 const textdataDir = retailTextdataRoot;
 // The trees one resource's bake reads: extracted game data and converted
 // images (the native texture cache lives under the latter).
-const MODEL_READ_ROOTS = modelReadRoots( dataRoot );
+const MODEL_READ_ROOTS = modelReadRoots();
 
 /*
 ================
@@ -229,7 +229,7 @@ export async function materialVariantSlots( bsrPath, isMob ) {
 	if ( source === null ) return [];
 	const slots = [];
 	for ( const [slot, materialPath] of characterMaterialVariants( source, bsrPath ) ) {
-		if ( slot !== 0 && fs.existsSync( dataAssetPathOnDisk( materialPath ) ) ) slots.push( slot );
+		if ( slot !== 0 && dataAssetExists( materialPath ) ) slots.push( slot );
 	}
 	return slots.sort( ( a, b ) => a - b );
 }

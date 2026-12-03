@@ -144,3 +144,17 @@ export function sampleArchive() {
 	builder.setRows( nested, [ [ ENTRY_FILE, Buffer.from( "deep.bin" ), ...deep ] ] );
 	return builder.build();
 }
+
+/*
+================
+emptyArchive
+
+An archive whose root folder holds nothing: a fixture game root's
+<Archive>.pk2 when every file it needs lies in its extracted tree.
+================
+*/
+export function emptyArchive() {
+	const builder = createArchiveBuilder();
+	builder.folder();
+	return builder.build();
+}

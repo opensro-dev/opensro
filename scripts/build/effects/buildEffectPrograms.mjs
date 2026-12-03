@@ -49,7 +49,7 @@ import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAni
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
-import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
@@ -340,8 +340,8 @@ and an absent branch with no stand-in refuses as the bake does.
 */
 export function readEntityModel(
 	resourcePath,
-	readFile = gamePath => fs.readFileSync( dataAssetPathOnDisk( gamePath ) ),
-	exists = gamePath => fs.existsSync( dataAssetPathOnDisk( gamePath ) )
+	readFile = gamePath => readDataAssetSync( gamePath ),
+	exists = gamePath => dataAssetExists( gamePath )
 ) {
 	if ( !/\.cpd$/i.test( resourcePath ) ) {
 		return parseCharacterBsr( readFile( resourcePath ), resourcePath );
@@ -373,8 +373,7 @@ modifiers of its stage models (CICATStruct_SetVisualStage loads them).
 export function collectStructureEffectReferences(
 	text = fs.readFileSync( path.join( retailTextdataRoot, "atstructeffect.txt" ), "utf16le" ),
 	known = knownCharacter(),
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const references = new Map();
 	for ( const [codename, target] of parseStructureEffects( text, known ) ) {
@@ -429,7 +428,7 @@ export function collectSceneryParticleReferences(
 	for ( const root of index.bsr ) {
 		for ( const branch of root.branches ?? [ root ] ) {
 			const modifiers = branch.modifiers ??
-				parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath );
+				parseCharacterBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath );
 			for ( const modifier of modifiers.particleModifiers ?? [] ) {
 				for ( const entry of modifier.entries ) {
 					const effectPath = normalizeAssetPath( entry.effectPath );
@@ -476,7 +475,7 @@ export function collectDungeonParticleReferences(
 	}
 	for ( const branch of branches ) {
 		const modifiers = branch.modifiers ??
-			parseJmxResourceBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath )
+			parseJmxResourceBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath )
 				.modifiers;
 		for ( const modifier of modifiers?.particleModifiers ?? [] ) {
 			for ( const entry of modifier.entries ?? [] ) {
@@ -506,8 +505,7 @@ from enabled records, not from every BSR in the extracted tree.
 */
 export function collectModelParticleReferences(
 	table,
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const models = new Set();
 	for ( const record of Object.values( table ) ) {

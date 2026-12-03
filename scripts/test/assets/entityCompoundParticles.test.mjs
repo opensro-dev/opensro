@@ -16,7 +16,7 @@ BSR the npc builder bakes into a compound row.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
-import { dataAssetPath } from "../../build/shared/jmxAssetIO.mjs";
+import { dataAssetExists } from "../../build/shared/jmxAssetIO.mjs";
 import { entitySource } from "../../build/char/publishEntityBsrModifiers.mjs";
 import { collectEntityParticleReferences, readEntityModel } from "../../build/effects/buildEffectPrograms.mjs";
 
@@ -70,7 +70,7 @@ test("a compound entity refuses a branch v1.150 lacks when the tomb is off", () 
 	// The tree is injected: a variant that imports later-client degree-10
 	// items ships this branch, and then reading it is right. The rule under
 	// test is the refusal when the branch is absent.
-	const v150 = gamePath => gamePath !== ABSENT_BRANCH && fs.existsSync( dataAssetPath( gamePath ) );
+	const v150 = gamePath => gamePath !== ABSENT_BRANCH && dataAssetExists( gamePath );
 	assert.throws(
 		() => withTomb( "off", () => readEntityModel( SHINMU, undefined, v150 ) ),
 		/compound branch absent: res\/item\/china\/man_item\/heavy_10_aa\.bsr/

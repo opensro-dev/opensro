@@ -197,7 +197,7 @@ function namedCharacterTextureRead( shared ) {
 		const { characterTextureRoot, modelReadRoots } = await import( ${JSON.stringify( paths )} );
 		const { discoveredName } = await import( ${JSON.stringify( action )} );
 		const file = characterTextureRoot + "/ab.texture";
-		console.log( JSON.stringify( discoveredName( { discoverRoots: modelReadRoots( "/data" ) }, file ) ) );`;
+		console.log( JSON.stringify( discoveredName( { discoverRoots: modelReadRoots( { data: "/data" } ) }, file ) ) );`;
 	return JSON.parse( execFileSync( process.execPath, [ "--input-type=module", "-e", script ], { env } ).toString() );
 }
 

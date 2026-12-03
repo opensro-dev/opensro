@@ -22,6 +22,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { buildDungeonResourceManifest } from "../../build/world/assets/buildDungeonResources.mjs";
+import { emptyArchive } from "../pipeline/pk2Fixture.mjs";
 import {
 	notedExists,
 	notedReadFile,
@@ -269,29 +270,25 @@ test("the synchronous data readers find files the tree holds in authored case", 
 	writeFileSync( path.join( dataDir, "Res", "Cos", "C_Rudolph.BSR" ), syntheticBsr() );
 	writeFileSync( path.join( dataDir, "Res", "Cos", "P_Goldpig01.BMS" ), "bms-bytes" );
 	writeFileSync( path.join( dataDir, "Res", "Char", "Test_Warrior.BSR" ), "entity-bytes" );
+	writeFileSync( path.join( root, "Data.pk2" ), emptyArchive() );
 
 	const moduleUrl = relative => JSON.stringify( new URL( relative, import.meta.url ).href );
 	const program = `
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { dataAssetPathOnDisk } from ${moduleUrl( "../../build/shared/jmxAssetIO.mjs" )};
+import { dataAssetExists, readDataAssetSync } from ${moduleUrl( "../../build/shared/jmxAssetIO.mjs" )};
 import { entitySource } from ${moduleUrl( "../../build/char/publishEntityBsrModifiers.mjs" )};
 import { readEntityModel } from ${moduleUrl( "../../build/effects/buildEffectPrograms.mjs" )};
 
-const dataDir = path.join( process.env.SRO_GAME_ROOT, "extracted", "Data_extracted" );
-assert.equal(
-	dataAssetPathOnDisk( "res/cos/c_rudolph.bsr" ),
-	path.join( dataDir, "Res", "Cos", "C_Rudolph.BSR" )
-);
 const model = readEntityModel( "res/cos/c_rudolph.bsr" );
 assert.equal( model.particleModifiers.length, 1 );
 assert.equal( model.particleModifiers[0].entries[0].effectPath, "system\\\\fixture.efp" );
 const entity = await entitySource( "res/char/test_warrior.bsr" );
 assert.equal( entity.buffer.toString( "utf8" ), "entity-bytes" );
-assert.equal( fs.existsSync( dataAssetPathOnDisk( "res/cos/p_goldpig01.bms" ) ), true );
-assert.equal( fs.readFileSync( dataAssetPathOnDisk( "res/cos/p_goldpig01.bms" ), "utf8" ), "bms-bytes" );
-assert.equal( fs.existsSync( dataAssetPathOnDisk( "res/cos/absent.bms" ) ), false );
+assert.equal( dataAssetExists( "res/cos/p_goldpig01.bms" ), true );
+assert.equal( readDataAssetSync( "res/cos/p_goldpig01.bms" ).toString( "utf8" ), "bms-bytes" );
+assert.equal( dataAssetExists( "res/cos/absent.bms" ), false );
 console.log( "READERS-OK" );
 `;
 	const run = spawnSync( process.execPath, [ "--input-type=module", "--eval", program ], {
@@ -411,6 +408,7 @@ test("the COS roster reads a model stored in authored case", async ( t ) => {
 	const model = path.join( root, "extracted", "Data_extracted", "Res", "Cos", "C_Authored.BSR" );
 	await mkdir( path.dirname( model ), { recursive: true } );
 	await writeFile( model, "bsr" );
+	await writeFile( path.join( root, "Data.pk2" ), emptyArchive() );
 
 	const moduleUrl = relative => JSON.stringify( new URL( relative, import.meta.url ).href );
 	const program = `

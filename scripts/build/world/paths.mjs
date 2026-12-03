@@ -146,8 +146,8 @@ lies outside, and without this root every read of it refused ("lies
 outside its discoverRoots", r203, 11-20).
 ================
 */
-export function modelReadRoots( data ) {
-	return { data, images: imageSourceRoot, characterTextures: characterTextureRoot };
+export function modelReadRoots( extra = {} ) {
+	return { ...extra, images: imageSourceRoot, characterTextures: characterTextureRoot };
 }
 export const imagePublicRoot = path.join( publicAssetsRoot, "images" );
 

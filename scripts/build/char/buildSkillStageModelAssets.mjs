@@ -17,7 +17,7 @@ import path from "node:path";
 
 import { buildEffectRecordTable, parseSkillAniSet, parseSkillEffectSet } from "./parseSkillEffect.mjs";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
-import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 import {
 	claimResourceOutput,
@@ -130,7 +130,6 @@ export async function buildSkillStageModelAssets() {
 	fs.mkdirSync( outputRoot, { recursive: true } );
 
 	for ( const resourcePath of references ) {
-		const source = dataAssetPathOnDisk( resourcePath );
 		const output = resourceGlbOutput( resourcePath, {
 			namespace: "skillfx",
 			publicAssetsRoot: path.join( publicRoot, "assets" )
@@ -138,8 +137,8 @@ export async function buildSkillStageModelAssets() {
 		claimResourceOutput( outputOwners, resourcePath, output.publicPath );
 		const { publicPath, diskPath } = output;
 		const entry = { bsr: resourcePath, glb: publicPath };
-		if ( !fs.existsSync( source ) ) {
-			entry.error = "not present in Data_extracted";
+		if ( !dataAssetExists( resourcePath ) ) {
+			entry.error = "not present in Data";
 			models[resourcePath] = entry;
 			absent += 1;
 			console.warn( `[skill-stage-models] SKIP ${resourcePath} (${entry.error})` );

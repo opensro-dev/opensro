@@ -23,8 +23,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
-import { resolveOnDiskPathSync } from "../world/io.mjs";
-import { dataExtractedRoot, rebuildRoot as repositoryRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
+import { rebuildRoot as repositoryRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
 import { gitRootLines } from "../shared/treeIdentity.mjs";
@@ -371,12 +371,7 @@ export function enabledCosReferences( rows ) {
 	const crowd = new Set( TITLE_CROWD_ROSTER );
 	const shipped = cols => {
 		const value = cols?.find( value => /\.(?:bsr|cpd)$/i.test( value ) );
-		return !!value &&
-			fs.existsSync(
-				resolveOnDiskPathSync(
-					path.join( dataExtractedRoot, "res", value.replaceAll( "\\", "/" ).toLowerCase() )
-				)
-			);
+		return !!value && dataAssetExists( `res/${value}` );
 	};
 	const modelled = ( codename, cols ) =>
 		shipped( cols ) || !!cols[CHARACTERDATA_BASE] && cols[CHARACTERDATA_BASE] !== codename &&

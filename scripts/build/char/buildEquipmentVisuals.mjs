@@ -26,7 +26,7 @@ import {
 	chooseDonor,
 	createDonorLoader
 } from "./itemAttachments.mjs";
-import { dataRoot, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { noteRead, trackReads } from "../graph/reads.mjs";
 import { openStore } from "../graph/store.mjs";
@@ -54,7 +54,7 @@ const GLOW_SLOT_SHIELD = 7;
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
 // The trees an item set's build reads: extracted game data and converted images.
-const ITEM_SET_READ_ROOTS = modelReadRoots( dataRoot );
+const ITEM_SET_READ_ROOTS = modelReadRoots();
 // Every set's converted GLB, before publication: what a set publishes is
 // known only once all are converted (publishItemSets), and a weapon or
 // shield is published with its glows. Kept between builds so a hit can
