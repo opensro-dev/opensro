@@ -169,6 +169,9 @@ test("on: without a guild the page keeps the original's layout", t => {
 		assert.ok( !out.controls.some( c => c.id === id ), id );
 	}
 	control( out, "guild-list" );
+	// The five commands draw the archive's disabled face, as the original greys them.
+	const faces = f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_mid_button02_disable.texture" ) );
+	assert.equal( faces.length, 5 );
 });
 
 test("on: the friend, block and note pages share the shell", t => {

@@ -60,7 +60,8 @@ const ROLE_KEYS: Readonly<Record<number, string>> = {
 };
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
-const DISABLED_TINT = [ 0.5, 0.5, 0.5, 1 ] as const;
+// The archive's disabled button face suffix (com_mid_button02_disable).
+const DISABLED_FACE = "_disable";
 const GRANT_CHECK_FIRST = 105;
 const HIDDEN_ROW_CHILDREN = [ 69, 70, 1818 ] as const;
 // The header values a player without a guild sees blank: level, master,
@@ -221,9 +222,22 @@ function interaction( view: GuildView, key: string, id: string, label: string, o
 		focus: !options.disabled && view.frame.hover === id,
 		press: !options.disabled && view.frame.pressed === id && view.frame.hover === id
 	} );
-	if ( view.window.control( key )!.type === RES_LAYOUT_TYPE_BUTTON ) {
-		view.window.setTint( key, options.disabled ? DISABLED_TINT : null );
-	}
+	buttonFace( view, key, !!options.disabled );
+}
+
+/*
+================
+buttonFace
+
+A disabled button draws its archive "_disable" face, as the original does
+(org_ss/guild_menu.png greys the commands without a guild); an enabled one
+its authored face.
+================
+*/
+function buttonFace( view: GuildView, key: string, disabled: boolean ) {
+	const node = view.window.control( key )!;
+	if ( node.type !== RES_LAYOUT_TYPE_BUTTON ) return;
+	view.window.setImage( key, disabled ? node.texture.replace( /\.ddj$/i, DISABLED_FACE + ".ddj" ) : "" );
 }
 
 /*
@@ -545,7 +559,7 @@ noGuild
 
 The original keeps the whole page without a guild (org_ss/guild_menu.png):
 the header reads "<No guild>" over empty values, the member list shows its
-headers over empty slots, and the commands keep their faces.
+headers over empty slots, and the commands show their disabled faces.
 ================
 */
 function noGuild( view: GuildView ) {
@@ -625,9 +639,12 @@ Draw after the layout so its art cannot cover captions and scrollbars.
 function guildInfoControls( view: GuildView ) {
 	const guild = view.input.social?.guild;
 	if ( !guild ) {
-		// Inference: with no guild the commands have nothing to act on, so
-		// they keep their captions and faces with no action.
-		for ( const [key, text] of COMMANDS ) buttonCaption( view, key, view.input.copy( text ) );
+		// With no guild the commands have nothing to act on: they keep
+		// their captions over the disabled face, with no action.
+		for ( const [key, text] of COMMANDS ) {
+			buttonFace( view, key, true );
+			buttonCaption( view, key, view.input.copy( text ) );
+		}
 		for ( const key of HEADERS ) buttonCaption( view, key, view.input.copy( view.window.control( key )!.textKey ) );
 		return;
 	}
