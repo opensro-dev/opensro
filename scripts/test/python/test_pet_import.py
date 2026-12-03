@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,7 @@ def scroll(code, identity, assoc):
 	row[items.IDENTITY] = str(identity)
 	row[items.CODENAME] = code
 	row[items.NAME_KEY] = "SN_" + code
+	row[items.DESCRIPTION_KEY] = "SN_" + code + "_TT_DESC"
 	row[items.SUMMONED_CHARACTER] = assoc
 	return row
 
@@ -265,6 +267,13 @@ class ArchiveTests(unittest.TestCase):
 		return entries
 
 	def _run(self, zip_path, pin_path, native, output, env=None):
+		# The build lays the native textdata into the variant output before
+		# any importer runs; the import lists its shards in that index
+		# (list_shard refuses a tree without one, #4848). A kept tree is
+		# already staged and stands as the last run left it.
+		staged = output / importer.TEXT_ROOT
+		if not staged.exists():
+			shutil.copytree(native / importer.TEXT_ROOT, staged)
 		if env is None:
 			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
 		with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
@@ -468,6 +477,11 @@ class ArchiveTests(unittest.TestCase):
 			self._tree(native, *native_wolf())
 			text_root = output / importer.TEXT_ROOT
 			text_root.mkdir(parents=True)
+			# The staged native index the build lays down first (#4848).
+			(text_root / "characterdata_5000.txt").write_bytes(importer._encode(native_wolf()[0]))
+			(text_root / "characterdata.txt").write_bytes(importer._encode([["characterdata_5000.txt"]]))
+			(text_root / "itemdata_5000.txt").write_bytes(importer._encode(native_wolf()[1]))
+			(text_root / "itemdata.txt").write_bytes(importer._encode([["itemdata_5000.txt"]]))
 			# An earlier import already placed identity 9001 in the tree.
 			(text_root / "characterdata_7777.txt").write_bytes(importer._encode([char_row("COS_P_CAT", 9001)]))
 			zip_path, pin_path = self._archive(base, self._entries(
@@ -529,6 +543,64 @@ class ArchiveTests(unittest.TestCase):
 			{"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"})
 		self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A"), by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A"])
 
+	def test_scroll_description_text_is_merged_with_the_name(self):
+		# #4859: the pass asks for the scroll's _TT_DESC key with its
+		# name key, so the imported scroll's tooltip carries a description.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG", "k", "", "", "Dog scroll", "Dog scroll", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG_TT_DESC", "k", "", "", "Summons a Dog", "Summons a Dog", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], [])
+			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG", "SN_ITEM_PET_DOG_TT_DESC"}
+				<= {row[1] for row in name_rows if len(row) > 1})
+
+	def test_a_missing_description_is_reported_apart_from_names(self):
+		# A description nobody ships is reported, not fatal - and under
+		# its own key, so the name follow-up is never polluted (#4859).
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET_DOG", "k", "", "", "Dog scroll", "Dog scroll", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], ["SN_ITEM_PET_DOG_TT_DESC"])
+
+	def test_the_listed_dark_griffin_typo_takes_its_twins_description(self):
+		# #4859: the Dark Griffin's description key carries the same
+		# doubled underscore as its title; the typo table heals it too.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			texts = [["1", "SN_COS_P_DOG", "k", "", "", "Dog", "Dog", "a", "b", "c"],
+				["1", "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A", "k", "", "", "Dark Griffin scroll", "Dark Griffin scroll", "a", "b", "c"],
+				["1", "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC", "k", "", "", "Summons a Dark Griffin", "Summons a Dark Griffin", "a", "b", "c"]]
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)],
+				[scroll("ITEM_PET2_SCROLL_ASS_GRYPHON_A", 9002, "COS_P_DOG"),
+					scroll("ITEM_PET2_SCROLL_ASS__GRYPHON_A", 9003, "COS_P_DOG")], texts))
+			report = self._run(zip_path, pin_path, native, output)
+			self.assertEqual(report["missingNameText"], [])
+			self.assertEqual(report["missingDescText"], [])
+			self.assertEqual(report["nameTextTypos"]["SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"],
+				"SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC")
+			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			by_key = {row[1]: row[2:] for row in name_rows if len(row) > 1}
+			self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"),
+				by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC"])
+
 	def test_an_unlisted_doubled_underscore_key_stays_missing(self):
 		# Only a typo NAME_KEY_TYPOS names is healed: any other gap still
 		# reaches the title check, which stops publication on it.
@@ -558,6 +630,23 @@ class ArchiveTests(unittest.TestCase):
 			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
 			english = {row[1]: row[8] for row in name_rows if len(row) > 8}
 			self.assertEqual((english.get("SN_COS_P_DOG"), english.get("SN_ITEM_PET_DOG")), ("Dog", "Dog scroll"))
+
+	def test_a_tree_without_the_index_refuses_the_pass(self):
+		# Since #4848 the shard line goes through list_shard: a fresh
+		# one-line index would hide every native shard, so an output the
+		# build never staged stops the pass instead of being created.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			output.mkdir()
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")]))
+			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
+			with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
+					unittest.mock.patch.dict(os.environ, env, clear=True):
+				with self.assertRaises(SystemExit):
+					importer.add_archive_pets(native, output)
 
 	def test_a_pass_that_selects_nothing_drops_its_manifest_lines(self):
 		with tempfile.TemporaryDirectory() as folder:

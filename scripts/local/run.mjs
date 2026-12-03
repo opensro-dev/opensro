@@ -287,7 +287,7 @@ async function doctor( settings, verbose ) {
 	check(
 		existsSync( serverData ) && statSync( serverData ).isDirectory(),
 		"server game data is built",
-		"run `pnpm assets build full` then `pnpm task build server-game-data`"
+		"run `pnpm assets build full` then `pnpm task build server-game-data:local`"
 	);
 	// The client loads published assets only (the pack index), so a loose
 	// tree with a stale manifest is not built enough: compare the startup

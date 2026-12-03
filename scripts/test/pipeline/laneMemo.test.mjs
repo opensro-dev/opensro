@@ -15,7 +15,7 @@ keyed on its whole upstream, as every lane was before reads were recorded.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdtemp, rm, utimes, writeFile, mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -30,34 +30,50 @@ import {
 } from "../../build/shared/publicationLedger.mjs";
 
 const OUTPUT = "/assets/lane-memo-test/out.json";
+// A module of this repository a record from before the reach keys could
+// have listed for its lane, by the path such a record names it with.
+const LEGACY_MODULE = "scripts/build/shared/textOrder.mjs";
+// The old keys' entry part: the whole text of resourceBuild.mjs, hashed.
+const LEGACY_ENTRY_HASH = "0".repeat( 64 );
 
 /*
 ================
-withLane
+laneFixture
 
-A temp public root holding the lane's one output, a code module, an entry
-file and a memo root; run( fixture ) builds lanes over them.
+A temp public root holding the lane's one output, a code module and a
+memo root, with a publication open over them; the test that asks for it
+abandons the publication and removes the folder when it ends.
 ================
 */
-async function withLane( run ) {
+async function laneFixture( t ) {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-lane-memo-" ) );
 	const publicRoot = path.join( root, "public" ), memoRoot = path.join( root, "memo" );
 	const output = path.join( publicRoot, OUTPUT.slice( 1 ) );
-	const module = path.join( root, "step.mjs" ), entry = path.join( root, "entry.mjs" );
+	const module = path.join( root, "step.mjs" );
 	await mkdir( path.dirname( output ), { recursive: true } );
 	await writeFile( output, "{}" );
 	await writeFile( module, "export const step = 1;\n" );
-	await writeFile( entry, "// entry\n" );
 	const logs = [];
 	const memo = ( upstream = { data: { extracted: "a" }, startup: "s" } ) =>
-		createLaneMemo( { upstream, entry, publicRoot, memoRoot, log: line => logs.push( line ) } );
+		createLaneMemo( { upstream, publicRoot, memoRoot, log: line => logs.push( line ) } );
 	beginPublication( "lane-memo-test", { complete: false } );
-	try {
-		await run( { memo, module, output, logs, root } );
-	} finally {
+	t.after( async () => {
 		abandonPublication();
 		await rm( root, { recursive: true, force: true } );
-	}
+	} );
+	return { memo, module, output, logs, root, memoRoot };
+}
+
+/*
+================
+seedsOf
+
+A lane's code as its memo keys it: the one export of a fixture module,
+which is named after the file (step.mjs exports step).
+================
+*/
+function seedsOf( module ) {
+	return [ { file: module, names: [ path.basename( module, ".mjs" ) ] } ];
 }
 
 /*
@@ -124,251 +140,380 @@ test("plain results round-trip with their Maps and Sets; anything else is not re
 	assert.equal( encodeResult( new Date( 0 ) ), undefined );
 });
 
-test("an opaque lane replays its result; code, upstream and output changes run it", async () => {
-	await withLane( async ( { memo, module, output, logs } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const first = memo();
-		await first.lane( "lane", inputs, produceOpaque( counter ) );
-		await first.commit();
-		assert.equal( counter.runs, 1 );
+test("an opaque lane replays its result; code, upstream and output changes run it", async t => {
+	const { memo, module, output, logs } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+	assert.equal( counter.runs, 1 );
 
-		const replayed = await memo().lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 1, "an unchanged lane must not run" );
-		assert.deepEqual( replayed, { count: 3, files: new Set( [ OUTPUT ] ), byName: new Map( [ [ "a", 1 ] ] ) } );
+	const replayed = await memo().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 1, "an unchanged lane must not run" );
+	assert.deepEqual( replayed, { count: 3, files: new Set( [ OUTPUT ] ), byName: new Map( [ [ "a", 1 ] ] ) } );
 
-		const moved = memo( { data: { extracted: "b" }, startup: "s" } );
-		await moved.lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 2 );
-		assert.match( runLine( logs ), /data extracted changed/ );
-		await moved.commit();
+	const moved = memo( { data: { extracted: "b" }, startup: "s" } );
+	await moved.lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 2 );
+	assert.match( runLine( logs ), /data extracted changed/ );
+	await moved.commit();
 
-		await writeFile( module, "export const step = 2;\n" );
-		const edited = memo( { data: { extracted: "b" }, startup: "s" } );
-		await edited.lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 3 );
-		assert.match( runLine( logs ), /code .*step\.mjs changed/ );
-		await edited.commit();
+	await writeFile( module, "export const step = 2;\n" );
+	const edited = memo( { data: { extracted: "b" }, startup: "s" } );
+	await edited.lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 3 );
+	assert.match( runLine( logs ), /code lane changed/ );
+	await edited.commit();
 
-		await utimes( output, new Date( 2000, 0, 1 ), new Date( 2000, 0, 1 ) );
-		await memo( { data: { extracted: "b" }, startup: "s" } ).lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 4 );
-		assert.match( runLine( logs ), /output \/assets\/lane-memo-test\/out\.json changed/ );
-	} );
+	await utimes( output, new Date( 2000, 0, 1 ), new Date( 2000, 0, 1 ) );
+	await memo( { data: { extracted: "b" }, startup: "s" } ).lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 4 );
+	assert.match( runLine( logs ), /output \/assets\/lane-memo-test\/out\.json changed/ );
 });
 
-test("a lane keyed on a computed digest replays while it holds and runs when it moves", async () => {
+test("a lane keyed on a computed digest replays while it holds and runs when it moves", async t => {
 	// The npc lane keys on its server roster exports, not the server's
 	// sources: equal exports replay however much Go changed (r204m, #4353).
-	await withLane( async ( { memo, module, logs } ) => {
-		const counter = { runs: 0 };
-		let digest = "rosters-a";
-		const inputs = { modules: [ module ], key: async () => digest };
-		const first = memo();
-		await first.lane( "lane", inputs, produce( counter ) );
-		await first.commit();
-		await memo().lane( "lane", inputs, produce( counter ) );
-		assert.equal( counter.runs, 1, "an unchanged key must not run the lane" );
-		digest = "rosters-b";
-		await memo().lane( "lane", inputs, produce( counter ) );
-		assert.equal( counter.runs, 2 );
-		assert.match( logs.at( -1 ), /roots changed/ );
-	} );
+	const { memo, module, logs } = await laneFixture( t );
+	const counter = { runs: 0 };
+	let digest = "rosters-a";
+	const inputs = { seeds: seedsOf( module ), key: async () => digest };
+	const first = memo();
+	await first.lane( "lane", inputs, produce( counter ) );
+	await first.commit();
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 1, "an unchanged key must not run the lane" );
+	digest = "rosters-b";
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2 );
+	assert.match( logs.at( -1 ), /roots changed/ );
 });
 
-test("a record written before folder keys replays and learns them; a moved folder then names itself", async () => {
-	await withLane( async ( { memo, module, logs } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const first = memo( { data: { extracted: "a" }, startup: "s" } );
-		await first.lane( "lane", inputs, produceOpaque( counter ) );
-		await first.commit();
-		assert.equal( counter.runs, 1 );
+test("a record written before folder keys replays and learns them; a moved folder then names itself", async t => {
+	const { memo, module, logs } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo( { data: { extracted: "a" }, startup: "s" } );
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+	assert.equal( counter.runs, 1 );
 
-		// The same root hash, now carrying per-folder keys beside it:
-		// keys the record predates are instrumentation, not a change.
-		const widened = memo( { data: { extracted: "a", "extracted/A": "f1", "extracted/B": "f2" }, startup: "s" } );
-		await widened.lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 1, "folder keys a record predates must not rerun the lane" );
+	// The same root hash, now carrying per-folder keys beside it:
+	// keys the record predates are instrumentation, not a change.
+	const widened = memo( { data: { extracted: "a", "extracted/A": "f1", "extracted/B": "f2" }, startup: "s" } );
+	await widened.lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 1, "folder keys a record predates must not rerun the lane" );
 
-		// A folder that actually moves reruns the lane and names itself.
-		const movedFolder = memo( {
-			data: { extracted: "a", "extracted/A": "f1", "extracted/B": "f3" },
-			startup: "s"
+	// A folder that actually moves reruns the lane and names itself.
+	const movedFolder = memo( {
+		data: { extracted: "a", "extracted/A": "f1", "extracted/B": "f3" },
+		startup: "s"
+	} );
+	await movedFolder.lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 2 );
+	assert.match( runLine( logs ), /data extracted\/B changed/ );
+});
+
+test("a data root the record never held reruns the lane; only a recorded root's folder keys are learned", async t => {
+	const { memo, module, logs } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo( { data: { extracted: "a" }, startup: "s" } );
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+
+	// A new root, or a folder key under a root the record lacks, is new
+	// input the record never covered, not instrumentation.
+	await memo( { data: { extracted: "a", textdata: "t" }, startup: "s" } ).lane(
+		"lane",
+		inputs,
+		produceOpaque( counter )
+	);
+	assert.equal( counter.runs, 2 );
+	assert.match( runLine( logs ), /data textdata changed/ );
+	// The finished run above is on record (with textdata): a folder key
+	// under a root it still lacks.
+	await memo( { data: { extracted: "a", textdata: "t", "media/A": "m1" }, startup: "s" } ).lane(
+		"lane",
+		inputs,
+		produceOpaque( counter )
+	);
+	assert.equal( counter.runs, 3 );
+	assert.match( runLine( logs ), /data media\/A changed/ );
+});
+
+test("a finished lane is on record before the build commits; a failed one never is", async t => {
+	const { memo, module } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	await assert.rejects(
+		memo().lane( "lane", inputs, async () => {
+			counter.runs++;
+			throw new Error( "failed" );
+		} )
+	);
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "a lane that threw left no record" );
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "a finished lane replays though its build never committed" );
+});
+
+test("a build that dies in lane c reuses lanes a and b, their results and their claims", async t => {
+	const { memo, logs, root } = await laneFixture( t );
+	const modules = {};
+	for ( const name of [ "a", "b", "c" ] ) {
+		modules[name] = path.join( root, `${name}.mjs` );
+		await writeFile( modules[name], `export const ${name} = 1;\n` );
+	}
+	const counters = { a: { runs: 0 }, b: { runs: 0 }, c: { runs: 0 } };
+	const first = memo();
+	for ( const name of [ "a", "b", "c" ] ) {
+		await first.lane( name, { seeds: seedsOf( modules[name] ) }, produce( counters[name] ) );
+	}
+	await first.commit();
+
+	// Every lane's code moves; a and b run and finish, c runs and the
+	// build dies inside it.
+	for ( const name of [ "a", "b", "c" ] ) await writeFile( modules[name], `export const ${name} = 2;\n` );
+	const dying = memo();
+	await dying.lane( "a", { seeds: seedsOf( modules.a ) }, produce( counters.a ) );
+	await dying.lane( "b", { seeds: seedsOf( modules.b ) }, produce( counters.b ) );
+	await assert.rejects( dying.lane( "c", { seeds: seedsOf( modules.c ) }, async () => {
+		counters.c.runs++;
+		throw new Error( "killed" );
+	} ) );
+	// The process dies here: no commit. c's code moves back, so its old
+	// record would match; its marker says its last run never finished.
+	await writeFile( modules.c, "export const c = 1;\n" );
+
+	const restart = memo();
+	const claims = new Set();
+	const results = await recordClaims( claims, async () => [
+		await restart.lane( "a", { seeds: seedsOf( modules.a ) }, produce( counters.a ) ),
+		await restart.lane( "b", { seeds: seedsOf( modules.b ) }, produce( counters.b ) )
+	] );
+	await restart.lane( "c", { seeds: seedsOf( modules.c ) }, produce( counters.c ) );
+	assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ] );
+	assert.equal( runLine( logs ), "[resource-build] lane c: runs (its last run did not finish)" );
+	for ( const result of results ) {
+		assert.equal( result.count, 3 );
+		assert.deepEqual( [ ...result.files ], [ OUTPUT ] );
+		assert.equal( result.byName.get( "a" ), 1 );
+	}
+	assert.deepEqual( [ ...claims ], [ OUTPUT ], "the replays claim the outputs the finished lanes made" );
+	await restart.commit();
+
+	const after = memo();
+	for ( const name of [ "a", "b", "c" ] ) {
+		await after.lane( name, { seeds: seedsOf( modules[name] ) }, produce( counters[name] ) );
+	}
+	assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ], "no marker is left" );
+});
+
+test("a read-keyed lane replays across upstream moves and reruns on the file it read", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const table = path.join( root, "table.txt" ), other = path.join( root, "other.txt" );
+	await writeFile( table, "a" );
+	await writeFile( other, "x" );
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+
+	await memo( { data: { extracted: "moved" }, startup: "moved" } ).lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "a data root the lane did not read must not rerun it" );
+	await writeFile( other, "y" );
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "a file the lane did not read must not rerun it" );
+
+	await writeFile( table, "b" );
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 2 );
+	assert.match( logs.at( -1 ), /read .*table\.txt changed/ );
+});
+
+test("a listing and a probe of an absent file are inputs of the lane", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const folder = path.join( root, "folder" ), absent = path.join( root, "absent.txt" );
+	await mkdir( folder );
+	const lane = () => produceReading( counter, () => readdirSync( folder ) && existsSync( absent ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+
+	await writeFile( path.join( folder, "new.txt" ), "n" );
+	const listed = memo();
+	await listed.lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 2 );
+	assert.match( logs.at( -1 ), /read list:.*folder changed/ );
+	await listed.commit();
+
+	await writeFile( absent, "now here" );
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 3 );
+	assert.match( logs.at( -1 ), /read .*absent\.txt changed/ );
+});
+
+test("a read an inner scope notes counts for the lane; the fs hooks feed only complete scopes", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const noted = path.join( root, "noted.txt" ), hooked = path.join( root, "hooked.txt" );
+	await writeFile( noted, "a" );
+	await writeFile( hooked, "a" );
+	let inner;
+	// One read the action notes, one only the fs hooks see.
+	const readBoth = async () => {
+		noteRead( noted );
+		readFileSync( hooked );
+	};
+	const lane = () =>
+		produceReading( counter, async () => {
+			inner = await trackReads( readBoth );
 		} );
-		await movedFolder.lane( "lane", inputs, produceOpaque( counter ) );
-		assert.equal( counter.runs, 2 );
-		assert.match( runLine( logs ), /data extracted\/B changed/ );
+	const first = memo();
+	await first.lane( "lane", inputs, async () => {
+		await lane()();
+		assert.deepEqual( [ ...inner.reads ], [ path.resolve( noted ) ], "an action sees only what it noted" );
+		return { count: 1 };
 	} );
+	await first.commit();
+
+	await writeFile( noted, "b" );
+	await memo().lane( "lane", inputs, lane() );
+	assert.match( logs.at( -1 ), /read .*noted\.txt changed/ );
 });
 
-test("a data root the record never held reruns the lane; only a recorded root's folder keys are learned", async () => {
-	await withLane( async ( { memo, module, logs } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const first = memo( { data: { extracted: "a" }, startup: "s" } );
-		await first.lane( "lane", inputs, produceOpaque( counter ) );
-		await first.commit();
+/*
+================
+writtenUnderOldKeys
 
-		// A new root, or a folder key under a root the record lacks, is new
-		// input the record never covered, not instrumentation.
-		await memo( { data: { extracted: "a", textdata: "t" }, startup: "s" } ).lane(
-			"lane",
-			inputs,
-			produceOpaque( counter )
-		);
-		assert.equal( counter.runs, 2 );
-		assert.match( runLine( logs ), /data textdata changed/ );
-		// The finished run above is on record (with textdata): a folder key
-		// under a root it still lacks.
-		await memo( { data: { extracted: "a", textdata: "t", "media/A": "m1" }, startup: "s" } ).lane(
-			"lane",
-			inputs,
-			produceOpaque( counter )
-		);
-		assert.equal( counter.runs, 3 );
-		assert.match( runLine( logs ), /data media\/A changed/ );
-	} );
+Rewrites a lane's record as a build before the reach keys wrote it: the
+entry part, and one whole-module hash for a listed module in place of
+the lane's reach key.
+================
+*/
+async function writtenUnderOldKeys( memoRoot ) {
+	const file = path.join( memoRoot, "lane.json" );
+	const record = JSON.parse( await readFile( file, "utf8" ) );
+	record.parts = { ...record.parts, entry: LEGACY_ENTRY_HASH, code: { [LEGACY_MODULE]: LEGACY_ENTRY_HASH } };
+	await writeFile( file, JSON.stringify( record ) );
+}
+
+/*
+================
+TestLegacyRecordRunsOnce
+
+A record from before the reach keys (#5205) is a plain miss: the lane runs
+once and says why, and the record it writes under today's keys replays.
+================
+*/
+test("a record from before the reach keys runs once, says why, and replays after", async t => {
+	const { memo, module, memoRoot, logs } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produce( counter ) );
+	await first.commit();
+	await writtenUnderOldKeys( memoRoot );
+
+	const second = memo();
+	await second.lane( "lane", inputs, produce( counter ) );
+	await second.commit();
+	assert.equal( counter.runs, 2, "an old-keys record is a miss" );
+	assert.match( runLine( logs ), /predates the reach keys/ );
+
+	await memo().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "the record written under today's keys replays" );
 });
 
-test("a finished lane is on record before the build commits; a failed one never is", async () => {
-	await withLane( async ( { memo, module } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		await assert.rejects(
-			memo().lane( "lane", inputs, async () => {
-				counter.runs++;
-				throw new Error( "failed" );
-			} )
-		);
-		await memo().lane( "lane", inputs, produce( counter ) );
-		assert.equal( counter.runs, 2, "a lane that threw left no record" );
-		await memo().lane( "lane", inputs, produce( counter ) );
-		assert.equal( counter.runs, 2, "a finished lane replays though its build never committed" );
+// A build knob with no derived posture (resourceBuildFingerprint.mjs ENV_KNOBS).
+const KNOB = "SRO_SOOK_SURVIVAL_ARENA";
+
+/*
+================
+withKnob
+
+Sets the knob for the rest of the test and restores it after.
+================
+*/
+function withKnob( t, value ) {
+	const before = process.env[KNOB];
+	t.after( () => {
+		if ( before === undefined ) delete process.env[KNOB];
+		else process.env[KNOB] = before;
 	} );
+	process.env[KNOB] = value;
+}
+
+test("a read-keyed lane reruns for a knob its code names, and replays across one it does not", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "a knob no reached file names must not rerun the lane" );
+
+	await writeFile( module, `export const step = "${KNOB}";\n` );
+	const named = memo();
+	await named.lane( "lane", inputs, lane() );
+	await named.commit();
+	assert.equal( counter.runs, 2, "the code moved" );
+	process.env[KNOB] = "off";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 3 );
+	assert.match( runLine( logs ), /knobs changed/ );
 });
 
-test("a build that dies in lane c reuses lanes a and b, their results and their claims", async () => {
-	await withLane( async ( { memo, logs, root } ) => {
-		const modules = {};
-		for ( const name of [ "a", "b", "c" ] ) {
-			modules[name] = path.join( root, `${name}.mjs` );
-			await writeFile( modules[name], `export const ${name} = 1;\n` );
-		}
-		const counters = { a: { runs: 0 }, b: { runs: 0 }, c: { runs: 0 } };
-		const first = memo();
-		for ( const name of [ "a", "b", "c" ] ) {
-			await first.lane( name, { modules: [ modules[name] ] }, produce( counters[name] ) );
-		}
-		await first.commit();
-
-		// Every lane's code moves; a and b run and finish, c runs and the
-		// build dies inside it.
-		for ( const name of [ "a", "b", "c" ] ) await writeFile( modules[name], `export const ${name} = 2;\n` );
-		const dying = memo();
-		await dying.lane( "a", { modules: [ modules.a ] }, produce( counters.a ) );
-		await dying.lane( "b", { modules: [ modules.b ] }, produce( counters.b ) );
-		await assert.rejects( dying.lane( "c", { modules: [ modules.c ] }, async () => {
-			counters.c.runs++;
-			throw new Error( "killed" );
-		} ) );
-		// The process dies here: no commit. c's code moves back, so its old
-		// record would match; its marker says its last run never finished.
-		await writeFile( modules.c, "export const c = 1;\n" );
-
-		const restart = memo();
-		const claims = new Set();
-		const results = await recordClaims( claims, async () => [
-			await restart.lane( "a", { modules: [ modules.a ] }, produce( counters.a ) ),
-			await restart.lane( "b", { modules: [ modules.b ] }, produce( counters.b ) )
-		] );
-		await restart.lane( "c", { modules: [ modules.c ] }, produce( counters.c ) );
-		assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ] );
-		assert.equal( runLine( logs ), "[resource-build] lane c: runs (its last run did not finish)" );
-		for ( const result of results ) {
-			assert.equal( result.count, 3 );
-			assert.deepEqual( [ ...result.files ], [ OUTPUT ] );
-			assert.equal( result.byName.get( "a" ), 1 );
-		}
-		assert.deepEqual( [ ...claims ], [ OUTPUT ], "the replays claim the outputs the finished lanes made" );
-		await restart.commit();
-
-		const after = memo();
-		for ( const name of [ "a", "b", "c" ] ) {
-			await after.lane( name, { modules: [ modules[name] ] }, produce( counters[name] ) );
-		}
-		assert.deepEqual( [ counters.a.runs, counters.b.runs, counters.c.runs ], [ 2, 2, 3 ], "no marker is left" );
-	} );
+test("a lane that starts a child process reruns for any knob", async t => {
+	const { memo, module, logs } = await laneFixture( t );
+	withKnob( t, "off" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 2, "the child inherits every variable" );
+	assert.match( runLine( logs ), /environment changed/ );
 });
 
-test("a read-keyed lane replays across upstream moves and reruns on the file it read", async () => {
-	await withLane( async ( { memo, module, logs, root } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const table = path.join( root, "table.txt" ), other = path.join( root, "other.txt" );
-		await writeFile( table, "a" );
-		await writeFile( other, "x" );
-		const lane = () => produceReading( counter, () => readFileSync( table ) );
-		const first = memo();
-		await first.lane( "lane", inputs, lane() );
-		await first.commit();
+test("a read-keyed record from before the knobs part replays under the same environment and learns it", async t => {
+	const { memo, module, memoRoot, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	const recordFile = path.join( memoRoot, "lane.json" );
+	const record = JSON.parse( readFileSync( recordFile, "utf8" ) );
+	const { knobs: _knobs, ...older } = record.parts;
+	await writeFile( recordFile, JSON.stringify( { ...record, parts: older } ) );
 
-		await memo( { data: { extracted: "moved" }, startup: "moved" } ).lane( "lane", inputs, lane() );
-		assert.equal( counter.runs, 1, "a data root the lane did not read must not rerun it" );
-		await writeFile( other, "y" );
-		await memo().lane( "lane", inputs, lane() );
-		assert.equal( counter.runs, 1, "a file the lane did not read must not rerun it" );
-
-		await writeFile( table, "b" );
-		await memo().lane( "lane", inputs, lane() );
-		assert.equal( counter.runs, 2 );
-		assert.match( logs.at( -1 ), /read .*table\.txt changed/ );
-	} );
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "the whole environment it was built under still stands" );
+	assert.ok( "knobs" in JSON.parse( readFileSync( recordFile, "utf8" ) ).parts, "the record learns the knobs part" );
 });
 
-test("a listing and a probe of an absent file are inputs of the lane", async () => {
-	await withLane( async ( { memo, module, logs, root } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const folder = path.join( root, "folder" ), absent = path.join( root, "absent.txt" );
-		await mkdir( folder );
-		const lane = () => produceReading( counter, () => readdirSync( folder ) && existsSync( absent ) );
-		const first = memo();
-		await first.lane( "lane", inputs, lane() );
-		await first.commit();
-
-		await writeFile( path.join( folder, "new.txt" ), "n" );
-		const listed = memo();
-		await listed.lane( "lane", inputs, lane() );
-		assert.equal( counter.runs, 2 );
-		assert.match( logs.at( -1 ), /read list:.*folder changed/ );
-		await listed.commit();
-
-		await writeFile( absent, "now here" );
-		await memo().lane( "lane", inputs, lane() );
-		assert.equal( counter.runs, 3 );
-		assert.match( logs.at( -1 ), /read .*absent\.txt changed/ );
-	} );
-});
-
-test("a read an inner scope notes counts for the lane; the fs hooks feed only complete scopes", async () => {
-	await withLane( async ( { memo, module, logs, root } ) => {
-		const counter = { runs: 0 }, inputs = { modules: [ module ] };
-		const noted = path.join( root, "noted.txt" ), hooked = path.join( root, "hooked.txt" );
-		await writeFile( noted, "a" );
-		await writeFile( hooked, "a" );
-		let inner;
-		const lane = () =>
-			produceReading( counter, async () => {
-				inner = await trackReads( async () => {
-					noteRead( noted );
-					readFileSync( hooked );
-				} );
-			} );
-		const first = memo();
-		await first.lane( "lane", inputs, async () => {
-			await lane()();
-			assert.deepEqual( [ ...inner.reads ], [ path.resolve( noted ) ], "an action sees only what it noted" );
-			return { count: 1 };
-		} );
-		await first.commit();
-
-		await writeFile( noted, "b" );
-		await memo().lane( "lane", inputs, lane() );
-		assert.match( logs.at( -1 ), /read .*noted\.txt changed/ );
-	} );
+test("a lane that reads knobs by a quoted prefix reruns for any knob it starts", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	await writeFile( module, 'export const step = [ "SRO_" ];\n' );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 2, "a prefix scan reads every knob it starts" );
+	assert.match( runLine( logs ), /knobs changed/ );
 });

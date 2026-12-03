@@ -18,8 +18,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { verifyOwnership } from "../../tools/verify-ownership.mjs";
-import { verifyCapabilities } from "../../tools/verify-capabilities.mjs";
+import { verifyOwnership } from "../../tools/check/verify-ownership.mjs";
+import { verifyCapabilities } from "../../tools/check/verify-capabilities.mjs";
 
 const BOOTSTRAP = "src/bootstrap.ts";
 const RUNTIME = "src/engine/runtime/runtime.ts";

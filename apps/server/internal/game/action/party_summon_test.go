@@ -450,6 +450,120 @@ func TestPartySummonTempleBandLevel(t *testing.T) {
 
 /*
 ================
+partySummonTempleFixture
+
+A party whose leader stands in the 35-50 temple world (63) and whose
+members are levelled into its band, so only the keeper can refuse
+them.
+================
+*/
+func partySummonTempleFixture(t *testing.T) *partySummonFixture {
+	t.Helper()
+	if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	f := newPartySummonFixture(t, instance.DefinitionID(63))
+	for _, member := range f.members {
+		member.Level = testInt64(40)
+	}
+	return f
+}
+
+/*
+================
+holdForeignKeeper
+
+Holds the member's GROUP_INS_GOD keeper for a different layer, live
+for the full 5 h.
+================
+*/
+func (f *partySummonFixture) holdForeignKeeper(member *enterworld.Character) {
+	member.InstanceGroupCooldowns = map[string]domain.InstanceGroupCooldown{temple.Group: {
+		Layer: uint32(f.lease.ID) + 1, Allocation: 1,
+		ExpiryUnixMs: f.clock.now.UnixMilli() + temple.CooldownMs,
+	}}
+}
+
+/*
+================
+TestPartySummonTempleKeeperRefusesHeldCooldown
+
+A member holding the GROUP_INS_GOD keeper for a different layer
+reads Impossible on the roster, and the summon answers the keeper's
+0x1C32 without prompting them.
+================
+*/
+func TestPartySummonTempleKeeperRefusesHeldCooldown(t *testing.T) {
+	f := partySummonTempleFixture(t)
+	f.holdForeignKeeper(f.members[0])
+	_, _, _, rows := rosterRows(t, f.roster(t))
+	if rows[enterworld.ObjectIDForCharacter(f.members[0])][0] != uint16(partySummonImpossible) {
+		t.Fatal("a member holding a foreign keeper must read impossible")
+	}
+	refusal := f.summon(t)
+	if len(refusal) != 3 || refusal[0] != partySummonKindRefusal ||
+		binary.LittleEndian.Uint16(refusal[1:3]) != partySummonCodeCooldown {
+		t.Fatalf("refusal = %x, want the keeper code 0x1C32", refusal)
+	}
+	if len(f.pushed[f.members[0].Name]) != 0 {
+		t.Fatal("a member holding a foreign keeper was prompted")
+	}
+}
+
+/*
+================
+TestPartySummonTempleAnswerRechecksKeeper
+
+The keeper is re-checked at answer time: one stamped while the box
+was up refuses the accept with 0x1C32 and the member stays outside.
+================
+*/
+func TestPartySummonTempleAnswerRechecksKeeper(t *testing.T) {
+	f := partySummonTempleFixture(t)
+	f.summon(t)
+	if len(f.pushed[f.members[0].Name]) != 1 {
+		t.Fatal("MemberA was not prompted")
+	}
+	f.holdForeignKeeper(f.members[0])
+	answer := f.rt.HandlePartySummon(testDivision, f.members[0], []byte{partySummonActionAnswer, 1})
+	if len(answer.Frames) != 1 || answer.Frames[0].Opcode != opPartySummonAnswer {
+		t.Fatalf("answer frames = %v, want one 0xB4C6 refusal", answer.Frames)
+	}
+	payload := answer.Frames[0].Payload
+	if len(payload) != 3 || payload[0] != partySummonKindRefusal ||
+		binary.LittleEndian.Uint16(payload[1:3]) != partySummonCodeCooldown {
+		t.Fatalf("refusal = %x, want the keeper code 0x1C32", payload)
+	}
+	if f.inside(f.members[0]) {
+		t.Fatal("MemberA entered while holding a foreign keeper")
+	}
+}
+
+/*
+================
+TestPartySummonTempleEntryStampsKeeper
+
+A summon entry into a temple layer stamps the 5 h GROUP_INS_GOD
+keeper for that layer and allocation, like the gate and the recall.
+================
+*/
+func TestPartySummonTempleEntryStampsKeeper(t *testing.T) {
+	f := partySummonTempleFixture(t)
+	f.summon(t)
+	f.rt.HandlePartySummon(testDivision, f.members[0], []byte{partySummonActionAnswer, 1})
+	if !f.inside(f.members[0]) {
+		t.Fatal("MemberA not inside after accepting")
+	}
+	keeper := f.members[0].InstanceGroupCooldowns[temple.Group]
+	if keeper.Layer != uint32(f.lease.ID) ||
+		keeper.Allocation != f.rt.instanceAllocation(testDivision, f.lease) ||
+		keeper.ExpiryUnixMs != f.clock.now.UnixMilli()+temple.CooldownMs {
+		t.Fatalf("keeper = %+v, want the 5 h stamp for layer %d", keeper, f.lease.ID)
+	}
+}
+
+/*
+================
 movePartySummonMember
 ================
 */

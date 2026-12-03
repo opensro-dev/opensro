@@ -1595,7 +1595,9 @@ the next full prepare pass, so this may run between frames.
 					particleRandom.index,
 					plan.particleGraph,
 					// The program header scale (graphHolderTransform) as its length unit.
-					model.nodes[0]!.scale[0]!
+					model.nodes[0]!.scale[0]!,
+					// A trailed aura's emissions keep their birth position (#4754).
+					actor.trail
 				) :
 				undefined;
 			history = {

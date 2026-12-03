@@ -243,7 +243,12 @@ func isVersionMismatch(err error) bool {
 // without a balance row has earned no Activity Honor; the Academy's native honor
 // points stay on the camp member rows. The offline upgrade rewrites no
 // record.
-const CurrentVersion = 65
+// Version 66 adds optional top-level dailyCompletionDays (the real
+// calendar day of a daily quest's last completion, #4933 slice 3): a
+// character saved earlier carries none, which reads as a past day, so
+// its daily quests reset at the next offer. The offline upgrade
+// preserves every existing record.
+const CurrentVersion = 66
 
 /*
 ================
@@ -314,10 +319,10 @@ var storeSteps = map[int]storeStep{
 	41: {true, "optional account gourdCount", 12, 19},
 	42: {true, "optional arena entry markers and reward chest", 12, 19},
 	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 19},
-	// 44 to 64 are no longer the current schema: each low end is the
+	// 44 to 65 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (65) takes the wide low end so role repair can run on a
+	// schema (66) takes the wide low end so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
 	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 19},
 	45: {true, "no record change; layout 13 adds trade_history", 13, 19},
@@ -336,7 +341,8 @@ var storeSteps = map[int]storeStep{
 	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 19},
 	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 17, 19},
 	64: {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 19},
-	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 5, 19},
+	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 19},
+	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 5, 19},
 }
 
 /*

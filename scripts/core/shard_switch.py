@@ -12,7 +12,14 @@ the switch on is build_env.deployed_switch (#2024).
 
 ===========================================================================
 """
+from core import build_env
 from core.build_env import SERVER_ROOT
+
+# The Qin-Shi tomb's server overlay (monster/qinshi_tomb.go,
+# shared/qinshiTomb.mjs): 79 character rows the server appends while
+# SRO_QINSHI_TOMB is on, which the shard registry defaults on.
+QINSHI_TOMB_FLAG = "SRO_QINSHI_TOMB"
+QINSHI_TOMB_CHARACTERS = "internal/game/world/monster/data/qinshi_tomb_characterdata.tsv"
 
 
 # ================
@@ -34,3 +41,19 @@ def overlay_rows(relative_path, server_root=SERVER_ROOT):
 			continue
 		rows.append(cols)
 	return rows
+
+
+# ================
+# server_characters
+#
+# The character rows the deployed server appends to the tree's own: the
+# Qin-Shi tomb's overlay while the shard admits it, else none. A kind
+# among them stands on the server's row. An import never stages it a
+# second time (one codename, one row: the roster bake and the server's
+# tomb family both refuse a duplicate), and names it by the row's
+# identity when one of its skills summons it.
+# ================
+def server_characters(env=None, server_root=SERVER_ROOT):
+	if not build_env.deployed_switch(QINSHI_TOMB_FLAG, env, server_root):
+		return []
+	return overlay_rows(QINSHI_TOMB_CHARACTERS, server_root)

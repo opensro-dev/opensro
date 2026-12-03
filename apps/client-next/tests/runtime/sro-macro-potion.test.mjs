@@ -404,6 +404,73 @@ test("the worker drinks a bound potion only with the row on and Auto-Potion ON",
 	}
 });
 
+// #5176: the executor's readers gate on vitals and the abnormal word
+// only (006931b0 / 00692e00): a cast in flight is not one of their
+// latches, so the loop keeps drinking through a return-scroll cast.
+test("a scroll cast does not stop the loop, and it resumes after arrival", () => {
+	const SCROLL_REF = 61;
+	/** @type {{ opcode: number, payload: Uint8Array }[]} */
+	const sent = [];
+	const g = createGameplay( /** @param {{ opcode: number, payload: Uint8Array }} f */ f => sent.push( f ) );
+	const local = {
+		gid: 1,
+		refObjId: 1907,
+		kind: /** @type {const} */ ("local-player"),
+		name: "macro",
+		countryByte9c: 0,
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	};
+	g.bootstrap( {
+		character: {
+			hp: 40,
+			mp: 100,
+			maxHp: 100,
+			maxMp: 100,
+			autoPotion: { hp: 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a }
+		},
+		refItemSnapshot: [
+			{ refObjId: POTION_REF, typeFlags: CONSUMABLE_TYPE, nativeFields: {} },
+			{
+				refObjId: SCROLL_REF,
+				typeFlags: 0x9ec,
+				name: "Return Scroll",
+				nativeFields: { itemParam1_29c: 30000 }
+			}
+		],
+		equipItems: [
+			{ slot: 13, refObjId: POTION_REF, body: [ POTION_REF, 0, 0, 0, 10, 0 ] },
+			{ slot: 14, refObjId: SCROLL_REF, body: [ SCROLL_REF, 0, 0, 0, 1, 0 ] }
+		]
+	} );
+	g.worldReady();
+	g.seed( local );
+	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: true } ) ) );
+	const potion = row( MACRO_ROW_HP, { item: POTION_REF, a: 50, b: 1 } );
+	g.receive( macroReplay( { potion, potionOn: 1 } ), 0 );
+	const uses = () => sent.filter( frame => frame.opcode === ITEM_USE_OPCODE && frame.payload[0] === 13 );
+	g.command( { kind: "item-use", slot: 14 }, 0, undefined );
+	g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 1 ) }, 0 );
+	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
+	assert.ok( g.take()?.returnScroll, "the scroll cast is in flight" );
+	const consumed = ( left ) => g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 9 ) }, 0 );
+	g.step( 100, local );
+	assert.equal( uses().length, 1, "starts drinking during the cast" );
+	consumed( 9 );
+	g.step( 700, local );
+	assert.equal( uses().length, 2, "still drinking during the cast" );
+	consumed( 8 );
+	g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 2000 );
+	assert.equal( g.take()?.returnScroll, undefined, "arrival clears the cast" );
+	g.step( 2600, local );
+	assert.equal( uses().length, 3, "keeps drinking after arrival" );
+	g.dispose();
+});
+
 // PackTypeFlags ETC 3/3/1/tid4: pet HP=4, hunger=9, grass=6; pill 0x16c tid4=7.
 const PET_HP_TYPE = 0x6c | 1 << 7 | 4 << 11;
 const PET_HUNGER_TYPE = 0x6c | 1 << 7 | 9 << 11;

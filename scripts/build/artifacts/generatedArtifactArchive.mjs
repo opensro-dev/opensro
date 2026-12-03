@@ -12,6 +12,11 @@ retention (pruneGeneratedArtifactArchive), or one worktree's archive of
 superseded packs grows by every build it runs (1.7 GB in one day,
 2026-12-02, #5087).
 
+It sits in the build state beside the shared generated tree
+(buildStatePath), not in the checkout that ran the build: every worktree
+retires files of the one shared tree, so one archive and one prune serve
+them all, and a worktree never keeps its own copy of shared packs.
+
 ===========================================================================
 */
 import * as filesystem from "node:fs/promises";
@@ -19,9 +24,11 @@ import { constants } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { rebuildRoot } from "../world/paths.mjs";
+import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
-const DEFAULT_ARCHIVE_ROOT = path.join( rebuildRoot, "temp", "archives", "generated-artifacts" );
+// One archive for every checkout that shares the generated tree.
+export const DEFAULT_ARCHIVE_ROOT = buildStatePath( "generated-artifacts-archive" );
 const VERIFY_CHUNK_BYTES = 1024 * 1024;
 const STAGING_NAME_BYTES = 6;
 // A day's folder, as archiveGeneratedArtifact names it.

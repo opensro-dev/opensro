@@ -113,6 +113,52 @@ func TestNasrunLuckyDropsJewelOnlyInTheMiddle(t *testing.T) {
 
 /*
 ================
+bandNotices
+
+The out-of-band notices among frames ("levels above", UTF-16 on the wire).
+================
+*/
+func bandNotices(frames []wire.Frame) int {
+	n := 0
+	for _, frame := range frames {
+		if frame.Opcode == chat.OpChatBroadcast && strings.Contains(string(frame.Payload), "l\x00e\x00v\x00e\x00l\x00s\x00 \x00a\x00b\x00o\x00v\x00e\x00") {
+			n++
+		}
+	}
+	return n
+}
+
+/*
+================
+TestNasrunLuckyDropsTellTheOutOfBand
+
+#4828: a contributor past the level band rolls nothing, even on a
+zero roll, and is told why once; an in-band contributor is told
+nothing extra and wins as before.
+================
+*/
+func TestNasrunLuckyDropsTellTheOutOfBand(t *testing.T) {
+	high := int64(200)
+	actor, partner, result := tokenKillRoll(t, true, dropRollWinsAll, dropPrizeRefs, func(_ int64, _, partner *enterworld.Character) { partner.Level = &high })
+	if bagCount(partner, nasrunDropSpiritMale) != 0 || bagCount(partner, nasrunDropJewel) != 0 {
+		t.Fatalf("a contributor past the band won: %+v", partner.MissionInventory)
+	}
+	if got := bandNotices(partnerFrames(result, partner.ID)); got != 1 {
+		t.Fatalf("%d band notices for the partner past the band, want 1", got)
+	}
+	if got := bandNotices(result.Frames); got != 0 {
+		t.Fatalf("%d band notices for the in-band actor, want 0", got)
+	}
+	if got := bagCount(actor, nasrunDropSpiritMale); got != 1 {
+		t.Fatalf("the in-band actor holds %d Spirits, want 1", got)
+	}
+	if got := bagCount(actor, nasrunDropJewel); got != 1 {
+		t.Fatalf("the in-band actor holds %d jewels, want 1", got)
+	}
+}
+
+/*
+================
 TestNasrunLuckyDropsOffNative
 
 Both switches off is native; the system alone also pays no lucky drop.

@@ -24,6 +24,7 @@ const PYTHON_TASKS = [
 	"assets:prepare",
 	"check:client-preparation",
 	"check:compiled-quests",
+	"check:forgotten-world-quests",
 	"check:loot-catalog",
 	"check:pet-design",
 	"python",

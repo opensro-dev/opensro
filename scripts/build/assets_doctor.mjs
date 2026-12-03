@@ -54,7 +54,7 @@ const LATER_SOURCES = [
 		env: "SRO_V1696_ROOT",
 		archive: "Media.pk2",
 		pin: "scripts/data/v1696_archive_pins.json",
-		without: "no v1.696 worlds, Rigid scrolls, later mall goods or map and macro guides"
+		without: "no v1.696 worlds, Rigid scrolls, later mall goods, map and macro guides or the v1.696 interface data"
 	},
 	{
 		env: "SRO_AVATARS_ZIP",

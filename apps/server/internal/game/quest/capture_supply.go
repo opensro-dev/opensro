@@ -179,7 +179,7 @@ func (rt *Runtime) captureSupplyOption(c *enterworld.Character, def *Definition,
 	}
 	option := NpcOption{Codename: captureSupplyPrefix + def.Codename, TitleSymbol: supply.title,
 		PromptSymbol: supply.prompt, AcceptResponseSymbol: supply.success, Complete: true}
-	if state, exists := c.QuestSupplies[def.RefID]; exists && !supply.unlimited && state.Day == rt.CalendarNow().Day {
+	if !supply.unlimited && rt.supplyDaySpent(c, def.RefID) {
 		option.Informational = true
 		option.PromptSymbol = supply.exhausted
 	}
@@ -303,7 +303,7 @@ func (rt *Runtime) finishCaptureSupply(c *enterworld.Character, token, npc strin
 			refusal = &dialogueRefusal{err, supply.full}
 			return true
 		}
-		setCaptureSupply(c, def.RefID, rt.CalendarNow().Day, false)
+		rt.stampSupplyDay(c, def.RefID)
 		c.MissionInventory = rows
 		objectives, _ := rt.applyInventoryChange(c)
 		frames = append(updates, objectives...)

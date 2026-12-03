@@ -86,6 +86,57 @@ test("gameplay frame loop sends automatic pickup and consumes native completion"
 	assert.equal( sent.length, before );
 });
 
+test("a resumed entry restores the pickup pet's record and pickup (#5173)", () => {
+	const f = fixture();
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ), undefined, undefined, f.frame.read );
+	// The band-4 record as the server sends it: pickup on (0xc7), an
+	// empty 28-slot bag.
+	const petRecord = () => {
+		const record = new Uint8Array( 29 );
+		const view = new DataView( record.buffer );
+		view.setUint32( 0, 2, true );
+		view.setUint32( 4, 9, true );
+		view.setUint32( 8, 100, true );
+		view.setUint32( 16, 0xc7, true );
+		record[22] = 28;
+		return record;
+	};
+	gameplay.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: [ { kind: "cos", refObjId: 9, tidWord: 0x21c6 } ]
+	} );
+	gameplay.worldReady();
+	gameplay.seed( f.frame.local );
+	gameplay.receive( { opcode: 0x3158, payload: petRecord() }, 0 );
+	assert.equal( gameplay.take()?.cosRecords?.[0]?.gid, 2 );
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 10, 20 ) } );
+	gameplay.step( 0, f.frame.local );
+	assert.deepEqual( sent, [ cosPickupRequest( 2, 10 ) ] );
+	// The transport drops and resumes in the same worker: the re-entry
+	// answer states the constants digest it travels under, so its
+	// refObjSnapshot stays home (#4421) while the bootstrap re-sends
+	// the pet's record and spawns.
+	gameplay.bootstrap( {
+		inventorySlotCount: 45,
+		equipmentSlotCount: 13,
+		refObjSnapshot: null
+	}, true );
+	gameplay.worldReady();
+	gameplay.seed( f.frame.local );
+	gameplay.receive( { opcode: 0x3158, payload: petRecord() }, 1 );
+	// The pet's controls bind again (its record is published) ...
+	const restored = gameplay.take();
+	assert.equal( restored?.cosRecords?.[0]?.gid, 2 );
+	assert.equal( restored?.cosRecords?.[0]?.commandMode, 0xc7 );
+	// ... and the pickup loop proposes drops again.
+	gameplay.entityLifecycle( { kind: "spawn", entity: f.drop( 11, 20 ) } );
+	gameplay.step( 2, f.frame.local );
+	assert.deepEqual( sent.at( -1 ), cosPickupRequest( 2, 11 ) );
+	gameplay.dispose();
+});
+
 /*
 ================
 a pet pickup waits out the pet's approach

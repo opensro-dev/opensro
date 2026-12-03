@@ -12,15 +12,17 @@ answer is the v1.188 server's character event callback (traced in
     logical state 1 (the port's state word 0, closed) blocks both
     directions, any other state passes;
   - otherwise the zone's type (eventzonedata Param1) decides:
+    type 1 (a guard TOWER) blocks ENTERING always - standing, destroyed
+    or not yet built, the zone is the tower's footing; leaving never
+    blocks;
+    type 2 (a BARRICADE) blocks ENTERING while its structure stands on
+    the zone with state word 0; a destroyed barricade (a non-zero word)
+    or one not yet built passes, and leaving never blocks;
     type 3 (a fortress GATE) blocks ENTERING while no structure stands on
     the zone or its state word (the siege structure's state, the pulley's
     word) is 0; a non-zero word - opened or destroyed - passes, and
     leaving never blocks;
   - every other type returns 0 and passes.
-
-Types 1 (guard towers) and 2 (built barricades) are the same callback's
-other branches; they are not ported here, so a walk in their way keeps
-today's behaviour.
 
 The gate lives in one world layer: two tiers of a Forgotten World share
 geography but not their gates, so the mover's population lease chooses
@@ -36,11 +38,14 @@ import (
 )
 
 const (
-	// eventZoneKindGate is a fortress gate's type; eventZoneKindGodObject
-	// the Forgotten World gate's (enterworld/fortress_structures.go reads
-	// the same column).
-	eventZoneKindGate      = "3"
-	eventZoneKindGodObject = "4"
+	// eventZoneKindGuardTower is a guard tower's type, eventZoneKindBarricade
+	// a barricade's, eventZoneKindGate a fortress gate's and
+	// eventZoneKindGodObject the Forgotten World gate's
+	// (enterworld/fortress_structures.go reads the same column).
+	eventZoneKindGuardTower = "1"
+	eventZoneKindBarricade  = "2"
+	eventZoneKindGate       = "3"
+	eventZoneKindGodObject  = "4"
 )
 
 /*
@@ -66,15 +71,22 @@ func (rt *Runtime) GateRule(division string) simulation.GateRule {
 ================
 gateZoneDecided
 
-The stateless half of the rule: whether the zone is one of the two types
-this port decides (a fortress GATE or a Forgotten World OBJECT gate). The
-movement visit filter asks it before a mover is confirmed on the surface,
-so it reads only the loaded table.
+The stateless half of the rule: whether the zone is one of the four types
+this port decides (a guard TOWER, a BARRICADE, a fortress GATE or a
+Forgotten World OBJECT gate). The movement visit filter asks it before a
+mover is confirmed on the surface, so it reads only the loaded table.
 ================
 */
 func (rt *Runtime) gateZoneDecided(zone string) bool {
 	gate, ok := rt.gateZones[zone]
-	return ok && (gate.kind == eventZoneKindGate || gate.kind == eventZoneKindGodObject)
+	if !ok {
+		return false
+	}
+	switch gate.kind {
+	case eventZoneKindGuardTower, eventZoneKindBarricade, eventZoneKindGate, eventZoneKindGodObject:
+		return true
+	}
+	return false
 }
 
 /*
@@ -82,10 +94,10 @@ func (rt *Runtime) gateZoneDecided(zone string) bool {
 GateBlocks
 
 Whether the mover may cross zone's doorway in this direction, and whether
-the zone is this rule's at all. Unknown zones, the structure types this
-port does not decide (1/2) and missing gate owners answer known=false, so
-the movement clip leaves the edge to its ordinary wall rules. division is
-the shard whose populations hold the gate.
+the zone is this rule's at all. Unknown zones, zone types this port does
+not decide and missing gate owners answer known=false, so the movement
+clip leaves the edge to its ordinary wall rules. division is the shard
+whose populations hold the gate.
 ================
 */
 func (rt *Runtime) GateBlocks(division string, mover simulation.GateMover, zone string, entering bool) (blocked, known bool) {
@@ -101,6 +113,25 @@ func (rt *Runtime) GateBlocks(division string, mover simulation.GateMover, zone 
 		return false, false
 	}
 	switch gate.kind {
+	case eventZoneKindGuardTower:
+		// A guard tower's zone is the tower's footing: entering always
+		// blocks, standing, destroyed or not yet built; leaving never does.
+		if entering {
+			return true, true
+		}
+		return false, true
+	case eventZoneKindBarricade:
+		// A barricade blocks entering only while it stands built: a
+		// destroyed one (the non-zero destroyed word) or a zone with no
+		// barricade on it passes, and leaving never blocks.
+		if !entering {
+			return false, true
+		}
+		object, standing := rt.Monsters.StructureByZone(division, lease, gate.id)
+		if !standing {
+			return false, true
+		}
+		return object.StructureState == 0, true
 	case eventZoneKindGodObject:
 		// The Forgotten World gate: the event-zone object's logical state.
 		// Closed (state word 0) blocks both ways; an open or destroyed gate
