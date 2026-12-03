@@ -410,7 +410,7 @@ test("the foot's level filter keeps world entries 0..6 above, snaps to the last 
 	const masks = tinted.quads.filter( quad => quad.texture.includes( "guide-mask" ) );
 	assert.equal( masks.length, 2, "Mangyang's two tiles" );
 	assert.deepEqual( masks[0].color, [ 0xd9 / 255, 0xd2 / 255, 0xc6 / 255, 0x80 / 255 ], "gap 0..3 is grey" );
-	assert.equal( tinted.quads.filter( quad => quad.texture.endsWith( "wmap_monster_icon.png" ) ).length, 2 );
+	assert.equal( tinted.quads.filter( quad => quad.texture.endsWith( "wmap_monster_icon.texture" ) ).length, 2 );
 	const red = levelFilterOverlay( catalog, -3, frame, clip ).quads.find( quad =>
 		quad.texture.includes( "guide-mask" )
 	);
@@ -642,10 +642,10 @@ test("the guide's stock scrollbar: chat-window art, and the thumb drags the tree
 	let view = paint( hud );
 	for (
 		const art of [
-			"ifcommon/com_scroll_bar.png",
-			"chattingwnd/chat_arrow_up.png",
-			"chattingwnd/chat_arrow_down.png",
-			"ifcommon/com_scroll_button.png"
+			"ifcommon/com_scroll_bar.texture",
+			"chattingwnd/chat_arrow_up.texture",
+			"chattingwnd/chat_arrow_down.texture",
+			"ifcommon/com_scroll_button.texture"
 		]
 	) {
 		assert.ok( view.quads.some( quad => quad.texture.endsWith( "/interface/" + art ) ), art );
@@ -708,12 +708,12 @@ test("reverse return points are xy_returnicon buttons, the old sign without that
 	assert.ok( art.images[0].texture.endsWith( "/worldmap/map/xy_returnicon.png" ) );
 	assert.deepEqual( art.hits.map( hit => [ hit.id, hit.rect ] ), [ [ "reverse-map-point:4", [ 92, 192, 32, 32 ] ] ] );
 	const hovered = reverseMapButtons( { points, clip, screen: clip, hover: "reverse-map-point:4", has: () => true } );
-	assert.ok( hovered.images[0].texture.endsWith( "xy_returnicon_focus.png" ) );
+	assert.ok( hovered.images[0].texture.endsWith( "xy_returnicon_focus.texture" ) );
 	assert.deepEqual( hovered.images[0].uv, [ 0, 0, 1, 1 ] );
 	const bare = reverseMapButtons( { points, clip, screen: clip, hover: null, has: () => false } );
-	assert.ok( bare.images[0].texture.endsWith( "wmap_sign_huntingpoint.png" ) );
+	assert.ok( bare.images[0].texture.endsWith( "wmap_sign_huntingpoint.texture" ) );
 	assert.deepEqual( bare.hits[0].rect, [ 100, 200, 16, 16 ] );
-	assert.ok( bare.paths.some( path => path.endsWith( "xy_returnicon.png" ) ), "the art is still asked for" );
+	assert.ok( bare.paths.some( path => path.endsWith( "xy_returnicon.texture" ) ), "the art is still asked for" );
 });
 
 test("an open dungeon flag's menu hangs its floors below the icon, 155 x 22 each", async () => {

@@ -240,7 +240,7 @@ test("the under-minimap guide icon toggles the menu", async () => {
 		MACRO_GUIDE_ICON_Y
 	} = await import( "../../src/engine/runtime/ui/hud/sro-macro-hud.ts" );
 	assert.equal( MACRO_GUIDE_ID, "sro-macro-icon" );
-	assert.match( MACRO_GUIDE_ICON_PATH, /mecro_0\.png$/ );
+	assert.match( MACRO_GUIDE_ICON_PATH, /mecro_0\.texture$/ );
 	assert.equal( MACRO_GUIDE_ICON_X_INSET, 0x57 );
 	assert.equal( MACRO_GUIDE_ICON_Y, 0xb3 );
 	const hud = createSroMacroHud(), live = liveSettings();

@@ -517,12 +517,12 @@ test(
 				assert.ok( tree.exists( `Particles/${name.replace( /\.texture$/, ".ddj" )}` ), name );
 			}
 		}
-		// #5302: the decoder still looks textures up by their .png name
+		// #5302: the decoder still looks textures up by their .texture name
 		// until the client flip; the publisher already keys them .texture.
 		// The compile below consumes the decoder's format, translated here.
 		const decoderTextures = Object.fromEntries(
 			Object.entries( textures ).map( ( [name, publicPath] ) => [
-				name.replace( /\.texture$/, ".png" ),
+				name.replace( /\.texture$/, ".texture" ),
 				publicPath
 			] )
 		);

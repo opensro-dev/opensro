@@ -24,7 +24,7 @@ The loading quad that draws the named chrome asset.
 ================
 */
 function byTexture( quads, name ) {
-	const quad = quads.find( q => q.texture.endsWith( "/" + name + ".png" ) );
+	const quad = quads.find( q => q.texture.endsWith( "/" + name + ".texture" ) );
 	if ( !quad ) throw Error( "no " + name + " quad" );
 	return quad;
 }
@@ -72,7 +72,7 @@ test("entry artwork and loading control group preserve their aspect ratios on re
 test("compact loading shows the whole illustration above a footer where every row keeps its strip", () => {
 	for ( const [w, h] of [ [ 360, 858 ], [ 375, 667 ], [ 667, 375 ], [ 320, 568 ], [ 200, 200 ] ] ) {
 		for ( const progress of [ -1, 0, .5, 1, 2 ] ) {
-			const quads = loadingScreenQuads( w, h, "scene.png", progress );
+			const quads = loadingScreenQuads( w, h, "scene.texture", progress );
 			const [, art] = quads;
 			const frame = byTexture( quads, "loading_form" ),
 				gauge = byTexture( quads, "gauge_loading" ),
@@ -87,7 +87,7 @@ test("compact loading shows the whole illustration above a footer where every ro
 			const fit = Math.min( w / 1600, area / 1200 );
 			assert.deepEqual( art.rect, [ (w - 1600 * fit) / 2, (area - 1200 * fit) / 2, 1600 * fit, 1200 * fit ] );
 			// Drawn once: no second copy of the art behind it (owner 2026-10-24).
-			assert.equal( quads.filter( q => q.texture === "scene.png" ).length, 1 );
+			assert.equal( quads.filter( q => q.texture === "scene.texture" ).length, 1 );
 			// Footer, top down: gauge frame, Now Loading, then the DOM status
 			// strip loading.css keeps below 80 px from the bottom.
 			assert.ok( area <= frame.rect[1] );
@@ -100,7 +100,7 @@ test("compact loading shows the whole illustration above a footer where every ro
 				travelLoadingQuads( w, h, { mode: 6, region: 0x61a8, revision: 1 }, 1, progress ),
 				loadingScreenQuads( w, h, "", progress )
 			);
-			assert.ok( !loadingScreenQuads( w, h, "", progress ).some( q => q.texture === "scene.png" ) );
+			assert.ok( !loadingScreenQuads( w, h, "", progress ).some( q => q.texture === "scene.texture" ) );
 			// An empty background emits no art quad at all: the chrome is
 			// one quad shorter, and its black flood fill is the only
 			// empty-texture quad (emitting the art with an empty texture
@@ -128,7 +128,7 @@ test("destination artwork follows the retail city, river, port and dungeon branc
 		]
 	) {
 		for ( const region of regions ) {
-			assert.ok( regionLoadingBackground( region ).endsWith( "loading_" + name + ".png" ) );
+			assert.ok( regionLoadingBackground( region ).endsWith( "loading_" + name + ".texture" ) );
 		}
 	}
 });

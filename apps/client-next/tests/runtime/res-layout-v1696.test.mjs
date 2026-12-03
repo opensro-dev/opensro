@@ -301,7 +301,7 @@ test("v1 layouts use the legacy image root", () => {
 });
 
 test("a stem the v1.696 set shares with v1.150 reads the v1.150 file", () => {
-	assert.equal( model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ), V1150_ROOT + "interface/same.png" );
+	assert.equal( model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ), V1150_ROOT + "interface/same.texture" );
 	assert.equal(
 		model.resLayoutImagePath( "interface/changed.ddj", SHARED_IMAGES ),
 		"/assets/images/v1696/interface/changed.texture"
@@ -309,10 +309,10 @@ test("a stem the v1.696 set shares with v1.150 reads the v1.150 file", () => {
 	assert.equal( model.resLayoutFramePrefix( "interface/frame_", SHARED_IMAGES ), V1150_ROOT + "interface/frame_" );
 	assert.equal(
 		model.resLayoutFrameParts( "interface/frame_", SHARED_IMAGES )[0],
-		V1150_ROOT + "interface/frame_left_up.png"
+		V1150_ROOT + "interface/frame_left_up.texture"
 	);
 	// A v1.150 layout has no images: every stem is a v1.150 path.
-	assert.equal( model.resLayoutImagePath( "interface/same.ddj", null ), V1150_ROOT + "interface/same.png" );
+	assert.equal( model.resLayoutImagePath( "interface/same.ddj", null ), V1150_ROOT + "interface/same.texture" );
 });
 
 test("only the v1.696 set shares, and only interface stems", () => {

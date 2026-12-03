@@ -4,7 +4,7 @@
 res-layout.test.mjs - the res_ui layout window's chrome (#4245)
 
 The quest list window drew only its slots on the live site: the frame
-ring named "<stem>.png<part>.png" paths, the body tile's art sits in its
+ring named "<stem>.texture<part>.texture" paths, the body tile's art sits in its
 frame word, the ring has no interior and the caption was the archive's
 Korean text. These tests draw a questlist-shaped layout into a stub
 frame and read back the quads it produced.
@@ -106,9 +106,9 @@ test("frame prefix: the ring's parts are the stem's own files", () => {
 	const frame = stubFrame();
 	createResLayoutWindow( layout ).draw( frame, 0, 0 );
 	const textures = new Set( frame.quads.map( q => q.texture ) );
-	assert.ok( textures.has( IMAGES + "interface/frame/mframe_wnd_left_up.png" ) );
-	assert.ok( textures.has( IMAGES + "interface/equipment/equip_window_mid_down.png" ) );
-	assert.ok( ![ ...textures ].some( t => t.includes( ".png" ) && t.indexOf( ".png" ) !== t.length - 4 ) );
+	assert.ok( textures.has( IMAGES + "interface/frame/mframe_wnd_left_up.texture" ) );
+	assert.ok( textures.has( IMAGES + "interface/equipment/equip_window_mid_down.texture" ) );
+	assert.ok( ![ ...textures ].some( t => t.includes( ".texture" ) && t.indexOf( ".texture" ) !== t.length - 4 ) );
 });
 
 test("body: the root window lays a flat body under its ring, children do not", () => {
@@ -125,7 +125,7 @@ test("body: the root window lays a flat body under its ring, children do not", (
 test("tile: art filed under the frame word still draws", () => {
 	const frame = stubFrame();
 	createResLayoutWindow( layout ).draw( frame, 0, 0 );
-	const tile = IMAGES + "interface/ifcommon/bg_tile/com_bg_tile_a.png";
+	const tile = IMAGES + "interface/ifcommon/bg_tile/com_bg_tile_a.texture";
 	assert.ok( frame.paths.includes( tile ) );
 	assert.ok( frame.quads.some( q => q.texture === tile ) );
 });

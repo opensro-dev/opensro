@@ -61,6 +61,12 @@ const WINDOW_ART = [ ...MAP_CHROME_ART, ...GUIDE_TREE_ART ];
 // 16 and 20), so a bare signature and header stand for that art. No retail
 // image is read: CI's source lane has no extracted client.
 const ART_SIZE = 16;
+// The native container's header (native-texture.ts): "NTX1", width, height,
+// format, level count; and the BGRA format's code and bytes a texel.
+const NTX_MAGIC = 0x3158544e;
+const NTX_HEADER_BYTES = 20;
+const D3DFMT_A8R8G8B8 = 21;
+const BGRA_BYTES = 4;
 
 /*
 ================
@@ -77,6 +83,25 @@ function pngHeader( size ) {
 	bytes.write( "IHDR", 12, "ascii" );
 	bytes.writeUInt32BE( size, 16 );
 	bytes.writeUInt32BE( size, 20 );
+	return bytes;
+}
+
+/*
+================
+nativeTexture
+
+A size x size native texture container: the NTX header (magic, width,
+height, D3DFMT_A8R8G8B8, one level) and its BGRA level, as the asset build
+publishes an archive image (native-texture.ts).
+================
+*/
+function nativeTexture( size ) {
+	const bytes = Buffer.alloc( NTX_HEADER_BYTES + size * size * BGRA_BYTES );
+	bytes.writeUInt32LE( NTX_MAGIC, 0 );
+	bytes.writeUInt32LE( size, 4 );
+	bytes.writeUInt32LE( size, 8 );
+	bytes.writeUInt32LE( D3DFMT_A8R8G8B8, 12 );
+	bytes.writeUInt32LE( 1, 16 );
 	return bytes;
 }
 
@@ -163,9 +188,10 @@ be read on its own.
 ================
 */
 function fixture() {
-	const served = pngHeader( ART_SIZE );
+	// Archive art is a native container; build-drawn art (guide masks) a PNG.
+	const served = path => path.endsWith( ".texture" ) ? nativeTexture( ART_SIZE ) : pngHeader( ART_SIZE );
 	const published = {
-		...Object.fromEntries( WINDOW_ART.map( path => [ path, served ] ) ),
+		...Object.fromEntries( WINDOW_ART.map( path => [ path, served( path ) ] ) ),
 		[CAVE_CATALOG]: Buffer.from( JSON.stringify( caveCatalog() ) ),
 		[GUIDE_CATALOG]: Buffer.from( JSON.stringify( guideCatalog() ) )
 	};
@@ -619,11 +645,11 @@ test("the shut map demands every image the open window gates its admission on", 
 	const hovered = presentFrame( { ...drawer, panel: "Map", hover: GUIDE_SCROLL_THUMB } );
 	const demanded = new Set( presentFrame( { ...drawer, panel: "" } ).paths );
 	const faces = ( paths, face ) => paths.filter( path => path.endsWith( face ) );
-	assert.ok( faces( hovered.gated, "_focus.png" ).length > 0, "the hovered scrollbar button draws its face" );
+	assert.ok( faces( hovered.gated, "_focus.texture" ).length > 0, "the hovered scrollbar button draws its face" );
 	const pressed = treeArt( GUIDE_SCROLL_THUMB );
-	assert.ok( faces( pressed, "_press.png" ).length > 0, "the pressed scrollbar button draws its face" );
+	assert.ok( faces( pressed, "_press.texture" ).length > 0, "the pressed scrollbar button draws its face" );
 	assert.deepEqual(
-		[ ...faces( hovered.gated, "_focus.png" ), ...faces( pressed, "_press.png" ) ].filter( path =>
+		[ ...faces( hovered.gated, "_focus.texture" ), ...faces( pressed, "_press.texture" ) ].filter( path =>
 			!demanded.has( path )
 		),
 		[],

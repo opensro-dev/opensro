@@ -46,7 +46,7 @@ test("retail action records occupy the authored group/index slots", () => {
 		assert.ok(
 			publishedAssetExistsSync(
 				"/assets/images/Media_extracted/icon/" +
-					row.icon.replace( /\.ddj$/i, ".png" )
+					row.icon.replace( /\.ddj$/i, ".texture" )
 			),
 			row.icon
 		);
@@ -75,10 +75,10 @@ test("world map admits native town and fortress icons and clips town click areas
 		town = icons.find( i => i.destination === 1 && i.page === 0 );
 	assert.equal( defined( town ).x, (167 - 66) * 32 + 16 );
 	assert.equal( defined( town ).y, (113 - 98) * 32 + 2 );
-	assert.ok( icons.some( i => i.path.includes( "/icon/npc/fortress_manager.png" ) ) );
+	assert.ok( icons.some( i => i.path.includes( "/icon/npc/fortress_manager.texture" ) ) );
 	const p = { regionId: 0x62a8, x: 0, y: 0, z: 0, angle: 0 };
 	const q = worldMapPresentation( p, 0, [ 0, 0, 640, 384 ], [ 0, 0 ], p, [], icons );
-	assert.ok( q.overlay.some( q => q.texture.endsWith( "city_jangan.png" ) ) );
+	assert.ok( q.overlay.some( q => q.texture.endsWith( "city_jangan.texture" ) ) );
 	assert.ok( q.hits.some( h => h.icon.destination === 1 ) );
 	assert.ok( q.hits.every( ( { rect: r } ) => r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 640 && r[1] + r[3] <= 384 ) );
 });

@@ -21,7 +21,7 @@ test("party marks cover every base grade and move with measured name width", () 
 		const mark = monsterPartyNameplate( { ...monster, rarity, rarityAuxIcon: 1 }, [ 50, 14 ] );
 		assert.ok( mark );
 		assert.deepEqual( mark.rect, [ -46.5, -8.5, 16, 16 ] );
-		assert.ok( mark.path.endsWith( "/europe_partymob.png" ) );
+		assert.ok( mark.path.endsWith( "/europe_partymob.texture" ) );
 	}
 	assert.equal( monsterPartyNameplate( { ...monster, rarityAuxIcon: 1 }, [ 80, 14 ] )?.rect[0], -61.5 );
 });

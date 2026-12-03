@@ -313,13 +313,13 @@ test("loading mode dispatch includes rebirth, destinations, thief, legacy custom
 	) {
 		assert.ok(
 			travelLoadingQuads( 1024, 768, { mode, region: 0x694f }, 2, .5 )[1].texture.endsWith(
-				"loading_" + name + ".png"
+				"loading_" + name + ".texture"
 			)
 		);
 	}
 	const q = travelLoadingQuads( 1024, 768, { mode: 6, region: 0x694f }, 1, .5 );
 	assert.equal( q.length, 4 );
-	assert.ok( q[1].texture.endsWith( "loading_form.png" ) );
+	assert.ok( q[1].texture.endsWith( "loading_form.texture" ) );
 });
 
 test("inventory admission precedes mode changes and nonzero appearance cooldown suppresses mode 6", () => {
@@ -416,7 +416,7 @@ test("loading completion restores destination mode after initial entry, rebirth 
 		core.receive( reset, 0 );
 		const travel = drain( core ).events.find( e => e.kind === "travel" ).travel;
 		assert.equal( travel.mode, 2 );
-		assert.ok( travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.png" ) );
+		assert.ok( travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.texture" ) );
 		core.dispose();
 	}
 });

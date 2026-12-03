@@ -98,7 +98,7 @@ test("guide publication discovers inline images and preserves converted retail p
 	assert.ok( references.includes( "interface/guide/gd_start.ddj" ) );
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
-		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".png" ) );
+		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".texture" ) );
 		// The published PNG is the archive image's own conversion now
 		// (textures/gameImages.mjs), not a staged copy: same pixels.
 		assert.deepEqual(
@@ -186,7 +186,7 @@ test("published event articles parse without dropping native images, colors or e
 		assert.ok( guideTokens( row.englishContent ).length > 0, `article ${id}` );
 	}
 	const first = guideTokens( data.eventRowsByState[1].englishContent );
-	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.png" ) ) );
+	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.texture" ) ) );
 	assert.ok( first.some( t => t.kind === "text" && t.strong ) );
 	assert.ok( first.some( t => t.kind === "text" && t.color?.[0] === 1 ) );
 	assert.throws( () => guideTokens( '<img src="interface\\..\\secret.ddj">' ) );
@@ -251,7 +251,7 @@ cancel
 	for ( const image of pictures ) assert.ok( data.warmPaths.includes( image.path ), image.path );
 	for ( const layout of [ data.layout, data.menu, data.mentor, data.mentorSlot ] ) {
 		for ( const node of Object.values( layout ) ) {
-			if ( node.texture?.endsWith( ".png" ) ) {
+			if ( node.texture?.endsWith( ".texture" ) ) {
 				assert.ok( data.warmPaths.includes( node.texture ), node.texture );
 			}
 		}

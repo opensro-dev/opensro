@@ -67,12 +67,12 @@ test("all rarity bytes use equality 3; transparent state removes every ordinary 
 	for ( let rarity = 0; rarity < 256; rarity++ ) {
 		assert.ok(
 			defined( minimapEntityIcon( entity( 2, { rarity } ) ) ).endsWith(
-				rarity === 3 ? "_unique.png" : "_monster.png"
+				rarity === 3 ? "_unique.texture" : "_monster.texture"
 			)
 		);
 	}
 	for ( const [kind, icon] of [ [ "cos", "animal" ], [ "npc", "npc" ], [ "player", "otherplayer" ] ] ) {
-		assert.ok( defined( minimapEntityIcon( entity( 2, { kind } ) ) ).endsWith( "_" + icon + ".png" ) );
+		assert.ok( defined( minimapEntityIcon( entity( 2, { kind } ) ) ).endsWith( "_" + icon + ".texture" ) );
 		assert.equal( minimapEntityIcon( entity( 2, { kind, appearanceState: [ 1, 0, 4 ] } ) ), null );
 	}
 	assert.equal( minimapEntityIcon( entity( 2, { kind: "ground-item" } ) ), null );
@@ -115,7 +115,7 @@ test("registry has no 512 prefix; strict circular cutoff excludes corners and eq
 	const rows = Array.from( { length: 600 }, ( _, i ) => entity( i + 2 ) );
 	rows[599] = { ...rows[599], rarity: 3 };
 	assert.equal( minimapMarkers( pose, game, rows, 1920, 55 ).length, 600 );
-	assert.ok( defined( minimapMarkers( pose, game, rows, 1920, 55 ).at( -1 ) ).path.endsWith( "_unique.png" ) );
+	assert.ok( defined( minimapMarkers( pose, game, rows, 1920, 55 ).at( -1 ) ).path.endsWith( "_unique.texture" ) );
 	assert.equal(
 		minimapMarkers( pose, game, [ entity( 2, { x: 847 } ), entity( 3, { x: 840, z: 840 } ) ], 1920, 55 ).length,
 		0
@@ -150,25 +150,25 @@ test("party and academy retain separate self, offline, world, order and edge rul
 	assert.deepEqual( markers.map( m => [ m.size, m.x, m.path.split( "_" ).at( -1 ) ] ), [ [
 		32,
 		47,
-		"apprenticeshiparrow.png"
-	], [ 16, 47, "partyarrow.png" ] ] );
+		"apprenticeshiparrow.texture"
+	], [ 16, 47, "partyarrow.texture" ] ] );
 	const live = entity( 8, { kind: "player", name: "Friend", x: 810 } );
 	assert.equal( defined( minimapMarkers( pose, { ...game, social }, [ live ], 1920, 55 ).at( -1 ) ).x, 10 );
 	assert.equal( minimapMarkers( pose, { ...game, social, fortress: { worldId: 2 } }, [], 1920, 55 ).length, 0 );
 	for ( const kind of [ "party", "apprenticeship", "quest" ] ) {
 		assert.equal( minimapEdge( [ 0, 0 ], kind ).rotation, 0 );
-		assert.ok( minimapEdge( [ 47, 0 ], kind ).path.endsWith( "arrow.png" ) );
+		assert.ok( minimapEdge( [ 47, 0 ], kind ).path.endsWith( "arrow.texture" ) );
 		assert.equal( minimapEdge( [ 46, 0 ], kind ).size, kind === "quest" ? 16 : 8 );
 	}
 });
 test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394)", () => {
 	const inside = defined( minimapWaypoint( pose, { ...pose, x: 810, z: 790 }, 1920 ) );
 	assert.deepEqual( [ inside.x, inside.y, inside.size, inside.rotation ], [ 10, 10, 16, 0 ] );
-	assert.ok( inside.path.endsWith( "wmap_sign_huntingpoint.png" ) );
+	assert.ok( inside.path.endsWith( "wmap_sign_huntingpoint.texture" ) );
 	const outside = defined( minimapWaypoint( pose, { ...pose, x: 900 }, 1920 ) );
 	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, -Math.PI ] );
 	assert.ok( outside.y === 0 );
-	assert.ok( outside.path.endsWith( "mm_sign_questarrow.png" ) );
+	assert.ok( outside.path.endsWith( "mm_sign_questarrow.texture" ) );
 });
 test("academy location and online lifecycle packets preserve detached snapshots and signed coordinates", () => {
 	let state = { member: true, localMemberId: 1, members: [ { id: 2, name: "Peer", offline: true } ], rows: [] };

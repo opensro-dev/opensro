@@ -150,7 +150,7 @@ test("the leader mark is drawn for the leader alone", () => {
 			partyWindow( f, true );
 			// The window admits whole (admission.ts): by the time its controls
 			// are published every path it named is resident or known absent.
-			const mark = f.scenes.at( -1 ).quads.some( quad => quad.texture?.endsWith( "com_pt_leader.png" ) );
+			const mark = f.scenes.at( -1 ).quads.some( quad => quad.texture?.endsWith( "com_pt_leader.texture" ) );
 			assert.equal( mark, expected, "leader " + leader );
 			assert.equal( sent.length, 0 );
 		} finally {

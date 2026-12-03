@@ -21,7 +21,7 @@ test("native item count uses digit sprites including the final unit, and never e
 		const q = itemCountQuads( { typeFlags: 0x9ec, quantity: n }, r, clip ), digits = String( n );
 		assert.equal( q.length, digits.length );
 		q.forEach( ( q, i ) => {
-			assert.ok( q.texture.endsWith( "item_number_" + digits.at( -1 - i ) + ".png" ) );
+			assert.ok( q.texture.endsWith( "item_number_" + digits.at( -1 - i ) + ".texture" ) );
 			assert.deepEqual( q.rect, [ 100 + digits.length * 4 - 2 - i * 5, 202, 8, 8 ] );
 			assert.deepEqual( q.clip, clip );
 		} );

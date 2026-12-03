@@ -148,7 +148,7 @@ test("native return gauge remains visible at completion with authored geometry a
 	const cast = { refObjId: 61, name: "Return Scroll", startedAtMs: 0, durationMs: 30000 };
 	assert.equal(
 		returnScrollBar( { ...cast, durationMs: 0 }, 1024, 768, { now: 60000 } ).quads.some( q =>
-			q.texture.endsWith( "gauge_return.png" )
+			q.texture.endsWith( "gauge_return.texture" )
 		),
 		false,
 		"zero-duration initialization skips the native fraction update"
@@ -156,7 +156,7 @@ test("native return gauge remains visible at completion with authored geometry a
 	for ( const [width, height, x] of [ [ 800, 600, 405 ], [ 1024, 768, 416 ], [ 1200, 900, 504 ] ] ) {
 		for ( const now of [ 0, 15000, 30000, 60000 ] ) {
 			const bar = returnScrollBar( cast, width, height, { now } ),
-				gauge = bar.quads.find( q => q.texture.endsWith( "gauge_return.png" ) );
+				gauge = bar.quads.find( q => q.texture.endsWith( "gauge_return.texture" ) );
 			assert.deepEqual( bar.frame, [ x, height - 89, 192, 36 ] );
 			assert.deepEqual( bar.cancel, [ x + 171, height - 85, 20, 20 ] );
 			assert.equal( gauge?.rect[2] ?? 0, 184 * Math.min( 1, now / 30000 ) );

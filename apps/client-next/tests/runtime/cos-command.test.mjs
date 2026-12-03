@@ -164,8 +164,8 @@ test("the command row lays out leftward from the under bar", () => {
 	const layout = cos.cosCommandLayout( 100, 700, 3 );
 	assert.deepEqual( layout.rows.map( r => r.at ), [ [ 660, 666 ], [ 691, 666 ], [ 722, 666 ] ] );
 	assert.deepEqual( layout.rows[0].slot, [ 664, 671, 32, 32 ] );
-	assert.ok( layout.rows[0].frame.endsWith( "am_ctrl_window_front.png" ) );
-	assert.ok( layout.rows[2].frame.endsWith( "am_ctrl_window_end.png" ) );
+	assert.ok( layout.rows[0].frame.endsWith( "am_ctrl_window_front.texture" ) );
+	assert.ok( layout.rows[2].frame.endsWith( "am_ctrl_window_end.texture" ) );
 	assert.deepEqual( layout.toggle, [ 758, 682 ] );
 });
 

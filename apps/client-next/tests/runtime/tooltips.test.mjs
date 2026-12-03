@@ -298,7 +298,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		[ 26 / 255, 35 / 255, 69 / 255, 181 / 255 ],
 		"679190 fill uses 0xB51A2345"
 	);
-	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) );
+	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) );
 	assert.equal( border.length, 8 );
 	assert.ok( border.every( q => q.sampling === "nearest" ), "native stretch border uses point filtering" );
 	for ( const q of border ) {
@@ -309,7 +309,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		);
 	}
 	assert.equal(
-		result.quads.find( q => q.texture.endsWith( "com_diamond.png" ) ).color[3],
+		result.quads.find( q => q.texture.endsWith( "com_diamond.texture" ) ).color[3],
 		1,
 		"child ornament does not inherit parent border alpha"
 	);
@@ -719,7 +719,7 @@ test("X-large potions and all purification pills retain their title, ornament an
 		assert.ok( rows.some( r => r.value === text( "UIIT_STT_AMOUNT" ) + " 3" ) );
 		const bubble = tooltipBubble( rows, [ 300, 100, 32, 32 ], [ 0, 0, 1200, 900 ], s => s.length * 7 );
 		assert.equal( bubble.lines.filter( r => r.heading ).map( r => r.value.trim() ).join( " " ), expected );
-		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.png" ) ) );
+		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.texture" ) ) );
 	}
 });
 

@@ -55,7 +55,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				assert.ok( tracker, "tracked quest is shown" );
 				assert.ok( tracker.rect[1] >= semantics.hudCorner[1] + semantics.hudCorner[3] );
 				const quads = f.scenes.at( -1 )?.quads ?? [];
-				const marker = quads.find( q => q.texture.endsWith( "/minimap/mm_sign_character.png" ) );
+				const marker = quads.find( q => q.texture.endsWith( "/minimap/mm_sign_character.texture" ) );
 				assert.ok( marker?.mask );
 				assert.equal( marker.texture.startsWith( "/assets/images/v1696/" ), on && !MARKER_SHARED );
 				assert.deepEqual( marker.mask.rect, [ x + 14, on ? 55 : 57, 105, 105 ] );

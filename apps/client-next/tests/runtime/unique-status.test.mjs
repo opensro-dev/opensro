@@ -514,8 +514,8 @@ test("the view shapes the four tabs and both row states", () => {
 		]
 	);
 	const checks = marked.ops.flatMap( ( op ) => (op.kind === "image" ? [ op.path ] : []) );
-	assert.ok( defined( checks[0] ).endsWith( "com_checkbutton_off.png" ) );
-	assert.ok( defined( checks[1] ).endsWith( "com_checkbutton_on.png" ) );
+	assert.ok( defined( checks[0] ).endsWith( "com_checkbutton_off.texture" ) );
+	assert.ok( defined( checks[1] ).endsWith( "com_checkbutton_on.texture" ) );
 	const saveOf = ( shaped ) =>
 		shaped.ops.flatMap( ( op ) => (op.kind === "button" && op.id === "unique-status-save" ? [ op ] : []) )[0];
 	assert.equal( defined( saveOf( view ) ).disabled, true );
