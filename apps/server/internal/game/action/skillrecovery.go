@@ -44,6 +44,7 @@ func (rt *Runtime) acceptSupportSkill(
 	character, snapshot *enterworld.Character,
 	cast wire.SkillAction,
 	skill enterworld.SkillRow,
+	now int64,
 ) OpResult {
 	result, _ := rt.acceptSupportSkillPhase(
 		division,
@@ -51,7 +52,7 @@ func (rt *Runtime) acceptSupportSkill(
 		snapshot,
 		cast,
 		skill,
-		rt.Now().UnixMilli(),
+		now,
 		nil,
 		rt.handlerDoors(),
 	)

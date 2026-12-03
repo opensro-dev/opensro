@@ -88,8 +88,7 @@ Called under the division action lock. The native position effect plans and navi
 the skill engage commits the destination with the vitals debit before publication.
 ================
 */
-func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow) OpResult {
-	now := rt.Now().UnixMilli()
+func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64) OpResult {
 	groundCast := skill.PositionEffect.Pinned && cast.HasGroundTarget && !cast.HasTarget
 	casterReady := enterworld.SkillUsable(snapshot, skill) && enterworld.CharacterAlive(snapshot)
 	if !groundCast || !casterReady {

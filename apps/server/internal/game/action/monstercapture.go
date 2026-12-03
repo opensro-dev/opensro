@@ -58,7 +58,7 @@ The command: the corpse becomes the Rogue's action target and the capture
 runs once it is within reach.
 ==================
 */
-func (rt *Runtime) acceptMonsterCapture(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow) OpResult {
+func (rt *Runtime) acceptMonsterCapture(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64) OpResult {
 	if !cast.HasTarget || cast.HasGroundTarget || cast.TargetGid == 0 {
 		return offensiveRefusal(0x3011)
 	}
@@ -68,7 +68,7 @@ func (rt *Runtime) acceptMonsterCapture(division string, c, snapshot *enterworld
 	intent := basicAttackIntent{CaptureCast: true, DivisionID: division, CharacterName: c.Name, TargetGid: cast.TargetGid, SkillID: skill.ID}
 	rt.setCombatIntent(intent)
 	// The cast handler accepts the capture: its commits are immediate.
-	return rt.advanceCaptureIntent(c, intent, rt.Now().UnixMilli(), rt.handlerDoors())
+	return rt.advanceCaptureIntent(c, intent, now, rt.handlerDoors())
 }
 
 /*

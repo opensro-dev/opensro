@@ -54,8 +54,7 @@ The native persistent cast for a pw row: charge the cast, install the caster's p
 instance and load the slot.
 ==================
 */
-func (rt *Runtime) acceptWall(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow) OpResult {
-	now := rt.Now().UnixMilli()
+func (rt *Runtime) acceptWall(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64) OpResult {
 	if !skill.Wall.Pinned || cast.HasTarget || cast.HasGroundTarget {
 		return OpResult{DiagnosticRefusal: "wall-admission-refused"}
 	}

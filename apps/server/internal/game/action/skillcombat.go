@@ -94,13 +94,14 @@ func (rt *Runtime) acceptSkillCast(
 	character *enterworld.Character,
 	snapshot *enterworld.Character,
 	cast wire.SkillAction,
+	nowMs int64,
 ) OpResult {
 	result, _ := rt.acceptSkillCastAt(
 		divisionID,
 		character,
 		snapshot,
 		cast,
-		rt.Now().UnixMilli(),
+		nowMs,
 		rt.handlerDoors(),
 	)
 	return result
