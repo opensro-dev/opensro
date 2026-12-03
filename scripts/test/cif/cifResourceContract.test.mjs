@@ -17,7 +17,7 @@ import test from "node:test";
 import { applyCifPreprocessor, loadCifDefines, parseCifDefines } from "../../build/shared/cifPreprocessor.mjs";
 import { discoverCifLayouts } from "../../build/shared/cifLayoutCatalog.mjs";
 import { parseCifLayout } from "../../build/shared/cifResources.mjs";
-import { publicRoot, readText, resinfoDir } from "../../build/shared/resourceIo.mjs";
+import { publicRoot, readGameText, RESINFO_FOLDER } from "../../build/shared/resourceIo.mjs";
 
 const layoutOutputDir = path.join( publicRoot, "assets", "cif", "layouts" );
 
@@ -73,7 +73,7 @@ test("CIF preprocessor warns and repairs a broken structure instead of failing t
 
 test("every shipped resinfo source has a published layout", async () => {
 	const [sourceFiles, publishedFiles] = await Promise.all( [
-		discoverCifLayouts( resinfoDir ),
+		discoverCifLayouts(),
 		readdir( layoutOutputDir )
 	] );
 	const jsonFiles = publishedFiles
@@ -89,13 +89,13 @@ test("every shipped resinfo source has a published layout", async () => {
 // step produces it, so the layout is checked against a fresh parse instead.
 test("the generated layout parses the same live macro branch as its source", async () => {
 	const [raw, defines, generatedSource] = await Promise.all( [
-		readText( path.join( resinfoDir, "ginterface.txt" ) ),
+		readGameText( `${RESINFO_FOLDER}/ginterface.txt` ),
 		loadCifDefines(),
 		readFile( path.join( layoutOutputDir, "ginterface.json" ), "utf8" )
 	] );
 	const parsed = parseCifLayout(
 		applyCifPreprocessor( raw, defines ),
-		path.join( resinfoDir, "ginterface.txt" )
+		`${RESINFO_FOLDER}/ginterface.txt`
 	);
 	const generated = JSON.parse( generatedSource.replace( /^\uFEFF/, "" ) );
 

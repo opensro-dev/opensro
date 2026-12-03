@@ -26,7 +26,7 @@ import {
 	completeItemReferenceProjection
 } from "../../../../scripts/build/shared/itemTextCompletions.mjs";
 import { completeEnglishTextProjection } from "../../../../scripts/build/shared/englishCompletions.mjs";
-import { assertItemNameCoverage } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
+import { assertItemNameCoverage, gameItemDataRows } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
 import { PORT_ITEM_TEXT } from "../../../../scripts/build/shared/portItemRows.mjs";
 import nameCompletions from "../../../../scripts/build/shared/itemNameCompletions.json" with { type: "json" };
 import {
@@ -599,14 +599,14 @@ test( "item localization is shared by published descriptions and server inventor
 		assert.equal( published[key], value );
 		assert.equal( packed[key], value );
 	}
-	assert.deepEqual( assertItemNameCoverage( retailTextdataRoot, published ), {
+	assert.deepEqual( assertItemNameCoverage( gameItemDataRows(), published ), {
 		activeItems: 8439,
 		// Retail titles, the four Hwan time items (#3869), and every
 		// ordinary/sealed pet gear name.
 		itemTitles: 7394 + 4 + PORT_ITEMS.length
 	} );
 	const broken = { ...published, SN_ITEM_ETC_DETECT_01: "-" };
-	assert.throws( () => assertItemNameCoverage( retailTextdataRoot, broken ), /SN_ITEM_ETC_DETECT_01/ );
+	assert.throws( () => assertItemNameCoverage( gameItemDataRows(), broken ), /SN_ITEM_ETC_DETECT_01/ );
 	const inventory = createInventory( () => {} );
 	for (
 		const [refObjId, symbol] of [ [ 9263, "SN_ITEM_MALL_MOVE_SPEED_UP_50" ], [

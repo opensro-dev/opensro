@@ -19,8 +19,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { questGuideRecords } from "../../../../scripts/build/shared/questGuideRecords.mjs";
 import { completeGuideTitles, GUIDE_TITLE_COMPLETIONS } from "../../../../scripts/build/shared/textResources.mjs";
-import { readLocalizedTextDataRowsSync, readTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
-import { textDataDir } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameLocalizedTextDataRows, readGameTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../../../scripts/build/shared/resourceIo.mjs";
 import { extractedRoot } from "../../../../scripts/build/world/paths.mjs";
 import path from "node:path";
 import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
@@ -101,7 +101,7 @@ the body of a depth-1 article; a region head shows no body, and 340000
 */
 function importedGuideTextKeys() {
 	const ids = importedGuideRows(), named = new Set(), required = new Set(), native = new Set();
-	for ( const fields of readTextDataRowsSync( path.join( textDataDir, "gameguidedata.txt" ) ) ) {
+	for ( const fields of readGameTextDataRows( `${TEXTDATA_FOLDER}/gameguidedata.txt` ) ) {
 		if ( fields[0] !== "1" || Number( fields[1] ) < 100000 ) continue;
 		if ( !ids.has( Number( fields[1] ) ) ) {
 			native.add( fields[5] ).add( fields[6] );
@@ -139,7 +139,7 @@ guideLevelCap is under test.
 ================
 */
 function questLevels() {
-	const read = name => readTextDataRowsSync( path.join( textDataDir, name ) );
+	const read = name => readGameTextDataRows( `${TEXTDATA_FOLDER}/${name}` );
 	const records = questGuideRecords( read( "questdata.txt" ), read( "questcontentsdata.txt" ), Infinity );
 	return new Map( records.map( record => [ record.symbol, record.level ] ) );
 }
@@ -166,7 +166,7 @@ test("raw guide projection matches native capture; published captions apply expl
 	const raw = {};
 	const rawSource = {};
 	for ( const name of [ "textquest.txt", "texthelp.txt" ] ) {
-		for ( const fields of readLocalizedTextDataRowsSync( path.join( textDataDir, name ) ) ) {
+		for ( const fields of readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/${name}` ) ) {
 			const key = fields[1];
 			if ( fields[0] !== "1" || !(key in native.guideTextHashes) || key in raw ) {
 				continue;

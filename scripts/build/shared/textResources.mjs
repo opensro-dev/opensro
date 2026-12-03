@@ -1,54 +1,63 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): textdata cluster -
-// text catalogs, worldmap/npcpos rows, message tips, event guide, mall notify.
+/*
+===========================================================================
+
+textResources.mjs - the textdata cluster: text catalogs, worldmap/npcpos
+rows, message tips, event guide, mall notify
+
+Every source is a game path read through the game tree; a catalog's
+sourcePath names it.
+
+===========================================================================
+*/
 import path from "node:path";
 
-import { eventDataDir, publicRoot, readText, textDataDir, toGameRelative, writeJson } from "./resourceIo.mjs";
+import { EVENT_DATA_FOLDER, publicRoot, readGameText, TEXTDATA_FOLDER, writeJson } from "./resourceIo.mjs";
 import { imagePublicPath } from "./cifResources.mjs";
-import { iterateTextDataLines, readLocalizedTextDataRowsSync, stripFullLineComment } from "./textDataIo.mjs";
+import { iterateTextDataLines, readGameLocalizedTextDataRows, stripFullLineComment } from "./textDataIo.mjs";
 import { completeItemText, ITEM_TEXT_COMPLETIONS } from "./itemTextCompletions.mjs";
-import { assertItemNameCoverage } from "./itemNameCoverage.mjs";
+import { assertItemNameCoverage, gameItemDataRows } from "./itemNameCoverage.mjs";
 import { assertEnglishCompletionCoverage, completedEnglish, ENGLISH_COMPLETION_FILES } from "./englishCompletions.mjs";
 import { EXPANDED_BUILD } from "../../lib/expandedBuild.mjs";
 
 export async function buildTextResources() {
 	assertTextEnglishCoverage();
-	const textCatalog = await buildTextCatalog( path.join( textDataDir, "textuisystem.txt" ) );
+	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
 	completeUiText( textCatalog.entries );
-	const zoneNameCatalog = await buildTextCatalog( path.join( textDataDir, "textzonename.txt" ) );
+	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
 	// labels resolve their SN_ZONE_* keys through the localized-text manager
 	// twin (CTextStringManager_GetTextByWString), seeded from this catalog.
-	const dataNameCatalog = await buildTextCatalog( path.join( textDataDir, "textdataname.txt" ) );
+	const dataNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textdataname.txt` );
 	completeItemText( dataNameCatalog.entries );
-	assertItemNameCoverage( textDataDir, dataNameCatalog.entries );
+	assertItemNameCoverage( gameItemDataRows(), dataNameCatalog.entries );
 	// worldmap_localinfo.txt rows (native CGlobalDataManager_ParseScriptRecord
 	// case 4): shipped as raw tab-token rows; the browser plane runs the REAL
 	// CWorldMap_LocalInfo_ParseRecordBody parse fold per row into the 0xcec870 +0x1d8 record map twin.
 	const worldMapLocalInfo = await buildWorldMapLocalInfoRows(
-		path.join( textDataDir, "worldmap_localinfo.txt" )
+		`${TEXTDATA_FOLDER}/worldmap_localinfo.txt`
 	);
 	// npcpos.txt rows (native media load @0x00723b34, parser CGlobalDataManager_LoadTextDataFile case
 	// 0x1d -> the 0xcec870+0x414 CNPCPosData map): shipped as raw tab-token
 	// rows; the quest plane runs the REAL CNpcPositionData_ParseTextRow parse fold per row.
-	const npcPosRows = await buildNpcPosRows( path.join( textDataDir, "npcpos.txt" ) );
-	const regionCodeCatalog = await buildRegionCodeCatalog( path.join( textDataDir, "regioncode.txt" ) );
-	const helpTextPath = path.join( textDataDir, "texthelp.txt" );
+	const npcPosRows = await buildNpcPosRows( `${TEXTDATA_FOLDER}/npcpos.txt` );
+	const regionCodeCatalog = await buildRegionCodeCatalog( `${TEXTDATA_FOLDER}/regioncode.txt` );
+	const helpTextPath = `${TEXTDATA_FOLDER}/texthelp.txt`;
 	const helpTextCatalog = await buildTextCatalog( helpTextPath );
 	completeGuideTitles( helpTextCatalog.entries );
 	const messageTipTextEntries = await buildStrictEnglishTextEntries( helpTextPath );
 	const messageTipCatalog = await buildMessageTipCatalog(
-		path.join( textDataDir, "messagetipdata.txt" ),
+		`${TEXTDATA_FOLDER}/messagetipdata.txt`,
 		helpTextCatalog,
 		messageTipTextEntries
 	);
 	const eventGuideCatalog = await buildEventGuideCatalog(
-		path.join( textDataDir, "gameguidedata.txt" ),
+		`${TEXTDATA_FOLDER}/gameguidedata.txt`,
 		helpTextCatalog,
 		messageTipTextEntries
 	);
-	const mallNotifyData = await buildMallNotifyData( path.join( eventDataDir, "mall_notify.txt" ) );
+	const mallNotifyData = await buildMallNotifyData( `${EVENT_DATA_FOLDER}/mall_notify.txt` );
 	const eventInterfaceData = await buildEventInterfaceData(
-		path.join( eventDataDir, "event_interface.txt" )
+		`${EVENT_DATA_FOLDER}/event_interface.txt`
 	);
 	await writeJson( path.join( publicRoot, "assets", "text", "textuisystem.en.json" ), textCatalog );
 	await writeJson( path.join( publicRoot, "assets", "text", "textzonename.en.json" ), zoneNameCatalog );
@@ -57,7 +66,7 @@ export async function buildTextResources() {
 	if ( EXPANDED_BUILD ) {
 		await writeJson(
 			path.join( publicRoot, "assets", "data", "worldmap-mapinfo.json" ),
-			await buildWorldMapInfoRows( path.join( textDataDir, "worldmap_mapinfo.txt" ) )
+			await buildWorldMapInfoRows( `${TEXTDATA_FOLDER}/worldmap_mapinfo.txt` )
 		);
 	}
 	await writeJson( path.join( publicRoot, "assets", "data", "npcpos.json" ), npcPosRows );
@@ -82,7 +91,7 @@ export async function buildTextResources() {
 	};
 }
 async function buildTextCatalog( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const completionFile = englishCompletionFileOf( sourcePath );
 	const entries = {};
 
@@ -106,7 +115,7 @@ async function buildTextCatalog( sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		language: "en",
 		entries
 	};
@@ -437,7 +446,7 @@ export function completeUiText( entries ) {
  * plane feeds them through the REAL CWorldMap_LocalInfo_ParseRecordBody parse fold.
  */
 async function buildWorldMapLocalInfoRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 
 	for ( const record of splitTextDataRecords( raw ) ) {
@@ -455,7 +464,7 @@ async function buildWorldMapLocalInfoRows( sourcePath ) {
 	return {
 		format: "sro-worldmap-localinfo",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
@@ -471,7 +480,7 @@ a build that ships another page shows it with no client change.
 ================
 */
 async function buildWorldMapInfoRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	for ( const record of splitTextDataRecords( raw ) ) {
 		const trimmed = record.trim();
@@ -483,7 +492,7 @@ async function buildWorldMapInfoRows( sourcePath ) {
 	return {
 		format: "sro-worldmap-mapinfo",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
@@ -503,7 +512,7 @@ async function buildWorldMapInfoRows( sourcePath ) {
  * native offsets above as malformed JSDoc tags - TS1003.)
  */
 async function buildNpcPosRows( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 
 	for ( const rawLine of raw.split( /\r?\n/ ) ) {
@@ -524,17 +533,17 @@ async function buildNpcPosRows( sourcePath ) {
 	return {
 		format: "sro-npcpos",
 		version: 1,
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		rows
 	};
 }
 
 async function buildRegionCodeCatalog( sourcePath ) {
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-regioncode",
 		version: 1,
-		...parseRegionCodes( await readText( sourcePath ) )
+		...parseRegionCodes( await readGameText( sourcePath ) )
 	};
 }
 
@@ -578,7 +587,7 @@ export function parseRegionCodes( raw ) {
 }
 
 async function buildStrictEnglishTextEntries( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const entries = {};
 
 	for ( const record of splitTextDataRecords( raw ) ) {
@@ -609,7 +618,7 @@ function englishCompletionFileOf( sourcePath ) {
  * Publication gate: every active row with Korean text has English, from
  * retail, an authored completion, or one of the key-specific layers.
  */
-export function assertTextEnglishCoverage( textDataDirectory = textDataDir ) {
+export function assertTextEnglishCoverage( textDataFolder = TEXTDATA_FOLDER ) {
 	const layers = new Set( [
 		...Object.keys( ITEM_TEXT_COMPLETIONS ),
 		...Object.keys( GUIDE_TITLE_COMPLETIONS ),
@@ -617,13 +626,13 @@ export function assertTextEnglishCoverage( textDataDirectory = textDataDir ) {
 		...Object.keys( BRIGHTNESS_TEXT_COMPLETIONS )
 	] );
 	for ( const file of ENGLISH_COMPLETION_FILES ) {
-		const rows = readLocalizedTextDataRowsSync( path.join( textDataDirectory, file ) );
+		const rows = readGameLocalizedTextDataRows( `${textDataFolder}/${file}` );
 		assertEnglishCompletionCoverage( file, rows, ( key ) => layers.has( key ) );
 	}
 }
 
 async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglishEntries ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	const rowsById = {};
 	const eventRowsByState = {};
@@ -673,7 +682,7 @@ async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglis
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-gameguidedata",
 		version: 1,
 		eventCategoryId: 50000,
@@ -684,7 +693,7 @@ async function buildEventGuideCatalog( sourcePath, helpTextCatalog, strictEnglis
 }
 
 async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextEntries ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const rows = [];
 	const rowsById = {};
 	const rowsByTextKey = {};
@@ -736,7 +745,7 @@ async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextE
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		textSourcePath: helpTextCatalog.sourcePath,
 		format: "sro-messagetipdata",
 		version: 1,
@@ -749,7 +758,7 @@ async function buildMessageTipCatalog( sourcePath, helpTextCatalog, englishTextE
 }
 
 async function buildMallNotifyData( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const fields = {};
 
 	for ( const rawLine of raw.split( /\r?\n/ ) ) {
@@ -761,7 +770,7 @@ async function buildMallNotifyData( sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-mall-notify",
 		version: 1,
 		open: parseBooleanFlag( fields.Open, false ),
@@ -804,7 +813,7 @@ export function buildEventInterfaceLayout( fields ) {
 }
 
 async function buildEventInterfaceData( sourcePath ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const fields = {};
 
 	for ( const rawLine of raw.split( /\r?\n/ ) ) {
@@ -816,7 +825,7 @@ async function buildEventInterfaceData( sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		format: "sro-event-interface",
 		version: 1,
 		layout: buildEventInterfaceLayout( fields )

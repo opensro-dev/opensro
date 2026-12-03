@@ -43,7 +43,7 @@ import { buildAINavProjection } from "./aiNavProjection.mjs";
 import { buildServerGameDataArchive } from "./serverGameDataArchive.mjs";
 import { completeItemTextProjection, completeItemReferenceProjection } from "../shared/itemTextCompletions.mjs";
 import { completeEnglishTextProjection, ENGLISH_COMPLETION_FILES } from "../shared/englishCompletions.mjs";
-import { assertItemNameCoverage } from "../shared/itemNameCoverage.mjs";
+import { assertItemNameCoverage, folderItemDataRows } from "../shared/itemNameCoverage.mjs";
 import { readLocalizedTextDataRowsSync } from "../shared/textDataIo.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { buildObjectNavProjection, hasObjectNavPayload } from "./objectNavProjection.mjs";
@@ -371,7 +371,7 @@ async function copyTextdataProjection( bundleRoot, sourceRoot ) {
 		}
 	}
 	assertItemNameCoverage(
-		targetRoot,
+		folderItemDataRows( targetRoot ),
 		Object.fromEntries(
 			readLocalizedTextDataRowsSync( path.join( targetRoot, "textdataname.txt" ) ).map(
 				row => [ row[1], row[8] ]

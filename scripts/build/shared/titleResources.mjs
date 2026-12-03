@@ -1,19 +1,30 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): title cluster -
-// intro scripts, the verified native camera table and the title manifests.
+/*
+===========================================================================
+
+titleResources.mjs - the title cluster: intro scripts, the verified native
+camera table and the title manifests, read from the game tree
+
+===========================================================================
+*/
 import path from "node:path";
 
 import {
-	assertExists,
+	assertGameFileExists,
 	cleanNumber,
-	extractedRoot,
-	mediaRoot,
+	DATA_FOLDER,
+	MEDIA_FOLDER,
 	normalizeAssetPath,
 	publicRoot,
-	readText,
-	toGameRelative,
+	readGameText,
 	uniqueStrings,
 	writeJson
 } from "./resourceIo.mjs";
+
+// The map archive's sector files (Map/<y>/<x>.m, .t, .o, .o2).
+const MAP_FOLDER = "Map";
+const SECTOR_FILE_EXTENSIONS = [ ".m", ".t", ".o", ".o2" ];
+// A path segment that would leave the Media folder.
+const PARENT_SEGMENT = "..";
 import { optionPath, readClientOptionSettings } from "./configResources.mjs";
 
 const builtTitleIntroNames = [
@@ -156,7 +167,7 @@ function titleSceneLabel( id ) {
 	}
 }
 async function buildCPSTitleWorldManifest( titleScriptPath, introName ) {
-	const raw = await readText( titleScriptPath );
+	const raw = await readGameText( titleScriptPath );
 	const sourceCamera = [];
 
 	for ( const line of raw.split( /\r?\n/ ) ) {
@@ -194,18 +205,14 @@ async function buildCPSTitleWorldManifest( titleScriptPath, introName ) {
 	const sectorX = firstCamera.sectorX;
 	const sectorY = firstCamera.sectorY;
 	const sectorHex = `${sectorY.toString( 16 ).padStart( 2, "0" )}${sectorX.toString( 16 ).padStart( 2, "0" )}`;
-	const mapBase = path.join( extractedRoot, "Map_extracted", String( sectorY ), String( sectorX ) );
-	const navmeshName = `nv_${sectorHex}.nvm`;
-	const navmeshPath = path.join( extractedRoot, "Data_extracted", "navmesh", navmeshName );
+	const mapBase = `${MAP_FOLDER}/${sectorY}/${sectorX}`;
+	const navmeshPath = `${DATA_FOLDER}/navmesh/nv_${sectorHex}.nvm`;
 
-	await assertExists( `${mapBase}.m` );
-	await assertExists( `${mapBase}.t` );
-	await assertExists( `${mapBase}.o` );
-	await assertExists( `${mapBase}.o2` );
-	await assertExists( navmeshPath );
+	for ( const extension of SECTOR_FILE_EXTENSIONS ) assertGameFileExists( `${mapBase}${extension}` );
+	assertGameFileExists( navmeshPath );
 
 	return {
-		sourcePath: toGameRelative( titleScriptPath ),
+		sourcePath: titleScriptPath,
 		introName: normalizeAssetPath( introName ),
 		area,
 		camera,
@@ -214,12 +221,12 @@ async function buildCPSTitleWorldManifest( titleScriptPath, introName ) {
 			sectorX,
 			sectorY,
 			mapFiles: {
-				terrain: toGameRelative( `${mapBase}.m` ),
-				texture: toGameRelative( `${mapBase}.t` ),
-				objects: toGameRelative( `${mapBase}.o` ),
-				objects2: toGameRelative( `${mapBase}.o2` )
+				terrain: `${mapBase}.m`,
+				texture: `${mapBase}.t`,
+				objects: `${mapBase}.o`,
+				objects2: `${mapBase}.o2`
 			},
-			navmesh: toGameRelative( navmeshPath )
+			navmesh: navmeshPath
 		},
 		regionBundlePublicPath: `/assets/world/${area}/region-${sectorHex}.json`,
 		worldRegionsPublicPath: `/assets/world/${area}/world-regions-${sectorHex}.json`,
@@ -279,13 +286,10 @@ function resolveTitleIntroScriptPath( introName ) {
 	}
 
 	const normalized = normalizeAssetPath( introName );
-	const resolvedPath = path.resolve( mediaRoot, normalized );
-	const mediaRootWithSeparator = `${mediaRoot}${path.sep}`;
-
-	if ( resolvedPath !== mediaRoot && !resolvedPath.startsWith( mediaRootWithSeparator ) ) {
-		throw new Error( `${optionPath}: IntroName resolves outside Media_extracted: ${introName}` );
+	if ( normalized.split( "/" ).includes( PARENT_SEGMENT ) ) {
+		throw new Error( `${optionPath}: IntroName resolves outside Media: ${introName}` );
 	}
 
-	return resolvedPath;
+	return `${MEDIA_FOLDER}/${normalized}`;
 }
 export { listBuiltTitleIntroNames, titleSceneLabel };

@@ -23,17 +23,16 @@ import {
 	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	readText,
-	resinfoDir,
-	textDataDir,
-	toGameRelative,
+	readGameText,
+	RESINFO_FOLDER,
+	TEXTDATA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
 import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
 import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
-import { listTextDataShardNames } from "./textDataIo.mjs";
+import { listGameTextDataShards } from "./textDataIo.mjs";
 import {
 	collectSkillGroupIconDdjReferencesFromRows,
 	collectSkillMasteryIconDdjReferencesFromRows
@@ -68,12 +67,12 @@ export async function buildCifResources() {
 	const copiedImages = new Set( [ ...await buildPetItemIcons(), ...await buildSurvivalBuffIcons() ] );
 	const spriteCatalog = { resourcesByDdjPath: {} };
 	const layoutOutputDir = path.join( publicRoot, "assets", "cif", "layouts" );
-	const layoutsToBuild = await discoverCifLayouts( resinfoDir );
+	const layoutsToBuild = await discoverCifLayouts();
 	const cifDefines = await loadCifDefines();
 	await mkdir( layoutOutputDir, { recursive: true } );
 
 	for ( const fileName of layoutsToBuild ) {
-		const layout = await buildLayoutBundle( path.join( resinfoDir, fileName ), copiedImages, cifDefines );
+		const layout = await buildLayoutBundle( `${RESINFO_FOLDER}/${fileName}`, copiedImages, cifDefines );
 		await writeJson( path.join( layoutOutputDir, `${path.basename( fileName, ".txt" )}.json` ), layout );
 		Object.assign( spriteCatalog.resourcesByDdjPath, layout.resourcesByDdjPath );
 	}
@@ -200,7 +199,7 @@ export async function buildGuideImageResources( { copiedImages = new Set(), spri
 	];
 	const references = [
 		...new Set( [
-			...collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) ),
+			...collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) ),
 			...runtimeReferences
 		] )
 	].sort();
@@ -265,8 +264,8 @@ named stand-ins of ITEM_ICON_SUBSTITUTES (#2790).
 */
 async function collectItemDataIconDdjReferences() {
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^itemdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -297,7 +296,7 @@ the native parser skips them.
 */
 async function collectActionWndDataIconDdjReferences() {
 	const iconPaths = new Set();
-	const raw = await readText( path.join( textDataDir, "actionwnddata.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/actionwnddata.txt` );
 	for ( const line of raw.split( /\r?\n/ ) ) {
 		if ( !line.trim() || line.trimStart().startsWith( "//" ) ) {
 			continue;
@@ -332,8 +331,8 @@ native offsets above as malformed JSDoc tags - TS1003.)
 */
 async function collectSkillDataIconDdjReferences() {
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^skilldata_.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^skilldata_.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -416,8 +415,8 @@ sees it.
 async function collectCosCharacterIconDdjReferences() {
 	const COLUMN_ICON = 54;
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^characterdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -442,7 +441,7 @@ collectSkillMasteryIconDdjReferences
 ================
 */
 async function collectSkillMasteryIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillmasterydata.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillmasterydata.txt` );
 	return collectSkillMasteryIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
 }
 
@@ -452,7 +451,7 @@ collectSkillGroupIconDdjReferences
 ================
 */
 async function collectSkillGroupIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillgroup.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillgroup.txt` );
 	return collectSkillGroupIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
 }
 
@@ -555,7 +554,7 @@ Preprocess and parse an authored layout, then copy and describe its sprites.
 ================
 */
 async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const text = applyCifPreprocessor( raw, cifDefines );
 	const layout = parseCifLayout( text, sourcePath );
 	const spritePaths = new Set();
@@ -781,7 +780,7 @@ function parseCifLayout( text, sourcePath ) {
 			// lineIndex + 1 is the line number in the original file.
 			if ( !propertyMatch && /^[A-Za-z0-9_]+=/.test( line ) ) {
 				console.warn(
-					`[cif-layout] ${toGameRelative( sourcePath )}:${
+					`[cif-layout] ${sourcePath}:${
 						lineIndex + 1
 					} dropped property-shaped line even the tolerant parser rejects: ${line}`
 				);
@@ -807,7 +806,7 @@ function parseCifLayout( text, sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		variant: "global",
 		virtualSize: { x: 0, y: 0, width: 1600, height: 1200 },
 		sections,

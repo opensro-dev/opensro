@@ -269,10 +269,8 @@ scripts/test/assets/nativeUiTexture.test.mjs
 scripts/test/assets/optionalDataAsset.test.mjs
 scripts/test/assets/pythonRun.test.mjs
 scripts/test/assets/rebuildLockInterop.test.mjs
-scripts/test/assets/skillPaneImageReferences.test.mjs
 scripts/test/mission/minimapArtCoverage.test.mjs
 scripts/test/mission/missionMinimapBuild.test.mjs
 scripts/test/suites/index.mjs
 scripts/test/world/authoredWorldRegionResources.test.mjs
-scripts/test/world/worldMapImageReferences.test.mjs
 scripts/tools/setup_git_hooks.mjs
