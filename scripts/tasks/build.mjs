@@ -47,7 +47,10 @@ export const BUILD_TASKS = [
 		requires: [ "server-data" ],
 		timeoutClass: "long",
 		command: "node",
-		args: [ "scripts/build/server/buildServerGameDataBundle.mjs" ]
+		// Local builds read the projection directory, never its archive:
+		// --archive off skips the 80 MB re-zip (and removes a stale one).
+		// The release runs the bundle itself and keeps the archive.
+		args: [ "scripts/build/server/buildServerGameDataBundle.mjs", "--archive", "off" ]
 	} ),
 	commandTask( {
 		name: "build:catalogue",
