@@ -81,11 +81,11 @@ export async function buildTitleSectorObjectResources( options ) {
 	*/
 	async function loadBranch( sourcePath, definition ) {
 		const gamePath = dataGamePath( sourcePath );
-		if ( !dataAssetExists( gamePath ) ) {
+		if ( !dataAssetExists( sourcePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			return null;
 		}
-		const buffer = await loadDataAsset( gamePath );
+		const buffer = await loadDataAsset( sourcePath );
 		if ( buffer.subarray( 0, BSR_SIGNATURE.length ).toString( "latin1" ) !== BSR_SIGNATURE ) {
 			missing.push( { type: "unsupported-object-resource", sourcePath } );
 			return null;
@@ -115,11 +115,11 @@ export async function buildTitleSectorObjectResources( options ) {
 	for ( const definition of options.objectDefinitions ) {
 		const sourcePath = normalizeAssetPath( definition.sourcePath );
 		const gamePath = dataGamePath( sourcePath );
-		if ( !dataAssetExists( gamePath ) ) {
+		if ( !dataAssetExists( sourcePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			continue;
 		}
-		const buffer = await loadDataAsset( gamePath );
+		const buffer = await loadDataAsset( sourcePath );
 		if ( buffer.subarray( 0, 12 ).toString( "latin1" ) === CPD_SIGNATURE ) {
 			const compound = parseCompound( buffer, sourcePath );
 			const branches = [];
@@ -181,13 +181,12 @@ export async function buildTitleSectorObjectResources( options ) {
 		return sourcePresent.get( textureSourcePath );
 	};
 	for ( const materialPath of [ ...materialPathSet ].sort() ) {
-		const gamePath = dataGamePath( materialPath );
-		if ( !dataAssetExists( gamePath ) ) {
+		if ( !dataAssetExists( materialPath ) ) {
 			missing.push( { type: "bmt", sourcePath: materialPath } );
 			continue;
 		}
 
-		const materialSet = parseJmxBmtMaterialSet( await loadDataAsset( gamePath ), materialPath );
+		const materialSet = parseJmxBmtMaterialSet( await loadDataAsset( materialPath ), materialPath );
 		const materials = [];
 		for ( const material of materialSet.materials ) {
 			const textureSourcePath = resolveBmtTexturePath( materialPath, material.textureName );
@@ -207,7 +206,7 @@ export async function buildTitleSectorObjectResources( options ) {
 
 		materialSets.push( {
 			sourcePath: materialPath,
-			sourceGamePath: gamePath,
+			sourceGamePath: dataGamePath( materialPath ),
 			signature: materialSet.signature,
 			byteLength: materialSet.byteLength,
 			materialCount: materialSet.materialCount,
@@ -259,17 +258,16 @@ export async function buildTitleSectorObjectResources( options ) {
 
 	const meshes = [];
 	for ( const meshPath of [ ...meshPathSet ].sort() ) {
-		const gamePath = dataGamePath( meshPath );
-		if ( !dataAssetExists( gamePath ) ) {
+		if ( !dataAssetExists( meshPath ) ) {
 			missing.push( { type: "bms", sourcePath: meshPath } );
 			continue;
 		}
 
-		const mesh = parseJmxBmsStaticMesh( await loadDataAsset( gamePath ), meshPath );
+		const mesh = parseJmxBmsStaticMesh( await loadDataAsset( meshPath ), meshPath );
 		const lightmap = await meshLightmap( mesh.lightmap );
 		meshes.push( {
 			sourcePath: meshPath,
-			sourceGamePath: gamePath,
+			sourceGamePath: dataGamePath( meshPath ),
 			signature: mesh.signature,
 			byteLength: mesh.byteLength,
 			headerOffsets: mesh.headerOffsets,
