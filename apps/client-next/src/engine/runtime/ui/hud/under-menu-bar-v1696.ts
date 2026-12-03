@@ -20,7 +20,7 @@ import {
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
-import { expPercent, expSegments, MENU_ROWS } from "@/engine/foundation/ui/under-menu-bar";
+import { expPercent, expSegments, MENU_HOTKEYS, MENU_ROWS } from "@/engine/foundation/ui/under-menu-bar";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
 import type { UnderBarHudDeps } from "./under-bar-hud";
@@ -176,6 +176,19 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 	}
 	/*
 	================
+	menuLabel
+
+	A row's caption: its hotkey template with the key filled in when the
+	later table has one, else the row's own text.
+	================
+	*/
+	function menuLabel( row: typeof MENU_ROWS[number], fallback: string ): string {
+		const hotkey = (MENU_HOTKEYS as Readonly<Record<number, readonly [string, string]>>)[row.id];
+		const template = hotkey ? deps.skin.text( hotkey[0], "" ) : "";
+		return template ? template.replace( "%s", hotkey![1] ) : deps.skin.text( row.textKey, fallback );
+	}
+	/*
+	================
 	paintMenuRow
 	================
 	*/
@@ -190,7 +203,7 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 		if ( !node ) return;
 		const disabled = !row.target || row.id === COLLECTION_ROW && !deps.collectionBook();
 		const icon = child( layout, node, MENU_ICON ), text = child( layout, node, MENU_TEXT );
-		const label = deps.skin.text( row.textKey, text?.text || row.textKey );
+		const label = menuLabel( row, text?.text || row.textKey );
 		paintButton( frame, node, controlRect( layout, node, origin ), "ub-menu:" + row.id, label, disabled );
 		if ( icon ) paintImage( frame, icon, controlRect( layout, icon, origin ), disabled ? DIM : WHITE );
 		if ( text ) paintText( frame, controlRect( layout, text, origin ), label );

@@ -54,6 +54,22 @@ export const MENU_ROWS = [
 	{ id: 126, textKey: "UIIT_STT_TOGGLE_SYSTEM", icon: "ub_new_icon_system", target: "toggle-window:System" }
 ] as const;
 
+// The rows whose captions the original composes from a hotkey template
+// (org_ss/bottem_menu.png reads "Party Match ( E )" and "Auto Potion ( T )",
+// which only UIIT_STT_TOGGLE_CONTENTS_MENU_* spell): the template and the
+// port's default key. Inference: the original fills %s with the bound key.
+export const MENU_HOTKEYS = {
+	83: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_PARTY", "P" ],
+	93: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_PARTYMATCH", "E" ],
+	96: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_GUILD", "U" ],
+	99: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_TRAININGCAMP", "L" ],
+	105: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_ACTION", "A" ],
+	108: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_COMMUNITY", "U" ],
+	111: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_QUEST", "Q" ],
+	114: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_ENCHANT", "Y" ],
+	123: [ "UIIT_STT_TOGGLE_CONTENTS_MENU_AUTOPOTION", "T" ]
+} as const;
+
 /*
 ================
 expPercent
