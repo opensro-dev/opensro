@@ -85,6 +85,7 @@ function facts( overrides = {} ) {
 		nowMs: 1_000,
 		berserkGauge: 0,
 		potionOn: true,
+		skillOn: true,
 		hpPotionCount: 50,
 		mpPotionCount: 50,
 		hasReturnScroll: true,
@@ -94,6 +95,7 @@ function facts( overrides = {} ) {
 		equipmentBroken: false,
 		usageTimeEnded: false,
 		hasSpiritToWake: false,
+		hasAttackSkill: true,
 		targetGid: undefined,
 		targetLivingMonster: false,
 		nearestMonsterGid: 42,
@@ -392,6 +394,35 @@ test("pickup then select when no living monster is targeted", () => {
 	);
 });
 
+test("basic attack covers a targeted monster when the skill lane has no attack to cast", () => {
+	// SRO_V1696_ROOT's sro_client.exe (sha256 52118aaf...) 006de280: the
+	// hunt combat step falls back to the weapon's basic attack when no attack entry passes
+	// 006e2bd0; an empty attack list is the plain case (#5170).
+	assert.deepEqual(
+		pickMacroHuntAction(
+			block(),
+			facts( { targetGid: 42, targetLivingMonster: true, hasAttackSkill: false } )
+		),
+		{ kind: "basic-attack", gid: 42 }
+	);
+	assert.deepEqual(
+		pickMacroHuntAction(
+			block(),
+			facts( { targetGid: 42, targetLivingMonster: true, hasAttackSkill: true } )
+		),
+		{ kind: "none" },
+		"a castable attack entry leaves attacking to the Auto-Skill lane"
+	);
+	assert.deepEqual(
+		pickMacroHuntAction(
+			block(),
+			facts( { targetGid: 42, targetLivingMonster: true, skillOn: false, hasAttackSkill: false } )
+		),
+		{ kind: "none" },
+		"skill lane off: the macro does not attack at all"
+	);
+});
+
 test("hunt group values are not choice indices for range and return", async () => {
 	const { MACRO_HUNT_GROUPS } = await import( "../../src/engine/runtime/ui/hud/sro-macro-hud.ts" );
 	const range = MACRO_HUNT_GROUPS.find( g => g.byte === HUNT_BYTE_RANGE );
@@ -507,6 +538,104 @@ test("Auto-Hunt select passes the monster entity so Auto-Skills can attack", asy
 	assert.ok(
 		sent.some( frame => frame.opcode === SKILL_PRESS_OPCODE ),
 		"Auto-Skills attacks the hunt target on the same tick"
+	);
+	g.dispose();
+});
+
+test("Auto-Hunt basic-attacks the selected monster when no attack skill is set (#5170)", async () => {
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const { experimentalGameplay, experimentalOptions } = await import(
+		"../../src/engine/foundation/ui/experimental-options.ts"
+	);
+	const { macroReplay } = await import( "../helpers/sro-macro-frames.mjs" );
+	const SELECT_OPCODE = 0x745a;
+	const ATTACK_OPCODE = 0x72cd;
+	const LOCAL_GID = 1;
+	const MONSTER_GID = 2;
+	/** @type {{ opcode: number, payload: Uint8Array }[]} */
+	const sent = [];
+	const entities = new Map();
+	const local = {
+		gid: LOCAL_GID,
+		refObjId: 1907,
+		kind: /** @type {const} */ ("local-player"),
+		name: "hunter",
+		countryByte9c: 0,
+		regionId: 257,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	};
+	const monster = {
+		gid: MONSTER_GID,
+		refObjId: 2000,
+		kind: /** @type {const} */ ("monster"),
+		name: "mob",
+		regionId: 257,
+		x: 5,
+		y: 0,
+		z: 0,
+		heading: 0,
+		appearanceState: [ 1, 0, 0 ]
+	};
+	entities.set( LOCAL_GID, local );
+	entities.set( MONSTER_GID, monster );
+	const g = createGameplay(
+		f => sent.push( f ),
+		() => {},
+		() => {},
+		gid => entities.get( gid ),
+		() => {},
+		() => [ ...entities.values() ].filter( e => e.kind === "monster" ),
+		() => []
+	);
+	g.bootstrap( {
+		character: {
+			hp: 100,
+			mp: 100,
+			maxHp: 100,
+			maxMp: 100,
+			skills: [],
+			autoPotion: { hp: 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a }
+		},
+		refSkillSnapshot: []
+	} );
+	g.worldReady();
+	g.seed( monster );
+	g.seed( local );
+	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: true } ) ) );
+	const hunt = codec.defaultHuntBlock();
+	hunt[0] = 1; // 30 m so the mob at 5 units is inside range
+	g.receive(
+		macroReplay( { huntOn: 1, skillOn: 1, hunt, buff: [], attack: [] } ),
+		0
+	);
+	sent.length = 0;
+	g.step( 0, local );
+	assert.ok( sent.some( frame => frame.opcode === SELECT_OPCODE ), "hunt must select the monster" );
+	assert.equal(
+		sent.filter( frame => frame.opcode === ATTACK_OPCODE ).length,
+		0,
+		"no attack before a target is held"
+	);
+	sent.length = 0;
+	g.step( 100, local );
+	assert.equal(
+		sent.filter( frame => frame.opcode === ATTACK_OPCODE ).length,
+		1,
+		"with no attack skill configured the hunt basic-attacks its target"
+	);
+	sent.length = 0;
+	g.step( 200, local );
+	g.step( 2_000, local );
+	assert.equal(
+		sent.filter( frame => frame.opcode === ATTACK_OPCODE ).length,
+		0,
+		"two ticks inside the 0xbb8 re-arm send no further attack"
 	);
 	g.dispose();
 });

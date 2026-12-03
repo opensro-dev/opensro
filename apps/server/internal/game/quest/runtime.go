@@ -44,13 +44,16 @@ type Runtime struct {
 	SpawnQuestMonster func(c *enterworld.Character, request simulation.QuestMonsterSpawn) bool
 	CaptureRoll       func() (uint32, error)
 	CalendarNow       func() calendar.Value
-	calendarMu        sync.Mutex
-	periodStarts      map[uint32]uint32
-	calendarHour      uint8
-	calendarNextMs    int64
-	PlanInventory     func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) ([]enterworld.InventoryRow, []wire.Frame, error)
-	deps              Dependencies
-	Defs              *Definitions
+	// DailyNow is the real calendar day (packed YYYYMMDD) the daily
+	// quest reset reads; nil reads the server's day (daily.go).
+	DailyNow       func() uint32
+	calendarMu     sync.Mutex
+	periodStarts   map[uint32]uint32
+	calendarHour   uint8
+	calendarNextMs int64
+	PlanInventory  func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) ([]enterworld.InventoryRow, []wire.Frame, error)
+	deps           Dependencies
+	Defs           *Definitions
 	// ApplyExperience is the progression updater used inside the
 	// quest-reward authority transaction. It opens no door itself, allowing
 	// quest completion, gold, and experience to commit atomically.
@@ -145,7 +148,7 @@ func NewRuntime(
 			}
 		}
 	}
-	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, CalendarNow: calendar.Current, periodStarts: make(map[uint32]uint32)}
+	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, CalendarNow: calendar.Current, DailyNow: realToday, periodStarts: make(map[uint32]uint32)}
 	for _, def := range defs.All() {
 		rt.periodStarts[def.RefID] = def.PeriodStartLimit
 	}
@@ -389,7 +392,7 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 			refusal = fmt.Errorf("quest start: active quest wire capacity reached")
 			return false
 		}
-		if !canAcceptAgain(character, def) {
+		if !rt.canAcceptAgain(character, def) {
 			refusal = fmt.Errorf("quest start: %s (id %d) is already completed", codename, def.RefID)
 			return false
 		}
@@ -437,7 +440,7 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 		// the day:
 		// only a refill spends it.
 		if suppliesTraps && !supply.spendAtGrant {
-			setCaptureSupply(character, def.RefID, rt.CalendarNow().Day, false)
+			rt.stampSupplyDay(character, def.RefID)
 		}
 		progress := uint32(0)
 		switch def.Objective {
@@ -603,9 +606,17 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
+		// A daily quest spent for today answers with its count-limit line
+		// in the offer's place (daily.go owns the reset behind it).
+		if !active && rt.dailySpentToday(character, def) && def.CountLimitSymbol != "" && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+			completes = append(completes, NpcOption{
+				Codename: def.Codename, TitleSymbol: def.TitleSymbol,
+				PromptSymbol: def.CountLimitSymbol, Informational: true,
+			})
+		}
 		// The level gates taking a quest, never reporting one already taken:
 		// a character that lost a level keeps its turn-in (as MarkerStates).
-		if !active && admissionLevel(def) <= level && canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+		if !active && admissionLevel(def) <= level && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
 			prompt, accept, row := def.OfferPromptSymbol, def.AcceptResponseSymbol, def.OfferAcceptRowSymbol
 			// The server's configured-event dispatch: DifferentString only selects the
 			// after-one-clear offer when the persisted completion count > 0.
@@ -963,9 +974,13 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			next = append(next, character.ActiveQuests[:at]...)
 			next = append(next, character.ActiveQuests[at+1:]...)
 			character.ActiveQuests = next
-			recordCompletion(character, refID)
+			if def.DailyReset {
+				rt.recordDailyCompletion(character, def)
+			} else {
+				recordCompletion(character, refID)
+			}
 			if supply, exists := captureSupplyForQuest(def.Codename); exists && supply.afterCompletion && !supply.grantOnlyStamps {
-				setCaptureSupply(character, refID, rt.CalendarNow().Day, false)
+				rt.stampSupplyDay(character, refID)
 			}
 			completed := make([]uint32, 0, len(character.CompletedQuestIds)+1)
 			completed = append(completed, character.CompletedQuestIds...)

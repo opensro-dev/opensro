@@ -7,7 +7,15 @@ Builds the immutable projection GameWorld reads: the retail textdata, the
 character authority, authored areas and movement authority, with a manifest
 that pins every file's size and digest, plus its lossless release archive.
 It is written inside the Go module (paths.mjs serverGameDataRoot), where the
-server's tests and Go's test cache see it.
+server's tests and Go's test cache see it. The archive is the release's form
+of the projection (the variant tooling reads it as a fingerprint); a local
+build passes --archive off, because the local server and its tests read the
+directory itself (gamedata/resolve.go prefers it), and re-zipping 80 MB on
+every local rebuild bought nothing (#5029).
+
+The projected tree is kept when nothing it read changed (projectionMemo.mjs):
+a build then rewrites only the manifest, which names the data version and
+the source revision, and the archive. Every phase says what it cost.
 
 ===========================================================================
 */
@@ -41,6 +49,15 @@ import { compareText } from "../shared/textOrder.mjs";
 import { buildObjectNavProjection, hasObjectNavPayload } from "./objectNavProjection.mjs";
 import { readJson, worldAuthorityPath, writeJson } from "./projectionFiles.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { timedStep } from "../shared/timedStep.mjs";
+import { trackReads } from "../graph/reads.mjs";
+import {
+	keptProjection,
+	projectionKey,
+	recordProjection,
+	sweepProjectionRecords,
+	treeReads
+} from "./projectionMemo.mjs";
 
 const MANIFEST_FORMAT = "sro-game-data-bundle";
 const SCHEMA_VERSION = 1;
@@ -67,6 +84,11 @@ const OPTIONAL_TELEPORT_FORMAT = "opensro-vsro-optional-teleport-v1";
 // internal/game/world/simulation (temple_attendants.go).
 const TEMPLE_STAGED_FILES = [ "temple-triggers.json", "temple-attendants.json" ];
 
+// The phase logger's label: every phase says what it cost (#5204 item 10:
+// run 9 logged 56 s for the projection and nothing else).
+const STEP_LABEL = "server-projection";
+const MANIFEST_NAME = "manifest.json";
+
 export const defaultServerGameDataRoot = serverGameDataRoot;
 
 /*
@@ -76,67 +98,183 @@ buildServerGameDataBundle
 */
 export async function buildServerGameDataBundle( options ) {
 	const outputRoot = path.resolve( options.output ?? defaultServerGameDataRoot );
-	const textdataRoot = path.resolve( options.textdataRoot ?? retailTextdataRoot );
-	const worldPublicRoot = path.resolve( options.worldPublicRoot ?? WORLD_PUBLIC_ROOT );
-	const dataVersion = options.dataVersion ?? "dev";
-	const sourceRevision = options.sourceRevision ?? "workspace";
 	assertSafeOutputRoot( outputRoot );
+	const timed = timedStep( STEP_LABEL );
+	const key = await projectionKey();
+	const kept = await timed(
+		"keep",
+		async () => keptProjection( outputRoot, key, await publishedFiles( outputRoot ) )
+	);
+	console.log( `[${STEP_LABEL}] tree: ${kept.files ? "kept, nothing it read changed" : "runs (" + kept.why + ")"}` );
+	const files = kept.files ?? await projectAndPublish( outputRoot, key, options, timed );
+	if ( kept.files ) await replaceManifest( outputRoot, await projectionManifest( files, options ) );
+	const archive = await timed( "archive", () => publishBundleArchive( outputRoot, options.archive !== false ) );
+	await sweepProjectionRecords( outputRoot );
+	const manifestBytes = await readFile( path.join( outputRoot, MANIFEST_NAME ) );
+	console.log( `Built ${PROJECTION} game-data ${options.dataVersion ?? "dev"}` );
+	console.log( `  root: ${outputRoot}` );
+	console.log( `  files: ${files.length}` );
+	console.log( `  bytes: ${files.reduce( ( sum, file ) => sum + file.size, 0 )}` );
+	console.log( `  manifest: ${digestBytes( manifestBytes )}` );
+	console.log(
+		archive ?
+			`  archive: ${archive.bytes} bytes (${archive.fileCount} files)` :
+			"  archive: skipped (local build reads the directory)"
+	);
+}
+
+/*
+================
+publishBundleArchive
+
+The projection's archive form beside its directory, or nothing when the
+build is local (options.archive false, the --archive off of the CLI): the
+local server and its tests read the directory (gamedata/resolve.go
+prefers it), so the 80 MB re-zip bought a local build nothing. Skipping
+also removes an archive an earlier build left: resolve.go falls back to
+it the day the directory disappears, and booting week-old data silently
+is worse than failing to find any (#5029).
+================
+*/
+export async function publishBundleArchive( outputRoot, archive ) {
+	if ( !archive ) {
+		await rm( `${outputRoot}.srogz`, { force: true } );
+		return null;
+	}
+	return buildServerGameDataArchive( outputRoot );
+}
+
+/*
+================
+projectAndPublish
+
+Builds the tree in a temporary folder inside a complete read scope,
+publishes it with its manifest, and records what it read
+(projectionMemo.mjs). A scope that started a child process is opaque and
+leaves no record. Returns the manifest's file list.
+================
+*/
+async function projectAndPublish( outputRoot, key, options, timed ) {
 	const temporaryRoot = `${outputRoot}.tmp-${process.pid}`;
 	await rm( temporaryRoot, { recursive: true, force: true } );
 	await mkdir( temporaryRoot, { recursive: true } );
-
 	try {
-		await copyTextdataProjection( temporaryRoot, textdataRoot );
-		await buildAlexandriaOverlayProjection(
-			temporaryRoot,
-			options.variantManifest ?? path.join( gameRoot, VARIANT_MANIFEST )
-		);
-		await buildOptionalTeleportProjection(
-			temporaryRoot,
-			options.optionalTeleportSource ?? OPTIONAL_TELEPORT_SOURCE
-		);
-		await buildTempleProjection( temporaryRoot, textdataRoot );
-		await buildCharacterAuthorityProjection( temporaryRoot, textdataRoot );
-		await buildAreaProjection( temporaryRoot, worldPublicRoot );
-		const regionsById = await buildMovementProjection( temporaryRoot, worldPublicRoot );
-		await assertPopulationMovementCoherence( temporaryRoot, regionsById );
-		await buildAINavProjection( temporaryRoot, options.aiNavSourceRoot ?? AINAV_SOURCE_ROOT );
-		await buildStructureZoneProjection(
-			temporaryRoot,
-			options.objectStringFile ?? OBJECT_STRING_FILE,
-			options.objectStringPortOnlyFiles ?? await portOnlyObjectStringFiles( OBJECT_STRING_ROOT )
-		);
-
-		const files = await describeProjectionFiles( temporaryRoot );
-		const manifest = {
-			format: MANIFEST_FORMAT,
-			schemaVersion: SCHEMA_VERSION,
-			gameVersion: GAME_VERSION,
-			dataVersion,
-			sourceRevision,
-			imports: await appliedContentImports( options.extractedRoot ?? extractedRoot ),
-			projection: PROJECTION,
-			protocolVersion: PROTOCOL_VERSION,
-			contentDigest: contentDigest( files ),
-			files
-		};
-		const manifestBytes = Buffer.from( `${JSON.stringify( manifest, null, 2 )}\n` );
-		await writeFile( path.join( temporaryRoot, "manifest.json" ), manifestBytes );
-		await publishDirectory( temporaryRoot, outputRoot );
-		const archive = await buildServerGameDataArchive( outputRoot );
-
-		const manifestDigest = digestBytes( manifestBytes );
-		const totalBytes = files.reduce( ( sum, file ) => sum + file.size, 0 );
-		console.log( `Built ${PROJECTION} game-data ${dataVersion}` );
-		console.log( `  root: ${outputRoot}` );
-		console.log( `  files: ${files.length}` );
-		console.log( `  bytes: ${totalBytes}` );
-		console.log( `  manifest: ${manifestDigest}` );
-		console.log( `  archive: ${archive.bytes} bytes (${archive.fileCount} files)` );
+		const { reads, opaque } = await trackReads( () => projectServerTree( temporaryRoot, options, timed ), {
+			complete: true
+		} );
+		const files = await timed( "describe", () => describeProjectionFiles( temporaryRoot ) );
+		await writeFile( path.join( temporaryRoot, MANIFEST_NAME ), await projectionManifest( files, options ) );
+		await timed( "publish", () => publishDirectory( temporaryRoot, outputRoot ) );
+		if ( opaque ) console.log( `[${STEP_LABEL}] not recorded: ${opaque}` );
+		else {await timed( "record", () =>
+				recordProjection( outputRoot, key, { reads: treeReads( reads, temporaryRoot ), files } ) );}
+		return files;
 	} catch ( error ) {
 		await rm( temporaryRoot, { recursive: true, force: true } );
 		throw error;
 	}
+}
+
+/*
+================
+projectServerTree
+
+Every projected file, written under bundleRoot: the textdata, the
+overlays, the character and area authority, the movement authority, the
+AI navigation and the structure zones. What it reaches is the memo's code
+key (projectionMemo.mjs), so it reads nothing but its inputs.
+================
+*/
+export async function projectServerTree( bundleRoot, options, timed ) {
+	const textdataRoot = path.resolve( options.textdataRoot ?? retailTextdataRoot );
+	const worldPublicRoot = path.resolve( options.worldPublicRoot ?? WORLD_PUBLIC_ROOT );
+	await timed( "textdata", () => copyTextdataProjection( bundleRoot, textdataRoot ) );
+	await timed( "overlays", () => buildOverlayProjections( bundleRoot, textdataRoot, options ) );
+	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot, textdataRoot ) );
+	await timed( "areas", () => buildAreaProjection( bundleRoot, worldPublicRoot ) );
+	const regionsById = await timed( "movement", () => buildMovementProjection( bundleRoot, worldPublicRoot ) );
+	await timed( "populationCoherence", () => assertPopulationMovementCoherence( bundleRoot, regionsById ) );
+	const aiNavRoot = options.aiNavSourceRoot ?? AINAV_SOURCE_ROOT;
+	await timed( "aiNav", () => buildAINavProjection( bundleRoot, aiNavRoot ) );
+	const portOnly = options.objectStringPortOnlyFiles ?? await portOnlyObjectStringFiles( OBJECT_STRING_ROOT );
+	await timed(
+		"structureZones",
+		() => buildStructureZoneProjection( bundleRoot, options.objectStringFile ?? OBJECT_STRING_FILE, portOnly )
+	);
+}
+
+/*
+================
+projectionManifest
+
+The manifest's bytes: the file list with the run's data version, source
+revision and content imports.
+================
+*/
+async function projectionManifest( files, options ) {
+	const manifest = {
+		format: MANIFEST_FORMAT,
+		schemaVersion: SCHEMA_VERSION,
+		gameVersion: GAME_VERSION,
+		dataVersion: options.dataVersion ?? "dev",
+		sourceRevision: options.sourceRevision ?? "workspace",
+		imports: await appliedContentImports( options.extractedRoot ?? extractedRoot ),
+		projection: PROJECTION,
+		protocolVersion: PROTOCOL_VERSION,
+		contentDigest: contentDigest( files ),
+		files
+	};
+	return Buffer.from( `${JSON.stringify( manifest, null, 2 )}\n` );
+}
+
+/*
+================
+replaceManifest
+
+A kept tree's new manifest, swapped in by rename so a reader never sees a
+partial one.
+================
+*/
+async function replaceManifest( outputRoot, bytes ) {
+	const target = path.join( outputRoot, MANIFEST_NAME );
+	const temporary = `${target}.tmp-${process.pid}`;
+	await writeFile( temporary, bytes );
+	await rename( temporary, target );
+}
+
+/*
+================
+publishedFiles
+
+The published tree's relative paths, the manifest excluded; empty when
+there is none.
+================
+*/
+async function publishedFiles( outputRoot ) {
+	if ( !(await directoryExists( outputRoot )) ) return [];
+	const names = [];
+	await walkFiles( outputRoot, async absolutePath => {
+		names.push( path.relative( outputRoot, absolutePath ).replaceAll( "\\", "/" ) );
+	} );
+	return names.filter( name => name !== MANIFEST_NAME );
+}
+
+/*
+================
+buildOverlayProjections
+
+The port-only files beside the textdata: Alexandria's overlay, the vSRO
+optional teleports and the Forgotten World's triggers. Each adds nothing
+on a native game root.
+================
+*/
+async function buildOverlayProjections( bundleRoot, textdataRoot, options ) {
+	await buildAlexandriaOverlayProjection(
+		bundleRoot,
+		options.variantManifest ?? path.join( gameRoot, VARIANT_MANIFEST )
+	);
+	await buildOptionalTeleportProjection( bundleRoot, options.optionalTeleportSource ?? OPTIONAL_TELEPORT_SOURCE );
+	await buildTempleProjection( bundleRoot, textdataRoot );
 }
 
 /*
@@ -596,7 +734,7 @@ function projectDungeonResources( source ) {
 describeProjectionFiles
 ================
 */
-async function describeProjectionFiles( root ) {
+export async function describeProjectionFiles( root ) {
 	const files = [];
 	await walkFiles( root, async ( absolutePath ) => {
 		const relativePath = path.relative( root, absolutePath ).replaceAll( "\\", "/" );
@@ -787,13 +925,18 @@ function parseArgs( argv ) {
 	const output = values.get( "output" ) ?? defaultServerGameDataRoot;
 	const dataVersion = values.get( "data-version" ) ?? process.env.SRO_GAME_DATA_VERSION ?? "dev";
 	const sourceRevision = values.get( "source-revision" ) ?? gitRevision();
-	if ( !output || !dataVersion || !validLabel( dataVersion ) || !validLabel( sourceRevision ) ) {
+	const archive = values.get( "archive" ) ?? "on";
+	if (
+		!output || !dataVersion || !validLabel( dataVersion ) || !validLabel( sourceRevision ) ||
+		(archive !== "on" && archive !== "off")
+	) {
 		throw usage();
 	}
 	return {
 		output,
 		dataVersion,
 		sourceRevision,
+		archive: archive !== "off",
 		textdataRoot: path.resolve( values.get( "textdata-root" ) ?? retailTextdataRoot ),
 		worldPublicRoot: path.resolve( values.get( "world-public-root" ) ?? WORLD_PUBLIC_ROOT )
 	};
@@ -836,7 +979,7 @@ function usage() {
 		"Usage: node scripts/build/server/buildServerGameDataBundle.mjs " +
 			"--output <directory> --data-version <version> [--source-revision <revision>] " +
 			"[--textdata-root <directory>] " +
-			"[--world-public-root <directory>]"
+			"[--world-public-root <directory>] [--archive <on|off>]"
 	);
 }
 

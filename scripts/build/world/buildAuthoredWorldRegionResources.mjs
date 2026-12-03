@@ -259,6 +259,9 @@ Writes the authored areas' bundle (gzip-only), region index and catalog.
 ================
 */
 export async function buildAuthoredWorldRegionResources() {
+	// The bundle is written below and read back from disk by its readers;
+	// the return is the region's summary (regionSummary's shape), never
+	// the bundle: the world lane's result is recorded in its memo (#5029).
 	const bundle = buildManyangLabBundle();
 	const bundlePublicPath = "/assets/world/manyang-lab/region-7e7e.json";
 	const bundleOutputPath = path.join( publicRoot, bundlePublicPath.replace( /^\/+/, "" ) );
@@ -288,7 +291,6 @@ export async function buildAuthoredWorldRegionResources() {
 	);
 
 	return {
-		bundle,
 		outputPath: bundleOutputPath,
 		regionBundlePublicPath: bundlePublicPath,
 		worldRegionsPublicPath: regionIndex.publicPath,

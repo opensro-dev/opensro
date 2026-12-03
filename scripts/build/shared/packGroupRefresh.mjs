@@ -14,6 +14,7 @@ The caller holds the generated-assets lock.
 
 ===========================================================================
 */
+import { timedStep } from "./timedStep.mjs";
 import { resolveIndexRows } from "../assetPackAliases.mjs";
 import { normalizePublicPath } from "./assetPaths.mjs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -40,29 +41,6 @@ const FAST_MANIFEST_SIDECARS = { gzipLevel: 3 };
  *   sameMembership?: boolean
  * }} GroupDelta
  */
-
-/*
-================
-timedStep
-
-A step logger for one publisher: `[label] step: start / done (1.2s)`.
-================
-*/
-export function timedStep( label ) {
-	return async ( step, task ) => {
-		const startedAt = performance.now();
-		const seconds = () => ((performance.now() - startedAt) / 1000).toFixed( 1 );
-		console.log( `[${label}] ${step}: start` );
-		try {
-			const result = await task();
-			console.log( `[${label}] ${step}: done (${seconds()}s)` );
-			return result;
-		} catch ( error ) {
-			console.error( `[${label}] ${step}: failed after ${seconds()}s` );
-			throw error;
-		}
-	};
-}
 
 /*
 ================

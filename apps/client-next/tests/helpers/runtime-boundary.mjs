@@ -44,6 +44,9 @@ real function instead (bug-report-actors.test.mjs).
 */
 const plainExports = {
 	"bug-report": [ "diagnosticActors", "diagnosticCompanions" ],
+	// The viewer's catalogue demand (#5237): the fake presentation admits
+	// nothing, so the empty demand is its empty-world value.
+	"characters": [ [ "viewerCatalogueDemand", "[]" ] ],
 	// releaseNotice's empty-world value is its "none": no newer page is
 	// served and the server does not refuse this one.
 	release: [ [ "releaseNotice", '"none"' ] ]

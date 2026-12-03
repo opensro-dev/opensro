@@ -26,8 +26,16 @@ import { pathToFileURL } from "node:url";
 
 const temporaryRoot = await mkdtemp( path.join( os.tmpdir(), "sro-code-stamp-" ) );
 process.env.SRO_GENERATED_ROOT = path.join( temporaryRoot, "generated" );
-const { codeClosure, codeHash, exportsCodeHash, invalidateStamp, moduleClosure, stampIsCurrent, writeStamp } =
-	await import( "../../build/shared/codeStamp.mjs" );
+const {
+	codeClosure,
+	codeHash,
+	exportsCodeHash,
+	exportsReach,
+	invalidateStamp,
+	moduleClosure,
+	stampIsCurrent,
+	writeStamp
+} = await import( "../../build/shared/codeStamp.mjs" );
 
 test.after( () => rm( temporaryRoot, { recursive: true, force: true } ) );
 
@@ -306,4 +314,71 @@ test("a seed naming an export its file does not have is refused", async () => {
 		exportsCodeHash( [ { file: seeds[0].file, names: [ "generated" ] } ], path.dirname( seeds[0].file ) ),
 		/does not export generated/
 	);
+});
+
+/*
+================
+writeStoppedByteCodeRepository
+
+A byte-code repository whose seed reaches a launcher too: generate
+reaches codec.mjs (it forms the bytes) and launch.mjs (the plumbing
+that starts a helper), and launch.mjs alone imports launchpad.mjs, so a
+reach that stops at launch.mjs leaves both behind.
+================
+*/
+async function writeStoppedByteCodeRepository( root ) {
+	const files = {
+		"scripts/build/pass.mjs": [
+			'import { encode } from "./codec.mjs";',
+			'import { launch } from "./launch.mjs";',
+			"export function generate( input ) {",
+			"\treturn encode( launch( input ) );",
+			"}"
+		].join( "\n" ),
+		"scripts/build/codec.mjs": "export function encode( text ) {\n\treturn text;\n}\n",
+		"scripts/build/launch.mjs": [
+			'import { stamp } from "./launchpad.mjs";',
+			"export function launch( text ) {",
+			"\treturn stamp( text );",
+			"}"
+		].join( "\n" ),
+		"scripts/build/launchpad.mjs": "export function stamp( text ) {\n\treturn text;\n}\n"
+	};
+	for ( const [name, text] of Object.entries( files ) ) {
+		await mkdir( path.dirname( path.join( root, name ) ), { recursive: true } );
+		await writeFile( path.join( root, name ), text );
+	}
+	const seeds = [ { file: path.join( root, "scripts/build/pass.mjs" ), names: [ "generate" ] } ];
+	const edit = async ( name, from, to ) => {
+		const file = path.join( root, name );
+		const text = await readFile( file, "utf8" );
+		assert.ok( text.includes( from ), `${name} holds ${from}` );
+		await writeFile( file, text.replace( from, to ) );
+	};
+	return { seeds, edit, launchFile: path.join( root, "scripts/build/launch.mjs" ) };
+}
+
+test("a stopped module leaves an exports hash standing, a byte module moves it", async () => {
+	const root = path.join( temporaryRoot, "byte-code-stops" );
+	const { seeds, edit, launchFile } = await writeStoppedByteCodeRepository( root );
+	const unstopped = () => exportsCodeHash( seeds, root );
+	const stopped = () => exportsCodeHash( seeds, root, [ launchFile ] );
+	const before = await unstopped();
+	const stoppedBefore = await stopped();
+	// The stop itself re-keys once: the plumbing leaves the hashed set.
+	assert.notEqual( stoppedBefore, before );
+	const reached = await exportsReach( seeds, root, [ launchFile ] );
+	assert.ok( reached.some( ( file ) => file.endsWith( "codec.mjs" ) ) );
+	assert.ok( !reached.some( ( file ) => file.endsWith( "launch.mjs" ) || file.endsWith( "launchpad.mjs" ) ) );
+	// A body edit inside the stopped module: keyed without the stop,
+	// inert with it.
+	await edit( "scripts/build/launch.mjs", "return stamp( text );", "return stamp( String( text ) );" );
+	assert.notEqual( await unstopped(), before );
+	assert.equal( await stopped(), stoppedBefore );
+	// What only the stopped module names leaves with it.
+	await edit( "scripts/build/launchpad.mjs", "return text;", "return String( text );" );
+	assert.equal( await stopped(), stoppedBefore );
+	// A module that forms the bytes still moves it.
+	await edit( "scripts/build/codec.mjs", "return text;", "return String( text );" );
+	assert.notEqual( await stopped(), stoppedBefore );
 });

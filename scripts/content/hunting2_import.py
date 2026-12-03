@@ -138,14 +138,6 @@ def hunting_placements(npcpos_raw, later, regions):
 	return placements
 
 
-# The Qin-Shi tomb's server overlay (monster/qinshi_tomb.go,
-# shared/qinshiTomb.mjs): 79 character rows the server appends while
-# SRO_QINSHI_TOMB is on, which the shard registry defaults on. Five of the
-# set's MOB_TQ_* kinds are among them.
-QINSHI_TOMB_FLAG = "SRO_QINSHI_TOMB"
-QINSHI_TOMB_CHARACTERS = "internal/game/world/monster/data/qinshi_tomb_characterdata.tsv"
-
-
 # ================
 # standing_characters
 #
@@ -155,9 +147,7 @@ QINSHI_TOMB_CHARACTERS = "internal/game/world/monster/data/qinshi_tomb_character
 # again: one codename, one row (the bake's roster refuses a duplicate).
 # ================
 def standing_characters(text_root, env=None):
-	rows = cap110.tree_characters(text_root, CHARACTER_SHARD)
-	if build_env.deployed_switch(QINSHI_TOMB_FLAG, env):
-		rows += shard_switch.overlay_rows(QINSHI_TOMB_CHARACTERS)
+	rows = cap110.tree_characters(text_root, CHARACTER_SHARD) + shard_switch.server_characters(env)
 	return {row[2]: row for row in rows if len(row) > 2}
 
 

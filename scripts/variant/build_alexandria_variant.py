@@ -172,6 +172,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	from content.alexandria_npc_services import add_services
 	from content.world_layer_import import add_layers
 	from content import later_mall_goods
+	from vsro import import_vsro_item_glow
 
 	# The tree every step writes; a fresh build clears it below, once the
 	# journal has been read.
@@ -284,6 +285,12 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		(native, out, ((later, source_pins(V1696_SOURCE) if later else None), (vsro_root, None))),
 		roots=(later,) if later else ()
 	)
+	# The later client's item glow tables (port-only, #5077): the asset
+	# build reads them from this tree's extracted/, so the import runs
+	# here instead of by hand against the native tree only. No step
+	# reads them, so the step goes last: an existing tree's recorded
+	# steps all still match, and only this one runs.
+	runner.register("item-glow", import_vsro_item_glow.add_item_glow, (vsro_root, out))
 
 	control.budget.arm("start")
 	runner.load({
@@ -344,6 +351,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	got["music"] = take("music")
 	got["environment"] = take("environment")
 	got["presentation"] = take("presentation")
+	got["item-glow"] = take("item-glow")
 
 	base = got["base"]
 	manifest = {
@@ -381,6 +389,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		"petsInferred": got["pets"]["petsInferred"],
 		"skills": got["skills"],
 		"skillEffects": got["skill-effects"],
+		"itemGlow": got["item-glow"],
 		"linked": base["linked"],
 		"note": ENVIRONMENT_NOTE
 	}

@@ -147,5 +147,7 @@ export const OFF = Object.freeze( {
 	attendanceCalendar: false,
 	// Off by default (#3925): the login maintenance notice is port-only;
 	// off, the title never reads the schedule feed.
-	maintenanceNotice: false
+	maintenanceNotice: false,
+	// Off by default (#5118): the v1.696 interface is port-only; off, every window is v1.150's.
+	v1696Interface: false
 } );

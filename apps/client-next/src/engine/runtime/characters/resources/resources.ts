@@ -16,11 +16,36 @@ import { decodeNativeClip } from "@/engine/foundation/animation/native-clip";
 import { withBearRoar, withWolfHowl, withWolfRend, withPenguinBlizzard } from "@/engine/foundation/animation/bear-roar";
 import { createProceduralEffect } from "./procedural-effects";
 import type { AssetOwner } from "@/engine/contracts/assets";
+import type { Degradation } from "@/engine/contracts/network";
 import type { CharacterModel } from "@/engine/contracts/character";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { NativeTexture } from "@/engine/contracts/texture";
+import { recordDegradation, type DegradationRecord } from "@/engine/foundation/session/degradation-record";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
 // A failed resource has its own retry deadline. It never stops actor reconciliation.
+
+// The degraded code a missing effect program reports (#4823): the same
+// family as asset-packs-check-failed (assets.ts), filed per program.
+const EFFECT_PROGRAM_MISSING = "effect-program-missing";
+
+/*
+================
+effectPath
+
+The EFP path an effect program's model address names (the catalogue's
+own spelling of the program), or the address itself when it cannot be
+decoded: the name a missing program's report carries (#4823).
+================
+*/
+function effectPath( model: string ): string {
+	const hash = model.indexOf( "#" );
+	if ( hash < 0 ) return model;
+	try {
+		return decodeURIComponent( model.slice( hash + 1 ) );
+	} catch {
+		return model;
+	}
+}
 
 /*
 ================
@@ -217,6 +242,11 @@ export function createCharacterResources(
 	// 319 times from one tab left open on a replaced release. A new world
 	// (reset) keeps them: the page's release has not changed.
 	const gone = new Set<string>();
+	// The missing effect programs this page has filed (#4823):
+	// recordDegradation keeps one report per program for the owner's
+	// lifetime, bounded like every owner's record; characters.ts drains
+	// it with the presentation degradations.
+	const degradationRecord: DegradationRecord = { degradations: [], degradedKeys: new Set() };
 	// The loads in flight, by path (at most CHARACTER_LOAD_SLOTS).
 	const jobs = new Map<string, {
 		id: number;
@@ -326,7 +356,19 @@ export function createCharacterResources(
 		try {
 			if ( result.kind === "error" ) {
 				// The asset owner's verdict decides whether a retry can help.
-				fail( completed.path, new Error( result.error ), result.absent === true || result.stale === true );
+				const permanent = result.absent === true || result.stale === true;
+				fail( completed.path, new Error( result.error ), permanent );
+				// A program this release does not serve (its file answered
+				// 404) skips its effect at every cast, so it says so once
+				// per program (#4823); a failure that can still succeed
+				// files nothing - it retries above.
+				if ( permanent && completed.model && isEffectProgramModel( completed.path ) ) {
+					recordDegradation(
+						degradationRecord,
+						EFFECT_PROGRAM_MISSING,
+						`Missing effect program ${effectPath( completed.path )}`
+					);
+				}
 				return null;
 			}
 			if ( completed.model && result.kind === "character" ) {
@@ -639,6 +681,20 @@ export function createCharacterResources(
 		failure() {
 			const first = failures.entries().next().value;
 			return first ? { path: first[0], message: first[1].message } : null;
+		},
+
+		/*
+		================
+		takeDegradations
+
+		The missing effect programs since the last take (#4823), in the
+		Degradation shape every owner hands its reporter; characters.ts
+		drains them with the presentation degradations into the client's
+		degraded reports.
+		================
+		*/
+		takeDegradations(): Degradation[] {
+			return degradationRecord.degradations.splice( 0 );
 		},
 
 		/*

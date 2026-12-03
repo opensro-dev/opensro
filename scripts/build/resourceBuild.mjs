@@ -5,7 +5,8 @@ resourceBuild.mjs - the full browser asset build's orchestration
 
 buildSroResources turns the extracted retail client into
 .generated/client-public. Shared prerequisites (converted source images)
-come first; independent lanes then run concurrently; dependency packs feed
+come first; independent lanes then run concurrently (resourceLanes.mjs);
+dependency packs feed
 the families' production viewer before the final pack tail publishes their
 output (packPublicTree.mjs). Every producer belongs to one plain steps
 struct, so tests run this exact orchestration
@@ -20,22 +21,8 @@ import { produceAllFamilies } from "./families/looseFamilies.mjs";
 import { buildTextureVariants } from "./textures/buildTextureVariants.mjs";
 import { buildHdTextureVariants } from "./textures/buildHdTextureVariants.mjs";
 import { buildHdTexturePacks, hdTexturesEnabled } from "./textures/buildHdTexturePacks.mjs";
-import { buildAudioResources } from "./shared/audioResources.mjs";
-import { buildCifResources } from "./shared/cifResources.mjs";
-import { buildConfigResources } from "./shared/configResources.mjs";
-import { buildFontResources } from "./shared/fontResources.mjs";
-import { buildLauncherResources, copyLauncherAssets } from "./shared/launcherResources.mjs";
-import { buildTextResources } from "./shared/textResources.mjs";
-import { extractRetailCursors } from "./cursors.mjs";
-import { buildTitleResources } from "./shared/titleResources.mjs";
 import { buildUiImagePreloadManifest } from "./uiImagePreload.mjs";
 import { buildBackgroundInstallAsset } from "./data/buildBackgroundInstallAsset.mjs";
-import { buildCrowdVatAssets } from "./char/buildCrowdVatAssets.mjs";
-import { buildDropModelAssets } from "./char/buildDropModelAssets.mjs";
-import { buildLocomotionBanAssets } from "./char/buildLocomotionBanAssets.mjs";
-import { buildNpcModelAssets } from "./char/buildNpcModelAssets.mjs";
-import { buildNpcVatAssets } from "./char/buildNpcVatAssets.mjs";
-import { buildRoster } from "./char/buildRoster.mjs";
 import { buildSkillEffectRecordsAsset } from "./char/buildSkillEffectRecords.mjs";
 import { buildSkillStageModelAssets } from "./char/buildSkillStageModelAssets.mjs";
 import { buildEffectProgramsAsset } from "./effects/buildEffectPrograms.mjs";
@@ -54,24 +41,10 @@ import { buildSiegeFortressDataAsset } from "./data/buildSiegeFortressDataAsset.
 import { buildMissionPresentationAsset } from "./data/buildMissionPresentationAsset.mjs";
 import { buildNameFilterAsset } from "./data/buildNameFilterAsset.mjs";
 import { buildStallNetworkAssets } from "./data/buildStallNetworkAssets.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
+import { identifyImageDataRoots, runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildNativeLensResources } from "./shared/nativeLensResources.mjs";
 import { buildNativeCharacterTextures } from "./shared/nativeCharacterTextures.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
-import {
-	buildCharacterSelectInterfaceModels,
-	buildCharacterSelectLizard,
-	buildAuthoredWorldRegionResources,
-	buildCharacterCreateWorldRegionResources,
-	buildCharacterSelectWorldRegionResources,
-	copyMissionMinimapTileImages,
-	buildDungeonResourceManifest,
-	buildSharedWorldEnvironmentCatalog,
-	buildTitleWorldRegionResources,
-	buildWorldAnimatedObjects,
-	buildWorldRegionCatalog,
-	loadOutdoorWorldRegionResourceGroup
-} from "./world/index.mjs";
 
 import { packPublicTree } from "./packPublicTree.mjs";
 import { buildJobs } from "./shared/buildParallelism.mjs";
@@ -105,6 +78,8 @@ import {
 	importLaterCentreBannerStep,
 	importLaterCollectionBookStep,
 	importLaterMacroGuideStep,
+	importLaterV1696ResLayoutsStep,
+	importLaterV1696ResinfoStep,
 	importLaterWorldMapGuideStep
 } from "./laterV1696Imports.mjs";
 
@@ -115,14 +90,29 @@ export {
 	laterCollectionBookPublicPaths,
 	laterMacroGuideImportPlan,
 	laterMacroGuidePublicPaths,
+	laterV1696ResLayoutsImportPlan,
+	laterV1696ResLayoutPublicPaths,
+	laterV1696ResinfoImportPlan,
 	laterWorldMapGuideImportPlan,
 	laterWorldMapGuidePublicPaths
 } from "./laterV1696Imports.mjs";
 import { createLaneMemo, outputSignatures, signatureHash } from "./shared/laneMemo.mjs";
+import {
+	audioLane,
+	cursorsLane,
+	fontsLane,
+	interfaceImagesLane,
+	LANE_STEPS,
+	laneSeeds,
+	npcLane,
+	textLane,
+	titleCharactersLane,
+	worldLane
+} from "./resourceLanes.mjs";
 import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
-import { fileURLToPath } from "node:url";
 import { pruneSharedActionStore } from "./graph/store.mjs";
+import { timedStep } from "./shared/timedStep.mjs";
 import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
 
 /*
@@ -130,7 +120,8 @@ import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArch
 pruneBuildCachesStep
 
 The build's last step: the shared action store keeps only what a build
-used in the retention period, and this checkout's archive of superseded
+used in the retention period (swept at most once a day, #5204), and this
+checkout's archive of superseded
 output (temp/archives/generated-artifacts) loses its day folders older
 than that.
 ================
@@ -175,83 +166,11 @@ async function buildHdTexturePacksStep() {
 	return buildHdTexturePacks();
 }
 
-// The modules that hold each memoized lane's steps: laneMemo.mjs keys a lane
-// by their code closures. The world lane is not memoized; it reads the
-// outdoor build's public output, which no lane key covers. Nor are fonts,
-// audio, cursors and text (plan B5): the cursors and the font repairs are
-// actions (cursors.mjs, fontResources.mjs), so warm, the fonts lane costs
-// about 1.8 s (mostly the GDI atlas); audio's copies confirm unchanged files
-// by digest, about 1.9 s warm; text parses its catalogs in 0.3 s.
-const LANE_MODULES = {
-	interfaceImages: [
-		"./shared/cifResources.mjs",
-		"./shared/launcherResources.mjs",
-		"./world/assets/copyMissionMinimapTileImages.mjs"
-	],
-	titleCharacters: [
-		"./char/buildRoster.mjs",
-		"./char/buildCrowdVatAssets.mjs",
-		"./char/buildLocomotionBanAssets.mjs",
-		"./char/buildDropModelAssets.mjs"
-	],
-	npc: [ "./char/buildNpcModelAssets.mjs", "./char/buildNpcVatAssets.mjs" ],
-	text: [ "./shared/textResources.mjs", "./shared/launcherResources.mjs", "./shared/configResources.mjs" ],
-	fonts: [ "./shared/fontResources.mjs" ],
-	audio: [ "./shared/audioResources.mjs" ],
-	cursors: [ "./cursors.mjs" ],
-	// The modules that define the world lane's steps, not the world/index.mjs
-	// barrel: its export * relays every world builder, so any of them (the
-	// lizard, the animated objects) would move this lane's key.
-	world: [
-		"./shared/titleResources.mjs",
-		"./world/buildTitleWorldRegionResources.mjs",
-		"./world/buildCharacterSelectWorldRegionResources.mjs",
-		"./world/buildCharacterCreateWorldRegionResources.mjs",
-		"./world/buildAuthoredWorldRegionResources.mjs",
-		"./world/buildWorldRegionCatalog.mjs",
-		"./world/buildOutdoorWorldRegionResources.mjs",
-		"./world/assets/buildDungeonResources.mjs"
-	]
-};
-
-/*
-================
-laneModules
-================
-*/
-function laneModules( name ) {
-	return LANE_MODULES[name].map( module => fileURLToPath( new URL( module, import.meta.url ) ) );
-}
-
-/*
-================
-laneKeyModules
-
-Every module a memoized lane is keyed by, once each: what the guards over
-the lane keys (unusedExportGuard) must cover.
-================
-*/
-export function laneKeyModules() {
-	return [ ...new Set( Object.keys( LANE_MODULES ).flatMap( laneModules ) ) ].sort();
-}
-
 export const RESOURCE_BUILD_STEPS = Object.freeze( {
-	buildAudioResources,
-	buildCifResources,
-	buildConfigResources,
-	buildFontResources,
-	buildLauncherResources,
-	copyLauncherAssets,
-	buildTextResources,
-	buildTitleResources,
+	// The lanes' steps, each named once beside the lane that runs it.
+	...LANE_STEPS,
 	buildUiImagePreloadManifest,
 	buildBackgroundInstallAsset,
-	buildCrowdVatAssets,
-	buildDropModelAssets,
-	buildLocomotionBanAssets,
-	buildNpcModelAssets,
-	buildNpcVatAssets,
-	buildRoster,
 	buildSkillEffectRecordsAsset,
 	buildSkillStageModelAssets,
 	buildEffectProgramsAsset,
@@ -273,19 +192,6 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	runConvertImages,
 	buildNativeLensResources,
 	buildNativeCharacterTextures,
-	buildCharacterSelectInterfaceModels,
-	buildCharacterSelectLizard,
-	buildAuthoredWorldRegionResources,
-	buildCharacterCreateWorldRegionResources,
-	buildCharacterSelectWorldRegionResources,
-	copyMissionMinimapTileImages,
-	buildDungeonResourceManifest,
-	buildSharedWorldEnvironmentCatalog,
-	buildTitleWorldRegionResources,
-	buildWorldAnimatedObjects,
-	buildWorldRegionCatalog,
-	loadOutdoorWorldRegionResourceGroup,
-	extractRetailCursors,
 	produceAllFamilies,
 	buildTextureVariants,
 	buildHdTextureVariants: buildHdTextureVariantsStep,
@@ -298,12 +204,48 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterMacroGuide: importLaterMacroGuideStep,
 	importLaterCollectionBook: importLaterCollectionBookStep,
 	importLaterCentreBanner: importLaterCentreBannerStep,
+	importLaterV1696ResLayouts: importLaterV1696ResLayoutsStep,
+	importLaterV1696Resinfo: importLaterV1696ResinfoStep,
 	importLaterOptionalTeleport: importLaterOptionalTeleportStep,
 	importLaterTombMinimap: importLaterTombMinimapStep,
 	importLaterRenewalMall: importLaterRenewalMallStep,
 	packTree: packPublicTree,
 	pruneBuildCaches: pruneBuildCachesStep
 } );
+
+/*
+================
+viewerPackPass
+
+The early pack pass, run at most once and only when a family asks for it.
+The production viewer (the monster portraits) reads packed assets even on
+a cold build, so the producers' output is published through the canonical
+pack pipeline before it starts. A build whose portraits all come from
+their cache starts no viewer and pays nothing: run 9 (2026-12-03) spent
+66 s on this pass every build (#5204 item 9). The families have not
+claimed their output yet, so the pass neither audits incomplete claims
+nor retires sidecars; the final pass lists their new art and rebuilds the
+changed packs. groupInputs are the pass's lists but the preload paths,
+which it reads from the tree as it stands when asked.
+================
+*/
+function viewerPackPass( steps, timed, groupInputs ) {
+	let pass = null;
+	return () => pass ??= publishForViewer( steps, timed, groupInputs );
+}
+
+/*
+================
+publishForViewer
+================
+*/
+async function publishForViewer( steps, timed, groupInputs ) {
+	const preload = await timed( "viewerUiImagePreload", () => steps.buildUiImagePreloadManifest() );
+	await steps.packTree( {
+		timed,
+		groupInputs: { ...groupInputs, uiImagePreloadPaths: preload.images.map( ( image ) => image.path ) }
+	} );
+}
 
 /*
 ================
@@ -319,21 +261,10 @@ after the publication. Without it every lane runs, as tests and focused callers 
 export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options = {} ) {
 	const log = options.log ?? console.log;
 	const stepTimings = [];
-	const timed = async ( label, task ) => {
-		const startedAt = performance.now();
-		log( `[resource-build] ${label}: start` );
-		try {
-			const result = await task();
-			const seconds = (performance.now() - startedAt) / 1000;
-			stepTimings.push( [ label, seconds ] );
-			log( `[resource-build] ${label}: done (${seconds.toFixed( 1 )}s)` );
-			return result;
-		} catch ( error ) {
-			const seconds = (performance.now() - startedAt) / 1000;
-			console.error( `[resource-build] ${label}: failed after ${seconds.toFixed( 1 )}s` );
-			throw error;
-		}
-	};
+	const timed = timedStep( "resource-build", {
+		log,
+		record: ( step, seconds ) => stepTimings.push( [ step, seconds ] )
+	} );
 	const resourceLaneCount = options.laneCount ?? buildJobs();
 	const runResourceTasks = ( tasks ) => mapWithConcurrency( tasks, resourceLaneCount, ( task ) => task() );
 	log( `[resource-build] worker lanes: ${resourceLaneCount}` );
@@ -346,6 +277,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// narrower duplicate passes below.
 	// The start-up steps always run; what they publish is part of every lane's
 	// upstream, so their claims are recorded for the lane memo.
+	// The full image pass is skipped while nothing it reads or writes has
+	// moved (imagePassStamp.mjs); this build's fingerprint says what moved.
+	identifyImageDataRoots( dataRootsHash );
 	const startupClaims = new Set();
 	const startup = ( task ) => options.laneMemo ? recordClaims( startupClaims, task ) : task();
 	await startup( () => timed( "nativeLensResources", () => steps.buildNativeLensResources() ) );
@@ -361,171 +295,18 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 				startup: signatureHash( await outputSignatures( startupClaims ) )
 			},
 			force: options.laneMemo.force,
-			entry: fileURLToPath( import.meta.url ),
 			log
 		} ) :
 		null;
 	const lane = ( name, inputs, run ) => memo ? () => memo.lane( name, inputs, run ) : run;
 
-	// The early build fans out into parallel lanes. Each lane is strictly ordered
-	// internally; two lanes may only overlap because their filesystem inputs and
-	// outputs are provably disjoint:
-	//   - interface-images lane: assets/cif/** + all of the pipeline's writers into
-	//     assets/images/Media_extracted/** (cif layout images -> .../interface,
-	//     launcher skins -> .../launcher{,_europe}, minimap tiles -> .../minimap{,_d}),
-	//     serialized in one lane so no two of them can ever race a shared target.
-	//   - text lane: assets/text/**, the text-derived assets/data/*.json files,
-	//     assets/launcher/manifest.json (consumes the in-memory textCatalog) and
-	//     assets/config/**.
-	//   - fonts lane: assets/fonts/** only (async Python subprocesses).
-	//   - audio lane: assets/audio/** only.
-	//   - title-character lane: the title/local-player roster GLBs + dress/weapon
-	//     GLBs, raw BANs + exact manifest control-clip data, pose/skin fixtures, item-drop
-	//     GLBs, and title VATs. Roster publication is the dependency root: VATs
-	//     read its GLBs/manifest, while the other producers may fan out after it.
-	//   - world lane: assets/title/**, assets/world/**, assets/character-select/**,
-	//     assets/images/Map_extracted/** and the converted-texture source tree
-	//     rebuild/assets/images/Data_extracted/** (convert_images.py; disjoint from
-	//     the Media_extracted subtree the interface-images lane reads). Kept strictly
-	//     sequential internally: the region bundles share Map_extracted image
-	//     targets, and the animated world objects step scans every
-	//     assets/world/<area>/region-*.json bundle written above it.
-	// The shared file-hash cache (buildStatePath( "file-hash-cache.json" )) is only opened by
-	// buildAssetPacks and buildWebAssetManifest, which stay strictly sequential in
-	// the tail below, so its whole-file save() can never interleave.
-	const interfaceImagesLane = async () => {
-		const cifResult = await timed( "cif", () => steps.buildCifResources() );
-		const copiedLauncherImages = await timed( "launcherAssets", () => steps.copyLauncherAssets() );
-		const missionMinimapTiles = await timed( "minimapTiles", () => steps.copyMissionMinimapTileImages() );
-		return { cifResult, copiedLauncherImages, missionMinimapTiles };
-	};
-
-	const textLane = async () => {
-		const textResources = await timed( "text", () => steps.buildTextResources() );
-		const launcherManifest = await timed(
-			"launcher",
-			() => steps.buildLauncherResources( textResources.textCatalog )
-		);
-		await timed( "config", () => steps.buildConfigResources() );
-		return { ...textResources, launcherManifest };
-	};
-
-	const fontsLane = () => timed( "fonts", () => steps.buildFontResources() );
-	const audioLane = () => timed( "audio", () => steps.buildAudioResources() );
-	const cursorAssetsLane = () => timed( "cursors", () => steps.extractRetailCursors() );
-	const titleCharacterAssetsLane = async () => {
-		// This is the one broad prim/mtrl image conversion. NPC and item-drop model
-		// builders run with texture conversion disabled after it to avoid rewriting
-		// image-manifest.csv or repeating the same Python scan.
-		const roster = await timed( "titleRoster", () => steps.buildRoster() );
-		const [vat, locomotion, itemDrop] = await runResourceTasks( [
-			() => timed( "crowdVat", () => steps.buildCrowdVatAssets() ),
-			() => timed( "locomotionBan", () => steps.buildLocomotionBanAssets() ),
-			() => timed( "itemDropModels", () => steps.buildDropModelAssets( { skipTextures: true } ) )
-		] );
-		return { roster, vat, locomotion, itemDrop };
-	};
-	// Mission NPC models and their VAT payloads are one dependency chain. The
-	// model compiler owns the native state-id whitelist and BSR sound cursors;
-	// VAT must consume the manifest it just wrote. Keeping only the VAT step in
-	// this graph previously let builder changes leave stale stand/walk/run-only
-	// GLBs in a nominally successful full resource build.
-	const npcAssetsLane = async () => {
-		const models = await timed( "npcModels", () => steps.buildNpcModelAssets( { skipTextures: true } ) );
-		const vat = await timed( "npcVat", () => steps.buildNpcVatAssets() );
-		return { models, vat };
-	};
-
-	const worldLane = async () => {
-		const titleResources = await timed( "title", () => steps.buildTitleResources() );
-		const titleManifest = titleResources.primary;
-		const worldEnvironmentCatalog = await timed(
-			"worldEnvironment",
-			() => steps.buildSharedWorldEnvironmentCatalog()
-		);
-		const titleWorldRegions = [];
-		for ( const manifest of titleResources.manifests ) {
-			titleWorldRegions.push(
-				await timed(
-					`titleWorldRegion:${manifest.area}`,
-					() => steps.buildTitleWorldRegionResources( manifest )
-				)
-			);
-		}
-		const titleWorldRegion = titleWorldRegions.find( ( region ) => region.area === titleManifest.area ) ??
-			titleWorldRegions[0];
-		if ( !titleWorldRegion ) {
-			throw new Error( "No title world regions were built" );
-		}
-		const characterSelectWorldRegion = await timed(
-			"charSelectWorldRegion",
-			() => steps.buildCharacterSelectWorldRegionResources()
-		);
-		const characterCreateWorldRegions = await timed(
-			"charCreateWorldRegions",
-			() => steps.buildCharacterCreateWorldRegionResources()
-		);
-		const authoredWorldRegion = await timed(
-			"authoredWorldRegion",
-			() => steps.buildAuthoredWorldRegionResources()
-		);
-		const allowDevOutdoorRouting = process.env.SRO_ALLOW_DEV_OUTDOOR_ROUTING === "1";
-		const outdoorWorldRegion = await timed( "outdoorWorldRegion", () =>
-			steps.loadOutdoorWorldRegionResourceGroup( {
-				allowDevOnDemand: allowDevOutdoorRouting
-			} ) );
-		if ( outdoorWorldRegion?.incompleteBundleCount > 0 ) {
-			console.warn(
-				`[world:outdoor] packaging a dev-on-demand routing index with ` +
-					`${outdoorWorldRegion.incompleteBundleCount} missing bundle(s); production builds must not set ` +
-					`SRO_ALLOW_DEV_OUTDOOR_ROUTING.`
-			);
-		}
-		const worldRegionCatalog = await timed( "worldRegionCatalog", () =>
-			steps.buildWorldRegionCatalog( [
-				...titleWorldRegions.map( ( region ) => ({
-					...region,
-					sourceName: region.area === titleManifest.area ?
-						"title" :
-						`title-${region.area}`
-				}) ),
-				{ ...characterSelectWorldRegion, sourceName: "character-select" },
-				...Object.entries( characterCreateWorldRegions ).map( ( [race, result] ) => ({
-					...result,
-					sourceName: `character-create-${race}`
-				}) ),
-				authoredWorldRegion,
-				...(outdoorWorldRegion ? [ outdoorWorldRegion ] : [])
-			] ) );
-		const dungeonResources = await timed( "dungeonResources", () => steps.buildDungeonResourceManifest() );
-		const characterSelectInterfaceModels = await timed(
-			"charSelectInterfaceModels",
-			() => steps.buildCharacterSelectInterfaceModels()
-		);
-		const characterSelectLizard = await timed( "charSelectLizard", () => steps.buildCharacterSelectLizard() );
-		// Animated placed world objects (hawk/fish/boats/trees/scenery people): must run
-		// AFTER the region bundles above (it scans their BSR resource lists) and BEFORE
-		// JSON optimization + asset packs (GLBs sweep into game-models, manifests into
-		// game-data).
-		const animatedWorldObjects = await timed( "animatedWorldObjects", () => steps.buildWorldAnimatedObjects() );
-		return {
-			titleResources,
-			titleManifest,
-			worldEnvironmentCatalog,
-			titleWorldRegions,
-			titleWorldRegion,
-			characterSelectWorldRegion,
-			characterCreateWorldRegions,
-			authoredWorldRegion,
-			outdoorWorldRegion,
-			worldRegionCatalog,
-			dungeonResources,
-			characterSelectInterfaceModels,
-			characterSelectLizard,
-			animatedWorldObjects
-		};
-	};
-
+	// The early build fans out into parallel lanes (resourceLanes.mjs, which
+	// says why each pair may overlap). The shared file-hash cache
+	// (buildStatePath( "file-hash-cache.json" )) is only opened by
+	// buildAssetPacks and buildWebAssetManifest, which stay strictly
+	// sequential in the tail below, so its whole-file save() can never
+	// interleave.
+	const run = { timed, fanOut: runResourceTasks };
 	const [
 		interfaceImagesResults,
 		textResults,
@@ -536,14 +317,22 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		npcAssets,
 		worldResults
 	] = await runResourceTasks( [
-		lane( "interface-images", { modules: laneModules( "interfaceImages" ) }, interfaceImagesLane ),
-		lane( "text", { modules: laneModules( "text" ) }, textLane ),
-		lane( "fonts", { modules: laneModules( "fonts" ) }, fontsLane ),
-		lane( "audio", { modules: laneModules( "audio" ) }, audioLane ),
-		lane( "cursors", { modules: laneModules( "cursors" ) }, cursorAssetsLane ),
-		lane( "title-characters", { modules: laneModules( "titleCharacters" ) }, titleCharacterAssetsLane ),
-		lane( "npc", { modules: laneModules( "npc" ), key: serverRosterKey }, npcAssetsLane ),
-		lane( "world", { modules: laneModules( "world" ) }, worldLane )
+		lane(
+			"interface-images",
+			{ seeds: laneSeeds( interfaceImagesLane ) },
+			() => interfaceImagesLane( run, steps )
+		),
+		lane( "text", { seeds: laneSeeds( textLane ) }, () => textLane( run, steps ) ),
+		lane( "fonts", { seeds: laneSeeds( fontsLane ) }, () => fontsLane( run, steps ) ),
+		lane( "audio", { seeds: laneSeeds( audioLane ) }, () => audioLane( run, steps ) ),
+		lane( "cursors", { seeds: laneSeeds( cursorsLane ) }, () => cursorsLane( run, steps ) ),
+		lane(
+			"title-characters",
+			{ seeds: laneSeeds( titleCharactersLane ) },
+			() => titleCharactersLane( run, steps )
+		),
+		lane( "npc", { seeds: laneSeeds( npcLane ), key: serverRosterKey }, () => npcLane( run, steps ) ),
+		lane( "world", { seeds: laneSeeds( worldLane ) }, () => worldLane( run, steps ) )
 	] );
 	const titleRosterAssets = titleCharacterAssets.roster;
 	const crowdVatAssets = titleCharacterAssets.vat;
@@ -638,27 +427,18 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// EnterWorld v2 sends semantic ids only. This client projection is generated
 	// after NPC/item builders settle and owns every presentation resource path.
 	const missionPresentation = steps.buildMissionPresentationAsset();
-	// Portrait families render through the production viewer, which reads
-	// packed assets even on a cold build. Publish the current producer output
-	// through the canonical pack pipeline before starting that consumer. The
-	// families have not claimed their output yet, so this pass must neither
-	// audit incomplete claims nor retire sidecars. The final pass below lists
-	// their new art and rebuilds the changed packs.
-	const viewerUiImagePreload = await timed( "viewerUiImagePreload", () => steps.buildUiImagePreloadManifest() );
-	await steps.packTree( {
-		timed,
-		groupInputs: {
-			uiImagePreloadPaths: viewerUiImagePreload.images.map( ( image ) => image.path ),
-			missionMinimapTilePaths: missionMinimapTiles.map( ( tile ) => tile.publicPath ),
-			includeOutdoorWorld: Boolean( outdoorWorldRegion )
-		}
-	} );
 	// The focused families extend every producer's output (code-selected art,
 	// catalog patches, effect closures, world sky state) and read the data
 	// planes above (effect records and programs, skill and mastery data), so
 	// they run after all of them, each as its own ledger owner. One full build
-	// therefore makes a complete tree (families/looseFamilies.mjs).
-	const families = await timed( "families", () => steps.produceAllFamilies() );
+	// therefore makes a complete tree (families/looseFamilies.mjs). A family
+	// that starts the production viewer asks for the early pack pass first
+	// (viewerPackPass).
+	const ensureViewerPacks = viewerPackPass( steps, timed, {
+		missionMinimapTilePaths: missionMinimapTiles.map( ( tile ) => tile.publicPath ),
+		includeOutdoorWorld: Boolean( outdoorWorldRegion )
+	} );
+	const families = await timed( "families", () => steps.produceAllFamilies( log, { ensureViewerPacks } ) );
 	// Port-only: every native texture is published, so its ASTC variant for
 	// devices without BC is encoded now, before the packs are listed
 	// (textures/buildTextureVariants.mjs; cached by source digest).
@@ -703,6 +483,9 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// The centre banner's plate art (#3260) rides the v1.696 archive
 	// under the same rule, claimed before the pack tail.
 	const laterCentreBanner = await timed( "laterCentreBanner", () => steps.importLaterCentreBanner() );
+	// The optional v1.696 interface data (#5118) is unused with the option off.
+	const laterV1696ResLayouts = await timed( "laterV1696ResLayouts", () => steps.importLaterV1696ResLayouts() );
+	const laterV1696Resinfo = await timed( "laterV1696Resinfo", () => steps.importLaterV1696Resinfo() );
 	// The reverse return map's destination table rides the v1.188 archive
 	// too, but lands in the game root for the server game-data build.
 	const laterOptionalTeleport = await timed( "laterOptionalTeleport", () => steps.importLaterOptionalTeleport() );
@@ -796,6 +579,8 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		laterMacroGuide,
 		laterCollectionBook,
 		laterCentreBanner,
+		laterV1696ResLayouts,
+		laterV1696Resinfo,
 		laterOptionalTeleport,
 		laterTombMinimap,
 		laterRenewalMall,

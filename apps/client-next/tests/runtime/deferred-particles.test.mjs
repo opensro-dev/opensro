@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -144,7 +145,7 @@ test("production renderer freezes the actual EFP graph while hidden and resumes 
 		particleGraph: undefined,
 		primitives: model.primitives.map( p => ({ ...p, particleEmitter: undefined, emission: undefined }) )
 	}, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( g ) {
 			return { deferred: !!g.material.deferredParticle, instances: [ ...g.instances ] };
 		},
@@ -157,10 +158,8 @@ test("production renderer freezes the actual EFP graph while hidden and resumes 
 		},
 		presentParticles( d, particles ) {
 			d.instances = [ ...reference.present( d, particles ).matrices ];
-		},
-		updateBones( d ) {
 		}
-	};
+	} );
 	// The answer of a query lands between frames (renderer.ts: the frame
 	// never waits for it), so it lights the frame after the one that asked.
 	let answer = null;

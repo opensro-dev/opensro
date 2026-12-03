@@ -9,11 +9,15 @@ They follow the item switch and the level cap, not the quest switch.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from pathlib import Path
+import tempfile
 import unittest
 
 from cap110 import cap110_items as items
+from cap110 import cap110_monsters as monsters
 from cap110 import cap110_quest_items as quest_items
 from cap110 import cap110_rewards as rewards
+from vsro import import_vsro_alexandria as tables
 
 
 # ================
@@ -102,6 +106,23 @@ class QuestItemsTest(unittest.TestCase):
 		# A rebuild reserves everything but our own shard, so the retained identity is free.
 		again = rewards.convert_rows(selected, {24829, 24830, 25000}, {"ITEM_QNO_SD_HW_003_1": identities[1]})
 		self.assertEqual(int(again[1][items.IDENTITY]), identities[1])
+
+	# ================
+	# test_switch_off_drops_the_shard_and_its_index_line
+	#
+	# The index is read back: a listed but missing shard stops every
+	# later read of the tree, so the line must go with the file (#4848).
+	# ================
+	def test_switch_off_drops_the_shard_and_its_index_line(self):
+		with tempfile.TemporaryDirectory() as folder:
+			text_root = Path(folder)
+			(text_root / "itemdata.txt").write_bytes(
+				monsters.encode_rows([["itemdata_5000.txt"], [quest_items.OUTPUT_SHARD]]))
+			(text_root / quest_items.OUTPUT_SHARD).write_bytes(b"rows")
+			quest_items.remove_owned(text_root, {})
+			self.assertFalse((text_root / quest_items.OUTPUT_SHARD).exists())
+			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
+				[["itemdata_5000.txt"]])
 
 	# ================
 	# test_the_shard_is_not_one_of_the_reward_shards
