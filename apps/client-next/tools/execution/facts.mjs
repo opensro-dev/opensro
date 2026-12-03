@@ -50,7 +50,15 @@ import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.m
 // must not key the execution contract differently (#4878). The frame
 // closure in check/verify-execution.mjs follows the same table.
 export const SYNCHRONOUS_ARRAY_METHODS = new Set( [
-	"map", "forEach", "filter", "some", "every", "sort", "reduce", "find", "flatMap"
+	"map",
+	"forEach",
+	"filter",
+	"some",
+	"every",
+	"sort",
+	"reduce",
+	"find",
+	"flatMap"
 ] );
 
 // 4: facts stored by content (keys/ and facts/).
