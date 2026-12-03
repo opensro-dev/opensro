@@ -79,9 +79,9 @@ Only an applied clip is authority: with the clip off or observing, walls
 do not stop walks either, so they do not stop skills.
 
 A blocked tile under either end does not block the line (#5306). The
-walk already never clips a departure from a blocked tile
-(ClipStartBlocked, a port-only rescue), so a monster standing on a
-blocked slope tile saw out; the mirror case, a line whose only block
+walk probes only the tiles it enters, never the tile it departs from,
+so a monster standing on a blocked slope tile steps and sees out
+toward open ground; the mirror case, a line whose only block
 is the goal's own tile (BlockedAtGoal), must be clear too, or that
 monster hits players who cannot hit it back. Inferred, not read from
 the original (its terrain move test does not decompile cleanly): an
