@@ -258,7 +258,7 @@ class ArtEntriesTest(unittest.TestCase):
 	def test_public_image_is_the_extraction_layout(self):
 		self.assertEqual(
 			importer.public_image("interface/quest/qst_sub_window.ddj"),
-			"assets/images/Media_extracted/interface/quest/qst_sub_window.png",
+			"assets/images/Media_extracted/interface/quest/qst_sub_window.texture",
 		)
 
 	def test_the_collection_book_windows_and_their_code_art_are_listed(self):

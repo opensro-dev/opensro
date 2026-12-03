@@ -25,16 +25,16 @@ format to guess.
 */
 import { ntxContainer } from "./textureContainers.mjs";
 
-const DDJ_MAGIC = "JMXVDDJ ";
-const DDJ_HEADER_BYTES = 20;
-const DDS_MAGIC = "DDS ";
-const DDS_HEADER_BYTES = 128;
+export const DDJ_MAGIC = "JMXVDDJ ";
+export const DDJ_HEADER_BYTES = 20;
+export const DDS_MAGIC = "DDS ";
+export const DDS_HEADER_BYTES = 128;
 // DDS_HEADER fields, from the file's start (the magic included).
 const DDS_FLAGS_OFFSET = 8;
-const DDS_HEIGHT_OFFSET = 12;
-const DDS_WIDTH_OFFSET = 16;
+export const DDS_HEIGHT_OFFSET = 12;
+export const DDS_WIDTH_OFFSET = 16;
 const DDS_PITCH_OFFSET = 20;
-const DDS_MIP_COUNT_OFFSET = 28;
+export const DDS_MIP_COUNT_OFFSET = 28;
 const DDS_PIXEL_FLAGS_OFFSET = 80;
 const DDS_FOURCC_OFFSET = 84;
 const DDS_BIT_COUNT_OFFSET = 88;
@@ -47,14 +47,14 @@ const DDSD_PITCH = 0x8;
 const DDPF_ALPHAPIXELS = 0x1;
 const DDPF_FOURCC = 0x4;
 // The NTX format codes: D3DFMT values, as native-texture.ts reads them.
-const D3DFMT_A8R8G8B8 = 21;
-const D3DFMT_DXT1 = 0x31545844;
+export const D3DFMT_A8R8G8B8 = 21;
+export const D3DFMT_DXT1 = 0x31545844;
 const D3DFMT_DXT2 = 0x32545844;
-const D3DFMT_DXT3 = 0x33545844;
-const D3DFMT_DXT5 = 0x35545844;
+export const D3DFMT_DXT3 = 0x33545844;
+export const D3DFMT_DXT5 = 0x35545844;
 const BLOCK_SIDE = 4;
-const COLOR_BLOCK_BYTES = 8;
-const ALPHA_BLOCK_BYTES = 16;
+export const COLOR_BLOCK_BYTES = 8;
+export const ALPHA_BLOCK_BYTES = 16;
 const BGRA_BYTES = 4;
 const OPAQUE = 255;
 // The block formats, by FourCC: the NTX code each ships as, and its block size.
@@ -77,12 +77,13 @@ const PACKED_FORMATS = new Map( [
 
 /*
 ================
-ddsOf
+ddsPayload
 
-The DDS file inside a DDJ, or the bytes themselves when they are one.
+The DDS file inside a DDJ, or the bytes themselves when they are one; the
+one place a DDJ is unwrapped.
 ================
 */
-function ddsOf( bytes, name ) {
+export function ddsPayload( bytes, name = "image" ) {
 	const buffer = Buffer.from( bytes.buffer, bytes.byteOffset, bytes.byteLength );
 	const dds = buffer.toString( "latin1", 0, DDJ_MAGIC.length ) === DDJ_MAGIC ?
 		buffer.subarray( DDJ_HEADER_BYTES ) :
@@ -246,7 +247,7 @@ name labels a refusal.
 ================
 */
 export function nativeTextureSurface( bytes, name = "image" ) {
-	const dds = ddsOf( bytes, name );
+	const dds = ddsPayload( bytes, name );
 	const header = readDdsHeader( dds );
 	if ( !header.width || !header.height ) throw Error( `${name} has no extent` );
 	if ( header.pixelFlags & DDPF_FOURCC ) {

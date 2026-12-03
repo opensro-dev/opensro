@@ -39,13 +39,14 @@ import argparse
 import json
 import mmap
 import struct
-from pathlib import Path
+from io import BytesIO
 
 from PIL import Image
 
 from content import alexandria_npcs as characters
-from core.native_texture import ddj_payload, write_png
-from vsro.v1696_media import Archive, english_text, publish_if_changed, verify_media
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
+from vsro.v1696_media import Archive, english_text, verify_media
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
@@ -298,7 +299,10 @@ def write_mask(raw, colours, target):
 	# copyExternalImageToTexture (WebKit bug 296208).
 	image = Image.new("RGBA", (width, height), (255, 255, 255, 255))
 	image.putalpha(Image.frombytes("L", (width, height), alpha))
-	publish_if_changed(target, lambda staged: image.save(staged, "PNG"))
+	encoded = BytesIO()
+	image.save(encoded, "PNG")
+	# The one writer leaves an unchanged mask alone, mtime and all.
+	write_atomically(target, encoded.getvalue())
 
 
 # ================
@@ -327,9 +331,9 @@ def publish_masks(archive, monsters):
 
 def publish_art(archive):
 	for name in ART:
-		target = IMAGES / f"{name}.png"
+		target = IMAGES / f"{name}{TEXTURE_SUFFIX}"
 		payload = ddj_payload(archive.read(f"interface/{name}.ddj"))
-		write_png(target, payload)
+		write_texture(target, payload)
 
 
 #============================================================================
@@ -373,6 +377,6 @@ def main():
 	with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
 		catalog, written, missing = build_catalog(Archive(data))
 	CATALOG.parent.mkdir(parents=True, exist_ok=True)
-	CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+	write_atomically(CATALOG, (json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))).encode("utf-8"))
 	print(f"World map guide: {len(catalog['monsters'])} monster row(s), {len(catalog['areas'])} area row(s), "
 		f"{written} mask(s), {missing} missing tile(s)")

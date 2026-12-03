@@ -12,7 +12,7 @@ import { buildNativeSkyStarPrimitive } from "../../../../apps/client-next/src/en
 export { buildNativeSkyStarPrimitive };
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { toPublicImagePath } from "../../shared/assetPaths.mjs";
+import { NATIVE_IMAGE_SUFFIX, toPublicImagePath } from "../../shared/assetPaths.mjs";
 import { imagePublicRoot, normalizeAssetPath } from "../paths.mjs";
 import { resolveLoginSkyEnvironment } from "./environment/index.mjs";
 import { buildNativeLensResources } from "../../shared/nativeLensResources.mjs";
@@ -59,13 +59,10 @@ resolveSkyTextures
 export function resolveSkyTextures() {
 	return {
 		nativeSkyDistance: 3500,
-		// Each row names the file that ships: a flare publishes only its native
-		// container, so its row points there rather than at a PNG it no longer has.
+		// Each row names the file that ships (.texture for every sky image).
 		textures: SKYBOX_TEXTURES.map( ( texture ) => ({
 			...texture,
-			publicPath: texture.role === "flare" ?
-				skyImagePublicPath( texture.sourcePath ).replace( /\.png$/, ".texture" ) :
-				skyImagePublicPath( texture.sourcePath )
+			publicPath: skyImagePublicPath( texture.sourcePath )
 		}) ),
 		glowTexturePublicPath: skyImagePublicPath( "skybox/glow.ddj" ),
 		cloudTexturePublicPath: skyImagePublicPath( "skybox/cloud1.ddj" ),
@@ -73,9 +70,7 @@ export function resolveSkyTextures() {
 		cloudTextureFactorAlphaByte: null,
 		shadowSphereTexturePublicPath: skyImagePublicPath( "skybox/shadowsphere.ddj" ),
 		sunTexturePublicPath: skyImagePublicPath( NATIVE_SUN_TEXTURE_SOURCE ),
-		flareTexturePublicPaths: FLARE_TEXTURE_SOURCES.map( source =>
-			skyImagePublicPath( source ).replace( /\.png$/, ".texture" )
-		),
+		flareTexturePublicPaths: FLARE_TEXTURE_SOURCES.map( skyImagePublicPath ),
 		moonTexturePublicPaths: MOON_TEXTURE_SOURCES.map( ( sourcePath ) => skyImagePublicPath( sourcePath ) ),
 		starPrimitive: buildNativeSkyStarPrimitive(),
 		environment: resolveLoginSkyEnvironment()
@@ -95,19 +90,16 @@ export async function copyReferencedSkyImages( skyTextures, lensBuild = buildNat
 		const relativeImagePath = skyImageRelativePath( texture.sourcePath );
 		const target = path.join( imagePublicRoot, "Map_extracted", ...relativeImagePath.split( "/" ) );
 
-		// The flares bind their native containers (flareTexturePublicPaths
-		// below); their PNG conversions have no consumer, so only the sun
-		// disc (lens2, role "sun") publishes a PNG beside its container.
-		// Publishing the other seven packed them into the game-images
-		// startup group for nothing (issue #273, delivery duplicates).
-		if ( texture.role !== "flare" ) {
+		// A lens texture (the flares and the sun disc, lens2) publishes the
+		// container the native lens generation made, which carries its own
+		// mips; every other sky image its archive image's surface.
+		if ( !FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
 			await publishConvertedImage( `/assets/images/Map_extracted/${relativeImagePath}` );
+			continue;
 		}
-		if ( FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
-			const lens = lenses.get( path.basename( relativeImagePath, ".png" ) );
-			if ( !lens ) throw Error( `Native lens generation made no container for ${relativeImagePath}` );
-			await writeIntoPublicTree( target.replace( /\.png$/, ".texture" ), lens );
-		}
+		const lens = lenses.get( path.basename( relativeImagePath, NATIVE_IMAGE_SUFFIX ) );
+		if ( !lens ) throw Error( `Native lens generation made no container for ${relativeImagePath}` );
+		await writeIntoPublicTree( target, lens );
 	}
 }
 
@@ -126,5 +118,5 @@ skyImageRelativePath
 ================
 */
 function skyImageRelativePath( sourcePath ) {
-	return normalizeAssetPath( sourcePath ).replace( /\.[^.]+$/, ".png" );
+	return normalizeAssetPath( sourcePath ).replace( /\.[^.]+$/, NATIVE_IMAGE_SUFFIX );
 }

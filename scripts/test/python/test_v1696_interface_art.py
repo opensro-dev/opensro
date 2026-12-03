@@ -115,7 +115,7 @@ class CacheTest(unittest.TestCase):
 			root, decoded, cache = Path(folder), [], {}
 			decode = decode_stub(decoded)
 			paths, count = art.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)
-			self.assertEqual((paths, count, decoded), (["/assets/images/v1696/a.png"], 1, [b"a"]))
+			self.assertEqual((paths, count, decoded), (["/assets/images/v1696/a.texture"], 1, [b"a"]))
 			self.assertEqual(art.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)[1], 0)
 			self.assertEqual(art.publish_art(lambda _: b"b", ["a.ddj"], cache, decode, root)[1], 1)
 			old = {paths[0]: "old-version:" + cache[paths[0]].split(":", 1)[1]}
@@ -131,8 +131,8 @@ class CacheTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			path = Path(folder) / art.DECODE_CACHE
 			self.assertEqual(art.load_cache(path), {})
-			art.save_cache({"/assets/images/v1696/a.png": "1:aa"}, path)
-			self.assertEqual(art.load_cache(path), {"/assets/images/v1696/a.png": "1:aa"})
+			art.save_cache({"/assets/images/v1696/a.texture": "1:aa"}, path)
+			self.assertEqual(art.load_cache(path), {"/assets/images/v1696/a.texture": "1:aa"})
 			path.write_text(json.dumps({"format": "other", "sources": {"x": "y"}}), encoding="utf-8")
 			self.assertEqual(art.load_cache(path), {})
 

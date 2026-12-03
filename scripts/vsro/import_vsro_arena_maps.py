@@ -29,14 +29,13 @@ retail art or table is committed to Git.
 """
 import argparse
 import json
-import shutil
-import tempfile
 from collections import namedtuple
 from pathlib import Path
 
 from content import later_tables
 from core import sro_pk2
-from core.native_texture import ddj_payload, write_png
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_dungeon_maps import english_text, required_text, table_text
 from vsro.import_vsro_tomb_minimap import entry_name
@@ -202,15 +201,12 @@ def page_pictures(rows, signs):
 # ================
 def convert_pictures(pictures, entries, read):
 	root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted"
-	with tempfile.TemporaryDirectory(prefix="sro-regional-map-") as scratch:
-		for index, picture in enumerate(sorted(pictures)):
-			if picture not in entries:
-				raise SystemExit(f"the archive has no {picture}")
-			target = Path(scratch) / f"{index}.png"
-			write_png(target, ddj_payload(read(picture)))
-			published = root / (picture[:-len(DDJ_SUFFIX)] + ".png")
-			published.parent.mkdir(parents=True, exist_ok=True)
-			shutil.move(str(target), published)
+	for picture in sorted(pictures):
+		if picture not in entries:
+			raise SystemExit(f"the archive has no {picture}")
+		published = root / (picture[:-len(DDJ_SUFFIX)] + TEXTURE_SUFFIX)
+		published.parent.mkdir(parents=True, exist_ok=True)
+		write_texture(published, read(picture), picture)
 
 
 # ================
@@ -230,7 +226,7 @@ def write_catalog(page_set, rows, captions, strings, signs):
 	}
 	path = PUBLIC_ROOT / "assets" / "data" / page_set.catalog_name
 	path.parent.mkdir(parents=True, exist_ok=True)
-	path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
+	write_atomically(path, (json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))).encode("utf-8"))
 
 
 # ================

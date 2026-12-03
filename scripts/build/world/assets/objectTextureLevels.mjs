@@ -12,10 +12,10 @@ cache, its keys and every texture not listed stay exactly as encoded.
 */
 
 import { NTX_HEADER_BYTES } from "../../textures/textureContainers.mjs";
+import { D3DFMT_DXT1 } from "../../textures/nativeTextureSource.mjs";
 
 const DXT1_BLOCK_BYTES = 8;
 const BLOCK_SIDE = 4;
-const DXT1_FOURCC = 0x31545844;
 
 /*
 ================
@@ -124,7 +124,7 @@ fails the build rather than writing past it or short of it.
 export function applyObjectTextureLevels( bytes, source ) {
 	const levels = levelsFor( source );
 	if ( !levels ) return bytes;
-	if ( bytes.readUInt32LE( 12 ) !== DXT1_FOURCC ) throw Error( `${source}: level overrides need a DXT1 container` );
+	if ( bytes.readUInt32LE( 12 ) !== D3DFMT_DXT1 ) throw Error( `${source}: level overrides need a DXT1 container` );
 	const out = Buffer.from( bytes );
 	const width = out.readUInt32LE( 4 ), height = out.readUInt32LE( 8 );
 	for ( const { level, blocks } of levels ) {

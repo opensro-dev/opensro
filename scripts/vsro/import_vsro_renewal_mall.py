@@ -9,7 +9,7 @@ layouts (resinfo/ifnewitemmall*.txt) and its art (interface/mall,
 interface/frame/mall_*). This tool publishes the layouts' controls
 (name, ID, class, Rect, texture, caption, font and alignment) and the
 English of their caption keys as assets/data/renewal-mall.json, and every picture they or the window
-chrome name as PNG under Media_extracted/later/, a folder of its own
+chrome name as .texture under Media_extracted/later/, a folder of its own
 so no v1.150 picture of the same name is ever replaced.
 
 A control whose Rect carries a zero width or height takes its picture's
@@ -26,15 +26,14 @@ runs this step when the later client is configured
 import argparse
 import json
 import re
-import shutil
 import struct
-import tempfile
 from pathlib import Path
 
 from content import later_tables
 from content import alexandria_npcs as characters
 from core import sro_pk2
-from core.native_texture import ddj_payload, write_png
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import decode_table, records, verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
 
@@ -128,10 +127,10 @@ def slash(path):
 
 
 def public_path(ddj):
-	"""The published PNG path of a DDJ (or a frame prefix) under later/."""
+	"""The published .texture path of a DDJ (or a frame prefix) under later/."""
 	name = slash(ddj)
 	if name.endswith(".ddj"):
-		name = name[:-4] + ".png"
+		name = name[:-4] + TEXTURE_SUFFIX
 	return IMAGE_PUBLIC_ROOT + name
 
 
@@ -280,25 +279,22 @@ def main():
 	sizes = {}
 	images = []
 	images_root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted" / "later"
-	with tempfile.TemporaryDirectory(prefix="sro-renewal-mall-") as scratch:
-		for name in names:
-			art = entries.get(name)
-			if art is None:
-				# A button without a focus, press or disable face keeps its
-				# base picture for that state; a missing base is an error.
-				if name.endswith(("_focus.ddj", "_press.ddj", "_disable.ddj")):
-					continue
-				raise SystemExit(f"the later client has no {name}")
-			payload = ddj_payload(sro_pk2.payload(data, art))
-			size = dds_size(payload)
-			sizes[name] = size
-			target = (Path(scratch) / Path(name).name).with_suffix(".png")
-			write_png(target, payload)
-			path = public_path(name)
-			destination = images_root / path[len(IMAGE_PUBLIC_ROOT):]
-			destination.parent.mkdir(parents=True, exist_ok=True)
-			shutil.move(str(target), destination)
-			images.append({"path": path, "size": size})
+	for name in names:
+		art = entries.get(name)
+		if art is None:
+			# A button without a focus, press or disable face keeps its
+			# base picture for that state; a missing base is an error.
+			if name.endswith(("_focus.ddj", "_press.ddj", "_disable.ddj")):
+				continue
+			raise SystemExit(f"the later client has no {name}")
+		payload = ddj_payload(sro_pk2.payload(data, art))
+		size = dds_size(payload)
+		sizes[name] = size
+		path = public_path(name)
+		destination = images_root / path[len(IMAGE_PUBLIC_ROOT):]
+		destination.parent.mkdir(parents=True, exist_ok=True)
+		write_texture(destination, payload, name)
+		images.append({"path": path, "size": size})
 
 	sections = {
 		key: [publish_control(name, properties, sizes) for name, properties in controls.items()]
@@ -312,15 +308,12 @@ def main():
 	strings = layout_strings(source.text(TEXT_TABLE), keys)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
-	catalog.write_text(
-		json.dumps({
+	write_atomically(catalog, (json.dumps({
 			"format": CATALOG_FORMAT,
 			"version": CATALOG_VERSION,
 			"sections": sections,
 			"strings": strings,
 			"images": images,
-		}, separators=(",", ":"), ensure_ascii=False),
-		encoding="utf-8", newline="\n"
-	)
+		}, separators=(",", ":"), ensure_ascii=False)).encode("utf-8"))
 	print(f"{sum(len(s) for s in sections.values())} renewal mall control(s) and {len(images)} image(s) written; "
 		"run pnpm assets repack")

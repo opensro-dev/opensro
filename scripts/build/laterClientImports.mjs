@@ -25,6 +25,7 @@ import { resolveVsroRoot, stampedVsroRoot } from "./shared/laterClientRoot.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
 import { claimPublicPaths } from "./shared/publicationLedger.mjs";
 import { publicRoot, rebuildRoot } from "./world/paths.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "./shared/assetPaths.mjs";
 
 // The later client's dungeon floor pages (#2661) live under this catalogue;
 // the client asks for exactly it and the images it names.
@@ -115,7 +116,7 @@ export function laterDungeonMapPublicPaths( catalog ) {
 			if ( typeof map?.image === "string" && map.image ) paths.push( catalog.imageRoot + map.image + ".png" );
 		}
 		if ( typeof catalog.signIcon === "string" && catalog.signIcon ) {
-			paths.push( catalog.imageRoot + catalog.signIcon + ".png" );
+			paths.push( catalog.imageRoot + catalog.signIcon + NATIVE_IMAGE_SUFFIX );
 		}
 	}
 	return paths;
@@ -205,7 +206,7 @@ export function laterArenaMapPublicPaths( catalog, catalogPath = LATER_ARENA_MAP
 	const add = cell => {
 		const path = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).toLowerCase() : "";
 		if ( !path.startsWith( WORLDMAP_ARCHIVE_ROOT ) || !path.endsWith( ".ddj" ) || path.includes( ".." ) ) return;
-		pictures.add( MEDIA_EXTRACTED_ROOT + path.replace( /\.ddj$/, ".png" ) );
+		pictures.add( MEDIA_EXTRACTED_ROOT + path.replace( /\.ddj$/, NATIVE_IMAGE_SUFFIX ) );
 	};
 	for ( const row of catalog?.rows ?? [] ) add( row?.[3] );
 	for ( const row of catalog?.signs ?? [] ) {
@@ -324,7 +325,7 @@ export function laterWorldMapButtonPublicPaths() {
 		"worldmap/map/map_return",
 		"worldmap/map/map_return_focus",
 		"worldmap/map/map_return_press"
-	].map( ( name ) => LATER_WORLDMAP_BUTTON_ROOT + name + ".png" );
+	].map( ( name ) => LATER_WORLDMAP_BUTTON_ROOT + name + NATIVE_IMAGE_SUFFIX );
 }
 
 /*

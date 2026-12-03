@@ -18,37 +18,37 @@ const launcherSkinDefinitions = [
 	{
 		id: "global-1",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_1.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_1.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_1.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_1.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_1.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_1.texture"
 	},
 	{
 		id: "global-2",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_2.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_2.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_2.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_2.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_2.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_2.texture"
 	},
 	{
 		id: "global-3",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_3.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_3.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_3.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_3.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_3.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_3.texture"
 	},
 	{
 		id: "europe-4",
 		kind: "europe",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_4.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_4.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_4.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_4.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_4.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_4.texture"
 	},
 	{
 		id: "europe-5",
 		kind: "europe",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_5.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_5.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_5.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_5.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_5.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_5.texture"
 	}
 ];
 export async function buildLauncherResources( textCatalog ) {

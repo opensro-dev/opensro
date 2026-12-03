@@ -110,7 +110,9 @@ const (
 	// Current unbumped the same way: sent only by a shard running the
 	// Activity Honor, before each 0xB2D0; a client that predates it
 	// drops it and keeps the native column head.
-	Current = 27
+	// Protocol 28 reads asset schema 6: every archive image is its NTX
+	// container (.texture), not a PNG (#5301, #5302).
+	Current = 28
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -140,7 +142,10 @@ const (
 	// 26 tab cannot read, so that shard serves only 27 (RequireFrom,
 	// wired by sro-gameworld).
 	// Protocol 25 rejects the Blood Hunt flag and duration.
-	Oldest = 26
+	// 28 serves only 28: a 27 tab asks for the .png images asset schema
+	// 6 no longer publishes, in ordinary play (every icon and window),
+	// so it is refused with the 426 that reloads it.
+	Oldest = 28
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later
