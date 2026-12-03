@@ -62,6 +62,6 @@ test("the gate covers the importer folders and leaves the owners out", () => {
 	assert.equal( isImporterModule( "scripts/cap110/cap110_monsters.py" ), true );
 	assert.equal( isImporterModule( "scripts/variant/variant_files.py" ), false );
 	assert.equal( isImporterModule( "scripts/variant/variant_blobs.py" ), false );
-	assert.equal( isImporterModule( "scripts/core/prepare_client_resources.py" ), false );
+	assert.equal( isImporterModule( "scripts/core/prepare_client_music.py" ), false );
 	assert.equal( isImporterModule( "scripts/test/python/test_variant_steps.py" ), false );
 });
