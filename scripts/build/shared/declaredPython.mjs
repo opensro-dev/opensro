@@ -33,7 +33,7 @@ script.
 */
 /**
  * @param {string[]} pythonArgs
- * @param {{ task: string, context?: string[], cwd?: string }} options
+ * @param {{ task: string, context?: string[], cwd?: string, input?: Buffer }} options
  * @param {{ reads?: string[], listings?: string[] }} [declared]
  */
 export async function runDeclaredPython( pythonArgs, options, declared = {} ) {

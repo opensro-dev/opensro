@@ -42,6 +42,7 @@ const DDS_HEIGHT_OFFSET = 12;
 const DDS_WIDTH_OFFSET = 16;
 const OPAQUE = 255;
 // The NTX codes nativeTextureSource ships, as the client's format names.
+/** @type {Map<number, import("../../../apps/client-next/src/engine/contracts/texture").NativeTexture["format"]>} */
 const NTX_FORMATS = new Map( [
 	[ 21, "bgra8unorm" ],
 	[ 0x31545844, "bc1-rgba-unorm" ],
@@ -134,6 +135,7 @@ A DDJ/DDS image's first level as RGBA, through the client's decoder.
 function blockImage( bytes, name ) {
 	const surface = nativeTextureSurface( bytes, name );
 	const format = NTX_FORMATS.get( surface.code );
+	if ( !format ) throw new Error( `${name}: no client format for NTX code ${surface.code}` );
 	const rgba = decodeNativeSurface( {
 		width: surface.width,
 		height: surface.height,
