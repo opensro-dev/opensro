@@ -60,6 +60,9 @@ const REPORT = "a report, trace or marker outside the built trees";
 // Files a rule does not apply to, each with its reason.
 const EXCEPTIONS = {
 	"scripts/lib/chromeTraceCapture.mjs": { writeFile: REPORT },
+	// A child's settings reads, appended line by line to the sink its
+	// parent made in a mkdtemp folder (childHearing), read and removed there.
+	"scripts/lib/heardSettings.mjs": { appendFile: SCRATCH },
 	"scripts/lib/probeFailureCapture.mjs": { writeFile: REPORT },
 	"scripts/lib/rebuildLock.mjs": { writeFile: STAGED },
 	"scripts/lib/runTemp.mjs": { writeFile: REPORT },
