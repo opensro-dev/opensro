@@ -504,6 +504,13 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		})
 		label = rt.tradeLoadDoorLabel(snapshot, q, offer)
 	}
+	// Port-only (#5291, expansion.go): held storage additions that can
+	// no longer be used sell for 0 gold. Read before the door, since
+	// the warehouse rule reads the store.
+	var spentAdditions map[uint32]bool
+	if q.MovementType == wire.MoveTypeShopSell && !isCOS {
+		spentAdditions = rt.unusableStorageAdditions(snapshot)
+	}
 	committed := rt.deps.SettleTrade(roster.members, label, func(pool *domain.TradeRewardPool) bool {
 		if c.DeletePending {
 			return false
@@ -694,7 +701,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
 				return false
 			}
-			if !commerceItemSaleAdmitted(ref, item) {
+			if !commerceItemSaleAdmitted(ref, item) && !spentAdditions[item.RefObjID] {
 				refusal = wire.ErrCodeCannotDealAtShop
 				return false
 			}
@@ -727,7 +734,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			// (enterworld.FreeGrantItem owns the list). The sale still
 			// succeeds and clears the bag, and the buyback restore
 			// price is untouched.
-			if enterworld.FreeGrantItem(item.Codename) {
+			if enterworld.FreeGrantItem(item.Codename) || spentAdditions[item.RefObjID] {
 				price = 0
 			}
 			credit := price * uint64(q.Quantity)

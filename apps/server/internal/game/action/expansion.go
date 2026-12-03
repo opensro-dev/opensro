@@ -23,6 +23,15 @@ the door but spends after it: the growth commits first and the item
 is spent only when it did, so a refused or failed growth leaves the
 item in the bag.
 
+The mall asks the same rules before it takes silk
+(storageAdditionUnusable): a character who could not use the item is
+refused the purchase with the same limit line, so silk never buys an
+addition that can only answer "Limit is reached" (#5291). An addition
+already held that can no longer be used sells to any merchant for 0
+gold (unusableStorageAdditions, commerce.go), so it never sits in the
+bag for good. Port-only, not native: the v1.696 rows' own sale rule
+still holds for an addition that can be used.
+
 Refusals (already used, no room left, no authority) spend nothing. A
 limit refusal (the bag addition already spent or nothing left to add,
 the warehouse addition past its two uses or the room's ceiling)
@@ -47,6 +56,142 @@ import (
 // states ("Limited to 2 times only per account").
 const warehouseExpansionMaxUses int64 = 2
 
+// The addition's kind is its Param2: 0 grows the bag, 1 the warehouse.
+const (
+	storageAdditionInventory = 0
+	storageAdditionWarehouse = 1
+)
+
+/*
+================
+storageAdditionOf
+
+An addition item's slots (Param1) and kind (Param2); false for any
+other item or a row whose slots are out of range.
+================
+*/
+func storageAdditionOf(ref *enterworld.ItemRef) (int64, float64, bool) {
+	if ref == nil || admittedItemUseFamily(ref) != itemUseExpansion {
+		return 0, 0, false
+	}
+	slotsValue, okSlots := ref.NativeFields.Lookup("itemParam1_29c")
+	kind, _ := ref.NativeFields.Lookup("itemParam2_2a0")
+	if !okSlots || slotsValue <= 0 || slotsValue > float64(domain.MaxInventorySize) {
+		return 0, 0, false
+	}
+	return int64(slotsValue), kind, true
+}
+
+/*
+================
+inventoryAdditionRoom
+
+The bag slots still free under the ceiling (domain.MaxInventorySize).
+================
+*/
+func inventoryAdditionRoom(character *enterworld.Character) int64 {
+	return int64(domain.MaxInventorySize) - int64(character.InventoryCapacity()) - int64(character.InventoryExpansion)
+}
+
+/*
+================
+warehouseAdditionFits
+
+Whether the account room takes slots more: under the use limit and
+the room's ceiling.
+================
+*/
+func warehouseAdditionFits(room *domain.AccountStorage, slots int64) bool {
+	return room.ExpansionUses < warehouseExpansionMaxUses && room.Capacity+slots <= domain.StorageMaxCapacity
+}
+
+/*
+================
+heldRows
+
+How many rows of ref the character's mall bag holds: an addition
+bought earlier and not yet used counts against what one more could do.
+================
+*/
+func heldRows(character *enterworld.Character, ref *enterworld.ItemRef) int64 {
+	var held int64
+	for _, row := range character.MissionInventory {
+		if row.RefObjID == ref.RefObjID {
+			held++
+		}
+	}
+	return held
+}
+
+/*
+================
+storageAdditionBlocked
+
+Whether one more use of ref would refuse, with pending more of it
+already spoken for. The bag addition: its one-time mark spent, one
+pending, or no room under the ceiling. The warehouse addition: the
+account's uses plus those pending reach the limit, the room has no
+space, or the room cannot be read. Never call inside a character
+door: the storage read takes the store lock (admitWarehouseAddition).
+================
+*/
+func (rt *Runtime) storageAdditionBlocked(character *enterworld.Character, ref *enterworld.ItemRef, pending int64) bool {
+	slots, kind, ok := storageAdditionOf(ref)
+	if !ok {
+		return false
+	}
+	switch kind {
+	case storageAdditionInventory:
+		return character.InventoryAdditionUsed || pending > 0 || inventoryAdditionRoom(character) <= 0
+	case storageAdditionWarehouse:
+		if rt.storageAuthority == nil {
+			return true
+		}
+		room, err := rt.storageAuthority.AccountStorage(character)
+		if err != nil {
+			return true
+		}
+		room.ExpansionUses += pending
+		return !warehouseAdditionFits(&room, slots)
+	}
+	return false
+}
+
+/*
+================
+storageAdditionUnusable
+
+The mall's purchase gate (#5291): whether the buyer could not use one
+more of ref, counting the copies already in the bag as spoken for.
+================
+*/
+func (rt *Runtime) storageAdditionUnusable(character *enterworld.Character, ref *enterworld.ItemRef) bool {
+	return rt.storageAdditionBlocked(character, ref, heldRows(character, ref))
+}
+
+/*
+================
+unusableStorageAdditions
+
+The RefObjIDs of the additions character holds that can no longer be
+used (#5291): the merchant admits them whatever their row says and
+pays 0 gold. Computed before the sale's door, as storageAdditionBlocked
+requires.
+================
+*/
+func (rt *Runtime) unusableStorageAdditions(character *enterworld.Character) map[uint32]bool {
+	spent := map[uint32]bool{}
+	items := rt.deps.ItemReferences()
+	for _, row := range character.MissionInventory {
+		ref, found := items.ItemRefByID(row.RefObjID)
+		if !found || spent[row.RefObjID] {
+			continue
+		}
+		spent[row.RefObjID] = rt.storageAdditionBlocked(character, ref, 0)
+	}
+	return spent
+}
+
 /*
 ================
 useExpansion
@@ -60,16 +205,14 @@ func (rt *Runtime) useExpansion(use skillItemUse, character *enterworld.Characte
 	if len(tail) != 0 {
 		return false
 	}
-	slotsValue, okSlots := use.ref.NativeFields.Lookup("itemParam1_29c")
-	kind, _ := use.ref.NativeFields.Lookup("itemParam2_2a0")
-	if !okSlots || slotsValue <= 0 || slotsValue > float64(domain.MaxInventorySize) {
+	slots, kind, ok := storageAdditionOf(use.ref)
+	if !ok {
 		return false
 	}
-	slots := int64(slotsValue)
 	switch kind {
-	case 0:
+	case storageAdditionInventory:
 		return rt.useInventoryAddition(use, character, slots, result)
-	case 1:
+	case storageAdditionWarehouse:
 		return rt.admitWarehouseAddition(use, slots, warehouse)
 	}
 	return false
@@ -88,7 +231,7 @@ func (rt *Runtime) useInventoryAddition(use skillItemUse, character *enterworld.
 		*result = itemUseFailure(wire.ErrCodeStorageAdditionLimit)
 		return false
 	}
-	room := int64(domain.MaxInventorySize) - int64(character.InventoryCapacity()) - int64(character.InventoryExpansion)
+	room := inventoryAdditionRoom(character)
 	if slots > room {
 		slots = room
 	}
@@ -164,7 +307,7 @@ vanished answers an item-use failure with the item still in the bag.
 func (rt *Runtime) finishWarehouseAddition(divisionID string, character *enterworld.Character, pending *pendingWarehouseUse, result *OpResult) {
 	grew := false
 	_, err := rt.storageAuthority.TransactStorage(character, func(_ *domain.Character, room *domain.AccountStorage) error {
-		if room.ExpansionUses >= warehouseExpansionMaxUses || room.Capacity+pending.slots > domain.StorageMaxCapacity {
+		if !warehouseAdditionFits(room, pending.slots) {
 			return nil
 		}
 		room.Capacity += pending.slots
