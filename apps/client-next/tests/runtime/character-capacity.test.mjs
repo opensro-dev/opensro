@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -55,7 +56,7 @@ fixture
 */
 function fixture() {
 	let uploads = 0, releases = 0;
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( g ) {
 			uploads++;
 			return {
@@ -77,9 +78,8 @@ function fixture() {
 		},
 		release() {
 			releases++;
-		},
-		updateTransform() {}
-	};
+		}
+	} );
 	const owner = createCharacters();
 	owner.model( "m", model, [] );
 	return { owner, gpu, stats: () => ({ uploads, releases }) };
@@ -603,7 +603,7 @@ test("capacity changes retire obsolete batches before allocating replacement ban
 	owner.model( "a", model, [] );
 	owner.model( "b", model, [] );
 	let held = 0, peak = 0;
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( g ) {
 			const count = g.instances.length / 16;
 			held += count;
@@ -612,10 +612,8 @@ test("capacity changes retire obsolete batches before allocating replacement ban
 		},
 		release( d ) {
 			held -= d.count;
-		},
-		updateInstances: d => d,
-		updateBones() {}
-	};
+		}
+	} );
 	const population = (
 		first,
 		n,
@@ -718,7 +716,7 @@ test("opaque rows keep their slots and uploads carry only the changed rows, exac
 	// The device fake applies only the rows an update names, as the GPU
 	// buffer does: any row the owner forgets to name stays stale.
 	const f = fixture(), ranges = [];
-	f.gpu.updateInstances = ( d, m, opacity, appearance, lights, offsets, rows ) => {
+	f.gpu.updateInstances = /** @type {any} */ (( d, m, opacity, appearance, lights, offsets, rows ) => {
 		const next = new Float32Array( m.length );
 		next.set( d.instances.subarray( 0, Math.min( d.instances.length, m.length ) ) );
 		if ( rows ) next.set( m.subarray( rows.first * 16, rows.end * 16 ), rows.first * 16 );
@@ -727,7 +725,7 @@ test("opaque rows keep their slots and uploads carry only the changed rows, exac
 		d.instances = next;
 		d.count = d.instanceCount = m.length / 16;
 		return d;
-	};
+	});
 	const populations = [
 		[ 1, 2, 3, 4 ],
 		[ 1, 3, 4 ],

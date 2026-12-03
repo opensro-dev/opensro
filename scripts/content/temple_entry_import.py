@@ -158,8 +158,7 @@ def add_temple_entry(vsro_root, native, output, env=None):
 		remove_items(output, prior)
 		later_world_import.reap_monsters(SPEC, output, prior)
 		return {"enabled": False}
-	if not build_env.switch(god_import.TEMPLE_FLAG, env):
-		raise ValueError(f"{FLAG} requires {god_import.TEMPLE_FLAG}")
+	god_import.require_entry_pairing(env)
 	if not vsro_root:
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))

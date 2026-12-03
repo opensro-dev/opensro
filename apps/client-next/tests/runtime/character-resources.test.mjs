@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -439,7 +440,7 @@ test("equipment reflection images preserve item ownership through assembly, fade
 	renderer.model( "weapon", weapon, [ base, sphere ] );
 	renderer.assembly( "outfit", "body", [ { model: "weapon", parts: [ "WA" ], covers: [] } ] );
 	const uploads = [],
-		geometry = {
+		geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -450,25 +451,8 @@ test("equipment reflection images preserve item ownership through assembly, fade
 			upload( data, image, offsets, environment ) {
 				uploads.push( { image, environment } );
 				return {};
-			},
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			updateInstances: d => d,
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			upload: image => image,
 			/*
@@ -510,7 +494,7 @@ test("native clip admission updates existing equipment assemblies without replac
 	renderer.model( "body", source, [] );
 	renderer.assembly( "equipped", "body", [] );
 	let releases = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -533,16 +517,6 @@ test("native clip admission updates existing equipment assemblies without replac
 			},
 			/*
 			================
-			updateInstances
-
-			Accept instance updates through the geometry capability under test.
-			================
-			*/
-			updateInstances( draw ) {
-				return draw;
-			},
-			/*
-			================
 			release
 
 			Represent GPU retirement without granting the fixture device ownership.
@@ -551,7 +525,7 @@ test("native clip admission updates existing equipment assemblies without replac
 			release() {
 				releases++;
 			}
-		},
+		} ),
 		images = {
 			/*
 			================
@@ -643,7 +617,7 @@ test("shared frame poses remain exact when actors diverge, seek sockets and rejo
 	} ];
 	const renderer = createCharacters();
 	renderer.model( "shared", source, [] );
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -663,26 +637,8 @@ test("shared frame poses remain exact when actors diverge, seek sockets and rejo
 			*/
 			updateBones( draw, bones ) {
 				draw.bones = bones.slice();
-			},
-			/*
-			================
-			updateInstances
-
-			Accept instance updates through the geometry capability under test.
-			================
-			*/
-			updateInstances( draw ) {
-				return draw;
-			},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -755,7 +711,7 @@ test("stationary animation retains instance buffers while motion and recovery pu
 	const renderer = createCharacters();
 	renderer.model( "animated", source, [] );
 	let instanceWrites = 0, boneWrites = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -788,16 +744,8 @@ test("stationary animation retains instance buffers while motion and recovery pu
 			instanceWrites++;
 			draw.instances = instances.slice();
 			return draw;
-		},
-		/*
-		================
-		release
-
-		Represent GPU retirement without granting the fixture device ownership.
-		================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -969,7 +917,7 @@ test("equipment churn retires assemblies while preserving their base images", ()
 });
 test("residency follows model membership across warm frames, late admission and reused actor publications", () => {
 	const renderer = createCharacters(), closed = [], released = [];
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -979,25 +927,8 @@ test("residency follows model membership across warm frames, late admission and 
 			*/
 			upload() {
 				return {};
-			},
-			updateInstances: d => d,
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -1077,16 +1008,7 @@ test("residency follows model membership across warm frames, late admission and 
 test("residency accounting is released when models leave and rejected images close once", () => {
 	const characters = createCharacters();
 	let closed = 0;
-	const geometry = {
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+	const geometry = geometryFake(),
 		images = {
 			/*
 			================
@@ -1174,7 +1096,7 @@ test("renderer budgets expanded instances across models and frees old batches be
 	characters.model( "light", light, [] );
 	const live = new Set();
 	let held = 0, peak = 0;
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 		================
 		upload
@@ -1199,26 +1121,8 @@ test("renderer budgets expanded instances across models and frees old batches be
 		release( draw ) {
 			assert.ok( live.delete( draw ) );
 			held -= draw.bytes;
-		},
-		/*
-		================
-		updateInstances
-
-		Accept instance updates through the geometry capability under test.
-		================
-		*/
-		updateInstances( draw ) {
-			return draw;
-		},
-		/*
-		================
-		updateBones
-
-		Accept palette updates through the geometry capability under test.
-		================
-		*/
-		updateBones() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -1683,7 +1587,7 @@ test("inactive character resource cache remains bounded and evicts least recentl
 
 test("actor reordering and duplicate-model count changes do not invalidate model residency", () => {
 	const renderer = createCharacters(), closed = [];
-	const geometry = {
+	const geometry = geometryFake( {
 			/*
 			================
 			upload
@@ -1693,25 +1597,8 @@ test("actor reordering and duplicate-model count changes do not invalidate model
 			*/
 			upload() {
 				return {};
-			},
-			updateInstances: d => d,
-			/*
-			================
-			updateBones
-
-			Accept palette updates through the geometry capability under test.
-			================
-			*/
-			updateBones() {},
-			/*
-			================
-			release
-
-			Represent GPU retirement without granting the fixture device ownership.
-			================
-			*/
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			/*
 			================
@@ -1780,7 +1667,7 @@ test("the injected frame probe observes character stages and pose lifetime witho
 	const source = model();
 	source.images = [];
 	source.primitives[0].image = -1;
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -1792,7 +1679,6 @@ test("the injected frame probe observes character stages and pose lifetime witho
 			palettes.push( [ ...data.bones ] );
 			return {};
 		},
-		updateInstances: draw => draw,
 		/*
 		================
 		updateBones
@@ -1802,16 +1688,8 @@ test("the injected frame probe observes character stages and pose lifetime witho
 		*/
 		updateBones( draw, bones ) {
 			palettes.push( [ ...bones ] );
-		},
-		/*
-		================
-		release
-
-		Represent GPU retirement without granting the fixture device ownership.
-		================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -2016,16 +1894,14 @@ test("under budget pressure, retained storage admits exactly the actors a fresh 
 		characters.model( "light", light, [] );
 		return characters;
 	};
-	const gpu = {
+	const gpu = geometryFake( {
 		upload: data => ({ count: data.instances.length / 16, instances: data.instances.slice() }),
-		release() {},
 		updateInstances( draw, instances ) {
 			draw.count = instances.length / 16;
 			draw.instances = instances.slice();
 			return draw;
-		},
-		updateBones() {}
-	};
+		}
+	} );
 	const images = { upload: () => ({}), release() {} };
 	// Each actor stands at x = its gid: the drawn rows name the admitted actors.
 	const drawnIds = draws => {

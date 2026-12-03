@@ -9,6 +9,7 @@ skip work only after their last borrowed model and uploads have been retired.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
@@ -48,13 +49,7 @@ function fixture() {
 		}
 		assert.ok( handles.delete( handle ), "retired an absent handle" );
 	}
-	const geometry = /** @type {any} */ ({
-		upload,
-		release,
-		updateInstances: draw => draw,
-		updateTransform() {},
-		updateBones() {}
-	});
+	const geometry = geometryFake( { upload, release } );
 	const images = /** @type {any} */ ({ upload, release });
 	const preview = createPortrait( {
 		...characters,
