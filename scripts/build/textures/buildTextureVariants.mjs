@@ -363,7 +363,7 @@ export async function buildTextureVariants( flags = {} ) {
 			while ( next < textures.length ) {
 				const [file, publicPath] = textures[next++];
 				const action = store ? textureVariantAction( publicPath, roots ) : null;
-				const key = store ? await keyOf( store, action, {} ) : null;
+				const key = store ? await keyOf( store, action ) : null;
 				const record = store ? await readRecord( store, key ) : undefined;
 				if ( record ) {
 					// Await first, then add: `placed += await ...` reads placed before the

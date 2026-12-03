@@ -21,8 +21,20 @@ gate keeps the one door shut behind them. It refuses, in the product
 code under ROOTS (tests set variables, they read none):
 
 	a raw read of a setting's name (os.environ, os.getenv, process.env,
-	or an env mapping, by literal or by a same-file constant): it would
-	be heard by no step, and a flip would rerun nothing;
+	or an env mapping, by literal, member, or a constant of this or any
+	product file): it would be heard by no step, and a flip would rerun
+	nothing;
+	a read of an SRO_* name with no row: every name is declared, either
+	a setting (rows, or the shard registry) or a variable that steers
+	how the build runs and keys nothing (the table's run block). The
+	static spelling scan this replaced keyed every spelled name; this
+	keeps its one true job, that no read goes unseen, without keying;
+	a read by a computed name (a variable, an f-string) outside the
+	files the table's readers block declares. A reader's row says how
+	its names are given: the helpers whose every call, in any product
+	file, names the variable (calls), and the constants that list them
+	(lists, "path#NAME" for another file's). The gate reads each call
+	and list as a read of its names, and refuses a call that gives none;
 	a reader called at module level or inside a cached function: the
 	read would happen once, outside the step that depends on it;
 	a build-only row that no product file names, or that lacks its kind,
@@ -53,20 +65,45 @@ const OWNERS = new Set( [
 ] );
 const ROWS_FILE = "scripts/data/build-settings.json";
 const ROW_KINDS = [ "value", "source" ];
+// The table's blocks beside rows: the variables that steer how the build
+// runs (name -> why), and the files that read by a computed name.
+const RUN_BLOCK = "run";
+const READERS_BLOCK = "readers";
+// Every name the gate classes starts so; other variables (PATH, GOOS)
+// are the toolchain's.
+const SETTING_PREFIX = "SRO_";
 const VALUE_KIND = "value";
 // The settings document names every row in its answers as "flag NAME".
 const FLAG_ANSWER = "flag ";
 
-// A read of the environment: an env mapping or process.env, then the name
-// as a member, an index or a call argument (literal in group 1-3, a
-// same-file constant in group 4).
+// A read of the environment: an env mapping or process.env (never
+// import.meta.env, a compiler define), then its key as a member (group
+// 1), a quoted name (group 2) or an expression up to the bracket's close
+// (group 3). A membership test ("SRO_X" in os.environ) reads it too.
 const ENV_READ =
-	/(?:\bos\.environ(?:\.get)?|\bos\.getenv|\benviron\.get|\benv\.get|\bprocess\.env|\benv)\s*(?:\.\s*(SRO_[A-Z0-9_]+)|\[\s*["'`](SRO_[A-Z0-9_]+)["'`]\s*\]|\(\s*["'](SRO_[A-Z0-9_]+)["']|[[(]\s*([A-Z][A-Z0-9_]*)\s*[\]),])/g;
+	/(?:\bos\.environ(?:\.get)?|\bos\.getenv|\benviron\.get|(?<![.\w$])env\.get|\bprocess\.env|(?<![.\w$])env)\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|[[(]\s*["'`]([^"'`]+)["'`]\s*[\]),]|[[(]\s*([^\]),]+?)\s*[\]),])/g;
+const ENV_MEMBERSHIP = /(?:["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]|([\w.]+))\s+in\s+(?:os\.environ|process\.env)\b/g;
+// A key expression that names a constant, here or in another module
+// (module.NAME): its last part.
+const CONSTANT_KEY = /^(?:[A-Za-z_][\w]*\.)*([A-Z][A-Z0-9_]*)$/;
+// Inside a reader's call or list: a quoted name, and an identifier that
+// may be a constant holding one.
+const QUOTED_KEY = /["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]/g;
+const IDENTIFIER = /\b([A-Z][A-Z0-9_]*)\b/g;
+// A list a reader row names in another file: "path#NAME".
+const LIST_FILE_SEPARATOR = "#";
+// A call entry whose calls may give no name ("resolveProbeCharacter?").
+const OPTIONAL_NAMES = "?";
+// What opens and closes a call's or a list's span.
+const OPENERS = "([{";
+const CLOSERS = ")]}";
+const QUOTES = "\"'`";
 // After a match: an assignment or deletion is a write, not a read.
 const ENV_WRITE_AFTER = /^\s*(?:=(?!=)|\?\?=)/;
 const ENV_DELETE_BEFORE = /\bdelete\s+$/;
-// A same-file constant holding a setting's name: NAME = "SRO_X".
-const NAME_CONSTANT = /^\s*(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*=\s*["'](SRO_[A-Z0-9_]+)["']/gm;
+// A constant holding a variable's name: NAME = "SRO_X" (or "PATH").
+const NAME_CONSTANT =
+	/^\s*(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*=\s*["']([A-Za-z_][A-Za-z0-9_]*)["']\s*;?\s*$/gm;
 // The reader calls, per language. JS readers are recognised only in a
 // module that imports buildSettings.mjs.
 const PYTHON_READER =
@@ -145,34 +182,275 @@ function isCommentLine( trimmed ) {
 
 /*
 ================
-findRawReads
+fileConstants
 
-The lines of one file that read a setting's name from the environment
-around the owner: { line, name, text }.
+One file's constants that hold a variable's name: NAME -> "SRO_X".
 ================
 */
-export function findRawReads( text, names ) {
-	const constants = new Map( [ ...text.matchAll( NAME_CONSTANT ) ].map( match => [ match[1], match[2] ] ) );
+export function fileConstants( text ) {
+	return new Map( [ ...text.matchAll( NAME_CONSTANT ) ].map( match => [ match[1], match[2] ] ) );
+}
+
+/*
+================
+sharedConstants
+
+Every product file's name constants, for a read through another module's
+constant (variant_settle.VERIFY_ENV). A name two files bind differently
+is ambiguous (null), so a read through it counts as computed.
+================
+*/
+export function sharedConstants( files ) {
+	const shared = new Map();
+	for ( const text of files.values() ) {
+		for ( const [constant, name] of fileConstants( text ) ) {
+			shared.set( constant, shared.has( constant ) && shared.get( constant ) !== name ? null : name );
+		}
+	}
+	return shared;
+}
+
+/*
+================
+findEnvReads
+
+Every read of the environment one file makes, outside its prose:
+{ line, name, text }, name null when the gate cannot resolve the key
+(a computed one). A write or deletion is no read.
+================
+*/
+export function findEnvReads( text, shared = new Map() ) {
+	const constants = fileConstants( text );
 	const hits = [];
 	for ( const { line, text: code } of codeLines( text ) ) {
-		const read = settingReads( code, constants ).filter( name => names.has( name ) );
-		hits.push( ...read.map( name => ({ line, name, text: code.trim() }) ) );
+		const names = lineReads( code, constants, shared );
+		hits.push( ...names.map( name => ({ line, name, text: code.trim() }) ) );
 	}
 	return hits;
 }
 
 /*
 ================
-settingReads
+lineReads
 
-The names one code line reads from the environment, by literal or by a
-same-file constant; an assignment or deletion is no read.
+The names one code line reads: by member, quoted name, constant or
+membership; null for a key the gate cannot resolve.
 ================
 */
-function settingReads( code, constants ) {
-	return [ ...code.matchAll( ENV_READ ) ].filter( match => !isWrite( code, match ) ).map( match =>
-		match[1] ?? match[2] ?? match[3] ?? constants.get( match[4] )
+function lineReads( code, constants, shared ) {
+	const read = [ ...code.matchAll( ENV_READ ) ].filter( match => !isWrite( code, match ) ).map( match =>
+		match[1] ?? match[2] ?? keyName( match[3], constants, shared )
 	);
+	const tested = [ ...code.matchAll( ENV_MEMBERSHIP ) ].map( match =>
+		match[1] ?? keyName( match[2], constants, shared )
+	);
+	return [ ...read, ...tested ];
+}
+
+/*
+================
+keyName
+
+The variable a key expression names: a constant's value (this file's
+first, then the product's), else null.
+================
+*/
+function keyName( key, constants, shared ) {
+	const constant = CONSTANT_KEY.exec( key.trim() );
+	if ( !constant ) return null;
+	return constants.get( constant[1] ) ?? shared.get( constant[1] ) ?? null;
+}
+
+/*
+================
+declaredReads
+
+The reads the readers block makes visible, by the file they happen in:
+each call of a reader's helper (calls) in any product file reads the
+names its arguments give, and each of its name lists (lists) reads its
+items. A call that gives no name the gate can resolve is a computed
+read at the call; a list that holds none is reported by runProblems.
+================
+*/
+export function declaredReads( files, table, shared ) {
+	const declared = new Map();
+	const add = ( file, hits ) => declared.set( file, [ ...(declared.get( file ) ?? []), ...hits ] );
+	const calls = table.readerRows.flatMap( ( [, row] ) => row.calls ?? [] );
+	for ( const [file, text] of files ) {
+		const code = prose( text );
+		add( file, calls.flatMap( call => callReads( code, call, text, shared ) ) );
+	}
+	for ( const [file, row] of table.readerRows ) {
+		add( file, (row.lists ?? []).flatMap( list => listReads( files, file, list, shared ) ) );
+	}
+	return declared;
+}
+
+/*
+================
+callReads
+
+The reads one helper's calls in one file give. A call entry ending in
+OPTIONAL_NAMES may give none: the helper reads its own list then.
+================
+*/
+function callReads( code, call, text, shared ) {
+	const optional = call.endsWith( OPTIONAL_NAMES );
+	const name = optional ? call.slice( 0, -OPTIONAL_NAMES.length ) : call;
+	const hits = spanReads( code, callStarts( code, name ), text, shared );
+	return optional ? hits.filter( hit => hit.name !== null ) : hits;
+}
+
+/*
+================
+listReads
+
+The reads one named list gives: its items' names, at its own line in
+its own file (a "path#NAME" list lives in that file).
+================
+*/
+function listReads( files, file, list, shared ) {
+	const [owner, name] = list.includes( LIST_FILE_SEPARATOR ) ? list.split( LIST_FILE_SEPARATOR ) : [ file, list ];
+	const text = files.get( owner ) ?? "";
+	const scalar = fileConstants( text ).get( name );
+	if ( scalar ) return [ { line: 0, name: scalar, list, text: `${name} = "${scalar}"` } ];
+	const code = prose( text );
+	const start = new RegExp( `^\\s*(?:export\\s+)?(?:const\\s+)?${name}\\s*=`, "m" ).exec( code );
+	if ( !start ) return [ { line: 0, name: null, list, text: `${list}: no such list` } ];
+	const hits = spanReads( code, [ start.index + start[0].length ], text, shared );
+	return hits.map( hit => ({ ...hit, list }) );
+}
+
+/*
+================
+callStarts
+
+Where each call of a helper begins in one file (its definition is no
+call).
+================
+*/
+function callStarts( text, call ) {
+	const pattern = new RegExp( `(?<![\\w.$])${call}\\s*\\(`, "g" );
+	return [ ...text.matchAll( pattern ) ].filter( match =>
+		!/(?:function|def)\s+$/.test( text.slice( 0, match.index ) )
+	)
+		.map( match => match.index + match[0].length - 1 );
+}
+
+/*
+================
+spanReads
+
+The names each span starting at one of starts gives: { line, name,
+text }, one null name for a span that gives none.
+================
+*/
+function spanReads( code, starts, text, shared ) {
+	const constants = fileConstants( text );
+	return starts.flatMap( start => {
+		const span = spanAt( code, start );
+		if ( span === null ) return [];
+		const line = code.slice( 0, start ).split( "\n" ).length;
+		const names = spanNames( span, constants, shared );
+		const shown = span.split( "\n" )[0].trim();
+		return (names.length ? names : [ null ]).map( name => ({ line, name, text: shown }) );
+	} );
+}
+
+/*
+================
+spanAt
+
+The text of the bracketed span that opens at or after start, quotes
+honoured; null when start sits in prose (blanked) or never opens.
+================
+*/
+function spanAt( code, start ) {
+	const open = [ ...code.slice( start ) ].findIndex( char => OPENERS.includes( char ) );
+	if ( open < 0 ) return null;
+	let depth = 0;
+	let quote = null;
+	for ( let index = start + open; index < code.length; index++ ) {
+		const char = code[index];
+		quote = quoteAfter( quote, char, code[index - 1] );
+		if ( quote || QUOTES.includes( char ) ) continue;
+		depth += OPENERS.includes( char ) ? 1 : CLOSERS.includes( char ) ? -1 : 0;
+		if ( depth === 0 ) return code.slice( start + open, index + 1 );
+	}
+	return null;
+}
+
+/*
+================
+quoteAfter
+
+The quote a span is inside after char: opened, closed or carried.
+================
+*/
+function quoteAfter( quote, char, previous ) {
+	if ( !QUOTES.includes( char ) || previous === "\\" ) return quote;
+	if ( quote === null ) return char;
+	return quote === char ? null : quote;
+}
+
+/*
+================
+spanNames
+
+The SRO_* names one span gives: quoted, or through a constant of its
+file or the product.
+================
+*/
+function spanNames( span, constants, shared ) {
+	const quoted = [ ...span.matchAll( QUOTED_KEY ) ].map( match => match[1] );
+	const named = [ ...span.matchAll( IDENTIFIER ) ].map( match =>
+		constants.get( match[1] ) ?? shared.get( match[1] ) ?? null
+	);
+	return [ ...new Set( [ ...quoted, ...named ] ) ].filter( name => name !== null );
+}
+
+/*
+================
+prose
+
+One file's text with its prose lines blanked to spaces, every offset
+kept, so a call in a comment or docstring is no call.
+================
+*/
+function prose( text ) {
+	const lines = text.split( "\n" ).map( line => " ".repeat( line.length ) );
+	for ( const { line, text: code } of codeLines( text ) ) lines[line - 1] = code;
+	return lines.join( "\n" );
+}
+
+/*
+================
+readProblems
+
+One file's reads against the table: { raw, unrowed, computed }, each a
+list of hits. A setting read raw is heard by no step; a name with no
+row is read unseen; a computed key outside a declared reader names
+nothing the gate can check.
+================
+*/
+export function readProblems( file, hits, table ) {
+	const problems = { raw: [], unrowed: [], computed: [] };
+	for ( const hit of hits ) {
+		const kind = readKind( file, hit.name, table );
+		if ( kind ) problems[kind].push( hit );
+	}
+	return problems;
+}
+
+/*
+================
+readKind
+================
+*/
+function readKind( file, name, table ) {
+	if ( name === null ) return table.readers.has( file ) ? null : "computed";
+	if ( !name.startsWith( SETTING_PREFIX ) || table.run.has( name ) ) return null;
+	return table.settings.has( name ) ? "raw" : "unrowed";
 }
 
 /*
@@ -283,6 +561,58 @@ export function rowProblems( rows, files ) {
 
 /*
 ================
+runProblems
+
+What is wrong with the run and readers blocks: a name that is a setting
+too, a row with no reason or that no product file reads any more, a
+reader that is gone or no longer reads by a computed name.
+================
+*/
+export function runProblems( table, reads ) {
+	const readNames = new Set( [ ...reads.values() ].flat().map( hit => hit.name ) );
+	const computing = new Set(
+		[ ...reads ].filter( ( [, hits] ) => hits.some( hit => hit.name === null ) ).map(
+			( [file] ) => file
+		)
+	);
+	const problems = [];
+	for ( const [name, why] of table.runRows ) {
+		if ( table.settings.has( name ) ) problems.push( `${name}: a setting cannot also be a run variable` );
+		if ( !String( why ).trim() ) problems.push( `${name}: no reason (why)` );
+		if ( !readNames.has( name ) ) problems.push( `${name}: no product file reads it; remove the row` );
+	}
+	for ( const [file, row] of table.readerRows ) {
+		if ( !String( row.why ?? "" ).trim() ) problems.push( `${file}: no reason (why)` );
+		if ( !computing.has( file ) ) problems.push( `${file}: reads by no computed name; remove the row` );
+	}
+	const empty = [ ...reads.values() ].flat().filter( hit => hit.list && hit.name === null );
+	return [ ...problems, ...empty.map( hit => `${hit.list}: names no variable (${hit.text})` ) ];
+}
+
+/*
+================
+readTable
+
+The table check:build-settings holds reads to: the settings (every
+resolved row), the run variables and the declared readers.
+================
+*/
+function readTable() {
+	const table = JSON.parse( readFileSync( path.join( rebuildRoot, ROWS_FILE ), "utf8" ) );
+	const runRows = Object.entries( table[RUN_BLOCK] ?? {} );
+	const readerRows = Object.entries( table[READERS_BLOCK] ?? {} );
+	return {
+		rows: table.rows,
+		settings: settingNames(),
+		run: new Set( runRows.map( ( [name] ) => name ) ),
+		readers: new Set( readerRows.map( ( [file] ) => file ) ),
+		runRows,
+		readerRows
+	};
+}
+
+/*
+================
 settingNames
 
 Every row's name, from the one resolution (its "flag NAME" answers).
@@ -309,41 +639,78 @@ function report( title, advice, entries ) {
 
 /*
 ================
+located
+
+One hit as a report line.
+================
+*/
+function located( file, hit, what = hit.name ) {
+	return `${file}:${hit.line}: ${what}: ${hit.text}`;
+}
+
+/*
+================
 main
 ================
 */
 export function main() {
-	const names = settingNames();
+	const table = readTable();
 	const files = trackedSources( ROOTS, isProductSource );
-	const raw = [];
-	const early = [];
-	const pools = [];
+	const shared = sharedConstants( files );
+	const declared = declaredReads( files, table, shared );
+	const reads = new Map();
+	const found = { raw: [], unrowed: [], computed: [], early: [], pools: [] };
 	for ( const [file, text] of files ) {
 		if ( OWNERS.has( file ) ) continue;
-		raw.push( ...findRawReads( text, names ).map( hit => `${file}:${hit.line}: ${hit.name}: ${hit.text}` ) );
-		early.push( ...findEarlyReads( file, text ).map( hit => `${file}:${hit.line}: ${hit.why}: ${hit.text}` ) );
-		pools.push( ...findOpenPools( file, text ).map( hit => `${file}:${hit.line}: ${hit.text}` ) );
+		const hits = [ ...findEnvReads( text, shared ), ...(declared.get( file ) ?? []).filter( hit => !hit.list ) ];
+		reads.set( file, hits );
+		const problems = readProblems( file, hits, table );
+		found.raw.push( ...problems.raw.map( hit => located( file, hit ) ) );
+		found.unrowed.push( ...problems.unrowed.map( hit => located( file, hit ) ) );
+		found.computed.push( ...problems.computed.map( hit => located( file, hit, "computed name" ) ) );
+		found.early.push( ...findEarlyReads( file, text ).map( hit => located( file, hit, hit.why ) ) );
+		found.pools.push( ...findOpenPools( file, text ).map( hit => located( file, hit, "pool" ) ) );
 	}
-	const rows = JSON.parse( readFileSync( path.join( rebuildRoot, ROWS_FILE ), "utf8" ) ).rows;
-	const problems = rowProblems( rows, files );
+	for ( const [file, hits] of declared ) {
+		const listed = hits.filter( hit => hit.list );
+		if ( listed.length ) reads.set( file, [ ...(reads.get( file ) ?? []), ...listed ] );
+		const named = listed.filter( hit => hit.name !== null );
+		const listedProblems = readProblems( file, named, table );
+		found.unrowed.push( ...listedProblems.unrowed.map( hit => located( file, hit ) ) );
+		found.raw.push( ...listedProblems.raw.map( hit => located( file, hit ) ) );
+	}
+	const problems = [ ...rowProblems( table.rows, files ), ...runProblems( table, reads ) ];
 	report(
 		"these read a setting around its owner.",
 		"Read it through build_env (Python) or lib/buildSettings.mjs (Node): a raw read is heard by no step.",
-		raw
+		found.raw
+	);
+	report(
+		"these read a variable that has no row.",
+		`Add it to ${ROWS_FILE}: under rows if its value decides what the build writes (then read it through ` +
+			`the owner), under ${RUN_BLOCK} with its reason if it only steers how the build runs.`,
+		found.unrowed
+	);
+	report(
+		"these read the environment by a name the gate cannot resolve.",
+		`Name it with a literal or a NAME = "SRO_X" constant, or declare the file under ${READERS_BLOCK} ` +
+			"with the names it reads.",
+		found.computed
 	);
 	report(
 		"these read a setting where no step hears it.",
 		"Call the reader inside the function that needs the value, uncached.",
-		early
+		found.early
 	);
 	report( `${ROWS_FILE} rows are incomplete or unused.`, "Every row says its kind and why, and is read.", problems );
 	report(
 		"these process pools let their workers read settings.",
 		`Pass initializer=${POOL_REFUSAL} on the call's line, and the values with the jobs.`,
-		pools
+		found.pools
 	);
-	if ( raw.length || early.length || problems.length || pools.length ) process.exit( 1 );
+	if ( Object.values( found ).some( list => list.length ) || problems.length ) process.exit( 1 );
 	console.log(
-		`build-settings: ${names.size} settings, ${files.size} product files read them through their owner`
+		`build-settings: ${table.settings.size} settings and ${table.run.size} run variables declared; ` +
+			`${files.size} product files read them through their owner`
 	);
 }

@@ -85,6 +85,9 @@ RESOLVE_ARGUMENT = "--resolve"
 VALUE_KIND = "value"
 SOURCE_KIND = "source"
 ROW_KINDS = (VALUE_KIND, SOURCE_KIND)
+# The table's block of variables that steer how the build runs: read
+# raw where they are used, refused here, keyed by nothing.
+RUN_BLOCK = "run"
 # What a named source answers to a key: the same whatever the path.
 NAMED_SOURCE = "names a source"
 
@@ -402,11 +405,27 @@ def environment(env=None):
 # name would key nothing, or every step, by accident.
 # ================
 def known(name, document):
-	if name not in document["values"]:
+	if name in document["values"]:
+		return
+	if name in run_rows():
 		raise ValueError(
-			f"{name} is read by {reader()} and is no setting: add its row to "
-			f"scripts/data/build-settings.json (or apps/server shardsettings.go)"
+			f"{name} is read by {reader()} through the settings reader, but it steers how the build runs and keys "
+			f"nothing ({BUILD_ROWS.name} {RUN_BLOCK!r}): read it where it is used"
 		)
+	raise ValueError(
+		f"{name} is read by {reader()} and is no setting: add its row to "
+		f"scripts/data/build-settings.json (or apps/server shardsettings.go)"
+	)
+
+
+# ================
+# run_rows
+#
+# The variables that steer how the build runs and key nothing (the
+# table's run block): never a setting, so never an answer.
+# ================
+def run_rows():
+	return json.loads(quiet(BUILD_ROWS)).get(RUN_BLOCK, {})
 
 
 # ================

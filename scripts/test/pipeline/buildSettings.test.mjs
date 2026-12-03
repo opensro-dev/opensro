@@ -41,6 +41,8 @@ const SOURCE = "SRO_VSRO_ROOT";
 const SHARD_SWITCH = "SRO_QINSHI_TOMB";
 // A variable no row declares.
 const UNROWED = "SRO_UNROWED_TEST_VARIABLE";
+// A variable that steers how the build runs (build-settings.json "run").
+const RUN_VARIABLE = "SRO_BUILD_JOBS";
 // How far a rewrite moves a file's mtime, so it is a new stat on any clock.
 const LATER_MS = 60_000;
 const BUILD_SETTINGS = fileURLToPath( new URL( "../../lib/buildSettings.mjs", import.meta.url ) );
@@ -95,6 +97,8 @@ test("a name with no row is refused where it is read", () => {
 	assert.throws( () => setting( UNROWED ), new RegExp( `${UNROWED} is no setting` ) );
 	// A build-only row has a value and no deployed word.
 	assert.throws( () => deployedWord( BUILD_SWITCH ), new RegExp( `${BUILD_SWITCH} is no setting` ) );
+	// A run variable keys nothing: the reader refuses it with that reason.
+	assert.throws( () => setting( RUN_VARIABLE ), new RegExp( `${RUN_VARIABLE} steers how the build runs` ) );
 });
 
 test("a source answers whether it is named, never where", () => {

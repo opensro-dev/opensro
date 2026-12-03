@@ -136,11 +136,10 @@ async function toolchainHash( store, entry, { codeHashOf, toolchainOf } ) {
 keyOf
 ================
 */
-export function keyOf( store, action, env = process.env ) {
+export function keyOf( store, action ) {
 	return actionKey( action, {
 		hashInput: file => store.hashFile( file ),
-		codeHashOf: entry => store.codeHash( entry ),
-		env
+		codeHashOf: entry => store.codeHash( entry )
 	} );
 }
 

@@ -102,7 +102,7 @@ runGraph
 Runs every action. options:
 	store   an open store (store.mjs openStore)
 	jobs    how many actions run at once (default buildJobs())
-	env     the environment actions are keyed and run under
+	env     the environment actions run under (it keys nothing)
 	log     receives one line per action
 Returns { name: { key, hit, placed, result } }: result is what the run
 returned, or on a hit what the run that stored the record returned.
@@ -121,7 +121,7 @@ export async function runGraph( specs, options ) {
 	let failure;
 
 	const runOne = async ( action ) => {
-		const key = await keyOf( store, action, env );
+		const key = await keyOf( store, action );
 		// The same key twice in one build: the second waits on the first.
 		const earlier = byKey.get( key );
 		if ( earlier ) {

@@ -24,7 +24,7 @@ of every answer and the files they came from are the resolver's too
 */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverSourceRoot } from "../build/world/paths.mjs";
@@ -53,6 +53,8 @@ const SERVER_FILES = [
 ];
 // The build-only table (build_env.BUILD_ROWS), read from this checkout.
 const BUILD_ROWS = fileURLToPath( new URL( "../data/build-settings.json", import.meta.url ) );
+// The table's block of variables that steer how the build runs (build_env.RUN_BLOCK).
+const RUN_BLOCK = "run";
 // The stamp of an absent file a resolution reads (build_env.file_stamp).
 const ABSENT_STAMP = "absent";
 const SWITCH_ON = [ "1", "on", "true" ];
@@ -266,6 +268,13 @@ refusal
 ================
 */
 function refusal( name ) {
+	const run = JSON.parse( readFileSync( BUILD_ROWS, "utf8" ) )[RUN_BLOCK] ?? {};
+	if ( name in run ) {
+		return new Error(
+			`${name} steers how the build runs and keys nothing (build-settings.json "${RUN_BLOCK}"): ` +
+				"read it where it is used, not through the settings reader"
+		);
+	}
 	return new Error(
 		`${name} is no setting: add its row to scripts/data/build-settings.json (or apps/server shardsettings.go)`
 	);

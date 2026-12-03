@@ -47,7 +47,7 @@ async function keyer( t ) {
 		await store.shutdown();
 		await rm( root, { recursive: true, force: true } );
 	} );
-	return spec => keyOf( store, defineAction( spec ), {} );
+	return spec => keyOf( store, defineAction( spec ) );
 }
 
 /*

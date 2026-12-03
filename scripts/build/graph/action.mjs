@@ -47,8 +47,10 @@ import { sha256Hex } from "../shared/hash.mjs";
 import { GAME_READ, SETTING_READ } from "./reads.mjs";
 
 const ACTION_KEY_FORMAT = "sro-action-key";
-// v1: inputs by relative name, code closures, env values, params.
-const ACTION_KEY_VERSION = 1;
+// v2: inputs by relative name, code closures, params. v1 also keyed the
+// raw values of declared variables; a setting is heard from the action's
+// reads instead (SETTING_ROOT), and no action declared one (#5412).
+const ACTION_KEY_VERSION = 2;
 // A missing input is keyed as this digest, so its later appearance misses.
 export const MISSING_DIGEST = "missing";
 // The root a discovered game read is recorded under (discoveredName).
@@ -74,6 +76,9 @@ export function defineAction( spec ) {
 	if ( outputs.length === 0 ) throw new Error( `action ${spec.name}: declares no outputs` );
 	const inputs = relativeNames( spec.name, "input", spec.inputs ?? [] );
 	if ( inputs.length > 0 && !spec.inputRoot ) throw new Error( `action ${spec.name}: inputs need an inputRoot` );
+	if ( spec.env !== undefined ) {
+		throw new Error( `action ${spec.name}: declares env; a setting it reads is heard and keyed, read it instead` );
+	}
 	return {
 		name: spec.name,
 		inputRoot: spec.inputRoot ? path.resolve( spec.inputRoot ) : undefined,
@@ -81,7 +86,6 @@ export function defineAction( spec ) {
 		outputRoot: path.resolve( spec.outputRoot ),
 		outputs,
 		code: [ ...new Set( (spec.code ?? []).map( entry => path.resolve( entry ) ) ) ].sort(),
-		env: [ ...new Set( spec.env ?? [] ) ].sort(),
 		params: spec.params ?? null,
 		deps: [ ...new Set( spec.deps ?? [] ) ],
 		link: spec.link === true,
@@ -171,23 +175,21 @@ actionKey
 The action's key. hashInput( absolutePath ) returns a file's sha256 or
 undefined when it is missing (store.mjs passes the file hash cache);
 codeHashOf( entry ) the entry's closure hash (codeStamp.mjs codeHash).
-env is the environment the values are read from.
+No environment keys it: the settings an action reads are its reads.
 ================
 */
-export async function actionKey( action, { hashInput, codeHashOf, env = process.env } ) {
+export async function actionKey( action, { hashInput, codeHashOf } ) {
 	const inputs = [];
 	for ( const name of action.inputs ) {
 		inputs.push( [ name, (await hashInput( inputPath( action, name ) )) ?? MISSING_DIGEST ] );
 	}
 	const code = [];
 	for ( const entry of action.code ) code.push( await codeHashOf( entry ) );
-	const environment = action.env.map( variable => [ variable, env[variable] ?? null ] );
 	return sha256Hex( JSON.stringify( {
 		format: ACTION_KEY_FORMAT,
 		version: ACTION_KEY_VERSION,
 		inputs,
 		code,
-		environment,
 		params: action.params,
 		outputs: action.outputs
 	} ) );

@@ -36,6 +36,8 @@ REGISTRY = '''var Registry = []Setting{
 BUILD_SWITCH_ON = "SRO_PETS"
 BUILD_SWITCH_OFF = "SRO_HD_TEXTURES"
 SOURCE = "SRO_V1696_ROOT"
+# A variable that steers how the build runs (build-settings.json "run").
+RUN_VARIABLE = "SRO_BUILD_JOBS"
 SCRIPTS_ROOT = Path(__file__).resolve().parents[2]
 # How far a rewrite moves a file's mtime, so it is a new stat on any clock.
 LATER_NS = 60 * 10**9
@@ -91,6 +93,12 @@ class Switch(unittest.TestCase):
 			base = server(Path(root), {})
 			with self.assertRaisesRegex(ValueError, r"SRO_MISSING is read by test_build_env\.py:test_a_name"):
 				build_env.switch("SRO_MISSING", {}, base)
+
+	def test_a_run_variable_is_refused_as_a_setting(self):
+		with tempfile.TemporaryDirectory() as root:
+			base = server(Path(root), {})
+			with self.assertRaisesRegex(ValueError, f"{RUN_VARIABLE} is read by .* keys nothing"):
+				build_env.setting(RUN_VARIABLE, {RUN_VARIABLE: "16"}, base)
 
 	def test_a_row_in_both_tables_is_refused(self):
 		with self.assertRaisesRegex(ValueError, "SRO_A"):
