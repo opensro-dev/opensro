@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 
 import { runGraph } from "../../build/graph/graph.mjs";
 import { readDigest } from "../../build/graph/readDigests.mjs";
-import { GAME_READ, LISTED, trackReads } from "../../build/graph/reads.mjs";
+import { GAME_READ, LISTED, replayReads, trackReads } from "../../build/graph/reads.mjs";
 import { openStore } from "../../build/graph/store.mjs";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
 import { buildGameTree, createGameTree, useBuildGameTree } from "../../lib/gameTree.mjs";
@@ -147,4 +147,15 @@ test("a step is reused while its game entries hold, and reruns when an overlay c
 	f.use( true );
 	await build( f, runs );
 	assert.deepEqual( runs, [ "reader", "reader" ] );
+});
+
+test("a replayed read keeps its kind: a game read is not resolved as a file", async t => {
+	const f = fixture( t );
+	f.use();
+	const { reads: shared } = await trackReads( () => {
+		buildGameTree().read( "Media/readme.txt" );
+		buildGameTree().files( "Media/nested" );
+	}, { complete: true } );
+	const { reads: replayed } = await trackReads( () => replayReads( shared ), { complete: true } );
+	assert.deepEqual( [ ...replayed ].sort(), [ ...shared ].sort() );
 });

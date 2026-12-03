@@ -143,6 +143,25 @@ export function noteGameRead( gamePath ) {
 
 /*
 ================
+replayReads
+
+Replays the reads a trackReads scope returned (a cached load shared by
+several actions) into every enclosing scope, each as what it is: a game
+read stays a game path, a listing a listing, a file a file. Through
+noteRead the first two would resolve as files named "game:..." and
+"list:..." under the working folder.
+================
+*/
+export function replayReads( reads ) {
+	for ( const read of reads ) {
+		if ( read.startsWith( GAME_READ ) ) noteGameRead( read.slice( GAME_READ.length ) );
+		else if ( read.startsWith( LISTED ) ) noteHooked( read );
+		else noteRead( read );
+	}
+}
+
+/*
+================
 runDeclared
 
 Runs step(), whose child processes read only what options declare:
