@@ -32,6 +32,14 @@ const TGA_BITS_PER_PIXEL = 32;
 const TGA_DESCRIPTOR = 0x28;
 const ASTC_HEADER_BYTES = 16;
 const ASTC_MAGIC = 0x5ca1ab13;
+// A DDS with the DX10 extension (what texconv writes for BC7): the
+// fourcc sits at 84, the DXGI format at 128, the blocks at 148.
+const DDS_HEADER_BYTES = 148;
+const DDS_DX10_OFFSET = 84;
+const DDS_FORMAT_OFFSET = 128;
+const DXGI_FORMAT_BC7_UNORM = 98; // DXGI_FORMAT_BC7_UNORM (the DXGI_FORMAT enum)
+const BC_BLOCK_SIDE = 4; // every BC format packs 4x4 texels a block
+const BC7_BLOCK_BYTES = 16; // one BC7 block (8 bits a texel)
 
 /*
 ================
@@ -110,6 +118,38 @@ export function astcBlocks( file, block ) {
 		throw new Error( "Unexpected astcenc output" );
 	}
 	return file.subarray( ASTC_HEADER_BYTES );
+}
+
+/*
+================
+bc7LevelBytes
+
+The byte size of one BC7 level: whole 4x4 blocks, a level smaller than
+one block still costing one block.
+================
+*/
+export function bc7LevelBytes( width, height ) {
+	return Math.ceil( width / BC_BLOCK_SIDE ) * Math.ceil( height / BC_BLOCK_SIDE ) * BC7_BLOCK_BYTES;
+}
+
+/*
+================
+ddsBc7Level
+
+The one BC7 level inside a texconv DDS: DX10 header, then exactly the
+level's blocks. Anything else is not the pinned encoder's output.
+================
+*/
+export function ddsBc7Level( bytes, width, height ) {
+	const expected = DDS_HEADER_BYTES + bc7LevelBytes( width, height );
+	if (
+		bytes.length !== expected || bytes.subarray( 0, 4 ).toString( "latin1" ) !== "DDS " ||
+		bytes.subarray( DDS_DX10_OFFSET, DDS_DX10_OFFSET + 4 ).toString( "latin1" ) !== "DX10" ||
+		bytes.readUInt32LE( DDS_FORMAT_OFFSET ) !== DXGI_FORMAT_BC7_UNORM
+	) {
+		throw new Error( `Unexpected texconv DDS (${bytes.length} bytes for ${width}x${height})` );
+	}
+	return bytes.subarray( DDS_HEADER_BYTES );
 }
 
 /*

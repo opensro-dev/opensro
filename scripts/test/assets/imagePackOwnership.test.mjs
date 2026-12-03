@@ -46,6 +46,11 @@ test("every minimap tile is a mission-minimap image, whichever step published it
 	assert.equal( imagePackGroup( "/assets/images/Media_extracted/interface/minimap/frame.png" ), "game-images" );
 });
 
+test("each texture variant set owns its lazy group", () => {
+	assert.equal( imagePackGroup( "/assets/texture-variants/astc/world/x.texture" ), "texture-variants-astc" );
+	assert.equal( imagePackGroup( "/assets/texture-variants/bc7/world/x.texture" ), "texture-variants-bc7" );
+});
+
 test("new dungeon textures do not inherit the provider's data group", () => {
 	const provider = "/assets/world/dungeon/dungeon-resources.json";
 	const index = { assets: [ { path: provider, group: "game-data" } ] };

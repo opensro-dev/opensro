@@ -266,7 +266,8 @@ test("both pack passes get the caller's lists and only the final pass audits and
 });
 
 // Steps that consume the families' output, or run after the tree is complete.
-// The texture variants re-encode every native texture, the families' included;
+// The texture variants re-encode every native texture, the families' included,
+// and the BC7 variants re-encode the BC2 textures the same way;
 // the HD variants upscale the world textures the same way, and the HD pack
 // step packs that set behind its own index before the final pack tail, whose
 // stamp certifies what this build published (#2812). The dungeon map import
@@ -274,6 +275,7 @@ test("both pack passes get the caller's lists and only the final pass audits and
 // and the dungeon pages' own buttons ride the same rule (issue #3210).
 const AFTER_FAMILIES = [
 	"buildTextureVariants",
+	"buildBc7TextureVariants",
 	"buildHdTextureVariants",
 	"buildUiImagePreloadManifest",
 	"buildBackgroundInstallAsset",

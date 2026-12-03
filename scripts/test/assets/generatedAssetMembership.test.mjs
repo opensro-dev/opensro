@@ -260,13 +260,12 @@ test("the HD subtree, when published, is consistent with its own index alone", a
 ================
 isHdPath
 
-The HD set's shapes: its /hd subtree, and a BC7 variant path anywhere
-(the BC7 set exists only as HD).
+The HD set's shape: its /hd subtree alone. A BC7 variant path under
+/assets is the plain BC7 set (#2060), not HD.
 ================
 */
 function isHdPath( publicPath ) {
-	const lowerPath = publicPath.toLowerCase();
-	return lowerPath.startsWith( "/hd/" ) || lowerPath.includes( "/texture-variants/bc7/" );
+	return publicPath.toLowerCase().startsWith( "/hd/" );
 }
 
 test("native texture containers have image-family ownership expectations", () => {
@@ -562,6 +561,7 @@ function expectedPackGroup( publicPath, uiPreloadImages ) {
 	const lowerPath = publicPath.toLowerCase();
 	if ( REQUIRED_RUNTIME_TEXT_ASSETS.includes( lowerPath ) ) return "game-data";
 	if ( lowerPath.startsWith( "/assets/texture-variants/astc/" ) ) return "texture-variants-astc";
+	if ( lowerPath.startsWith( "/assets/texture-variants/bc7/" ) ) return "texture-variants-bc7";
 	if ( isV1696InterfaceAsset( lowerPath ) ) return "v1696-interface";
 
 	if ( uiPreloadImages.has( lowerPath ) ) {
