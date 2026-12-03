@@ -23,7 +23,7 @@ after its first built region of a forced build; the next build
 completes the world and routing publishes), and the standalone
 production loader gate over the result.
 
-Skips when the staging extraction or its converted images are not
+Skips when the staging extraction or its source images are not
 on this machine: the fixture copies real producer files, it does
 not fabricate shared records to certify old outputs.
 
@@ -52,7 +52,7 @@ import {
 	parseJmxResourceBsr,
 	resolveBmtTexturePath
 } from "../../build/world/objects/formats.mjs";
-import { extractedRoot, generatedRoot } from "../../build/world/paths.mjs";
+import { extractedRoot } from "../../build/world/paths.mjs";
 
 const ZERO_PLACEMENT_COUNT = 4;
 // The publication ledger's owner of the outdoor plane (outdoorBuildRun.mjs).
@@ -61,9 +61,6 @@ const OUTDOOR_OWNER = "outdoor-world";
 // resource closure stays small.
 const PLACEMENTS_AT_MOST = 8;
 const OBJECT_KINDS_AT_MOST = 3;
-// Where a material's converted staging image may sit.
-const CONVERTED_SUFFIXES = [ ".png", ".ddj.png" ];
-const IMAGE_TREES = [ "Data_extracted", "Map_extracted" ];
 const ACTION_BUDGET_MS = 5000;
 const MAPO2_PLACEMENT_BYTES = 30;
 // A uid no retail placement in the fixture sectors uses.
@@ -218,13 +215,13 @@ BSR, then what the production parsers say it names - the mesh
 (.ddj) names from each material set, resolved with the production
 resolver. Object resources live under Data_extracted
 (dataAssetPath in the production resource builder), not
-Map_extracted. Also copy the converted staging image of every DDJ
-copied, when the material ships through the converted path. False
-when anything named is not on disk: the candidate sector cannot
-be built by the production producers.
+Map_extracted. A copied DDJ is its own image source now: the
+builder converts it in place when the material ships through the
+converted path. False when anything named is not on disk: the
+candidate sector cannot be built by the production producers.
 ================
 */
-async function copyObjectClosure( fixtureRoot, fixtureMapRoot, source, entry ) {
+async function copyObjectClosure( fixtureMapRoot, source, entry ) {
 	const dataDestRoot = path.join( fixtureMapRoot, "..", "Data_extracted" );
 	const queue = [ entry.sourcePath.replaceAll( "\\", "/" ) ];
 	const seen = new Set();
@@ -240,9 +237,6 @@ async function copyObjectClosure( fixtureRoot, fixtureMapRoot, source, entry ) {
 		await copyFile( from, to );
 		copied.push( relative );
 		queue.push( ...(await namedResources( from, relative )) );
-	}
-	for ( const relative of copied.filter( ( name ) => name.toLowerCase().endsWith( ".ddj" ) ) ) {
-		await copyConvertedImages( fixtureRoot, source, relative );
 	}
 	return true;
 }
@@ -270,37 +264,16 @@ async function namedResources( from, relative ) {
 
 /*
 ================
-copyConvertedImages
-
-The converted staging image of a copied DDJ, when the material ships
-through the converted path instead of a block container.
-================
-*/
-async function copyConvertedImages( fixtureRoot, source, relative ) {
-	const places = CONVERTED_SUFFIXES.flatMap( ( suffix ) =>
-		IMAGE_TREES.map( ( tree ) => [ tree, relative.replace( /\.ddj$/i, suffix ).split( "/" ) ] )
-	);
-	for ( const [tree, parts] of places ) {
-		const imageFrom = path.join( source.images, tree, ...parts );
-		if ( !(await exists( imageFrom )) ) continue;
-		const imageTo = path.join( fixtureRoot, "generated", "intermediate", "images", tree, ...parts );
-		await mkdir( path.dirname( imageTo ), { recursive: true } );
-		await copyFile( imageFrom, imageTo );
-	}
-}
-
-/*
-================
 copyObjectClosures
 
 copyObjectClosure for every placed object of the fixture; false when
 one cannot be built by the production producers.
 ================
 */
-async function copyObjectClosures( root, mapRoot, source, objectIds ) {
+async function copyObjectClosures( mapRoot, source, objectIds ) {
 	const objectInfo = await readJmxMapObjectInfo( path.join( source.extracted, "Map_extracted", "object.ifo" ) );
 	for ( const objectId of objectIds ) {
-		if ( !(await copyObjectClosure( root, mapRoot, source, objectInfo.entriesById[String( objectId )] )) ) {
+		if ( !(await copyObjectClosure( mapRoot, source, objectInfo.entriesById[String( objectId )] )) ) {
 			return false;
 		}
 	}
@@ -369,7 +342,7 @@ async function buildFixture( root, chosen, source ) {
 	// builds real resources from these, or the fixture is not
 	// representative and the test skips.
 	const objectIds = chosen.flatMap( ( entry ) => entry.objectIds ?? [] );
-	if ( objectIds.length > 0 && !(await copyObjectClosures( root, mapRoot, source, objectIds )) ) return null;
+	if ( objectIds.length > 0 && !(await copyObjectClosures( mapRoot, source, objectIds )) ) return null;
 	await mkdir( path.join( mapRoot, "sun" ), { recursive: true } );
 	for ( let index = 1; index <= 8; index += 1 ) {
 		await copyFile(
@@ -379,24 +352,24 @@ async function buildFixture( root, chosen, source ) {
 	}
 	for ( const dir of [ "weather", "skybox", "water" ] ) await mkdir( path.join( mapRoot, dir ), { recursive: true } );
 
-	// The converted images the shared render producer copies.
-	const imageDest = path.join( root, "generated", "intermediate", "images", "Map_extracted" );
+	// The source images the shared render producers convert in the
+	// build: the DDJs themselves, laid in the fixture's Map tree (the
+	// lens DDJs are already there). A missing one skips the fixture.
 	const imageNames = [
-		...[ "rain1", "rain2", "rain3", "snow1", "snow2" ].map( ( name ) => `weather/${name}.png` ),
-		...[ "glow", "cloud1", "shadowsphere" ].map( ( name ) => `skybox/${name}.png` ),
-		"skybox/waterbump3.png",
-		...Array.from( { length: 8 }, ( _, index ) => `sun/lens${index + 1}.png` ),
-		...Array.from( { length: 29 }, ( _, index ) => `sun/moon${String( index + 1 ).padStart( 2, "0" )}.png` ),
-		...Array.from( { length: 30 }, ( _, index ) => `water/water1${String( index + 1 ).padStart( 2, "0" )}.png` ),
-		"water/water201.png",
-		"water/wave1.png",
-		"water/wave2.png",
-		"water/wave3.png"
+		...[ "rain1", "rain2", "rain3", "snow1", "snow2" ].map( ( name ) => `weather/${name}.ddj` ),
+		...[ "glow", "cloud1", "shadowsphere" ].map( ( name ) => `skybox/${name}.ddj` ),
+		"skybox/waterbump3.ddj",
+		...Array.from( { length: 29 }, ( _, index ) => `sun/moon${String( index + 1 ).padStart( 2, "0" )}.ddj` ),
+		...Array.from( { length: 30 }, ( _, index ) => `water/water1${String( index + 1 ).padStart( 2, "0" )}.ddj` ),
+		"water/water201.ddj",
+		"water/wave1.ddj",
+		"water/wave2.ddj",
+		"water/wave3.ddj"
 	];
 	for ( const name of imageNames ) {
-		const from = path.join( source.images, "Map_extracted", ...name.split( "/" ) );
+		const from = path.join( source.extracted, "Map_extracted", ...name.split( "/" ) );
 		if ( !(await exists( from )) ) return null;
-		const to = path.join( imageDest, ...name.split( "/" ) );
+		const to = path.join( mapRoot, ...name.split( "/" ) );
 		await mkdir( path.dirname( to ), { recursive: true } );
 		await copyFile( from, to );
 	}
@@ -733,10 +706,7 @@ async function removeFixture( root ) {
 }
 
 test("the actual builder over a representative fixture: warm reuse, one change, CAS repair, interruption", async ( t ) => {
-	const source = {
-		extracted: extractedRoot,
-		images: path.join( generatedRoot, "intermediate", "images" )
-	};
+	const source = { extracted: extractedRoot };
 	if ( !(await exists( path.join( source.extracted, "Map_extracted", "tile2d.ifo" ) )) ) {
 		t.skip( "staging extraction not present on this machine" );
 		return;
@@ -753,7 +723,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	t.after( () => removeFixture( root ) );
 	const fixture = await buildFixture( root, entries, source );
 	if ( !fixture ) {
-		t.skip( "fixture sources (object closure or converted images) not present on this machine" );
+		t.skip( "fixture sources (object closure or source images) not present on this machine" );
 		return;
 	}
 	const driverPath = path.join( root, "driver.mjs" );
