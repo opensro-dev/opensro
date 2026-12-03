@@ -24,7 +24,7 @@ import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
-import { itemTooltipHole } from "./item-tooltip-hole";
+import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -77,6 +77,9 @@ export function itemTooltip(
 		// Port-only (Experimental "Set bonus on item tooltips"): the shard's published sets and the
 		// character's equipment, which together decide the set block.
 		readonly sets?: { readonly groups: readonly EquipmentSet[]; readonly equipment: readonly InventoryItem[]; };
+		// The session's live item-cooldown rows on their simulation clock:
+		// the Hole block's reuse line reads its remaining time from them.
+		readonly cooldowns?: HoleCooldowns;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
@@ -226,7 +229,7 @@ export function itemTooltip(
 		rows.push( ...itemTooltipStats( item, text ) );
 	}
 	rows.push( ...itemTooltipRecovery( item, text ) );
-	rows.push( ...itemTooltipHole( item, text ) );
+	rows.push( ...itemTooltipHole( item, text, viewer?.cooldowns ) );
 	const requirements: TooltipRow[] = [];
 	/*
 	================

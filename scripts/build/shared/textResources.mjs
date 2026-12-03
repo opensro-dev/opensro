@@ -266,6 +266,8 @@ export function completeRestrictionText( entries ) {
 //   for the settings window's introduction or its overwrite question.
 // - GOD_LV_EXTENT (#4950): the Dimension Hole tooltip's level line, the
 //   VSRO 1.188 textuisystem.txt line 4476, byte-for-byte (no client reads _1.._7).
+// - GOD_CLASS (#5028): the same block's grade label and its 1..4 star
+//   rows, the same VSRO 1.188 textuisystem.txt, byte-for-byte.
 // - QUESTREWARD (textuisystem_4800.txt row ids 4763-4773) and
 //   QUEST_HELPER_FULL (textuisystem_4500.txt row id 4443): the
 //   reward-selection window's prompts, refusals and value labels, and
@@ -320,6 +322,11 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_2: "Failed to move to set user location.",
 	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_3: "Cannot set location.",
 	UIIT_STT_GOD_LV_EXTENT: "Level : %s",
+	UIIT_STT_GOD_CLASS: "Grade : %s",
+	UIIT_STT_GOD_CLASS_1: "★",
+	UIIT_STT_GOD_CLASS_2: "★★",
+	UIIT_STT_GOD_CLASS_3: "★★★",
+	UIIT_STT_GOD_CLASS_4: "★★★★",
 	UIIT_STT_QUESTREWARD_MSG01: "You must select your reward.",
 	UIIT_STT_QUESTREWARD_MSG02: "Will you take this reward?",
 	UIIT_STT_QUESTREWARD_MSG03: "You cannot select more.",
