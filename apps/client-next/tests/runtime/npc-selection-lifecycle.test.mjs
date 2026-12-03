@@ -491,7 +491,7 @@ test("a gate pulley grant seeds the operate latch and the operate command flips 
 		let state = f.snapshot();
 		assert.equal( state.npcConversation.phase, "menu" );
 		assert.equal( state.targetGateState, 0 );
-		f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2 );
+		f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2, undefined );
 		const frame = f.sent.find( row => row.opcode === 0x71e1 );
 		assert.deepEqual(
 			[ ...defined( frame, "the 0x71E1 frame" ).payload ],
@@ -513,7 +513,7 @@ test("a gate pulley request names the granted pulley and nothing else", () => {
 		f.grant( NPC_GID, 3 );
 		assert.equal( f.snapshot().targetGateState, undefined );
 		assert.throws(
-			() => f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2 ),
+			() => f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2, undefined ),
 			/Select a fortress gate pulley/
 		);
 		assert.equal( f.sent.some( row => row.opcode === 0x71e1 ), false );
