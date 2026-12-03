@@ -91,7 +91,6 @@ import { expandCharacterInfoCodenames, resolveCharacterInfoRows } from "../share
 
 import fs from "node:fs";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { readTextDataLinesSync, readTextDataRowsSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { readSkillEffectSourceText } from "../char/parseSkillEffect.mjs";
@@ -361,8 +360,6 @@ export async function buildSkillDataAsset() {
 		exportDataAsset( { publicRoot, outputFileName: "characterActionData.json", value: characterAction } ).outPath
 	];
 	const outPath = outPaths[0];
-
-	await refreshPrecompressedSidecars( outPaths, { onlyWhenStale: true } );
 
 	console.log(
 		`[skilldata] wrote ${rows.length} canonical skill rows, ${skillAudioRows.length} skill audio identities, ${characterActionEffectRows.length} client character action-effect rows and ${references.size} appearance references (${shardPaths.length} shards) -> ${

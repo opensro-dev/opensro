@@ -382,7 +382,7 @@ The v1.188 server's Forgotten World has 98 `QNO_FW_*` quests, all Lua chunks in 
 The census comes from the decoded script (`investigations/quest/quest-bytecode-dossier.json`,
 sha256 `bf8d6f31...`), whose 98 chunks match the vSRO 1.188 shard's 98 `_RefQuest` rows:
 
-- 43 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
+- 42 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
   missions above;
 - 35 quests require an earlier one;
 - 52 call `LuaSetRealTime`, the daily quests.

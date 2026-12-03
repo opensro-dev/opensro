@@ -283,7 +283,6 @@ export async function buildNpcVatAssets( options = {} ) {
 		shareByGlb: true,
 		skipMissingGlb: true,
 		skipEmptyBake: true,
-		refreshSidecars: true,
 		cleanupRoot: path.join( path.dirname( manifestPath ), "vat" )
 	} );
 }
