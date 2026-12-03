@@ -249,6 +249,9 @@ TestFortressRankSkillsReplaceAndWarEndRetires
 func TestFortressRankSkillsReplaceAndWarEndRetires(t *testing.T) {
 	rt, clock, c, _, _ := fortressBattlePair(t)
 	rt.deps.(*enterworld.Deps).Skills = enterworld.NewTextdataSkills(gamedatatest.TextdataDir(t))
+	// A login inside the fortress world during the war is placed by side
+	// (fortress_login_test.go); log in before the war starts.
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -414,9 +417,13 @@ func TestFortressRankPromotionCommitsOnTheTickLane(t *testing.T) {
 		}
 	}
 	deps.UpdateCharacter, deps.UpdateCharacterDeferred = count(&immediate), count(&deferred)
+	// A login inside the fortress world during the war is placed by side
+	// (fortress_login_test.go); log in before the war starts.
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
 		t.Fatal(err)
 	}
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
 	id, ok := rt.activeBattleFortress(testDivision, c)
 	if !ok {
 		t.Fatal("not in fortress")
