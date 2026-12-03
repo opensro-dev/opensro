@@ -185,6 +185,22 @@ export function buildKnobLines() {
 	return lines;
 }
 
+/*
+================
+buildKnobsHash
+
+The sha256 of buildKnobLines: the variables that change what the build
+writes. Every other SRO_* variable is either speed only or per run (the
+rebuild lock's token). The key of every memo that replays a step's
+output (laneMemo.mjs, server/projectionMemo.mjs).
+================
+*/
+export function buildKnobsHash() {
+	const hash = createHash( "sha256" );
+	for ( const line of buildKnobLines() ) hash.update( `${line}\n` );
+	return hash.digest( "hex" );
+}
+
 // The entries whose source closure the fingerprint covers beyond scripts/build.
 const CODE_ENTRIES = [
 	path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),

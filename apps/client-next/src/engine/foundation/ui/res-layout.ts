@@ -32,6 +32,11 @@ const BAR_PIECES = [ "left", "mid", "right" ] as const;
 // Four UV points and the rectangle each have a fixed importer shape (#5137).
 const UV_COMPONENTS = 8;
 const RECT_COMPONENTS = 4;
+// Every stem a layout publishes lives below the archive's interface folder.
+const INTERFACE_STEM_PREFIX = "interface/";
+// A stem as the archive names it, and as the build publishes it.
+const DDJ_SUFFIX = ".ddj";
+const PNG_SUFFIX = ".png";
 // CNIFUnderMenuBar 0x7ed981 centres the bar in the viewport.
 const CENTRE_DIVISOR = 2;
 /*
@@ -42,6 +47,40 @@ The published legacy and optional v1.696 layout sets.
 ================
 */
 export type ResLayoutSet = "res-ui" | "res-ui-v1696";
+
+/*
+================
+ResLayoutImages
+
+Where a v1.696 layout's stems resolve: its set's root, except the stems
+the set shares with v1.150 (the index's shared list, #5148), which read
+the v1.150 file the build already publishes instead of a second copy. A
+frame prefix is shared only when every part is, so a frame never mixes
+roots. A v1.150 layout has none (null): every stem is a v1.150 path.
+================
+*/
+export interface ResLayoutImages {
+	readonly root: string;
+	readonly shared: ReadonlySet<string>;
+}
+
+/*
+================
+resLayoutImages
+
+The images of one set. Only the v1.696 set may share stems with v1.150.
+================
+*/
+export function resLayoutImages( root: string, shared: readonly string[] = [] ): ResLayoutImages {
+	if ( root !== RES_LAYOUT_IMAGE_ROOT && root !== RES_LAYOUT_V1696_IMAGE_ROOT ) {
+		throw Error( "Invalid res layout image root" );
+	}
+	if ( root === RES_LAYOUT_IMAGE_ROOT && shared.length ) throw Error( "Shared res layout stems outside v1.696" );
+	if ( shared.some( stem => typeof stem !== "string" || !stem.startsWith( INTERFACE_STEM_PREFIX ) ) ) {
+		throw Error( "Invalid res layout shared stem" );
+	}
+	return { root, shared: new Set( shared ) };
+}
 
 /*
 ================
@@ -84,7 +123,7 @@ export interface ResLayout {
 	readonly format: "res-ui-layout";
 	readonly version: 1 | 2;
 	readonly reparented: readonly string[];
-	readonly imageRoot: string;
+	readonly images: ResLayoutImages | null;
 	readonly name: string;
 	readonly root: ResLayoutControl;
 	readonly controls: Readonly<Record<string, ResLayoutControl>>;
@@ -102,10 +141,7 @@ the record. Type-23 tree views may name comma-separated frame stems; this
 runtime does not draw those frames, which belong to their windows.
 ================
 */
-export function decodeResLayout( value: unknown, imageRoot: string = RES_LAYOUT_IMAGE_ROOT ): ResLayout {
-	if ( imageRoot !== RES_LAYOUT_IMAGE_ROOT && imageRoot !== RES_LAYOUT_V1696_IMAGE_ROOT ) {
-		throw Error( "Invalid res layout image root" );
-	}
+export function decodeResLayout( value: unknown, images: ResLayoutImages | null = null ): ResLayout {
 	const record = ( v: unknown ): v is Record<string, unknown> =>
 		typeof v === "object" && v !== null && !Array.isArray( v );
 	const number = ( v: unknown ) => {
@@ -171,7 +207,7 @@ export function decodeResLayout( value: unknown, imageRoot: string = RES_LAYOUT_
 		}
 	}
 	const reparented = decodeReparented( value.reparented, controls, root );
-	return { format: "res-ui-layout", version: value.version, name, root, controls, order, reparented, imageRoot };
+	return { format: "res-ui-layout", version: value.version, name, root, controls, order, reparented, images };
 }
 
 /*
@@ -212,15 +248,17 @@ function decodeReparented(
 ================
 resLayoutImagePath
 
-The public image path for a texture/frame stem, or "" for none.
-Stems the import publishes never leave interface/... .
+The public image path for a texture/frame stem, or "" for none: the
+set's root, or v1.150's for a stem the set shares with it. Stems the
+import publishes never leave interface/... .
 ================
 */
-export function resLayoutImagePath( stem: string, root: string = RES_LAYOUT_IMAGE_ROOT ): string {
+export function resLayoutImagePath( stem: string, images: ResLayoutImages | null = null ): string {
 	if ( !stem ) return "";
 	const cleaned = stem.toLowerCase().replace( /\.ddj$|\.png$/, "" ).replaceAll( "\\", "/" );
-	if ( !cleaned.startsWith( "interface/" ) ) throw Error( "Foreign res layout texture " + stem );
-	return root + cleaned + ".png";
+	if ( !cleaned.startsWith( INTERFACE_STEM_PREFIX ) ) throw Error( "Foreign res layout texture " + stem );
+	const root = images && !images.shared.has( cleaned ) ? images.root : RES_LAYOUT_IMAGE_ROOT;
+	return root + cleaned + PNG_SUFFIX;
 }
 
 /*
@@ -231,10 +269,10 @@ The nine image parts of a window frame stem: the left/up tile set
 the frame ring draws (foundation frame-ring's own order).
 ================
 */
-export function resLayoutFrameParts( frame: string, root: string = RES_LAYOUT_IMAGE_ROOT ): readonly string[] {
+export function resLayoutFrameParts( frame: string, images: ResLayoutImages | null = null ): readonly string[] {
 	if ( !frame ) return [];
 	return [ "left_up", "right_up", "right_down", "left_down", "left_side", "mid_up", "right_side", "mid_down" ]
-		.map( part => resLayoutImagePath( frame + part, root ) );
+		.map( part => resLayoutImagePath( frame + part, images ) );
 }
 
 /*
@@ -247,9 +285,9 @@ the prefix is the stem's public path without an extension; passing
 resLayoutImagePath's ".png" path there names parts that do not exist.
 ================
 */
-export function resLayoutFramePrefix( frame: string, root: string = RES_LAYOUT_IMAGE_ROOT ): string {
+export function resLayoutFramePrefix( frame: string, images: ResLayoutImages | null = null ): string {
 	if ( !frame ) return "";
-	return resLayoutImagePath( frame, root ).replace( /\.png$/, "" );
+	return resLayoutImagePath( frame, images ).replace( /\.png$/, "" );
 }
 
 /*
@@ -292,14 +330,14 @@ CNIFBarWnd texture setter 0x538330 replaces the final piece name.
 */
 export function resLayoutBarParts(
 	stem: string,
-	root: string = RES_LAYOUT_IMAGE_ROOT
+	images: ResLayoutImages | null = null
 ): readonly [string, string, string] | null {
 	const base = stem.replace( /\.(ddj|png)$/i, "" ).replace( /(left|mid|right)$/i, "" );
 	if ( base === stem.replace( /\.(ddj|png)$/i, "" ) ) return null;
 	return [
-		resLayoutImagePath( base + BAR_PIECES[0] + ".ddj", root ),
-		resLayoutImagePath( base + BAR_PIECES[1] + ".ddj", root ),
-		resLayoutImagePath( base + BAR_PIECES[2] + ".ddj", root )
+		resLayoutImagePath( base + BAR_PIECES[0] + DDJ_SUFFIX, images ),
+		resLayoutImagePath( base + BAR_PIECES[1] + DDJ_SUFFIX, images ),
+		resLayoutImagePath( base + BAR_PIECES[2] + DDJ_SUFFIX, images )
 	];
 }
 /*
@@ -332,13 +370,13 @@ CNIF2DAni 0x54d5b0 uses %s%02d.ddj, with one-based frames.
 export function resLayoutAnimationFramePath(
 	stem: string,
 	frame: number,
-	root: string = RES_LAYOUT_IMAGE_ROOT
+	images: ResLayoutImages | null = null
 ): string {
 	if ( !stem || !Number.isFinite( frame ) || frame < 1 ) return "";
 	return resLayoutImagePath(
 		stem.replace( /\.(ddj|png)$/i, "" ) + String( Math.trunc( frame ) ).padStart( ANIMATION_FRAME_DIGITS, "0" ) +
-			".ddj",
-		root
+			DDJ_SUFFIX,
+		images
 	);
 }
 /*

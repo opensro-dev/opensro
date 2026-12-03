@@ -25,6 +25,13 @@ Set SRO_OUTDOOR_PAYLOAD_VERDICT_CACHE=off to ignore and skip writing the
 cache (forces the full deep validation of every payload). A corrupt or
 stale cache file is discarded, never trusted.
 
+The cache is this test's own declared row (state-layout.json, role
+cache: deleting it costs a slower run, never a wrong one). It stays in
+the build state rather than a per-run scratch root on measured cost
+(#5005): the outdoor suite takes ~2.0 s warm against ~5.0 s cold, and
+the ~3 s the cache saves is over the ~2 s line where a scratch root
+would have cost nothing worth keeping. Re-time before moving it.
+
 ===========================================================================
 */
 

@@ -167,6 +167,11 @@ export function createChatHud( deps: ChatHudDeps ) {
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
 	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
 	let chatRows = INITIAL_VISIBLE_ROWS, statusRows = INITIAL_VISIBLE_ROWS, chatPage = 0;
+	// The blocks and controls the two strips drew last: their own frames
+	// and hit areas, which a wheel turn over the strips must not read as
+	// a window above them (#5165).
+	let chatWheelBlocks: readonly UiRect[] = [], statusWheelBlocks: readonly UiRect[] = [];
+	let chatWheelControls: readonly UiControl[] = [], statusWheelControls: readonly UiControl[] = [];
 	const state = {
 		get chatHidden() {
 			return chatHidden;
@@ -338,6 +343,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 				} )
 		);
 		chatScroll.geometry( output.scrolling );
+		chatWheelBlocks = output.blocks;
+		chatWheelControls = output.controls;
 		quads.push( ...output.quads );
 		paths.push( ...output.paths );
 		controls.push( ...output.controls );
@@ -394,6 +401,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 				)
 		);
 		statusScroll.geometry( output.scrolling );
+		statusWheelBlocks = output.blocks;
+		statusWheelControls = output.controls;
 		quads.push( ...output.quads );
 		paths.push( ...output.paths );
 		controls.push( ...output.controls );
@@ -613,5 +622,25 @@ export function createChatHud( deps: ChatHudDeps ) {
 	function chatState() {
 		return state;
 	}
-	return { draw, drawPopups, activate, state: chatState };
+	/*
+	================
+	stripBlock
+
+	Whether a drawn block is one of the strips' own frames.
+	================
+	*/
+	function stripBlock( block: UiRect ) {
+		return chatWheelBlocks.includes( block ) || statusWheelBlocks.includes( block );
+	}
+	/*
+	================
+	stripControl
+
+	Whether a drawn control is one of the strips' own hit areas.
+	================
+	*/
+	function stripControl( control: UiControl ) {
+		return chatWheelControls.includes( control ) || statusWheelControls.includes( control );
+	}
+	return { draw, drawPopups, activate, state: chatState, stripBlock, stripControl };
 }

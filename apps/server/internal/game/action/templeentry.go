@@ -220,12 +220,28 @@ func (rt *Runtime) templeLayerAdmission(division string, c *enterworld.Character
 	}
 	// The roster's status computation passes keeper false: a live keeper
 	// must not hide the real gate it would otherwise mask.
-	cooldown := c.InstanceGroupCooldowns[temple.Group]
-	if keeper && cooldown.ExpiryUnixMs > nowMs && (cooldown.Layer != uint32(layer.ID) ||
-		cooldown.Allocation != rt.instanceAllocation(division, layer)) {
+	if keeper && rt.templeKeeperRefuses(division, c, layer, nowMs) {
 		return templeEnterCooldown
 	}
 	return 0
+}
+
+/*
+================
+templeKeeperRefuses
+
+The GROUP_INS_GOD keeper (claim 6.2): a live cooldown held for a
+different layer, or for a different allocation of this one, refuses
+the entry. A keeper for this very layer and allocation is the native
+same-layer re-entry and never refuses. The Teleport Hole gate, the
+attendant recall and the party summon all answer through this one
+check.
+================
+*/
+func (rt *Runtime) templeKeeperRefuses(division string, c *enterworld.Character, layer instance.Lease, nowMs int64) bool {
+	cooldown := c.InstanceGroupCooldowns[temple.Group]
+	return cooldown.ExpiryUnixMs > nowMs && (cooldown.Layer != uint32(layer.ID) ||
+		cooldown.Allocation != rt.instanceAllocation(division, layer))
 }
 
 /*

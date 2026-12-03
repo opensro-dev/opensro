@@ -124,10 +124,12 @@ test("the build publishes an enabled marker's auras by item id and ignores an of
 		fs.writeFileSync( path.join( dir, ".opensro-mall-avatars-v1696.json" ), marker( true ) );
 		assert.deepEqual( avatarWornEffects( records, dir ), {
 			[ARMOR]: [
-				{ ...FOREARM, offset: [ 0, 0, 0 ] },
-				{ ...FOOT, scale: Math.fround( 1.2 ), offset: [ 0, 0, 0 ] },
+				// Every published worn-aura row trails (later-native emission
+				// space, #4754).
+				{ ...FOREARM, offset: [ 0, 0, 0 ], trail: true },
+				{ ...FOOT, scale: Math.fround( 1.2 ), offset: [ 0, 0, 0 ], trail: true },
 				// A "#Bone" offset takes the BSR particle Z flip.
-				{ ...FOREARM, offset: [ Math.fround( 1.1 ), Math.fround( 0.3 ), Math.fround( -1 ) ] }
+				{ ...FOREARM, offset: [ Math.fround( 1.1 ), Math.fround( 0.3 ), Math.fround( -1 ) ], trail: true }
 			]
 		} );
 		// The records say what an avatar is, not the dress a caller holds.

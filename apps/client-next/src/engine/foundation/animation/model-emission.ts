@@ -189,6 +189,7 @@ export function createModelEmission( allocate: () => number ) {
 								clip: "effect",
 								time: 0,
 								loop: particle.loop ?? true,
+								...(particle.trail ? { trail: true } : {}),
 								scale: 1,
 								pickable: false,
 								attachment: row.attachments[i]!

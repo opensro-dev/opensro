@@ -451,3 +451,97 @@ test("a record from before the reach keys runs when its lane reaches code the ol
 	assert.equal( counter.runs, 2, "an unkeyed step is not upgraded on trust" );
 	assert.match( runLine( logs ), /step\.mjs \(not under the old keys\)/ );
 });
+
+// A build knob with no derived posture (resourceBuildFingerprint.mjs ENV_KNOBS).
+const KNOB = "SRO_SOOK_SURVIVAL_ARENA";
+
+/*
+================
+withKnob
+
+Sets the knob for the rest of the test and restores it after.
+================
+*/
+function withKnob( t, value ) {
+	const before = process.env[KNOB];
+	t.after( () => {
+		if ( before === undefined ) delete process.env[KNOB];
+		else process.env[KNOB] = before;
+	} );
+	process.env[KNOB] = value;
+}
+
+test("a read-keyed lane reruns for a knob its code names, and replays across one it does not", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "a knob no reached file names must not rerun the lane" );
+
+	await writeFile( module, `export const step = "${KNOB}";\n` );
+	const named = memo();
+	await named.lane( "lane", inputs, lane() );
+	await named.commit();
+	assert.equal( counter.runs, 2, "the code moved" );
+	process.env[KNOB] = "off";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 3 );
+	assert.match( runLine( logs ), /knobs changed/ );
+});
+
+test("a lane that starts a child process reruns for any knob", async t => {
+	const { memo, module, logs } = await laneFixture( t );
+	withKnob( t, "off" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 2, "the child inherits every variable" );
+	assert.match( runLine( logs ), /environment changed/ );
+});
+
+test("a read-keyed record from before the knobs part replays under the same environment and learns it", async t => {
+	const { memo, module, memoRoot, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	const recordFile = path.join( memoRoot, "lane.json" );
+	const record = JSON.parse( readFileSync( recordFile, "utf8" ) );
+	const { knobs: _knobs, ...older } = record.parts;
+	await writeFile( recordFile, JSON.stringify( { ...record, parts: older } ) );
+
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 1, "the whole environment it was built under still stands" );
+	assert.ok( "knobs" in JSON.parse( readFileSync( recordFile, "utf8" ) ).parts, "the record learns the knobs part" );
+});
+
+test("a lane that reads knobs by a quoted prefix reruns for any knob it starts", async t => {
+	const { memo, module, logs, root } = await laneFixture( t );
+	withKnob( t, "off" );
+	const table = path.join( root, "table.txt" );
+	await writeFile( table, "a" );
+	await writeFile( module, 'export const step = [ "SRO_" ];\n' );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const first = memo();
+	await first.lane( "lane", inputs, lane() );
+	await first.commit();
+	process.env[KNOB] = "on";
+	await memo().lane( "lane", inputs, lane() );
+	assert.equal( counter.runs, 2, "a prefix scan reads every knob it starts" );
+	assert.match( runLine( logs ), /knobs changed/ );
+});

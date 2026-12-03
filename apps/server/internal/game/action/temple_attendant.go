@@ -563,9 +563,7 @@ func (rt *Runtime) recallMemberRefusal(division string, member *enterworld.Chara
 	if !open || live != layer {
 		return templeRecallGeneric
 	}
-	cooldown := member.InstanceGroupCooldowns[temple.Group]
-	if checkCooldown && cooldown.ExpiryUnixMs > nowMs && (cooldown.Layer != uint32(layer.ID) ||
-		cooldown.Allocation != rt.instanceAllocation(division, layer)) {
+	if checkCooldown && rt.templeKeeperRefuses(division, member, layer, nowMs) {
 		return templeRecallCooldown
 	}
 	if instance.ID(domain.CharacterWorldInstance(member)) == layer.ID {

@@ -33,7 +33,9 @@ import {
 	resLayoutFrameParts,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
+	RES_LAYOUT_V1696_IMAGE_ROOT,
 	type ResLayout,
+	type ResLayoutImages,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
 import type { UiFrame } from "./../frame/frame-contract";
@@ -77,6 +79,39 @@ export const RES_LAYOUT_TYPE_PICTURE_CLIP = 24; // CNIFStaticWithPictureClip
 // A framed root window's flat body, the colour frame.ts windowChrome
 // lays under every authored window's ring.
 export const RES_LAYOUT_WINDOW_BODY: readonly [number, number, number, number] = [ .06, .075, .065, .96 ];
+// The extension every published layout image carries.
+const PNG_SUFFIX = ".png";
+// Stems are cleaned of either archive or published suffix before a face.
+const DDJ_SUFFIX_PATTERN = /\.ddj$/;
+const PNG_SUFFIX_PATTERN = /\.png$/;
+// The whole texture, for quads that draw an image unclipped.
+const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
+// A root window's caption box: inset from the window's left, right and top
+// edges, one text line high, centred across and top-aligned.
+const CAPTION_INSET_X = 10;
+const CAPTION_INSET_Y = 7;
+const CAPTION_HEIGHT = 12;
+const CAPTION_ALIGN = { hAlign: 1, vAlign: 0 } as const;
+// A CNIFStatic's text is centred vertically in its rect.
+const STATIC_ALIGN = { vAlign: 1 } as const;
+// Button faces, and a check box's unchecked and checked art.
+const BUTTON_PRESS_FACE = "_press";
+const BUTTON_FOCUS_FACE = "_focus";
+const CHECK_OFF_FACE = "_off";
+const CHECK_ON_FACE = "_on";
+// CNIF2DAni frames count from 1 until the owner sets one.
+const FIRST_ANIMATION_FRAME = 1;
+// The authored colour is an ARGB u32: one byte per channel.
+const CHANNEL_MAX = 255;
+const ALPHA_SHIFT = 24;
+const RED_SHIFT = 16;
+const GREEN_SHIFT = 8;
+const BLUE_SHIFT = 0;
+
+// The owner's lookup for an authored text key, and a button's state overlay.
+type TextLookup = ( key: string, fallback: string ) => string;
+type ButtonStates = { readonly focus?: boolean; readonly press?: boolean; };
+type ButtonFace = "" | typeof BUTTON_FOCUS_FACE | typeof BUTTON_PRESS_FACE;
 
 // The layout's own image step (the frame contract's plain image rule,
 // inline so this owner does not import frame internals: name the path
@@ -112,7 +147,7 @@ interface LayoutImageDraw {
 	readonly frame: UiFrame;
 	readonly rect: UiRect;
 	readonly stem: string;
-	readonly root: string;
+	readonly images: ResLayoutImages | null;
 	readonly tint: readonly [number, number, number, number] | null | undefined;
 	readonly uv: readonly [number, number, number, number] | null;
 }
@@ -124,7 +159,7 @@ Port-only, not native (v1.696 interface, #5118): draw an unframed root texture.
 ================
 */
 function drawRootTexture( draw: LayoutImageDraw ) {
-	layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, draw.uv );
+	layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
 }
 /*
 ================
@@ -136,7 +171,7 @@ Clip the art to the owner's ratio; the direction is inferred.
 function drawGauge( draw: LayoutImageDraw, ratio: number ) {
 	const quad = resLayoutGaugeQuad( draw.rect, ratio, draw.uv );
 	if ( !quad ) return;
-	layoutImage( draw.frame, quad.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, quad.uv );
+	layoutImage( draw.frame, quad.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, quad.uv );
 }
 /*
 ================
@@ -146,9 +181,9 @@ CNIFBarWnd 0x538330 resolves the left, middle and right pieces.
 ================
 */
 function drawBar( draw: LayoutImageDraw ) {
-	const parts = resLayoutBarParts( draw.stem, draw.root );
+	const parts = resLayoutBarParts( draw.stem, draw.images );
 	if ( !parts ) {
-		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.root ), draw.tint, draw.uv );
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
 		return;
 	}
 	const rects = resLayoutBarRects(
@@ -169,7 +204,7 @@ function drawFace( draw: LayoutImageDraw, checked: boolean ) {
 	layoutImage(
 		draw.frame,
 		draw.rect,
-		resLayoutImagePath( resLayoutFaceStem( draw.stem, checked ), draw.root ),
+		resLayoutImagePath( resLayoutFaceStem( draw.stem, checked ), draw.images ),
 		draw.tint,
 		draw.uv
 	);
@@ -185,7 +220,7 @@ function drawAnimation( draw: LayoutImageDraw, frame: number ) {
 	layoutImage(
 		draw.frame,
 		draw.rect,
-		resLayoutAnimationFramePath( draw.stem, frame, draw.root ),
+		resLayoutAnimationFramePath( draw.stem, frame, draw.images ),
 		draw.tint,
 		draw.uv
 	);
@@ -197,14 +232,14 @@ drawWndFrame
 A child CNIFWnd draws its ring without the root's body or caption.
 ================
 */
-function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, root: string ) {
-	const prefix = resLayoutFramePrefix( stem, root );
-	frame.paths.push( ...resLayoutFrameParts( stem, root ) );
+function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, images: ResLayoutImages | null ) {
+	const prefix = resLayoutFramePrefix( stem, images );
+	frame.paths.push( ...resLayoutFrameParts( stem, images ) );
 	frame.quads.push(
 		...frameRing(
 			rect,
 			prefix,
-			frameParts().map( part => frame.resources.size( prefix + part + ".png" ) ),
+			frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) ),
 			frame.full
 		)
 	);
@@ -226,7 +261,7 @@ export interface ResLayoutWindow {
 	setText( key: string, text: string | null ): void;
 	setTint( key: string, color: readonly [number, number, number, number] | null ): void;
 	setImage( key: string, texture: string ): void;
-	setStates( key: string, states: { readonly focus?: boolean; readonly press?: boolean; } | null ): void;
+	setStates( key: string, states: ButtonStates | null ): void;
 	setChecked( key: string, checked: boolean ): void;
 	setGauge( key: string, ratio: number ): void;
 	setFrame( key: string, n: number ): void;
@@ -241,300 +276,466 @@ export interface ResLayoutWindow {
 
 /*
 ================
-createResLayoutWindow
+WindowState
 
-State lives on the instance, never shared between windows: two
-windows bound to the same layout draw independently.
+One live window's owner-driven state, never shared between windows:
+two windows bound to the same layout draw independently. The module
+functions below read it; createResLayoutWindow's methods only write it.
 ================
 */
-export function createResLayoutWindow(
-	layout: ResLayout,
-	options?: { readonly text?: ( key: string, fallback: string ) => string; }
-): ResLayoutWindow {
+interface WindowState {
+	readonly layout: ResLayout;
+	readonly text: TextLookup | undefined;
+	readonly uvs: Map<string, readonly [number, number, number, number]>;
+	readonly gauges: Map<string, number>;
+	readonly frames: Map<string, number>;
+	readonly hidden: Map<string, boolean>;
+	readonly shifts: Map<string, readonly [number, number]>;
+	readonly rects: Map<string, readonly [number, number, number, number]>;
+	readonly texts: Map<string, string | null>;
+	readonly tints: Map<string, readonly [number, number, number, number] | null>;
+	readonly images: Map<string, string>;
+	readonly overlays: Map<string, ButtonStates | null>;
+	readonly checked: Map<string, boolean>;
+	readonly ids: Map<string, string>;
+	readonly labels: Map<string, string | null>;
+	readonly ellipsis: Set<string>;
+}
+
+/*
+================
+ControlDraw
+
+Everything one control's draw rule reads, resolved once per control
+per frame: the image inputs plus the owner's state for this key.
+================
+*/
+interface ControlDraw extends LayoutImageDraw {
+	readonly control: ResLayoutControl;
+	readonly id: string | undefined;
+	readonly label: string | null | undefined;
+	// The owner's image, unresolved: a button treats "" as none.
+	readonly override: string | undefined;
+	readonly checked: boolean;
+	readonly gauge: number;
+	readonly animationFrame: number;
+	readonly overlay: ButtonStates | null | undefined;
+	readonly ownerText: string | null | undefined;
+	readonly lookup: TextLookup | undefined;
+	readonly ellipsis: boolean;
+}
+
+/*
+================
+newWindowState
+================
+*/
+function newWindowState( layout: ResLayout, text: TextLookup | undefined ): WindowState {
 	const uvs = new Map<string, readonly [number, number, number, number]>();
 	for ( const key of layout.order ) {
 		const uv = resLayoutUvRect( layout.controls[key]!.uv );
 		if ( uv ) uvs.set( key, uv );
 	}
-	const gauges = new Map<string, number>(), frames = new Map<string, number>();
-	const hidden = new Map<string, boolean>();
-	const shifts = new Map<string, readonly [number, number]>();
-	const rects = new Map<string, readonly [number, number, number, number]>();
-	const texts = new Map<string, string | null>();
-	const tints = new Map<string, readonly [number, number, number, number] | null>();
-	const images = new Map<string, string>();
-	const stateOverlay = new Map<string, { readonly focus?: boolean; readonly press?: boolean; } | null>();
-	const checkedState = new Map<string, boolean>();
-	const ids = new Map<string, string>();
-	const labels = new Map<string, string | null>();
-	const ellipsis = new Set<string>();
+	return {
+		layout,
+		text,
+		uvs,
+		gauges: new Map(),
+		frames: new Map(),
+		hidden: new Map(),
+		shifts: new Map(),
+		rects: new Map(),
+		texts: new Map(),
+		tints: new Map(),
+		images: new Map(),
+		overlays: new Map(),
+		checked: new Map(),
+		ids: new Map(),
+		labels: new Map(),
+		ellipsis: new Set()
+	};
+}
 
-	/*
+/*
 ================
-	visible
+isVisible
 
-	A control is visible unless the owner hid it or it sits under a
-	hidden container: hides inherit down the tree.
-	================
-	*/
-	const visible = ( control: ResLayoutControl ): boolean => {
-		let node: ResLayoutControl | undefined = control;
-		while ( node ) {
-			if ( hidden.get( node.key ) === true ) return false;
-			node = node.parent ? layout.controls[node.parent] : undefined;
-		}
-		return true;
-	};
-	const node = ( key: string ): ResLayoutControl => {
-		const control = layout.controls[key];
-		if ( !control ) throw Error( "Unknown res layout control " + key );
-		return control;
-	};
-	/*
+A control is visible unless the owner hid it or it sits under a hidden
+container: hides inherit down the tree.
 ================
-	placedRect
+*/
+function isVisible( state: WindowState, control: ResLayoutControl ): boolean {
+	let node: ResLayoutControl | undefined = control;
+	while ( node ) {
+		if ( state.hidden.get( node.key ) === true ) return false;
+		node = node.parent ? state.layout.controls[node.parent] : undefined;
+	}
+	return true;
+}
 
-	The control's screen rect: authored absolute in layout space,
-	offset to the draw origin, then the owner's shift.
-	================
-	*/
-	const placedRect = ( control: ResLayoutControl, ox: number, oy: number ): UiRect => {
-		const rect = rects.get( control.key ) ?? control.rect;
-		const shift = shifts.get( control.key );
-		return [
-			ox + rect[0] - layout.root.rect[0] + (shift?.[0] ?? 0),
-			oy + rect[1] - layout.root.rect[1] + (shift?.[1] ?? 0),
-			rect[2],
-			rect[3]
-		];
-	};
-	/*
+/*
 ================
-	drawControl
+placedRect
 
-	Draws one control (and nothing else; the window draws children by
-	key order). Buttons and checkboxes emit their click control when
-	the owner gave them an interaction id.
-	================
-	*/
-	const drawControl = ( frame: UiFrame, control: ResLayoutControl, ox: number, oy: number ) => {
-		const paths = frame.paths, controls = frame.controls, resources = frame.resources, full = frame.full;
-		const r = placedRect( control, ox, oy ), tint = tints.get( control.key );
-		const id = ids.get( control.key );
-		const uv = uvs.get( control.key ) ?? null;
-		if (
-			control.parent === null || control.type === RES_LAYOUT_TYPE_WINDOW || control.type === RES_LAYOUT_TYPE_FRAME
-		) {
-			// resLayoutFramePrefix drops the closing ".png"; with it kept, the
-			// ring's quads named "mframe_wnd_.pngleft_up.png" (#4417).
-			const prefix = resLayoutFramePrefix( control.frame, layout.imageRoot );
-			if ( prefix ) {
-				paths.push( ...resLayoutFrameParts( control.frame, layout.imageRoot ) );
-				// The ring never fills its interior: a framed root window
-				// lays the same flat body the authored windows do
-				// (frame.ts windowChrome) under it.
-				if ( control.parent === null && r[2] > 0 && r[3] > 0 ) {
-					frame.quads.push( {
-						rect: r,
-						color: RES_LAYOUT_WINDOW_BODY,
-						texture: "",
-						uv: [ 0, 0, 1, 1 ],
-						clip: full
-					} );
-				}
-				frame.quads.push(
-					...frameRing(
-						r,
-						prefix,
-						frameParts().map( part => resources.size( prefix + part + ".png" ) ),
-						full
-					)
-				);
-			}
-			if ( !prefix && control.texture ) {
-				drawRootTexture( { frame, rect: r, stem: control.texture, root: layout.imageRoot, tint, uv } );
-			}
-			// The authored caption is the Korean archive text; the owner
-			// replaces it with its copy (setText on the window's key).
-			const caption = texts.get( control.key ) ??
-				(control.textKey && options?.text ? options.text( control.textKey, control.text ) : control.text);
-			if ( control.type === RES_LAYOUT_TYPE_WINDOW && caption ) {
-				frame.quads.push(
-					...frame.text.quads(
-						caption.trim(),
-						[ r[0] + 10, r[1] + 7, r[2] - 20, 12 ],
-						full,
-						frame.white,
-						{ hAlign: 1, vAlign: 0 }
-					)
-				);
-			}
-		} else if ( control.type === RES_LAYOUT_TYPE_TEXT ) {
-			const value = texts.get( control.key ) ??
-				(control.textKey && options?.text ? options.text( control.textKey, control.text ) : control.text);
-			if ( value ) {
-				const color = tint ?? controlColor( control.color );
-				frame.quads.push(
-					...frame.text.quads( value, r, full, color, {
-						vAlign: 1,
-						...(ellipsis.has( control.key ) ? { overflow: "ellipsis" as const } : {})
-					} )
-				);
-			}
-		} else if ( control.type === RES_LAYOUT_TYPE_TILE ) {
-			// A tile's art is authored in the record's frame slot (the
-			// importer reads the two slots apart, scripts/vsro/res_ui_layout.py);
-			// the texture slot is the fallback. A tile with no art in
-			// either draws nothing. Naming "" for loading would hold
-			// the whole window unadmitted: an empty path never becomes
-			// resident (frameDraw.unloadedImages).
-			const path = resLayoutImagePath( control.frame || control.texture, layout.imageRoot );
-			if ( path ) {
-				paths.push( path );
-				frame.quads.push( ...normalTile( r, path, resources.size( path ), full ) );
-			}
-		} else if ( control.type === RES_LAYOUT_TYPE_BUTTON ) {
-			const overlay = stateOverlay.get( control.key );
-			const pressed = overlay?.press ?? (frame.pressed === id && id !== undefined);
-			const focused = overlay?.focus ?? (!!id && frame.hover === id);
-			const override = images.get( control.key );
-			const stem = override ? override : control.texture;
-			const path = buttonFacePath( stem, pressed ? "_press" : focused ? "_focus" : "", layout.imageRoot );
-			layoutImage( frame, r, path, tint, uv );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		} else if ( control.type === RES_LAYOUT_TYPE_CHECKBOX ) {
-			const checked = checkedState.get( control.key ) === true;
-			const swappedStem = images.get( control.key );
-			const stem = swappedStem ? swappedStem : control.texture;
-			if ( checked ) {
-				const onPath = resLayoutImagePath( stem.replace( "_off", "_on" ), layout.imageRoot );
-				layoutImage( frame, r, onPath, tint, uv );
-			} else if ( stem ) {
-				layoutImage( frame, r, resLayoutImagePath( stem, layout.imageRoot ), tint, uv );
-			}
-			if ( id ) {
-				controls.push( hitControl( control, id, r, checked ) );
-			}
-		} else if ( control.type === RES_LAYOUT_TYPE_GAUGE ) {
-			drawGauge( {
-				frame,
-				rect: r,
-				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
-				tint,
-				uv
-			}, gauges.get( control.key ) ?? 0 );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		} else if ( control.type === RES_LAYOUT_TYPE_BAR ) {
-			drawBar( {
-				frame,
-				rect: r,
-				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
-				tint,
-				uv
-			} );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		} else if ( control.type === RES_LAYOUT_TYPE_TAB || control.type === RES_LAYOUT_TYPE_RADIO ) {
-			const checked = checkedState.get( control.key ) === true;
-			drawFace( {
-				frame,
-				rect: r,
-				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
-				tint,
-				uv
-			}, checked );
-			if ( id ) controls.push( hitControl( control, id, r, checked ) );
-		} else if ( control.type === RES_LAYOUT_TYPE_ANIMATION ) {
-			drawAnimation( {
-				frame,
-				rect: r,
-				stem: images.get( control.key ) ?? control.texture,
-				root: layout.imageRoot,
-				tint,
-				uv
-			}, frames.get( control.key ) ?? 1 );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		} else if ( control.type === RES_LAYOUT_TYPE_WND && control.frame ) {
-			drawWndFrame( frame, r, control.frame, layout.imageRoot );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		} else {
-			// Slot, scrollbar and unrecognised controls: their own art
-			// (a slot's children draw immediately after their parent
-			// in the window's control order).
-			const stem = images.get( control.key ) ?? control.texture;
-			if ( stem ) layoutImage( frame, r, resLayoutImagePath( stem, layout.imageRoot ), tint, uv );
-			if ( id ) controls.push( hitControl( control, id, r ) );
-		}
-	};
+The control's screen rect: authored absolute in layout space, offset to
+the draw origin, then the owner's shift.
+================
+*/
+function placedRect( state: WindowState, control: ResLayoutControl, ox: number, oy: number ): UiRect {
+	const rect = state.rects.get( control.key ) ?? control.rect;
+	const shift = state.shifts.get( control.key );
+	return [
+		ox + rect[0] - state.layout.root.rect[0] + (shift?.[0] ?? 0),
+		oy + rect[1] - state.layout.root.rect[1] + (shift?.[1] ?? 0),
+		rect[2],
+		rect[3]
+	];
+}
 
-	// The click control for one armed control; the owner's label rides
-	// along only when it set one.
-	const hitControl = ( control: ResLayoutControl, id: string, r: UiRect, selected?: boolean ): UiControl => {
-		const binding = labels.get( control.key ), label = typeof binding === "string" && binding !== "" ? binding : id;
-		return {
-			id,
-			label,
-			rect: r,
-			kind: "button" as const,
-			...(selected === undefined ? {} : { selected })
-		};
+/*
+================
+controlDraw
+================
+*/
+function controlDraw(
+	state: WindowState,
+	frame: UiFrame,
+	control: ResLayoutControl,
+	ox: number,
+	oy: number
+): ControlDraw {
+	const key = control.key, override = state.images.get( key );
+	return {
+		frame,
+		rect: placedRect( state, control, ox, oy ),
+		stem: override ?? control.texture,
+		images: state.layout.images,
+		tint: state.tints.get( key ),
+		uv: state.uvs.get( key ) ?? null,
+		control,
+		id: state.ids.get( key ),
+		label: state.labels.get( key ),
+		override,
+		checked: state.checked.get( key ) === true,
+		gauge: state.gauges.get( key ) ?? 0,
+		animationFrame: state.frames.get( key ) ?? FIRST_ANIMATION_FRAME,
+		overlay: state.overlays.get( key ),
+		ownerText: state.texts.get( key ),
+		lookup: state.text,
+		ellipsis: state.ellipsis.has( key )
 	};
+}
+
+/*
+================
+controlText
+
+The owner's text for the control, else its authored text through the
+caller's lookup. The authored text is the Korean archive copy.
+================
+*/
+function controlText( draw: ControlDraw ): string {
+	const control = draw.control;
+	if ( draw.ownerText !== undefined && draw.ownerText !== null ) return draw.ownerText;
+	if ( control.textKey && draw.lookup ) return draw.lookup( control.textKey, control.text );
+	return control.text;
+}
+
+/*
+================
+hitControl
+
+The click control for one armed control; the owner's label rides along
+only when it set one.
+================
+*/
+function hitControl( draw: ControlDraw, selected?: boolean ): UiControl {
+	const id = draw.id!;
+	const label = typeof draw.label === "string" && draw.label !== "" ? draw.label : id;
+	return { id, label, rect: draw.rect, kind: "button" as const, ...(selected === undefined ? {} : { selected }) };
+}
+
+/*
+================
+pushHit
+
+Arms the control's click when the owner gave it an interaction id.
+================
+*/
+function pushHit( draw: ControlDraw, selected?: boolean ) {
+	if ( draw.id ) draw.frame.controls.push( hitControl( draw, selected ) );
+}
+
+/*
+================
+drawFrameRing
+
+A root, window or frame control's nine-piece ring. The ring never fills
+its interior: a framed root window lays the same flat body the authored
+windows do (frame.ts windowChrome) under it. Returns whether a ring drew.
+================
+*/
+function drawFrameRing( draw: ControlDraw ): boolean {
+	// resLayoutFramePrefix drops the closing ".png"; with it kept, the
+	// ring's quads named "mframe_wnd_.pngleft_up.png" (#4417).
+	const frame = draw.frame, r = draw.rect, control = draw.control;
+	const prefix = resLayoutFramePrefix( control.frame, draw.images );
+	if ( !prefix ) return false;
+	frame.paths.push( ...resLayoutFrameParts( control.frame, draw.images ) );
+	if ( control.parent === null && r[2] > 0 && r[3] > 0 ) {
+		frame.quads.push( { rect: r, color: RES_LAYOUT_WINDOW_BODY, texture: "", uv: FULL_UV, clip: frame.full } );
+	}
+	const sizes = frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) );
+	frame.quads.push( ...frameRing( r, prefix, sizes, frame.full ) );
+	return true;
+}
+
+/*
+================
+drawFramed
+
+Root, window and frame controls: the ring, else the unframed root
+texture, then a window's caption (the owner replaces the authored one
+with setText on the window's key).
+================
+*/
+function drawFramed( draw: ControlDraw ) {
+	const control = draw.control, r = draw.rect, frame = draw.frame;
+	const ringed = drawFrameRing( draw );
+	if ( !ringed && control.texture ) drawRootTexture( { ...draw, stem: control.texture } );
+	const caption = controlText( draw );
+	if ( control.type !== RES_LAYOUT_TYPE_WINDOW || !caption ) return;
+	const box: UiRect = [ r[0] + CAPTION_INSET_X, r[1] + CAPTION_INSET_Y, r[2] - 2 * CAPTION_INSET_X, CAPTION_HEIGHT ];
+	frame.quads.push( ...frame.text.quads( caption.trim(), box, frame.full, frame.white, CAPTION_ALIGN ) );
+}
+
+/*
+================
+drawStatic
+
+CNIFStatic: the text in the owner's tint, else the authored colour.
+Port-only, not native (v1.696 interface, #5118): a later CNIFStatic
+draws its texture under its text.
+================
+*/
+function drawStatic( draw: ControlDraw ) {
+	if ( draw.images?.root === RES_LAYOUT_V1696_IMAGE_ROOT ) {
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
+	}
+	const value = controlText( draw );
+	if ( !value ) return;
+	const color = draw.tint ?? controlColor( draw.control.color );
+	const overflow = draw.ellipsis ? { overflow: "ellipsis" as const } : {};
+	draw.frame.quads.push(
+		...draw.frame.text.quads( value, draw.rect, draw.frame.full, color, { ...STATIC_ALIGN, ...overflow } )
+	);
+}
+
+/*
+================
+drawTile
+
+A tile's art is authored in the record's frame slot (the importer reads
+the two slots apart, scripts/vsro/res_ui_layout.py); the texture slot is
+the fallback. A tile with no art in either draws nothing: naming "" for
+loading would hold the whole window unadmitted, since an empty path
+never becomes resident (frameDraw.unloadedImages).
+================
+*/
+function drawTile( draw: ControlDraw ) {
+	const frame = draw.frame;
+	const path = resLayoutImagePath( draw.control.frame || draw.control.texture, draw.images );
+	if ( !path ) return;
+	frame.paths.push( path );
+	frame.quads.push( ...normalTile( draw.rect, path, frame.resources.size( path ), frame.full ) );
+}
+
+/*
+================
+drawButton
+
+The owner's state overlay wins; otherwise the frame's press and hover
+on this control's id pick the face.
+================
+*/
+function drawButton( draw: ControlDraw ) {
+	const frame = draw.frame, id = draw.id;
+	const pressed = draw.overlay?.press ?? (frame.pressed === id && id !== undefined);
+	const focused = draw.overlay?.focus ?? (!!id && frame.hover === id);
+	const stem = draw.override ? draw.override : draw.control.texture;
+	const face = pressed ? BUTTON_PRESS_FACE : focused ? BUTTON_FOCUS_FACE : "";
+	layoutImage( frame, draw.rect, buttonFacePath( stem, face, draw.images ), draw.tint, draw.uv );
+	pushHit( draw );
+}
+
+/*
+================
+drawCheckBox
+
+A checked box draws its "_on" art; an unchecked one its own.
+================
+*/
+function drawCheckBox( draw: ControlDraw ) {
+	const stem = draw.override ? draw.override : draw.control.texture;
+	const art = draw.checked ? stem.replace( CHECK_OFF_FACE, CHECK_ON_FACE ) : stem;
+	if ( draw.checked || stem ) {
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( art, draw.images ), draw.tint, draw.uv );
+	}
+	pushHit( draw, draw.checked );
+}
+
+/*
+================
+drawWnd
+
+A child CNIFWnd that names a frame draws its ring; one that names none
+draws its texture as one image.
+================
+*/
+function drawWnd( draw: ControlDraw ) {
+	if ( !draw.control.frame ) {
+		drawPlain( draw );
+		return;
+	}
+	drawWndFrame( draw.frame, draw.rect, draw.control.frame, draw.images );
+	pushHit( draw );
+}
+
+/*
+================
+drawPlain
+
+Slot, scrollbar and unrecognised controls: their own art (a slot's
+children draw immediately after their parent in the window's order).
+================
+*/
+function drawPlain( draw: ControlDraw ) {
+	if ( draw.stem ) {
+		layoutImage( draw.frame, draw.rect, resLayoutImagePath( draw.stem, draw.images ), draw.tint, draw.uv );
+	}
+	pushHit( draw );
+}
+
+/*
+================
+drawControl
+
+One control (and nothing else; the window draws children by key order),
+by its .2dt class (the type table at the top of the file).
+================
+*/
+function drawControl( draw: ControlDraw ) {
+	const type = draw.control.type;
+	if ( draw.control.parent === null || type === RES_LAYOUT_TYPE_WINDOW || type === RES_LAYOUT_TYPE_FRAME ) {
+		drawFramed( draw );
+		return;
+	}
+	switch ( type ) {
+		case RES_LAYOUT_TYPE_TEXT:
+			return drawStatic( draw );
+		case RES_LAYOUT_TYPE_TILE:
+			return drawTile( draw );
+		case RES_LAYOUT_TYPE_BUTTON:
+			return drawButton( draw );
+		case RES_LAYOUT_TYPE_CHECKBOX:
+			return drawCheckBox( draw );
+		case RES_LAYOUT_TYPE_GAUGE:
+			drawGauge( draw, draw.gauge );
+			return pushHit( draw );
+		case RES_LAYOUT_TYPE_BAR:
+			drawBar( draw );
+			return pushHit( draw );
+		case RES_LAYOUT_TYPE_TAB:
+		case RES_LAYOUT_TYPE_RADIO:
+			drawFace( draw, draw.checked );
+			return pushHit( draw, draw.checked );
+		case RES_LAYOUT_TYPE_ANIMATION:
+			drawAnimation( draw, draw.animationFrame );
+			return pushHit( draw );
+		case RES_LAYOUT_TYPE_WND:
+			return drawWnd( draw );
+		default:
+			return drawPlain( draw );
+	}
+}
+
+/*
+================
+drawWindow
+
+Every visible control in the layout's order.
+================
+*/
+function drawWindow( state: WindowState, frame: UiFrame, ox: number, oy: number ) {
+	for ( const key of state.layout.order ) {
+		const control = state.layout.controls[key]!;
+		if ( !isVisible( state, control ) ) continue;
+		drawControl( controlDraw( state, frame, control, ox, oy ) );
+	}
+}
+
+/*
+================
+createResLayoutWindow
+
+The window's methods only write its state; drawing reads it.
+================
+*/
+export function createResLayoutWindow(
+	layout: ResLayout,
+	options?: { readonly text?: TextLookup; }
+): ResLayoutWindow {
+	const state = newWindowState( layout, options?.text );
 	return {
 		layout,
 		show( key, visibleFlag = true ) {
-			hidden.set( key, !visibleFlag );
+			state.hidden.set( key, !visibleFlag );
 		},
 		hide( key ) {
-			hidden.set( key, true );
+			state.hidden.set( key, true );
 		},
 		setText( key, text ) {
-			texts.set( key, text );
+			state.texts.set( key, text );
 		},
 		setTint( key, color ) {
-			tints.set( key, color );
+			state.tints.set( key, color );
 		},
 		setImage( key, texture ) {
-			images.set( key, texture );
+			state.images.set( key, texture );
 		},
 		setStates( key, states ) {
-			stateOverlay.set( key, states );
+			state.overlays.set( key, states );
 		},
 		setChecked( key, checked ) {
-			checkedState.set( key, checked );
+			state.checked.set( key, checked );
 		},
 		setGauge( key, ratio ) {
-			gauges.set( key, ratio );
+			state.gauges.set( key, ratio );
 		},
 		setFrame( key, n ) {
-			frames.set( key, n );
+			state.frames.set( key, n );
 		},
 		setId( key, id ) {
-			ids.set( key, id );
+			state.ids.set( key, id );
 		},
 		setLabel( key, label ) {
-			labels.set( key, label );
+			state.labels.set( key, label );
 		},
 		setShift( key, dx, dy ) {
-			shifts.set( key, [ dx, dy ] );
+			state.shifts.set( key, [ dx, dy ] );
 		},
 		setEllipsis( key, flag ) {
-			if ( flag ) ellipsis.add( key );
-			else ellipsis.delete( key );
+			if ( flag ) state.ellipsis.add( key );
+			else state.ellipsis.delete( key );
 		},
 		setRect( key, rect ) {
-			rects.set( key, [ rect[0], rect[1], rect[2], rect[3] ] );
+			state.rects.set( key, [ rect[0], rect[1], rect[2], rect[3] ] );
 		},
 		control( key ) {
 			return layout.controls[key];
 		},
 		draw( frame, ox, oy ) {
-			for ( const key of layout.order ) {
-				const control = layout.controls[key]!;
-				if ( !visible( control ) ) continue;
-				drawControl( frame, control, ox, oy );
-			}
+			drawWindow( state, frame, ox, oy );
 		}
 	};
 }
@@ -547,7 +748,8 @@ The authored ARGB u32 to the frame's own channel order.
 ================
 */
 function controlColor( color: number ): UiQuad["color"] {
-	return [ (color >>> 16 & 255) / 255, (color >>> 8 & 255) / 255, (color & 255) / 255, (color >>> 24 & 255) / 255 ];
+	const channel = ( shift: number ) => (color >>> shift & CHANNEL_MAX) / CHANNEL_MAX;
+	return [ channel( RED_SHIFT ), channel( GREEN_SHIFT ), channel( BLUE_SHIFT ), channel( ALPHA_SHIFT ) ];
 }
 
 /*
@@ -558,9 +760,9 @@ A button's art with the requested face, or its authored base when no
 face exists (one face is the base art itself).
 ================
 */
-function buttonFacePath( stem: string, face: "" | "_focus" | "_press", root: string ): string {
+function buttonFacePath( stem: string, face: ButtonFace, images: ResLayoutImages | null ): string {
 	if ( !stem ) return "";
-	if ( !face ) return resLayoutImagePath( stem, root );
-	const cleaned = stem.toLowerCase().replace( /\.ddj$/, "" ).replace( /\.png$/, "" );
-	return resLayoutImagePath( cleaned + face + ".png", root );
+	if ( !face ) return resLayoutImagePath( stem, images );
+	const cleaned = stem.toLowerCase().replace( DDJ_SUFFIX_PATTERN, "" ).replace( PNG_SUFFIX_PATTERN, "" );
+	return resLayoutImagePath( cleaned + face + PNG_SUFFIX, images );
 }

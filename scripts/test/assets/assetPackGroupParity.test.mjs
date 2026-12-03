@@ -103,6 +103,12 @@ const FIXTURE_FILES = [
 	"assets/images/Particles_extracted/textures/spark.png",
 	"assets/world/constantinople/object-textures/wall.texture",
 	"assets/texture-variants/astc/world/constantinople/object-textures/wall.texture",
+	// The off-by-default v1.696 interface option's roots (#5148).
+	"assets/images/v1696/interface/frame/tile.png",
+	"assets/data/res-ui-v1696/index.json",
+	"assets/cif/layouts-v1696/ginterface.json",
+	"assets/cif/layouts-v1696/ginterface.json.gz",
+	"assets/data/v1696-text/textuisystem.json",
 	"assets/char/vat/crowd.bin",
 	"assets/char/vat/crowd.json",
 	"assets/npc/vat/npc.bin",
@@ -126,6 +132,14 @@ const FIXTURE_FILES = [
 ];
 
 const UI_PRELOAD_PATHS = [ "/assets/ui/preload.png" ];
+// The v1.696 group: its image, then its JSON with a .json.gz standing in
+// for its source, and nothing of it in game-images or game-data.
+const V1696_INTERFACE_PATHS = [
+	"/assets/images/v1696/interface/frame/tile.png",
+	"/assets/cif/layouts-v1696/ginterface.json.gz",
+	"/assets/data/res-ui-v1696/index.json",
+	"/assets/data/v1696-text/textuisystem.json"
+];
 const MINIMAP_TILE_PATHS = [ "/assets/images/minimap/tile0.png" ];
 
 let fixtureRoot;
@@ -169,6 +183,7 @@ function expectedGroups( { outdoorFiles } ) {
 			load: "lazy",
 			files: [ "/assets/texture-variants/astc/world/constantinople/object-textures/wall.texture" ]
 		},
+		{ name: "v1696-interface", load: "lazy", files: V1696_INTERFACE_PATHS },
 		{
 			name: "game-data",
 			load: "startup",
