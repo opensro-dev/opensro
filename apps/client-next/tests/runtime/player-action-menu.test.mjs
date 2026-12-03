@@ -32,7 +32,7 @@ test("only another living player is ever offered a menu", () => {
 	assert.deepEqual( playerActionEntries( { ...NEAR, isSelf: true } ), [] );
 	assert.deepEqual( playerActionEntries( { ...NEAR, alive: false } ), [] );
 	assert.deepEqual( playerActionEntries( NEAR ), [ "whisper", "exchange", "party", "friend", "trace" ] );
-} );
+});
 
 test("exchange and party invite follow the server's own ranges", () => {
 	// Exchange: strictly under 320 (action/exchange.go's exchangeReach).
@@ -46,14 +46,14 @@ test("exchange and party invite follow the server's own ranges", () => {
 		playerActionEntries( { ...NEAR, distance: 5000 } ),
 		[ "whisper", "friend", "trace" ]
 	);
-} );
+});
 
 test("a party member needs no invite and a friend no second request", () => {
 	assert.ok( !playerActionEntries( { ...NEAR, inMyParty: true } ).includes( "party" ) );
 	assert.ok( playerActionEntries( { ...NEAR, inMyParty: true } ).includes( "exchange" ) );
 	assert.ok( !playerActionEntries( { ...NEAR, isFriend: true } ).includes( "friend" ) );
 	assert.ok( playerActionEntries( { ...NEAR, isFriend: true } ).includes( "trace" ) );
-} );
+});
 
 test("the plate stays on screen and grows one row per entry", () => {
 	const one = playerActionMenuRect( 10, 10, 1, 1600, 900 );
@@ -63,7 +63,7 @@ test("the plate stays on screen and grows one row per entry", () => {
 	const corner = playerActionMenuRect( 1599, 899, 5, 1600, 900 );
 	assert.equal( corner[0] + corner[2], 1600 );
 	assert.equal( corner[1] + corner[3], 900 );
-} );
+});
 
 test("a drag never opens the menu; a stationary press does", () => {
 	const press = createPlayerActionPress();
@@ -78,7 +78,7 @@ test("a drag never opens the menu; a stationary press does", () => {
 	press.down( 100, 100 );
 	press.cancel();
 	assert.equal( press.release( 100, 100 ), false, "a cancelled press stays cancelled" );
-} );
+});
 
 /*
 ================
@@ -166,7 +166,7 @@ test("the row opens the default interface's menu and every entry sends its nativ
 	} finally {
 		f.dispose();
 	}
-} );
+});
 
 test("a far player loses the ranged entries; a party member and a friend lose theirs", () => {
 	/** @type {any[]} */
@@ -217,7 +217,7 @@ test("a far player loses the ranged entries; a party member and a friend lose th
 	} finally {
 		g.dispose();
 	}
-} );
+});
 
 test("with the row off the pick opens nothing in the default interface", () => {
 	/** @type {any[]} */
@@ -234,4 +234,4 @@ test("with the row off the pick opens nothing in the default interface", () => {
 	} finally {
 		f.dispose();
 	}
-} );
+});

@@ -166,6 +166,7 @@
 		"pet-seals.test.mjs",
 		"picture-clip.test.mjs",
 		"pk-status.test.mjs",
+		"player-action-menu.test.mjs",
 		"pml-layout.test.mjs",
 		"pml-message-text.test.mjs",
 		"pose-dirty.test.mjs",
