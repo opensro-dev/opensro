@@ -83,7 +83,7 @@ export async function retailMinimapArt( tiles, tree = buildGameTree() ) {
 	let retailCount = 0;
 	for ( const directory of MISSION_MINIMAP_SOURCE_DIRECTORIES ) {
 		const folder = `Media/${directory}`;
-		for ( const file of (await tree.files( folder )).filter( name => /\.ddj$/i.test( name ) ) ) {
+		for ( const file of tree.files( folder ).filter( name => /\.ddj$/i.test( name ) ) ) {
 			retailCount++;
 			native.add(
 				`/assets/images/Media_extracted/${directory}/${
@@ -178,7 +178,7 @@ async function listConvertedMinimapImages( directoryName ) {
 	const tree = buildGameTree();
 	const folder = `Media/${directoryName}`;
 	const publicDirectory = `/assets/images/Media_extracted/${directoryName}`;
-	const entries = (await tree.files( folder ).catch( () => [] )).filter( name => /\.ddj$/i.test( name ) );
+	const entries = tree.files( folder ).filter( name => /\.ddj$/i.test( name ) );
 	if ( entries.length === 0 && directoryName === "minimap" ) {
 		throw new Error( `The archives hold no minimap images under ${folder}` );
 	}
