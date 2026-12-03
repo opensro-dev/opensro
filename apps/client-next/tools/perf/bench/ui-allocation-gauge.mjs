@@ -52,11 +52,32 @@ const ROUNDS = 5;
 export const SLACK_RATIO = 0.10;
 export const SLACK_BYTES = 4096;
 
-// Scenes the gauge steps: a name and the fixture-state edit that opens
-// it. The world HUD is the fixture's resting state.
+// Frames a scene may step while it opens, so its assets arrive before the
+// warm-up: the v1.696 HUD admits its layouts only once every file settled.
+const OPEN_FRAMES = 60;
+
+// Scenes the gauge steps: a name and the fixture edit that opens it. The
+// world HUD is the fixture's resting state. Port-only, not native (#5118):
+// world-hud-v1696 is the same HUD with the v1.696 interface option on.
 export const SCENES = [
-	{ name: "world-hud", open: state => state }
+	{ name: "world-hud", open: ( state, _fixture ) => state },
+	{ name: "world-hud-v1696", open: openV1696Hud }
 ];
+
+/*
+================
+openV1696Hud
+
+Turns the v1.696 interface option on and steps the fixture until the
+later HUD's layouts and art have been taken, on a clock that stays
+before the warm-up's first frame (1000 ms).
+================
+*/
+function openV1696Hud( state, fixture ) {
+	fixture.ui.event( { kind: "experimental-preferences", value: { v1696Interface: true } } );
+	for ( let i = 0; i < OPEN_FRAMES; i++ ) fixture.ui.step( state, i * 16 );
+	return state;
+}
 
 /*
 ================
@@ -126,7 +147,7 @@ async function measureScene( scene ) {
 	const { uiFixture } = await import( "../../../tests/helpers/ui-fixture.mjs" );
 	const fixture = uiFixture();
 	try {
-		const state = scene.open( fixture.state );
+		const state = scene.open( fixture.state, fixture );
 		let now = 1000;
 		const step = () => fixture.ui.step( state, now += 16 );
 		for ( let i = 0; i < WARMUP_FRAMES; i++ ) step();
