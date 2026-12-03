@@ -19,7 +19,6 @@ package action
 import (
 	"sort"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
@@ -130,10 +129,22 @@ func (rt *Runtime) FortressRosterFrames(division string, c *enterworld.Character
 	if snapshot == nil {
 		return nil
 	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(snapshot)).Definition())
-	if !ok {
+	return rt.fortressRosterFramesFor(division, entrantOf(snapshot))
+}
+
+/*
+================
+fortressRosterFramesFor
+
+FortressRosterFrames for an entrant read by the caller, with the division
+lock held.
+================
+*/
+func (rt *Runtime) fortressRosterFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || rt.Monsters == nil {
 		return nil
 	}
+	definition := entrant.world
 	fortressID, ok := rt.Fortresses.ForWorld(definition)
 	if !ok {
 		return nil

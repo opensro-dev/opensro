@@ -64,11 +64,29 @@ func (rt *Runtime) FortressBattleFrames(division string, c *enterworld.Character
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	snapshot := rt.characterSnapshot(division, c)
-	id, ok := rt.activeBattleFortress(division, snapshot)
+	if snapshot == nil {
+		return nil
+	}
+	return rt.fortressBattleFramesFor(division, entrantOf(snapshot))
+}
+
+/*
+================
+fortressBattleFramesFor
+
+FortressBattleFrames for an entrant read by the caller, with the division
+lock held.
+================
+*/
+func (rt *Runtime) fortressBattleFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || !rt.Fortresses.WarActive(division) {
+		return nil
+	}
+	id, ok := rt.Fortresses.ForWorld(entrant.world)
 	if !ok {
 		return nil
 	}
-	row, ok := rt.Fortresses.BattleRecord(division, id, c.ID)
+	row, ok := rt.Fortresses.BattleRecord(division, id, entrant.id)
 	if !ok {
 		return nil
 	}

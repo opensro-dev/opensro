@@ -337,7 +337,8 @@ At the war's beginning (five seconds in) the kept occupying guild hears
 the fortress list and the war-guild registry together: the registry
 changed hands' worth of meaning at the war's start, and a client still
 holding the login set would rate the attackers as defenders. Everyone
-else is sent to the town gate and hears neither.
+else is sent to the town gate and hears only the list its re-entry
+carries, never the registry.
 ================
 */
 func TestWarBeginSendsTheRegistryToTheKeptHolder(t *testing.T) {
@@ -377,8 +378,10 @@ func TestWarBeginSendsTheRegistryToTheKeptHolder(t *testing.T) {
 	if c.World.PackedInstance == nil {
 		t.Fatal("the kept holder was sent away")
 	}
-	if len(heard[attacker.Name]) != 0 {
-		t.Fatalf("the attacker heard %x", heard[attacker.Name])
+	// The expelled attacker's re-entry carries the list, as every world
+	// entry does, but never the defenders' registry.
+	if got := heard[attacker.Name]; !bytes.Equal(got, []byte{0}) {
+		t.Fatalf("the attacker heard %x, want only its re-entry's list", got)
 	}
 	inField(t, rt, attacker, "the war's beginning")
 }
