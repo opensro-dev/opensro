@@ -93,7 +93,9 @@ type NestRow struct {
 	RespawnDelayMinSec int
 	RespawnDelayMaxSec int
 	Respawn            bool
-	// Aggressive is btAggressType == 0. Type 1 is passive.
+	// Aggressive is the activation's latched sight aggression, derived
+	// from the row's AggressType by SightAggressive (types 0 and 3, plus
+	// a type-2 row whose per-activation roll landed). Type 1 is passive.
 	Aggressive bool
 	SightRange float64
 	// Raw reference-tactics +90 bits. Aggressive is a different native field;

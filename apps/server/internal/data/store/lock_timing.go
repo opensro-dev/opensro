@@ -30,6 +30,9 @@ label and phases are kept only when it sets a new maximum.
 package store
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,13 +49,21 @@ The store's lock: a sync.RWMutex that records each reader's wait and each
 writer's wait and hold, and how many readers are waiting right now.
 heldSince is written by the writer that holds the lock, so it needs no
 lock of its own. clock is nil in production (time.Now); a test sets it
-before any door runs, to drive the durations without sleeping.
+before any door runs, to drive the durations without sleeping. It also
+refuses re-entry: an acquire that finds its own door on the caller's
+stack panics instead of deadlocking (checkReentry, #5177).
 ================
 */
 type timedRWMutex struct {
-	mu             sync.RWMutex
-	clock          func() time.Time
-	heldSince      time.Time
+	mu        sync.RWMutex
+	clock     func() time.Time
+	heldSince time.Time
+	// writerHeld and writerPC say who holds the write door:
+	// writerPC is a return address inside the door method that
+	// took the lock, resolved to a name only when an acquisition
+	// fails and re-entry is on the table (checkReentry).
+	writerHeld     atomic.Bool
+	writerPC       atomic.Uintptr
 	readersWaiting atomic.Int64
 	readWait       latency.Live
 	writeWait      latency.Live
@@ -84,12 +95,15 @@ func (m *timedRWMutex) Lock() {
 	// the timed path below; writers were already serialized with
 	// no order between them promised.
 	if m.mu.TryLock() {
+		m.noteWriter()
 		m.heldSince = m.now()
 		m.writeWait.Add(0)
 		return
 	}
+	m.checkReentry()
 	start := m.now()
 	m.mu.Lock()
+	m.noteWriter()
 	m.heldSince = m.now()
 	m.writeWait.Add(m.heldSince.Sub(start))
 }
@@ -101,6 +115,8 @@ timedRWMutex.Unlock
 */
 func (m *timedRWMutex) Unlock() {
 	held := m.now().Sub(m.heldSince)
+	m.writerPC.Store(0)
+	m.writerHeld.Store(false)
 	m.mu.Unlock()
 	m.writeHold.Add(held)
 }
@@ -120,6 +136,7 @@ func (m *timedRWMutex) RLock() {
 		m.readWait.Add(0)
 		return
 	}
+	m.checkReentry()
 	start := m.now()
 	m.readersWaiting.Add(1)
 	m.mu.RLock()
@@ -134,6 +151,99 @@ timedRWMutex.RUnlock
 */
 func (m *timedRWMutex) RUnlock() {
 	m.mu.RUnlock()
+}
+
+/*
+================
+timedRWMutex.noteWriter
+
+Records who holds the write door, for checkReentry: the return
+address of the frame that took the lock (two frames up from here:
+this helper, then Lock, then the door). Only the writer is
+recorded - readers are many, and the fatal re-entries of the
+11-29 class (#4883) all ask again while a writer holds. Two
+atomic stores on the write acquire; names resolve only on the
+contended path, when an acquire has already failed.
+================
+*/
+func (m *timedRWMutex) noteWriter() {
+	// Callers, not Caller: Caller resolves the frame's file and
+	// line on every acquire, which cost more than the lock itself
+	// in BenchmarkTimedRWMutexWrite. A raw PC capture is a stack
+	// scan; the name resolves only in checkReentry, on a failed
+	// try. Three frames up: Callers, this helper, Lock - the door.
+	var pcs [1]uintptr
+	if runtime.Callers(3, pcs[:]) == 0 {
+		return
+	}
+	m.writerPC.Store(pcs[0])
+	m.writerHeld.Store(true)
+}
+
+/*
+================
+timedRWMutex.checkReentry
+
+The not-reentrant rule, enforced (#5177). A failed try while a
+writer holds is usually ordinary contention: another goroutine's
+door, waited out below. The tell is the caller's own stack. The
+first frame above the lock is the acquiring method - in ordinary
+contention that frame IS the recorded door (a second goroutine
+inside the same door, waiting its turn), and the door appears
+nowhere deeper. When the recorded door's function appears deeper
+than the acquiring frame, this goroutine is the holder asking
+for its own lock again: the shape that froze the world for 30 s
+at a time on 2026-11-29, because sync.RWMutex does not re-enter
+and only the stall watchdog noticed. That acquire panics at
+once, naming the method that re-entered and the door it is
+inside. No deeper door frame: the wait is real and the caller
+blocks as before. This runs only on a failed try, so the
+uncontended path pays nothing; frames compare as *Func pointers
+and no name resolves unless the panic fires.
+================
+*/
+func (m *timedRWMutex) checkReentry() {
+	if !m.writerHeld.Load() {
+		return
+	}
+	pc := m.writerPC.Load()
+	if pc == 0 {
+		return
+	}
+	holder := runtime.FuncForPC(pc)
+	if holder == nil {
+		return
+	}
+	var pcs [64]uintptr
+	n := runtime.Callers(3, pcs[:])
+	// pcs[0] is the acquiring frame itself; the door condemns
+	// only deeper than it. FuncForPC on a captured PC names the
+	// function holding that frame's return address - a door is
+	// never inlined into its caller, so its frame is a physical
+	// one and the pointer compare is exact.
+	for i := 1; i < n; i++ {
+		if runtime.FuncForPC(pcs[i]) == holder {
+			acquirer, _ := runtime.CallersFrames(pcs[:n]).Next()
+			panic(fmt.Sprintf("store: %s re-entered the store inside door %s: the store lock is not reentrant; call the locked variant or move the call outside the door",
+				shortDoorName(acquirer.Function), shortDoorName(holder.Name())))
+		}
+	}
+}
+
+/*
+================
+shortDoorName
+
+A door's name for the re-entry panic: the module path and the
+receiver syntax go, Store.Method stays.
+================
+*/
+func shortDoorName(full string) string {
+	if i := strings.LastIndex(full, "/"); i >= 0 {
+		full = full[i+1:]
+	}
+	full = strings.TrimPrefix(full, "store.")
+	return strings.Replace(full, "(*Store).", "Store.", 1)
 }
 
 // The commit phases, in the order they run; total covers the attempt.

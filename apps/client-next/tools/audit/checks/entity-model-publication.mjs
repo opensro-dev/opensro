@@ -7,7 +7,8 @@ Run by the BSR audit (pnpm audit:bsr --verify; --packed reads the packs).
 For every model of the npc and itemdrop manifests:
 
 - an NPC keeps its identity and its resource's clips in the animation
-  catalog;
+  catalog, unless it is original port content: the catalog joins native
+  BSR animation-set records, which a port-only model has none of (#5186);
 - every GLB it names (the model and its material variants) decodes with
   the worker's model decoder, every animation channel finite;
 - every clip an animation binding names is in the delivered GLB;
@@ -20,6 +21,7 @@ temp/artifacts/bsr-parity/model-publication-<loose|packed>.json.
 
 ===========================================================================
 */
+import { CROW_EGG_BSR } from "../../../../../scripts/build/char/crowEgg.mjs";
 import { npcManifestModels } from "../../../../../scripts/build/shared/npcManifest.mjs";
 import { readPackedAssetBytesSync, readPublishedAssetBytesSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 import { loadClientModule, reportFolder, sha256, writeReport } from "../harness.mjs";
@@ -28,6 +30,9 @@ const DECODER = "src/engine/runtime/assets/worker/model/model.ts";
 const CATALOG = "/assets/npc/animation-catalog.json";
 const DOMAINS = [ "npc", "itemdrop" ];
 const PACKED = process.argv.includes( "--packed" );
+// Port-only NPC resources: original models the bake appends with no native
+// BSR animation set, so the retail animation catalog never lists them.
+const PORT_ONLY_RESOURCES = new Set( [ CROW_EGG_BSR ] );
 
 /*
 ================
@@ -51,9 +56,11 @@ function read( url ) {
 checkCatalog
 
 An NPC row keeps its identity and its resource's clips in the catalog.
+A port-only resource is not a native record and is not in it.
 ================
 */
 function checkCatalog( catalog, key, row ) {
+	if ( PORT_ONLY_RESOURCES.has( row.bsr ) ) return;
 	if ( Number.isInteger( row.refObjId ) && catalog.models[key]?.refObjId !== row.refObjId ) {
 		throw Error( "Animation catalog lost model identity" );
 	}

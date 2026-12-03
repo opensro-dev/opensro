@@ -27,7 +27,7 @@ test("requests are opt-in, index-driven, and cancel on disposal", () => {
 	});
 	const resUi = { name: "minimap" };
 	const layouts = /** @type {any} */ ({
-		request: ( set, name ) => admitted.push( [ set, name ] ),
+		request: ( set, name, images ) => admitted.push( [ set, name, images ] ),
 		take: ( set, name ) => name === "minimap" ? resUi : null
 	});
 	const owner = createV1696Resources( assets, "https://example.test", layouts );
@@ -38,12 +38,15 @@ test("requests are opt-in, index-driven, and cancel on disposal", () => {
 	assert.equal( owner.hud(), null );
 	const bytes = value => ({ kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( value ) ) });
 	pending.set( 1, bytes( { KEY: "English", BAD: 7 } ) );
-	pending.set( 2, bytes( { layouts: [ "minimap" ] } ) );
+	pending.set( 2, bytes( { layouts: [ "minimap" ], shared: [ "interface/minimap/mm_alpha" ] } ) );
 	for ( let id = 3; id <= requests.length; id++ ) pending.set( id, { kind: "error" } );
 	const sections = (nativeWindowSections( "ginterface" ) ?? []).map( name => ({ name, nodes: [] }) );
 	pending.set( 3, bytes( { controlsByName: {}, sections } ) );
 	owner.step( false );
-	assert.deepEqual( admitted, [ [ "res-ui-v1696", "minimap" ] ] );
+	assert.deepEqual( admitted.map( ( [set, name] ) => [ set, name ] ), [ [ "res-ui-v1696", "minimap" ] ] );
+	// The index's shared stems ride with the request (#5148).
+	assert.equal( admitted[0][2].root, "/assets/images/v1696/" );
+	assert.deepEqual( [ ...admitted[0][2].shared ], [ "interface/minimap/mm_alpha" ] );
 	assert.equal( owner.text( "KEY" ), "English" );
 	assert.equal( owner.text( "BAD" ), null );
 	assert.deepEqual( owner.hud()?.layouts.ginterface, {} );

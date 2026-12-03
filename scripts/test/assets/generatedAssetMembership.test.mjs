@@ -36,6 +36,7 @@ import { resolveIndexRows } from "../../build/assetPackAliases.mjs";
 import { collectPackGarbage } from "../../build/assetPackGarbage.mjs";
 import {
 	collectDedicatedModelGroups,
+	isV1696InterfaceAsset,
 	REQUIRED_RUNTIME_TEXT_ASSETS,
 	requireRuntimeTextAssets
 } from "../../build/assetPackOwnership.mjs";
@@ -559,6 +560,7 @@ function expectedPackGroup( publicPath, uiPreloadImages ) {
 	const lowerPath = publicPath.toLowerCase();
 	if ( REQUIRED_RUNTIME_TEXT_ASSETS.includes( lowerPath ) ) return "game-data";
 	if ( lowerPath.startsWith( "/assets/texture-variants/astc/" ) ) return "texture-variants-astc";
+	if ( isV1696InterfaceAsset( lowerPath ) ) return "v1696-interface";
 
 	if ( uiPreloadImages.has( lowerPath ) ) {
 		return "native-ui";
