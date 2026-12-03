@@ -44,6 +44,16 @@ What a source authors, and what the engine does with it:
 	          characters but places only Jangan's. Hotan's official
 	          stands in Hotan town, outside the fortress regions. The
 	          marker names the rows it appended, as Arabia's standings.
+	skills    the structures' default skills, by codename: a later id
+	          is another skill in v1.150 (v1.188's fort stone aura
+	          30252 is v1.150's SKILL_MALL_PET_SKILL_COLD_136; the
+	          native aura is 25042, #5320). Every skill must exist in
+	          the shipped tables; the fortress adds none.
+	summons   the source's siegefortressguard.txt rows for the
+	          fortress (what its tablets and guard scrolls may raise),
+	          in the native ids of the same codenames. v1.150 lists
+	          Jangan's alone, and the server refuses every other
+	          fortress's summons 0x18E7 without them (#5320).
 
 ===========================================================================
 """
@@ -68,6 +78,7 @@ from core import game_tree
 from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
+from core import skilldata_enc
 
 # The archives the fortress's files land in.
 DATA = "Data"
@@ -76,6 +87,12 @@ MEDIA = "Media"
 ZONE_TABLE = "eventzonedata.txt"
 SIEGE_TABLE = "siegefortress.txt"
 MAPINFO_TABLE = "worldmap_mapinfo.txt"
+# The per-fortress summon list: Service, fortress id, monster id.
+SUMMON_TABLE = "siegefortressguard.txt"
+# siegefortress.txt's fortress id column.
+FORTRESS_ID_COLUMN = 1
+# skilldata's codename column.
+SKILL_CODE_COLUMN = 3
 LOCALINFO_TABLE = "worldmap_localinfo.txt"
 # The source's object placements (navmesh/objectstring.ifo in Data.pk2),
 # their file signature and text encoding.
@@ -350,6 +367,9 @@ def remove_owned(spec, variant, prior):
 	sky.keep_rows(variant, ZONE_TABLE, lambda row: len(row) <= 1 or row[1] not in zone_ids)
 	if prior.get("fortressRow"):
 		sky.keep_rows(variant, SIEGE_TABLE, lambda row: len(row) <= 2 or row[2] != spec.fortress_code)
+	if prior.get("summonFortress"):
+		summon_fortress = str(prior["summonFortress"])
+		sky.keep_rows(variant, SUMMON_TABLE, lambda row: len(row) <= 1 or row[1] != summon_fortress)
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -460,6 +480,7 @@ def write_provisional(spec, variant, prior, source, sectors):
 		"characters": prior.get("characters", {}),
 		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
 		"fortressRow": True,
+		"summonFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
 		"regions": sorted(source["regions"]),
 		"nameSymbols": prior.get("nameSymbols", []),
 		"npcStandings": prior.get("npcStandings", []),
@@ -485,17 +506,21 @@ def page_ids(source):
 # stage_characters
 #
 # The characters the shipped tables lack, converted to the v1.150
-# layout (the conversion gives a structure the skills its shipped twin
-# carries, so no skill shard joins). The shipped rows carry the same
+# layout, their skills moved onto the shipped ids (native_skill_ids),
+# so no skill shard joins. The shipped rows carry the same
 # codenames and identities as the later ones, so the codename test is
 # the identity test. Returns (the converted rows by codename, the
 # shipped rows).
 # ================
-def stage_characters(spec, variant, source, prior):
+def stage_characters(spec, variant, source, prior, read):
 	shipped_chars = monsters.tree_characters(variant, spec.character_shard)
 	shipped_codes = {row[2] for row in shipped_chars if len(row) > 2}
 	refs = {code: characters.convert_character(source["later"][code])
 		for code in source["needed"] if code not in shipped_codes}
+	if any(int(skill) for row in refs.values() for skill in default_skills(row)):
+		later_skills = {int(row[1]): row[SKILL_CODE_COLUMN] for row in skilldata_enc.client_skill_rows(read)
+			if len(row) > SKILL_CODE_COLUMN and row[1].isdigit()}
+		native_skill_ids(spec, refs, later_skills, monsters.tree_skills(variant, None))
 	occupied = published_ids.occupied_objects(variant, (spec.character_shard,))
 	allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
 	fallbacks = dict(spec.model_fallbacks)
@@ -509,6 +534,89 @@ def stage_characters(spec, variant, source, prior):
 		monsters.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
 	variant_tables.list_shard(variant, sky.CHARACTER_INDEX, spec.character_shard)
 	return refs, shipped_chars
+
+
+# ================
+# default_skills
+#
+# A converted character row's ten DefaultSkillIDs.
+# ================
+def default_skills(row):
+	return row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END]
+
+
+# ================
+# native_skill_ids
+#
+# refs' default skills, rewritten in place from the source's ids to the
+# shipped ids of the same codenames (later_skills: source id ->
+# codename). The ids moved between versions, so an unmapped id would
+# name another skill; one with no shipped row is refused by name.
+# ================
+def native_skill_ids(spec, refs, later_skills, native_skills):
+	native_by_code = {row[SKILL_CODE_COLUMN]: row[1] for row in native_skills
+		if len(row) > SKILL_CODE_COLUMN and row[0] == "1"}
+	for code, row in refs.items():
+		row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END] = [
+			native_skill_id(f"{spec.source_label} {code}", skill, later_skills, native_by_code)
+			for skill in default_skills(row)]
+
+
+# ================
+# native_skill_id
+#
+# One default skill on the shipped id of its codename; 0 stays 0.
+# ================
+def native_skill_id(owner, skill, later_skills, native_by_code):
+	if not int(skill):
+		return "0"
+	name = later_skills.get(int(skill))
+	if name not in native_by_code:
+		raise ValueError(f"{owner} skill {skill} ({name}) has no shipped skill row")
+	return native_by_code[name]
+
+
+# ================
+# summon_rows
+#
+# The source's enabled siegefortressguard.txt rows for fortress_id, in
+# the shipped ids of the same codenames (the ref ids moved between
+# versions: COS_GUARD_CH_SPEAR_01 is 19210 in v1.188, 19235 in v1.150).
+# later_code_by_id maps a source character id to its codename. A listed
+# monster the shipped tables lack is refused by name.
+# ================
+def summon_rows(spec, guard_rows, fortress_id, later_code_by_id, native_id_by_code):
+	rows = []
+	for row in guard_rows:
+		if len(row) < 3 or row[0] != "1" or row[1] != fortress_id:
+			continue
+		code = later_code_by_id.get(row[2])
+		if code not in native_id_by_code:
+			raise ValueError(f"{spec.source_label} {SUMMON_TABLE} monster {row[2]} ({code}) has no shipped row")
+		rows.append(["1", fortress_id, native_id_by_code[code]])
+	return rows
+
+
+# ================
+# stage_summons
+#
+# The fortress's summon rows replace whatever the table held for its
+# id (a reused variant root), after every other fortress's. Returns the
+# fortress id the marker owns, or None when the source lists nothing.
+# ================
+def stage_summons(spec, variant, read, source, shipped_chars):
+	if not read.has(SUMMON_TABLE):
+		return None
+	fortress_id = source["fortressRow"][FORTRESS_ID_COLUMN]
+	later_code_by_id = {row[1]: code for code, row in source["later"].items()}
+	native_id_by_code = {row[2]: row[1] for row in shipped_chars if len(row) > 2}
+	rows = summon_rows(spec, tables.table_rows(read(SUMMON_TABLE)), fortress_id, later_code_by_id, native_id_by_code)
+	if not rows:
+		return None
+	game_path = variant_tables.text_path(SUMMON_TABLE)
+	current = tables.table_rows(variant.read(game_path))
+	variant.write(game_path, monsters.encode_rows([row for row in current if len(row) <= 1 or row[1] != fortress_id] + rows))
+	return int(fortress_id)
 
 
 # ================
@@ -623,8 +731,9 @@ def stage_fortress(spec, variant, run):
 	read = later_tables.Archive.media(media_archive.data, media_archive.index)
 	source = fortress_source(spec, read)
 	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]))
-	refs, shipped_chars = stage_characters(spec, variant, source, run.prior)
+	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
 	stage_zone_rows(spec, variant, source)
+	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
 	if source["pageRows"]:
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
@@ -661,6 +770,7 @@ def stage_fortress(spec, variant, run):
 		"zones": len(source["zones"]),
 		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
 		"fortressRow": True,
+		"summonFortress": summon_fortress,
 		"regions": sorted(source["regions"]),
 		"sectors": [[x, y] for x, y in terrain["sectors"]],
 		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},
