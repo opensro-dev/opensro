@@ -16,7 +16,8 @@ The asset build (scripts) and the asset worker read the same rules here.
 
 ===========================================================================
 */
-import { archiveImageRoot } from "@/engine/foundation/assets/native-image-path";
+// Relative: the asset build loads this module with plain node.
+import { archiveImageRoot } from "./native-image-path.ts";
 
 // Where a variant set is published: TEXTURE_VARIANT_ROOT + format + the
 // original path below /assets.
