@@ -192,8 +192,8 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	if err != nil {
 		return nil, err
 	}
-	// The GameWorld appends the same X-Large potions (SRO_JANGAN_XL_POTIONS).
-	xl, err := commerce.JanganXLPotionGoodsFromEnv()
+	// The GameWorld appends the same X-Large potions (SRO_TOWN_XL_POTIONS).
+	xl, err := commerce.TownXLPotionGoodsFromEnv()
 	if err != nil {
 		return nil, err
 	}
