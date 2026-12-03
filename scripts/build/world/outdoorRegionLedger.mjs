@@ -140,6 +140,13 @@ export const OUTDOOR_BYTE_CODE_STOPS = [
 		file: "scripts/build/graph/reads.mjs",
 		reason: "records what a step read for the action store; it observes the build"
 	},
+	// buildSettings.mjs answers a setting and stays keyed; this only notes
+	// that it was read. Reached, its sink's move into runTemp (#5412)
+	// rebuilt all 3,865 regions on 2026-12-04 for no byte.
+	{
+		file: "scripts/lib/heardSettings.mjs",
+		reason: "notes which settings a step read, for its key; it observes the build"
+	},
 	{
 		file: "scripts/lib/generatedRoot.mjs",
 		reason: "where the generated tree lives; a bundle names public paths, never a root"
