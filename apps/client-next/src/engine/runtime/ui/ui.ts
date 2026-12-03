@@ -3546,7 +3546,8 @@ export function createUi( ports: UiPorts ) {
 						fortress: game.fortress,
 						guild: { id: guild.id, name: guild.name },
 						range: item.tooltip?.fields.actionRange23c ?? 0,
-						position: partyLocalPose( game, view?.entities ?? [] ) !== null
+						role: guildSelf( game.social )?.role ?? 0,
+						roleMask: item.tooltip?.fields.itemParam5_2ac ?? 0
 					} )
 				} );
 				return;
