@@ -34,6 +34,11 @@ const ROLE_SMITH = 0x08;
 const ROLE_TRAINER = 0x10;
 // float32( 0.85 ), the x87 constant 65A280 loads.
 const DISCOUNT = 0.8500000238418579;
+// The grant window's per-title limits in radio order (deputy, battle
+// manager, smith, trainer, engineer; client 5F4FB0) and the roles only a
+// fortress owner may grant (battle manager 4, smith, trainer).
+const FORTRESS_GRANT_LIMITS = [ 4, 1, 1, 1, 10 ] as const;
+const ROLE_BATTLE_MANAGER = 0x04;
 
 export type FortressStaff = "smith" | "trainer";
 
@@ -165,6 +170,30 @@ engineer and no role. The master's commander role is never grantable.
 */
 export function fortressGrantRole( index: number ): number {
 	return Number.isInteger( index ) && index >= 0 && index < 5 ? 2 ** (index + 1) : 0;
+}
+
+/*
+================
+fortressGrantChoices
+
+The grant window's five titles as client CIFGuildFortressGrant_OnCreate
+(client 5F4FB0) draws them: each "%s (%d)" with the role's limit less
+the members holding it, and the battle, production and training manager
+radios disabled while the guild owns no fortress (its name finds no
+fortress owner, client 5F50DB).
+================
+*/
+export function fortressGrantChoices(
+	memberRoles: readonly number[],
+	ownsFortress: boolean
+): { readonly remaining: number; readonly enabled: boolean; }[] {
+	return FORTRESS_GRANT_LIMITS.map( ( limit, index ) => {
+		const role = fortressGrantRole( index );
+		return {
+			remaining: limit - memberRoles.filter( held => held === role ).length,
+			enabled: ownsFortress || (role !== ROLE_BATTLE_MANAGER && role !== ROLE_SMITH && role !== ROLE_TRAINER)
+		};
+	} );
 }
 
 /*

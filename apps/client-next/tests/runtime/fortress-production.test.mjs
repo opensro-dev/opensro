@@ -315,6 +315,32 @@ test("every role dialog choice sends its native role, including clear", t => {
 	}
 });
 
+test("a guild without a fortress cannot pick the manager radios", t => {
+	const { f, sent, step } = smithFixture( t, "Others", { grade: 0, role: 1 } );
+	f.state.gameplay.social.guild.members.push( {
+		id: 22,
+		name: "Other",
+		level: 60,
+		grade: 10,
+		permissions: 0,
+		role: 0
+	} );
+	for ( const member of f.state.gameplay.social.guild.members ) Object.assign( member, { grant: "", donated: 0 } );
+	step();
+	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
+	step();
+	f.ui.event( { kind: "activate", id: "social-member:22" } );
+	f.ui.event( { kind: "activate", id: "guild-dialog:role" } );
+	const shown = step();
+	assert.deepEqual(
+		[ 0, 1, 2, 3, 4 ].map( index => control( shown, "guild-role-choice:" + index )?.disabled ),
+		[ false, true, true, true, false ]
+	);
+	f.ui.event( { kind: "activate", id: "guild-role-choice:1" } );
+	f.ui.event( { kind: "activate", id: "guild-role" } );
+	assert.notDeepEqual( sent.at( -1 ), { kind: "guild-role", id: 22, role: 4 } );
+});
+
 test("a closed interaction's query refusal cannot cancel the next query", t => {
 	const { f, sent, step, receive } = smithFixture( t, "Holders" );
 	step();
