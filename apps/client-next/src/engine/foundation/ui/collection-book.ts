@@ -33,6 +33,7 @@ import {
 	collectionBookRegisteredCount,
 	collectionBookSlotRegistered
 } from "@/engine/foundation/gameplay/collection-book";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 export const COLLECTION_BOOK_CATALOG = "/assets/data/collection-book.json";
 export const COLLECTION_BOOK_FORMAT = "opensro-collection-book-v1";
@@ -143,8 +144,8 @@ A catalogue picture's public path: the import publishes every .ddj below
 */
 export function collectionBookImagePath( catalog: CollectionBookCatalog, path: string ): string {
 	if ( !path ) return "";
-	const cleaned = path.replaceAll( "\\", "/" ).replace( /^\/+/, "" ).replace( /\.ddj$/i, ".png" );
-	return catalog.imageRoot + cleaned;
+	const cleaned = path.replaceAll( "\\", "/" ).replace( /^\/+/, "" ).replace( /\.ddj$/i, "" );
+	return nativeImage( "Media/" + cleaned + ".ddj" );
 }
 
 /*

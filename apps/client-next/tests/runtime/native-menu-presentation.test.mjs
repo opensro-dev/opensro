@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
-const { stretchRing } = await import( "../../src/engine/foundation/ui/stretch-ring.ts" );
+const { stretchRing, stretchRingParts } = await import( "../../src/engine/foundation/ui/stretch-ring.ts" );
 const { mainPopupPresentation } = await import( "../../src/engine/foundation/ui/main-popup.ts" );
 const { moneyPresentation } = await import( "../../src/engine/foundation/ui/money-presentation.ts" );
 const { decodeAuthoredLayout, authoredPaintOrder } = await import(
@@ -59,8 +59,17 @@ test("every published stretch window matches native texture slots, UVs and bound
 	const parts = oracle.textureInstaller.parts;
 	for ( const row of oracle.cases ) {
 		const sizes = new Map( parts.map( ( p, i ) => [ row.prefix + p + ".png", row.sizes[i] ] ) );
-		const quads = stretchRing( row.rect, row.prefix, p => sizes.get( p ), [ -1000, -1000, 4000, 4000 ] ).quads;
-		assert.deepEqual( quads.map( q => q.rect ), row.quads.filter( r => r[2] > 0 && r[3] > 0 ), row.id );
+		const quads = stretchRing(
+			row.rect,
+			stretchRingParts().map( p => row.prefix + p + ".png" ),
+			p => sizes.get( p ),
+			[ -1000, -1000, 4000, 4000 ]
+		).quads;
+		assert.deepEqual(
+			quads.map( q => q.rect ),
+			row.quads.filter( r => r[2] > 0 && r[3] > 0 ),
+			row.id
+		);
 		const visible = row.quads.map( ( r, i ) => r[2] > 0 && r[3] > 0 ? i : -1 ).filter( i => i >= 0 );
 		assert.deepEqual(
 			quads.map( q => q.texture ),

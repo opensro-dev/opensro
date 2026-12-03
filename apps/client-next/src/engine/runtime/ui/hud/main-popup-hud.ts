@@ -12,7 +12,8 @@ its sort-button drawing through the same view.
 
 ===========================================================================
 */
-import { frameRing } from "@/engine/foundation/ui/frame-ring";
+import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { mainPopupGeometry, isMainPopupPage, type MainPopupPage } from "@/engine/foundation/ui/main-popup";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { UiPanel } from "@/engine/foundation/ui/panels";
@@ -80,7 +81,12 @@ export function createMainPopupHud( deps: MainPopupHudDeps ) {
 		const { caption, backing, frame } = popup, [px, py] = frame;
 		blocks.push( frame );
 		quads.push(
-			...frameRing( frame, FRAME, PARTS.map( p => resources.size( FRAME + p + ".png" ) ), full )
+			...frameRing(
+				frame,
+				frameParts().map( p => nativeImage( FRAME + p + ".ddj" ) ),
+				PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
+				full
+			)
 		);
 		controls.push( {
 			id: "main-popup-drag",

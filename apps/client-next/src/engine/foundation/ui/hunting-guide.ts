@@ -8,6 +8,7 @@ Port-only approximate guidance from static outdoor anchors.
 ===========================================================================
 */
 import { featuresAt, planeKindOf } from "@/engine/foundation/world/plane";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { worldMapFrame } from "./world-map";
 const MAX_MONSTERS = 4096, MAX_POINTS = 65536, MAX_NAME = 128;
@@ -394,8 +395,8 @@ export function decodeHuntingPortraits( value: unknown ): ReadonlyMap<number, st
 }
 
 export const HUNTING_PORTRAITS = "/assets/npc/hunting-portraits/manifest.json";
-export const HUNTING_MONSTER_SIGN = "/assets/images/Media_extracted/interface/minimap/mm_sign_monster.png";
-export const HUNTING_PORTRAIT_FRAME = "/assets/images/Media_extracted/interface/quick_slot/qsl_hriz01_slot_tile.png";
+export const HUNTING_MONSTER_SIGN = "Media/interface/minimap/mm_sign_monster.ddj";
+export const HUNTING_PORTRAIT_FRAME = "Media/interface/quick_slot/qsl_hriz01_slot_tile.ddj";
 
 /*
 ================
@@ -721,7 +722,7 @@ export function huntingGuideDetails(
 	const low = monsters[0]!.level, high = monsters[monsters.length - 1]!.level;
 	const entries = monsters.map( ( monster, index ) => ({
 		monster,
-		image: images.get( monster.refObjId ) ?? HUNTING_MONSTER_SIGN,
+		image: images.get( monster.refObjId ) ?? nativeImage( HUNTING_MONSTER_SIGN ),
 		rect: [
 			x + DETAIL_MARGIN + Math.floor( index / rows ) * DETAIL_COLUMN,
 			y + DETAIL_HEADER + index % rows * DETAIL_ROW,
@@ -734,6 +735,10 @@ export function huntingGuideDetails(
 		title: `Hunting area - Lv. ${low === high ? low : low + "-" + high}`,
 		caption: `${monsters.length} species - Approximate area`,
 		rows: entries,
-		paths: [ HUNTING_PORTRAIT_FRAME, HUNTING_MONSTER_SIGN, ...new Set( entries.map( row => row.image ) ) ]
+		paths: [
+			nativeImage( HUNTING_PORTRAIT_FRAME ),
+			nativeImage( HUNTING_MONSTER_SIGN ),
+			...new Set( entries.map( row => row.image ) )
+		]
 	};
 }

@@ -14,6 +14,7 @@ import type { SkillMetadata } from "../gameplay/skill-catalog";
 import type { UiHelpSource } from "@/engine/contracts/ui";
 import { abnormalIcon, buffTimerRoot } from "./buff-board";
 import { iconPath } from "./icon";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 const ABNORMAL_BIT_COUNT = 32;
 const MAX_SKILL_ID = 0x7fffffff;
@@ -432,7 +433,10 @@ admittanceOverlay
 ================
 */
 export function admittanceOverlay() {
-	return [ buffTimerRoot + "s_admittance_back.png", buffTimerRoot + "s_admittance_icon.png" ];
+	return [
+		nativeImage( buffTimerRoot + "s_admittance_back.ddj" ),
+		nativeImage( buffTimerRoot + "s_admittance_icon.ddj" )
+	];
 }
 /*
 ================
@@ -468,9 +472,11 @@ export function buffViewerIcons(
 		const gauge = !slot.gauge ?
 			[] :
 			[
-				buffTimerRoot + "s_stateodd_time.png",
-				buffTimerRoot + (slot.named ? "s_stateodd_time02_gauge.png" : "s_stateodd_time_gauge.png"),
-				...(slot.named ? [ buffTimerRoot + "s_stateodd_time_gauge.png" ] : [])
+				nativeImage( buffTimerRoot + "s_stateodd_time.ddj" ),
+				nativeImage(
+					buffTimerRoot + (slot.named ? "s_stateodd_time02_gauge.ddj" : "s_stateodd_time_gauge.ddj")
+				),
+				...(slot.named ? [ nativeImage( buffTimerRoot + "s_stateodd_time_gauge.ddj" ) ] : [])
 			];
 		return {
 			...common,

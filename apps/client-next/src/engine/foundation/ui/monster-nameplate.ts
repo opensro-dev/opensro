@@ -12,8 +12,9 @@ the same overhead mark as ordinary party monsters.
 
 import type { EntityState } from "@/engine/contracts/world";
 import type { UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const PARTY_MONSTER_ICON = "/assets/images/Media_extracted/icon/item/etc/europe_partymob.png";
+const PARTY_MONSTER_ICON = "Media/icon/item/etc/europe_partymob.ddj";
 const PARTY_AUXILIARY_FLAG = 1;
 const ICON_SIZE = 16;
 const ICON_NAME_OFFSET = 20;
@@ -47,5 +48,5 @@ export function monsterPartyNameplate( entity: EntityState, nameSize: readonly [
 		ICON_SIZE,
 		ICON_SIZE
 	];
-	return { path: PARTY_MONSTER_ICON, rect };
+	return { path: nativeImage( PARTY_MONSTER_ICON ), rect };
 }

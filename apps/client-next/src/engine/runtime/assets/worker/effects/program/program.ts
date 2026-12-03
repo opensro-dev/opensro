@@ -11,6 +11,7 @@ and stage-0 ops, CEFEffect_Render B153A0), within the character budgets.
 
 ===========================================================================
 */
+import { nativeImageName } from "@/engine/foundation/assets/native-image-path";
 import { unboundTextureStage, validTextureStage } from "@/engine/foundation/rendering/texture-stage";
 import { validBlend } from "@/engine/foundation/rendering/blend-state";
 import { particleCommandFrames } from "@/engine/foundation/animation/particle-command-frames";
@@ -648,7 +649,7 @@ export function compileEffectProgram(
 				}
 				let image = -1;
 				if ( !unbound ) {
-					const texture = file.textures[effectProgramKey( mesh.textures[0]! ).replace( /\.ddj$/, ".png" )];
+					const texture = file.textures[nativeImageName( effectProgramKey( mesh.textures[0]! ) )];
 					if ( !texture ) {
 						throw new Error( "Missing published effect image" );
 					}

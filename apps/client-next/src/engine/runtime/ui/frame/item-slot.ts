@@ -32,8 +32,9 @@ import {
 	spiritActiveOverlay
 } from "@/engine/foundation/ui/item-slot-effects";
 import { image, rect } from "./draw";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const ICON_ROOT = "/assets/images/Media_extracted/icon/";
+const ICON_ROOT = "Media/icon/";
 const EQUIPMENT_WARNING = "icon_item_warning";
 
 // The control ids an item can be carried from. A stall offer lifts for its
@@ -99,7 +100,7 @@ export function equipmentOverlay(
 		if ( warning ) slots.warningShown();
 		image( frame, {
 			r,
-			path: ICON_ROOT + overlay + ".png",
+			path: nativeImage( ICON_ROOT + overlay + ".ddj" ),
 			uv: warning ? equipmentWarningUv( slots.warningPhase ) : [ 0, 0, 1, 1 ]
 		} );
 	}

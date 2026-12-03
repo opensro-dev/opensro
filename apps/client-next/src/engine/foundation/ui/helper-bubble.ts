@@ -12,6 +12,7 @@ border (6791C0), placed beside its anchor inside the viewport.
 import type { TooltipRow } from "./tooltip-rows";
 import { textLines } from "./text-lines";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 // The border's outset around the text, and the gap the bubble keeps from
 // the viewport's sides when it must be pushed back inside.
@@ -19,7 +20,7 @@ const BUBBLE_BORDER = 8;
 // The side box starts this far below the main box's top, as in the later client;
 // with the border drawn inside tooltipBubble (BUBBLE_BORDER) its text sits 12 pixels down.
 const SIDE_BUBBLE_DROP = 4;
-const BUBBLE_ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
+const BUBBLE_ROOT = "Media/interface/ifcommon/";
 
 /*
 ================
@@ -114,7 +115,8 @@ export function tooltipBubble(
 		Math.min( side, viewport[0] + viewport[2] - width - BUBBLE_BORDER )
 	);
 	const y = Math.min( anchor[1] + 8, viewport[3] - height - 15 ), r: UiRect = [ x, y, width, height ];
-	const corner = BUBBLE_ROOT + "com_tooltip_corner.png", edge = BUBBLE_ROOT + "com_tooltip_edge.png";
+	const corner = nativeImage( BUBBLE_ROOT + "com_tooltip_corner.ddj" ),
+		edge = nativeImage( BUBBLE_ROOT + "com_tooltip_edge.ddj" );
 	const quads: UiQuad[] = [ {
 		rect: r,
 		clip: viewport,
@@ -152,7 +154,7 @@ export function tooltipBubble(
 	const paths = [ corner, edge ];
 	for ( const [index, row] of expanded.entries() ) {
 		if ( !row.ornament ) continue;
-		const texture = BUBBLE_ROOT + (row.ornament === "item" ? "com_itemsign.png" : "com_diamond.png");
+		const texture = nativeImage( BUBBLE_ROOT + (row.ornament === "item" ? "com_itemsign.ddj" : "com_diamond.ddj") );
 		paths.push( texture );
 		add( texture, [ x, y + index * pitch, 12, 12 ], [ 0, 0, 1, 1 ], 0, 1, "linear" );
 	}

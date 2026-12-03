@@ -22,13 +22,15 @@ to the tail the caps leave, with its UV cut by the same fraction so the
 tail texels are never stretched.
 ================
 */
+export function barParts() {
+	return [ "left", "mid", "right" ] as const;
+}
 export function barChrome(
 	r: UiRect,
-	prefix: string,
+	paths: readonly string[],
 	size: ( p: string ) => readonly [number, number] | undefined,
 	clip: UiRect
 ) {
-	const paths = [ "left", "mid", "right" ].map( n => prefix + n + ".png" );
 	const [l, m, rr] = paths.map( size );
 	const quads: UiQuad[] = [];
 

@@ -9,6 +9,7 @@ import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { caravanLeadToggle } from "@/engine/foundation/gameplay/caravan-hire";
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { DESKTOP_HEIGHT, fitUiGroup } from "@/engine/foundation/ui/layout";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import {
@@ -220,7 +221,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				slot.GDR_QPS_PARTY_RACE_MARK!,
 				x,
 				y,
-				ROOT + "interface/ifcommon/com_kindred_" + (race === 0 ? "china" : "europe") + "16.png"
+				nativeImage( ROOT + "interface/ifcommon/com_kindred_" + (race === 0 ? "china" : "europe") + "16.ddj" )
 			);
 		}
 		if ( row.leader ) authoredImage( drawFrame, slot.GDR_QPS_PARTY_LEADER!, x, y );
@@ -242,7 +243,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				partyDistanceShade( localPose, row.entity ?? partyRosterPose( row.member ) )
 			) :
 			null;
-		if ( shade ) authoredImage( drawFrame, slot.GDR_QPS_STATUS!, x, y, ROOT + shade );
+		if ( shade ) authoredImage( drawFrame, slot.GDR_QPS_STATUS!, x, y, nativeImage( ROOT + shade ) );
 		if ( row.entity ) {
 			const r: UiRect = [ x, y, ROW_WIDTH, ROW_HEIGHT ];
 			controls.push( {
@@ -314,11 +315,11 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 		const { w, h, quads, controls, blocks, paths, full } = drawFrame;
 		let targetBottom = view.targetBottom;
 		const caravanLead = game?.caravanLead;
-		const caravanLeadIcon = ROOT + "interface/ifcommon/com_job_merchant.png";
+		const caravanLeadIcon = nativeImage( ROOT + "interface/ifcommon/com_job_merchant.ddj" );
 		if ( !hudData || !game?.social?.leader ) return targetBottom;
 		const origin = authoredRect( hudData.root.GDR_QUICKPARTYBOARD!, 0, 0 ),
 			localPose = partyLocalPose( game, next.entities );
-		for ( const shadeImage of partyShadeImages() ) paths.push( ROOT + shadeImage );
+		for ( const shadeImage of partyShadeImages() ) paths.push( nativeImage( ROOT + shadeImage ) );
 		// Port-only, not native: at the original's smallest screen mode and
 		// above, the board wraps exactly as authored. Below it the fixed
 		// 230px bottom reserve would wrap every row into its own column

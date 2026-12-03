@@ -775,7 +775,7 @@ import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
 import { entityCrestFiles, guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
 import { checkedNameError } from "@/engine/foundation/ui/character-create";
-import { barChrome } from "@/engine/foundation/ui/bar";
+import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { partyMembers, partyLocalPose, partyPortraitGid } from "@/engine/foundation/ui/party-overlay";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -908,7 +908,7 @@ import {
 import { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import type { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
 import { verticalSpinChrome } from "@/engine/foundation/ui/vertical-spin";
-import { stretchRing } from "@/engine/foundation/ui/stretch-ring";
+import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import {
 	comboListLayout,
 	POPUP_LIST_HOVER_BAR,
@@ -982,6 +982,13 @@ import {
 import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
 import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
+import {
+	imageFace,
+	nativeImage,
+	nativeImageFile,
+	nativeImagePrefix,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { createLocalization } from "./localization/localization";
 import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
@@ -1220,11 +1227,13 @@ const VIDEO_VISIBLE_ROWS = 6;
 const VIDEO_SCROLL_MAX = videoRows().length + 1 - VIDEO_VISIBLE_ROWS;
 // Port-only, not native (v1.696 interface, #5118): the later Input grid's row count.
 const INPUT_LABEL_COUNT = inputLabels().length;
-const ROOT = "/assets/images/Media_extracted/",
-	PREPARE_SHEET = "/assets/images/Media_extracted/interface/alchemy/alcm_effect_prepare.png",
-	BUTTON = ROOT + "interface/ifcommon/com_button.png";
+const ROOT = "Media/";
+// The com_button file and its faces (the BUTTON_FOCUS family below).
+const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
+const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
+	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
-const MALL_NOTICE_FRAME = ROOT + "interface/mall/mall_communicate.png";
+const MALL_NOTICE_FRAME = nativeImage( ROOT + "interface/mall/mall_communicate.ddj" );
 // A disabled renewal mall button's picture: the later art has no disable
 // face for every button, so the base face is drawn dimmed.
 const RENEWAL_DISABLED = [ 0.5, 0.5, 0.5, 1 ] as const;
@@ -1239,6 +1248,12 @@ const MALL_EARNED_SILK_ROW = [ 22, 17, 19 ] as const;
 // pixels below the box.
 const RENEWAL_NAME_DESCENT = 4;
 const PARTS = frameParts();
+// The message boxes' background tile URL (party-proposal owns the file).
+const MESSAGE_TILE_URL = nativeImage( MESSAGE_TILE );
+// A nativeFrame texture field carries a published part prefix, not a
+// file: the msgbox frame's, cut from its first part's owner URL (the
+// same derivation as the icon lane's root in runtime/ui/resources).
+const MESSAGE_FRAME_TEXTURE = nativeImagePrefix( MESSAGE_FRAME );
 // The Contributor login prompt's copy (port-only, not native; owner
 // 2026-11-14): the client has no text rows for it, so hudCopy serves
 // these keys. The account names stay off the wire, so the prompt names
@@ -1284,6 +1299,8 @@ const CONTRIBUTOR_PROMPT_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_CONTRIBUTOR_KEEP: "Keep it there"
 };
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
+// The frame ring's part files, spelled by the native-image owner.
+const framePart = ( prefix: string ) => ( p: string ) => nativeImage( prefix + p + ".ddj" );
 // msgbox2_window_ has no centre tile: the letter popups' own tiles and black
 // squares (ifletterread / ifletterwrite ids 1-6) fill them.
 const LETTER_CHILD_FRAME = ROOT + "interface/messagebox/msgbox2_window_";
@@ -1444,20 +1461,21 @@ const BUYBACK_SHORT_LABEL = "Buy back";
 // ends inside mall_bar02's bevel, this many pixels from its right edge.
 const MALL_SPACES_GAP = 2, MALL_BAR_BEVEL = 3;
 // Item slot controls a carry can leave: inventory, avatar, storage, pet bag.
-const BUTTON_FOCUS = BUTTON.replace( ".png", "_focus.png" ),
-	BUTTON_PRESS = BUTTON.replace( ".png", "_press.png" ),
-	BUTTON_DISABLE = BUTTON.replace( ".png", "_disable.png" );
-const CLOSE = ROOT + "interface/ifcommon/com_windowclose.png",
-	CLOSE_PRESS = CLOSE.replace( ".png", "_press.png" ),
-	CLOSE_FOCUS = CLOSE.replace( ".png", "_focus.png" );
+const BUTTON_FOCUS = nativeImageState( BUTTON_FILE, "_focus" ),
+	BUTTON_PRESS = nativeImageState( BUTTON_FILE, "_press" ),
+	BUTTON_DISABLE = nativeImageState( BUTTON_FILE, "_disable" );
+const CLOSE_FILE = ROOT + "interface/ifcommon/com_windowclose.ddj";
+const CLOSE = nativeImage( CLOSE_FILE ),
+	CLOSE_PRESS = nativeImageState( CLOSE_FILE, "_press" ),
+	CLOSE_FOCUS = nativeImageState( CLOSE_FILE, "_focus" );
 // Port-only, not native (SRO_INVENTORY_SORT): the target
 // window's dark "D" button (16x16, the close button's size) in its three
 // faces, drawn this far left of a container window's close button, on its
 // row.
 const INVENTORY_SORT_FACES = [
-	ROOT + "interface/ifcommon/com_d_windowclose.png",
-	ROOT + "interface/ifcommon/com_d_windowclose_focus.png",
-	ROOT + "interface/ifcommon/com_d_windowclose_press.png"
+	nativeImage( ROOT + "interface/ifcommon/com_d_windowclose.ddj" ),
+	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_focus" ),
+	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_press" )
 ] as const;
 const INVENTORY_SORT_SIZE = 16, INVENTORY_SORT_CLOSE_GAP = 2;
 // Each window's sort control is this prefix plus its container.
@@ -1581,9 +1599,9 @@ export function defaultUiPorts(): Required<
 // the Item Mall (6BDB0B), pmi_pet_face for a pet (6B3828), qpt_face for a
 // quick party slot (5BA64B), pt_face (popupArt.portrait) for the party
 // windows (5B8E6B, CIFPartySlot_vf24).
-const PICTURE_CLIP_PLAYER = ROOT + "interface/playerminiinfo/pmi_face.png";
-const PICTURE_CLIP_PET = ROOT + "interface/playerminiinfo/pmi_pet_face.png";
-const PICTURE_CLIP_QUICK_PARTY = ROOT + "interface/quickparty/qpt_face.png";
+const PICTURE_CLIP_PLAYER = nativeImage( ROOT + "interface/playerminiinfo/pmi_face.ddj" );
+const PICTURE_CLIP_PET = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_face.ddj" );
+const PICTURE_CLIP_QUICK_PARTY = nativeImage( ROOT + "interface/quickparty/qpt_face.ddj" );
 
 /*
 ================
@@ -1818,7 +1836,7 @@ export function createUi( ports: UiPorts ) {
 		CLOSE,
 		CLOSE_PRESS,
 		CLOSE_FOCUS,
-		...PARTS.map( p => FRAME + p + ".png" )
+		...PARTS.map( p => nativeImage( FRAME + p + ".ddj" ) )
 	];
 	const frameChrome = {
 		frame: FRAME,
@@ -3023,7 +3041,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		for ( const icon of groups ) {
 			const path = iconPath( icon );
-			if ( path ) out.push( path, path.replace( ".png", "_focus.png" ) );
+			if ( path ) out.push( path, imageFace( path, "_focus" ) );
 		}
 		return out;
 	}
@@ -13088,7 +13106,7 @@ export function createUi( ports: UiPorts ) {
 						[ chrome.showHgp, ratios.hgp, "am_hgp", 56 ]
 					] as const;
 					for ( const [shown, ratio, name, dy] of gauges ) {
-						const path = "/assets/images/Media_extracted/interface/animal/" + name + ".png";
+						const path = nativeImage( "Media/interface/animal/" + name + ".ddj" );
 						const size = resources.size( path );
 						if ( !shown || ratio === null ) continue;
 						paths.push( path );
@@ -13130,7 +13148,7 @@ export function createUi( ports: UiPorts ) {
 						commands.length
 					) :
 					nativeLayout;
-				const animal = "/assets/images/Media_extracted/interface/animal/";
+				const animal = "Media/interface/animal/";
 				if ( cosHud.open() ) {
 					commands.forEach( ( command, i ) => {
 						const row = layout.rows[i]!, size = resources.size( row.frame );
@@ -13154,15 +13172,19 @@ export function createUi( ports: UiPorts ) {
 						} );
 					} );
 				}
-				const board = animal + "am_ctrl_tab.png", boardSize = resources.size( board );
+				const board = nativeImage( animal + "am_ctrl_tab.ddj" ), boardSize = resources.size( board );
 				paths.push( board );
 				if ( boardSize ) image( [ layout.board[0], layout.board[1], boardSize[0], boardSize[1] ], board );
 				// The control's rect comes from the base art and every state is
 				// requested up front: switching to a not-yet-loaded focus image
 				// must not drop the control under the cursor (it flickered).
 				const id = "cos-command-toggle",
-					base = animal + (cosHud.open() ? "am_ctrl_close" : "am_ctrl_open"),
-					states = [ base + ".png", base + "_focus.png", base + "_press.png" ],
+					base = animal + (cosHud.open() ? "am_ctrl_close" : "am_ctrl_open") + ".ddj",
+					states = [
+						nativeImage( base ),
+						nativeImageState( base, "_focus" ),
+						nativeImageState( base, "_press" )
+					],
 					wanted = states[pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!,
 					toggle = resources.has( wanted ) ? wanted : states[0]!,
 					toggleSize = resources.size( states[0]! );
@@ -13959,8 +13981,10 @@ export function createUi( ports: UiPorts ) {
 				const f = next.frontend!;
 				request = {
 					key: f.phase + ":" + f.generation,
-					background: ROOT + "interface/loading/loading_charactercustom" +
-						(f.phase === "loading-create" && f.race === 1 ? "" : "_europe") + ".png",
+					background: nativeImage(
+						ROOT + "interface/loading/loading_charactercustom" +
+							(f.phase === "loading-create" && f.race === 1 ? "" : "_europe") + ".ddj"
+					),
 					progress: f.loadingProgress ?? 0,
 					complete: false,
 					startup: f.phase === "loading-title",
@@ -13999,7 +14023,7 @@ export function createUi( ports: UiPorts ) {
 				const dock = phase === "character-select" || phase === "loading-roster";
 				request = {
 					key: dock ? "awaiting-dock" : "awaiting-title",
-					background: ROOT + "interface/loading/loading_charactercustom_europe.png",
+					background: nativeImage( ROOT + "interface/loading/loading_charactercustom_europe.ddj" ),
 					progress: 0,
 					complete: false,
 					startup: !dock,
@@ -14381,12 +14405,12 @@ export function createUi( ports: UiPorts ) {
 						draggable: true,
 						rect: [ sx + 10, sy, 193, 34 ]
 					} );
-					paths.push( tile.texture, ...PARTS.map( p => inner.texture + p + ".png" ) );
+					paths.push( tile.texture, ...PARTS.map( p => nativeImageFile( inner.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							layout.frame,
-							FRAME,
-							PARTS.map( p => resources.size( FRAME + p + ".png" ) ),
+							frameParts().map( framePart( FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -14394,8 +14418,8 @@ export function createUi( ports: UiPorts ) {
 					quads.push(
 						...frameRing(
 							layout.inner,
-							inner.texture,
-							PARTS.map( p => resources.size( inner.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( inner.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( inner.texture + p ) ) ),
 							full
 						)
 					);
@@ -14685,12 +14709,12 @@ export function createUi( ports: UiPorts ) {
 						} else if ( op.kind === "image" ) {
 							if ( resources.has( op.path ) ) rect( op.rect, white, op.path );
 						} else if ( op.kind === "frame" ) {
-							paths.push( ...PARTS.map( p => op.prefix + p + ".png" ) );
+							paths.push( ...PARTS.map( p => nativeImage( op.prefix + p + ".ddj" ) ) );
 							quads.push(
 								...frameRing(
 									op.rect,
-									op.prefix,
-									PARTS.map( p => resources.size( op.prefix + p + ".png" ) ),
+									frameParts().map( framePart( op.prefix ) ),
+									PARTS.map( p => resources.size( nativeImage( op.prefix + p + ".ddj" ) ) ),
 									full
 								)
 							);
@@ -15042,7 +15066,10 @@ export function createUi( ports: UiPorts ) {
 								const r: UiRect = [ px + 24 + index * 74, py + 40, 72, 24 ];
 								image(
 									r,
-									ROOT + "interface/ifcommon/com_long_tab_" + (selected ? "on" : "off") + ".png"
+									nativeImageState(
+										ROOT + "interface/ifcommon/com_long_tab.ddj",
+										selected ? "_on" : "_off"
+									)
 								);
 								controls.push( {
 									id: "potion-tab:" + key,
@@ -15069,12 +15096,12 @@ export function createUi( ports: UiPorts ) {
 						);
 						for ( const name of [ "GDR_AUTO_POTION_FRAME_1", "GDR_AUTO_POTION_FRAME_2" ] ) {
 							const node = layout[name]!, r = authoredRect( node, px, py );
-							paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
+							paths.push( ...PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 							quads.push(
 								...frameRing(
 									r,
-									node.texture,
-									PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
+									frameParts().map( p => nativeImageFile( node.texture + p ) ),
+									PARTS.map( p => resources.size( nativeImageFile( node.texture + p ) ) ),
 									full
 								)
 							);
@@ -15129,7 +15156,10 @@ export function createUi( ports: UiPorts ) {
 							caption: string
 						) => {
 							const r = authoredRect( node, x, y ),
-								path = ROOT + "interface/ifcommon/com_checkbutton_" + (enabled ? "on" : "off") + ".png";
+								path = nativeImageState(
+									ROOT + "interface/ifcommon/com_checkbutton.ddj",
+									enabled ? "_on" : "_off"
+								);
 							image( r, path );
 							controls.push( { id, label: caption, rect: r, kind: "button", selected: enabled } );
 						};
@@ -15220,7 +15250,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										max: 100,
 										value: String( entry.percent )
 									} );
-									const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+									const thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
 									paths.push( thumb );
 									if ( entry.enabled && resources.has( thumb ) ) {
 										rect(
@@ -15415,7 +15445,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											(delta < 0 ? entry.percent <= 1 : entry.percent >= 100)
 									} );
 								}
-								const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+								const thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
 								if ( entry.enabled ) {
 									image( [ r[0] + 20 + (entry.percent - 1) / 99 * 296, r[1] + 2, 16, 16 ], thumb );
 								}
@@ -15640,7 +15670,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										16,
 										16
 									],
-									ROOT + "interface/ifcommon/com_scroll_button.png"
+									nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" )
 								);
 								authoredText(
 									{
@@ -15667,7 +15697,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								const enabled = draft[row.key];
 								image(
 									[ px + cx + 8 + indent, py + top + 4, 16, 16 ],
-									ROOT + "interface/ifcommon/com_checkbutton_" + (enabled ? "on" : "off") + ".png",
+									nativeImageState(
+										ROOT + "interface/ifcommon/com_checkbutton.ddj",
+										enabled ? "_on" : "_off"
+									),
 									[ 1, 1, 1, alpha ]
 								);
 								const word = enabled ? EXPERIMENTAL_ON_COLOR : EXPERIMENTAL_OFF_COLOR;
@@ -15833,8 +15866,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push(
 						...frameRing(
 							[ px, py, 386, geometry.height ],
-							FRAME,
-							PARTS.map( p => resources.size( FRAME + p + ".png" ) ),
+							frameParts().map( framePart( FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -15915,10 +15948,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const node = Object.values( page ).find( n => n.id === 25 + i )!,
 								r = authoredRect( node, ox, oy );
 							for ( const suffix of [ "", "_press" ] ) {
-								paths.push( ROOT + "interface/option/opt_video_tab_back" + suffix + ".png" );
+								paths.push(
+									nativeImageState( ROOT + "interface/option/opt_video_tab_back.ddj", suffix )
+								);
 							}
-							const path = ROOT + "interface/option/opt_video_tab_back" +
-								(videoDraft.active === i ? "_press" : "") + ".png";
+							const path = nativeImageState(
+								ROOT + "interface/option/opt_video_tab_back.ddj",
+								videoDraft.active === i ? "_press" : ""
+							);
 							if ( resources.has( path ) ) rect( r, white, path );
 							authoredText( node, ox, oy, hudCopy( node.text ) );
 							controls.push( {
@@ -15958,7 +15995,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						) {
 							const x = bounds[0] + 7,
 								y = bounds[1] + 7 + i * 30,
-								path = ROOT + "interface/option/opt_video_control_02.png";
+								path = nativeImage( ROOT + "interface/option/opt_video_control_02.ddj" );
 							paths.push( path );
 							if ( resources.has( path ) ) rect( [ x, y, 308, 28 ], white, path );
 							combos.push( {
@@ -16052,10 +16089,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const r: UiRect = [ ox + 29, oy + 43 + i * 22, 16, 16 ],
 								key = mouseModeLabel( i as 0 | 1 );
 							for ( const state of [ "on", "off" ] ) {
-								paths.push( ROOT + "interface/ifcommon/com_radiobutton_" + state + ".png" );
+								paths.push(
+									nativeImageState( ROOT + "interface/ifcommon/com_radiobutton.ddj", "_" + state )
+								);
 							}
-							const path = ROOT + "interface/ifcommon/com_radiobutton_" +
-								(bindingDraft.mouseMode === i ? "on" : "off") + ".png";
+							const path = nativeImageState(
+								ROOT + "interface/ifcommon/com_radiobutton.ddj",
+								bindingDraft.mouseMode === i ? "_on" : "_off"
+							);
 							if ( resources.has( path ) ) rect( r, white, path );
 							quads.push( ...text.quads( hudCopy( key ), [ r[0] + 30, r[1], 299, 16 ], full, white ) );
 							controls.push( {
@@ -16071,10 +16112,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( index >= 34 ) break;
 							const x = bounds[0] + 5 + (i % 2) * 155, y = bounds[1] + 6 + Math.floor( i / 2 ) * 30;
 							for ( const state of [ "", "_select" ] ) {
-								paths.push( ROOT + "interface/option/opt_key" + state + ".png" );
+								paths.push( nativeImageState( ROOT + "interface/option/opt_key.ddj", state ) );
 							}
-							const path = ROOT + "interface/option/opt_key" +
-								(bindingSelected === index ? "_select" : "") + ".png";
+							const path = nativeImageState(
+								ROOT + "interface/option/opt_key.ddj",
+								bindingSelected === index ? "_select" : ""
+							);
 							if ( resources.has( path ) ) rect( [ x, y, 156, 28 ], white, path );
 							const nodes = Object.values( slot ),
 								key = nodes.find( n => n.rect[0] === 6 )!,
@@ -16107,16 +16150,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( optionTab === 1 || optionTab === 2 ) {
 						paths.push(
-							ROOT + "interface/ifcommon/com_radiobutton_on.png",
-							ROOT + "interface/ifcommon/com_radiobutton_off.png"
+							nativeImage( ROOT + "interface/ifcommon/com_radiobutton_on.ddj" ),
+							nativeImage( ROOT + "interface/ifcommon/com_radiobutton_off.ddj" )
 						);
 					}
 					if ( optionTab === 2 ) {
 						for ( const [i, key] of [ "FREE", "THIRD_PERSON", "QUARTER_VIEW" ].entries() ) {
 							const node = Object.values( page ).find( n => n.id === 10 + i )!,
 								r = authoredRect( node, ox, oy ),
-								path = ROOT + "interface/ifcommon/com_radiobutton_" +
-									(sightDraft === i ? "on" : "off") + ".png";
+								path = nativeImageState(
+									ROOT + "interface/ifcommon/com_radiobutton.ddj",
+									sightDraft === i ? "_on" : "_off"
+								);
 							image( r, path );
 							controls.push( {
 								id: "option-sight:" + i,
@@ -16141,8 +16186,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								muteLabel = Object.values( page ).find( n => n.id === 16 + i )!;
 							const r = authoredRect( slider, ox, oy ),
 								c = authoredRect( check, ox, oy ),
-								path = ROOT + "interface/ifcommon/com_radiobutton_" +
-									(audioDraft[mute] ? "on" : "off") + ".png";
+								path = nativeImageState(
+									ROOT + "interface/ifcommon/com_radiobutton.ddj",
+									audioDraft[mute] ? "_on" : "_off"
+								);
 							const position = audioSliderPosition( audioDraft[key] ), max = AUDIO_SLIDER_MAX;
 							const valueText = audioLevelText( audioDraft[key], audioDraft[mute] );
 							paths.push( path );
@@ -16166,7 +16213,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								valueText,
 								helpText: valueText
 							} );
-							const thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+							const thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
 							paths.push( thumb );
 							if ( resources.has( thumb ) ) {
 								rect(
@@ -16176,8 +16223,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								);
 							}
 							for ( const delta of [ -1, 1 ] ) {
-								const arrow = ROOT + "interface/ifcommon/com_" + (delta < 0 ? "left" : "right") +
-										"_bigarrow.png",
+								const arrow = nativeImage(
+										ROOT + "interface/ifcommon/com_" + (delta < 0 ? "left" : "right") +
+											"_bigarrow.ddj"
+									),
 									a: UiRect = [ r[0] + (delta < 0 ? -21 : 202), r[1] - 3, 24, 24 ];
 								paths.push( arrow );
 								if ( resources.has( arrow ) ) rect( a, white, arrow );
@@ -16227,9 +16276,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									labelNode = slotLayout.GDR_GAME_OPTION_SLOT_STA1!,
 									check = slotLayout.GDR_GAME_OPTION_SLOT_CHECKBOX!,
 									r = authoredRect( check, sx, sy ),
-									path = ROOT + "interface/ifcommon/com_checkbutton_" + (row.enabled ? "on" : "off") +
-										".png";
-								const skin = ROOT + "interface/option/opt_key02.png";
+									path = nativeImageState(
+										ROOT + "interface/ifcommon/com_checkbutton.ddj",
+										row.enabled ? "_on" : "_off"
+									);
+								const skin = nativeImage( ROOT + "interface/option/opt_key02.ddj" );
 								paths.push( skin );
 								if ( resources.has( skin ) ) rect( [ sx, sy, 156, 28 ], white, skin );
 								paths.push( path );
@@ -16369,7 +16420,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								{ ...node, uv: [ 0, 0, 1, 1 ] },
 								ox,
 								oy,
-								"/assets/images/Media_extracted/interface/ifcommon/" + job.icon + ".png"
+								nativeImage( "Media/interface/ifcommon/" + job.icon + ".ddj" )
 							);
 						}
 						if ( node.id === 74 ) authoredImage( node, ox, oy, undefined, job.fraction );
@@ -16432,7 +16483,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( node.id === 15 ) {
 							const badge = leader ? academyHonorBadge( camp?.evaluation ) : "";
-							if ( badge ) authoredImage( node, ox, oy, ROOT + badge );
+							if ( badge ) authoredImage( node, ox, oy, nativeImage( ROOT + badge ) );
 							continue;
 						}
 						if ( node.type === "CIFApprenticeShipSlot" ) {
@@ -16479,18 +16530,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											child,
 											sx,
 											sy,
-											ROOT + "interface/ifcommon/com_icon_level_" + rank + ".png"
+											nativeImage( ROOT + "interface/ifcommon/com_icon_level_" + rank + ".ddj" )
 										);
 									}
 									if ( child.id === 20 && member.offline ) {
-										authoredImage( child, sx, sy, ROOT + "interface/party/pt_no_face.png" );
+										authoredImage(
+											child,
+											sx,
+											sy,
+											nativeImage( ROOT + "interface/party/pt_no_face.ddj" )
+										);
 									}
 								}
 							}
 							continue;
 						}
 						if ( node.id === 61 ) {
-							const r = authoredRect( node, ox, oy ), path = ROOT + "interface/guild/gil_windo02_off.png";
+							const r = authoredRect( node, ox, oy ),
+								path = nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" );
 							image( r, path );
 							if ( camp?.member ) {
 								authoredText(
@@ -16546,7 +16603,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								authoredText( node, ox, oy, hudCopy( "UIIT_STT_TC_GUARDIAN" ) );
 							}
 							if ( node.id === 46 && leader.offline ) {
-								authoredImage( node, ox, oy, ROOT + "interface/party/pt_no_face.png" );
+								authoredImage( node, ox, oy, nativeImage( ROOT + "interface/party/pt_no_face.ddj" ) );
 							}
 						}
 					}
@@ -16664,7 +16721,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 							if ( node.type === "CIFGauge" && !hasParty ) {
 								authoredImage(
-									{ ...node, texture: node.texture.replace( ".png", "_disable.png" ) },
+									{ ...node, texture: imageFace( node.texture, "_disable" ) },
 									ox,
 									oy
 								);
@@ -16773,9 +16830,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											child,
 											sx,
 											sy,
-											ROOT + "interface/ifcommon/com_kindred_" +
-												(member.country === 0 ? "china" : "europe") +
-												"16.png"
+											nativeImage(
+												ROOT + "interface/ifcommon/com_kindred_" +
+													(member.country === 0 ? "china" : "europe") + "16.ddj"
+											)
 										);
 									}
 									if ( child.type === "CIFGauge" ) {
@@ -16808,12 +16866,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							sy = Math.max( 0, (h - 200) / 2 ),
 							mode = hudData.windows.ifsetpartymode!;
 						blocks.push( [ sx, sy, 300, 200 ] );
-						paths.push( ...PARTS.map( p => MESSAGE_FRAME + p + ".png" ) );
+						paths.push( ...PARTS.map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) );
 						quads.push(
 							...frameRing(
 								[ sx, sy, 300, 200 ],
-								MESSAGE_FRAME,
-								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -16844,8 +16902,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										on = bit === 4 ?
 											shared :
 											shared === (row === PARTY_SETTING_ROW_SHARE),
-										path = ROOT + "interface/ifcommon/com_radiobutton_" + (on ? "on" : "off") +
-											".png";
+										path = nativeImageState(
+											ROOT + "interface/ifcommon/com_radiobutton.ddj",
+											on ? "_on" : "_off"
+										);
 									image( r, path );
 									const copy = bit === 4 ?
 										hudCopy( "UIIT_STT_PARTY_INVITATION_ANYONE" ) :
@@ -16907,23 +16967,28 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						[ex, ey] = authoredRect( main.GDR_EQUIPMENT!, px, py );
 					mainPopup( "Inventory", popup );
 					const frame = bag.GDR_INVENTORY_FRAME!;
-					paths.push( ...PARTS.map( p => frame.texture + p + ".png" ) );
+					paths.push( ...PARTS.map( p => nativeImageFile( frame.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							authoredRect( frame, bx, by ),
-							frame.texture,
-							PARTS.map( p => resources.size( frame.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( frame.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( frame.texture + p ) ) ),
 							full
 						)
 					);
 					const lattice = bag.GDR_INVENTORY_LATTICE!;
 					for ( const cell of inventoryLattice( bx + lattice.rect[0], by + lattice.rect[1] ) ) {
-						const path = lattice.texture + cell.part + ".png";
+						const path = nativeImageFile( lattice.texture + cell.part );
 						paths.push( path );
 						if ( resources.has( path ) ) rect( cell.rect, white, path );
 					}
 					const outline = bag.GDR_INVENTORY_LATTICE_OUTLINE!,
-						ring = stretchRing( authoredRect( outline, bx, by ), outline.texture, resources.size, full );
+						ring = stretchRing(
+							authoredRect( outline, bx, by ),
+							stretchRingParts().map( part => nativeImageFile( outline.texture + part ) ),
+							resources.size,
+							full
+						);
 					paths.push( ...ring.paths );
 					quads.push( ...ring.quads );
 					const slots = inventorySlots(
@@ -17011,12 +17076,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 5952F9/59530D explicitly draw hidden equipment children 4 then 5.
 					const ef = Object.values( equipment ).find( n => n.id === 4 )!,
 						eb = Object.values( equipment ).find( n => n.id === 5 )!;
-					paths.push( eb.texture, ...PARTS.map( p => ef.texture + p + ".png" ) );
+					paths.push( eb.texture, ...PARTS.map( p => nativeImageFile( ef.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							authoredRect( ef, ex, ey ),
-							ef.texture,
-							PARTS.map( p => resources.size( ef.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( ef.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( ef.texture + p ) ) ),
 							full
 						)
 					);
@@ -17095,7 +17160,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// The strip's slot backgrounds show with the Spirit's socket,
 						// empty or filled, as the avatar sockets do: one per lent
 						// skill and at least one (the owner's reference screenshots).
-						const slotBackground = ROOT + "interface/pet/pt_block02.png";
+						const slotBackground = nativeImage( ROOT + "interface/pet/pt_block02.ddj" );
 						if ( spiritShown ) {
 							paths.push( slotBackground );
 							const shownSlots = Math.max( 1, game?.spiritSkills?.length ?? 0 );
@@ -17155,8 +17220,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						for ( const { type, r } of sockets ) {
 							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
-								path = ROOT + "interface/equipment/equip_slot_" +
-									[ "helm", "cloth", "pandernt", "plag", "extraneous" ][type - 1] + ".png";
+								path = nativeImage(
+									ROOT + "interface/equipment/equip_slot_" +
+										[ "helm", "cloth", "pandernt", "plag", "extraneous" ][type - 1] + ".ddj"
+								);
 							paths.push( path );
 							if ( resources.has( path ) ) {
 								rect( [ r[0] - 4, r[1] - 4, 40, 40 ], white, path );
@@ -17319,8 +17386,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...frameRing(
 								withdrawalFrame,
-								FRAME,
-								PARTS.map( p => resources.size( FRAME + p + ".png" ) ),
+								frameParts().map( framePart( FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -17376,8 +17443,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( !active.some( m => m.id === selectedMastery ) ) selectedMastery = active[0]?.id ?? 0;
 					for ( const [i, m] of active.entries() ) {
 						const r: UiRect = [ ox + 12 + i * 68, oy + 4, 68, 28 ],
-							path = ROOT + "interface/skill/skl_mastery_tab_" +
-								(m.id === selectedMastery ? "on" : "off") + ".png";
+							path = nativeImageState(
+								ROOT + "interface/skill/skl_mastery_tab.ddj",
+								m.id === selectedMastery ? "_on" : "_off"
+							);
 						image( r, path );
 						authoredText(
 							hudData.windows.ifskill_mastery!.GDR_STM_STATIC_TITLE!,
@@ -17432,7 +17501,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							authoredButton(
 								{
 									...board.GDR_SKILLBOARD_BTNLEVUP!,
-									texture: ROOT + "interface/recycle/rec_setup_button.png"
+									texture: nativeImage( ROOT + "interface/recycle/rec_setup_button.ddj" )
 								},
 								bx,
 								by,
@@ -17469,14 +17538,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// 5840C0/6F3700 reserves scrollbar space; it is not a row inset.
 						const gx = bounds[0],
 							gy = bounds[1] + i * 55,
-							skin = ROOT + "interface/skill/skl_mastery_bar.png";
+							skin = nativeImage( ROOT + "interface/skill/skl_mastery_bar.ddj" );
 						paths.push( skin );
 						if ( resources.has( skin ) ) rect( [ gx, gy, 328, 60 ], white, skin );
 						const groupId = "skill-group:" + group.mastery + ":" + group.row,
 							gi = iconPath( group.icon ),
 							gr: UiRect = [ gx + 7, gy + 8, 20, 20 ];
 						if ( gi ) {
-							const focus = gi.replace( ".png", "_focus.png" );
+							const focus = imageFace( gi, "_focus" );
 							paths.push( gi, focus );
 							if ( resources.has( gi ) ) {
 								rect( gr, white, hover === groupId && resources.has( focus ) ? focus : gi );
@@ -17502,8 +17571,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const icon = slot.icon.kind === "skill" ?
 								iconPath( slot.icon.icon ) :
 								slot.icon.kind === "mastery-disable" ?
-								ROOT + "interface/skill/skl_mastery_disable.png" :
-								ROOT + "interface/skill/skl_mastery_nothing.png";
+								nativeImage( ROOT + "interface/skill/skl_mastery_disable.ddj" ) :
+								nativeImage( ROOT + "interface/skill/skl_mastery_nothing.ddj" );
 							if ( icon ) {
 								paths.push( icon );
 								if ( resources.has( icon ) ) {
@@ -17519,7 +17588,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								authoredButton(
 									{
 										...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-										texture: ROOT + "interface/recycle/rec_set_button.png"
+										texture: nativeImage( ROOT + "interface/recycle/rec_set_button.ddj" )
 									},
 									r[0],
 									r[1],
@@ -17531,8 +17600,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								const ref = slot.button.skill,
 									node = {
 										...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-										texture: ROOT + "interface/skill/" +
-											(slot.button.upgrade ? "skl_button_up" : "skl_button_add") + ".png"
+										texture: nativeImage(
+											ROOT + "interface/skill/" +
+												(slot.button.upgrade ? "skl_button_up" : "skl_button_add") + ".ddj"
+										)
 									};
 								authoredButton(
 									node,
@@ -17544,7 +17615,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							} else if ( !restoring && slot.button.kind === "max" ) {
 								const node = {
 									...hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-									texture: ROOT + "interface/skill/skl_level_max.png"
+									texture: nativeImage( ROOT + "interface/skill/skl_level_max.ddj" )
 								};
 								authoredImage( node, r[0], r[1] );
 							}
@@ -17578,11 +17649,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										).filter( q => resources.has( q.texture ) )
 									);
 								}
-								const tab = ROOT + "interface/skill/skl_level_tab.png";
+								const tab = nativeImage( ROOT + "interface/skill/skl_level_tab.ddj" );
 								paths.push( tab );
 								if ( resources.has( tab ) ) rect( [ r[0] + 19, r[1] + 17, 16, 16 ], white, tab );
 								for ( const [n, d] of String( owned.level ).split( "" ).entries() ) {
-									const digit = ROOT + "interface/skill/skl_lv_number_" + d + ".png";
+									const digit = nativeImage( ROOT + "interface/skill/skl_lv_number_" + d + ".ddj" );
 									paths.push( digit );
 									if ( resources.has( digit ) ) {
 										rect(
@@ -17819,7 +17890,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							track[1] + Math.trunc( questDetailMax ? questDetailScroll * 206 / questDetailMax : 0 )
 						] ] as const
 					) {
-						const path = ROOT + "interface/guide/gd_scroll_" + skin + ".png",
+						const path = nativeImage( ROOT + "interface/guide/gd_scroll_" + skin + ".ddj" ),
 							r: UiRect = [ track[0], yy, 16, 16 ];
 						image( r, path );
 						controls.push( {
@@ -17916,7 +17987,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							label: true
 						} );
 					}
-					const divider = ROOT + QUEST_INFO_DIVIDER_TEXTURE;
+					const divider = nativeImage( ROOT + QUEST_INFO_DIVIDER_TEXTURE );
 					for ( const [dx, dy, dw, dh] of questInfoDividers( infoEntries.length ) ) {
 						paths.push( divider );
 						quads.push(
@@ -17954,12 +18025,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const admission = beginWindow();
 					blocks.push( full );
 					blocks.push( [ px, py, 320, 334 ] );
-					paths.push( ...PARTS.map( p => prefix + p + ".png" ) );
+					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
 						...frameRing(
 							[ px, py, 320, 334 ],
-							prefix,
-							PARTS.map( p => resources.size( prefix + p + ".png" ) ),
+							frameParts().map( framePart( prefix ) ),
+							PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -18138,7 +18209,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const buttonNode = ( r: UiRect ): AuthoredControl => ({
 						...frame,
 						type: "CIFButton",
-						texture: ROOT + "interface/system/sys_button.png",
+						texture: nativeImage( ROOT + "interface/system/sys_button.ddj" ),
 						rect: r,
 						client: [ 0, 0, 0, 0 ],
 						text: "",
@@ -18401,12 +18472,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push(
 						...frameRing(
 							box.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
-					quads.push( ...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+					quads.push(
+						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+					);
 					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
 					// question in id 1.
 					quads.push(
@@ -18516,13 +18589,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...frameRing(
 								box.frame,
-								MESSAGE_FRAME,
-								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 								full
 							)
 						);
 						quads.push(
-							...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full )
+							...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
 						);
 						quads.push(
 							...text.quads(
@@ -18569,12 +18642,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push(
 						...frameRing(
 							box.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
-					quads.push( ...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+					quads.push(
+						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+					);
 					quads.push(
 						...text.quads(
 							hudCopy( "UIIT_PAG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION" ),
@@ -18659,7 +18734,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					closeButton( px + 451, py + 10, panelCloseId( "Blocking" ) );
 					button( "open-window:Guild", "Community", px + 16, py + 35, 110 );
 					const tabRoot = ROOT + "interface/guild/gil_subj_tab_";
-					paths.push( tabRoot + "on.png", tabRoot + "off.png" );
+					paths.push( nativeImage( tabRoot + "on.ddj" ), nativeImage( tabRoot + "off.ddj" ) );
 					for (
 						const [index, caption] of [ [ 0, hudCopy( "UIIT_STT_GET_WHISPER" ) ], [
 							1,
@@ -18667,8 +18742,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] ] as const
 					) {
 						const r: UiRect = [ px + 25 + index * 76, py + 68, 76, 28 ];
-						if ( resources.has( tabRoot + "on.png" ) && resources.has( tabRoot + "off.png" ) ) {
-							rect( r, white, tabRoot + (blockTab === index ? "on" : "off") + ".png" );
+						if (
+							resources.has( nativeImage( tabRoot + "on.ddj" ) ) &&
+							resources.has( nativeImage( tabRoot + "off.ddj" ) )
+						) {
+							rect(
+								r,
+								white,
+								nativeImage( tabRoot + (blockTab === index ? "on" : "off") + ".ddj" )
+							);
 						}
 						quads.push(
 							...text.quads( caption, [ r[0], r[1] + 8, 76, 20 ], full, gold, { hAlign: 1, vAlign: 0 } )
@@ -18688,11 +18770,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							authoredImage( node, ox, oy );
 							if ( node.text ) authoredText( node, ox, oy, hudCopy( node.text ) );
 						} else if ( node.type === "CIFWnd" ) {
-							const bar = barChrome( authoredRect( node, ox, oy ), node.texture, resources.size, full );
+							const bar = barChrome(
+								authoredRect( node, ox, oy ),
+								barParts().map( part => nativeImageFile( node.texture + part ) ),
+								resources.size,
+								full
+							);
 							paths.push( ...bar.paths );
 							quads.push( ...bar.quads );
 						} else if ( node.type === "CIFStretchWnd" ) {
-							const out = stretchRing( authoredRect( node, ox, oy ), node.texture, resources.size, full );
+							const out = stretchRing(
+								authoredRect( node, ox, oy ),
+								stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
+								resources.size,
+								full
+							);
 							paths.push( ...out.paths );
 							quads.push( ...out.quads );
 						} else authoredChrome( node, ox, oy );
@@ -18715,9 +18807,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] ] as const
 					) {
 						const node = page["GDR_" + prefix + "_BLOCKING_" + suffix]!, r = authoredRect( node, ox, oy );
-						const family = [ "", "_focus", "_press", "_disable" ].map( s =>
-							node.texture.replace( ".png", s + ".png" )
-						);
+						const family = [ "", "_focus", "_press", "_disable" ].map( s => imageFace( node.texture, s ) );
 						paths.push( ...family );
 						if ( family.every( resources.has ) ) {
 							rect(
@@ -18739,8 +18829,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							...text.quads( game.chat.blockError, [ ox + 346, oy + 108, 88, 125 ], full, gold )
 						);
 					}
-					const select = ROOT + "interface/guild/gil_bar02_select.png",
-						deselect = ROOT + "interface/guild/gil_bar02_deselect.png";
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
 					paths.push( select, deselect );
 					controls.push( {
 						id: "blocking-list",
@@ -18814,16 +18904,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...frameRing(
 								[ dx, dy, 306, 151 ],
-								MESSAGE_FRAME,
-								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 								full
 							)
 						);
 						quads.push(
 							...normalTile(
 								[ dx + 16, dy + 40, 274, 95 ],
-								MESSAGE_TILE,
-								resources.size( MESSAGE_TILE ),
+								MESSAGE_TILE_URL,
+								resources.size( MESSAGE_TILE_URL ),
 								full
 							)
 						);
@@ -18906,8 +18996,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push(
 						...frameRing(
 							[ px, py, 785, 480 ],
-							FRAME,
-							PARTS.map( p => resources.size( FRAME + p + ".png" ) ),
+							frameParts().map( framePart( FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -19000,7 +19090,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const [sx, sy] = r,
 							prefix = ROOT + "interface/ifcommon/com_bar01" +
 								(row && row.id === partyMatchSelection ? "select" : "") + "_";
-						const bar = barChrome( r, prefix, resources.size, full );
+						const bar = barChrome(
+							r,
+							barParts().map( part => nativeImage( prefix + part + ".ddj" ) ),
+							resources.size,
+							full
+						);
 						paths.push( ...bar.paths );
 						quads.push( ...bar.quads );
 						if ( !row ) continue;
@@ -19025,7 +19120,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						}
 						const mark = slot.GDR_PARTYMATCH_SLOT_MARK!,
-							path = ROOT + "interface/party/pt_" + (row.type & 1 ? "association" : "eachone") + ".png";
+							path = nativeImage(
+								ROOT + "interface/party/pt_" + (row.type & 1 ? "association" : "eachone") + ".ddj"
+							);
 						paths.push( path );
 						if ( resources.has( path ) ) rect( authoredRect( mark, sx, sy ), color, path );
 						controls.push( {
@@ -19049,8 +19146,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							!match || !!match.pending || match.page >= match.pages
 						] ] as const
 					) {
-						const path = ROOT + "interface/ifcommon/com_" + skin + "_arrow" + (disabled ? "_disable" : "") +
-								".png",
+						const path = nativeImageState(
+								ROOT + "interface/ifcommon/com_" + skin + "_arrow.ddj",
+								disabled ? "_disable" : ""
+							),
 							r: UiRect = [ px + dx, py + 437, 16, 16 ];
 						image( r, path );
 						controls.push( { id, label: skin, kind: "button", rect: r, disabled } );
@@ -19423,7 +19522,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page = hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
 						busy = !!game?.inventoryPending,
 						fusing = !processing && alchemyFusing();
-					const top = ROOT + "interface/alchemy/alcm_window_2.png";
+					const top = nativeImage( ROOT + "interface/alchemy/alcm_window_2.ddj" );
 					paths.push( top );
 					// 620180 sets alcm_window_2 (376x148) as the box's own texture and
 					// 53F4B0 stretches it over the window's authored extent (ginterface
@@ -19455,9 +19554,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( let i = 0; i < 2; i++ ) {
 						const selected = processing === (i === 0),
 							r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
-							path = ROOT + "interface/alchemy/alcm_tab_" + (selected ? "on" : "off") + ".png",
-							lamp = ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + "_" +
-								(selected ? "on" : "off") + ".png";
+							path = nativeImageState(
+								ROOT + "interface/alchemy/alcm_tab.ddj",
+								selected ? "_on" : "_off"
+							),
+							lamp = nativeImageState(
+								ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
+								selected ? "_on" : "_off"
+							);
 						paths.push( path, lamp );
 						if ( resources.has( path ) ) {
 							rect( r, white, path );
@@ -19489,7 +19593,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( !processing && deco && prepareCell ) {
 						additiveImage( authoredRect( deco, px, py + 150 ), PREPARE_SHEET, prepareCell );
 					} else if ( !processing && deco && alchemyEffect && cell ) {
-						const effect = ROOT + alchemyEffectTexture( alchemyEffect.flags ) + ".png",
+						const effect = nativeImage( ROOT + alchemyEffectTexture( alchemyEffect.flags ) + ".ddj" ),
 							r = authoredRect( deco, px, py + 150 );
 						if ( alchemyEffectAdditive( alchemyEffect.flags ) ) additiveImage( r, effect, cell );
 						else {
@@ -19506,7 +19610,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							closed = i >= alchemySlotCapacity( alchemyMode ),
 							r = authoredRect( node, px, py + 150 );
 						if ( closed ) {
-							const path = ROOT + "interface/alchemy/alcm_slot_closed.png";
+							const path = nativeImage( ROOT + "interface/alchemy/alcm_slot_closed.ddj" );
 							image( r, path );
 						}
 						nativeItem(
@@ -19648,7 +19752,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const applicants = reply?.applicants ?? [], top = fortressScheduleHud.offset();
 					for ( const [index, guild] of applicants.slice( top, top + FORTRESS_SCHEDULE_ROWS ).entries() ) {
 						const lx = px + 26, ly = py + 268 + index * 25;
-						image( [ lx, ly, 290, 25 ], ROOT + "interface/guild/gil_bar02_deselect.png" );
+						image( [ lx, ly, 290, 25 ], nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
 						for (
 							const [id, value] of [ [ 10, guild.name ], [ 11, String( guild.level ) ], [
 								12,
@@ -19734,7 +19838,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// AddListRow (659FD0) skins each row with gil_bar02_deselect.
 							image(
 								[ lx, sy, rowWidth, FORTRESS_PRODUCTION_ROW_HEIGHT ],
-								ROOT + "interface/guild/gil_bar02_deselect.png"
+								nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" )
 							);
 							nativePage( slotLayout, lx, sy, [ 11, 12, 13, 14, 15 ] );
 							const name = item.name ?? String( item.refObjId );
@@ -19894,8 +19998,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						authoredImage( slider, px, py );
 						// The left arrow's DDJ path is misspelt in 664DA0
 						// (com_qst_lefttarrow_button.ddj), so native draws none there.
-						const right = ROOT + "interface/ifcommon/com_qst_rightarrow_button.png",
-							thumb = ROOT + "interface/ifcommon/com_scroll_button.png";
+						const right = nativeImage( ROOT + "interface/ifcommon/com_qst_rightarrow_button.ddj" ),
+							thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
 						image( [ r[0] + FORTRESS_TAX_ARROW_RIGHT, r[1], 20, 20 ], right );
 						image(
 							[
@@ -20036,12 +20140,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( highlight ) image( highlight.rect, highlight.image, white, [ 0, 0, 1, 1 ], clip );
 						for ( const content of paths.slice( drawnMap ) ) contentImages.add( content );
-						paths.push( ...PARTS.map( part => frameNode.texture + part + ".png" ) );
+						paths.push( ...PARTS.map( part => nativeImageFile( frameNode.texture + part ) ) );
 						quads.push(
 							...frameRing(
 								r,
-								frameNode.texture,
-								PARTS.map( part => resources.size( frameNode.texture + part + ".png" ) ),
+								frameParts().map( part => nativeImageFile( frameNode.texture + part ) ),
+								PARTS.map( part => resources.size( nativeImageFile( frameNode.texture + part ) ) ),
 								full
 							)
 						);
@@ -20192,7 +20296,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							sh = FORTRESS_WAR_APPLY_SLOT_HEIGHT;
 						for ( let row = 0; row < FORTRESS_WAR_APPLY_ROWS; row++ ) {
 							const sy = ly + row * sh, slot = fortressWar.slots[row];
-							image( [ lx, sy, sw, sh ], ROOT + "interface/guild/gil_bar02_deselect.png" );
+							image( [ lx, sy, sw, sh ], nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
 							if ( !slot ) continue;
 							const name = slotNodes.find( n => n.id === 600 ),
 								owner = slotNodes.find( n => n.id === 601 ),
@@ -20371,7 +20475,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// CIFApprenticeShipHonorSlot (6E91D0) derives from CIFBarWnd (its
 						// base 6F5990 sets the CIFBarWnd vtable), so every one of the ten
 						// slots 6E8C10 creates draws its com_bar01_ bar, filled or not.
-						const bar = barChrome( authoredRect( holder, px, py ), holder.texture, resources.size, full );
+						const bar = barChrome(
+							authoredRect( holder, px, py ),
+							barParts().map( part => nativeImageFile( holder.texture + part ) ),
+							resources.size,
+							full
+						);
 						paths.push( ...bar.paths );
 						quads.push( ...bar.quads );
 						nativePage( slotLayout, sx, sy, [ 1, 2, 3, 4, 5, 6 ] );
@@ -20379,7 +20488,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						for ( const node of slotNodes ) {
 							if ( node.id === 1 ) authoredText( node, sx, sy, slot.rankingText );
 							else if ( node.id === 2 && slot.badgePath ) {
-								authoredImage( node, sx, sy, ROOT + slot.badgePath );
+								authoredImage( node, sx, sy, nativeImage( ROOT + slot.badgePath ) );
 							} else if ( node.id === 3 ) authoredText( node, sx, sy, slot.nameText );
 							else if ( node.id === 4 ) authoredText( node, sx, sy, slot.levelText );
 							else if ( node.id === 5 ) authoredText( node, sx, sy, slot.graduatesText );
@@ -20443,8 +20552,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					// 6EB3E0 backs every row with gil_bar02; the chosen row is selected.
-					const select = ROOT + "interface/guild/gil_bar02_select.png",
-						deselect = ROOT + "interface/guild/gil_bar02_deselect.png";
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
 					paths.push( select, deselect );
 					// The scroll manager's area (32) takes the wheel; pushed before the
 					// rows so a row stays the topmost control under the cursor.
@@ -21247,8 +21356,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 							button( "pet-skill-reset", "Reset", ox + 250, oy + 8, 66, busy );
 							const levelUp = hudData.windows.ifskill_slot!.GDR_STMS_BTN_LEVELUP!,
-								bar = ROOT + "interface/skill/skl_mastery_bar.png",
-								badge = ROOT + "interface/skill/skl_level_tab.png",
+								bar = nativeImage( ROOT + "interface/skill/skl_mastery_bar.ddj" ),
+								badge = nativeImage( ROOT + "interface/skill/skl_level_tab.ddj" ),
 								rows = state ? petRows( state ) : [];
 							paths.push( bar, badge );
 							rows.forEach( ( row, i ) => {
@@ -21272,14 +21381,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								for ( let col = row.length; col < 8; col++ ) {
 									image(
 										[ gx + 37 + 36 * col, gy + 3, 32, 32 ],
-										ROOT + "interface/skill/skl_mastery_nothing.png"
+										nativeImage( ROOT + "interface/skill/skl_mastery_nothing.ddj" )
 									);
 								}
 								row.forEach( ( { design, skill }, col ) => {
 									const revealed = skill.live && (skill.level > 0 || petLevel >= design.unlockLevel),
 										icon = revealed ?
 											petSkillIcon( design ) :
-											ROOT + "interface/skill/skl_mastery_disable.png",
+											nativeImage( ROOT + "interface/skill/skl_mastery_disable.ddj" ),
 										r: UiRect = [ gx + 37 + 36 * col, gy + 3, 32, 32 ],
 										alpha = !revealed ?
 											1 :
@@ -21301,7 +21410,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									}
 									if ( Math.max( skill.level, skill.effectiveLevel ) >= design.maxLevel ) {
 										authoredImage(
-											{ ...levelUp, texture: ROOT + "interface/skill/skl_level_max.png" },
+											{
+												...levelUp,
+												texture: nativeImage( ROOT + "interface/skill/skl_level_max.ddj" )
+											},
 											r[0],
 											r[1]
 										);
@@ -21309,9 +21421,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										authoredButton(
 											{
 												...levelUp,
-												texture: ROOT + "interface/skill/" +
-													(skill.level ? "skl_button_up" : "skl_button_add") +
-													".png"
+												texture: nativeImage(
+													ROOT + "interface/skill/" +
+														(skill.level ? "skl_button_up" : "skl_button_add") + ".ddj"
+												)
 											},
 											r[0],
 											r[1],
@@ -21352,7 +21465,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											rect( [ r[0] + 19, r[1] + 17, 16, 16 ], white, badge );
 										}
 										for ( const [n, d] of String( shown ).split( "" ).entries() ) {
-											const digit = ROOT + "interface/skill/skl_lv_number_" + d + ".png";
+											const digit = nativeImage(
+												ROOT + "interface/skill/skl_lv_number_" + d + ".ddj"
+											);
 											paths.push( digit );
 											if ( resources.has( digit ) ) {
 												rect(
@@ -21390,8 +21505,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								const selected = bit === 128 ?
 										!!(cosDraft & bit) === (i === 0) :
 										!!(cosDraft & bit) === (i === 1),
-									path = ROOT + "interface/ifcommon/com_radiobutton_" + (selected ? "on" : "off") +
-										".png";
+									path = nativeImageState(
+										ROOT + "interface/ifcommon/com_radiobutton.ddj",
+										selected ? "_on" : "_off"
+									);
 								paths.push( path );
 								if ( resources.has( path ) ) rect( [ r[0] + i * 130, r[1], 16, 16 ], white, path );
 								controls.push( {
@@ -21464,16 +21581,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...frameRing(
 								[ dx, dy, 306, 151 ],
-								MESSAGE_FRAME,
-								PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 								full
 							)
 						);
 						quads.push(
 							...normalTile(
 								[ dx + 16, dy + 40, 274, 95 ],
-								MESSAGE_TILE,
-								resources.size( MESSAGE_TILE ),
+								MESSAGE_TILE_URL,
+								resources.size( MESSAGE_TILE_URL ),
 								full
 							)
 						);
@@ -21555,7 +21672,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect( layout.popup, [ 0, 0, 0, 1 ] );
 					const ring = stretchRing(
 						layout.popup,
-						ROOT + "interface/ifcommon/com_blacksquare_",
+						stretchRingParts().map( part =>
+							nativeImage( "Media/interface/ifcommon/com_blacksquare_" + part + ".ddj" )
+						),
 						resources.size,
 						full
 					);
@@ -21744,7 +21863,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						frame = gachaHud.frame( gachaInput() ),
 						prizes = game.gacha?.prizes ?? [],
 						grid = gachaGrid(),
-						art = ( name: string ) => ROOT + "interface/game/" + name + ".png",
+						art = ( name: string ) => nativeImage( ROOT + "interface/game/" + name + ".ddj" ),
 						digits = ( n: number, width: number ) => String( n ).padStart( width, "0" );
 					// 645180 is the window's own drop handler (vtable 27), not the card slot's: a bag item
 					// released anywhere over the window registers. This region sits under every other control.
@@ -22530,7 +22649,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( let i = 0; i < 5; i++ ) {
 						const bar = barChrome(
 							[ ox + list.rect[0], oy + list.rect[1] + i * 23, 402, 24 ],
-							ROOT + "interface/ifcommon/com_bar01_",
+							barParts().map( part =>
+								nativeImage( ROOT + "interface/ifcommon/com_bar01_" + part + ".ddj" )
+							),
 							resources.size,
 							full
 						);
@@ -22547,7 +22668,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( mask & right ) {
 								image(
 									[ boxRect[0], boxRect[1], 16, 16 ],
-									ROOT + "interface/ifcommon/com_checkbutton_on.png"
+									nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
 								);
 							}
 							controls.push( {
@@ -22600,9 +22721,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + FRIEND_LIST_LIMIT );
 					authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", hudCopy( at( 22 ).text ) );
 					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
-					const select = ROOT + "interface/guild/gil_bar02_select.png",
-						deselect = ROOT + "interface/guild/gil_bar02_deselect.png",
-						contactOn = ROOT + "interface/guild/gil_contact_on.png";
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ),
+						contactOn = nativeImage( ROOT + "interface/guild/gil_contact_on.ddj" );
 					paths.push( select, deselect, contactOn );
 					controls.push( {
 						id: "friend-list",
@@ -22686,16 +22807,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					quads.push(
 						...frameRing(
 							[ dx, dy, 306, 151 ],
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
 					quads.push(
 						...normalTile(
 							[ dx + 16, dy + 40, 274, 95 ],
-							MESSAGE_TILE,
-							resources.size( MESSAGE_TILE ),
+							MESSAGE_TILE_URL,
+							resources.size( MESSAGE_TILE_URL ),
 							full
 						)
 					);
@@ -22871,8 +22992,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					authoredLabeledButton( at( 21 ), gx, gy, "letter-sort-sender", hudCopy( at( 21 ).text ) );
 					authoredLabeledButton( at( 22 ), gx, gy, "letter-sort-time", hudCopy( at( 22 ).text ) );
 					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
-					const select = ROOT + "interface/guild/gil_bar02_select.png",
-						deselect = ROOT + "interface/guild/gil_bar02_deselect.png";
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
 					paths.push( select, deselect );
 					controls.push( {
 						id: "letter-list",
@@ -22978,12 +23099,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					const at = ( id: number ) => Object.values( layout ).find( n => n.id === id )!;
 					const area: UiRect = [ ox, oy, width, LETTER_CHILD_HEIGHT ];
-					paths.push( ...PARTS.map( p => LETTER_CHILD_FRAME + p + ".png" ) );
+					paths.push( ...PARTS.map( p => nativeImage( LETTER_CHILD_FRAME + p + ".ddj" ) ) );
 					quads.push(
 						...frameRing(
 							area,
-							LETTER_CHILD_FRAME,
-							PARTS.map( p => resources.size( LETTER_CHILD_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( LETTER_CHILD_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( LETTER_CHILD_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -23133,7 +23254,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( let i = 0; i < Math.floor( list.rect[3] / 23 ); i++ ) {
 						const bar = barChrome(
 							[ gx + list.rect[0], gy + list.rect[1] + i * 23, 177, 24 ],
-							ROOT + "interface/ifcommon/com_bar01" + (rows[i]?.id === socialMember ? "select_" : "_"),
+							barParts().map( part =>
+								nativeImage(
+									ROOT + "interface/ifcommon/com_bar01" +
+										(rows[i]?.id === socialMember ? "select_" : "_") +
+										part + ".ddj"
+								)
+							),
 							resources.size,
 							full
 						);
@@ -23216,7 +23343,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// 5FF670 fills nine empty rows with the native bar skin.
 						const bar = barChrome(
 							r,
-							ROOT + "interface/ifcommon/com_bar01" + (row?.id === state.selected ? "select_" : "_"),
+							barParts().map( part =>
+								nativeImage(
+									ROOT + "interface/ifcommon/com_bar01" +
+										(row?.id === state.selected ? "select_" : "_") +
+										part + ".ddj"
+								)
+							),
 							resources.size,
 							full
 						);
@@ -23430,7 +23563,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						================
 						*/
 						function memberRow( id: string, label: string, r: UiRect, selected: boolean ) {
-							image( r, ROOT + "interface/guild/gil_bar02_deselect.png" );
+							image( r, nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
 							if ( selected ) rect( r, [ .25, .3, .35, .6 ] );
 							controls.push( { id, label, rect: r, kind: "button", selected } );
 						}
@@ -23479,7 +23612,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								LINE_HEIGHT
 							] );
 							const noticeY = top + LINE_HEIGHT * 3;
-							image( [ left, noticeY, inner, 24 ], ROOT + "interface/guild/gil_windo02_off.png" );
+							image(
+								[ left, noticeY, inner, 24 ],
+								nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" )
+							);
 							put( guild.subject || hudCopy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" ), [
 								left + 4,
 								noticeY,
@@ -23532,7 +23668,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										if ( mask & right ) {
 											image(
 												[ box[0], box[1], 16, 16 ],
-												ROOT + "interface/ifcommon/com_checkbutton_on.png"
+												nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
 											);
 										}
 										controls.push( {
@@ -23751,7 +23887,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								memberRow( "friend-row:" + row.jid, row.name, r, row.jid === friendSelected );
 								image(
 									[ r[0] + 6, r[1] + 5, 12, 12 ],
-									ROOT + "interface/guild/gil_contact_" + (row.online ? "on" : "off") + ".png"
+									nativeImageState(
+										ROOT + "interface/guild/gil_contact.ddj",
+										row.online ? "_on" : "_off"
+									)
 								);
 								put( row.name, [ r[0] + 24, r[1], r[2] - 30, r[3] ] );
 							} );
@@ -24113,7 +24252,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							) {
 								const selected = guildWarHud.state().relation === i;
 								const r: UiRect = [ gx + 12 + i * 76, gy + 5, 76, 28 ];
-								image( r, ROOT + "interface/guild/gil_subj_tab_" + (selected ? "on" : "off") + ".png" );
+								image(
+									r,
+									nativeImageState(
+										ROOT + "interface/guild/gil_subj_tab.ddj",
+										selected ? "_on" : "_off"
+									)
+								);
 								quads.push(
 									...text.quads( hudCopy( symbol ), [ r[0], r[1] + 8, r[2], 14 ], full, white, {
 										hAlign: 1
@@ -24181,7 +24326,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								hudCopy( leaderLabel.text ),
 								true
 							);
-							const notice = at( 61 ), noticePath = ROOT + "interface/guild/gil_windo02_off.png";
+							const notice = at( 61 ),
+								noticePath = nativeImage( ROOT + "interface/guild/gil_windo02_off.ddj" );
 							authoredImage( notice, gx, gy, noticePath );
 							authoredText( at( 63 ), gx, gy, hudCopy( at( 63 ).text ) );
 							for (
@@ -24204,7 +24350,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// 5E8850 creates empty 312x24 rows until six exist. Those native row
 							// textures are the backing; a bare scroll-manager rectangle is transparent.
 							for ( let i = 0; !grantPowerHud.isOpen() && !guildNoticeHud.isOpen() && i < 6; i++ ) {
-								const path = ROOT + "interface/guild/gil_bar02_deselect.png";
+								const path = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
 								paths.push( path );
 								if ( resources.has( path ) ) {
 									rect( [ gx + 17, gy + 163 + i * 23, 312, 24 ], white, path );
@@ -24308,7 +24454,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										if ( row.id === socialMember ) {
 											image(
 												[ ox, oy, 312, 24 ],
-												ROOT + "interface/guild/gil_bar02_select.png"
+												nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" )
 											);
 										}
 										nativePage( slot, ox, oy, [ 9, 10 ] );
@@ -24536,7 +24682,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible ) {
 				const worldLabelStart = quads.length;
 				paths.push( ...combatGlyphPaths );
-				const path = ROOT + "icon/etc/icon_rudiment.png";
+				const path = nativeImage( ROOT + "icon/etc/icon_rudiment.ddj" );
 				const local = next.entities.find( e => e.gid === game?.localGid );
 				// 85F5DC: with the /id byte clear the kind-4 pass draws no row.
 				const overheads = new Map(
@@ -24702,7 +24848,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									layout[prefix + kind]!,
 									-37,
 									overlay.statusY,
-									ROOT + "interface/ifcommon/quick_" + kind.toLowerCase() + ".png",
+									nativeImage( ROOT + "interface/ifcommon/quick_" + kind.toLowerCase() + ".ddj" ),
 									fraction
 								);
 							}
@@ -24916,7 +25062,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// with the beginner mark on its left.
 					const job = jobMark( entity, options );
 					if ( job && height ) {
-						const jobPath = ROOT + "interface/ifcommon/" + job + ".png";
+						const jobPath = nativeImage( ROOT + "interface/ifcommon/" + job + ".ddj" );
 						paths.push( jobPath );
 						if ( resources.has( jobPath ) ) {
 							quads.push( {
@@ -25102,17 +25248,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// drawn once its v1.696 art is here.
 			const serverEvent = worldVisible ? serverEventHud.shown() : null;
 			if ( serverEvent ) {
-				const frameArt = SERVER_EVENT_ART + "wind.png";
+				const frameArt = nativeImage( SERVER_EVENT_ART + "wind.ddj" );
 				paths.push( frameArt );
 				if ( resources.has( frameArt ) ) {
 					const at = serverEventLayout( w, hudCorner ),
 						ratio = gaugeRatio( serverEvent.count, serverEvent.goal );
 					image( at.frame, frameArt );
-					image( at.snow, SERVER_EVENT_ART + "snow.png" );
+					image( at.snow, nativeImage( SERVER_EVENT_ART + "snow.ddj" ) );
 					if ( ratio > 0 ) {
 						image(
 							[ at.gauge[0], at.gauge[1], at.gauge[2] * ratio, at.gauge[3] ],
-							SERVER_EVENT_ART + "gage.png",
+							nativeImage( SERVER_EVENT_ART + "gage.ddj" ),
 							white,
 							[ 0, 0, ratio, 1 ]
 						);
@@ -25131,7 +25277,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					const id = "server-event-close",
 						states = [ "close", "close_focus", "close_press" ].map( face =>
-							SERVER_EVENT_ART + face + ".png"
+							nativeImage( SERVER_EVENT_ART + face + ".ddj" )
 						),
 						wanted = states[pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!;
 					paths.push( ...states );
@@ -25144,7 +25290,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const academy = game.academy,
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
-					const path = ROOT + "icon/etc/wintereventguide_1.png",
+					const path = nativeImage( ROOT + "icon/etc/wintereventguide_1.ddj" ),
 						r: UiRect = guideIconsHud.slot( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
 					image( r, path );
 					controls.push( {
@@ -25167,7 +25313,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						r: UiRect = [ ax, ay, 786, 482 ];
 					blocks.push( r );
 					quads.push(
-						...frameRing( r, FRAME, PARTS.map( p => resources.size( FRAME + p + ".png" ) ), full )
+						...frameRing(
+							r,
+							frameParts().map( framePart( FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
+							full
+						)
 					);
 					quads.push(
 						...text.quads(
@@ -25331,7 +25482,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const bounds: UiRect = [ gx, gy, 420, 452 ];
 				blocks.push( bounds );
 				quads.push(
-					...frameRing( bounds, FRAME, PARTS.map( p => resources.size( FRAME + p + ".png" ) ), full )
+					...frameRing(
+						bounds,
+						frameParts().map( framePart( FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( FRAME + p + ".ddj" ) ) ),
+						full
+					)
 				);
 				quads.push(
 					...text.quads(
@@ -25355,9 +25511,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const node = nodes[name]!;
 					const r = authoredRect( node, gx, gy );
 					if ( node.type === "CIFFrame" ) {
-						const family = PARTS.map( p => node.texture + p + ".png" );
+						const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
 						paths.push( ...family );
-						quads.push( ...frameRing( r, node.texture, family.map( p => resources.size( p ) ), full ) );
+						quads.push(
+							...frameRing(
+								r,
+								frameParts().map( p => nativeImageFile( node.texture + p ) ),
+								family.map( p => resources.size( p ) ),
+								full
+							)
+						);
 					} else if ( node.type === "CIFNormalTile" ) {
 						paths.push( node.texture );
 						quads.push( ...normalTile( r, node.texture, resources.size( node.texture ), full ) );
@@ -25389,10 +25552,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						sy = gy + 45,
 						menuRect: UiRect = [ sx, sy, 213, 390 ],
 						family = ROOT + "interface/messagebox/msgbox_window_",
-						tile = ROOT + "interface/ifcommon/bg_tile/com_bg_tile_d.png";
-					const familyPaths = PARTS.map( p => family + p + ".png" );
+						tile = nativeImage( ROOT + "interface/ifcommon/bg_tile/com_bg_tile_d.ddj" );
+					const familyPaths = PARTS.map( p => nativeImage( family + p + ".ddj" ) );
 					paths.push( ...familyPaths );
-					quads.push( ...frameRing( menuRect, family, familyPaths.map( p => resources.size( p ) ), full ) );
+					quads.push(
+						...frameRing(
+							menuRect,
+							frameParts().map( framePart( family ) ),
+							familyPaths.map( p => resources.size( p ) ),
+							full
+						)
+					);
 					blocks.push( menuRect );
 					for ( const node of Object.values( guideData.menu ) ) {
 						const r = authoredRect( node, sx, sy );
@@ -25400,9 +25570,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							paths.push( node.texture );
 							quads.push( ...normalTile( r, node.texture, resources.size( node.texture ), full ) );
 						} else {
-							const family = PARTS.map( p => node.texture + p + ".png" );
+							const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
 							paths.push( ...family );
-							quads.push( ...frameRing( r, node.texture, family.map( p => resources.size( p ) ), full ) );
+							quads.push(
+								...frameRing(
+									r,
+									frameParts().map( p => nativeImageFile( node.texture + p ) ),
+									family.map( p => resources.size( p ) ),
+									full
+								)
+							);
 						}
 					}
 					for ( const [i, tab] of ([ "general", "events", "quests" ] as const).entries() ) {
@@ -25569,7 +25746,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guideScroll >= overflow
 					] ] as const
 				) {
-					const path = ROOT + "interface/guide/gd_scroll_" + skin + ".png", size = resources.size( path );
+					const path = nativeImage( ROOT + "interface/guide/gd_scroll_" + skin + ".ddj" ),
+						size = resources.size( path );
 					paths.push( path );
 					const r: UiRect = [ scroll[0], sy, size?.[0] ?? 16, size?.[1] ?? 16 ];
 					if ( size ) rect( r, white, path );
@@ -25582,7 +25760,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 					blocks.push( r );
 				}
-				const thumb = ROOT + "interface/guide/gd_scroll_button.png", thumbSize = resources.size( thumb );
+				const thumb = nativeImage( ROOT + "interface/guide/gd_scroll_button.ddj" ),
+					thumbSize = resources.size( thumb );
 				paths.push( thumb );
 				guideScrollMax = overflow;
 				guideThumbTravel = thumbSize ? Math.max( 0, travel - thumbSize[1] ) : 0;
@@ -25773,7 +25952,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					guild = invite.type === 5 || union,
 					exchange = invite.type === 1,
 					inviter = next.entities.find( e => e.gid === invite.gid ),
-					layout = proposalLayout( invite.type, w, h, resources.size( PARTY_OPTION ), invitePosition ),
+					layout = proposalLayout(
+						invite.type,
+						w,
+						h,
+						resources.size( nativeImage( PARTY_OPTION ) ),
+						invitePosition
+					),
 					// 52F460 case 0x1C titles the union box and asks with the
 					// inviter's guild name on its single line.
 					heading = union ?
@@ -25794,12 +25979,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				================
 				*/
 				const copy = ( key: string, fallback: string ) => hudCopy( key ) || title.catalog( key ) || fallback;
-				quads.push( ...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+				);
 				quads.push(
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -25833,7 +26020,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( !exchange ) {
 					layout.options.forEach( ( option, i ) => {
-						rect( option.image, white, PARTY_OPTION );
+						rect( option.image, white, nativeImage( PARTY_OPTION ) );
 						line(
 							copy(
 								i === 0 ?
@@ -25882,12 +26069,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				paths.push( ...partyProposalAssets() );
 				const layout = proposalLayout( 5, w, h, undefined, null );
-				quads.push( ...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+				);
 				quads.push(
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -25951,12 +26140,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					layout = hud.data()!.windows.ifpartyjoinprogress!;
 				controls = drawFrame.controls = [];
 				blocks.push( full );
-				paths.push( ...PARTS.map( p => prefix + p + ".png" ) );
+				paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 				quads.push(
 					...frameRing(
 						[ px, py, 365, 149 ],
-						prefix,
-						PARTS.map( p => resources.size( prefix + p + ".png" ) ),
+						frameParts().map( framePart( prefix ) ),
+						PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -26016,12 +26205,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				} else {
 					const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					paths.push( ...PARTS.map( p => prefix + p + ".png" ) );
+					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
 						...frameRing(
 							[ px, py, width, height ],
-							prefix,
-							PARTS.map( p => resources.size( prefix + p + ".png" ) ),
+							frameParts().map( framePart( prefix ) ),
+							PARTS.map( p => resources.size( nativeImage( prefix + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -26101,8 +26290,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										16,
 										16
 									],
-									path = ROOT + "interface/ifcommon/com_radiobutton_" +
-										(partyAuto[key] === i ? "on" : "off") + ".png";
+									path = nativeImageState(
+										ROOT + "interface/ifcommon/com_radiobutton.ddj",
+										partyAuto[key] === i ? "_on" : "_off"
+									);
 								image( r, path );
 								quads.push(
 									...text.quads(
@@ -26124,8 +26315,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							for ( let i = 0; i < 4; i++ ) {
 								const disabled = !partyPurposeAllowed( job, i ),
 									r: UiRect = [ px + 30 + i * 66, py + 77, 16, 16 ],
-									path = ROOT + "interface/ifcommon/com_radiobutton_" +
-										(partyForm.purpose === i ? "on" : "off") + ".png";
+									path = nativeImageState(
+										ROOT + "interface/ifcommon/com_radiobutton.ddj",
+										partyForm.purpose === i ? "_on" : "_off"
+									);
 								paths.push( path );
 								if ( resources.has( path ) ) {
 									rect( r, disabled ? [ .5, .5, .5, 1 ] : white, path );
@@ -26223,11 +26416,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks.push( full );
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_CTL_TC_MACHING_ENTER" ), layout.title, full, white, {
@@ -26254,7 +26447,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( !node ) continue;
 					const r = authoredRect( node, fx, fy ),
 						checked = academyForm.recruit === recruit,
-						face = ROOT + "interface/ifcommon/com_radiobutton_" + (checked ? "on" : "off") + ".png";
+						face = nativeImageState(
+							ROOT + "interface/ifcommon/com_radiobutton.ddj",
+							checked ? "_on" : "_off"
+						);
 					paths.push( face );
 					if ( resources.size( face ) ) {
 						quads.push( { rect: r, clip: full, texture: face, uv: [ 0, 0, 1, 1 ], color: white } );
@@ -26330,14 +26526,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				quads.push(
 					...normalTile(
 						confirm ? layout.background : [ mx + 16, my + 40, 295, 128 + extraRows ],
-						MESSAGE_TILE,
-						resources.size( MESSAGE_TILE ),
+						MESSAGE_TILE_URL,
+						resources.size( MESSAGE_TILE_URL ),
 						full
 					),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -26532,11 +26728,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -26607,14 +26803,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				quads.push(
 					...normalTile(
 						[ mx + 16, my + 40, width - 32, height - 56 ],
-						MESSAGE_TILE,
-						resources.size( MESSAGE_TILE ),
+						MESSAGE_TILE_URL,
+						resources.size( MESSAGE_TILE_URL ),
 						full
 					),
 					...frameRing(
 						[ mx, my, width, height ],
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -26766,7 +26962,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							{ hAlign: 1 }
 						)
 					);
-					image( r, ROOT + "interface/messagebox/msgbox_blackbox.png" );
+					image( r, nativeImage( ROOT + "interface/messagebox/msgbox_blackbox.ddj" ) );
 					controls.push( {
 						id: "social-name",
 						label: hudCopy( "UIIT_CTL_GUILD_NAME_GRANT" ),
@@ -26818,11 +27014,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						enemy = game?.social?.wars?.find( row => row.id === warDialog.selected )?.name ?? "";
 					paths.push( ...partyProposalAssets() );
 					quads.push(
-						...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 						...frameRing(
 							box.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -26854,7 +27050,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeFrame(
 						{
 							...root,
-							texture: ROOT + "interface/messagebox/msgbox2_window_",
+							texture: MESSAGE_FRAME_TEXTURE,
 							rect: [ 0, 0, width, height ]
 						},
 						x,
@@ -26968,11 +27164,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						box.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -27071,11 +27267,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -27121,11 +27317,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -27193,11 +27389,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -27403,7 +27599,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								16
 							],
 							selected = judgeSatisfaction === option.satisfaction,
-							path = ROOT + "interface/ifcommon/com_radiobutton_" + (selected ? "on" : "off") + ".png",
+							path = nativeImageState(
+								ROOT + "interface/ifcommon/com_radiobutton.ddj",
+								selected ? "_on" : "_off"
+							),
 							label = hudCopy( option.labelKey );
 						image( r, path );
 						quads.push( ...text.quads( label, [ r[0] + 20, r[1] + 2, 50, 12 ], full, white ) );
@@ -27508,11 +27707,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					blocks = drawFrame.blocks = [ full ];
 					paths.push( ...partyProposalAssets() );
 					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 						...frameRing(
 							layout.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						),
 						...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -27603,7 +27802,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						nativePage( electionSlot, rx, ry );
 						authoredImage( slotNode( 10 ), rx, ry );
 						if ( option === guildVote.option ) {
-							image( [ rx + 14, ry + 7, 16, 16 ], ROOT + "interface/ifcommon/com_checkbutton_on.png" );
+							image(
+								[ rx + 14, ry + 7, 16, 16 ],
+								nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
+							);
 						}
 						authoredText( slotNode( 11 ), rx, ry, name, true );
 						authoredText( slotNode( 12 ), rx, ry, String( candidate.ballots ), true );
@@ -27678,7 +27880,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const name = Object.values( transferSlot ).find( n => n.id === 11 )!;
 						authoredText( name, rx, ry, member.name, true );
 						if ( member.id === guildField.member ) {
-							image( [ rx + 15, ry + 7, 16, 16 ], ROOT + "interface/ifcommon/com_checkbutton_on.png" );
+							image(
+								[ rx + 15, ry + 7, 16, 16 ],
+								nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" )
+							);
 						}
 						controls.push( {
 							id: "guild-transfer-member:" + member.id,
@@ -27731,7 +27936,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const nameWidth = Math.min( 180, text.run( name ).width ), center = levelRoot.rect[2] / 2;
 					image(
 						[ x + center - nameWidth / 2 - 18, y + 43, 16, 16 ],
-						ROOT + "interface/guild/gil_mark01.png"
+						nativeImage( ROOT + "interface/guild/gil_mark01.ddj" )
 					);
 					authoredText( at( 5 ), x, y, name, true );
 					authoredText(
@@ -27791,11 +27996,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					blocks = drawFrame.blocks = [ full ];
 					paths.push( ...partyProposalAssets() );
 					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 						...frameRing(
 							layout.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						),
 						...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
@@ -27892,11 +28097,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					blocks = drawFrame.blocks = [ full ];
 					paths.push( ...partyProposalAssets() );
 					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 						...frameRing(
 							layout.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						),
 						...text.quads( hudCopy( title ), layout.title, full, white, { hAlign: 1, vAlign: 0 } ),
@@ -27954,11 +28159,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					// 530D51: the type-0xC repair box (52F460) titles itself
@@ -28099,11 +28304,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28130,11 +28335,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28179,11 +28384,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( box.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						box.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( WEAPON_SWITCH_TITLE, box.title, full, white, { hAlign: 1, vAlign: 0 } ),
@@ -28249,11 +28454,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28290,11 +28495,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28329,11 +28534,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28361,11 +28566,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -28419,11 +28624,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -28575,11 +28780,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -28595,7 +28800,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						[ x + 73, y + 44, 212, 48 ]
 					], [ "interface/messagebox/msgbox_quantity.png", [ x + 223, y + 102, 42, 24 ] ] ] as const
 				) {
-					const path = ROOT + file;
+					const path = nativeImage( ROOT + file );
 					image( r, path );
 				}
 				const icon = iconPath( item?.icon );
@@ -28685,11 +28890,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -28705,7 +28910,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						[ x + 25, y + 51, 32, 32 ]
 					], [ "interface/messagebox/msgbox_iteminfo.png", [ x + 73, y + 44, 212, 48 ] ] ] as const
 				) {
-					const path = ROOT + file;
+					const path = nativeImage( ROOT + file );
 					image( r, path );
 				}
 				quads.push(
@@ -28850,11 +29055,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				paths.push( ...partyProposalAssets() );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -28939,8 +29144,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			if ( worldVisible && rebirthDue && !deathDismissed ) {
 				const layout = rebirthDialog( w, h, deathPosition ),
-					art = ROOT + "interface/messagebox/msgbox_rebirth.png",
-					base = ROOT + "interface/messagebox/msgbox_rebirth_button.png";
+					art = nativeImage( ROOT + "interface/messagebox/msgbox_rebirth.ddj" ),
+					baseFile = ROOT + "interface/messagebox/msgbox_rebirth_button.ddj",
+					base = nativeImage( baseFile );
 				blocks.push( layout.frame );
 				controls.push( {
 					id: "rebirth-body",
@@ -28958,15 +29164,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					...partyProposalAssets(),
 					art,
 					base,
-					base.replace( ".png", "_focus.png" ),
-					base.replace( ".png", "_press.png" )
+					nativeImageState( baseFile, "_focus" ),
+					nativeImageState( baseFile, "_press" )
 				);
-				quads.push( ...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+				);
 				quads.push(
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -29013,9 +29221,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				) {
 					const down = pressed === id && hover === id,
 						path = down ?
-							base.replace( ".png", "_press.png" ) :
+							nativeImageState( baseFile, "_press" ) :
 							(hover === id || focus === id) ?
-							base.replace( ".png", "_focus.png" ) :
+							nativeImageState( baseFile, "_focus" ) :
 							base;
 					controls.push( { id, label: hudCopy( key ), kind: "button", rect: r } );
 					if ( resources.has( path ) ) rect( r, white, path );
@@ -29070,11 +29278,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.drag
 				} );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					// Both boxes carry the agreement caption (52F460 case 3, 7644E0 case 7).
@@ -29170,11 +29378,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.drag
 				} );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -29274,11 +29482,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect: layout.drag
 					} );
 					quads.push(
-						...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...normalTile( layout.frame, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 						...frameRing(
 							layout.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						),
 						...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
@@ -29354,11 +29562,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.frame
 				} );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_STT_CONFIRM_BOX" ), layout.title, full, white, {
@@ -29390,11 +29598,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.frame
 				} );
 				quads.push(
-					...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.frame, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					),
 					...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
@@ -29472,13 +29680,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				blocks = drawFrame.blocks = [ full ];
 				if ( nativeLoadError ) {
 					quads.push(
-						...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full )
+						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
 					);
 					quads.push(
 						...frameRing(
 							layout.frame,
-							MESSAGE_FRAME,
-							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							frameParts().map( framePart( MESSAGE_FRAME ) ),
+							PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 							full
 						)
 					);
@@ -29546,11 +29754,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.drag
 				} );
 				quads.push(
-					...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -29617,12 +29825,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					rect: layout.drag
 				} );
 				paths.push( ...partyProposalAssets() );
-				quads.push( ...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ) );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full )
+				);
 				quads.push(
 					...frameRing(
 						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -29748,16 +29958,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...normalTile(
 								[ margin, 80, contentWidth, h - 80 - margin ],
-								MESSAGE_TILE,
-								resources.size( MESSAGE_TILE ),
+								MESSAGE_TILE_URL,
+								resources.size( MESSAGE_TILE_URL ),
 								full
 							)
 						);
 						quads.push(
 							...frameRing(
 								[ margin, 80, contentWidth, h - 80 - margin ],
-								MESSAGE_FRAME,
-								PARTS.map( part => resources.size( MESSAGE_FRAME + part + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( part => resources.size( nativeImage( MESSAGE_FRAME + part + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -30186,8 +30396,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
 							if ( op.kind === "frame" ) {
-								const sizes = PARTS.map( part => resources.size( op.prefix + part + ".png" ) );
-								quads.push( ...frameRing( op.rect, op.prefix, sizes, full ) );
+								const sizes = PARTS.map( part =>
+									resources.size( nativeImageFile( op.prefix + part ) )
+								);
+								quads.push(
+									...frameRing(
+										op.rect,
+										frameParts().map( p => nativeImageFile( op.prefix + p ) ),
+										sizes,
+										full
+									)
+								);
 							} else if ( op.kind === "image" ) {
 								image( op.rect, op.path );
 							} else if ( op.kind === "tile" ) {
@@ -30539,8 +30758,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							authoredImage(
 								{
 									...mallControl( expansion, 2 ),
-									texture: ROOT + "interface/mall/mall_inven_icon" + (count > 0 ? "" : "_disable") +
-										".png"
+									texture: nativeImageState(
+										ROOT + "interface/mall/mall_inven_icon.ddj",
+										count > 0 ? "" : "_disable"
+									)
 								},
 								ex,
 								ey
@@ -30863,12 +31084,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						controls = drawFrame.controls = [];
 						blocks.push( [ mx, my, dialogWidth, height ] );
 						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-						paths.push( ...PARTS.map( part => prefix + part + ".png" ) );
+						paths.push( ...PARTS.map( part => nativeImage( prefix + part + ".ddj" ) ) );
 						quads.push(
 							...frameRing(
 								[ mx, my, dialogWidth, height ],
-								prefix,
-								PARTS.map( part => resources.size( prefix + part + ".png" ) ),
+								frameParts().map( framePart( prefix ) ),
+								PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -30995,14 +31216,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...normalTile(
 								[ mx + 16, my + 40, layout.width - 32, layout.height - 56 ],
-								MESSAGE_TILE,
-								resources.size( MESSAGE_TILE ),
+								MESSAGE_TILE_URL,
+								resources.size( MESSAGE_TILE_URL ),
 								full
 							),
 							...frameRing(
 								[ mx, my, layout.width, layout.height ],
-								MESSAGE_FRAME,
-								PARTS.map( part => resources.size( MESSAGE_FRAME + part + ".png" ) ),
+								frameParts().map( framePart( MESSAGE_FRAME ) ),
+								PARTS.map( part => resources.size( nativeImage( MESSAGE_FRAME + part + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -31148,8 +31369,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push(
 							...frameRing(
 								[ px, py, pointWidth, pointHeight ],
-								prefix,
-								PARTS.map( part => resources.size( prefix + part + ".png" ) ),
+								frameParts().map( framePart( prefix ) ),
+								PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
 								full
 							)
 						);
@@ -31206,12 +31427,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect: [ px, py + 34, width, height - 34 ]
 					} );
 					windowBox( cube.name ?? "Magic Cube", px, py, width, height );
-					paths.push( MESSAGE_TILE, ...PARTS.map( part => FRAME + part + ".png" ) );
+					paths.push( MESSAGE_TILE_URL, ...PARTS.map( part => nativeImage( FRAME + part + ".ddj" ) ) );
 					quads.push(
 						...normalTile(
 							[ px + 12, py + 40, width - 24, height - 56 ],
-							MESSAGE_TILE,
-							resources.size( MESSAGE_TILE ),
+							MESSAGE_TILE_URL,
+							resources.size( MESSAGE_TILE_URL ),
 							full
 						)
 					);
@@ -31265,12 +31486,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				} );
 				if ( chest.phase === "checkpoint" ) blocks.push( full );
 				windowBox( "Survival Arena", px, py, width, height );
-				paths.push( MESSAGE_TILE, ...PARTS.map( part => FRAME + part + ".png" ) );
+				paths.push( MESSAGE_TILE_URL, ...PARTS.map( part => nativeImage( FRAME + part + ".ddj" ) ) );
 				quads.push(
 					...normalTile(
 						[ px + 16, py + 40, width - 32, height - 56 ],
-						MESSAGE_TILE,
-						resources.size( MESSAGE_TILE ),
+						MESSAGE_TILE_URL,
+						resources.size( MESSAGE_TILE_URL ),
 						full
 					)
 				);
@@ -31410,12 +31631,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					texture: "",
 					color: [ 0.04, 0.035, 0.025, 0.96 ]
 				} );
-				paths.push( ...PARTS.map( part => prefix + part + ".png" ) );
+				paths.push( ...PARTS.map( part => nativeImage( prefix + part + ".ddj" ) ) );
 				quads.push(
 					...frameRing(
 						[ px, py, width, height ],
-						prefix,
-						PARTS.map( part => resources.size( prefix + part + ".png" ) ),
+						frameParts().map( framePart( prefix ) ),
+						PARTS.map( part => resources.size( nativeImage( prefix + part + ".ddj" ) ) ),
 						full
 					)
 				);
@@ -31575,8 +31796,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			if ( worldVisible ) {
 				paths.push(
-					ROOT + "interface/ifcommon/com_tooltip_corner.png",
-					ROOT + "interface/ifcommon/com_tooltip_edge.png"
+					nativeImage( ROOT + "interface/ifcommon/com_tooltip_corner.ddj" ),
+					nativeImage( ROOT + "interface/ifcommon/com_tooltip_edge.ddj" )
 				);
 				const control = controls.find( c => c.id === hover ),
 					key = control && hudTooltipKey( control.id, avatarView, blockTab ),

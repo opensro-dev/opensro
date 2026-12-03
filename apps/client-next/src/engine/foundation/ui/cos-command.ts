@@ -14,6 +14,7 @@ class, never on the band directly, as the original does.
 import type { CosRecord } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import { isTradeGoods } from "@/engine/foundation/gameplay/specialty-deal";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
 export const COS_CLASS_RIDING = 0;
 export const COS_CLASS_TRANSPORT = 1;
@@ -54,9 +55,9 @@ const COMMAND_TOGGLE_DX = 5;
 const COMMAND_TOGGLE_DY = -18;
 // SCharCosData +0x10: satiety in 1/10000 (CIFCosInfo_RefreshSatietyGauge).
 const SATIETY_FULL = 10000;
-const ICON = "/assets/images/Media_extracted/icon/action/";
-const ANIMAL = "/assets/images/Media_extracted/interface/animal/";
-const OUTLINE = "/assets/images/Media_extracted/icon/etc/";
+const ICON = "Media/icon/action/";
+const ANIMAL = "Media/interface/animal/";
+const OUTLINE = "Media/icon/etc/";
 
 /*
 ================
@@ -248,14 +249,14 @@ The stance icon shows the current mode (+0xAB08: 1 aggressive, 0 defensive).
 */
 export function cosCommandIcon( command: number, context: CosCommandContext ): string {
 	const enabled = cosCommandEnabled( command, context );
-	const state = ( name: string ) => ICON + name + (enabled ? "" : "_disable") + ".png";
+	const state = ( name: string ) => nativeImageState( ICON + name + ".ddj", enabled ? "" : "_disable" );
 	switch ( command ) {
 		case COS_COMMAND_INFO:
 			return state( "cos_cmd_coswindow" );
 		case COS_COMMAND_RIDE:
 			return enabled ?
-				ICON + (context.mounted ? "cos_cmd_disembark" : "cos_cmd_embark") + ".png" :
-				ICON + "cos_cmd_embark_disable.png";
+				nativeImage( ICON + (context.mounted ? "cos_cmd_disembark" : "cos_cmd_embark") + ".ddj" ) :
+				nativeImage( ICON + "cos_cmd_embark_disable.ddj" );
 		case COS_COMMAND_ATTACK:
 			return state( "cos_cmd_skill_page" );
 		case COS_COMMAND_FOLLOW:
@@ -266,11 +267,11 @@ export function cosCommandIcon( command: number, context: CosCommandContext ): s
 			return state( "cos_cmd_ai_destruction" );
 		case COS_COMMAND_STANCE: {
 			const mode = context.record?.commandMode;
-			if ( !enabled || (mode !== 0 && mode !== 1) ) return ICON + "cos_cmd_aggressive_disable.png";
-			return ICON + (mode === 1 ? "cos_cmd_aggressive" : "cos_cmd_defensive") + ".png";
+			if ( !enabled || (mode !== 0 && mode !== 1) ) return nativeImage( ICON + "cos_cmd_aggressive_disable.ddj" );
+			return nativeImage( ICON + (mode === 1 ? "cos_cmd_aggressive" : "cos_cmd_defensive") + ".ddj" );
 		}
 		default:
-			return ICON + "cos_cmd_coswindow_disable.png";
+			return nativeImage( ICON + "cos_cmd_coswindow_disable.ddj" );
 	}
 }
 
@@ -326,9 +327,9 @@ am_window and outline 2. A guild soldier also hides its HP gauge.
 export function cosStatusChrome( cls: number ) {
 	const attack = cls === COS_CLASS_ATTACK;
 	return {
-		frame: ANIMAL + (attack ? "am_cos_window.png" : "am_window.png"),
+		frame: nativeImage( ANIMAL + (attack ? "am_cos_window.ddj" : "am_window.ddj") ),
 		size: attack ? [ 44, 68 ] as const : [ 44, 56 ] as const,
-		outline: OUTLINE + (attack ? "cos_outline_1.png" : "cos_outline_2.png"),
+		outline: nativeImage( OUTLINE + (attack ? "cos_outline_1.ddj" : "cos_outline_2.ddj") ),
 		outlineSize: attack ? [ 68, 86 ] as const : [ 65, 75 ] as const,
 		showHp: cls !== COS_CLASS_GUILD,
 		showHgp: attack
@@ -411,7 +412,7 @@ export function cosCommandLayout( underBarX: number, underBarY: number, count: n
 		const x = x0 + COMMAND_BUTTON_STEP * i;
 		const piece = i === 0 ? "front" : i === count - 1 ? "end" : "middle";
 		return {
-			frame: ANIMAL + "am_ctrl_window_" + piece + ".png",
+			frame: nativeImage( ANIMAL + "am_ctrl_window_" + piece + ".ddj" ),
 			at: [ x, underBarY + COMMAND_FRAME_DY ] as const,
 			slot: [ x + COMMAND_SLOT_DX, underBarY + COMMAND_SLOT_DY, COMMAND_SLOT_SIZE, COMMAND_SLOT_SIZE ] as UiRect
 		};

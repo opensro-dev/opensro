@@ -22,6 +22,7 @@ import {
 	BLOB_SHADOW_TEXTURE
 } from "@/engine/foundation/rendering/character-shadow";
 import { createShadowSurfaces } from "./shadow-surfaces";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { createObjectFades } from "./object-fades";
 import {
 	compileWalkTable,
@@ -597,7 +598,7 @@ export function createWorldRenderer(
 				scene && scene.residency !== "frontend" &&
 				scene.groups.some( group => group.material.terrain && group.ranges?.length )
 			) ?
-			[ ...selectionTextures(), ...footprintTextures(), BLOB_SHADOW_TEXTURE ] :
+			[ ...selectionTextures(), ...footprintTextures(), nativeImage( BLOB_SHADOW_TEXTURE ) ] :
 			[];
 		collisionPreparation = null;
 		preparedCollision = null;
@@ -1397,12 +1398,12 @@ export function createWorldRenderer(
 			updateInteractionCells();
 			let image: ImageDraw | undefined;
 			if ( candidates.some( c => c.blobSize !== undefined ) ) {
-				const source = images.get( BLOB_SHADOW_TEXTURE )?.source;
+				const source = images.get( nativeImage( BLOB_SHADOW_TEXTURE ) )?.source;
 				if ( source ) {
-					image = imageDraws.get( BLOB_SHADOW_TEXTURE );
+					image = imageDraws.get( nativeImage( BLOB_SHADOW_TEXTURE ) );
 					if ( !image ) {
 						image = textures.upload( source, [ source ], false );
-						imageDraws.set( BLOB_SHADOW_TEXTURE, image );
+						imageDraws.set( nativeImage( BLOB_SHADOW_TEXTURE ), image );
 					}
 				}
 			}

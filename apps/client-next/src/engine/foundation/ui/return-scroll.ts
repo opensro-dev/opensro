@@ -9,8 +9,8 @@ the caller owns lifetime and cancellation. This module only projects quads.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
-const ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
 const ROW_WIDTH = 192;
 const ROW_HEIGHT = 36;
 const ROW_SPACING = 38;
@@ -60,15 +60,17 @@ export function returnScrollBar(
 		{
 			rect: frame,
 			clip: [ 0, 0, width, height ],
-			texture: ROOT + "com_casting_window.png",
+			texture: nativeImage( "Media/interface/ifcommon/com_casting_window.ddj" ),
 			uv: [ 0, 0, 1, 1 ],
 			color: [ 1, 1, 1, 1 ]
 		},
 		{
 			rect: cancel,
 			clip: frame,
-			texture: ROOT + "com_casting_cancel" + (options.pressed ? "_press" : options.focused ? "_focus" : "") +
-				".png",
+			texture: nativeImageState(
+				"Media/interface/ifcommon/com_casting_cancel.ddj",
+				options.pressed ? "_press" : options.focused ? "_focus" : ""
+			),
 			uv: [ 0, 0, 1, 1 ],
 			color: [ 1, 1, 1, 1 ]
 		}
@@ -77,7 +79,11 @@ export function returnScrollBar(
 		quads.push( {
 			rect: [ x + 6, y + 27, GAUGE_WIDTH * ratio, GAUGE_HEIGHT ],
 			clip: frame,
-			texture: ROOT + (options.collection ? "com_casting_gauge_collection.png" : "com_casting_gauge_return.png"),
+			texture: nativeImage(
+				options.collection ?
+					"Media/interface/ifcommon/com_casting_gauge_collection.ddj" :
+					"Media/interface/ifcommon/com_casting_gauge_return.ddj"
+			),
 			uv: [ 0, 0, ratio, 1 ],
 			color: [ 1, 1, 1, 1 ]
 		} );

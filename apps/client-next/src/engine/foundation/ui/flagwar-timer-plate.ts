@@ -25,6 +25,8 @@ with the authored layout rects; the worker owns the clock.
 ===========================================================================
 */
 
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
 /*
 ================
 FlagWarTimerReading
@@ -72,7 +74,7 @@ extracted PNG.
 ================
 */
 export function flagWarTimerDigitTexture( digit: number ): string {
-	return "/assets/images/Media_extracted/interface/timer/timer_" + digit + ".png";
+	return nativeImage( "Media/interface/timer/timer_" + digit + ".ddj" );
 }
 
 // The viewport layout's right inset for the minimap and the plate's top

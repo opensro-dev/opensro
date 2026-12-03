@@ -29,7 +29,7 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 type ServerEventGauge = NonNullable<GameplayState["serverEventGauge"]>;
 
 // interface/event/winter_count_ + wind | gage | snow | close[_focus|_press] + .png
-export const SERVER_EVENT_ART = "/assets/images/Media_extracted/interface/event/winter_count_";
+export const SERVER_EVENT_ART = "Media/interface/event/winter_count_";
 
 // The 2dt is laid out for a 1024-wide screen.
 const NATIVE_WIDTH = 1024;

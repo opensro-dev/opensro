@@ -16,6 +16,7 @@ own. sro-macro-hud.ts owns every value shown and every click.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	MACRO_HUNT,
@@ -45,13 +46,13 @@ import {
 	type MacroSkillPage
 } from "./sro-macro-hud";
 
-const IFCOMMON = "/assets/images/Media_extracted/interface/ifcommon/";
-const CHAT_WND = "/assets/images/Media_extracted/interface/chattingwnd/";
+const IFCOMMON = "Media/interface/ifcommon/";
+const CHAT_WND = "Media/interface/chattingwnd/";
 // Stock CIFVerticalScroll faces (same art as chat / the M-window guide).
-const SCROLL_TRACK = IFCOMMON + "com_scroll_bar.png";
-const SCROLL_UP = CHAT_WND + "chat_arrow_up.png";
-const SCROLL_DOWN = CHAT_WND + "chat_arrow_down.png";
-const SCROLL_THUMB = IFCOMMON + "com_scroll_button.png";
+const SCROLL_TRACK = nativeImage( IFCOMMON + "com_scroll_bar.ddj" );
+const SCROLL_UP = nativeImage( CHAT_WND + "chat_arrow_up.ddj" );
+const SCROLL_DOWN = nativeImage( CHAT_WND + "chat_arrow_down.ddj" );
+const SCROLL_THUMB = nativeImage( IFCOMMON + "com_scroll_button.ddj" );
 const CHECK_SIZE = 16;
 const BUTTON_HEIGHT = 25;
 const ROW = 26;
@@ -279,7 +280,7 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		check( id: string, caption: string, r: UiRect, on: boolean ) {
 			paint.image( frame, {
 				r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
-				path: IFCOMMON + `com_checkbutton_${on ? "on" : "off"}.png`
+				path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
 			} );
 			this.text( caption, [ r[0] + CHECK_SIZE + 6, r[1], r[2] - CHECK_SIZE - 6, r[3] ], on ? frame.white : DIM );
 			frame.controls.push( { id: MACRO_ID + id, label: caption, kind: "button", rect: r, selected: on } );

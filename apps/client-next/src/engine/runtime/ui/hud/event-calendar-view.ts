@@ -15,6 +15,7 @@ event's detail under the grid. All times are the feed's server time.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	clockText,
 	dateText,
@@ -33,7 +34,7 @@ export const EVENT_CALENDAR_HEIGHT = 470;
 const COLUMN_WIDTH = 102;
 const COLUMN_GAP = 6;
 const MAX_LISTED = 6;
-const EVENT_SKIN = "/assets/images/Media_extracted/interface/option/opt_key02.png";
+const EVENT_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];

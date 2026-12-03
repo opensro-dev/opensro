@@ -24,24 +24,25 @@ themselves.
 ===========================================================================
 */
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { GuideRow } from "@/engine/foundation/ui/worldmap-guide";
 
-const GUIDE = "/assets/images/Media_extracted/interface/guide/";
-const GROUP_BAR = GUIDE + "gd_long_index_open.png";
-const LEAF_BAR = GUIDE + "gd_long_contents_event.png";
+const GUIDE = "Media/interface/guide/";
+const GROUP_BAR = nativeImage( GUIDE + "gd_long_index_open.ddj" );
+const LEAF_BAR = nativeImage( GUIDE + "gd_long_contents_event.ddj" );
 // The toggle's faces: right (closed, the art's own) and down (open).
-const TOGGLE_CLOSED = GUIDE + "gd_index_button_close.png";
-const TOGGLE_OPEN = GUIDE + "gd_index_button_open.png";
-const LAMP = GUIDE + "gd_contents_lamp.png";
-const INTERFACE = "/assets/images/Media_extracted/interface/";
-const SCROLL_LINE = INTERFACE + "ifcommon/com_scroll_bar.png";
-const SCROLL_UP = INTERFACE + "chattingwnd/chat_arrow_up";
-const SCROLL_DOWN = INTERFACE + "chattingwnd/chat_arrow_down";
-const SCROLL_THUMB = INTERFACE + "ifcommon/com_scroll_button";
+const TOGGLE_CLOSED = nativeImage( GUIDE + "gd_index_button_close.ddj" );
+const TOGGLE_OPEN = nativeImage( GUIDE + "gd_index_button_open.ddj" );
+const LAMP = nativeImage( GUIDE + "gd_contents_lamp.ddj" );
+const INTERFACE = "Media/interface/";
+const SCROLL_LINE = nativeImage( INTERFACE + "ifcommon/com_scroll_bar.ddj" );
+const SCROLL_UP = INTERFACE + "chattingwnd/chat_arrow_up.ddj";
+const SCROLL_DOWN = INTERFACE + "chattingwnd/chat_arrow_down.ddj";
+const SCROLL_THUMB = INTERFACE + "ifcommon/com_scroll_button.ddj";
 // A button's faces: normal, hover, pressed.
-const FACES = [ ".png", "_focus.png", "_press.png" ] as const;
+const FACES = [ "", "_focus", "_press" ] as const;
 
 /*
 ================
@@ -61,7 +62,7 @@ export const GUIDE_TREE_ART: readonly string[] = [
 	TOGGLE_OPEN,
 	LAMP,
 	SCROLL_LINE,
-	...[ SCROLL_UP, SCROLL_DOWN, SCROLL_THUMB ].flatMap( art => FACES.map( face => art + face ) )
+	...[ SCROLL_UP, SCROLL_DOWN, SCROLL_THUMB ].flatMap( art => FACES.map( face => nativeImageState( art, face ) ) )
 ];
 
 const ROW_LEFT = 14, ROW_TOP = 37, ROW_PITCH = 30;
@@ -325,8 +326,11 @@ function paintScrollbar(
 		// only (the v1.188 media has the plain face): one is asked for
 		// while it applies and drawn once it is there, so a build without
 		// it never holds the window for a face that will not come.
-		const normal = art + FACES[0];
-		const state = tree.pressed === id ? art + FACES[2] : tree.hover === id ? art + FACES[1] : normal;
+		const normal = nativeImageState( art, FACES[0] );
+		const state = nativeImageState(
+			art,
+			tree.pressed === id ? FACES[2] : tree.hover === id ? FACES[1] : FACES[0]
+		);
 		out.paths.push( normal );
 		if ( state !== normal ) out.paths.push( state );
 		const face = tree.size( state ) ? state : normal;

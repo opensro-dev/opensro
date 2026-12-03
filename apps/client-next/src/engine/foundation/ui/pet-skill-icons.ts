@@ -8,9 +8,12 @@ lead into the unchanged third-book art, also used for the row information icon.
 */
 import type { PetTraining, PetTrainingSkill } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { PET_DESIGN } from "./pet-design-data";
 import { petRowCooldown, type PetSkillDesign } from "./pet-training";
 
+// Build-drawn atlas (#5302 scope note): stays a published .png, it is not
+// an archive image, so the native-image owner does not spell it.
 export const PET_SKILL_ATLAS = "/assets/images/Media_extracted/icon/port/pet-skills.png";
 
 /*
@@ -67,19 +70,18 @@ Same authored tab and numerals as skill levels, placed at the top right.
 */
 export function petStackQuads( count: number | null, r: UiRect, clip: UiRect ): UiQuad[] {
 	if ( count === null ) return [];
-	const root = "/assets/images/Media_extracted/interface/skill/";
 	const base = { uv: [ 0, 0, 1, 1 ] as UiRect, color: [ 1, 1, 1, 1 ] as const, clip };
 	const scale = r[2] / 32;
 	return [
 		{
 			...base,
 			rect: [ r[0] + 18 * scale, r[1] - 2 * scale, 16 * scale, 16 * scale ],
-			texture: root + "skl_level_tab.png"
+			texture: nativeImage( "Media/interface/skill/skl_level_tab.ddj" )
 		},
 		...String( count ).split( "" ).map( ( digit, i ): UiQuad => ({
 			...base,
 			rect: [ r[0] + (count < 10 ? 26 : 23 + i * 5) * scale, r[1] + 2 * scale, 8 * scale, 8 * scale ],
-			texture: root + "skl_lv_number_" + digit + ".png"
+			texture: nativeImage( "Media/interface/skill/skl_lv_number_" + digit + ".ddj" )
 		}) )
 	];
 }

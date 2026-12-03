@@ -8,6 +8,7 @@ buff-board-hud.ts - draw the player buff board
 import type { UiRect } from "@/engine/contracts/ui";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { buffBoard, buffTimerRoot } from "@/engine/foundation/ui/buff-board";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { petStackQuads } from "@/engine/foundation/ui/pet-skill-icons";
 import { admittanceOverlay } from "@/engine/foundation/ui/buff-viewer";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -72,7 +73,7 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 	================
 	*/
 	function drawDeparture( drawFrame: UiAuthoredFrame, icon: BuffIcon, r: UiRect ) {
-		const sprite = "/assets/images/Media_extracted/icon/buf_effect.png",
+		const sprite = nativeImage( "Media/icon/buf_effect.ddj" ),
 			frame = icon.departure!.frame;
 		drawFrame.paths.push( sprite );
 		const color = [ 1, 1, 1, icon.departure!.alpha ] as const;
@@ -120,8 +121,10 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 	function drawTimer( drawFrame: UiAuthoredFrame, icon: BuffIcon, r: UiRect ) {
 		if ( icon.fraction === null ) return;
 		const { paths, white } = drawFrame;
-		const bg = buffTimerRoot + "s_stateodd_time.png", two = icon.secondary !== undefined;
-		const first = buffTimerRoot + (two ? "s_stateodd_time02_gauge.png" : "s_stateodd_time_gauge.png");
+		const bg = nativeImage( buffTimerRoot + "s_stateodd_time.ddj" ), two = icon.secondary !== undefined;
+		const first = nativeImage(
+			buffTimerRoot + (two ? "s_stateodd_time02_gauge.ddj" : "s_stateodd_time_gauge.ddj")
+		);
 		const gauge: UiRect = [ r[0], r[1] + SLOT_SIZE, SLOT_SIZE, TIMER_HEIGHT ];
 		paths.push( bg, first );
 		if ( resources.has( bg ) ) rect( drawFrame, gauge, white, bg );
@@ -134,7 +137,7 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 			] );
 		}
 		if ( two && icon.secondary !== null && icon.secondary !== undefined ) {
-			const second = buffTimerRoot + "s_stateodd_time_gauge.png";
+			const second = nativeImage( buffTimerRoot + "s_stateodd_time_gauge.ddj" );
 			paths.push( second );
 			if ( resources.has( second ) && icon.secondary > 0 ) {
 				rect( drawFrame, [ gauge[0], gauge[1], SLOT_SIZE * icon.secondary, TIMER_HEIGHT ], white, second, [
@@ -218,7 +221,7 @@ export function createBuffBoardHud( deps: BuffBoardHudDeps ) {
 		const { hudData, game, boardSuppressed, simulationTimeMs } = view;
 		if ( !hudData || !game || !hudData.root.GDR_MAGICSTATEBOARD ) return;
 		const origin = authoredRect( hudData.root.GDR_MAGICSTATEBOARD, 0, 0 );
-		if ( game.buffSlots?.length ) drawFrame.paths.push( "/assets/images/Media_extracted/icon/buf_effect.png" );
+		if ( game.buffSlots?.length ) drawFrame.paths.push( nativeImage( "Media/icon/buf_effect.ddj" ) );
 		const ownerPet = game.cosRecords?.some( pet => pet.gid === game.petTraining?.gid && pet.hp > 0 ) ?
 			game.petTraining :
 			undefined;

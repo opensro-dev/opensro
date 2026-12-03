@@ -8,6 +8,7 @@ extended-quickslot-hud.ts - draw the extended quickslot bar and its options
 import type { UiControl, UiRect } from "@/engine/contracts/ui";
 import { authoredPaintOrder, authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { extendedSlot } from "@/engine/foundation/gameplay/quickslots";
+import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
@@ -22,7 +23,7 @@ import type { QuickSlot } from "@/engine/foundation/gameplay/quickslots";
 import type { UiEvent } from "@/engine/contracts/ui";
 
 // Asset root for extended options checkbox art.
-const ROOT = "/assets/images/Media_extracted/";
+const ROOT = "Media/";
 
 // Authored extended layout selection and control IDs.
 const LAYOUTS_PER_ORIENTATION = 2;
@@ -285,7 +286,11 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			// Port-only, not native (v1.696 interface, #5118): second-bar option joins the existing draft.
 			if ( laterData && node.id === 38 ) {
 				const r = authoredRect( node, ox, oy ), selected = !!extDraft[4];
-				image( frame, r, ROOT + "interface/ifcommon/com_checkbutton_" + (selected ? "on" : "off") + ".png" );
+				image(
+					frame,
+					r,
+					nativeImageState( ROOT + "interface/ifcommon/com_checkbutton.ddj", selected ? "_on" : "_off" )
+				);
 				controls.push( { id: "ext-second", label: "Extended Slot 2", kind: "button", rect: r, selected } );
 				continue;
 			}
@@ -294,8 +299,10 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 				const values = extDraft,
 					ids = [ "ext-transparent", "ext-slot-lock", "ext-position-lock", "ext-double" ];
 				const r = authoredRect( node, ox, oy ),
-					path = ROOT + "interface/ifcommon/com_checkbutton_" +
-						(values[index] ? "on" : "off") + ".png";
+					path = nativeImageState(
+						ROOT + "interface/ifcommon/com_checkbutton.ddj",
+						values[index] ? "_on" : "_off"
+					);
 				image( frame, r, path );
 				controls.push( {
 					id: ids[index]!,

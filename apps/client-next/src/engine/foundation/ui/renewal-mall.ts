@@ -26,6 +26,7 @@ which stops short of the art's scroll-bar track).
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 export const RENEWAL_MALL_CATALOG = "/assets/data/renewal-mall.json";
 export const RENEWAL_MALL_FORMAT = "sro-renewal-mall-later";
@@ -112,8 +113,8 @@ const POPUP_BUTTON_LEFT = 11;
 const POPUP_BUTTON_TOP = 16;
 const POPUP_BUTTON_PITCH = 38;
 
-export const RENEWAL_ART = "/assets/images/Media_extracted/later/interface/mall/";
-export const RENEWAL_WINDOW_FRAME = "/assets/images/Media_extracted/later/interface/frame/mall_wnd_";
+export const RENEWAL_ART = "Media/later/interface/mall/";
+export const RENEWAL_WINDOW_FRAME = "Media/later/interface/frame/mall_wnd_";
 
 /*
 ================
@@ -601,11 +602,11 @@ export function renewalBadgeArt(
 ): string | undefined {
 	switch ( badge ) {
 		case "new":
-			return RENEWAL_ART + "mall_icon_new.png";
+			return nativeImage( RENEWAL_ART + "mall_icon_new.ddj" );
 		case "hot":
-			return RENEWAL_ART + "mall_icon_popular.png";
+			return nativeImage( RENEWAL_ART + "mall_icon_popular.ddj" );
 		case "recommended":
-			return RENEWAL_ART + "mall_icon_recommendation .png";
+			return nativeImage( RENEWAL_ART + "mall_icon_recommendation .ddj" );
 		default:
 			return undefined;
 	}
@@ -619,5 +620,5 @@ A rail category's 20x20 icon (the same icon names the classic rail uses).
 ================
 */
 export function renewalRailIcon( icon: string ): string {
-	return RENEWAL_ART + "mall_" + icon + "_icon.png";
+	return nativeImage( RENEWAL_ART + "mall_" + icon + "_icon.ddj" );
 }
