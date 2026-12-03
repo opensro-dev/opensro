@@ -33,6 +33,7 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { GZIP_SUFFIX } from "./compressionUtils.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
+import { untracked } from "../graph/reads.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 
 const LEDGER_FORMAT = "sro-named-paths-ledger";
@@ -115,7 +116,11 @@ export async function openNamedPathsLedger( options = {} ) {
 	);
 	// sha256 -> { paths, unseen }: unseen counts saves since a process asked.
 	const known = Object.create( null );
-	const parsed = fileHashCacheDisabled() ? undefined : await readJsonOrUndefined( statePath );
+	// Read outside every read scope, as fileHashCache.mjs reads its cache: the
+	// ledger is a memo checked against each file's own digest, and the build
+	// rewrites it, so recorded as an input it reran its reader every build
+	// (the outdoor-world lane in the e7d2fcdf7 release staging).
+	const parsed = fileHashCacheDisabled() ? undefined : await untracked( () => readJsonOrUndefined( statePath ) );
 	if (
 		parsed?.format === LEDGER_FORMAT && parsed?.version === LEDGER_VERSION &&
 		parsed?.pattern === REFERENCED_PUBLIC_PATH.source && parsed.named
