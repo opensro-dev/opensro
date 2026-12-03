@@ -13,7 +13,6 @@ imports another importer to reach them.
 
 ===========================================================================
 """
-import os
 
 from content import later_tables
 from core import build_env, sro_pk2
@@ -30,8 +29,6 @@ TEXT_SERVICE = "1"
 TEXT_KEY_COLUMN = 2
 TEXT_ENGLISH_COLUMN = 9
 TEXT_ABSENT = "0"
-# The name a staged write takes beside its target before the rename.
-STAGED_INFIX = ".staged"
 
 
 # ================
@@ -86,26 +83,4 @@ def english_text(rows):
 		if english and english != TEXT_ABSENT:
 			out[row[TEXT_KEY_COLUMN].strip()] = english
 	return out
-
-
-# ================
-# publish_if_changed
-#
-# Writes one public file through write(staged path) and keeps the old file,
-# mtime and all, when the bytes are the same. The interface lane publishes
-# the native gd_contents_lamp and gd_index_button_open before the guide
-# importer replaces them, and its memo replays only while their size and
-# mtime hold: a rewrite of the same bytes reran that lane on every other
-# build (r204m2, "output .../gd_contents_lamp.png changed"). The rename
-# lays the file whole, never through an in-place write.
-# ================
-def publish_if_changed(target, write):
-	target.parent.mkdir(parents=True, exist_ok=True)
-	staged = target.with_name(target.stem + STAGED_INFIX + target.suffix)
-	write(staged)
-	if target.is_file() and target.read_bytes() == staged.read_bytes():
-		staged.unlink()
-		return False
-	os.replace(staged, target)
-	return True
 

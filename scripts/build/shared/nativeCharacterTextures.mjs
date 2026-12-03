@@ -52,14 +52,15 @@ import {
 	selectMipGenerator
 } from "./nativeMipGenerator.mjs";
 import { publishBytesAtomically } from "./atomicPublish.mjs";
+import {
+	D3DFMT_DXT1,
+	D3DFMT_DXT3,
+	D3DFMT_DXT5,
+	DDJ_HEADER_BYTES,
+	DDS_HEADER_BYTES
+} from "../textures/nativeTextureSource.mjs";
+import { NTX_HEADER_BYTES, NTX_MAGIC } from "../textures/textureContainers.mjs";
 
-const DDJ_HEADER = 20;
-const DDS_HEADER = 128;
-const NTX_HEADER = 20;
-const DXT1 = 0x31545844;
-const DXT3 = 0x33545844;
-const DXT5 = 0x35545844;
-const NTX_MAGIC = 0x3158544e;
 const MAX_DIMENSION = 8192;
 // Texels along one edge of a DXT block; D3DX pads a smaller surface.
 const BLOCK_EDGE = 4;
@@ -99,30 +100,30 @@ alpha and belong to the existing world publisher, not the character contract.
 */
 export function compressedSource( bytes ) {
 	if (
-		bytes.length < DDJ_HEADER + DDS_HEADER ||
+		bytes.length < DDJ_HEADER_BYTES + DDS_HEADER_BYTES ||
 		bytes.toString( "ascii", 0, 12 ) !== "JMXVDDJ 1000" ||
-		bytes.toString( "ascii", DDJ_HEADER, DDJ_HEADER + 4 ) !== "DDS "
+		bytes.toString( "ascii", DDJ_HEADER_BYTES, DDJ_HEADER_BYTES + 4 ) !== "DDS "
 	) return null;
-	const format = bytes.readUInt32LE( DDJ_HEADER + 84 );
-	if ( ![ DXT1, DXT3, DXT5 ].includes( format ) ) return null;
-	const width = bytes.readUInt32LE( DDJ_HEADER + 16 );
-	const height = bytes.readUInt32LE( DDJ_HEADER + 12 );
-	const levels = Math.max( 1, bytes.readUInt32LE( DDJ_HEADER + 28 ) );
+	const format = bytes.readUInt32LE( DDJ_HEADER_BYTES + 84 );
+	if ( ![ D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5 ].includes( format ) ) return null;
+	const width = bytes.readUInt32LE( DDJ_HEADER_BYTES + 16 );
+	const height = bytes.readUInt32LE( DDJ_HEADER_BYTES + 12 );
+	const levels = Math.max( 1, bytes.readUInt32LE( DDJ_HEADER_BYTES + 28 ) );
 	const fullLevels = 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
 	if (
 		!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION ||
 		levels > fullLevels ||
-		bytes.readUInt32LE( DDJ_HEADER + 112 ) !== 0
+		bytes.readUInt32LE( DDJ_HEADER_BYTES + 112 ) !== 0
 	) {
 		throw Error( "Unsupported compressed character dimensions, mip count or surface kind" );
 	}
 	// The existing world PNG path owns non-power-of-two building textures.
 	// D3DX would resize these; they cannot claim byte-preserving block upload.
 	if ( (width & (width - 1)) || (height & (height - 1)) ) return null;
-	// D3DX pads a surface smaller than one block (three 2x2 DXT5 item
+	// D3DX pads a surface smaller than one block (three 2x2 D3DFMT_DXT5 item
 	// textures in the avatar archive) to 4x4, so its chain cannot be byte-preserved either.
 	if ( width < BLOCK_EDGE || height < BLOCK_EDGE ) return null;
-	return { width, height, format, levels, fullLevels, blockBytes: format === DXT1 ? 8 : 16 };
+	return { width, height, format, levels, fullLevels, blockBytes: format === D3DFMT_DXT1 ? 8 : 16 };
 }
 
 /*
@@ -136,13 +137,13 @@ the source levels. Validate the complete output before publishing its cache.
 export function validateCharacterTexture( source, output ) {
 	const info = compressedSource( source );
 	if (
-		!info || output.length < NTX_HEADER || output.readUInt32LE( 0 ) !== NTX_MAGIC ||
+		!info || output.length < NTX_HEADER_BYTES || output.readUInt32LE( 0 ) !== NTX_MAGIC ||
 		output.readUInt32LE( 4 ) !== info.width || output.readUInt32LE( 8 ) !== info.height ||
 		output.readUInt32LE( 12 ) !== info.format || output.readUInt32LE( 16 ) !== info.fullLevels
 	) {
 		throw Error( "Native character texture changed its source contract" );
 	}
-	let targetOffset = NTX_HEADER, sourceOffset = DDJ_HEADER + DDS_HEADER;
+	let targetOffset = NTX_HEADER_BYTES, sourceOffset = DDJ_HEADER_BYTES + DDS_HEADER_BYTES;
 	for ( let level = 0; level < info.fullLevels; level++ ) {
 		const width = Math.max( 1, info.width >> level ), height = Math.max( 1, info.height >> level );
 		const size = Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * info.blockBytes;
@@ -179,7 +180,7 @@ resource before the caller publishes it.
 export function preserveAuthoredMips( source, generated ) {
 	const info = compressedSource( source );
 	if (
-		!info || generated.length < NTX_HEADER ||
+		!info || generated.length < NTX_HEADER_BYTES ||
 		generated.readUInt32LE( 0 ) !== NTX_MAGIC ||
 		generated.readUInt32LE( 4 ) !== info.width ||
 		generated.readUInt32LE( 8 ) !== info.height ||
@@ -189,7 +190,7 @@ export function preserveAuthoredMips( source, generated ) {
 		throw Error( "Native generator changed source dimensions or format" );
 	}
 	const output = Buffer.from( generated );
-	let sourceOffset = DDJ_HEADER + DDS_HEADER, targetOffset = NTX_HEADER;
+	let sourceOffset = DDJ_HEADER_BYTES + DDS_HEADER_BYTES, targetOffset = NTX_HEADER_BYTES;
 	for ( let level = 0; level < info.levels; level++ ) {
 		const width = Math.max( 1, info.width >> level ), height = Math.max( 1, info.height >> level );
 		const size = Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * info.blockBytes;

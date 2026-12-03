@@ -32,6 +32,7 @@ from pathlib import Path
 from content import later_tables
 from content import alexandria_npcs as characters
 from core import sro_pk2
+from core.atomic_write import write_atomically
 from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import decode_table, records, verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
@@ -307,15 +308,12 @@ def main():
 	strings = layout_strings(source.text(TEXT_TABLE), keys)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
-	catalog.write_text(
-		json.dumps({
+	write_atomically(catalog, (json.dumps({
 			"format": CATALOG_FORMAT,
 			"version": CATALOG_VERSION,
 			"sections": sections,
 			"strings": strings,
 			"images": images,
-		}, separators=(",", ":"), ensure_ascii=False),
-		encoding="utf-8", newline="\n"
-	)
+		}, separators=(",", ":"), ensure_ascii=False)).encode("utf-8"))
 	print(f"{sum(len(s) for s in sections.values())} renewal mall control(s) and {len(images)} image(s) written; "
 		"run pnpm assets repack")

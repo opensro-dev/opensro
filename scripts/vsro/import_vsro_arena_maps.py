@@ -34,6 +34,7 @@ from pathlib import Path
 
 from content import later_tables
 from core import sro_pk2
+from core.atomic_write import write_atomically
 from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_dungeon_maps import english_text, required_text, table_text
@@ -225,7 +226,7 @@ def write_catalog(page_set, rows, captions, strings, signs):
 	}
 	path = PUBLIC_ROOT / "assets" / "data" / page_set.catalog_name
 	path.parent.mkdir(parents=True, exist_ok=True)
-	path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
+	write_atomically(path, (json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))).encode("utf-8"))
 
 
 # ================

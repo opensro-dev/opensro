@@ -25,7 +25,17 @@ whose stem a TGA shares.
 */
 import { deflateSync } from "node:zlib";
 import { buildGameTree } from "../../lib/gameTree.mjs";
-import { nativeTextureFromImage, nativeTextureSurface } from "./nativeTextureSource.mjs";
+import {
+	D3DFMT_A8R8G8B8,
+	D3DFMT_DXT1,
+	D3DFMT_DXT3,
+	D3DFMT_DXT5,
+	ddsPayload,
+	DDS_HEIGHT_OFFSET,
+	DDS_WIDTH_OFFSET,
+	nativeTextureFromImage,
+	nativeTextureSurface
+} from "./nativeTextureSource.mjs";
 import { ntxContainer } from "./textureContainers.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { decodeNativeSurface } from "../../../apps/client-next/src/engine/foundation/assets/native-texture.ts";
@@ -35,24 +45,18 @@ const EXTRACTED_SUFFIX = "_extracted";
 // keeps its extension ahead of the suffix.
 const COLLISION_SUFFIX = `.ddj${NATIVE_IMAGE_SUFFIX}`;
 // The NTX code of an uncompressed BGRA level (D3DFMT_A8R8G8B8).
-const NTX_BGRA = 21;
 // A plain .png name prefers the non-DDJ image that shares its stem.
 const PLAIN_SOURCES = [ ".tga", ".dat", ".bmp", ".ddj", ".dds" ];
 const BLOCK_SOURCES = [ ".ddj", ".dds" ];
 const CHANNELS = 4;
-// A DDJ wraps its DDS file in a 20-byte JMXVDDJ header; the DDS header's extent.
-const DDJ_MAGIC = "JMXVDDJ ";
-const DDJ_HEADER_BYTES = 20;
-const DDS_HEIGHT_OFFSET = 12;
-const DDS_WIDTH_OFFSET = 16;
 const OPAQUE = 255;
 // The NTX codes nativeTextureSource ships, as the client's format names.
 /** @type {Map<number, import("../../../apps/client-next/src/engine/contracts/texture").NativeTexture["format"]>} */
 const NTX_FORMATS = new Map( [
-	[ 21, "bgra8unorm" ],
-	[ 0x31545844, "bc1-rgba-unorm" ],
-	[ 0x33545844, "bc2-rgba-unorm" ],
-	[ 0x35545844, "bc3-rgba-unorm" ]
+	[ D3DFMT_A8R8G8B8, "bgra8unorm" ],
+	[ D3DFMT_DXT1, "bc1-rgba-unorm" ],
+	[ D3DFMT_DXT3, "bc2-rgba-unorm" ],
+	[ D3DFMT_DXT5, "bc3-rgba-unorm" ]
 ] );
 // PNG: signature, IHDR (8-bit RGBA, no interlace), filter 0 per row.
 const PNG_SIGNATURE = Buffer.from( [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ] );
@@ -299,7 +303,7 @@ export function gameImageTexture( gamePath, tree = buildGameTree() ) {
 	const extension = gamePath.slice( gamePath.lastIndexOf( "." ) ).toLowerCase();
 	if ( BLOCK_SOURCES.includes( extension ) ) return nativeTextureFromImage( bytes, gamePath );
 	const { width, height, rgba } = decodeGameImage( bytes, gamePath );
-	return ntxContainer( width, height, NTX_BGRA, [ bgraOf( rgba ) ] );
+	return ntxContainer( width, height, D3DFMT_A8R8G8B8, [ bgraOf( rgba ) ] );
 }
 
 /*
@@ -366,9 +370,7 @@ export function gameImageExtent( gamePath, tree = buildGameTree() ) {
 	const bytes = Buffer.from( tree.read( gamePath ) );
 	const extension = gamePath.slice( gamePath.lastIndexOf( "." ) ).toLowerCase();
 	if ( BLOCK_SOURCES.includes( extension ) ) {
-		const dds = bytes.toString( "latin1", 0, DDJ_MAGIC.length ) === DDJ_MAGIC ?
-			bytes.subarray( DDJ_HEADER_BYTES ) :
-			bytes;
+		const dds = ddsPayload( bytes, gamePath );
 		return { width: dds.readUInt32LE( DDS_WIDTH_OFFSET ), height: dds.readUInt32LE( DDS_HEIGHT_OFFSET ) };
 	}
 	if ( extension === ".tga" ) return { width: bytes.readUInt16LE( 12 ), height: bytes.readUInt16LE( 14 ) };

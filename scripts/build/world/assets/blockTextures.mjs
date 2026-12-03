@@ -36,27 +36,34 @@ import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { applyObjectTextureLevels } from "./objectTextureLevels.mjs";
 import { NTX_HEADER_BYTES, NTX_MAGIC, ntxContainer } from "../../textures/textureContainers.mjs";
 import { removeIdleEntries } from "../../shared/cacheRetention.mjs";
+import {
+	ALPHA_BLOCK_BYTES,
+	COLOR_BLOCK_BYTES,
+	D3DFMT_DXT1,
+	D3DFMT_DXT3,
+	D3DFMT_DXT5,
+	DDJ_HEADER_BYTES,
+	DDJ_MAGIC,
+	DDS_HEADER_BYTES,
+	DDS_HEIGHT_OFFSET,
+	DDS_MAGIC,
+	DDS_MIP_COUNT_OFFSET,
+	DDS_WIDTH_OFFSET
+} from "../../textures/nativeTextureSource.mjs";
 
-const DDJ_HEADER_SIZE = 20;
-const DDS_HEADER_BYTES = 148;
+// The probe reads a DDJ-wrapped header, so it holds both headers.
+const PROBE_BYTES = DDJ_HEADER_BYTES + DDS_HEADER_BYTES;
 // Offsets inside a bare DDS header; a DDJ wrapper shifts them by 20.
-const DDS_MAGIC = "DDS ";
 const DDS_STRUCTURE_OFFSET = 4;
-const DDS_HEIGHT_OFFSET = 12;
-const DDS_WIDTH_OFFSET = 16;
 const DDS_PIXEL_FORMAT_OFFSET = 76;
-const DDS_MIP_COUNT_OFFSET = 28;
-// Where a DDS header ends and the level payloads begin (the probe buffer is
-// DDJ-wrapped and therefore larger - do not conflate the two).
-const DDS_PAYLOAD_OFFSET = 128;
 const DDS_PIXEL_FORMAT_BYTES = 32;
 const DDPF_FLAGS_OFFSET = DDS_PIXEL_FORMAT_OFFSET + 4;
 const FOURCC_CODE_OFFSET = DDPF_FLAGS_OFFSET + 4;
 const DDPF_FOURCC = 0x4;
 const BLOCK_FOURCCS = new Map( [
-	[ 0x31545844, "dxt1" ],
-	[ 0x33545844, "dxt3" ],
-	[ 0x35545844, "dxt5" ]
+	[ D3DFMT_DXT1, "dxt1" ],
+	[ D3DFMT_DXT3, "dxt3" ],
+	[ D3DFMT_DXT5, "dxt5" ]
 ] );
 const MAX_TEXTURE_DIMENSION = 8192;
 const ENCODER_PATH = fileURLToPath( new URL( "../../native_texture_mips.py", import.meta.url ) );
@@ -110,12 +117,12 @@ export function probeBlockTextureBytes( bytes ) {
 	// The file probe reads into a zero-filled header buffer, so a short
 	// file's missing tail reads as zeros and fails the shape checks the
 	// same way here.
-	const header = Buffer.alloc( DDS_HEADER_BYTES );
+	const header = Buffer.alloc( PROBE_BYTES );
 	Buffer.from( bytes.buffer, bytes.byteOffset, bytes.byteLength )
-		.copy( header, 0, 0, DDS_HEADER_BYTES );
+		.copy( header, 0, 0, PROBE_BYTES );
 	if ( bytes.byteLength < FOURCC_CODE_OFFSET + 4 ) return null;
-	return header.toString( "latin1", 0, 8 ) === "JMXVDDJ " ?
-		blockFormatOfDdsHeader( header.subarray( DDJ_HEADER_SIZE ) ) :
+	return header.toString( "latin1", 0, 8 ) === DDJ_MAGIC ?
+		blockFormatOfDdsHeader( header.subarray( DDJ_HEADER_BYTES ) ) :
 		blockFormatOfDdsHeader( header );
 }
 
@@ -159,15 +166,15 @@ export function authoredBlockContainer( bytes, origin ) {
 	const fail = why => {
 		throw Error( `Invalid block texture source ${origin}: ${why}` );
 	};
-	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === "JMXVDDJ ";
-	const dds = isDdj ? bytes.subarray( DDJ_HEADER_SIZE ) : bytes;
+	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === DDJ_MAGIC;
+	const dds = isDdj ? bytes.subarray( DDJ_HEADER_BYTES ) : bytes;
 	const format = blockFormatOfDdsHeader( dds );
 	if ( !format ) fail( "not a power-of-two DXT1/DXT3/DXT5 surface" );
 	const width = dds.readUInt32LE( DDS_WIDTH_OFFSET ), height = dds.readUInt32LE( DDS_HEIGHT_OFFSET );
 	const blockBytes = nativeTextureBlockBytesOf( dds.readUInt32LE( FOURCC_CODE_OFFSET ) );
 	const count = authoredLevelCount( dds, width, height );
 	const levels = [];
-	let offset = DDS_PAYLOAD_OFFSET, levelWidth = width, levelHeight = height;
+	let offset = DDS_HEADER_BYTES, levelWidth = width, levelHeight = height;
 	for ( let level = 0; level < count; level++ ) {
 		const size = Math.ceil( levelWidth / 4 ) * Math.ceil( levelHeight / 4 ) * blockBytes;
 		if ( offset + size > dds.length ) fail( `truncated authored level ${level}` );
@@ -190,8 +197,8 @@ object textures matched that remap byte for byte (#5029).
 ================
 */
 export function authoredChainIsFull( bytes ) {
-	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === "JMXVDDJ ";
-	const dds = isDdj ? bytes.subarray( DDJ_HEADER_SIZE ) : bytes;
+	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === DDJ_MAGIC;
+	const dds = isDdj ? bytes.subarray( DDJ_HEADER_BYTES ) : bytes;
 	if ( !blockFormatOfDdsHeader( dds ) ) return false;
 	const width = dds.readUInt32LE( DDS_WIDTH_OFFSET ), height = dds.readUInt32LE( DDS_HEIGHT_OFFSET );
 	return authoredLevelCount( dds, width, height ) === 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
@@ -221,7 +228,7 @@ nativeTextureBlockBytesOf
 ================
 */
 function nativeTextureBlockBytesOf( fourcc ) {
-	return fourcc === 0x31545844 ? 8 : 16;
+	return fourcc === D3DFMT_DXT1 ? COLOR_BLOCK_BYTES : ALPHA_BLOCK_BYTES;
 }
 
 /*
@@ -383,7 +390,7 @@ function validateBlockContainer( bytes, origin ) {
 	};
 	if ( bytes.length < NTX_HEADER_BYTES || bytes.readUInt32LE( 0 ) !== NTX_MAGIC ) fail( "not an NTX1 header" );
 	const width = bytes.readUInt32LE( 4 ), height = bytes.readUInt32LE( 8 ), fourcc = bytes.readUInt32LE( 12 );
-	const blockBytes = fourcc === 0x31545844 ? 8 : fourcc === 0x33545844 || fourcc === 0x35545844 ? 16 : 0;
+	const blockBytes = BLOCK_FOURCCS.has( fourcc ) ? nativeTextureBlockBytesOf( fourcc ) : 0;
 	if (
 		!blockBytes || width < 1 || height < 1 ||
 		width > MAX_TEXTURE_DIMENSION || height > MAX_TEXTURE_DIMENSION ||

@@ -33,6 +33,7 @@ from PIL import Image
 from content import later_tables
 from content import alexandria_npcs as characters
 from core import sro_pk2
+from core.atomic_write import write_atomically
 from core.native_texture import TEXTURE_SUFFIX, decoded_image, write_texture
 from vsro.import_vsro_alexandria import records, verify_vsro_archive
 from vsro.import_vsro_tomb_minimap import entry_name
@@ -259,5 +260,5 @@ def main():
 	}
 	path = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	path.parent.mkdir(parents=True, exist_ok=True)
-	path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
+	write_atomically(path, (json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))).encode("utf-8"))
 	print(f"{len(rows)} floor page(s) imported")

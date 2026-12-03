@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 
 from core import sro_pk2
+from core.atomic_write import write_atomically
 from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import decode_table, verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
@@ -173,13 +174,10 @@ def main():
 			write_texture(destination, sro_pk2.payload(data, art), name)
 			images_written += 1
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
-	catalog.write_text(
-		json.dumps({
+	write_atomically(catalog, (json.dumps({
 			"format": CATALOG_FORMAT,
 			"version": CATALOG_VERSION,
 			"layouts": layouts
-		}, separators=(",", ":"), ensure_ascii=False),
-		encoding="utf-8", newline="\n"
-	)
+		}, separators=(",", ":"), ensure_ascii=False)).encode("utf-8"))
 	print(f"{len(layouts)} later event layout(s) and {images_written} image(s) written; "
 		"run pnpm assets repack")

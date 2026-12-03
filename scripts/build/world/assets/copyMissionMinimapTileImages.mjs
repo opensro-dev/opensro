@@ -25,7 +25,6 @@ import { mapWithConcurrency } from "../../shared/asyncUtils.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
 import { DUNGEON_INFO_PATH, readDungeonInfoRows } from "./dungeonInfo.mjs";
-import { authoredBlockContainer, probeBlockDdsPayload } from "./blockTextures.mjs";
 import { compareText } from "../../shared/textOrder.mjs";
 import { buildGameTree } from "../../../lib/gameTree.mjs";
 
@@ -35,8 +34,6 @@ const DOF_FOLDER = "Data";
 const DOF_NAME_SEPARATORS = /[\\/]+/;
 
 const MISSION_MINIMAP_SOURCE_DIRECTORIES = [ "minimap", "minimap_d" ];
-// A DDJ wraps its DDS file in a 20-byte JMXVDDJ header.
-const DDJ_HEADER_BYTES = 20;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_FORMAT = "sro-mission-dungeon-minimap-manifest";
 const MISSION_DUNGEON_MINIMAP_MANIFEST_VERSION = 1;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH = "/assets/data/mission-dungeon-minimap.json";
@@ -60,10 +57,7 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 	await mapWithConcurrency( tiles, 16, async ( tile ) => {
 		// Fresh only when the published bytes are exactly what this code
 		// makes from the archive entry, so a format change republishes.
-		const source = await tree.read( tile.gamePath );
-		const bytes = tile.block ?
-			authoredBlockContainer( source, tile.gamePath ) :
-			gameImageTexture( tile.gamePath, tree );
+		const bytes = gameImageTexture( tile.gamePath, tree );
 		const published = await readFile( tile.targetPath ).catch( () => null );
 		if ( published?.equals( bytes ) ) {
 			claimPublicFile( tile.targetPath );
@@ -185,8 +179,6 @@ async function listConvertedMinimapImages( directoryName ) {
 	}
 	return mapWithConcurrency( entries, 32, async ( gamePath ) => {
 		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX );
-		const ddj = await tree.read( gamePath );
-		const block = probeBlockDdsPayload( ddj.subarray( DDJ_HEADER_BYTES ) ) === "dxt1";
 		const parsedNormalTile = directoryName === "minimap" ? parseMissionMinimapTileName( relativePath ) : undefined;
 		const parsedDungeonTile = directoryName === "minimap_d" ?
 			parseMissionDungeonMinimapTileName( relativePath ) :
@@ -194,7 +186,6 @@ async function listConvertedMinimapImages( directoryName ) {
 		return {
 			directoryName,
 			gamePath,
-			block,
 			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, relativePath ),
 			fileName: path.basename( relativePath ),
 			relativePath,

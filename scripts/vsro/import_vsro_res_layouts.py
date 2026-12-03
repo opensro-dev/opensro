@@ -28,6 +28,7 @@ from pathlib import Path
 
 from vsro import res_ui_layout
 from core import sro_pk2
+from core.atomic_write import write_atomically
 from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_tomb_minimap import entry_name
@@ -166,7 +167,7 @@ def main():
 	for layout in layouts:
 		target = PUBLIC_ROOT / LAYOUT_ROOT / f"{layout['name']}.json"
 		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_text(json.dumps(layout, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
+		write_atomically(target, (json.dumps(layout, ensure_ascii=False, indent="\t") + "\n").encode("utf-8"))
 		published.append(f"/{LAYOUT_ROOT}/{layout['name']}.json")
 	index_path = PUBLIC_ROOT / LAYOUT_ROOT / "index.json"
 	ours = set(json.loads(index_path.read_text(encoding="utf-8"))["published"]) if index_path.exists() else set()
@@ -180,5 +181,5 @@ def main():
 		write_texture(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
 		published.append("/" + public_image(entry))
 	index = {"layouts": list(LAYOUTS), "published": published}
-	index_path.write_text(json.dumps(index, indent="\t") + "\n", encoding="utf-8")
+	write_atomically(index_path, (json.dumps(index, indent="\t") + "\n").encode("utf-8"))
 	print(f"{len(LAYOUTS)} res_ui layout(s) and {len(published) - len(LAYOUTS)} image(s) imported")
