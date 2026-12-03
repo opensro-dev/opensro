@@ -120,6 +120,24 @@ class ArabiaQuestItemsTest(unittest.TestCase):
 			self.assertEqual(quest_items.held_item_rows(text_root), tables.table_rows(shard.read_bytes()))
 
 	# ================
+	# test_switch_off_drops_the_shard_and_its_index_line
+	#
+	# The index is read back: a listed but missing shard stops every
+	# later read of the tree, so the line must go with the file (#4848).
+	# ================
+	def test_switch_off_drops_the_shard_and_its_index_line(self):
+		with tempfile.TemporaryDirectory() as folder:
+			text_root = Path(folder)
+			write = lambda path, rows: path.write_bytes(
+				b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le"))
+			write(text_root / "itemdata.txt", [["itemdata_5000.txt"], [quest_items.OUTPUT_SHARD]])
+			(text_root / quest_items.OUTPUT_SHARD).write_bytes(b"rows")
+			quest_items.remove_owned(text_root, {})
+			self.assertFalse((text_root / quest_items.OUTPUT_SHARD).exists())
+			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
+				[["itemdata_5000.txt"]])
+
+	# ================
 	# test_the_shard_is_its_own
 	# ================
 	def test_the_shard_is_its_own(self):

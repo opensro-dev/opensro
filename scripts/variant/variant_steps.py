@@ -463,6 +463,11 @@ class Runner:
 		# the driver gave them (located): load sets both.
 		self.arguments: dict | None = None
 		self.located: dict | None = None
+		# The arguments a journal was recorded for that this build does
+		# not share, as (name, recorded, this build's) located texts
+		# (load): the driver refuses on these rather than clearing a
+		# finished tree for what is only a moved input (#5187).
+		self.moved_arguments: list[tuple[str, str, str]] = []
 		# Where the staging was when a journal from before the relative
 		# keys was written (load); None for a journal this code wrote.
 		self.legacy_staging: Path | None = None
@@ -534,7 +539,10 @@ class Runner:
 	# load
 	#
 	# The journal is this build's when its arguments are this build's;
-	# anything else (or nothing readable) starts the record over. Its
+	# nothing readable starts the record over. A journal recorded for
+	# other arguments also starts over, but says so (moved_arguments):
+	# it is a moved input, not an absent record, and the driver refuses
+	# to clear a finished tree for it without --force (#5187). Its
 	# steps are judged as far as they are the registered ones, in order
 	# (matched): a step added, renamed or split ends the match there,
 	# and begin rolls the tree back to that point, so the steps in front
@@ -556,6 +564,15 @@ class Runner:
 			return False
 		recorded, entries = portable_journal(body["arguments"], entries)
 		if recorded != self.arguments:
+			# Named, old and new, as the folders they are (located_text):
+			# "the journal's arguments differ" alone once sent a build
+			# whose SRO_GAME_ROOT was lost to clearing a finished tree
+			# (#5187).
+			self.moved_arguments = [
+				(name, self.located_text(recorded.get(name)), self.located_text(self.arguments.get(name)))
+				for name in sorted(set(recorded) | set(self.arguments))
+				if recorded.get(name) != self.arguments.get(name)
+			]
 			return False
 		self.legacy_staging = variant_stamp.recorded_staging(body["arguments"])
 		names = [step["name"] for step in self.steps]
@@ -588,6 +605,16 @@ class Runner:
 		self.matched = matched
 		self.behind = behind
 		return True
+
+	# ================
+	# located_text
+	#
+	# One keyed argument text as the folder it names for this variant
+	# (variant_stamp.located_path), for messages; an argument the other
+	# side never recorded reads as such.
+	# ================
+	def located_text(self, text) -> str:
+		return str(variant_stamp.located_path(text, self.variant)) if text else "(not recorded)"
 
 	# ================
 	# legacy_digest

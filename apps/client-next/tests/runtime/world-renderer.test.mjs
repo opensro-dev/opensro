@@ -10,8 +10,8 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
-import { WEATHER_COMMANDS } from "../helpers/weather-commands.mjs";
 import { OBJECT_CULL_COMMANDS, submittedDraws, visibleDraws } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,10 +33,9 @@ const { decodeNativeTexture } = await import(
 const identity = () => new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 test("retail object visibility advances offscreen and with a stationary camera, and survives GPU loss", () => {
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) ), uploads = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		upload: () => ({}),
-		release() {},
 		/*
 		================
 		updateInstances
@@ -46,7 +45,7 @@ test("retail object visibility advances offscreen and with a stationary camera, 
 			uploads.push( { count: matrices.length / 16, opacity: [ ...opacity ] } );
 			return draw;
 		}
-	};
+	} );
 	const textures = { upload: () => ({}), release() {} };
 	const value = scene( "fade" );
 	value.groups[0].instanceRadius = 2;
@@ -83,11 +82,9 @@ test("retail object visibility advances offscreen and with a stationary camera, 
 
 test("texture motion accumulates within a scene, restarts on rebuild, and survives device loss", () => {
 	const world = createWorldRenderer(), transforms = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		upload: () => ({ instanceCount: 1 }),
-		release() {},
-		updateInstances: draw => draw,
 		/*
 		================
 		updateTextureTransform
@@ -96,7 +93,7 @@ test("texture motion accumulates within a scene, restarts on rebuild, and surviv
 		updateTextureTransform( draw, matrix ) {
 			transforms.push( [ ...matrix ] );
 		}
-	};
+	} );
 	const textures = { upload: () => ({}), release() {} };
 	// A rebuilt scene is a new object with the same deterministic group id
 	// and the same authored velocity: exactly what re-entering a region
@@ -178,17 +175,15 @@ test("world admission shares elapsed CPU budget and keeps the resident scene unt
 		},
 		level: () => 0
 	};
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		upload() {
 			uploads++;
 			// Deterministically model an expensive admission unit without sleeping.
 			work.spend( 3 );
 			return {};
-		},
-		release() {},
-		updateInstances: draw => draw
-	};
+		}
+	} );
 	const textures = { upload: () => ({}), release() {} };
 	world.frameWork( work );
 	world.scene( scene( "resident" ) );
@@ -215,7 +210,7 @@ test("resident alpha is prepared before hover and retained across device recreat
 		reads++;
 		return { width: 1, height: 1, pixels: new Uint8Array( [ 255 ] ) };
 	} );
-	const geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+	const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	world.scene( scene( "alpha", "/alpha.png" ) );
 	world.texture( "/alpha.png", { width: 1, height: 1, close() {} } );
@@ -240,7 +235,7 @@ test("a native block texture's transparent texels do not pick", () => {
 		format: "bc1-rgba-unorm",
 		levels: [ blocks ]
 	});
-	const geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+	const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} },
 		ray = { start: [ .25, .25, 1 ], delta: [ 0, 0, -2 ] };
 	const depthThrough = texture => {
@@ -286,7 +281,7 @@ function astcVariant( alpha ) {
 }
 
 test("an ASTC variant is admitted and picks by its source's mask, without a CPU decoder", () => {
-	const geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+	const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} },
 		ray = { start: [ .25, .25, 1 ], delta: [ 0, 0, -2 ] };
 	const depthThrough = texture => {
@@ -308,7 +303,7 @@ test("an ASTC variant is admitted and picks by its source's mask, without a CPU 
 
 test("animated instances use the pose envelope rather than an unskinned vertex box", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "skin" ), group = value.groups[0];
 	group.instanceRadius = 600;
@@ -338,10 +333,9 @@ test("animated instances use the pose envelope rather than an unskinned vertex b
 
 test("settled fade reuse preserves native frame freshness when the camera leaves its range", () => {
 	const world = createWorldRenderer(), uploads = [];
-	const geometry = {
+	const geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
 			upload: () => ({}),
-			release() {},
 			/*
 			================
 			updateInstances
@@ -351,7 +345,7 @@ test("settled fade reuse preserves native frame freshness when the camera leaves
 				uploads.push( [ ...a ] );
 				return draw;
 			}
-		},
+		} ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "settled" );
 	const group = value.groups[0];
@@ -383,10 +377,9 @@ test("retained world selection matches forced full walks through fades, cell gap
 	function fixture() {
 		const world = createWorldRenderer();
 		let serial = 0;
-		const geometry = {
+		const geometry = geometryFake( {
 				...OBJECT_CULL_COMMANDS,
 				upload: () => ({ id: serial++, matrices: [], alpha: [] }),
-				release() {},
 				/*
 				================
 				updateInstances
@@ -397,7 +390,7 @@ test("retained world selection matches forced full walks through fades, cell gap
 					draw.alpha = a ? [ ...a ] : [];
 					return draw;
 				}
-			},
+			} ),
 			textures = { upload: () => ({}), release() {} };
 		return { world, geometry, textures };
 	}
@@ -441,7 +434,7 @@ test("retained world selection matches forced full walks through fades, cell gap
 
 test("native residency follows target-cell changes even when the view matrix is identical", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "association" );
 	const group = value.groups[0];
@@ -470,7 +463,7 @@ test("pending indexes match full readiness scans through asset arrival, replacem
 			const world = createWorldRenderer(), images = new Set();
 			/** @type {any} */ let pending = null;
 			let current = null, prune = false, serial = 0;
-			const geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {} },
+			const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 				textures = { upload: () => ({}), release() {} };
 			const needed = () =>
 				new Set( (pending?.groups ?? []).flatMap( g => g.paths ).filter( p => !images.has( p ) ) );
@@ -553,7 +546,7 @@ test("pending indexes match full readiness scans through asset arrival, replacem
 test("live stars flicker on reuse frames and retain their sequence across streaming and GPU loss", () => {
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) ),
 		control = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) );
-	const geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {} },
+	const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "stars" );
 	value.groups[0].material.sky = 2;
@@ -583,7 +576,7 @@ test("live stars flicker on reuse frames and retain their sequence across stream
 });
 test("live star admission cannot replace the startup RNG with a published asset seed", () => {
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) ),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {} },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "continued" );
 	value.groups[0].material.sky = 2;
@@ -615,7 +608,7 @@ fixture
 */
 function fixture() {
 	const released = new Set(), uploads = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -636,7 +629,7 @@ function fixture() {
 			assert.ok( !released.has( draw ), "draw released once" );
 			released.add( draw );
 		}
-	};
+	} );
 	const images = {
 		/*
 		================
@@ -681,7 +674,7 @@ test("aborting a partially uploaded replacement releases only its resources", ()
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) ),
 		released = [],
 		closed = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -699,7 +692,7 @@ test("aborting a partially uploaded replacement releases only its resources", ()
 		release( draw ) {
 			released.push( draw );
 		}
-	};
+	} );
 	const textures = {
 		/*
 		================
@@ -769,7 +762,7 @@ test("GPU image identity includes ordered animation frames and survives loss", (
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) ),
 		uploads = [],
 		released = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -778,9 +771,8 @@ test("GPU image identity includes ordered animation frames and survives loss", (
 		*/
 		upload( data, image ) {
 			return { image };
-		},
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -933,7 +925,7 @@ test("admission past the residency budget sheds the displaced scene and keeps lo
 	const a = scene( "A" ), b = scene( "B" ), limit = worldSceneBytes( a ) + worldSceneBytes( b ) - 1;
 	assert.ok( worldSceneBytes( a ) < limit && worldSceneBytes( b ) < limit, "each scene fits independently" );
 	const world = createWorldRenderer( limit ),
-		geometry = {
+		geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
 			/*
 			================
@@ -942,9 +934,8 @@ test("admission past the residency budget sheds the displaced scene and keeps lo
 			*/
 			upload( data ) {
 				return { data };
-			},
-			release() {}
-		},
+			}
+		} ),
 		images = { upload() {}, release() {} };
 	world.scene( a );
 	world.prepare( geometry, images, 1 );
@@ -963,7 +954,7 @@ test("streaming scenes and a texture past the residency budget evicts and keeps 
 	);
 	const limit = worldSceneBytes( scene( "A" ) );
 	const world = createWorldRenderer( limit ), uploads = [], releases = [];
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -983,7 +974,7 @@ test("streaming scenes and a texture past the residency budget evicts and keeps 
 		release( draw ) {
 			releases.push( draw );
 		}
-	};
+	} );
 	const images = { upload: () => ({}), release() {} };
 	world.scene( scene( "A" ) );
 	world.prepare( geometry, images, 1 );
@@ -1028,7 +1019,7 @@ test("LOD selection keeps GPU resources and restores stitched edge heights", asy
 	world.texture( "tile", { width: 1, height: 1, close() {} } );
 	let uploads = 0, indexWrites = 0, positionWrites = 0, lastIndexCount = 0;
 	let fullBytes = 0, sparseBytes = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -1039,7 +1030,6 @@ test("LOD selection keeps GPU resources and restores stitched edge heights", asy
 			uploads++;
 			return { data, positions: data.positions.slice() };
 		},
-		release() {},
 		/*
 		================
 		updateIndices
@@ -1064,7 +1054,7 @@ test("LOD selection keeps GPU resources and restores stitched edge heights", asy
 			}
 			assert.deepEqual( draw.positions, positions, "every changed seam vertex reaches the GPU mirror" );
 		}
-	};
+	} );
 	const images = {
 		/*
 		================
@@ -1161,7 +1151,7 @@ test("title terrain stays detailed through movement and GPU loss; gameplay resto
 	assert.equal( mission.terrainDetail, undefined );
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) );
 	let count = 0;
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		/*
 		================
@@ -1171,7 +1161,6 @@ test("title terrain stays detailed through movement and GPU loss; gameplay resto
 		upload( data ) {
 			return { data };
 		},
-		release() {},
 		/*
 		================
 		updateIndices
@@ -1179,11 +1168,8 @@ test("title terrain stays detailed through movement and GPU loss; gameplay resto
 		*/
 		updateIndices( draw, indices ) {
 			count = indices.length;
-		},
-		updatePositions() {},
-		...WEATHER_COMMANDS,
-		...OBJECT_CULL_COMMANDS
-	};
+		}
+	} );
 	const images = {
 		/*
 		================
@@ -1225,14 +1211,10 @@ test("title terrain stays detailed through movement and GPU loss; gameplay resto
 
 test("weather emission consumes shared RNG before star trials on the real world owner path", () => {
 	const random = createPresentationRandom( 5, 1, 128 ), world = createWorldRenderer( undefined, undefined, random );
-	const geometry = {
+	const geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
-			upload: () => ({}),
-			release() {},
-			updatePositions() {},
-			...WEATHER_COMMANDS,
-			...OBJECT_CULL_COMMANDS
-		},
+			upload: () => ({})
+		} ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "ordered-stars" );
 	value.groups[0].material.sky = 2;
@@ -1258,7 +1240,7 @@ test("decal texture bindings are rebuilt after terrain retirement and reused whi
 		draws = [],
 		released = new Set(),
 		images = [],
-		geometry = {
+		geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
 			/*
 			================
@@ -1270,9 +1252,6 @@ test("decal texture bindings are rebuilt after terrain retirement and reused whi
 				draws.push( draw );
 				return draw;
 			},
-			updatePositions() {},
-			...WEATHER_COMMANDS,
-			...OBJECT_CULL_COMMANDS,
 			/*
 			================
 			updateIndices
@@ -1289,7 +1268,7 @@ test("decal texture bindings are rebuilt after terrain retirement and reused whi
 			release( draw ) {
 				released.add( draw );
 			}
-		},
+		} ),
 		textures = {
 			/*
 			================
@@ -1339,7 +1318,7 @@ test("decal texture bindings are rebuilt after terrain retirement and reused whi
 test("toe decals reuse geometry, fade at twenty seconds and survive device recreation without stale draws", () => {
 	const world = createWorldRenderer(),
 		released = new Set(),
-		geometry = {
+		geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
 			/*
 			================
@@ -1349,9 +1328,6 @@ test("toe decals reuse geometry, fade at twenty seconds and survive device recre
 			upload( data, image ) {
 				return { data, image };
 			},
-			updatePositions() {},
-			...WEATHER_COMMANDS,
-			...OBJECT_CULL_COMMANDS,
 			/*
 			================
 			updateIndices
@@ -1385,7 +1361,7 @@ test("toe decals reuse geometry, fade at twenty seconds and survive device recre
 				d.alpha = a[0];
 				return d;
 			}
-		},
+		} ),
 		textures = { upload: () => ({}), release() {} };
 	const terrain = scene( "feet" );
 	terrain.groups[0].material.terrain = true;
@@ -1443,7 +1419,7 @@ test("toe decals reuse geometry, fade at twenty seconds and survive device recre
 test("Sun drop rings (port-only #1640) draw gold under admitted drops and release with the list", () => {
 	const world = createWorldRenderer(),
 		released = new Set(),
-		geometry = {
+		geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
 			/*
 			================
@@ -1453,9 +1429,6 @@ test("Sun drop rings (port-only #1640) draw gold under admitted drops and releas
 			upload( data, image ) {
 				return { data, image };
 			},
-			updatePositions() {},
-			...WEATHER_COMMANDS,
-			...OBJECT_CULL_COMMANDS,
 			/*
 			================
 			updateIndices
@@ -1489,7 +1462,7 @@ test("Sun drop rings (port-only #1640) draw gold under admitted drops and releas
 				d.alpha = a[0];
 				return d;
 			}
-		},
+		} ),
 		textures = { upload: () => ({}), release() {} };
 	const terrain = scene( "sun-ring" );
 	terrain.groups[0].material.terrain = true;
@@ -1523,15 +1496,10 @@ test("Sun drop rings (port-only #1640) draw gold under admitted drops and releas
 
 test("selection texture demand follows scene admission, cancellation, replacement and GPU recovery", () => {
 	const world = createWorldRenderer(),
-		geometry = {
+		geometry = geometryFake( {
 			...OBJECT_CULL_COMMANDS,
-			upload: () => ({}),
-			release() {},
-			updateIndices() {},
-			updatePositions() {},
-			...WEATHER_COMMANDS,
-			...OBJECT_CULL_COMMANDS
-		},
+			upload: () => ({})
+		} ),
 		textures = { upload: () => ({}), release() {} };
 	const terrain = scene( "demand" );
 	terrain.groups[0].material.terrain = true;
@@ -1645,7 +1613,7 @@ test("sixteen material pieces share one fade tick; an outdoor scene switch keeps
 
 test("dungeon scenery follows its room: a hidden room's emitters neither play nor take slots", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "dungeon-emitters" );
 	const emitter = ( id, dungeonBlock ) => ({
@@ -1682,7 +1650,7 @@ test("dungeon scenery follows its room: a hidden room's emitters neither play no
 
 test("scenery follows resident placement admission while retaining offscreen and stationary clocks", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "emitter" ), group = value.groups[0];
 	group.instanceRadius = 2;
@@ -1722,7 +1690,7 @@ test("scenery follows resident placement admission while retaining offscreen and
 
 test("background distance changes the live culling frustum and restores distant draws without moving the camera", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "distance" );
 	value.groups[0].geometry.instances[14] = 3000;
@@ -1739,7 +1707,7 @@ test("background distance changes the live culling frustum and restores distant 
 
 test("frontend residency uses the background draw distance as the camera far plane", () => {
 	const world = createWorldRenderer(),
-		geometry = { ...OBJECT_CULL_COMMANDS, upload: () => ({}), release() {}, updateInstances: draw => draw },
+		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };
 	const value = scene( "frontend-distance" );
 	value.residency = "frontend";
@@ -1755,12 +1723,10 @@ test("static object runs keep their native draw order and leave the walk", () =>
 	// and [C, D] must land around B exactly where the native order has them,
 	// and a camera turn must neither walk them nor rebuild their places.
 	const world = createWorldRenderer( undefined, undefined, createPresentationRandom( 1 ) );
-	const geometry = {
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
-		upload: data => ({ data }),
-		release() {},
-		updateInstances: draw => draw
-	};
+		upload: data => ({ data })
+	} );
 	const images = { upload: source => ({ source }), release() {} };
 	const f = { world, prepare: () => world.prepare( geometry, images, 1 ) }, value = scene( "runs" );
 	value.groups = [ "a", "b", "c", "d" ].map( ( id, index ) => ({

@@ -168,6 +168,53 @@ func TestAttackPetSummonPublishesEffectiveMax(t *testing.T) {
 
 /*
 ================
+TestFellowSummonPublishesNoTrainingState
+
+A Fellow kind (COS_PET2_*) has no design tree (companion.PetKind is
+""), so its summon must not publish a training state: the state is the
+client's Skills-tab entitlement, and a point it cannot spend over an
+empty grid is the #5175 symptom.
+================
+*/
+func TestFellowSummonPublishesNoTrainingState(t *testing.T) {
+	c := testCharacter()
+	level := int64(5)
+	c.Level = &level
+	source := testCosSource(testItems())
+	scroll := &enterworld.ItemRef{
+		Codename: "SUMMON_FELLOW_BEAR", RefObjID: 900, TypeIDs: [4]int64{3, 2, 1, 1}, Country: 3,
+		AssociatedCharacterCodename: "COS_PET2_PRO_BEAR_A_001",
+		NativeFields:                enterworld.NewNativeFields(map[string]float64{"canUse": 1, "itemParam1_29c": 60}),
+	}
+	source.staticItemSource[scroll.Codename] = scroll
+	source.characters["COS_PET2_PRO_BEAR_A_001"] = &enterworld.CharacterRef{
+		Codename: "COS_PET2_PRO_BEAR_A_001", RefObjID: 950, TidWord: petWolfTid,
+		Level: 1, MaxHP: 1000, MaxMP: 50, WalkSpeed: 20, RunSpeed: 60, Scale: 100,
+	}
+	c.MissionInventory = []enterworld.InventoryRow{{
+		Slot: 23, RefObjID: scroll.RefObjID, Codename: scroll.Codename,
+		TypeFlags: scroll.TypeFlags(), StackCount: 1,
+	}}
+	rt, _ := newTestRuntime(c, source)
+	rt.AttackPetExpansion = true
+	result := rt.HandleItemUse(testDivision, c, wire.NewWriter(3).U8(23).U16(scroll.TypeFlags()).Payload())
+	if len(result.Frames) == 0 || result.Frames[0].Payload[0] != 1 {
+		t.Fatalf("fellow summon refused: %+v", result)
+	}
+	pet := c.MissionInventory[0].Summon
+	if pet == nil || !pet.Summoned {
+		t.Fatalf("summoned fellow %+v", pet)
+	}
+	if _, found := petStatePush(result.Frames); found {
+		t.Fatalf("fellow summon published a training state (points with no rows): %+v", result.Frames)
+	}
+	if frames := rt.petTrainingStateFrames(pet, rt.Now().UnixMilli()); len(frames) != 0 {
+		t.Fatalf("builder emitted %d frame(s) for a design-less kind", len(frames))
+	}
+}
+
+/*
+================
 TestRestoredAttackPetPublishesEffectiveMax
 
 Binding a session for a restored, summoned attack pet queues the

@@ -239,7 +239,7 @@ Install only when the investigation needs emulation:
 On POSIX replace the interpreter path as above. Use the
 [Unicorn Python package](https://pypi.org/project/unicorn/2.1.4/).
 For a concrete repository example, read
-[`native-region-move-reference.py`](../../apps/client-next/tools/native-region-move-reference.py)
+[`native-region-move-reference.py`](../../apps/client-next/tools/native/native-region-move-reference.py)
 before running it. It pins one client hash and constructs specific states; it is
 not a generic harness for another build or for the server binary.
 

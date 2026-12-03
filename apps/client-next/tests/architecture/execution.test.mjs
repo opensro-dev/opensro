@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { root, ts, visit } from "../../tools/project.mjs";
 import { executionFlow } from "../../tools/execution/flow.mjs";
-import { verifyExecution } from "../../tools/verify-execution.mjs";
+import { verifyExecution } from "../../tools/check/verify-execution.mjs";
 import { serializeExecutionMap } from "../../tools/execution/map.mjs";
 import { defined } from "../helpers/defined.mjs";
 let applicationGraph;
@@ -362,4 +362,45 @@ test("follows local aliases instead of trusting spelling", () =>
 			[ `Unverified native frame barrier: ${runtime}#frame` ],
 			"alias resolves correctly but does not bypass the source seal"
 		);
+	} ));
+// A callback handed to a synchronous array method on a property receiver
+// (`holder.list.every(...)`) is the same execution as one handed to the
+// same method on a local: the callback's calls are covered as
+// callback:array:<argument>, never by the receiving method's spelling
+// (#4878, where `.every( path => resources.ready( path ) )` failed while
+// the `.map(...)` spelling passed).
+test("covers a callback passed to an array method on a property receiver", () =>
+	fixture( dir => {
+		const write = ( name, text ) => fs.writeFileSync( path.join( dir, name ), text );
+		write(
+			"src/globals.d.ts",
+			"declare function fetch(url: string): void;\ninterface ReadonlyArray<T> {\n\tevery( predicate: ( value: T ) => unknown ): boolean;\n}\n"
+		);
+		write( "src/engine/runtime/dep.ts", "export interface Dep {\n\tfn( item: string ): boolean;\n}\n" );
+		write(
+			"src/engine/runtime/aux.ts",
+			`import type { Dep } from "./dep";
+export interface Holder {
+	readonly list: readonly string[];
+}
+export function checkAll( holder: Holder, dep: Dep ): boolean {
+	return holder.list.every( item => dep.fn( item ) );
+}
+`
+		);
+		const contractPath = path.join( dir, "execution-contract.json" ),
+			contract = JSON.parse( fs.readFileSync( contractPath, "utf8" ) );
+		contract.boundaries.push( {
+			file: "src/engine/runtime/aux.ts",
+			expression: "dep.fn",
+			function: "callback:array:0",
+			kind: "callback",
+			reason: "The port is reached only synchronously through the array callback."
+		} );
+		fs.writeFileSync( contractPath, JSON.stringify( contract ) );
+	}, dir => {
+		const graph = executionFlow( dir );
+		const call = defined( graph.calls.find( c => c.expression === "dep.fn" ) );
+		assert.ok( call.caller.endsWith( "/checkAll/callback:array:0" ), call.caller );
+		assert.deepEqual( verifyExecution( dir, graph ), [] );
 	} ));

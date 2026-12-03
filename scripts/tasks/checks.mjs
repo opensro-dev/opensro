@@ -52,6 +52,16 @@ export const CHECK_TASKS = [
 		args: [ "-B", "scripts/build/generate_compiled_quests.py", "--check" ]
 	} ),
 	commandTask( {
+		name: "check:forgotten-world-quests",
+		description: "Verify the Forgotten World quest catalog against its committed evidence",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "python",
+		args: [ "-B", "scripts/build/generate_forgotten_world_quests.py", "--check" ]
+	} ),
+	commandTask( {
 		name: "check:pet-design",
 		description: "Verify the client's pet design module matches the server's design JSON",
 		kind: "check",
@@ -242,6 +252,17 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_shared_fixtures.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:data-build-go",
+		description:
+			"Name every script that runs Go and what keys it: the release's data key reads Go through its exports",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_data_build_go.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:format",
 		description: "Enforce dprint (id Software style) formatting outside the shrinking baseline ledger",
 		kind: "check",
@@ -253,7 +274,7 @@ export const CHECK_TASKS = [
 	} ),
 	commandTask( {
 		name: "check:precompressed",
-		description: "Validate freshness of precompressed assets",
+		description: "Validate the precompressed sidecar retirement (no loose sidecar beside its asset)",
 		kind: "check",
 		ci: false,
 		requires: [ "generated-assets" ],
@@ -370,6 +391,7 @@ const sourceTasks = [
 	"check:release",
 	"check:loot-catalog",
 	"check:compiled-quests",
+	"check:forgotten-world-quests",
 	"check:pet-design",
 	"check:client-preparation",
 	"check:pipeline-contracts",
@@ -385,6 +407,7 @@ const sourceTasks = [
 	"check:plane-branches",
 	"check:server-citations",
 	"check:shared-fixtures",
+	"check:data-build-go",
 	"check:format",
 	"check:scripts",
 	"check:scripts-tests",
@@ -411,7 +434,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "build-resources", task: "assets:build:full", after: [] },
 		// The full build publishes every family too (families/looseFamilies.mjs),
 		// so every reader of the published tree waits for it, never a half-built one.
-		{ id: "server-game-data", task: "build:server-game-data", after: [ "build-resources" ] },
+		{ id: "server-game-data", task: "build:server-game-data:local", after: [ "build-resources" ] },
 		{ id: "test-assets", task: "test:assets", after: [ "build-resources" ] },
 		{ id: "test-cif", task: "test:cif", after: [ "build-resources" ] },
 		{ id: "test-world", task: "test:world", after: [ "build-resources" ] },
@@ -421,6 +444,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "release", task: "check:release", after: [] },
 		{ id: "loot-catalog", task: "check:loot-catalog", after: [] },
 		{ id: "compiled-quests", task: "check:compiled-quests", after: [] },
+		{ id: "forgotten-world-quests", task: "check:forgotten-world-quests", after: [] },
 		{ id: "pet-design", task: "check:pet-design", after: [] },
 		{ id: "client-preparation", task: "check:client-preparation", after: [] },
 		{ id: "pipeline-contracts", task: "check:pipeline-contracts", after: [] },
@@ -436,13 +460,14 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },
 		{ id: "server-citations", task: "check:server-citations", after: [] },
 		{ id: "shared-fixtures", task: "check:shared-fixtures", after: [] },
+		{ id: "data-build-go", task: "check:data-build-go", after: [] },
 		{ id: "format", task: "check:format", after: [] },
 		{ id: "typecheck-scripts", task: "check:scripts", after: [] },
 		{ id: "typecheck-scripts-tests", task: "check:scripts-tests", after: [] },
 		{ id: "build-resources", task: "assets:build:full", after: [] },
 		// The full build publishes every family too (families/looseFamilies.mjs),
 		// so every reader of the published tree waits for it, never a half-built one.
-		{ id: "server-game-data", task: "build:server-game-data", after: [ "build-resources" ] },
+		{ id: "server-game-data", task: "build:server-game-data:local", after: [ "build-resources" ] },
 		// The Go tests and the package checks read the server projection.
 		{ id: "server", task: "check:server", after: [ "server-game-data" ] },
 		{ id: "typecheck-packages", task: "workspace:check", after: [ "server-game-data" ] },

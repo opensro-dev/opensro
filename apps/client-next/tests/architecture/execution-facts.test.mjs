@@ -41,6 +41,12 @@ const TSCONFIG = {
 	},
 	include: [ "src/**/*.ts" ]
 };
+const HOUR_MS = 3600000;
+const DAY_MS = 24 * HOUR_MS;
+// Past the shared cache retention (cacheRetention.mjs, 14 days).
+const PAST_RETENTION_MS = 15 * DAY_MS;
+// The store's own folders; anything else at its root is a stray.
+const STORE_FOLDERS = [ "keys", "facts" ];
 
 /*
 ================
@@ -78,6 +84,14 @@ function project( t ) {
 	return dir;
 }
 
+/*
+================
+a call through a union reaches every member's function
+
+The fixture's loop disposes both owners through one union-typed variable;
+the call's targets are both dispose functions.
+================
+*/
 test("a call through a union reaches every member's function", ( t ) => {
 	const dir = project( t );
 	const graph = executionFlow( dir );
@@ -89,6 +103,14 @@ test("a call through a union reaches every member's function", ( t ) => {
 	] );
 });
 
+/*
+================
+a file's facts do not depend on what else one program extracts
+
+main.ts extracted alone, with every source, and with every source in
+reverse order gives the same facts: a worker's share cannot change them.
+================
+*/
 test("a file's facts do not depend on what else one program extracts", ( t ) => {
 	const dir = project( t );
 	const { sources } = readProject( dir );
@@ -101,6 +123,13 @@ test("a file's facts do not depend on what else one program extracts", ( t ) => 
 	assert.deepEqual( ofMain( reversed ), ofMain( together ) );
 });
 
+/*
+================
+a key changes with its type closure and only with it
+
+An edit to b.ts re-keys main.ts, which imports it, and not other.ts.
+================
+*/
 test("a key changes with its type closure and only with it", ( t ) => {
 	const dir = project( t );
 	const keyOf = name => {
@@ -114,6 +143,11 @@ test("a key changes with its type closure and only with it", ( t ) => {
 	assert.equal( keyOf( "other.ts" ), other, "other imports nothing: its facts are kept" );
 });
 
+/*
+================
+a global augmentation changes the key of a file that never imports it
+================
+*/
 test("a global augmentation changes the key of a file that never imports it", ( t ) => {
 	// telemetry.ts's declare global adds window.sroDebug for every file; a
 	// reader outside the augmenting module's import closure must not keep
@@ -139,9 +173,6 @@ test("a global augmentation changes the key of a file that never imports it", ( 
 	assert.notEqual( keyOf( "reader.ts" ), reader, "the augmentation's change reaches the reader's key" );
 });
 
-const HOUR_MS = 3600000;
-const DAY_MS = 24 * HOUR_MS;
-
 /*
 ================
 scratchStore
@@ -164,12 +195,11 @@ Marks every file of the store under a key or a digest as last used ms ago.
 */
 function age( store, ms, ...names ) {
 	const when = new Date( Date.now() - ms );
-	for ( const folder of [ "keys", "facts" ] ) {
-		for ( const name of fs.readdirSync( path.join( store, folder ) ) ) {
-			if ( names.some( n => name.startsWith( n ) ) ) {
-				fs.utimesSync( path.join( store, folder, name ), when, when );
-			}
-		}
+	const files = STORE_FOLDERS.flatMap( folder =>
+		fs.readdirSync( path.join( store, folder ) ).map( name => ({ folder, name }) )
+	);
+	for ( const { folder, name } of files.filter( entry => names.some( n => entry.name.startsWith( n ) ) ) ) {
+		fs.utimesSync( path.join( store, folder, name ), when, when );
 	}
 }
 
@@ -263,9 +293,65 @@ test("idle keys leave the store, and facts with them unless shared", ( t ) => {
 	writeStored( store, "idle-alone", { file: "src/i.ts", pad: "idle" } );
 	writeStored( store, "idle-shared", shared );
 	writeStored( store, "recent", shared );
-	age( store, 15 * DAY_MS, "idle-" );
+	age( store, PAST_RETENTION_MS, "idle-" );
 	pruneStore( store, new Set() );
 	assert.deepEqual( storedKeys( store ), [ "recent" ] );
 	assert.deepEqual( readStored( store, "recent", "src/s.ts" ), shared );
 	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+});
+
+/*
+================
+unknown root entries and idle temporary files leave the store
+
+A store from before version 4 kept flat <key>.json files at its root. No
+reader reads the root (readStored reads keys/ and facts/), so an unknown
+root entry is dead on arrival and goes at once, fresh or not; an older
+checkout sharing the store sees a cache miss, never wrong facts. A
+writer's temporary file is different: a fresh one may be a write in
+flight or a running extraction's request, so temporary files go only
+once idle past the retention, like an unused key (#5067).
+================
+*/
+test("unknown root entries and idle temporary files leave the store", ( t ) => {
+	const store = scratchStore( t );
+	const facts = { file: "src/a.ts", pad: "live" };
+	writeStored( store, "live", facts );
+	const strays = [ "flat-key.json", "keys/live.123.abc.tmp", "facts/0123.json.456.def.tmp", "old-dir" ];
+	fs.mkdirSync( path.join( store, "old-dir" ) );
+	for ( const name of strays.filter( name => name !== "old-dir" ) ) fs.writeFileSync( path.join( store, name ), "x" );
+	fs.writeFileSync( path.join( store, "fresh.json" ), "x" );
+	fs.writeFileSync( path.join( store, "keys", "live.789.tmp" ), "x" );
+	const when = new Date( Date.now() - PAST_RETENTION_MS );
+	for ( const name of strays ) fs.utimesSync( path.join( store, name ), when, when );
+	pruneStore( store, new Set( [ "live" ] ) );
+	assert.deepEqual( fs.readdirSync( store ).sort(), [ "facts", "keys" ] );
+	assert.deepEqual( fs.readdirSync( path.join( store, "keys" ) ).sort(), [ "live", "live.789.tmp" ] );
+	assert.deepEqual( readStored( store, "live", "src/a.ts" ), facts );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+});
+
+/*
+================
+kept temporary files count against the byte budget
+
+A temporary file that stays (a write in flight) still occupies the
+store, so the budget counts it: here the two facts alone fit the budget,
+the facts plus the temporary do not, and the least recently used key
+goes (#5067).
+================
+*/
+test("kept temporary files count against the byte budget", ( t ) => {
+	const store = scratchStore( t );
+	writeStored( store, "used", { file: "src/u.ts", pad: "x".repeat( 100 ) } );
+	writeStored( store, "extra", { file: "src/e.ts", pad: "x".repeat( 100 ) } );
+	age( store, HOUR_MS, "extra" );
+	const factsBytes = fs.readdirSync( path.join( store, "facts" ) )
+		.reduce( ( sum, name ) => sum + fs.statSync( path.join( store, "facts", name ) ).size, 0 );
+	const stray = path.join( store, "request-1.tmp" );
+	fs.writeFileSync( stray, "x".repeat( 50 ) );
+	pruneStore( store, new Set( [ "used" ] ), factsBytes + 49 );
+	assert.deepEqual( storedKeys( store ), [ "used" ] );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+	assert.ok( fs.existsSync( stray ), "the fresh temporary itself stays" );
 });

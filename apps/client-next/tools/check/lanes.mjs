@@ -40,11 +40,7 @@ export const SOURCE_GATE_NAMES = new Set( [
 export const GATES = [
 	// Reuses each file's pass while every input it read is unchanged.
 	[ "test", [ "tools/run-tests.mjs", "tests/architecture", "tests/runtime" ] ],
-	// The joint-longest gate: keys its own inputs (ui.ts's import closure,
-	// the tool, the committed census, the built assets) and reuses the
-	// last pass while they are unchanged (ui-action-census-gate.mjs).
-	[ "verify:ui-action-census", [ "tools/ui-action-census-gate.mjs" ] ],
-	[ "verify:test-types", [ "tools/verify-test-types.mjs" ] ],
+	[ "verify:test-types", [ "tools/check/verify-test-types.mjs" ] ],
 	[ "typecheck", [
 		path.join( clientRoot, "node_modules", "typescript", "bin", "tsc" ),
 		"--noEmit",
@@ -58,12 +54,12 @@ export const GATES = [
 		"tools/ui-gallery/tsconfig.json"
 	] ],
 	[ "verify:execution", [ "tools/execution/map.mjs" ] ],
-	[ "verify:ownership", [ "tools/verify-ownership.mjs" ] ],
-	[ "verify:dependencies", [ "tools/verify-dependencies.mjs" ] ],
+	[ "verify:ownership", [ "tools/check/verify-ownership.mjs" ] ],
+	[ "verify:dependencies", [ "tools/check/verify-dependencies.mjs" ] ],
 	[ "verify:allocations", [ "--expose-gc", "tools/perf/bench/ui-allocation-gauge.mjs" ] ],
-	[ "verify:ui-census", [ "tools/ui-census.mjs" ] ],
-	[ "verify:capabilities", [ "tools/verify-capabilities.mjs" ] ],
-	[ "verify:layout", [ "tools/verify-layout.mjs" ] ],
+	[ "verify:ui-census", [ "tools/census/ui-census.mjs" ] ],
+	[ "verify:capabilities", [ "tools/check/verify-capabilities.mjs" ] ],
+	[ "verify:layout", [ "tools/check/verify-layout.mjs" ] ],
 	[ "verify:retail-panels", [ "tools/audit/retail-panels.mjs" ] ],
 	[ "verify:delivery", [ "../../scripts/checks/check_asset_delivery.mjs" ] ],
 	[ "verify:item-sounds", [ "tools/generate/item-sounds.mjs" ] ],
@@ -127,12 +123,13 @@ assetGates
 
 The full check less CI's two source lanes (sourceGates): the asset-backed
 runtime files, the asset architecture suite, and every gate outside
-SOURCE_GATE_NAMES (the action census, the execution map, delivery, audio
+SOURCE_GATE_NAMES (the execution map, delivery, audio
 and the rest read the built assets). The release runs this lane only:
 its ci_state step refuses a freeze unless every check run at that commit
 is green, the source lanes included, and re-running them in the package
 step cost r204m's re-freeze 213 s of test types, 93 s of gallery types and
-277 test files, all on the 16 cores the 450 s action census needed.
+277 test files, all on the 16 cores the 450 s action census (retired
+since, #5067) needed.
 ================
 */
 export function assetGates() {

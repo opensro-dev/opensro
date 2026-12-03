@@ -14,8 +14,8 @@ down from the store instead of starting Python.
 */
 import path from "node:path";
 import { defineAction } from "./graph/action.mjs";
-import { pythonToolchain, runPublicActions } from "./shared/publicActions.mjs";
-import { runPython } from "./shared/pythonRun.mjs";
+import { runPublicActions } from "./shared/publicActions.mjs";
+import { pythonToolchain, runPython } from "./shared/pythonRun.mjs";
 import { gameRoot, publicRoot, rebuildRoot } from "./world/paths.mjs";
 
 // The cursor params the browser client draws (extract_client_cursors.py

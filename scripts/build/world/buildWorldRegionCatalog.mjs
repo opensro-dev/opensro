@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { writeJson } from "./io.mjs";
 import { normalizeRegionId, publicRoot } from "./paths.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -18,7 +17,6 @@ export async function writeWorldRegionCatalogDescriptor( catalog, options = {} )
 	const outputPath = path.join( publicRoot, publicPath.replace( /^\/+/, "" ) );
 	const normalizedCatalog = normalizeCatalogDescriptor( catalog );
 	await writeJson( outputPath, normalizedCatalog );
-	await refreshPrecompressedSidecars( [ outputPath ], { onlyWhenStale: true } );
 
 	return {
 		publicPath,

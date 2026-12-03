@@ -117,22 +117,22 @@ func TestSiegeDismissalReleasesTheSummonedObject(t *testing.T) {
 
 /*
 ================
-TestStoredGuardStandsBackUpAfterARestart
+TestStoredSiegeObjectsStayDownAfterARestart
 
 The store holds a guard's row and a tablet monster's row across the
-restart: the rebuild stands the guard at its stored point in the
-fortress world under its stored guild and re-keys its row to the new
-gid; the tablet monster is not rebuilt and its row stays. The rebuilt
-guard answers to its guild's dismissal.
+restart: neither stands back up, whatever its kind - a siege object
+lives only while it stands, so a restart raises nothing from the
+stored rows. Both rows stay stored for the war's settle, neither
+re-keyed nor released.
 ================
 */
-func TestStoredGuardStandsBackUpAfterARestart(t *testing.T) {
+func TestStoredSiegeObjectsStayDownAfterARestart(t *testing.T) {
 	guard := monster.MonsterRef{RefObjID: 19554, Codename: "COS_GUARD_JA_TEST", MaxHP: 5000, ScaleDenom: 100, TypeID4: 1}
 	refs := map[uint32]monster.MonsterRef{
 		guard.RefObjID:    guard,
 		testTabletMonster: {RefObjID: testTabletMonster, Codename: testTabletGroup, OriginalCodename: testTabletGroup, Level: 1, MaxHP: 5000, ScaleDenom: 100, TypeID4: 3},
 	}
-	rt, c, store, jangan, clock := constructionFixtureWith(t, refs, nil)
+	rt, _, store, jangan, clock := constructionFixtureWith(t, refs, nil)
 	store.objects = map[siegeObjectKey]domain.FortressSiegeObjectRecord{
 		{testDivision, 4242}: {FortressID: jangan, GID: 4242, Codename: guard.Codename, GuildID: 99, RegionID: 0x62aa, X: 130, Y: 20, Z: 100},
 		{testDivision, 4243}: {FortressID: jangan, GID: 4243, Codename: testTabletGroup, GuildID: 99, RegionID: 0x62aa, X: 130, Y: 20, Z: 100},
@@ -143,43 +143,18 @@ func TestStoredGuardStandsBackUpAfterARestart(t *testing.T) {
 	if !admitted {
 		t.Fatal("the fortress world has no population")
 	}
-	var rebuilt *monster.Instance
-	tablets := 0
 	for _, actor := range rt.Monsters.PopulationInstances(testDivision, lease, []uint16{0x62aa}) {
-		switch actor.Ref.Codename {
-		case guard.Codename:
-			rebuilt = &actor
-		case testTabletGroup:
-			tablets++
+		if actor.Ref.Codename == guard.Codename || actor.Ref.Codename == testTabletGroup {
+			t.Fatalf("a stored %s stands after the restart", actor.Ref.Codename)
 		}
-	}
-	if rebuilt == nil {
-		t.Fatal("the stored guard does not stand after the restart")
-	}
-	if rebuilt.SiegeGuildID != 99 || rebuilt.Spawn.X != 130 || rebuilt.Spawn.Z != 100 {
-		t.Fatalf("the guard stands as %+v, want guild 99 at the stored point", rebuilt)
-	}
-	if tablets != 0 {
-		t.Fatal("the stored tablet monster was rebuilt")
 	}
 	rows := storedSiegeRows(t, rt)
 	if len(rows) != 2 {
-		t.Fatalf("%d stored rows after the rebuild, want the tablet's and the guard's", len(rows))
+		t.Fatalf("%d stored rows after the restart, want the guard's and the tablet's", len(rows))
 	}
 	for _, row := range rows {
-		if row.GID == 4242 {
-			t.Fatalf("the guard's pre-restart row survived: %+v", row)
+		if row.GID != 4242 && row.GID != 4243 {
+			t.Fatalf("a stored row was re-keyed across the restart: %+v", row)
 		}
-		if row.Codename == guard.Codename && (row.GID != rebuilt.Gid || row.GuildID != 99) {
-			t.Fatalf("the guard's row was not re-keyed: %+v for gid %d", row, rebuilt.Gid)
-		}
-	}
-
-	joinSiegeGuild(rt, c, 99, fortressRoleCommander)
-	if got := dismantle(rt, c, siege.ActionDismiss, rebuilt.Gid, jangan); !bytes.Equal(got, []byte{siege.ActionDismiss, 1}) {
-		t.Fatalf("the rebuilt guard's dismissal answered % x", got)
-	}
-	if rows := storedSiegeRows(t, rt); len(rows) != 1 || rows[0].Codename != testTabletGroup {
-		t.Fatalf("stored rows after the dismissal: %+v", rows)
 	}
 }

@@ -74,7 +74,7 @@ from core import extraction_lock
 from variant import variant_reuse
 from core.build_parallelism import build_jobs
 from core.prepare_client_resources import write_atomically
-from core.sro_paths import EXTRACTED_ROOT
+from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT
 from variant.variant_files import link_file, log
 from core import build_env
 
@@ -299,6 +299,16 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		"vsro": str(Path(vsro_root).resolve()),
 		"variant": str(Path(variant).resolve()),
 	})
+	if runner.moved_arguments and not force:
+		# A journal recorded for other arguments is a moved input, not a
+		# fresh tree: name what moved and stop before anything is
+		# cleared (#5187). --force is the operator saying the new
+		# arguments are the build they want.
+		moved = "; ".join(f"{name}: {was} -> {now}" for name, was, now in runner.moved_arguments)
+		raise SystemExit(
+			f"the journal of {variant} was recorded for other arguments ({moved}); refusing to lay "
+			"the variant down from nothing over them - pass --force to rebuild from nothing"
+		)
 	if control.resume and not runner.resumed:
 		raise SystemExit(f"--resume: {variant} holds no checkpoint of a stopped build with these arguments")
 	if explain:
@@ -495,6 +505,15 @@ def stamped_build(args, vsro_root, imported, variant):
 	if not stale:
 		log(f"unchanged since the last build of {variant}; skipped (pass --force to rebuild)")
 		return None
+	# A build over nothing stops here, before the stamp is cleared: with
+	# SRO_GAME_ROOT lost the game root resolves beside the checkout,
+	# whose extracted/ is not there, and the rebuild would clear a
+	# finished tree to build over the empty place (#5187).
+	if not EXTRACTED_ROOT.is_dir():
+		raise SystemExit(
+			f"the native extraction {EXTRACTED_ROOT} is not a folder; the game root resolved to {GAME_ROOT} "
+			"- set SRO_GAME_ROOT to the folder holding the v1.150 client and its extracted/"
+		)
 	log(f"rebuilding: {', '.join(stale[:8])}{' ...' if len(stale) > 8 else ''}")
 	variant_stamp.clear_stamp(variant)
 	phases.enter("steps")

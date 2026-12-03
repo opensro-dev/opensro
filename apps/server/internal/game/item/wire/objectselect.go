@@ -98,10 +98,10 @@ exactly this shape. Deliberate omissions, all pinned by the fold:
     no vitals plane to source, and bits 2/4 (VITAL_INFO_MP /
     VITAL_INFO_ABNORMAL) are ASSERT-FATAL client-side - mirrored as
     throws in the fold, so they must never ride the wire.
-  - capabilityFlags must not carry 0x40000000: that bit appends a u16
-    job-transport tail the client correctly expects, but this server has no
-    authority value to encode for roster NPCs (the caller's table
-    guarantees the bit stays clear).
+  - capabilityFlags may carry 0x40000000 only for a gate pulley, whose
+    grant the caller extends with AppendGatePulleyState's u16 (the gate's
+    state word, which the client reads into its pulley latch). The bit
+    must never be set without that tail.
   - npcExtra 0 appends no menu row; a nonzero value forces the 0x38
     talkbox row (client CIFNPCTalk_AppendFlagWarRows). The roster emits
     it only for the Capture
@@ -119,6 +119,21 @@ func EncodeNpcObjectSelectResult(gid, capabilityFlags uint32, npcExtra uint8) []
 		U32(capabilityFlags).
 		U8(npcExtra)
 	return w.Payload()
+}
+
+/*
+================
+AppendGatePulleyState
+
+AppendGatePulleyState extends a gate pulley's select result with the
+u16 its capability bit promises: the gate's state word (bit 1 open),
+which the client reads into the talk window's requested-state latch so
+its operate row offers the opposite action. state 0 answers for a
+pulley naming no live gate, matching the latch's own starting value.
+================
+*/
+func AppendGatePulleyState(npcSelect []byte, state uint16) []byte {
+	return append(npcSelect, NewWriter(2).U16(state).Payload()...)
 }
 
 /*

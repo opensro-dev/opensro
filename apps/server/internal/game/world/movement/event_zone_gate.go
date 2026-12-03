@@ -350,6 +350,27 @@ func eventEdgeDecision(mesh *objectNavMesh, edges *objectNavEdges, edge int, out
 	if !fromSrcSide {
 		sourceCell, destCell = dstCell, srcCell
 	}
+	return eventCellCrossing(mesh, sourceCell, destCell, placementZone, gate)
+}
+
+/*
+================
+eventCellCrossing
+
+What the gate rule says about a walker moving from sourceCell into the
+neighbouring destCell of one mesh: blocked and known, as eventEdgeDecision
+answers for an internal edge. The dungeon walk asks it at each cell
+crossing of its trace (dungeon_walk.go); the object walk through
+eventEdgeDecision. known false leaves the crossing to the ordinary rules.
+================
+*/
+func eventCellCrossing(mesh *objectNavMesh, sourceCell, destCell int, placementZone string, gate simulation.GateRule) (blocked, known bool) {
+	if !gate.Enabled() || mesh.cellEvents == nil {
+		return false, false
+	}
+	if sourceCell < 0 || sourceCell >= len(mesh.cellEvents) || destCell < 0 || destCell >= len(mesh.cellEvents) {
+		return false, false
+	}
 	sourceZone := meshEventZone(mesh, mesh.cellEvents[sourceCell], placementZone)
 	destZone := meshEventZone(mesh, mesh.cellEvents[destCell], placementZone)
 	if sourceZone == destZone {

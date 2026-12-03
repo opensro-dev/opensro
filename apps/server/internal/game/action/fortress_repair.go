@@ -74,7 +74,10 @@ func (rt *Runtime) structureRepairTarget(c *enterworld.Character, use skillItemU
 	if c.GuildID != nil {
 		guildID = *c.GuildID
 	}
-	if holder := record.Holder(); holder != 0 && holder != guildID {
+	// The holder test compares guilds outright: a fortress with no
+	// holder refuses every guild (the native 0x18E5), it does not
+	// wave the check through.
+	if record.Holder() != guildID {
 		return none, repairWrongGuild
 	}
 	if use.fortressRole&uint8(use.ref.NativeFields.Get("itemParam5_2ac")) == 0 {

@@ -12,9 +12,8 @@ every such lane needs, and this module owns:
 	                  laid down by materialize, which does not claim, and a
 	                  file nobody claimed is refused as a local leftover
 	                  (publicationLedger.mjs)
-	pythonToolchain   the interpreter and module versions a Python step
-	                  writes with, as one key param: a new Pillow or
-	                  fontTools may write other bytes, so it misses every key
+
+The Python toolchain a step keys on is pythonRun.mjs pythonToolchain.
 
 ===========================================================================
 */
@@ -22,42 +21,6 @@ import { outputPath } from "../graph/action.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "./publicationLedger.mjs";
-import { runPython } from "./pythonRun.mjs";
-import { rebuildRoot } from "../world/paths.mjs";
-
-// Prints "python <version>" and "<module> <version>" for each named module,
-// one per line; a module without __version__ prints its file's absence as "-".
-const TOOLCHAIN_SCRIPT = [
-	"import importlib, sys",
-	"print('python', sys.version.split()[0])",
-	"for name in sys.argv[1:]:",
-	"    module = importlib.import_module(name)",
-	"    print(name, getattr(module, '__version__', getattr(module, 'version', '-')))"
-].join( "\n" );
-
-const toolchains = new Map();
-
-/*
-================
-pythonToolchain
-
-The Python and module versions as one string, probed once per process
-for each module list.
-================
-*/
-export function pythonToolchain( modules ) {
-	const key = modules.join( "," );
-	if ( !toolchains.has( key ) ) {
-		toolchains.set(
-			key,
-			runPython( [ "-c", TOOLCHAIN_SCRIPT, ...modules ], {
-				task: `Read the ${[ "python", ...modules ].join( ", " )} versions for the build's action keys`,
-				cwd: rebuildRoot
-			} ).then( ( { stdout } ) => stdout.trim().split( /\r?\n/ ).join( "; " ) )
-		);
-	}
-	return toolchains.get( key );
-}
 
 /*
 ================

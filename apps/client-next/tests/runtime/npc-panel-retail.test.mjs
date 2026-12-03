@@ -218,6 +218,102 @@ test("the Christmas exchange row rides capability 0x40000 ahead of the withdrawa
 	);
 });
 
+test("the gate pulley row offers the opposite of the latched state, red and dead without a role", () => {
+	// 5D7AD0 case 0x35: latch 0 offers the open row (sending 2), latch 2
+	// the close row (sending 0); any other word offers nothing. Without
+	// fortress role 1, 2 or 4 the row is 0xFFFF4A4A and sends nothing.
+	const state = { phase: "menu", gid: 7 };
+	const copy = key =>
+		({
+			SN_FORTRESS_STRUCTURE_OPERATE_OPEN: "Opens the gate.",
+			SN_FORTRESS_STRUCTURE_OPERATE_CLOSE: "Closed the gate."
+		})[key] ?? key;
+	const render = gatePulley => {
+		const drawn = [];
+		const view = npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy,
+			measure,
+			draw: ( text, rect, clip, color ) => {
+				drawn.push( { text, color } );
+				return [];
+			},
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			canTalk: false,
+			gatePulley
+		} );
+		return { view, drawn };
+	};
+	const open = render( { state: 0, allowed: true } );
+	const openRow = defined( open.view.controls.find( c => c.id === "npc-gate-pulley:2" ) );
+	assert.ok( openRow.label.includes( "Opens the gate." ) );
+	assert.equal( openRow.disabled, false );
+	assert.deepEqual(
+		open.drawn.find( row => row.text.includes( "Opens the gate." ) )?.color,
+		[ 239 / 255, 218 / 255, 164 / 255, 1 ]
+	);
+	const shut = render( { state: 2, allowed: true } );
+	assert.ok(
+		defined( shut.view.controls.find( c => c.id === "npc-gate-pulley:0" ) ).label.includes( "Closed the gate." )
+	);
+	const denied = render( { state: 0, allowed: false } );
+	const deniedRow = defined( denied.view.controls.find( c => c.id === "npc-gate-pulley:2" ) );
+	assert.equal( deniedRow.disabled, true );
+	assert.deepEqual(
+		denied.drawn.find( row => row.text.includes( "Opens the gate." ) )?.color,
+		[ 1, 74 / 255, 74 / 255, 1 ]
+	);
+	for ( const word of [ 1, 3 ] ) {
+		assert.equal(
+			render( { state: word, allowed: true } ).view.controls.some( c => c.id.startsWith( "npc-gate-pulley" ) ),
+			false,
+			`state ${word} offers no row`
+		);
+	}
+});
+
+test("fortress staff rows list only the services the holder hired (#5316)", () => {
+	const state = { phase: "menu", gid: 7 };
+	const staffIds = [
+		"npc-fortress-structure",
+		"npc-fortress-production:smith",
+		"npc-fortress-production:trainer"
+	];
+	const render = staff =>
+		npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy: key => key,
+			measure,
+			draw: () => [],
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			...staff
+		} ).controls.map( control => control.id ).filter( id => staffIds.includes( id ) );
+	// A non-holder, and a holder who hired nobody, see no staff row.
+	assert.deepEqual( render( {} ), [] );
+	assert.deepEqual(
+		render( { canFortressAide: false, canFortressSmith: false, canFortressTrainer: false } ),
+		[]
+	);
+	// Each hired service lists its own row, in the native order.
+	assert.deepEqual( render( { canFortressAide: true } ), [ "npc-fortress-structure" ] );
+	assert.deepEqual( render( { canFortressSmith: true } ), [ "npc-fortress-production:smith" ] );
+	assert.deepEqual( render( { canFortressTrainer: true } ), [ "npc-fortress-production:trainer" ] );
+	assert.deepEqual(
+		render( { canFortressAide: true, canFortressSmith: true, canFortressTrainer: true } ),
+		staffIds
+	);
+});
+
 test("an NPC talk menu lists the reverse return's two destinations only with its capability", () => {
 	const state = { phase: "menu", gid: 7 };
 	const render = canReverseReturn =>

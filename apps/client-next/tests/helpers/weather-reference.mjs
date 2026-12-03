@@ -15,6 +15,7 @@ pins the two to each other.
 ===========================================================================
 */
 import { CULL_COMMANDS } from "./cull-commands.mjs";
+import { geometryFake } from "./geometry-commands.mjs";
 
 const f = Math.fround;
 export const REFERENCE_CAPACITY = [ 8192, 16384, 8192 ];
@@ -123,7 +124,7 @@ export function createWeatherReference() {
 		words[at + 6] = flags;
 		return visible;
 	}
-	const commands = {
+	const commands = geometryFake( {
 		...CULL_COMMANDS,
 		upload( mesh, image ) {
 			state.uploads.push( { mesh, image } );
@@ -154,7 +155,7 @@ export function createWeatherReference() {
 			}
 			return true;
 		}
-	};
+	} );
 	return {
 		commands,
 		state,

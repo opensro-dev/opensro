@@ -170,7 +170,7 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 				actor.Nest.Controls, actor.Nest.HasControls = tactics.Controls, true
 				actor.Nest.ConditionalSkills = tactics.ConditionalSkills
 				actor.Nest.SightRange = float64(tactics.Controls.SightRange)
-				actor.Nest.Aggressive = tactics.Controls.AggressType == 0
+				actor.Nest.Aggressive = monster.SightAggressive(tactics.Controls, s.randomWord)
 			}
 		}
 		if request.Arena {

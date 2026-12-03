@@ -67,6 +67,8 @@ import { GUIDE_MAIN, createGuideScroll, paintGuideTree, treeRow, type GuideTreeR
 import {
 	GUIDE_HEIGHT,
 	GUIDE_WIDTH,
+	V1188_CHROME,
+	V1696_CHROME,
 	floorSpinner,
 	guideLeft,
 	followPin,
@@ -81,9 +83,11 @@ import {
 // demands it.
 export {
 	MAP_CHROME_ART,
+	MAP_CHROME_V1696_ART,
 	MAP_WINDOW_EXTENT,
 	MAP_WINDOW_HEIGHT,
 	MAP_WINDOW_WIDTH,
+	mapFootDepth,
 	mapLeftReach,
 	mapPanel
 } from "./map-chrome";
@@ -155,6 +159,10 @@ interface MapToolsPaint {
 	// Port-only: whether the foot offers the unique spawns switch (the
 	// Experimental row uniqueSpawnPoints is on).
 	offerUniqueSpawns?: boolean;
+	// Port-only, not native (v1.696 interface, #5118): the renewal chrome
+	// (worldmapguide_renewal.2dt) with its quest row's note; null or
+	// undefined keeps the v1.188 chrome.
+	later?: { readonly questNote: string; } | null;
 	// The screen rects of the icons the world page drew (its click hits).
 	icons: readonly UiRect[];
 	// Whether the dungeon entrances take clicks: not while a reverse
@@ -830,7 +838,16 @@ export function createMapToolsHud( options: {
 			if ( !input.open ) return { quads, controls, paths };
 			const text = input.text;
 			lastLayout = input.layout;
-			const paint: MapChromePaint = { window: input.window, full: input.full, quads, controls, paths };
+			const paint: MapChromePaint = {
+				window: input.window,
+				// Port-only, not native (v1.696 interface, #5118): the renewal
+				// geometry while the skin is on.
+				chrome: input.later ? V1696_CHROME : V1188_CHROME,
+				full: input.full,
+				quads,
+				controls,
+				paths
+			};
 			windowCorners( paint );
 			if ( input.cave || input.page !== 0 ) globeButton( paint );
 			followPin( paint, input.followed );
@@ -884,7 +901,8 @@ export function createMapToolsHud( options: {
 			mapFoot( paint, text, {
 				note: input.levelNote ?? input.strings?.[LEVEL_FILTER_NOTE_KEY],
 				checked: levelFilter.checked(),
-				spawns: input.offerUniqueSpawns ? uniqueSpawns : undefined
+				spawns: input.offerUniqueSpawns ? uniqueSpawns : undefined,
+				questNote: input.later?.questNote
 			} );
 			sideTab( paint, drawerOpen );
 			guideScroll.place( drawerOpen ? [ guideLeft( input ), input.window[1], GUIDE_WIDTH, GUIDE_HEIGHT ] : null );

@@ -10,7 +10,7 @@ three-minute countdown (the siege world's end countdown, 0xB4 s) during
 which the stone still refuses (0x3046). Breaking the stone hands the
 fortress to the guild that dealt it the most damage (the stone's
 top-damage guild) as its TempGuildID, shuts the gates to attackers for
-five minutes and reinstalls every structure for the new holder. The
+five minutes and drops every structure one level for the new holder. The
 holder at the war's end occupies the fortress (_SiegeFortressFinished).
 
 ===========================================================================
