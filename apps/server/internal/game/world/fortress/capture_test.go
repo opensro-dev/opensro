@@ -56,3 +56,33 @@ func TestTheStoneFallsOnlyAfterItsGuardsAndTheCountdown(t *testing.T) {
 		t.Fatalf("an unguarded stone = %#x", code)
 	}
 }
+
+/*
+================
+TestADisplacedOwnerDoesNotHoldItsFortress
+
+While another guild holds the fortress temporarily, the owner is not a
+holder and only the temporary holder is (#5396); the war's end settles
+the holder as the owner again.
+================
+*/
+func TestADisplacedOwnerDoesNotHoldItsFortress(t *testing.T) {
+	a := New([]Catalog{{ID: 1}})
+	a.Occupy("a", 1, 5)
+	if !a.GuildHoldsFortress("a", 5) {
+		t.Fatal("the owner holds its fortress before any capture")
+	}
+	a.SetPeriod("a", PeriodWar, true)
+	a.Capture("a", 1, 7, 0)
+	if a.GuildHoldsFortress("a", 5) || !a.GuildHoldsFortress("a", 7) {
+		t.Fatal("during a temporary hold only the temporary holder holds")
+	}
+	if a.GuildHoldsOrRequestsInWar("a", 5) || !a.GuildHoldsOrRequestsInWar("a", 7) {
+		t.Fatal("the grant war lock follows the holder, not the displaced owner")
+	}
+	a.FinishWar("a", 1)
+	a.SetPeriod("a", PeriodWar, false)
+	if a.GuildHoldsFortress("a", 5) || !a.GuildHoldsFortress("a", 7) {
+		t.Fatal("the war's end makes the temporary holder the owner")
+	}
+}

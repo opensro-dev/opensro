@@ -51,13 +51,15 @@ import (
 ================
 WarStatus
 
-Which guilds fight a running fortress war, and the disband test's
-wider any-time sets (fortress.Authority): in the war (a request or a
-fortress owned) and holding (owner or temporary holder).
+Which guilds fight a running fortress war, the grant's narrower war
+lock (holding or requesting while the war runs), and the disband
+test's wider any-time sets (fortress.Authority): in the war (a request
+or a fortress owned) and holding (the temporary holder, else the owner).
 ================
 */
 type WarStatus interface {
 	GuildInWar(divisionID string, guildID int64) bool
+	GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool
 	GuildInFortressWar(divisionID string, guildID int64) bool
 	GuildHoldsFortress(divisionID string, guildID int64) bool
 }
@@ -199,6 +201,18 @@ func (r *UnionRuntime) GuildInWar(divisionID string, guildID int64) bool {
 		return false
 	}
 	return r.inWar(divisionID, guildID)
+}
+
+/*
+================
+GuildHoldsOrRequestsInWar
+================
+*/
+func (r *UnionRuntime) GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildHoldsOrRequestsInWar(divisionID, guildID)
 }
 
 /*

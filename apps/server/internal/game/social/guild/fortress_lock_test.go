@@ -38,6 +38,11 @@ func stakeFortressTempHolderOnRequest(wars *fortress.Authority, guildID int64) {
 	wars.Capture(mutatorDivision, 1, guildID, 0)
 }
 
+func stakeFortressDisplacedOwner(wars *fortress.Authority, guildID int64) {
+	wars.Occupy(mutatorDivision, 1, guildID)
+	wars.Capture(mutatorDivision, 1, 999, 0)
+}
+
 func stakeFortressTempHolder(wars *fortress.Authority, guildID int64) {
 	wars.Occupy(mutatorDivision, 1, 999)
 	wars.Capture(mutatorDivision, 1, guildID, 0)
