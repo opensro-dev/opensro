@@ -24,7 +24,11 @@ export const ASSET_ARCHITECTURE_TESTS = new Set( [ "audio-parity-audit.test.mjs"
 // verify:ownership and verify:capabilities read only the source tree. Outside
 // this list a split file with no manifest row reached main unseen (#3740's
 // label-fit.ts): ownership.test.mjs checks fixtures, not the real manifest.
+// verify:execution resolves src/ against execution-contract.json and reads no
+// built asset (passes with every root pointed at an empty folder): in the
+// asset lane CI never ran it and every release paid 208 s for it (12-04).
 export const SOURCE_GATE_NAMES = new Set( [
+	"verify:execution",
 	"verify:test-types",
 	"typecheck",
 	"typecheck:gallery",
@@ -123,8 +127,8 @@ assetGates
 
 The full check less CI's two source lanes (sourceGates): the asset-backed
 runtime files, the asset architecture suite, and every gate outside
-SOURCE_GATE_NAMES (the execution map, delivery, audio
-and the rest read the built assets). The release runs this lane only:
+SOURCE_GATE_NAMES (delivery, audio and the rest read the built
+assets). The release runs this lane only:
 its ci_state step refuses a freeze unless every check run at that commit
 is green, the source lanes included, and re-running them in the package
 step cost r204m's re-freeze 213 s of test types, 93 s of gallery types and
