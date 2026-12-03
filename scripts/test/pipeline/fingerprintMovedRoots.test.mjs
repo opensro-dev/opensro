@@ -6,8 +6,8 @@ fingerprintMovedRoots.test.mjs - a fingerprint miss names what moved
 movedRoots compares a recorded fingerprint with the current one: the build
 settings, each changed, new or gone root, and for a directory root the
 folders that moved. Records are written by hand here (no tree is walked),
-including one from before the folder and knob fields existed, which must
-still name the root that moved.
+including one from before the folder and settings fields existed, which
+must still name the root that moved.
 
 ===========================================================================
 */
@@ -15,29 +15,33 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { describeMovedRoots, folderHashes, movedRoots } from "../../build/shared/resourceBuildFingerprint.mjs";
 
+// A settings part: each setting read and its answer's digest (stand-ins).
+const SETTINGS = { "flag SRO_MUHAN": "off" };
+
 /*
 ================
 record
 
-A fingerprint record with the given knobs hash and roots.
+A fingerprint record with the given settings part (read -> answer
+digest) and roots.
 ================
 */
-function record( knobs, roots ) {
-	return { hash: "h", fileCount: 0, knobs, roots };
+function record( settings, roots ) {
+	return { hash: "h", fileCount: 0, settings, roots };
 }
 
 test("an unchanged fingerprint names nothing", () => {
 	const roots = [ { label: "public", hash: "a", folders: { "public/assets/images": "1" } } ];
-	assert.deepEqual( movedRoots( record( "k", roots ), record( "k", roots ) ), [] );
+	assert.deepEqual( movedRoots( record( SETTINGS, roots ), record( SETTINGS, roots ) ), [] );
 	assert.equal( describeMovedRoots( [] ), "nothing recorded moved" );
 });
 
 test("a changed directory root names the folders that moved, not the whole root", () => {
-	const before = record( "k", [
+	const before = record( SETTINGS, [
 		{ label: "public", hash: "a", folders: { "public/assets/images": "1", "public/assets/world": "2" } },
 		{ label: "code:scripts/x.mjs", hash: "c" }
 	] );
-	const after = record( "k", [
+	const after = record( SETTINGS, [
 		{
 			label: "public",
 			hash: "b",
@@ -49,18 +53,26 @@ test("a changed directory root names the folders that moved, not the whole root"
 });
 
 test("settings, new roots and gone roots are named", () => {
-	const before = record( "k1", [ { label: "extracted", hash: "a" }, { label: "pack-baseline", hash: "p" } ] );
-	const after = record( "k2", [ { label: "extracted", hash: "a" }, { label: "server-exports", hash: "s" } ] );
+	const before = record( { ...SETTINGS, "flag SRO_GONE": "g" }, [
+		{ label: "extracted", hash: "a" },
+		{ label: "pack-baseline", hash: "p" }
+	] );
+	const after = record( { "flag SRO_MUHAN": "on", "flag SRO_NEW": "n" }, [
+		{ label: "extracted", hash: "a" },
+		{ label: "server-exports", hash: "s" }
+	] );
 	assert.deepEqual( movedRoots( before, after ), [
-		"build settings",
+		"setting flag SRO_GONE",
+		"setting flag SRO_MUHAN",
+		"setting flag SRO_NEW",
 		"server-exports (new)",
 		"pack-baseline (gone)"
 	] );
 });
 
-test("a record from before the folder and knob fields still names the root", () => {
+test("a record from before the folder and settings fields still names the root", () => {
 	const before = { hash: "h", fileCount: 0, roots: [ { label: "public", hash: "a" } ] };
-	const after = record( "k", [ { label: "public", hash: "b", folders: { "public/assets": "1" } } ] );
+	const after = record( {}, [ { label: "public", hash: "b", folders: { "public/assets": "1" } } ] );
 	assert.deepEqual( movedRoots( before, after ), [ "public" ] );
 });
 

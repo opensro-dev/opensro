@@ -17,8 +17,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { buildKnobLines, computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
+import {
+	computeResourceBuildFingerprint,
+	movedRoots,
+	settingsMoved
+} from "../../build/shared/resourceBuildFingerprint.mjs";
+import { ROOTLESS, STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
 import { switchServerRoot } from "../helpers/shardSwitchFixture.mjs";
 import { loadMuhanTeleportDataRows, loadMuhanTeleportLinkRows, muhanEnabled } from "../../build/shared/muhan.mjs";
 
@@ -97,19 +101,19 @@ test("a registry the bake cannot read stops the build", ( t ) => {
 		path.join( process.env.SRO_SERVER_SOURCE_ROOT, "internal", "config", "shardsettings", "shardsettings.go" ),
 		"var Settings = []Setting{}\n"
 	);
-	assert.throws( () => muhanEnabled(), /cannot see the shard's posture/ );
+	assert.throws( () => muhanEnabled(), /SRO_MUHAN is no setting/ );
 });
 
-test("flipping the muhan flag changes the resource build fingerprint", async ( t ) => {
+test("flipping the muhan flag misses the resource build skip, by name", async ( t ) => {
 	// Otherwise an up-to-date tree would skip the build and keep the
-	// flag-off teleport asset after the flag turns on (lane memos hash
-	// the same knob list).
+	// flag-off teleport asset after the flag turns on; each lane then
+	// replays by the settings it was heard reading.
 	withMuhanFlag( t, "off" );
-	const off = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
+	const off = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, ROOTLESS );
 	process.env.SRO_MUHAN = "on";
-	const on = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
-	assert.notEqual( on.hash, off.hash );
-	assert.notEqual( buildKnobLines().join( "\n" ), "" );
+	const on = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, ROOTLESS );
+	assert.ok( settingsMoved( off, on ) );
+	assert.deepEqual( movedRoots( off, on ), [ "setting deployed SRO_MUHAN", "setting flag SRO_MUHAN" ] );
 });
 
 test("muhan overlay rows are collision-free and complete", () => {

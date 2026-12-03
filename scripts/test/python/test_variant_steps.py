@@ -36,7 +36,15 @@ from core.atomic_write import write_atomically
 from variant import variant_codec
 from variant import variant_settle
 from variant import variant_journal
+from variant import variant_keys
 from variant import variant_steps
+
+# Build-only switch rows (scripts/data/build-settings.json) the setting
+# cases flip: SRO_PETS defaults on, SRO_HD_TEXTURES off.
+SWITCH_A = "SRO_PETS"
+SWITCH_B = "SRO_HD_TEXTURES"
+# A variable no row declares: a step may read it raw, and it keys nothing.
+UNROWED = "SRO_UNROWED_STEP_VARIABLE"
 
 
 # The suffix of the Node scripts a step can run, assembled: the code
@@ -281,20 +289,23 @@ class VariantSteps(unittest.TestCase):
 		return copy.call_count
 
 	# ================
-	# test_flag_change_reruns_only_steps_naming_it
+	# test_a_setting_change_reruns_only_steps_heard_reading_it
+	#
+	# One step reads a switch through build_env, the other reads none: a
+	# flip reruns the reader alone, and a variable with no row reruns
+	# nothing, though the step's code reads it raw.
 	# ================
-	def test_flag_change_reruns_only_steps_naming_it(self):
+	def test_a_setting_change_reruns_only_steps_heard_reading_it(self):
 		modules = Path(self.temp.name) / "stepmods"
 		modules.mkdir()
 		(modules / "flagged_step.py").write_text(
-			"CALLS = {'n': 0}\n\n\n"
+			"import os\nfrom core import build_env\n\nCALLS = {'n': 0}\n\n\n"
 			"def run(variant):\n"
-			"\timport os\n"
 			"\tCALLS['n'] += 1\n"
 			"\tout = variant / 'extracted'\n"
 			"\tout.mkdir(parents=True, exist_ok=True)\n"
 			"\t(out / 'flagged.txt').write_bytes(b'f')\n"
-			"\treturn {'on': bool(os.environ.get('SRO_FLAG_A'))}\n",
+			f"\treturn {{'on': build_env.switch({SWITCH_A!r}), 'raw': os.environ.get({UNROWED!r})}}\n",
 			encoding="utf-8",
 		)
 		(modules / "plain_step.py").write_text(
@@ -317,13 +328,16 @@ class VariantSteps(unittest.TestCase):
 			("flagged", flagged.run, (self.variant,)),
 			("plain", plain.run, (self.variant,)),
 		]
-		saved = os.environ.pop("SRO_FLAG_A", None)
+		saved = {name: os.environ.pop(name, None) for name in (SWITCH_A, UNROWED)}
 		try:
 			run_build(self.variant, steps)
-			os.environ["SRO_FLAG_A"] = "1"
+			os.environ[UNROWED] = "moved"
+			run_build(self.variant, steps)
+			self.assertEqual(flagged.CALLS["n"], 1)
+			os.environ[SWITCH_A] = "off"
 			run_build(self.variant, steps)
 		finally:
-			restore_environment({"SRO_FLAG_A": saved})
+			restore_environment(saved)
 		self.assertEqual(flagged.CALLS["n"], 2)
 		self.assertEqual(plain.CALLS["n"], 1)
 
@@ -714,7 +728,7 @@ class VariantSteps(unittest.TestCase):
 			self.assertEqual(variant_journal.journal_path(self.variant).read_bytes(), journal)
 			# The dry run writes no log (#5204 item 12); the build that reruns
 			# the step puts every stale verdict on record, a line a component.
-			log = variant_journal.journal_path(self.variant).parent / variant_steps.STALE_LOG_NAME
+			log = variant_journal.journal_path(self.variant).parent / variant_keys.STALE_LOG_NAME
 			self.assertFalse(log.exists())
 			run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=repo)
 			self.assertRegex(log.read_text(encoding="utf-8"), r"step step: stale: code\n\S+ step step:   file scripts/helper\.py: content\n")
@@ -775,35 +789,36 @@ class VariantSteps(unittest.TestCase):
 	# The functions that started are the step's code, and nothing else in
 	# a file that ran.
 	# ================
-	# test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag
+	# test_a_setting_in_code_the_step_never_ran_is_not_its_setting
 	#
-	# A shared module names SRO_FLAG_B in a function the step never calls
-	# and SRO_FLAG_C in one it does: only SRO_FLAG_C reruns the step.
+	# A module reads SWITCH_A in a function the step never calls and
+	# SWITCH_B in one it does: only SWITCH_B was heard, so only it reruns
+	# the step.
 	# ================
-	def test_a_flag_named_only_in_code_the_step_never_ran_is_not_its_flag(self):
+	def test_a_setting_in_code_the_step_never_ran_is_not_its_setting(self):
 		repo = Path(self.temp.name) / "repo"
 		scripts = repo / "scripts"
 		scripts.mkdir(parents=True)
 		(scripts / "flagmod.py").write_text(
-			"import os\n\nCALLS = {'n': 0}\n\n\n"
-			"def unused():\n\treturn os.environ.get('SRO_FLAG_B')\n\n\n"
+			"from core import build_env\n\nCALLS = {'n': 0}\n\n\n"
+			f"def unused():\n\treturn build_env.switch({SWITCH_A!r})\n\n\n"
 			"def run(variant):\n"
 			"\tCALLS['n'] += 1\n"
 			"\tout = variant / 'extracted'\n"
 			"\tout.mkdir(parents=True, exist_ok=True)\n"
-			"\t(out / 'f.txt').write_text(str(os.environ.get('SRO_FLAG_C')))\n"
+			f"\t(out / 'f.txt').write_text(str(build_env.switch({SWITCH_B!r})))\n"
 			"\treturn {'n': 1}\n",
 			encoding="utf-8",
 		)
 		flagmod = self.load_module(scripts, "flagmod")
 		steps = [("step", flagmod.run, (self.variant,))]
-		saved = {name: os.environ.pop(name, None) for name in ("SRO_FLAG_B", "SRO_FLAG_C")}
+		saved = {name: os.environ.pop(name, None) for name in (SWITCH_A, SWITCH_B)}
 		try:
 			run_build(self.variant, steps, repository_root=repo)
-			os.environ["SRO_FLAG_B"] = "on"
+			os.environ[SWITCH_A] = "off"
 			run_build(self.variant, steps, repository_root=repo)
 			self.assertEqual(flagmod.CALLS["n"], 1)
-			os.environ["SRO_FLAG_C"] = "on"
+			os.environ[SWITCH_B] = "on"
 			run_build(self.variant, steps, repository_root=repo)
 			self.assertEqual(flagmod.CALLS["n"], 2)
 		finally:
@@ -1018,14 +1033,14 @@ class VariantSteps(unittest.TestCase):
 		scripts = self.write_repository(repo)
 		stepmod = self.load_module(scripts, "stepmod")
 		steps = [("step", stepmod.run, (self.variant,))]
-		classify = variant_steps.Runner.classify_reads
+		classify = variant_keys.StepKeys.classify_reads
 
 		def without_functions(runner, reads, code=(), imported=(), functions=None):
 			recorded = classify(runner, reads, code, imported, functions)
 			recorded.pop("functions")
 			return recorded
 
-		patched = mock.patch.object(variant_steps.Runner, "classify_reads", without_functions)
+		patched = mock.patch.object(variant_keys.StepKeys, "classify_reads", without_functions)
 		try:
 			patched.start()
 			run_build(self.variant, steps, repository_root=repo)

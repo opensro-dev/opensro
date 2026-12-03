@@ -32,8 +32,8 @@ built tree and the other location roots are named relative to their tree,
 and those variables stay out of the key, so a release's fresh variant root
 validates the same records (test-cache-ids.mjs). The size and mtime
 memo names absolute paths, so it stays in each checkout's own .state. Both
-are keyed by the Node version, platform and test environment; any change
-there discards them. SRO_CHECK_FORCE=1 runs everything.
+are keyed by the Node version, platform, host variables and the build
+settings' answers (cacheKey); any change there discards them. SRO_CHECK_FORCE=1 runs everything.
 
 Every run times the files it actually executed and prints the thirty
 slowest; a file over its per-file budget (TEST_FILE_BUDGET_MS, when set) fails the
@@ -55,12 +55,13 @@ import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
-import { isNamedVariable } from "../../../scripts/lib/namedVariables.mjs";
+import { answerDigests } from "../../../scripts/lib/buildSettings.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
 // 3: ids relative to the built tree and the other location roots, whose
 // paths left the key (test-cache-ids.mjs).
-const CACHE_FORMAT = 3;
+// v4: keyed by the settings digest, not the SRO_ environment.
+const CACHE_FORMAT = 4;
 // The key's value for a set location variable, whatever its path.
 const LOCATION_SET = "(set)";
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
@@ -76,12 +77,6 @@ const recorderUrl = pathToFileURL( path.join( clientRoot, "tools/lib/test-input-
 const watchdogUrl = pathToFileURL( path.join( clientRoot, "tools/lib/test-process-watchdog.mjs" ) ).href;
 // The environment a test can see beyond its files.
 const ENV_KEYS = [ "TZ", "LANG", "NODE_ENV" ];
-// Worker counts set speed, never a result: the one list every cache key
-// shares (scripts/data/speed-variables.json). r204l's rebuild added
-// SRO_CENSUS_JOBS=10 and every one of 910 files reran under a fresh key.
-const SPEED_VARIABLES = new Set(
-	JSON.parse( fs.readFileSync( path.join( repoRoot, "scripts/data/speed-variables.json" ), "utf8" ) ).variables
-);
 // Parallel stats: more pool threads than the default four, and enough
 // requests in flight to keep them busy. Set before the pool first starts.
 const PREFETCH_WORKERS = 64;
@@ -230,39 +225,39 @@ function locationPresence( value ) {
 /*
 ================
 cacheKey
+
+What a pass is valid under beyond its files: the runtime, the few
+variables a test sees of its host (ENV_KEYS), whether each location
+variable names anything, and each build setting's answer
+(buildSettings.mjs answerDigests), so a new key can name the setting
+that moved. No other variable keys it: a
+setting is read only through its owner and lands in the answers, and
+anything else (worker counts, lock tokens, a machine's own variables)
+says where or how fast, never what. r204l's SRO_CENSUS_JOBS reran 910
+files under a fresh key when the environment itself was the key.
 ================
 */
 function cacheKey() {
 	const env = Object.fromEntries(
-		// Runner switches and inherited lock ownership are not test inputs.
-		// A fresh lock token must not discard every unchanged test pass.
-		Object.keys( process.env ).filter( key =>
-			(key.startsWith( "SRO_" ) && key !== "SRO_CHECK_FORCE" && !key.startsWith( "SRO_TEST_" ) &&
-					!key.startsWith( "SRO_REBUILD_LOCK_" ) && !SPEED_VARIABLES.has( key ) &&
-					// A variable no checked-in code names is a machine's, never a
-					// test input (scripts/lib/namedVariables.mjs).
-					isNamedVariable( repoRoot, key ) ||
-				ENV_KEYS.includes( key )) &&
-			// A blank location variable is unset, and an unset one has no entry.
-			!(LOCATION_VARIABLES.has( key ) && !locationPresence( process.env[key] ))
-		)
-			// A location variable's path is no test input: the files under it
-			// are recorded by content, relative to its tree. Whether it is set
-			// is one: code branches on it (assetPacks.mjs reads the pack
-			// baseline only when SRO_ASSET_PACK_BASELINE is set), so a pass
-			// with it unset never vouches for a run with it set. Blank counts
-			// as unset, as its readers trim it (an unnamed release exports
-			// SRO_ASSET_PACK_BASELINE="").
-			.sort().map(
-				key => [ key, LOCATION_VARIABLES.has( key ) ? locationPresence( process.env[key] ) : process.env[key] ]
-			)
+		ENV_KEYS.filter( key => key in process.env ).map( key => [ key, process.env[key] ] )
+	);
+	// A location's path is no test input: the files under it are recorded
+	// by content, relative to its tree. Whether it is set is one: code
+	// branches on it. Blank counts as unset, as its readers trim it.
+	const locations = Object.fromEntries(
+		[ ...LOCATION_VARIABLES ].sort().filter( key => locationPresence( process.env[key] ) ).map( key => [
+			key,
+			LOCATION_SET
+		] )
 	);
 	return JSON.stringify( {
 		format: CACHE_FORMAT,
 		node: process.version,
 		platform: process.platform,
 		arch: process.arch,
-		env
+		env,
+		locations,
+		settings: answerDigests()
 	} );
 }
 
@@ -286,7 +281,9 @@ function readIndex( key ) {
 keyDifferences
 
 What separates one cache key from another, as "name: was -> now" lines
-over the key's fields and its environment ("unset" for a missing one).
+over the key's fields, its environment and its locations ("unset" for a
+missing one), and "setting <read>" for each build setting whose answer
+moved: a key that differs only there must still say so.
 ================
 */
 function keyDifferences( was, now ) {
@@ -294,13 +291,26 @@ function keyDifferences( was, now ) {
 	for ( const field of [ "format", "node", "platform", "arch" ] ) {
 		if ( was[field] !== now[field] ) lines.push( `${field}: ${was[field]} -> ${now[field]}` );
 	}
-	const before = was.env ?? {}, after = now.env ?? {};
-	for ( const name of [ ...new Set( [ ...Object.keys( before ), ...Object.keys( after ) ] ) ].sort() ) {
-		if ( before[name] !== after[name] ) {
-			lines.push( `${name}: ${before[name] ?? "unset"} -> ${after[name] ?? "unset"}` );
-		}
+	const before = { ...was.env, ...was.locations }, after = { ...now.env, ...now.locations };
+	for ( const name of movedNames( before, after ) ) {
+		lines.push( `${name}: ${before[name] ?? "unset"} -> ${after[name] ?? "unset"}` );
 	}
+	for ( const read of movedNames( was.settings ?? {}, now.settings ?? {} ) ) lines.push( `setting ${read}` );
 	return lines;
+}
+
+/*
+================
+movedNames
+
+The names whose values differ between two maps, one only one holds
+included, sorted.
+================
+*/
+function movedNames( before, after ) {
+	return [ ...new Set( [ ...Object.keys( before ), ...Object.keys( after ) ] ) ].sort().filter( name =>
+		before[name] !== after[name]
+	);
 }
 
 /*

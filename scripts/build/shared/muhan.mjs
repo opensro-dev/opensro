@@ -19,23 +19,12 @@ qinshiTomb.mjs, the overlay that set the pattern.
 ===========================================================================
 */
 
-import { loadServerOverlayRows, shardSwitchEnabled, shardSwitchPosture } from "./shardSwitch.mjs";
+import { loadServerOverlayRows, shardSwitchEnabled } from "./shardSwitch.mjs";
 
 const MUHAN_ENV = "SRO_MUHAN";
 
 // Mirrors monster.MuhanEnabled: 1, on or true.
 const MUHAN_ON_WORDS = [ "1", "on", "true" ];
-
-/*
-================
-muhanShardPosture
-
-SRO_MUHAN as the deployment sets it (shardSwitch.mjs).
-================
-*/
-export function muhanShardPosture() {
-	return shardSwitchPosture( MUHAN_ENV );
-}
 
 /*
 ================

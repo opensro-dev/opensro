@@ -7,8 +7,9 @@ The lane memo (scripts/build/shared/laneMemo.mjs) skips a resource-build
 lane on a whole-build fingerprint miss. A replay must return the recorded
 result and re-claim the lane's files; any change to its code, to what it
 read (a file, a listing, a probe of an absent file) or to one of its
-outputs must run it again instead. A lane that starts a child process is
-keyed on its whole upstream, as every lane was before reads were recorded.
+outputs must run it again instead, and so must a setting it was heard
+reading. A lane that starts a child process is keyed on its whole
+upstream and every setting's answer, as it cannot hear the child.
 
 ===========================================================================
 */
@@ -22,6 +23,7 @@ import test from "node:test";
 
 import { noteRead, trackReads } from "../../build/graph/reads.mjs";
 import { createLaneMemo, decodeResult, encodeResult } from "../../build/shared/laneMemo.mjs";
+import { switchOn } from "../../lib/buildSettings.mjs";
 import {
 	abandonPublication,
 	beginPublication,
@@ -35,6 +37,12 @@ const OUTPUT = "/assets/lane-memo-test/out.json";
 const LEGACY_MODULE = "scripts/build/shared/textOrder.mjs";
 // The old keys' entry part: the whole text of resourceBuild.mjs, hashed.
 const LEGACY_ENTRY_HASH = "0".repeat( 64 );
+// Build-only switch rows (scripts/data/build-settings.json): one a lane
+// reads, one its code only spells.
+const SWITCH = "SRO_PETS";
+const SPELLED = "SRO_HD_TEXTURES";
+// A variable no row declares.
+const UNROWED = "SRO_UNROWED_LANE_VARIABLE";
 
 /*
 ================
@@ -424,96 +432,58 @@ test("a record from before the reach keys runs once, says why, and replays after
 	assert.equal( counter.runs, 2, "the record written under today's keys replays" );
 });
 
-// A build knob with no derived posture (resourceBuildFingerprint.mjs ENV_KNOBS).
-const KNOB = "SRO_SOOK_SURVIVAL_ARENA";
-
 /*
 ================
-withKnob
+withSetting
 
-Sets the knob for the rest of the test and restores it after.
+Sets one variable for the rest of the test and restores it after.
 ================
 */
-function withKnob( t, value ) {
-	const before = process.env[KNOB];
+function withSetting( t, name, value ) {
+	const before = process.env[name];
 	t.after( () => {
-		if ( before === undefined ) delete process.env[KNOB];
-		else process.env[KNOB] = before;
+		if ( before === undefined ) delete process.env[name];
+		else process.env[name] = before;
 	} );
-	process.env[KNOB] = value;
+	process.env[name] = value;
 }
 
-test("a read-keyed lane reruns for a knob its code names, and replays across one it does not", async t => {
+test("a read-keyed lane reruns for a setting it read, never for one its code only spells", async t => {
 	const { memo, module, logs, root } = await laneFixture( t );
-	withKnob( t, "off" );
+	withSetting( t, SWITCH, "off" );
+	withSetting( t, SPELLED, "off" );
+	await writeFile( module, `export const step = "${SPELLED}";\n` );
 	const table = path.join( root, "table.txt" );
 	await writeFile( table, "a" );
 	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
-	const lane = () => produceReading( counter, () => readFileSync( table ) );
+	const lane = () => produceReading( counter, () => readFileSync( table ) && switchOn( SWITCH ) );
 	const first = memo();
 	await first.lane( "lane", inputs, lane() );
 	await first.commit();
-	process.env[KNOB] = "on";
+	process.env[SPELLED] = "on";
 	await memo().lane( "lane", inputs, lane() );
-	assert.equal( counter.runs, 1, "a knob no reached file names must not rerun the lane" );
+	assert.equal( counter.runs, 1, "a setting the lane never read must not rerun it" );
 
-	await writeFile( module, `export const step = "${KNOB}";\n` );
-	const named = memo();
-	await named.lane( "lane", inputs, lane() );
-	await named.commit();
-	assert.equal( counter.runs, 2, "the code moved" );
-	process.env[KNOB] = "off";
+	process.env[SWITCH] = "on";
 	await memo().lane( "lane", inputs, lane() );
-	assert.equal( counter.runs, 3 );
-	assert.match( runLine( logs ), /knobs changed/ );
+	assert.equal( counter.runs, 2 );
+	assert.match( runLine( logs ), new RegExp( `read setting:flag ${SWITCH} changed` ) );
 });
 
-test("a lane that starts a child process reruns for any knob", async t => {
+test("a lane that starts a child process reruns for any setting, never for a variable with no row", async t => {
 	const { memo, module, logs } = await laneFixture( t );
-	withKnob( t, "off" );
+	withSetting( t, SWITCH, "off" );
+	withSetting( t, UNROWED, "a" );
 	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
 	const first = memo();
 	await first.lane( "lane", inputs, produceOpaque( counter ) );
 	await first.commit();
-	process.env[KNOB] = "on";
+	process.env[UNROWED] = "b";
 	await memo().lane( "lane", inputs, produceOpaque( counter ) );
-	assert.equal( counter.runs, 2, "the child inherits every variable" );
-	assert.match( runLine( logs ), /environment changed/ );
-});
+	assert.equal( counter.runs, 1, "a variable with no row decides nothing" );
 
-test("a read-keyed record from before the knobs part replays under the same environment and learns it", async t => {
-	const { memo, module, memoRoot, root } = await laneFixture( t );
-	withKnob( t, "off" );
-	const table = path.join( root, "table.txt" );
-	await writeFile( table, "a" );
-	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
-	const lane = () => produceReading( counter, () => readFileSync( table ) );
-	const first = memo();
-	await first.lane( "lane", inputs, lane() );
-	await first.commit();
-	const recordFile = path.join( memoRoot, "lane.json" );
-	const record = JSON.parse( readFileSync( recordFile, "utf8" ) );
-	const { knobs: _knobs, ...older } = record.parts;
-	await writeFile( recordFile, JSON.stringify( { ...record, parts: older } ) );
-
-	await memo().lane( "lane", inputs, lane() );
-	assert.equal( counter.runs, 1, "the whole environment it was built under still stands" );
-	assert.ok( "knobs" in JSON.parse( readFileSync( recordFile, "utf8" ) ).parts, "the record learns the knobs part" );
-});
-
-test("a lane that reads knobs by a quoted prefix reruns for any knob it starts", async t => {
-	const { memo, module, logs, root } = await laneFixture( t );
-	withKnob( t, "off" );
-	const table = path.join( root, "table.txt" );
-	await writeFile( table, "a" );
-	await writeFile( module, 'export const step = [ "SRO_" ];\n' );
-	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
-	const lane = () => produceReading( counter, () => readFileSync( table ) );
-	const first = memo();
-	await first.lane( "lane", inputs, lane() );
-	await first.commit();
-	process.env[KNOB] = "on";
-	await memo().lane( "lane", inputs, lane() );
-	assert.equal( counter.runs, 2, "a prefix scan reads every knob it starts" );
-	assert.match( runLine( logs ), /knobs changed/ );
+	process.env[SWITCH] = "on";
+	await memo().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 2, "the child may have read any setting" );
+	assert.match( runLine( logs ), /settings changed/ );
 });

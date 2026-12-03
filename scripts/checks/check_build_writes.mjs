@@ -62,7 +62,9 @@ const EXCEPTIONS = {
 	"scripts/lib/chromeTraceCapture.mjs": { writeFile: REPORT },
 	"scripts/lib/probeFailureCapture.mjs": { writeFile: REPORT },
 	"scripts/lib/rebuildLock.mjs": { writeFile: STAGED },
-	"scripts/lib/runTemp.mjs": { writeFile: REPORT },
+	// The run's scratch owner: its record, and the one scratch append
+	// (appendScratchLine, a sink in a folder runScratchFolder made).
+	"scripts/lib/runTemp.mjs": { writeFile: REPORT, appendFile: SCRATCH },
 	"scripts/build/artifacts/generatedArtifactArchive.mjs": { writeFile: EXCLUSIVE, copyFile: EXCLUSIVE },
 	"scripts/build/catalogue/buildCatalogue.mjs": {
 		writeFile: "the catalogue's output folder, removed before the run, and its encoders' job lists"

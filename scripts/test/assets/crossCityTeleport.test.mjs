@@ -13,8 +13,7 @@ them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { crossCityTeleportEnabled, loadCrossCityTeleportLinkRows } from "../../build/shared/crossCityTeleport.mjs";
-import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
+import { flipMoves, shardFlipMoved } from "../helpers/fingerprintKeys.mjs";
 import { switchServerRoot, withEnv } from "../helpers/shardSwitchFixture.mjs";
 
 const CROSS_CITY_ROW = { env: "SRO_CROSS_CITY_TELEPORT", nomadVar: "cross_city_teleport", defaultValue: "off" };
@@ -50,12 +49,10 @@ test("an unset switch follows a profile that turns it on", ( t ) => {
 	assert.equal( crossCityTeleportEnabled(), true );
 });
 
-test("flipping the switch changes the resource build fingerprint", async ( t ) => {
+test("flipping the switch misses the resource build skip, by name", async ( t ) => {
 	withEnv( t, { SRO_CROSS_CITY_TELEPORT: "off" } );
-	const off = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
-	process.env.SRO_CROSS_CITY_TELEPORT = "on";
-	const on = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
-	assert.notEqual( on.hash, off.hash );
+	const moved = await flipMoves( "SRO_CROSS_CITY_TELEPORT", "off", "on" );
+	assert.deepEqual( moved, shardFlipMoved( "SRO_CROSS_CITY_TELEPORT" ) );
 });
 
 test("the overlay links every town pair that is not neighbours, 5000 a trip", () => {

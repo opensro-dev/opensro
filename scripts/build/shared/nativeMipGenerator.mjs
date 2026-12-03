@@ -30,6 +30,7 @@ import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { rebuildRoot } from "../world/paths.mjs";
 import { runPython } from "./pythonRun.mjs";
+import { switchOn } from "../../lib/buildSettings.mjs";
 
 const execute = promisify( execFile );
 export const D3DX = "d3dx";
@@ -84,12 +85,12 @@ export function generatorCandidates( host ) {
 ================
 portableAllowed
 
-Whether this process opted into the portable generator (SRO_PORTABLE_MIPS=1).
+Whether this build opted into the portable generator (SRO_PORTABLE_MIPS on).
 The doctor asks the same question, so it never fails a host the build accepts.
 ================
 */
 export function portableAllowed() {
-	return process.env[PORTABLE_OPT_IN] === "1";
+	return switchOn( PORTABLE_OPT_IN );
 }
 
 /*

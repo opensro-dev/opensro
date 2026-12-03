@@ -290,26 +290,45 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 		linked[key[0]] = true
 	}
 	for i := range rt.NpcRoster {
-		if id, ok := catalog.sources[rt.NpcRoster[i].RefObjID]; ok {
-			rt.NpcRoster[i].TalkFlags &^= simulation.NpcTalkFlagRecallPoint | simulation.NpcTalkFlagTeleport | simulation.NpcTalkFlagResurrectPoint
-			if linked[id] {
-				rt.NpcRoster[i].TalkFlags |= simulation.NpcTalkFlagTeleport
-				rt.NpcRoster[i].Services = rt.NpcRoster[i].Services.With(simulation.NpcServiceTeleport)
-			}
-			rt.NpcRoster[i].RebirthPoint = simulation.Spawn{}
-			destination := catalog.destinations[id]
-			if destination.returnPoint {
-				rt.NpcRoster[i].TalkFlags |= simulation.NpcTalkFlagResurrectPoint
-				rt.NpcRoster[i].Services = rt.NpcRoster[i].Services.With(simulation.NpcServiceResurrectPoint)
-			}
-			if destination.recall && destination.spawn.RegionID != 0 && destination.spawn.RegionID&0x8000 == 0 {
-				rt.NpcRoster[i].TalkFlags |= simulation.NpcTalkFlagRecallPoint
-				rt.NpcRoster[i].Services = rt.NpcRoster[i].Services.With(simulation.NpcServiceRecallPoint)
-				rt.NpcRoster[i].RebirthPoint = destination.spawn
-			}
-		}
+		bindPortalSource(&rt.NpcRoster[i], catalog, linked)
+	}
+	// A gate standing in its own world (Jangan's inner gates in
+	// INS_FORT_JA, simulation/npcnestworld.go) is a source the same way.
+	for i := range rt.worldNpcs {
+		bindPortalSource(&rt.worldNpcs[i].Npc, catalog, linked)
 	}
 	return nil
+}
+
+/*
+================
+bindPortalSource
+
+A placed gate's teleport, resurrect and recall rows from its catalogue
+source: the teleport row only once a link leaves it.
+================
+*/
+func bindPortalSource(npc *simulation.NpcDef, catalog *portalCatalog, linked map[uint32]bool) {
+	id, ok := catalog.sources[npc.RefObjID]
+	if !ok {
+		return
+	}
+	npc.TalkFlags &^= simulation.NpcTalkFlagRecallPoint | simulation.NpcTalkFlagTeleport | simulation.NpcTalkFlagResurrectPoint
+	if linked[id] {
+		npc.TalkFlags |= simulation.NpcTalkFlagTeleport
+		npc.Services = npc.Services.With(simulation.NpcServiceTeleport)
+	}
+	npc.RebirthPoint = simulation.Spawn{}
+	destination := catalog.destinations[id]
+	if destination.returnPoint {
+		npc.TalkFlags |= simulation.NpcTalkFlagResurrectPoint
+		npc.Services = npc.Services.With(simulation.NpcServiceResurrectPoint)
+	}
+	if destination.recall && destination.spawn.RegionID != 0 && destination.spawn.RegionID&0x8000 == 0 {
+		npc.TalkFlags |= simulation.NpcTalkFlagRecallPoint
+		npc.Services = npc.Services.With(simulation.NpcServiceRecallPoint)
+		npc.RebirthPoint = destination.spawn
+	}
 }
 
 // v1.150 6FEF10 sends a runtime source identity and an authored destination

@@ -388,7 +388,7 @@ export async function codeHash( entry, repositoryRoot = rebuildRoot ) {
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
-		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
+		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 	}
 	return hash.digest( "hex" );
 }
@@ -435,7 +435,7 @@ export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot, stop
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
-		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
+		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 	}
 	return hash.digest( "hex" );
 }

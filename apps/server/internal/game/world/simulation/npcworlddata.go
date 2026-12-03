@@ -19,13 +19,17 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/alexandria"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 )
 
 const (
-	npcColService   = 0
-	npcColRefObjID  = 1
-	npcColCodename  = 2
+	npcColService  = 0
+	npcColRefObjID = 1
+	npcColCodename = 2
+	// npcColEventZone is the eventzonedata zone the reference row names
+	// ("xxx" for none): a gate pulley names its gate's zone.
+	npcColEventZone = 4
 	npcColNameStrID = 5
 	npcColCharBit   = 8
 	npcColTid1      = 9
@@ -41,6 +45,14 @@ const (
 	npcColFortress = 55
 	npcColLevel    = 57
 	npcColMaxHP    = 59
+	// eventzonedata.txt: a zone's codename and the world it stands in
+	// (INS_FORT_JA for Jangan's gates; "xxx" names none).
+	eventZoneColCodename = 2
+	eventZoneColWorld    = 10
+	// teleportdata.txt: a gate's building reference and the world id its
+	// building and landing stand in (gameworlddata; 2 is INS_FORT_JA).
+	teleportColBuildingRef = 3
+	teleportColWorld       = 12
 )
 
 type npcWorldRef struct {
@@ -58,6 +70,8 @@ type npcWorldRef struct {
 	base     string
 	quest    string
 	fortress string
+	// zone is the event zone the row names (npcColEventZone).
+	zone string
 }
 
 // LoadNpcWorldRoster projects every enabled NPC position in the shipped
@@ -89,6 +103,7 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 		storeGroups:   storeGroupsByNpc,
 		fixtureByCode: fixtureByCode,
 	}
+	zoneWorlds := loadEventZoneWorlds(textdataDir)
 	positions := readNpcTabbed(filepath.Join(textdataDir, "npcpos.txt"))
 	roster := make([]NpcDef, 0, len(positions))
 	for _, cols := range positions {
@@ -115,6 +130,7 @@ func LoadNpcWorldRoster(textdataDir string) []NpcDef {
 			break
 		}
 		row := newWorldNpc(ref, domain.NPCGIDBase+uint32(index)+1, Spawn{RegionID: region, X: x, Y: y, Z: z}, lookups)
+		row.WorldCode = zoneWorlds[ref.zone]
 		roster = append(roster, row)
 	}
 	// Port-only, not native (#1850): Jangan's grocer under her alchemy
@@ -317,6 +333,7 @@ func loadNpcWorldRefs(textdataDir string) map[uint32]npcWorldRef {
 				level: uint8(level), maxHP: maxHP, walk: walk, run: run, scale: scale,
 				base: chat[0], quest: chat[1],
 				fortress: strings.TrimSpace(cols[npcColFortress]),
+				zone:     strings.TrimSpace(cols[npcColEventZone]),
 			}
 		}
 	}
@@ -340,6 +357,55 @@ func loadSiegeFortressIDs(textdataDir string) map[string]uint32 {
 		}
 	}
 	return fortresses
+}
+
+/*
+================
+loadEventZoneWorlds
+
+eventzonedata.txt's enabled zones that name a world: zone codename to
+world codename. A gate pulley names its gate's zone (npcColEventZone),
+so it stands in the world its gate does.
+================
+*/
+func loadEventZoneWorlds(textdataDir string) map[string]string {
+	worlds := map[string]string{}
+	for _, c := range readNpcTabbed(filepath.Join(textdataDir, "eventzonedata.txt")) {
+		if len(c) <= eventZoneColWorld || c[0] != "1" {
+			continue
+		}
+		if world := strings.TrimSpace(c[eventZoneColWorld]); world != "" && world != "xxx" {
+			worlds[strings.TrimSpace(c[eventZoneColCodename])] = world
+		}
+	}
+	return worlds
+}
+
+/*
+================
+loadTeleportWorlds
+
+teleportdata.txt's enabled rows with a building: building reference to
+the world codename its row names. A world the catalogue does not ship is
+left out; the building then stays in the field roster.
+================
+*/
+func loadTeleportWorlds(textdataDir string) map[uint32]string {
+	worlds := map[uint32]string{}
+	for _, c := range readNpcTabbed(filepath.Join(textdataDir, "teleportdata.txt")) {
+		if len(c) <= teleportColWorld || c[0] != "1" {
+			continue
+		}
+		ref, okRef := npcUint32(c[teleportColBuildingRef])
+		world, okWorld := npcUint16(c[teleportColWorld])
+		if !okRef || !okWorld || ref == 0 {
+			continue
+		}
+		if definition, ok := instance.Lookup(instance.DefinitionID(world)); ok {
+			worlds[ref] = definition.CodeName
+		}
+	}
+	return worlds
 }
 
 func npcUint16(value string) (uint16, bool) {
@@ -444,6 +510,7 @@ func loadTeleportBuildings(dir string) (placed, runtime []NpcDef, err error) {
 		}
 	}
 	fortresses := loadSiegeFortressIDs(dir)
+	worlds := loadTeleportWorlds(dir)
 	hidden, err := alexandria.Hidden(dir)
 	if err != nil {
 		return nil, nil, err
@@ -494,7 +561,7 @@ func loadTeleportBuildings(dir string) (placed, runtime []NpcDef, err error) {
 		}
 		fortress := fortresses[c[npcColFortress]]
 		def := NpcDef{RefObjID: ref, TidWord: tid, Codename: c[2], NameStrID: c[5], Name: names[c[5]], FortressID: fortress,
-			Teleport: &TeleportGateBounds{Radius: values[4], Height: values[3], FortressID: fortress}}
+			WorldCode: worlds[ref], Teleport: &TeleportGateBounds{Radius: values[4], Height: values[3], FortressID: fortress}}
 		// Region zero denotes an event/instance-created gate, not a static spawn.
 		if region == 0 {
 			runtime = append(runtime, def)

@@ -45,6 +45,9 @@ from core import child_outputs
 
 # The audit event of every open, by name or by flags.
 OPEN_EVENT = "open"
+# Where an open audit event carries its mode and flags (sys.addaudithook).
+OPEN_MODE_ARGUMENT = 1
+OPEN_FLAGS_ARGUMENT = 2
 # The audit event of a library load.
 DLOPEN_EVENT = "ctypes.dlopen"
 # The audit events after which what a step read cannot be known.
@@ -189,8 +192,8 @@ class Recorder:
 	# whatever it held (replaces_file).
 	# ================
 	def audit_open(self, args):
-		mode = args[1] if len(args) > 1 else None
-		flags = args[2] if len(args) > 2 else 0
+		mode = args[OPEN_MODE_ARGUMENT] if len(args) > OPEN_MODE_ARGUMENT else None
+		flags = args[OPEN_FLAGS_ARGUMENT] if len(args) > OPEN_FLAGS_ARGUMENT else 0
 		if not replaces_file(mode, flags):
 			self.note(args[0])
 
@@ -471,3 +474,19 @@ def tree_key(view: TreeView, reads) -> str | None:
 	for relative in reads[READ_LISTS]:
 		digest.update(f"list\0{relative}\0{view.listing(relative)}\n".encode("utf-8"))
 	return TREE_KEY_PREFIX + digest.hexdigest()
+
+
+# ================
+# moved_reads
+#
+# What a step read of the tree that differs between the tree its last
+# run read (then) and the tree in front of it now: (path, then, now)
+# for each, a listing's value being its names. The stale line names
+# them: "stale: state" alone left the cause to be guessed.
+# ================
+def moved_reads(then: TreeView, now: TreeView, reads) -> list[tuple[str, str, str]]:
+	if not isinstance(reads, dict):
+		return []
+	paths = [(relative, then.value(relative), now.value(relative)) for relative in reads[READ_PATHS]]
+	lists = [(relative + "/", then.listing(relative), now.listing(relative)) for relative in reads[READ_LISTS]]
+	return [(path, then_value, now_value) for path, then_value, now_value in paths + lists if then_value != now_value]

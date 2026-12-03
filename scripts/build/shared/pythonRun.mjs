@@ -26,6 +26,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runDeclared } from "../graph/reads.mjs";
+import { childHearing } from "../../lib/heardSettings.mjs";
 import { PYTHON_BUILD_MODULES } from "./clientInputs.mjs";
 
 // scripts/, the root the scripts tree's Python imports from (#5038): a root
@@ -306,15 +307,17 @@ caller's own env once dropped it and failed the image conversion with
 export function spawnPythonScript( script, args = [], env = process.env ) {
 	return new Promise( ( resolve ) => {
 		const [{ command, args: pythonArgs }] = pythonAttempts( [ script, ...args ] );
+		const hearing = childHearing();
 		const child = spawn( command, pythonArgs, {
 			stdio: "inherit",
 			windowsHide: true,
-			env: pythonEnvironment( env )
+			env: { ...pythonEnvironment( env ), ...hearing.env }
 		} );
 		let settled = false;
 		const settle = ( status ) => {
 			if ( settled ) return;
 			settled = true;
+			hearing.collect();
 			resolve( { status } );
 		};
 		child.on( "error", () => settle( null ) );
@@ -395,7 +398,13 @@ export async function runPython( pythonArgs, options ) {
  */
 function runPythonAttempt( command, args, cwd, input ) {
 	return new Promise( ( resolve ) => {
-		const child = spawn( command, args, { cwd, windowsHide: true, env: pythonEnvironment() } );
+		// The child's setting reads are this scope's (heardSettings.mjs).
+		const hearing = childHearing();
+		const child = spawn( command, args, {
+			cwd,
+			windowsHide: true,
+			env: { ...pythonEnvironment(), ...hearing.env }
+		} );
 		// A failed spawn has no stdin to write; its error event settles the attempt.
 		child.stdin.on( "error", () => {} );
 		child.stdin.end( input );
@@ -412,11 +421,13 @@ function runPythonAttempt( command, args, cwd, input ) {
 		child.on( "error", ( error ) => {
 			if ( settled ) return;
 			settled = true;
+			hearing.collect();
 			resolve( { command, args, spawnError: error, exitCode: null, stdout, stderr } );
 		} );
 		child.on( "close", ( code ) => {
 			if ( settled ) return;
 			settled = true;
+			hearing.collect();
 			resolve( { command, args, spawnError: null, exitCode: code, stdout, stderr } );
 		} );
 	} );

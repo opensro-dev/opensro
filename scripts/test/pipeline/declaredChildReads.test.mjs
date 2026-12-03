@@ -116,11 +116,10 @@ test("the installed Python toolchain moves the key of an action whose code runs 
 			inputRoot: root,
 			inputs: [ "a.txt" ],
 			code: [ closure[0] ],
-			env: [],
 			outputs: [ "A.txt" ]
 		};
 		try {
-			return await keyOf( store, defineAction( { ...action, outputRoot: root, run: async () => {} } ), {} );
+			return await keyOf( store, defineAction( { ...action, outputRoot: root, run: async () => {} } ) );
 		} finally {
 			await store.shutdown();
 		}

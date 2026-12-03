@@ -2,6 +2,7 @@ package action
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ const (
 	testFieldFortGate  uint32 = 23285
 	testInnerFortGate  uint32 = 22574
 	testFortChargeGate uint32 = 22577
+	// fortressFixtureGate names the fixture's one NPC, the gate (or aide)
+	// standing at the player.
+	fortressFixtureGate = "GATE"
 )
 
 /*
@@ -62,7 +66,7 @@ func fortressFixtureWithPopulation(t *testing.T, gateRef uint32, template monste
 	rt, c, clock, _ := returnFixture(t, 30000)
 	rt.Monsters = simulation.NewMonsterState(template)
 	rt.NpcSpawn.Enabled, rt.NpcSpawn.AtPlayer = true, true
-	rt.NpcRoster = []simulation.NpcDef{{ObjectID: 900000 + gateRef, RefObjID: gateRef, Codename: "GATE",
+	rt.NpcRoster = []simulation.NpcDef{{ObjectID: 900000 + gateRef, RefObjID: gateRef, Codename: fortressFixtureGate,
 		Teleport: &simulation.TeleportGateBounds{Radius: 10, Height: 25}}}
 	if err := rt.ConfigurePortals(gamedatatest.TextdataDir(t)); err != nil {
 		t.Fatal(err)
@@ -75,12 +79,46 @@ func fortressFixtureWithPopulation(t *testing.T, gateRef uint32, template monste
 
 /*
 ================
+standTestNpc
+
+Moves the fixture NPC match picks into the world the character stands in
+now and returns that row to edit: the field roster stands in the field
+world only (#5392), so an NPC met inside a fortress world is one of that
+world's NPCs.
+================
+*/
+func standTestNpc(rt *Runtime, c *enterworld.Character, match func(simulation.NpcDef) bool) *simulation.NpcDef {
+	var npc simulation.NpcDef
+	rt.NpcRoster = slices.DeleteFunc(rt.NpcRoster, func(row simulation.NpcDef) bool {
+		if match(row) {
+			npc = row
+		}
+		return match(row)
+	})
+	rt.worldNpcs = slices.DeleteFunc(rt.worldNpcs, func(row simulation.WorldNpc) bool {
+		if match(row.Npc) {
+			npc = row.Npc
+		}
+		return match(row.Npc)
+	})
+	world := domain.CharacterWorldInstance(c)
+	if simulation.RosterStandsIn(world) {
+		rt.NpcRoster = append([]simulation.NpcDef{npc}, rt.NpcRoster...)
+		return &rt.NpcRoster[0]
+	}
+	rt.worldNpcs = append(rt.worldNpcs, simulation.WorldNpc{World: instance.ID(world).Definition(), Npc: npc})
+	return &rt.worldNpcs[len(rt.worldNpcs)-1].Npc
+}
+
+/*
+================
 usePortal
 ================
 */
 func usePortal(rt *Runtime, c *enterworld.Character, gateRef, target uint32) OpResult {
 	gid := 900000 + gateRef
-	rt.NpcRoster[0].ObjectID, rt.NpcRoster[0].RefObjID = gid, gateRef
+	gate := standTestNpc(rt, c, func(npc simulation.NpcDef) bool { return npc.Codename == fortressFixtureGate })
+	gate.ObjectID, gate.RefObjID = gid, gateRef
 	rt.Selected.Set(testDivision, c.Name, gid)
 	return rt.HandlePortal(testDivision, c, wire.NewWriter(9).U32(gid).U8(2).U32(target).Payload())
 }

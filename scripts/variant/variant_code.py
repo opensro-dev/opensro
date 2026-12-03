@@ -21,45 +21,19 @@ import builtins
 import collections
 import contextlib
 import hashlib
-import re
 import sysconfig
 from pathlib import Path
 
 from core import build_env
 from core import state_document
-from variant import variant_stamp
 
-FLAG_LITERAL = re.compile(r"\bSRO_[A-Z0-9_]+")
-# SRO_* names a step's keyed code may mention that never decide what the
-# step writes key as unset, whatever the build's environment holds. The
-# list is the stamp's own (variant_stamp.IGNORED_ENV: the speed variables,
-# the asset build's output roots, the content caches' root): one list for
-# both, so a variable the stamp leaves out can never stale a step.
-#
-# It was two rules. The stamp left the content caches' root out; a step's
-# code key counted it, because sro_paths.py mentions it and every step
-# imports sro_paths. The release tool always names that root and a bare
-# shell never did, so the first build of a finished staging under the
-# release tool found all 55 of its steps "stale: code" with no code moved
-# (2026-12-03). Keyed as unset, not dropped: a key journaled while the
-# variable was unset stays the key.
-KEYED_AS_UNSET = variant_stamp.IGNORED_ENV
-# What a variable that names an importer's source keys as while it names
-# one (variant_stamp.names_source: SRO_VSRO_ROOT, SRO_V1696_ROOT,
-# SRO_AVATARS_ZIP, a database, the nests). Where the source sits is not
-# what the step builds from: the sources part keys its content. The text
-# counted as code: a shell that spelled the folder with forward slashes
-# and a tool that spelled it with backslashes, or that passed it as an
-# argument and left the variable unset, each made every step that
-# imports build_env "stale: code" (2026-12-03, all 55 again after the
-# cache root was fixed). Whether the variable names a source at all still
-# keys: a step pointed at no v1.696 client skips its imports, and the
-# sources part only knows the roots an earlier run recorded.
-NAMED_SOURCE = "names a source"
 # A code key's components by name (code_key_parts): a code file by its
-# location, a flag by its name.
+# location; a setting by the read the step was heard making, "flag NAME"
+# for a value, "deployed NAME" for a deployed switch (build_env.hear).
 FILE_COMPONENT = "file "
-FLAG_COMPONENT = "flag "
+FLAG_COMPONENT = build_env.SETTING_READ + " "
+DEPLOYED_COMPONENT = build_env.DEPLOYED_READ + " "
+SETTING_COMPONENTS = (FLAG_COMPONENT, DEPLOYED_COMPONENT)
 # Where interpreter and package code lives: never a step's own code.
 INSTALLED_CODE = tuple(
 	str(Path(path).resolve()) for path in {sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib", "platlib")}
@@ -73,8 +47,6 @@ SCRIPT_SUFFIXES = frozenset({".mjs", ".js"})
 NOT_REACHED = object()
 # What a code file that is gone keys as.
 GONE_CONTENT = "gone"
-# A flag left unset keys by its registry Default, marked as one.
-DEFAULT_FLAG_PREFIX = "default:"
 # A file keyed with every function that ran, in the memo keys.
 ALL_FUNCTIONS = "*"
 NAME_SEPARATOR = "\0"
@@ -83,8 +55,9 @@ CONTENT_DIGESTS_FORMAT = "sro-code-content-digests"
 CONTENT_DIGESTS_FIELD = "digests"
 # 2: an unseen module-level def keys as nothing (unseen_definitions); a
 # digest of version 1 kept it and would key the same file differently.
-# 3: each entry is [digest, flag names]; version 2 held the digest alone.
-CONTENT_DIGESTS_VERSION = 3
+# 3: each entry was [digest, flag names]. 4: the digest alone again; a
+# step's settings are its heard reads, never the names its code spells.
+CONTENT_DIGESTS_VERSION = 4
 # What a default or an annotation may hold and still evaluate nothing but
 # plain names and values (simple_expression).
 SIMPLE_EXPRESSIONS = (ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.List, ast.Set,
@@ -104,9 +77,9 @@ GLOBAL_BINDINGS = 2
 _resolved: dict[str, Path] = {}
 # The memo of one batch of step keys, or None outside one (one_reading).
 _batch: dict | None = None
-# (digest, flag names) of each keyed content, by its memo key
-# (content_digest); kept between builds (load_content_digests).
-CONTENT_DIGESTS: dict[str, list] = {}
+# The digest of each keyed content, by its memo key (content_digest);
+# kept between builds (load_content_digests).
+CONTENT_DIGESTS: dict[str, str] = {}
 
 
 #============================================================================
@@ -173,43 +146,14 @@ def text_digest(text: str) -> str:
 
 
 # ================
-# flag_key
-#
-# A flag's part of the key: its value, else its registry Default. An
-# unset switch builds as the registry says (build_env.switch), so a step
-# reruns when that Default moves, not only when the shell's value does.
-# A name that never decides the step's bytes keys as unset (KEYED_AS_UNSET),
-# and one that names a source keys as that, whatever the path (NAMED_SOURCE).
-#
-# A value keys as its readers read it: trimmed (build_env.setting). The
-# raw text was keyed, so white space no reader sees was part of every
-# key. A shell loop that exported the shard settings from Python's output
-# left a carriage return on each ("on\r"); seven staging builds keyed
-# their steps with it, and the first build under a clean environment
-# found all 55 steps "stale: code" (2026-12-03: 55 of 55 journal keys
-# reproduced only with the carriage returns put back).
-# ================
-def flag_key(name: str, environ) -> str:
-	value = None if name in KEYED_AS_UNSET else environ.get(name)
-	read = "" if value is None else value.strip()
-	if variant_stamp.names_source(name, read):
-		return text_digest(NAMED_SOURCE)
-	if read:
-		return text_digest(read)
-	default = build_env.registry_default(name)
-	if default is not None:
-		return text_digest(DEFAULT_FLAG_PREFIX + default)
-	return "" if value is None else text_digest(read)
-
-
-# ================
 # code_key
 #
 # A digest of the step's code files, each by its location and content,
-# and of the SRO_* flags that code names: the step reruns when its code
-# changes or when a flag its keyed code names moves (a flag named only in
-# a function it never ran is not its flag). A file that is gone keys as
-# gone.
+# and of the settings it was heard reading, each by its answer in the
+# build's settings document: the step reruns when its code changes or a
+# setting it read answers otherwise. A setting its code only spells (a
+# constant of a module it imported) is no read. A file that is gone keys
+# as gone.
 #
 # A Python file keys by its syntax tree (code_content), not its bytes: a
 # comment or a blank line is not code. ran names the files whose code the
@@ -225,9 +169,10 @@ def flag_key(name: str, environ) -> str:
 # never called (#4337). A record without functions (journaled before
 # they were kept) keys its ran files whole, as it was keyed then.
 # ================
-def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[str] = frozenset(),
-		functions: dict[str, tuple] | None = None, scripts: dict | None = None) -> str:
-	return parts_code_key(code_key_parts(files, repository_root, environ, ran, functions, scripts))
+def code_key(files: list[Path], repository_root: Path, document: dict, ran: frozenset[str] = frozenset(),
+		functions: dict[str, tuple] | None = None, scripts: dict | None = None,
+		heard: tuple[str, ...] | None = None) -> str:
+	return parts_code_key(code_key_parts(files, repository_root, document, ran, functions, scripts, heard))
 
 
 # ================
@@ -235,26 +180,39 @@ def code_key(files: list[Path], repository_root: Path, environ, ran: frozenset[s
 #
 # What a step's code key is made of, by component: FILE_COMPONENT +
 # location to the digest of that file's keyed content, in location order,
-# then FLAG_COMPONENT + name to that flag's key, in name order. The key
+# then each heard read to its answer's digest, in read order; a record
+# journaled before its reads were heard keys no setting, so it reruns
+# once and is heard from then on. The key
 # is a digest of exactly these rows (parts_code_key), so two builds that
 # disagree on a key disagree on a row, and the row names what moved. The
 # journal kept the digest alone: "stale: code" for all 55 steps of a
 # staging named nothing, and three explanations of it were guesses
 # (2026-12-03).
 # ================
-def code_key_parts(files: list[Path], repository_root: Path, environ, ran: frozenset[str] = frozenset(),
-		functions: dict[str, tuple] | None = None, scripts: dict | None = None) -> dict[str, str]:
+def code_key_parts(files: list[Path], repository_root: Path, document: dict, ran: frozenset[str] = frozenset(),
+		functions: dict[str, tuple] | None = None, scripts: dict | None = None,
+		heard: tuple[str, ...] | None = None) -> dict[str, str]:
 	reached = script_reach(scripts)
 	located = sorted(((code_location(path, repository_root), path) for path in files), key=lambda pair: pair[0])
 	keyed = [
 		(location, file_key(path, reached, location in ran, None if functions is None else functions.get(location)))
 		for location, path in located
 	]
-	kept = [(location, key) for location, key in keyed if key is not None]
-	parts = {FILE_COMPONENT + location: content for location, (content, _) in kept}
-	flags = sorted({name for _, (_, names) in kept for name in names})
-	parts.update({FLAG_COMPONENT + name: flag_key(name, environ) for name in flags})
+	parts = {FILE_COMPONENT + location: content for location, content in keyed if content is not None}
+	parts.update({read: setting_key(read, document) for read in sorted(heard or ())})
 	return parts
+
+
+# ================
+# setting_key
+#
+# A heard read's part of the key: its answer in the settings document,
+# trimmed and defaulted there (build_env.resolve), a source as whether
+# it is named; "" for a name the document has no row for.
+# ================
+def setting_key(read: str, document: dict) -> str:
+	answer = build_env.read_answer(read, document)
+	return "" if answer is None else text_digest(answer)
 
 
 # ================
@@ -269,41 +227,41 @@ def parts_code_key(parts: dict[str, str]) -> str:
 # component_row
 #
 # One component as the key digests it: a file as its location and
-# content digest, a flag as its name and key.
+# content digest, a setting as its read and answer's digest.
 # ================
 def component_row(name: str, value: str) -> bytes:
-	if name.startswith(FLAG_COMPONENT):
-		return f"flag\0{name[len(FLAG_COMPONENT):]}\0{value}\n".encode("utf-8")
+	if name.startswith(SETTING_COMPONENTS):
+		kind, _, setting = name.partition(" ")
+		return f"{kind}\0{setting}\0{value}\n".encode("utf-8")
 	return name[len(FILE_COMPONENT):].encode("utf-8") + b"\0" + value.encode("ascii") + b"\n"
 
 
 # ================
 # flag_values
 # ================
-def flag_values(parts: dict[str, str], environ) -> dict[str, str | None]:
-	"""Each flag among a code key's components with its value in environ (None when unset), for a person to read."""
-	names = [name[len(FLAG_COMPONENT):] for name in parts if name.startswith(FLAG_COMPONENT)]
-	return {name: environ.get(name) for name in names}
+def flag_values(parts: dict[str, str], document: dict) -> dict[str, str | None]:
+	"""Each setting among a code key's components with its answer in document, for a person to read."""
+	return {name: build_env.read_answer(name, document) for name in parts if name.startswith(SETTING_COMPONENTS)}
 
 
 # ================
 # file_key
 #
-# One code file's part of a step's key: (its keyed content's digest, the
-# flags that content names). A Node module keys by what the step reaches
+# One code file's part of a step's key: its keyed content's digest. A
+# Node module keys by what the step reaches
 # of it (script_reach), and is None when the step reaches none of it
 # (scriptReach.mjs): not part of what it ran. Every other file keys by
 # its own content (keyed_file), or as gone.
 # ================
-def file_key(path: Path, reached: dict, ran: bool, keep) -> tuple[str, list[str]] | None:
+def file_key(path: Path, reached: dict, ran: bool, keep) -> str | None:
 	script = NOT_REACHED
 	if path.suffix in SCRIPT_SUFFIXES:
 		script = reached.get(str(resolved_path(str(path))), NOT_REACHED)
 	if script is None:
 		return None
 	if script is not NOT_REACHED:
-		return script["digest"], script["flags"]
-	return keyed_file(path, ran, keep) or (GONE_CONTENT, [])
+		return script["digest"]
+	return keyed_file(path, ran, keep) or GONE_CONTENT
 
 
 # ================
@@ -339,13 +297,13 @@ def kept_marker(keep) -> str:
 # ================
 # keyed_file
 #
-# (digest of a code file's keyed content, the SRO_* flags that content
-# names), or None for a file that is gone. The flags are the keyed
-# code's, not the whole file's: a shared module naming a flag in a
-# function this step never ran keyed every step that imported it on that
-# flag, so the shard profile made all 49 steps stale on "code" (#4337).
+# The digest of a code file's keyed content, or None for a file that is
+# gone. The settings a step reads are heard (build_env.hear), never read
+# off its code: a spelling scan keyed every step that imported a shared
+# module on each flag that module named, so the shard profile made all
+# 49 steps stale on "code" (#4337).
 # ================
-def keyed_file(path: Path, ran: bool, keep=None) -> tuple[str, list[str]] | None:
+def keyed_file(path: Path, ran: bool, keep=None) -> str | None:
 	way = (str(path), ran, kept_marker(keep))
 	if _batch is not None and way in _batch:
 		return _batch[way]
@@ -363,26 +321,24 @@ def keyed_file(path: Path, ran: bool, keep=None) -> tuple[str, list[str]] | None
 # ================
 # content_digest
 #
-# (sha256 of code_content, the flags it names), computed once a build
+# The sha256 of code_content, computed once a build
 # for each file and way it is keyed. Every step imports the same shared
 # modules, and keyed them again: r205's explain parsed about 1,500 files
 # 46 times over (11 s of its 23 s). The memo is keyed by the bytes' own
 # hash, the suffix and the way they are keyed, which is all code_content
 # reads, so a file that changed keys afresh and an entry never goes
 # stale. CONTENT_DIGESTS keeps it between builds: a warm build parses
-# only what changed. The flag names are kept beside the digest: taking
-# them again meant parsing every file on every key, memo or not.
+# only what changed.
 # ================
-def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> tuple[str, list[str]]:
+def content_digest(path: Path, content: bytes, ran: bool, keep=None) -> str:
 	memo = hashlib.sha256(
 		f"{path.suffix}\0{int(ran)}\0{kept_marker(keep)}\0".encode("utf-8") + hashlib.sha256(content).digest()
 	).hexdigest()
 	known = CONTENT_DIGESTS.get(memo)
 	if known is None:
-		keyed = code_content(path, content, ran, keep)
-		known = [hashlib.sha256(keyed).hexdigest(), sorted(set(FLAG_LITERAL.findall(keyed.decode("utf-8", "ignore"))))]
+		known = hashlib.sha256(code_content(path, content, ran, keep)).hexdigest()
 		CONTENT_DIGESTS[memo] = known
-	return known[0], known[1]
+	return known
 
 
 # ================

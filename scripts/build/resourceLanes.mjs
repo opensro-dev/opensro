@@ -79,11 +79,11 @@ import {
 	copyMissionMinimapTileImages,
 	loadOutdoorWorldRegionResourceGroup
 } from "./world/index.mjs";
+import { switchOn } from "../lib/buildSettings.mjs";
 
 // The flag that lets a dev build package an outdoor routing index with
 // bundles still missing; production builds must not set it.
 const DEV_OUTDOOR_ROUTING_ENV = "SRO_ALLOW_DEV_OUTDOOR_ROUTING";
-const ENV_ON = "1";
 
 // Each lane's steps: what its function calls, and so what its key reaches.
 const INTERFACE_IMAGES_STEPS = {
@@ -281,7 +281,7 @@ warning a dev build owes when it packages an incomplete routing index.
 ================
 */
 async function outdoorWorldRegionGroup( run, steps ) {
-	const allowDevOnDemand = process.env[DEV_OUTDOOR_ROUTING_ENV] === ENV_ON;
+	const allowDevOnDemand = switchOn( DEV_OUTDOOR_ROUTING_ENV );
 	const group = await run.timed(
 		"outdoorWorldRegion",
 		() => steps.loadOutdoorWorldRegionResourceGroup( { allowDevOnDemand } )

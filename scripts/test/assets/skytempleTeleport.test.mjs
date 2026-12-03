@@ -13,8 +13,7 @@ them.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { FEW_ROOTS, STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
+import { flipMoves, shardFlipMoved } from "../helpers/fingerprintKeys.mjs";
 import { switchServerRoot, withEnv } from "../helpers/shardSwitchFixture.mjs";
 import { closedSkytempleIds, skytempleEnabled } from "../../build/shared/skytemple.mjs";
 
@@ -57,12 +56,7 @@ test("closed, only the Sky Temple field gates leave the bake; open, none do", ()
 	assert.equal( closedSkytempleIds( ROWS, true ).size, 0 );
 });
 
-test("flipping the switch changes the resource build fingerprint", async ( t ) => {
+test("flipping the switch misses the resource build skip, by name", async ( t ) => {
 	withEnv( t, { SRO_SKYTEMPLE: "off" } );
-	// The switch reaches the hash through the build knobs, which every root
-	// selection hashes; a few roots keep the case off a whole-tree scan.
-	const off = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
-	process.env.SRO_SKYTEMPLE = "on";
-	const on = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS, FEW_ROOTS );
-	assert.notEqual( on.hash, off.hash );
+	assert.deepEqual( await flipMoves( "SRO_SKYTEMPLE", "off", "on" ), shardFlipMoved( "SRO_SKYTEMPLE" ) );
 });

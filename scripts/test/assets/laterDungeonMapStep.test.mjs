@@ -21,8 +21,11 @@ import {
 	laterDungeonMapPublicPaths,
 	RESOURCE_BUILD_STEPS
 } from "../../build/resourceBuild.mjs";
-import { buildKnobLines, ENV_KNOBS } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { stampedVsroRoot } from "../../build/shared/laterClientRoot.mjs";
+import { computeResourceBuildFingerprint, movedRoots } from "../../build/shared/resourceBuildFingerprint.mjs";
+import { stampedVsroRoot, VSRO_ROOT_ENV } from "../../build/shared/laterClientRoot.mjs";
+
+// The fingerprint root of the VSRO client folder (resourceBuildFingerprint.mjs sourceRoots).
+const VSRO_SOURCE_ROOT = `source:${VSRO_ROOT_ENV}`;
 
 test("no archive configured: the plan is the one skip line", () => {
 	for ( const env of [ {}, { SRO_VSRO_ROOT: "" }, { SRO_VSRO_ROOT: "  " } ] ) {
@@ -114,14 +117,29 @@ test("one catalogue publishes exactly its pages and its sign icon", () => {
 	assert.deepEqual( laterDungeonMapPublicPaths( null ), [ "/assets/data/later-dungeon-map.json" ] );
 });
 
-test("the archive's folder is a fingerprint knob, so the skip cannot hide it", () => {
-	assert.ok( ENV_KNOBS.includes( "SRO_VSRO_ROOT" ) );
-	const saved = process.env.SRO_VSRO_ROOT;
+test("the archive's folder is a fingerprint root by its files, so the skip cannot hide it", async () => {
+	const folder = fs.mkdtempSync( path.join( os.tmpdir(), "sro-later-client-" ) );
+	const spelled = folder.split( path.sep ).join( "/" );
+	const saved = process.env[VSRO_ROOT_ENV];
+	const fingerprint = () =>
+		computeResourceBuildFingerprint( { serverExports: async () => "k" }, {
+			select: root => root.label === VSRO_SOURCE_ROOT,
+			codeRoots: false
+		} );
 	try {
-		process.env.SRO_VSRO_ROOT = "D:/later-client";
-		assert.ok( buildKnobLines().includes( "env SRO_VSRO_ROOT=D:/later-client" ) );
+		fs.writeFileSync( path.join( folder, "Media.pk2" ), "one" );
+		process.env[VSRO_ROOT_ENV] = folder;
+		const before = await fingerprint();
+		assert.deepEqual( before.roots.map( root => root.label ), [ VSRO_SOURCE_ROOT ] );
+		// The same folder spelled another way: nothing moved.
+		process.env[VSRO_ROOT_ENV] = spelled;
+		assert.deepEqual( movedRoots( before, await fingerprint() ), [] );
+		// An archive in it changed: the miss names it under its root.
+		fs.writeFileSync( path.join( folder, "Media.pk2" ), "two, longer" );
+		assert.deepEqual( movedRoots( before, await fingerprint() ), [ `${VSRO_SOURCE_ROOT}/Media.pk2` ] );
 	} finally {
-		if ( saved === undefined ) delete process.env.SRO_VSRO_ROOT;
-		else process.env.SRO_VSRO_ROOT = saved;
+		if ( saved === undefined ) delete process.env[VSRO_ROOT_ENV];
+		else process.env[VSRO_ROOT_ENV] = saved;
+		fs.rmSync( folder, { recursive: true, force: true } );
 	}
 });

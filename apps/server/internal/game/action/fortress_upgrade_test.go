@@ -105,11 +105,23 @@ guild with points and a member with gold.
 */
 func upgradeFixture(t *testing.T) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *uint32, *fakeClock) {
 	t.Helper()
+	return upgradeFixtureNeeding(t, 0)
+}
+
+/*
+================
+upgradeFixtureNeeding
+
+upgradeFixture whose level-1 target asks reqLevel of the member.
+================
+*/
+func upgradeFixtureNeeding(t *testing.T, reqLevel uint8) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *uint32, *fakeClock) {
+	t.Helper()
 	positions := map[uint32]monster.MonsterRef{
 		testPositionRef0: {RefObjID: testPositionRef0, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_00", MaxHP: 400, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, UpgradeGold: testPositionGold, UpgradeGuildPoints: testPositionGP},
 		testPositionRef1: {RefObjID: testPositionRef1, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_01", MaxHP: 800, ScaleDenom: 100,
-			Structure: true, TypeID4: 4, Level: 1, UpgradeGold: testLevel1Gold, UpgradeGuildPoints: testLevel1GP, BuildMinutes: testLevel1Build},
+			Structure: true, TypeID4: 4, Level: 1, ReqLevel: reqLevel, UpgradeGold: testLevel1Gold, UpgradeGuildPoints: testLevel1GP, BuildMinutes: testLevel1Build},
 		testPositionRef2: {RefObjID: testPositionRef2, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_02", MaxHP: 1600, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, Level: 2},
 	}
@@ -353,6 +365,38 @@ func TestStructureUpgradeRefusalsAfterTheTarget(t *testing.T) {
 		t.Fatalf("a refusal paid: gold %d points %d", *c.Gold, *gp)
 	}
 	structureByRef(t, rt, testPositionRef0)
+}
+
+/*
+================
+TestStructureUpgradeNeedsTheTargetsRequiredLevel
+
+The level refusal (0x2834) compares the member's level with the target's
+ReqLevel1, not its tier: one level short of 40, 60 or 90 is refused and
+nothing is paid, the level itself is admitted.
+================
+*/
+func TestStructureUpgradeNeedsTheTargetsRequiredLevel(t *testing.T) {
+	for _, required := range []int64{40, 60, 90} {
+		for _, level := range []int64{required - 1, required} {
+			rt, c, _, jangan, gp, _ := upgradeFixtureNeeding(t, uint8(required))
+			c.Level = &level
+			got := upgradeAnswer(t, upgradeRequest(rt, c, jangan, testPositionZone, 0))
+			if level < required {
+				if want := []byte{siege.ActionUpgrade, 2, fortressErrUpgradeLevel}; !bytes.Equal(got, want) {
+					t.Fatalf("level %d for a level-%d target: % x, want the level refusal", level, required, got)
+				}
+				if *c.Gold != 1000000 || *gp != 100000 {
+					t.Fatalf("the level refusal paid: gold %d points %d", *c.Gold, *gp)
+				}
+				continue
+			}
+			if got[1] != 1 {
+				t.Fatalf("level %d for a level-%d target: % x, want admitted", level, required, got)
+			}
+			structureByRef(t, rt, testPositionRef1)
+		}
+	}
 }
 
 /*

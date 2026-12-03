@@ -34,6 +34,7 @@ import { sha256File } from "./shared/hash.mjs";
 import { PORTABLE_OPT_IN, portableAllowed } from "./shared/nativeMipGenerator.mjs";
 import { resolveVsroRoot } from "./shared/laterClientRoot.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
+import { setting } from "../lib/buildSettings.mjs";
 
 const D3DX_RUNTIME = "d3dx9_39.dll";
 
@@ -183,7 +184,7 @@ build steps that read them, not here: hashing gigabytes is the build's.
 */
 function checkLaterSources( report, env = process.env ) {
 	for ( const source of LATER_SOURCES ) {
-		const named = source.env === "SRO_VSRO_ROOT" ? resolveVsroRoot( env ).root : (env[source.env] ?? "").trim();
+		const named = source.env === "SRO_VSRO_ROOT" ? resolveVsroRoot( env ).root : setting( source.env, env );
 		if ( !named ) {
 			report.warn( source.env, `not set: ${source.without} (optional; pins in ${source.pin})` );
 			continue;

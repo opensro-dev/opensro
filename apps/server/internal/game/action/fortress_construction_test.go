@@ -86,10 +86,11 @@ func constructionFixtureWith(t *testing.T, refs map[uint32]monster.MonsterRef, n
 	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: 77}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: fortressRoleCommander}}}
 	store := &structureRowStore{rows: map[uint32]domain.FortressStructureRecord{}}
 	rt.FortressStore = store
-	rt.NpcRoster[0].Services = simulation.NpcServices(0).With(simulation.NpcServiceFortressAide)
+	aide := standTestNpc(rt, c, func(npc simulation.NpcDef) bool { return npc.Codename == fortressFixtureGate })
+	aide.Services = simulation.NpcServices(0).With(simulation.NpcServiceFortressAide)
 	live := rt.Worlds.Snapshot(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) })
-	rt.NpcRoster[0].Spawn = live.LiveSpawnAt(clock.NowMs())
-	rt.Selected.Set(testDivision, c.Name, rt.NpcRoster[0].ObjectID)
+	aide.Spawn = live.LiveSpawnAt(clock.NowMs())
+	rt.Selected.Set(testDivision, c.Name, aide.ObjectID)
 	return rt, c, store, jangan, clock
 }
 
@@ -202,7 +203,7 @@ naming it is never read as a construction, whatever byte follows.
 */
 func TestFortressConstructionIsNotAnOrdinaryRequest(t *testing.T) {
 	rt, c, _, jangan := constructionFixture(t)
-	aide := rt.NpcRoster[0].ObjectID
+	aide := standTestNpc(rt, c, func(npc simulation.NpcDef) bool { return npc.Codename == fortressFixtureGate }).ObjectID
 	request := wire.NewWriter(9).U32(aide).U8(siege.ActionConstruct).U32(jangan).Payload()
 	if _, ok := rt.fortressConstructionRequest(testDivision, c, request); ok {
 		t.Fatal("a request naming the selected aide was read as a construction")

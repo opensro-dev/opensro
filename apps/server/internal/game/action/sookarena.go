@@ -195,24 +195,10 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	if len(refs) == 0 {
 		return refuse("Survival Arena: no suitable encounters are installed for your level.")
 	}
-	var center simulation.Spawn
-	valid := false
 	// Port-only venue: the owned Colosseum safezone table locates its centre at 960/960.
-	for _, candidate := range []simulation.Spawn{{RegionID: 25580, X: 960, Y: 0, Z: 960}} {
-		occupied := false
-		for _, npc := range rt.NpcRoster {
-			if npc.Teleport == nil && npc.Spawn.RegionID == candidate.RegionID {
-				occupied = true
-				break
-			}
-		}
-		if !occupied {
-			center, valid = rt.sookArena.resolve(c, candidate)
-		}
-		if valid {
-			break
-		}
-	}
+	// It lies in the battle-zone worlds 30/31, where no field roster NPC
+	// stands (#5392), so no roster scan guards it.
+	center, valid := rt.sookArena.resolve(c, simulation.Spawn{RegionID: 25580, X: 960, Y: 0, Z: 960})
 	if !valid {
 		return refuse("Survival Arena: the public arena navigation is unavailable.")
 	}

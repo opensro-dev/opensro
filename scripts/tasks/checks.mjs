@@ -183,6 +183,17 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_variant_writes.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:build-settings",
+		description:
+			"Refuse a build setting read around build_env.py / buildSettings.mjs (a raw read is heard by no step, so a flip reruns nothing)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_build_settings.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:build-writes",
 		description:
 			"Refuse build file writes in place outside the rename writers (a write in place goes through every hard link)",
@@ -436,6 +447,7 @@ const sourceTasks = [
 	"check:python-imports",
 	"check:later-table-reads",
 	"check:variant-writes",
+	"check:build-settings",
 	"check:build-writes",
 	"check:native-images",
 	"check:world-space",
@@ -492,6 +504,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "python-imports", task: "check:python-imports", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
 		{ id: "variant-writes", task: "check:variant-writes", after: [] },
+		{ id: "build-settings", task: "check:build-settings", after: [] },
 		{ id: "build-writes", task: "check:build-writes", after: [] },
 		{ id: "native-images", task: "check:native-images", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },

@@ -550,11 +550,38 @@ test("an armed retry reads the wire HP, as 70C550, never a hit-predicted one", (
 	g.dispose();
 });
 
+/*
+================
+combatVitals
+
+0x33A6 [gid=1][u16 sourceFlags=4][u8 flags=1][u32 hp]: the victim-private
+combat HP refresh SR_GameServer (4E3F30 -> 4A8510) sends after a landed hit.
+================
+*/
+function combatVitals( hp ) {
+	const payload = new Uint8Array( 11 ), view = new DataView( payload.buffer );
+	view.setUint32( 0, 1, true );
+	view.setUint16( 4, 4, true );
+	payload[6] = 1;
+	view.setUint32( 7, hp, true );
+	return { opcode: 0x33a6, payload };
+}
+
 for (
 	const scroll of [
 		{
 			label: "return scroll",
 			mode: 1,
+			typeFlags: 0x9ec,
+			fastDenReturn: false,
+			fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 },
+			durationMs: 30000
+		},
+		{
+			label: "reverse return scroll",
+			mode: 1,
+			typeFlags: 0x19ec,
+			reverseChoice: 2,
 			fastDenReturn: false,
 			fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 },
 			durationMs: 30000
@@ -562,6 +589,7 @@ for (
 		{
 			label: "Bandit Den return scroll",
 			mode: 2,
+			typeFlags: 0x9ec,
 			fastDenReturn: false,
 			fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 },
 			durationMs: 300000
@@ -569,13 +597,14 @@ for (
 		{
 			label: "halved Bandit Den return scroll",
 			mode: 2,
+			typeFlags: 0x9ec,
 			fastDenReturn: true,
 			fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 },
 			durationMs: 150000
 		}
 	]
 ) {
-	test(`automatic potions keep drinking through a ${scroll.label} cast without an interaction refusal`, () => {
+	test(`automatic potions heal when monster hits drop HP below threshold during a ${scroll.label} teleport`, () => {
 		const sent = [],
 			g = createGameplay( f => sent.push( f ) ),
 			local = {
@@ -591,7 +620,7 @@ for (
 		g.bootstrap( {
 			...(scroll.fastDenReturn ? { fastDenReturn: true } : {}),
 			character: {
-				hp: 40,
+				hp: 100,
 				mp: 100,
 				maxHp: 100,
 				maxMp: 100,
@@ -600,7 +629,7 @@ for (
 			},
 			refItemSnapshot: [
 				{ refObjId: 1, typeFlags: 0x8ec, nativeFields: { useCooldownDuration528: 1000 } },
-				{ refObjId: 61, typeFlags: 0x9ec, name: scroll.label, nativeFields: scroll.fields }
+				{ refObjId: 61, typeFlags: scroll.typeFlags, name: scroll.label, nativeFields: scroll.fields }
 			],
 			equipItems: [
 				{ slot: 13, refObjId: 1, body: [ 1, 0, 0, 0, 10, 0 ] },
@@ -609,28 +638,56 @@ for (
 		} );
 		g.worldReady();
 		g.seed( local );
-		g.command( { kind: "item-use", slot: 14 }, 0 );
+		g.command(
+			{
+				kind: "item-use",
+				slot: 14,
+				...(scroll.reverseChoice !== undefined ? { reverseChoice: scroll.reverseChoice } : {})
+			},
+			0
+		);
 		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, scroll.mode ) }, 0 );
-		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
+		g.receive(
+			{
+				opcode: 0xb5bd,
+				payload: Uint8Array.of( 1, 14, 0, 0, scroll.typeFlags & 0xff, scroll.typeFlags >>> 8 )
+			},
+			1
+		);
 		assert.equal( g.take().returnScroll?.durationMs, scroll.durationMs );
 
 		const potionUses = () => sent.filter( frame => frame.opcode === 0x75bd && frame.payload[0] === 13 );
-		g.receive( vitals( 40 ), 10 );
+		g.step( 500, local );
+		assert.equal( potionUses().length, 0, "stays idle while teleporting at full HP" );
+
+		// A monster strike during the teleport sends B245 followed by the
+		// victim's private combat-sourced 0x33A6 (100 -> 40, below 50%).
+		g.receive( monsterHit( 9, 60 ), 800 );
+		g.receive( combatVitals( 40 ), 800 );
 		const during = g.take();
-		assert.equal( potionUses().length, 1, "drinks on vitals arrival during the scroll cast" );
+		assert.equal( potionUses().length, 1, "heals immediately when hit to low HP during teleport" );
 		assert.equal(
 			during.notices.some( n => n.key === "UIIT_MSG_STRGERR_CANT_USEITEM_WHILE_INTERACT" ),
 			false,
 			"no interaction refusal notice is raised"
 		);
-		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 9, 0, 0xec, 8 ) }, 11 );
-		g.step( 1510, local );
-		assert.equal( potionUses().length, 2, "armed retry keeps drinking during the scroll cast" );
-		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 8, 0, 0xec, 8 ) }, 1511 );
-		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 2000 );
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 9, 0, 0xec, 8 ) }, 801 );
+		g.receive( vitals( 65 ), 801 );
+		g.step( 2300, local );
+		assert.equal( potionUses().length, 1, "disarms once the retry callback sees HP recovered above threshold" );
+
+		// Another hit during the same teleport drops HP back below 50%.
+		g.receive( monsterHit( 10, 35 ), 2500 );
+		g.receive( combatVitals( 30 ), 2500 );
+		assert.equal( potionUses().length, 2, "drinks again immediately on a second hit during teleport" );
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 8, 0, 0xec, 8 ) }, 2501 );
+		g.step( 4010, local );
+		assert.equal( potionUses().length, 3, "armed retry keeps healing while still low during teleport" );
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 7, 0, 0xec, 8 ) }, 4011 );
+		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 4500 );
 		assert.equal( g.take().returnScroll, undefined );
-		g.step( 3010, local );
-		assert.equal( potionUses().length, 3, "armed retry continues after the scroll cast clears" );
+		g.step( 5520, local );
+		assert.equal( potionUses().length, 4, "armed retry continues after the scroll cast clears" );
 		g.dispose();
 	});
 }

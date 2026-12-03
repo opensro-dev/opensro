@@ -38,7 +38,7 @@ const (
 	fortressErrUpgradeFortress    uint8 = 0x23 // the zone belongs to another fortress
 	fortressErrUpgradeIndex       uint8 = 0x24 // a type index past 3
 	fortressErrUpgradeRole        uint8 = 0x33 // not a commander or battle commander
-	fortressErrUpgradeLevel       uint8 = 0x34 // below the target's level
+	fortressErrUpgradeLevel       uint8 = 0x34 // below the target's required level
 	fortressErrUpgradeGold        uint8 = 0x35 // not enough gold
 	fortressErrUpgradeGuildPoints uint8 = 0x36 // not enough guild points
 	fortressErrUpgradeTooSoon     uint8 = 0x37 // still within its build minutes
@@ -158,8 +158,8 @@ structure still within its build minutes. Then the guild pays the points,
 the member the gold, the target replaces the structure at full hit points
 and is made now, and the reply names the fortress, the zone and the type.
 
-INFERENCE: the level check compares the target's level column with the
-member's level, the only level the target row carries.
+The level check compares the member's level with the target's ReqLevel1
+(characterdata column 33: 40, 60 and 90 for tiers 2 to 4), not its tier.
 ================
 */
 func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Character, request siege.Interaction) OpResult {
@@ -201,7 +201,7 @@ func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Chara
 		if role := rt.guildFortressRole(division, c); role != fortressRoleCommander && role != fortressRoleBattleCommander {
 			return refuse(fortressErrUpgradeRole)
 		}
-		if int64(target.Level) > rewardLevel(c) {
+		if int64(target.ReqLevel) > rewardLevel(c) {
 			return refuse(fortressErrUpgradeLevel)
 		}
 		if c.Gold == nil || *c.Gold < int64(row.Ref.UpgradeGold) {

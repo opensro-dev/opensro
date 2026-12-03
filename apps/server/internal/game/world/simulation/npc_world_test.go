@@ -29,13 +29,16 @@ import (
 
 const (
 	worldNpcTestDivision = "A"
-	worldNpcTestWorld    = uint32(5)
-	worldNpcOtherWorld   = uint32(9)
-	worldNpcTestRegion   = uint16(25163)
-	worldNpcNearX        = 1000.0
-	worldNpcFarX         = 0.0
-	worldNpcZ            = 99.0
-	worldNpcTickMs       = int64(100)
+	// worldNpcTestWorld is the field world, which holds both the roster
+	// and world NPCs of its own (a quest gate); worldNpcOtherWorld holds
+	// neither (RosterStandsIn).
+	worldNpcTestWorld  = domain.DefaultWorldInstance
+	worldNpcOtherWorld = uint32(9)
+	worldNpcTestRegion = uint16(25163)
+	worldNpcNearX      = 1000.0
+	worldNpcFarX       = 0.0
+	worldNpcZ          = 99.0
+	worldNpcTickMs     = int64(100)
 
 	// worldNpcRosterRows is past the scope pass's index threshold, so the
 	// roster takes the indexed path while a world's few NPCs take the
@@ -266,8 +269,8 @@ func spawnsAndDespawns(frames []Frame) (spawns, despawns int) {
 worldNpcOracle
 
 The comparison against the code this replaced: every viewer's NPC
-frames must be the pass over one joined list (the roster, then the
-viewer's world NPCs).
+frames must be the pass over one joined list (the roster where it
+stands, then the viewer's world NPCs).
 ================
 */
 type worldNpcOracle struct {
@@ -288,7 +291,10 @@ crossed, so the caller can tell a fixture that emits nothing.
 func (oracle *worldNpcOracle) compare(t *testing.T, label string, nowMs int64) (spawns, despawns int) {
 	t.Helper()
 	for _, session := range oracle.sessions {
-		joined := append([]NpcDef(nil), oracle.roster...)
+		var joined []NpcDef
+		if RosterStandsIn(session.WorldInstance) {
+			joined = append(joined, oracle.roster...)
+		}
 		joined = append(joined, oracle.source.byWorld[session.WorldInstance]...)
 		want := NpcScopeFrames(joined, session, nowMs)
 		if difference := frameDifference(npcFramesOf(oracle.push.sessionFrames[session.SessionID]), want); difference != "" {
