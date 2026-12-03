@@ -611,6 +611,7 @@ func clonePopulatedCharacter() *Character {
 		PremiumClock:            &PremiumClock{ItemRefObjID: 1},
 		LevelReachedAt:          map[uint8]int64{1: 1},
 		ItemGroupCooldowns:      map[uint32]int64{1: 1},
+		ItemRefCooldowns:        map[uint32]int64{1: 1},
 		InstanceGroupCooldowns:  map[string]InstanceGroupCooldown{"GROUP_INS_GOD": {Layer: 1, Allocation: 2, ExpiryUnixMs: 3}},
 		CollectionBook:          map[uint32]uint32{1: 0x80},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},

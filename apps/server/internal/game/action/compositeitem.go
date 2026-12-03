@@ -393,7 +393,7 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 		return false
 	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
-	if hasCooltime && character.ItemGroupCooldowns[group] > nowMs {
+	if hasCooltime && itemCooldownUntil(character, ref, group) > nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return false
 	}
@@ -442,10 +442,7 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 	}
 	character.CompositeJobs = append(append([]domain.CompositeJob(nil), character.CompositeJobs...), plan.works...)
 	if hasCooltime {
-		if character.ItemGroupCooldowns == nil {
-			character.ItemGroupCooldowns = map[uint32]int64{}
-		}
-		character.ItemGroupCooldowns[group] = nowMs + cooltimeMs
+		armItemCooldown(character, ref, group, nowMs+cooltimeMs)
 	}
 	remaining := rt.consumeItemUseRow(character, rowIndex)
 	owner := enterworld.ObjectIDForCharacter(character)

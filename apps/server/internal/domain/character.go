@@ -521,7 +521,11 @@ type Character struct {
 	PremiumClock *PremiumClock `json:"premiumClock,omitempty"`
 	// ItemGroupCooldowns maps an item COOLTIME group to its absolute end.
 	ItemGroupCooldowns map[uint32]int64 `json:"itemGroupCooldowns,omitempty"`
-	TimedSkillJobs     []TimedSkillJob  `json:"timedSkillJobs,omitempty"`
+	// ItemRefCooldowns maps an item reference id to its absolute end, for
+	// items whose COOLTIME group is 0: the v1.188 server times those per
+	// item type, in a map apart from the group timers.
+	ItemRefCooldowns map[uint32]int64 `json:"itemRefCooldowns,omitempty"`
+	TimedSkillJobs   []TimedSkillJob  `json:"timedSkillJobs,omitempty"`
 	// FortressReturnUntilMs ends the fortress-return cooldown, the owner
 	// timed job (2, 5) of 600 s the server's 0x705D fortress-return handler
 	// creates; zero when none runs.

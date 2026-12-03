@@ -215,7 +215,7 @@ A refusal spends nothing.
 ================
 */
 func (rt *Runtime) finishSiegeTabletUse(division string, c *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, use *siegeTabletUse, result *OpResult) {
-	if group, _, has := nativeItemCooltime(ref); has && c.ItemGroupCooldowns[group] > use.nowMs {
+	if group, _, has := nativeItemCooltime(ref); has && itemCooldownUntil(c, ref, group) > use.nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return
 	}

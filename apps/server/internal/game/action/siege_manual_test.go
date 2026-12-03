@@ -40,7 +40,8 @@ const (
 	testGuildName         = "Ramparts"
 	testBarricadeRoleMask = 7 // ITEM_FORT_MANUAL_BARRICADE Param5
 	testCampRoleMask      = 3 // ITEM_FORT_MANUAL_BATTLECAMP Param5
-	// The manuals' COOLTIME (Param4, Desc4 "COOLTIME:0x00000000"): one group.
+	// The manuals' COOLTIME (Param4, Desc4 "COOLTIME:0x00000000"): group 0,
+	// so each manual type runs its own clock.
 	testManualCooltimeGroup = 0
 	testBarricadeCooltimeMs = 30000
 	testCampCooltimeMs      = 1800000
@@ -169,12 +170,12 @@ func useManual(rt *Runtime, c *enterworld.Character, slot int, fortressID, zone 
 ================
 endManualDelay
 
-Ends the manuals' shared reuse delay, so a test can reach the checks
+Ends both manuals' reuse delays, so a test can reach the checks
 behind it (TestSiegeManualReuseDelay covers the delay itself).
 ================
 */
 func endManualDelay(c *enterworld.Character) {
-	delete(c.ItemGroupCooldowns, testManualCooltimeGroup)
+	c.ItemRefCooldowns = nil
 }
 
 /*
@@ -511,32 +512,46 @@ func TestOwnCampRefusesItsGuild(t *testing.T) {
 ================
 TestSiegeManualReuseDelay
 
-A used manual starts its COOLTIME group on the character: inside the
-delay either manual answers the reuse delay before any siege check and
-spends nothing; once it ends the next use goes through.
+Each manual type runs its own COOLTIME clock (group 0 is per item type
+on the v1.188 server, #5326): a used camp manual leaves the barricade
+manual usable, and inside a manual's own delay that manual answers the
+reuse delay before any siege check and spends nothing; once the delay
+ends the next use goes past it.
 ================
 */
 func TestSiegeManualReuseDelay(t *testing.T) {
 	rt, c, _, jangan, clock := siegeManualFixture(t)
+	// The camp is the attacker's manual, the barricade the holder's: the
+	// character raises the camp in an attacking guild, then returns.
+	holder, holderGuilds := c.GuildID, rt.Guilds
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	standBy(rt, c, 300)
+	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseRefused(out) {
+		t.Fatalf("the first camp manual was refused: %+v (%s)", out.Frames, out.DiagnosticRefusal)
+	}
+	c.GuildID, rt.Guilds = holder, holderGuilds
 	standBy(rt, c, 180)
 	if out := useManual(rt, c, testBarricadeSlot, jangan, testBarricadeZone); itemUseRefused(out) {
-		t.Fatalf("the first barricade manual was refused: %+v", out.Frames)
+		t.Fatalf("a barricade manual inside the camp manual's delay was refused: %+v", out.Frames)
 	}
-	standBy(rt, c, 500)
 	clock.Advance(testBarricadeCooltimeMs*time.Millisecond - time.Millisecond)
+	standBy(rt, c, 500)
 	if out := useManual(rt, c, testBarricadeSlot, jangan, testSecondBarricade); itemUseFailureCode(out) != wire.ErrCodeItemReuseDelay ||
 		manualStack(c, testBarricadeSlot) != 2 {
-		t.Fatalf("a barricade manual inside the delay answered %+v, stack %d", out.Frames, manualStack(c, testBarricadeSlot))
-	}
-	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseFailureCode(out) != wire.ErrCodeItemReuseDelay ||
-		manualStack(c, testCampSlot) != 3 {
-		t.Fatalf("the camp manual inside the shared group's delay answered %+v", out.Frames)
+		t.Fatalf("a barricade manual inside its own delay answered %+v, stack %d", out.Frames, manualStack(c, testBarricadeSlot))
 	}
 	clock.Advance(time.Millisecond)
 	if out := useManual(rt, c, testBarricadeSlot, jangan, testSecondBarricade); itemUseRefused(out) || manualStack(c, testBarricadeSlot) != 1 {
-		t.Fatalf("the barricade manual after the delay answered %+v", out.Frames)
+		t.Fatalf("the barricade manual after its delay answered %+v", out.Frames)
 	}
-	if until := c.ItemGroupCooldowns[testManualCooltimeGroup]; until != clock.NowMs()+testBarricadeCooltimeMs {
-		t.Fatalf("the manuals' group runs until %d, want %d", until, clock.NowMs()+testBarricadeCooltimeMs)
+	standBy(rt, c, 400)
+	clock.Advance((testCampCooltimeMs-testBarricadeCooltimeMs)*time.Millisecond - time.Millisecond)
+	if out := useManual(rt, c, testCampSlot, jangan, testSecondCampZone); itemUseFailureCode(out) != wire.ErrCodeItemReuseDelay ||
+		manualStack(c, testCampSlot) != 2 {
+		t.Fatalf("a second camp manual inside its 30 minutes answered %+v, stack %d", out.Frames, manualStack(c, testCampSlot))
+	}
+	clock.Advance(time.Millisecond)
+	if out := useManual(rt, c, testCampSlot, jangan, testSecondCampZone); itemUseFailureCode(out) == wire.ErrCodeItemReuseDelay {
+		t.Fatalf("the camp manual after its 30 minutes still answered the reuse delay")
 	}
 }

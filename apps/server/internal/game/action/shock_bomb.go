@@ -104,7 +104,7 @@ A refusal spends nothing.
 ================
 */
 func (rt *Runtime) finishShockBombUse(division string, c *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, use *shockBombUse, result *OpResult) {
-	if group, _, has := nativeItemCooltime(ref); has && c.ItemGroupCooldowns[group] > use.nowMs {
+	if group, _, has := nativeItemCooltime(ref); has && itemCooldownUntil(c, ref, group) > use.nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return
 	}

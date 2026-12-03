@@ -328,6 +328,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.PremiumClock = stagedChild(source.PremiumClock, previousChild.PremiumClock, clonePointer)
 	clone.LevelReachedAt = stagedChild(source.LevelReachedAt, previousChild.LevelReachedAt, cloneMapValue)
 	clone.ItemGroupCooldowns = stagedChild(source.ItemGroupCooldowns, previousChild.ItemGroupCooldowns, cloneMapValue)
+	clone.ItemRefCooldowns = stagedChild(source.ItemRefCooldowns, previousChild.ItemRefCooldowns, cloneMapValue)
 	clone.InstanceGroupCooldowns = stagedChild(source.InstanceGroupCooldowns, previousChild.InstanceGroupCooldowns, cloneMapValue)
 	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)

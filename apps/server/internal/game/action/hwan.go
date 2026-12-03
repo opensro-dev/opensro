@@ -251,10 +251,7 @@ func (rt *Runtime) hwanCharge(c *enterworld.Character, ref *enterworld.ItemRef, 
 	if !ok {
 		group, cooldownMs = hwanChargeGroup, hwanChargeCooldownMs
 	}
-	if c.ItemGroupCooldowns == nil {
-		c.ItemGroupCooldowns = map[uint32]int64{}
-	}
-	c.ItemGroupCooldowns[group] = now + cooldownMs
+	armItemCooldown(c, ref, group, now+cooldownMs)
 	*result = OpResult{Frames: frames}
 	return true
 }

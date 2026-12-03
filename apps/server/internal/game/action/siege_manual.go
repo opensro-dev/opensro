@@ -150,8 +150,9 @@ A refusal spends nothing.
 func (rt *Runtime) finishSiegeManualUse(division string, c *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, use *siegeManualUse, result *OpResult) {
 	// The v1.188 server's use handler gates every item with a COOLTIME
 	// before its own case: 0x185B while the character's group still runs
-	// (the manuals declare group 0 in Param4/Desc4).
-	if group, _, has := nativeItemCooltime(ref); has && c.ItemGroupCooldowns[group] > use.nowMs {
+	// (the manuals declare group 0 in Param4/Desc4, so each manual type
+	// runs its own clock).
+	if group, _, has := nativeItemCooltime(ref); has && itemCooldownUntil(c, ref, group) > use.nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return
 	}
