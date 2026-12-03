@@ -12,12 +12,10 @@ package action
 
 import (
 	log "github.com/sirupsen/logrus"
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/guild"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 /*
@@ -40,19 +38,30 @@ func (rt *Runtime) FortressHolderFrames(division string, c *enterworld.Character
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	c = rt.characterSnapshot(division, c)
-	if c == nil || rt.Fortresses == nil || rt.Guilds == nil || c.GuildID == nil || *c.GuildID == 0 {
+	if c == nil {
 		return nil
 	}
-	world, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
-	if !ok {
+	return rt.fortressHolderFramesFor(division, entrantOf(c))
+}
+
+/*
+================
+fortressHolderFramesFor
+
+FortressHolderFrames for an entrant read by the caller, with the division
+lock held.
+================
+*/
+func (rt *Runtime) fortressHolderFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || rt.Guilds == nil || entrant.guild == 0 {
 		return nil
 	}
-	id, ok := rt.Fortresses.ForWorld(world)
+	id, ok := rt.Fortresses.ForWorld(entrant.world)
 	if !ok {
 		return nil
 	}
 	record, ok := rt.Fortresses.Get(division, id)
-	if !ok || record.Holder() != *c.GuildID {
+	if !ok || record.Holder() != entrant.guild {
 		return nil
 	}
 	if _, ok := rt.Guilds.GuildRecord(division, record.Holder()); !ok {

@@ -767,6 +767,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	corpses, corpseDespawns := rt.retireCompanionCorpsesDeferred(job.division, c)
 	frames := append(missionReentryFrames(packets), corpses...)
 	frames = append(frames, rt.petArrivalFrames(job.division, c)...)
+	frames = append(frames, rt.fortressEntryFrames(job.division, c)...)
 	frames = append(frames, headActor...)
 	frames = append(frames, headPublic...)
 	// Only the body status is replayed here; read it under the door

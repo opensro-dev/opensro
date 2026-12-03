@@ -17,12 +17,15 @@ nowhere in the field world (#5389).
 package action
 
 import (
+	"bytes"
 	"encoding/binary"
 	"path/filepath"
 	"testing"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
@@ -64,13 +67,7 @@ func fortressStaffRuntime(t *testing.T) (*Runtime, simulation.NpcDef, uint32, [2
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fortWorld instance.Definition
-	for _, definition := range instance.Shipped() {
-		if definition.CodeName == fortressStaffWorld {
-			fortWorld = definition
-		}
-	}
-	packed := uint32(instance.Pack(fortWorld.ID, portalWorldLayer))
+	packed := fortressWorldOf(t)
 	field := testCharacter()
 	field.ID, field.Name = 1, "FieldPlayer"
 	inside := testCharacter()
@@ -170,4 +167,127 @@ func TestFortressManagerStandsInItsFortressWorld(t *testing.T) {
 	if !ok || point.world != instance.ID(packed) || point.spawn != manager.Spawn {
 		t.Fatalf("GM point = %+v, %v; want %s at %+v", point, ok, fortressStaffWorld, manager.Spawn)
 	}
+}
+
+/*
+================
+TestHolderThroughTheFortressGateGetsTheManagerRows
+
+The path a player takes outside the war: the master of Jangan's holder
+goes through GATE_JA_FORT_GATE1 into INS_FORT_JA and talks to the
+administrator. The client rebuilds its fortress state from the gate's
+re-entry, and its manager rows need the holder's name for the player's
+fortress (client 5D7AD0), so the re-entry must carry the fortress list
+as a login does; the manager then answers its rows in that world.
+Red before #5399: the re-entry carried no list.
+================
+*/
+func TestHolderThroughTheFortressGateGetsTheManagerRows(t *testing.T) {
+	const holderGuild, holderName = int64(7), "Holders"
+	rt, c := fortressPortalFixture(t, testFieldFortGate)
+	var jangan uint32
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, holderGuild)
+	guild := holderGuild
+	c.GuildID = &guild
+	lane, err := siege.NewLane(siege.LaneConfig{
+		Division:   testDivision,
+		Fortresses: rt.Fortresses,
+		GuildName: func(id int64) string {
+			if id == holderGuild {
+				return holderName
+			}
+			return ""
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.FortressList, rt.WarGuilds = lane.FortressList, lane.WarGuilds
+	roster, worldNpcs, err := simulation.SplitNestWorldNpcs(simulation.LoadNpcWorldRoster(gamedatatest.TextdataDir(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.worldNpcs = worldNpcs
+	var manager simulation.NpcDef
+	for _, worldNpc := range worldNpcs {
+		if worldNpc.Npc.Codename == fortressStaffManager {
+			manager = worldNpc.Npc
+		}
+	}
+	for _, npc := range roster {
+		if npc.Codename == fortressStaffManager {
+			t.Fatalf("%s stands in the field roster", fortressStaffManager)
+		}
+	}
+
+	out := usePortal(rt, c, testFieldFortGate, 43)
+	if len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient {
+		t.Fatalf("fortress gate did not enter: %+v", out)
+	}
+	want := lane.FortressList(holderGuild)
+	if !bytes.Contains(want, []byte(holderName)) {
+		t.Fatalf("the list names no holder: % X", want)
+	}
+	listed := false
+	for _, frame := range out.Frames {
+		listed = listed || frame.Opcode == opFortressWarState && bytes.Equal(frame.Payload, want)
+	}
+	if !listed {
+		t.Fatal("the gate's re-entry carries no fortress list: the client knows no holder")
+	}
+
+	styriaStandAt(rt, c, manager.Spawn)
+	selected := rt.HandleObjectSelect(testDivision, c, selectBody(manager.ObjectID))
+	if selected.Selected != manager.ObjectID || len(selected.Frames) != 1 {
+		t.Fatalf("select in %s = %+v", fortressStaffWorld, selected)
+	}
+	flags := binary.LittleEndian.Uint32(selected.Frames[0].Payload[selectResultFlagsOffset:])
+	if flags&simulation.NpcTalkFlagFortressManager == 0 {
+		t.Fatalf("select flags = 0x%X, want the manager rows", flags)
+	}
+
+	// Back to the field, then a GM move to the manager: a relocation's
+	// re-entry carries the list too, and lands in the fortress world.
+	if out := usePortal(rt, c, testInnerFortGate, 40); len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient {
+		t.Fatalf("return gate did not enter: %+v", out)
+	}
+	var pushed []wire.Frame
+	rt.PushCharacterFrames = func(_, _ string, frames []wire.Frame) { pushed = append(pushed, frames...) }
+	c.GMPrivilege = true
+	if !rt.MoveToNpcGM(testDivision, c.Name, fortressStaffManager) {
+		t.Fatalf("GM move to %s refused", fortressStaffManager)
+	}
+	if instance.ID(domain.CharacterWorldInstance(c)).Definition() != instance.ID(fortressWorldOf(t)).Definition() {
+		t.Fatalf("GM move landed in world %08x", domain.CharacterWorldInstance(c))
+	}
+	listed = false
+	for _, frame := range pushed {
+		listed = listed || frame.Opcode == opFortressWarState && bytes.Equal(frame.Payload, want)
+	}
+	if !listed {
+		t.Fatal("the GM move's re-entry carries no fortress list")
+	}
+}
+
+/*
+================
+fortressWorldOf
+
+The packed first layer of INS_FORT_JA.
+================
+*/
+func fortressWorldOf(t *testing.T) uint32 {
+	t.Helper()
+	for _, definition := range instance.Shipped() {
+		if definition.CodeName == fortressStaffWorld {
+			return uint32(instance.Pack(definition.ID, portalWorldLayer))
+		}
+	}
+	t.Fatalf("%s is not a shipped world", fortressStaffWorld)
+	return 0
 }
