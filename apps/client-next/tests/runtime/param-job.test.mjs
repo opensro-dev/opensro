@@ -220,11 +220,13 @@ test("new arena buffs have distinct icons and correct help", () => {
 });
 
 test("Solo Survival handicap explains each defensive bonus for the life of the run", () => {
-	for ( const { id, explanation } of [
-		{ id: 0x11, explanation: /European.*20%/ },
-		{ id: 0x12, explanation: /INT.*STR.*20%/ },
-		{ id: 0x13, explanation: /take 36% less damage/ }
-	] ) {
+	for (
+		const { id, explanation } of [
+			{ id: 0x11, explanation: /European.*20%/ },
+			{ id: 0x12, explanation: /INT.*STR.*20%/ },
+			{ id: 0x13, explanation: /take 36% less damage/ }
+		]
+	) {
 		const jobs = createParamJobs();
 		jobs.receive( frame( 0x3602, 1, 0xffffffff, 0x7f530000 | id ), 0 );
 		const [cell] = buffBoard( { localGid: 1, vitals: [], paramJobs: jobs.state() }, 1000 );
