@@ -37,10 +37,9 @@ without them leaves those 44 rules waiting.
 ===========================================================================
 """
 import json
-from pathlib import Path
 
 from content import roc_rewards
-from core.atomic_write import write_atomically
+from content import variant_tables
 from core.sro_paths import SCRIPTS_DATA
 
 SOURCE = SCRIPTS_DATA / "god" / "rewards-source.json"
@@ -90,8 +89,8 @@ def project_rewards(source, installed):
 # ================
 # remove_rewards
 # ================
-def remove_rewards(text_root):
-	(Path(text_root) / REWARDS_FILE).unlink(missing_ok=True)
+def remove_rewards(variant):
+	variant_tables.remove_file(variant, REWARDS_FILE)
 
 
 # ================
@@ -100,14 +99,14 @@ def remove_rewards(text_root):
 # Writes god-rewards.txt from the committed evidence, or removes it when
 # no rule has its items. Returns the marker's summary.
 # ================
-def add_rewards(text_root):
+def add_rewards(variant):
 	source = json.loads(SOURCE.read_text(encoding="utf-8"))
-	installed = roc_rewards.installed_items(Path(text_root))
+	installed = roc_rewards.installed_items(variant)
 	rules, waiting = project_rewards(source, installed)
 	if not rules["Fixed"] and not rules["Random"]:
-		remove_rewards(text_root)
+		remove_rewards(variant)
 	else:
-		write_atomically(Path(text_root) / REWARDS_FILE, (json.dumps(rules) + "\n").encode())
+		variant.write(variant_tables.text_path(REWARDS_FILE), (json.dumps(rules) + "\n").encode())
 	return {"fixed": len(rules["Fixed"]), "random": len(rules["Random"]),
 		"members": sum(len(members) for members in rules["Groups"].values()), "waiting": waiting,
 		"sourceSHA256": source["sha256"]}

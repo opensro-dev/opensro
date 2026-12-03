@@ -99,10 +99,10 @@ def project_population(spec, rows, worlds):
 # row and it writes no second one (hunting2's rule). Every other spec
 # stages them all, and stage_kinds refuses a standing kind by name.
 # ================
-def staged_refs(spec, text_root, refs):
+def staged_refs(spec, variant, refs):
 	if not spec.place_standing:
 		return refs
-	standing = {row[2] for row in cap110.tree_characters(text_root, spec.character_shard) if len(row) > 2}
+	standing = {row[2] for row in cap110.tree_characters(variant, spec.character_shard) if len(row) > 2}
 	return {code: row for code, row in refs.items() if code not in standing}
 
 

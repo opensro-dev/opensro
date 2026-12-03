@@ -35,10 +35,9 @@ the same checks as the backup's.
 ===========================================================================
 """
 import json
-from pathlib import Path
 
-from vsro import import_vsro_alexandria as tables
-from core.atomic_write import write_atomically
+from content import later_tables
+from content import variant_tables
 from core.sro_paths import SCRIPTS_DATA
 
 SOURCE = SCRIPTS_DATA / "roc" / "rewards-source.json"
@@ -50,6 +49,8 @@ TROPHIES_FORMAT = "opensro-roc-trophies-source-v1"
 # The pinned ISRO-R shard backup the trophy evidence was read from.
 TROPHIES_SHA256 = "89c6835f8e51b1a75950242c89cf3ad639ea7d50a22191a90632cca333664a45"
 REWARDS_FILE = "roc-rewards.txt"
+# The item index installed_items reads.
+ITEM_INDEX = "itemdata.txt"
 REWARDS_VERSION = 1
 # Source groups are offset into a range neither the native groups nor
 # cap110's (1000000 up) use, so a Roc group can join neither.
@@ -65,17 +66,9 @@ NO_RENT = ("", "xxx")
 #
 # {codename: row} of every item the variant's manifest lists.
 # ================
-def installed_items(text_root):
-	manifest = [row[0].strip() for row in tables.table_rows((text_root / "itemdata.txt").read_bytes()) if row]
-	installed = {}
-	for name in manifest:
-		path = text_root / name.lower()
-		if not path.exists():
-			path = text_root / name
-		for row in tables.table_rows(path.read_bytes()):
-			if len(row) > TYPE_SECOND and row[0] == "1":
-				installed[row[CODENAME]] = row
-	return installed
+def installed_items(variant):
+	return {row[CODENAME]: row for row in later_tables.Archive.game(variant).rows(ITEM_INDEX)
+		if len(row) > TYPE_SECOND and row[0] == "1"}
 
 
 # ================
@@ -161,8 +154,8 @@ def project_trophies(source, installed):
 # ================
 # remove_rewards
 # ================
-def remove_rewards(text_root):
-	(text_root / REWARDS_FILE).unlink(missing_ok=True)
+def remove_rewards(variant):
+	variant_tables.remove_file(variant, REWARDS_FILE)
 
 
 # ================
@@ -171,17 +164,17 @@ def remove_rewards(text_root):
 # Writes roc-rewards.txt from the committed evidence, or removes it when
 # no rule has its items. Returns the marker's summary.
 # ================
-def add_rewards(text_root):
+def add_rewards(variant):
 	source = json.loads(SOURCE.read_text(encoding="utf-8"))
-	installed = installed_items(text_root)
+	installed = installed_items(variant)
 	rules, waiting = project_rewards(source, installed)
 	trophies_source = json.loads(TROPHIES_SOURCE.read_text(encoding="utf-8"))
 	trophies, waiting_trophies = project_trophies(trophies_source, installed)
 	rules["Fixed"].extend(trophies)
 	if not rules["Fixed"] and not rules["Random"]:
-		remove_rewards(text_root)
+		remove_rewards(variant)
 	else:
-		write_atomically(text_root / REWARDS_FILE, (json.dumps(rules) + "\n").encode())
+		variant.write(variant_tables.text_path(REWARDS_FILE), (json.dumps(rules) + "\n").encode())
 	return {"fixed": len(rules["Fixed"]), "random": len(rules["Random"]),
 		"members": sum(len(members) for members in rules["Groups"].values()), "waiting": waiting,
 		"trophies": len(trophies), "waitingTrophies": waiting_trophies,

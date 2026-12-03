@@ -13,12 +13,11 @@ test_roc_rewards.py - the Roc kinds' database rewards joined to a variant (#3399
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import copy
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
 from content import roc_rewards as rewards
 from test_hunting2_import import utf16
@@ -127,20 +126,19 @@ class RocRewardsTest(unittest.TestCase):
 	# test_add_rewards_writes_only_what_it_keeps
 	# ================
 	def test_add_rewards_writes_only_what_it_keeps(self):
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
-			(text_root / "itemdata.txt").write_bytes(later_fixtures.index("itemdata_5000.txt", "itemdata_110000.txt"))
-			(text_root / "itemdata_5000.txt").write_bytes(utf16([item_row(7, "ITEM_ETC_NATIVE", ("3", "3", "1", "1"))]))
-			(text_root / "itemdata_110000.txt").write_bytes(utf16([item_row(8, BLADE)]))
-			summary = rewards.add_rewards(text_root)
-			written = json.loads((text_root / rewards.REWARDS_FILE).read_text(encoding="utf-8"))
-			self.assertEqual(summary["random"], 8)
-			self.assertEqual(written["Version"], rewards.REWARDS_VERSION)
-			self.assertEqual({member["Codename"] for listed in written["Groups"].values() for member in listed}, {BLADE})
-			(text_root / "itemdata_110000.txt").write_bytes(utf16([]))
-			summary = rewards.add_rewards(text_root)
-			self.assertEqual((summary["fixed"], summary["random"]), (0, 0))
-			self.assertFalse((text_root / rewards.REWARDS_FILE).exists())
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(pk2_fixture.text_path("itemdata.txt"), later_fixtures.index("itemdata_5000.txt", "itemdata_110000.txt"))
+		variant.write(pk2_fixture.text_path("itemdata_5000.txt"), utf16([item_row(7, "ITEM_ETC_NATIVE", ("3", "3", "1", "1"))]))
+		variant.write(pk2_fixture.text_path("itemdata_110000.txt"), utf16([item_row(8, BLADE)]))
+		summary = rewards.add_rewards(variant)
+		written = json.loads(variant.read(pk2_fixture.text_path(rewards.REWARDS_FILE)).decode("utf-8"))
+		self.assertEqual(summary["random"], 8)
+		self.assertEqual(written["Version"], rewards.REWARDS_VERSION)
+		self.assertEqual({member["Codename"] for listed in written["Groups"].values() for member in listed}, {BLADE})
+		variant.write(pk2_fixture.text_path("itemdata_110000.txt"), utf16([]))
+		summary = rewards.add_rewards(variant)
+		self.assertEqual((summary["fixed"], summary["random"]), (0, 0))
+		self.assertFalse(variant.exists(pk2_fixture.text_path(rewards.REWARDS_FILE)))
 
 	# ================
 	# trophy_evidence
@@ -190,20 +188,19 @@ class RocRewardsTest(unittest.TestCase):
 	# test_add_rewards_joins_the_trophies
 	# ================
 	def test_add_rewards_joins_the_trophies(self):
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
-			trophies = [item_row(20 + n, f"ITEM_QNO_RM_ARCHEMY_{n}", ("3", "3", "13", "1")) for n in range(1, 9)]
-			later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_25000.txt": trophies})
-			summary = rewards.add_rewards(text_root)
-			self.assertEqual((summary["trophies"], summary["waitingTrophies"]), (8, []))
-			written = json.loads((text_root / rewards.REWARDS_FILE).read_text(encoding="utf-8"))
-			self.assertEqual({rule["Item"] for rule in written["Fixed"]},
-				{f"ITEM_QNO_RM_ARCHEMY_{n}" for n in range(1, 9)})
-			self.assertEqual(summary["trophiesSourceSHA256"], rewards.TROPHIES_SHA256)
-			(text_root / "itemdata_25000.txt").write_bytes(utf16([]))
-			summary = rewards.add_rewards(text_root)
-			self.assertEqual(summary["trophies"], 0)
-			self.assertFalse((text_root / rewards.REWARDS_FILE).exists())
+		variant = pk2_fixture.scratch_variant(self)
+		trophies = [item_row(20 + n, f"ITEM_QNO_RM_ARCHEMY_{n}", ("3", "3", "13", "1")) for n in range(1, 9)]
+		pk2_fixture.lay_tables(variant, later_fixtures.sharded("itemdata.txt", {"itemdata_25000.txt": trophies}))
+		summary = rewards.add_rewards(variant)
+		self.assertEqual((summary["trophies"], summary["waitingTrophies"]), (8, []))
+		written = json.loads(variant.read(pk2_fixture.text_path(rewards.REWARDS_FILE)).decode("utf-8"))
+		self.assertEqual({rule["Item"] for rule in written["Fixed"]},
+			{f"ITEM_QNO_RM_ARCHEMY_{n}" for n in range(1, 9)})
+		self.assertEqual(summary["trophiesSourceSHA256"], rewards.TROPHIES_SHA256)
+		variant.write(pk2_fixture.text_path("itemdata_25000.txt"), utf16([]))
+		summary = rewards.add_rewards(variant)
+		self.assertEqual(summary["trophies"], 0)
+		self.assertFalse(variant.exists(pk2_fixture.text_path(rewards.REWARDS_FILE)))
 
 
 if __name__ == "__main__":

@@ -9,14 +9,15 @@ precedence, the service-column offset and the unknown-animation-state refusal.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 from content import later_tables
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
 from cap110 import cap110_skill_effects as effects
+
+# The variant's effect table, by game path.
+EFFECT_TABLE = pk2_fixture.text_path(effects.SKILL_EFFECT_TABLE)
 
 NATIVE = (
 	"#section\tskillaniset2\t\t\t\r\n"
@@ -186,28 +187,26 @@ class StageTests(unittest.TestCase):
 	# test_stages_join_with_their_skill_and_leave_byte_for_byte
 	# ================
 	def test_stages_join_with_their_skill_and_leave_byte_for_byte(self):
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			path = root / effects.SKILL_EFFECT_TABLE
-			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
-			stage = effects.LaterEffects(root, LATER_TEXT, {"SKILL_A", "SKILL_C"}, lambda code: code == "MOB_NEW",
-				{"MOB_NEW"}, {})
-			marker = effects.stage_later_effects(stage)
-			text = path.read_bytes().decode("utf-16")
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(EFFECT_TABLE, b"\xff\xfe" + TREE.encode("utf-16-le"))
+		stage = effects.LaterEffects(variant, LATER_TEXT, {"SKILL_A", "SKILL_C"}, lambda code: code == "MOB_NEW",
+			{"MOB_NEW"}, {})
+		marker = effects.stage_later_effects(stage)
+		text = variant.read(EFFECT_TABLE).decode("utf-16")
 
-			self.assertEqual(marker["effectBases"], ["SKILL_C"])
-			self.assertEqual(marker["characterInfo"], ["MOB_NEW"])
-			self.assertIn("skill_c_ready.efp", text)
-			# Native wins: a native skill keeps its own set and gains no stages.
-			self.assertNotIn("later_a.efp", text)
-			self.assertNotIn("\tlater\t", text)
-			# The 16-wide VSRO row joins, cut to the native record.
-			info = [line for line in text.split("\r\n") if line.startswith("MOB_NEW")]
-			self.assertEqual(len(info), 1)
-			self.assertEqual(len(info[0].split("\t")), 13)
+		self.assertEqual(marker["effectBases"], ["SKILL_C"])
+		self.assertEqual(marker["characterInfo"], ["MOB_NEW"])
+		self.assertIn("skill_c_ready.efp", text)
+		# Native wins: a native skill keeps its own set and gains no stages.
+		self.assertNotIn("later_a.efp", text)
+		self.assertNotIn("\tlater\t", text)
+		# The 16-wide VSRO row joins, cut to the native record.
+		info = [line for line in text.split("\r\n") if line.startswith("MOB_NEW")]
+		self.assertEqual(len(info), 1)
+		self.assertEqual(len(info[0].split("\t")), 13)
 
-			effects.reap_later_effects(root, marker)
-			self.assertEqual(path.read_bytes().decode("utf-16"), TREE)
+		effects.reap_later_effects(variant, marker)
+		self.assertEqual(variant.read(EFFECT_TABLE).decode("utf-16"), TREE)
 
 	# ================
 	# test_a_staged_kind_outside_the_info_prefixes_gets_its_row
@@ -219,22 +218,20 @@ class StageTests(unittest.TestCase):
 	# The staged kind's row joins anyway, and a rerun keeps it.
 	# ================
 	def test_a_staged_kind_outside_the_info_prefixes_gets_its_row(self):
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			path = root / effects.SKILL_EFFECT_TABLE
-			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
-			nothing_claimed = lambda code: False
-			marker = effects.stage_later_effects(
-				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
-			self.assertEqual(marker["characterInfo"], ["MOB_NEW"])
-			text = path.read_bytes().decode("utf-16")
-			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(EFFECT_TABLE, b"\xff\xfe" + TREE.encode("utf-16-le"))
+		nothing_claimed = lambda code: False
+		marker = effects.stage_later_effects(
+			effects.LaterEffects(variant, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
+		self.assertEqual(marker["characterInfo"], ["MOB_NEW"])
+		text = variant.read(EFFECT_TABLE).decode("utf-16")
+		self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
 
-			rerun = effects.stage_later_effects(
-				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, marker))
-			self.assertEqual(rerun["characterInfo"], ["MOB_NEW"])
-			text = path.read_bytes().decode("utf-16")
-			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+		rerun = effects.stage_later_effects(
+			effects.LaterEffects(variant, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, marker))
+		self.assertEqual(rerun["characterInfo"], ["MOB_NEW"])
+		text = variant.read(EFFECT_TABLE).decode("utf-16")
+		self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
 
 	# ================
 	# test_a_claimed_row_another_layer_wrote_stays_that_layers
@@ -244,20 +241,18 @@ class StageTests(unittest.TestCase):
 	# B's reap (its off path) deletes a row A still holds (#5134 review).
 	# ================
 	def test_a_claimed_row_another_layer_wrote_stays_that_layers(self):
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			path = root / effects.SKILL_EFFECT_TABLE
-			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
-			nothing_claimed = lambda code: False
-			first = effects.stage_later_effects(
-				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
-			self.assertEqual(first["characterInfo"], ["MOB_NEW"])
-			claims_new = lambda code: code == "MOB_NEW"
-			second = effects.stage_later_effects(
-				effects.LaterEffects(root, LATER_TEXT, set(), claims_new, set(), {}))
-			self.assertEqual(second["characterInfo"], [])
-			text = path.read_bytes().decode("utf-16")
-			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(EFFECT_TABLE, b"\xff\xfe" + TREE.encode("utf-16-le"))
+		nothing_claimed = lambda code: False
+		first = effects.stage_later_effects(
+			effects.LaterEffects(variant, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
+		self.assertEqual(first["characterInfo"], ["MOB_NEW"])
+		claims_new = lambda code: code == "MOB_NEW"
+		second = effects.stage_later_effects(
+			effects.LaterEffects(variant, LATER_TEXT, set(), claims_new, set(), {}))
+		self.assertEqual(second["characterInfo"], [])
+		text = variant.read(EFFECT_TABLE).decode("utf-16")
+		self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
 
 	# ================
 	# test_the_native_placeholder_of_a_staged_base_stays
@@ -288,27 +283,25 @@ class StageTests(unittest.TestCase):
 		homolog = TREE + "\t".join(staged("SKILL_PX_A", "MOV_UP")[1].split("\t")) + "\r\n"
 		self.assertEqual(effects.unplayable_bases({"skilleffectset": [staged("SKILL_PX_B", "MOV_PIERCE")]}, homolog), {})
 
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			(root / effects.SKILL_EFFECT_TABLE).write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
-			# Two damage stages in one phase: the skill keeps nothing.
-			cells = stage_row("SKILL_C", "HIT", "x.efp", "TRUE").split("\t")
-			cells[3] = "1"
-			twin = "\t".join(cells)
-			later = LATER_TEXT + twin + "\r\n" + twin + "\r\n"
-			marker = effects.stage_later_effects(effects.LaterEffects(root, later, {"SKILL_C"}, lambda code: False, set(), {}))
-			self.assertEqual(marker["unplayableSkills"], {"SKILL_C": ["two damage events in phase 1"]})
-			self.assertEqual(marker["effectBases"], [])
-			self.assertEqual((root / effects.SKILL_EFFECT_TABLE).read_bytes().decode("utf-16"), TREE)
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(EFFECT_TABLE, b"\xff\xfe" + TREE.encode("utf-16-le"))
+		# Two damage stages in one phase: the skill keeps nothing.
+		cells = stage_row("SKILL_C", "HIT", "x.efp", "TRUE").split("\t")
+		cells[3] = "1"
+		twin = "\t".join(cells)
+		later = LATER_TEXT + twin + "\r\n" + twin + "\r\n"
+		marker = effects.stage_later_effects(effects.LaterEffects(variant, later, {"SKILL_C"}, lambda code: False, set(), {}))
+		self.assertEqual(marker["unplayableSkills"], {"SKILL_C": ["two damage events in phase 1"]})
+		self.assertEqual(marker["effectBases"], [])
+		self.assertEqual(variant.read(EFFECT_TABLE).decode("utf-16"), TREE)
 
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			(root / effects.SKILL_EFFECT_TABLE).write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
-			# A motion the client lacks joins: the client drops that token.
-			later = LATER_TEXT.replace("1\tnew\tSKILL_C\tANI_SKILL_1", "1\tnew\tSKILL_C\tANI_ATTACK12")
-			marker = effects.stage_later_effects(effects.LaterEffects(root, later, {"SKILL_C"}, lambda code: False, set(), {}))
-			self.assertNotIn("unplayableSkills", marker)
-			self.assertIn("ANI_ATTACK12", (root / effects.SKILL_EFFECT_TABLE).read_bytes().decode("utf-16"))
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(EFFECT_TABLE, b"\xff\xfe" + TREE.encode("utf-16-le"))
+		# A motion the client lacks joins: the client drops that token.
+		later = LATER_TEXT.replace("1\tnew\tSKILL_C\tANI_SKILL_1", "1\tnew\tSKILL_C\tANI_ATTACK12")
+		marker = effects.stage_later_effects(effects.LaterEffects(variant, later, {"SKILL_C"}, lambda code: False, set(), {}))
+		self.assertNotIn("unplayableSkills", marker)
+		self.assertIn("ANI_ATTACK12", variant.read(EFFECT_TABLE).decode("utf-16"))
 
 	# ================
 	# test_the_rows_name_their_stage_files

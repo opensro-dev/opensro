@@ -24,12 +24,11 @@ from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
-from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
 from content import later_items_import as item_assets
+from content import variant_tables
 from core.atomic_write import write_atomically
-from core.sro_paths import SCRIPTS_DATA, trees_overlap
+from core.sro_paths import SCRIPTS_DATA
 from core import build_env
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
@@ -42,7 +41,11 @@ CHARACTER_SHARD = "characterdata_380000.txt"
 SKILL_SHARD = "skilldata_380000.txt"
 ITEM_SHARD = "itemdata_380000.txt"
 REWARDS_FILE = "temple-entry-rewards.txt"
-TEXT_ROOT = later_world_import.TEXT_ROOT
+# The tables and files the import lays.
+ITEM_INDEX = "itemdata.txt"
+NAME_TABLE = "textdataname.txt"
+UI_TABLE = "textuisystem.txt"
+TACTICS_FILE = "temple-entry-tactics.txt"
 SOURCE = SCRIPTS_DATA / "temple-entry-source.json"
 HOLE_TYPE = ["3", "3", "12", "7"]
 # The later client's own text for the Hole's instance-world refusal (result
@@ -99,25 +102,22 @@ def select_holes(rows):
 # ================
 # remove_items
 # ================
-def remove_items(output, prior):
-	text_root = output / TEXT_ROOT
-	(text_root / ITEM_SHARD).unlink(missing_ok=True)
-	(text_root / REWARDS_FILE).unlink(missing_ok=True)
-	(text_root / "temple-entry-tactics.txt").unlink(missing_ok=True)
-	cap110.unlist_shard(text_root, "itemdata.txt", ITEM_SHARD)
-	nasrun.strip_texts(text_root / "textdataname.txt", set(prior.get("texts", [])))
-	nasrun.strip_texts(text_root / "textuisystem.txt", set(prior.get("uiTexts", [])))
-	item_assets.remove_assets(output, prior.get("assets", []))
+def remove_items(variant, prior):
+	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	variant_tables.remove_file(variant, REWARDS_FILE)
+	variant_tables.remove_file(variant, TACTICS_FILE)
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 
 
 # ================
 # stage_holes
 # ================
-def stage_holes(read, archives, native, output, prior):
-	text_root = output / TEXT_ROOT
+def stage_holes(read, archives, variant, prior):
 	rows = select_holes(shared.read_item_tables(read))
-	shared.refuse_standing_items(text_root, ITEM_SHARD, HOLES, "Dimension Hole")
-	occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+	shared.refuse_standing_items(variant, ITEM_SHARD, HOLES, "Dimension Hole")
+	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, HOLES, prior.get("items", {}))
 	staged = []
 	for source in rows:
@@ -126,21 +126,20 @@ def stage_holes(read, archives, native, output, prior):
 		row[items.PLACEHOLDER_NAME] = items.UNUSED
 		staged.append(row)
 	texts = [row for name in item_assets.LATER_TEXT_TABLES for row in avatars.later_text_rows(read, name)]
-	name_path = text_root / "textdataname.txt"
-	base = name_path.read_bytes()
+	name_path = variant_tables.text_path(NAME_TABLE)
+	base = variant.read(name_path)
 	merged, absent = items.merge_texts(base, texts, staged)
 	known = {row[1] for row in tables.table_rows(base) if len(row) > 1}
 	added = sorted({row[1] for row in tables.table_rows(merged) if len(row) > 1} - known)
-	assets = shared.copy_asset_closure(staged, native, output, archives, worn=False)
-	write_atomically(text_root / ITEM_SHARD, cap110.encode_rows(staged))
-	write_atomically(name_path, merged)
-	ui_path = text_root / "textuisystem.txt"
-	ui_base = ui_path.read_bytes() if ui_path.exists() else (native / TEXT_ROOT / "textuisystem.txt").read_bytes()
-	ui, ui_added = items.merge_ui_texts(ui_base, read.rows("textuisystem.txt"), UI_SYMBOLS)
+	assets = shared.copy_asset_closure(staged, variant, archives, worn=False)
+	variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(staged))
+	variant.write(name_path, merged)
+	ui_path = variant_tables.text_path(UI_TABLE)
+	ui, ui_added = items.merge_ui_texts(variant.read(ui_path), read.rows(UI_TABLE), UI_SYMBOLS)
 	if not UI_SYMBOLS.issubset({row[1] for row in tables.table_rows(ui) if len(row) > 1}):
 		raise ValueError("missing Dimension Hole instance-refusal text")
-	write_atomically(ui_path, ui)
-	cap110.list_shard(text_root, "itemdata.txt", ITEM_SHARD)
+	variant.write(ui_path, ui)
+	variant_tables.list_shard(variant, ITEM_INDEX, ITEM_SHARD)
 	return {"items": allocated, "texts": added, "uiTexts": ui_added, "absentDescriptions": absent, "assets": assets}
 
 
@@ -148,41 +147,45 @@ def stage_holes(read, archives, native, output, prior):
 # add_temple_entry
 # ================
 def add_temple_entry(vsro_root, native, output, env=None):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("Forgotten World entry output must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return stage_temple_entry(vsro_root, variant, env)
+
+
+# ================
+# stage_temple_entry
+# ================
+def stage_temple_entry(vsro_root, variant, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
 	if not enabled(env):
-		remove_items(output, prior)
-		later_world_import.reap_monsters(SPEC, output, prior)
+		remove_items(variant, prior)
+		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False}
 	god_import.require_entry_pairing(env)
 	if not vsro_root:
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
 	# Rebuild texts from the preceding layers, retaining marker-owned ids.
-	nasrun.strip_texts(text_root / "textdataname.txt", set(prior.get("texts", [])))
-	nasrun.strip_texts(text_root / "textuisystem.txt", set(prior.get("uiTexts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	with ExitStack() as stack:
 		archives, hashes = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
 		read = later_tables.Archive.media(media, index)
 		refs = select_kinds(later_tables.characters(read))
-		staged = later_world_import.stage_kinds("Forgotten World pillars", read, refs, text_root, prior,
+		staged = later_world_import.stage_kinds("Forgotten World pillars", read, refs, variant, prior,
 			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in KINDS)
-		holes = stage_holes(read, archives, native, output, prior)
+		holes = stage_holes(read, archives, variant, prior)
 		# Models join the same resource closure as ordinary later monsters.
 		model_assets = shared.copy_resource_closure(
 			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
-			native, output, archives, posture=shared.WALK_EVERYTHING)
-
+			variant, archives, posture=shared.WALK_EVERYTHING)
 	evidence = json.loads(SOURCE.read_text(encoding="utf-8"))
 	rewards = {"Version": 1, "Fixed": evidence["fixed"], "Random": [], "Groups": {}}
-	write_atomically(text_root / REWARDS_FILE, (json.dumps(rewards) + "\n").encode())
-	write_atomically(text_root / "temple-entry-tactics.txt", (json.dumps(evidence["tactics"]) + "\n").encode())
+	variant.write(variant_tables.text_path(REWARDS_FILE), (json.dumps(rewards) + "\n").encode())
+	variant.write(variant_tables.text_path(TACTICS_FILE), (json.dumps(evidence["tactics"]) + "\n").encode())
 	summary = {"enabled": True, **staged, **holes, "assets": holes["assets"] + model_assets,
 		"archiveHashes": hashes, "sourceSHA256": evidence["sourceSHA256"]}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
+

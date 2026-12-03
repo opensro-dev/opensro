@@ -96,7 +96,79 @@ class GameTreeTests(unittest.TestCase):
 			game_tree.split_game_path("Music/title.ogg")
 		with self.assertRaisesRegex(ValueError, "Not a game path"):
 			game_tree.split_game_path("Media")
+		# A marker's path never climbs out of its archive or its overlay.
+		for climbing in ("Map/../../native/keep.txt", "Data/./res/a.bsr", "Media/icon//a.ddj"):
+			with self.assertRaisesRegex(ValueError, "leaves its folder"):
+				game_tree.split_game_path(climbing)
 		self.assertEqual(game_tree.split_game_path("data/", folder=True), ("Data", ""))
+
+
+# ================
+# VariantTreeTests
+# ================
+class VariantTreeTests(unittest.TestCase):
+
+	def variant(self, own=None):
+		"""A variant over a scratch Media.pk2 holding own ({relative under root: bytes})."""
+		root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		(root / "Media.pk2").write_bytes(sample_archive())
+		for relative, data in (own or {}).items():
+			target = root / "variant" / relative
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_bytes(data)
+		tree = game_tree.VariantTree(root / "variant", root)
+		self.addCleanup(tree.close)
+		return tree
+
+	def test_a_file_the_variant_never_wrote_reads_the_archive(self):
+		tree = self.variant()
+		self.assertEqual(tree.read("Media/readme.txt"), b"hello")
+		self.assertIsNone(tree.laid_file("Media/readme.txt"))
+
+	def test_a_write_lands_under_the_case_the_archive_stores(self):
+		tree = self.variant()
+		target = tree.write("MEDIA/readme.txt", b"changed")
+		# Compared as text: the folder's own comparison may ignore case.
+		self.assertEqual(target.relative_to(tree.root).as_posix(), "Media_extracted/Readme.TXT")
+		self.assertEqual(tree.read("Media/README.txt"), b"changed")
+		self.assertEqual(tree.native.read("Media/readme.txt"), b"hello")
+
+	def test_a_write_replaces_the_variants_own_file_where_it_lies(self):
+		tree = self.variant({"Media_extracted/Added.TXT": b"first"})
+		target = tree.write("Media/added.txt", b"second")
+		self.assertEqual(target.relative_to(tree.root).as_posix(), "Media_extracted/Added.TXT")
+		self.assertEqual(tree.files("Media"), [
+			"Media/Added.TXT", "Media/nested/deep.bin", "Media/Readme.TXT", "Media/텍스쳐/검.ddj"])
+
+	def test_removing_the_variants_file_reads_the_archive_again(self):
+		tree = self.variant()
+		tree.write("Media/readme.txt", b"changed")
+		tree.remove("Media/readme.txt")
+		self.assertEqual(tree.read("Media/readme.txt"), b"hello")
+		tree.write("Media/new.txt", b"new")
+		tree.remove("Media/new.txt")
+		self.assertFalse(tree.exists("Media/new.txt"))
+
+	def test_a_file_only_the_archive_holds_cannot_be_removed(self):
+		with self.assertRaisesRegex(ValueError, "shipped by the native archive"):
+			self.variant().remove("Media/readme.txt")
+
+	# ================
+	# test_dropping_puts_native_bytes_back_and_the_rest_leaves
+	#
+	# A reap takes a step's change back: a path the native archive holds
+	# (a replaced sector) reads its native bytes again; a file only the
+	# step added leaves; a path nobody laid is quiet.
+	# ================
+	def test_dropping_puts_native_bytes_back_and_the_rest_leaves(self):
+		tree = self.variant()
+		tree.write("Media/readme.txt", b"changed")
+		tree.write("Media/added.txt", b"added")
+		for game_path in ("Media/readme.txt", "Media/added.txt", "Media/never.txt"):
+			tree.drop(game_path)
+		self.assertEqual(tree.read("Media/readme.txt"), b"hello")
+		self.assertFalse(tree.exists("Media/added.txt"))
+		self.assertFalse(tree.exists("Media/never.txt"))
 
 
 if __name__ == "__main__":

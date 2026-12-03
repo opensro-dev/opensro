@@ -13,6 +13,7 @@ character, skill and item tables.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import importlib
 import os
 import re
@@ -124,8 +125,8 @@ class TestShardBands(unittest.TestCase):
 		# touch what Arabia just staged.
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
-			text_root = out / muhan.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(out)
 			text_root.mkdir(parents=True)
 			(text_root / arabia.CHARACTER_SHARD).write_bytes(b"arabia kinds")
 			(text_root / arabia.SKILL_SHARD).write_bytes(b"arabia skills")
@@ -146,8 +147,8 @@ class TestShardBands(unittest.TestCase):
 		# client's root is cleared too (#5006).
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
-			text_root = out / winter.later_world_import.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(out)
 			text_root.mkdir(parents=True)
 			(text_root / muhan.CHARACTER_SHARD).write_bytes(b"muhan kinds")
 			(text_root / muhan.SKILL_SHARD).write_bytes(b"muhan skills")

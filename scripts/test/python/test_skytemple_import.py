@@ -4,6 +4,8 @@ test_skytemple_import.py - the Sky Temple import's admission and build rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
+from content import later_sectors
 from content import later_tables
 import later_fixtures
 import json
@@ -247,11 +249,11 @@ class SkytempleHelpersTest(unittest.TestCase):
 	# ================
 	def test_o2_round_trip(self):
 		data = placement_o2(777)
-		self.assertEqual(sky.o2_object_ids(data), {777})
-		patched = sky.patch_o2_objects(data, {777: 901})
-		self.assertEqual(sky.o2_object_ids(patched), {901})
+		self.assertEqual(later_sectors.o2_object_ids(data), {777})
+		patched = later_sectors.patch_o2_objects(data, {777: 901})
+		self.assertEqual(later_sectors.o2_object_ids(patched), {901})
 		with self.assertRaisesRegex(ValueError, "parsed"):
-			sky.o2_object_ids(data + b"x")
+			later_sectors.o2_object_ids(data + b"x")
 
 	# ================
 	# test_nvm_round_trip
@@ -262,18 +264,18 @@ class SkytempleHelpersTest(unittest.TestCase):
 	# ================
 	def test_nvm_round_trip(self):
 		data = region_navmesh((777, 2), 778)
-		self.assertEqual(sky.nvm_object_ids(data), {777, 778})
-		patched = sky.patch_nvm_objects(data, {777: 901})
-		self.assertEqual(sky.nvm_object_ids(patched), {901, 778})
+		self.assertEqual(later_sectors.nvm_object_ids(data), {777, 778})
+		patched = later_sectors.patch_nvm_objects(data, {777: 901})
+		self.assertEqual(later_sectors.nvm_object_ids(patched), {901, 778})
 		self.assertEqual(len(patched), len(data))
 		# Signature and count, then the first object's u32 id: every byte
 		# outside that id, its link edges and the second object included, stays.
 		self.assertEqual(patched[:14] + patched[18:], data[:14] + data[18:])
-		self.assertIs(sky.patch_nvm_objects(data, {}), data)
+		self.assertIs(later_sectors.patch_nvm_objects(data, {}), data)
 		with self.assertRaisesRegex(ValueError, "not a JMXVNVM"):
-			sky.patch_nvm_objects(b"nvm", {})
+			later_sectors.patch_nvm_objects(b"nvm", {})
 		with self.assertRaisesRegex(ValueError, "runs past"):
-			sky.nvm_object_ids(data[:30])
+			later_sectors.nvm_object_ids(data[:30])
 
 	# ================
 	# test_object_catalog_remap
@@ -281,13 +283,13 @@ class SkytempleHelpersTest(unittest.TestCase):
 	def test_object_catalog_remap(self):
 		current = 'hdr\n2\n00777 0 "res\\native\\other.bsr"\n00900 0 "res\\native\\far.bsr"\n'.encode("cp949")
 		later = 'hdr\n2\n00777 0 "res\\skytemple\\obj777.bsr"\n00800 0 "res\\skytemple\\new.bsr"\n'.encode("cp949")
-		merged_raw, remap = sky.merge_object_catalog_remap(current, later, {777})
+		merged_raw, remap = later_sectors.merge_object_catalog_remap(current, later, {777})
 		merged = tables.object_catalog(merged_raw)
 		self.assertEqual(remap, {777: 901})
 		self.assertEqual(merged[901][1], "res\\skytemple\\obj777.bsr")
 		self.assertEqual(merged[800][1], "res\\skytemple\\new.bsr")
 		self.assertEqual(merged[777][1], "res\\native\\other.bsr")
-		_, no_remap = sky.merge_object_catalog_remap(current, later, set())
+		_, no_remap = later_sectors.merge_object_catalog_remap(current, later, set())
 		self.assertEqual(no_remap, {})
 
 	# ================
@@ -400,7 +402,7 @@ class FakeClosure:
 	def __init__(self):
 		self.seeds = None
 
-	def __call__(self, seeds, archives, native, output):
+	def __call__(self, seeds, archives, variant):
 		self.seeds = set(seeds)
 		return {"files": [], "missingSounds": [], "missingEffects": []}
 
@@ -411,12 +413,22 @@ class FakeClosure:
 # A native extracted root, a variant output root and a v1.696 source
 # root in tmp, small but complete. Returns (base, native, output, source).
 # ================
+# lay_native
+#
+# One native textdata table, as the native client's archive holds it.
+# ================
+def lay_native(files, name, rows):
+	files[pk2_fixture.text_path(name)] = utf16(rows)
+
+
+# ================
 def build_trees(base):
 	native, output, source = base / "native", base / "output", base / "source"
-	text = sky.TEXT_ROOT
+	text = pk2_fixture.VARIANT_TEXT
+	native_files = {}
 	native_buildings = [["1", "2094", "STORE_CH_GATE"] + ["0"] * 38 + ["25000", "0", "1254", "-6", "1374"] + ["0"] * 12]
-	write_table(native / text, "teleportbuilding.txt", native_buildings)
-	write_table(native / text, "teleportdata.txt",
+	lay_native(native_files, "teleportbuilding.txt", native_buildings)
+	lay_native(native_files, "teleportdata.txt",
 		[["1", "1", "GATE_CH", "2094", "SN_ZONE_CH", "25000", "969", "0", "1369", "0", "0", "0", "1"]])
 
 	write_table(output / text, "characterdata_5000.txt", [[str(v) for v in range(120)]])
@@ -481,6 +493,7 @@ def build_trees(base):
 	data_files = {f"navmesh/nv_{region_id(x, y):04x}.nvm": region_navmesh() for _letter, x, y in sectors()}
 	(source / "Data.pk2").write_bytes(data_archive(data_files))
 	(source / "Particles.pk2").write_bytes(data_archive({}))
+	pk2_fixture.native_client(native, native_files)
 	return native, output, source
 
 
@@ -501,7 +514,7 @@ class SkytempleImportTest(unittest.TestCase):
 	def test_on_then_off(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source = build_trees(Path(tmp))
-			text = output / sky.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			closure = FakeClosure()
 			with mock.patch.dict(os.environ, {sky.FLAG: "1"}):
 				summary = sky.add_skytemple(native, output, source, closure)
@@ -538,7 +551,7 @@ class SkytempleImportTest(unittest.TestCase):
 			self.assertTrue(any("obj777.bsr" in seed for seed in closure.seeds))
 			terrain = (output / "Map_extracted" / "82" / "217.m").read_bytes()
 			self.assertEqual(tables.terrain_tile_ids(terrain), {6})
-			self.assertEqual(sky.o2_object_ids((output / "Map_extracted" / "82" / "217.o2").read_bytes()), {901})
+			self.assertEqual(later_sectors.o2_object_ids((output / "Map_extracted" / "82" / "217.o2").read_bytes()), {901})
 			mfo = (output / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
 			rid = region_id(217, 82)
 			self.assertTrue(mfo[24 + (rid >> 3)] & (0x80 >> (rid & 7)))
@@ -573,7 +586,7 @@ class SkytempleImportTest(unittest.TestCase):
 	def test_earlier_layer_name_row_survives_the_strip(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source = build_trees(Path(tmp))
-			text = output / sky.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			rows = read_rows(text / "textdataname.txt")
 			rows.append(["1", "SN_MOB_SKYTEMPLE_A_TEST", "x", "", "", "Earlier Beast", "", "", "", "", ""])
 			write_table(text, "textdataname.txt", rows)

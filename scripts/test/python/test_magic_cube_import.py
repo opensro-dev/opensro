@@ -10,6 +10,7 @@ the marker; a native collision or a miscast row refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -70,10 +71,10 @@ class MagicCubeImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / cubes.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows = []
 		identity = 40000
 		for code, capacity, category in cubes.CUBES:
@@ -95,8 +96,9 @@ class MagicCubeImportTest(unittest.TestCase):
 		native_row[0], native_row[1], native_row[2] = "1", str(NATIVE_ID), "ITEM_NATIVE_THING"
 		later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [native_row]})
 		(text_root / cubes.NAME_TABLE).write_bytes(utf16([text_row("SN_ITEM_NATIVE_THING", "Native thing")]))
-		(native / cubes.TEXT_ROOT).mkdir(parents=True)
-		(native / cubes.TEXT_ROOT / cubes.NAME_TABLE).write_bytes(utf16([text_row("SN_ITEM_NATIVE_THING", "Native thing")]))
+		native_files = {}
+		native_files[cubes.NAME_TABLE] = (utf16([text_row("SN_ITEM_NATIVE_THING", "Native thing")]))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return later, native, output, text_root
 
 	# ================
@@ -110,14 +112,12 @@ class MagicCubeImportTest(unittest.TestCase):
 			self.assertIs(source, avatars.V1696_SOURCE)
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			records = []
 			for row in rows:
 				path = "icon/" + row[items.ICON].replace("\\", "/")
-				target = output_root / shared.FOLDERS["Media"] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"Media/{path}", b"icon")
 				records.append({"archive": "Media", "path": path, "source": "later", "sha256": "x"})
 			return records
 
@@ -167,13 +167,13 @@ class MagicCubeImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {cubes.FLAG: "on"})
-			icon = output / shared.FOLDERS["Media"] / summary["assets"][0]["path"]
-			self.assertTrue(icon.exists())
+			icon = "Media/" + summary["assets"][0]["path"]
+			self.assertTrue(pk2_fixture.laid(native, output, icon))
 			self.assertEqual(self.run_import(later, native, output, {cubes.FLAG: ""}), {"enabled": False})
 			self.assertFalse((text_root / cubes.ITEM_SHARD).exists())
 			self.assertFalse((output / cubes.MARKER).exists())
 			self.assertNotIn(cubes.ITEM_SHARD, (text_root / "itemdata.txt").read_bytes().decode("utf-16"))
-			self.assertFalse(icon.exists())
+			self.assertFalse(pk2_fixture.laid(native, output, icon))
 			names = (text_root / cubes.NAME_TABLE).read_bytes().decode("utf-16")
 			self.assertIn("SN_ITEM_NATIVE_THING", names)
 			self.assertNotIn("ITEM_PRE_MALL_MAGIC_CUBE_WEAPON", names)

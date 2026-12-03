@@ -23,8 +23,8 @@ else in scripts/ (#4761).
 A built v1.150 tree is read the same way (#4770): its characterdata,
 itemdata and skilldata are indexes too, and the client loads only the
 shards an index lists, in its order. Archive.tree reads one folder and
-Archive.overlay a build's output over the native extraction; an
-importer leaves its own shard out with rows(..., excluding=), never by
+Archive.game a game tree's textdata (a variant's over the native
+archives); an importer leaves its own shard out with rows(..., excluding=), never by
 globbing <table>_*.txt (the gate refuses that too). A shard the index
 does not list (skilldata_virtual.txt, a reap's leftover) is not read.
 
@@ -34,7 +34,7 @@ import mmap
 from contextlib import contextmanager
 from pathlib import Path
 
-from core import sro_pk2
+from core import game_tree, sro_pk2
 from vsro.import_vsro_alexandria import TEXTDATA, archive_index, decode_table, table_rows
 
 CHARACTER_CODE_COLUMN = 2
@@ -158,37 +158,27 @@ class Archive:
 		return cls(read_file, lambda name: name in files, str(root), files.keys)
 
 	# ================
-	# overlay
+	# game
 	#
-	# A build's textdata: each file the output's copy when a step before
-	# wrote one, else the native extraction's (native_root and
-	# output_root are the two textdata folders). An index is followed
-	# like any other, so the output's index, once a step rewrote it,
-	# names the shards of both trees.
+	# A textdata folder (a game path) read through a game tree: a variant's
+	# tree gives each file the variant's copy when a step before wrote one,
+	# else the native archive's, so an index the variant rewrote names the
+	# shards of both.
 	# ================
 	@classmethod
-	def overlay(cls, native_root, output_root):
-		native_root, output_root = Path(native_root), Path(output_root)
-		native_paths = {sro_pk2.fold_ascii(path.name): path for path in native_root.iterdir() if path.is_file()} \
-			if native_root.is_dir() else {}
-
-		# ================
-		# path_of
-		# ================
-		def path_of(name):
-			written = output_root / name
-			return written if written.is_file() else native_paths.get(name)
+	def game(cls, tree, folder=game_tree.TEXTDATA_FOLDER):
+		files = {sro_pk2.fold_ascii(path.rpartition("/")[2]): path for path in game_tree.child_files(tree, folder)}
 
 		# ================
 		# read_file
 		# ================
 		def read_file(name):
-			path = path_of(name)
+			path = files.get(name)
 			if path is None:
-				raise ValueError(f"the tree has no {name}")
-			return path.read_bytes()
+				raise ValueError(f"{folder} has no {name}")
+			return tree.read(path)
 
-		return cls(read_file, lambda name: path_of(name) is not None, "the built tree")
+		return cls(read_file, lambda name: name in files, folder, files.keys)
 
 	# ================
 	# of

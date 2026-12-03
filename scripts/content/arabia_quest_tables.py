@@ -47,11 +47,12 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_blue_berserk as blue
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core import build_env
 
 MARKER = ".opensro-arabia-quest-tables.json"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-arabia-quest-tables-v1"
 FLAG = "SRO_ARABIA"
 QUEST_CODE = re.compile(r"QNO_AR_")
@@ -431,15 +432,15 @@ def drop_rows(raw, key_column, owned, ended):
 # What a previous on build left: the appended rows of the three tables, and
 # the text (appended lines leave, replaced lines come back).
 # ================
-def remove_owned(text_root, prior):
+def remove_owned(variant, prior):
 	for name, keys in prior.get("rows", {}).items():
-		path = text_root / name
-		if path.exists():
-			write_atomically(path, drop_rows(path.read_bytes(), KEYS[name], set(keys), prior["ended"][name]))
+		game_path = variant_tables.text_path(name)
+		if variant.laid_file(game_path) is not None:
+			variant.write(game_path, drop_rows(variant.read(game_path), KEYS[name], set(keys), prior["ended"][name]))
 	record = prior.get("text")
-	path = text_root / TEXT_FILE
-	if record and path.exists():
-		write_atomically(path, blue.restore_text(path.read_bytes(), set(record["appended"]), record["replaced"]))
+	game_path = variant_tables.text_path(TEXT_FILE)
+	if record and variant.laid_file(game_path) is not None:
+		variant.write(game_path, blue.restore_text(variant.read(game_path), set(record["appended"]), record["replaced"]))
 
 
 # ================
@@ -447,11 +448,10 @@ def remove_owned(text_root, prior):
 #
 # The layer's off path: the marker's record leaves, and so does it.
 # ================
-def remove_quest_tables(output):
-	output = Path(output)
-	marker = output / MARKER
+def remove_quest_tables(variant):
+	marker = variant.root / MARKER
 	if marker.exists():
-		remove_owned(output / TEXT_ROOT, json.loads(marker.read_text(encoding="utf-8")))
+		remove_owned(variant, json.loads(marker.read_text(encoding="utf-8")))
 		marker.unlink()
 
 
@@ -460,44 +460,40 @@ def remove_quest_tables(output):
 #
 # read(name) returns one later textdata table of the v1.696 client (the
 # Arabia layer's reader, over its already-open Media archive, whose
-# sha256 archive_sha is).
+# sha256 archive_sha is); variant is the Arabia layer's tree.
 # ================
-def add_quest_tables(read, archive_sha, output):
-	output = Path(output)
-	text_root, marker = output / TEXT_ROOT, output / MARKER
-	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	if marker.exists():
-		remove_owned(text_root, prior)
-		marker.unlink()
+def add_quest_tables(read, archive_sha, variant):
+	remove_quest_tables(variant)
 	quests = read.rows(QUEST_TABLE)
 	later_texts = [complete_english(rows) for rows in later_text_rows(read)]
 	known = {row[characters.TEXT_KEY_COLUMN] for rows in later_texts for row in rows if len(row) > characters.TEXT_KEY_COLUMN}
 	later = {QUEST_TABLE: quests, CONTENTS_TABLE: tables.table_rows(read(CONTENTS_TABLE)),
 		GUIDE_TABLE: guide_rows(read.rows(GUIDE_TABLE), quests, known)}
-	variant = {name: tables.table_rows(safe_target(text_root, name).read_bytes()) for name in KEYS}
-	new_rows = quest_rows(later, variant)
+	current = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in KEYS}
+	new_rows = quest_rows(later, current)
 	later_texts.append(composed_guide_bodies(new_rows[GUIDE_TABLE], later_texts))
 	heads = head_help_rows(read, new_rows[GUIDE_TABLE])
 	later_texts.append(heads)
 	symbols = text_symbols(later_texts)
 	symbols += tuple(row[characters.TEXT_KEY_COLUMN] for row in heads if row[characters.TEXT_KEY_COLUMN] not in symbols)
 	by_key = {row[characters.TEXT_KEY_COLUMN]: row for rows in later_texts for row in rows if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
-	text_path = safe_target(text_root, TEXT_FILE)
-	variant_text = {row[characters.TEXT_KEY_COLUMN] for row in tables.table_rows(text_path.read_bytes()) if len(row) > characters.TEXT_KEY_COLUMN}
+	text_path = variant_tables.text_path(TEXT_FILE)
+	text_raw = variant.read(text_path)
+	variant_text = {row[characters.TEXT_KEY_COLUMN] for row in tables.table_rows(text_raw) if len(row) > characters.TEXT_KEY_COLUMN}
 	check_guide_text(new_rows[GUIDE_TABLE], {k: row[characters.TEXT_ENGLISH_COLUMN] for k, row in by_key.items()}, variant_text)
-	raw, appended, replaced = blue.fill_text(text_path.read_bytes(), by_key, symbols)
+	raw, appended, replaced = blue.fill_text(text_raw, by_key, symbols)
 	ended = {}
 	for name, rows in new_rows.items():
-		path = safe_target(text_root, name)
-		ended[name] = tables.decode_table(path.read_bytes()).endswith("\n")
-		write_atomically(path, characters.append_rows(path.read_bytes(), rows))
-	write_atomically(text_path, raw)
+		base = variant.read(variant_tables.text_path(name))
+		ended[name] = tables.decode_table(base).endswith("\n")
+		variant.write(variant_tables.text_path(name), characters.append_rows(base, rows))
+	variant.write(text_path, raw)
 	summary = {"enabled": True, "format": FORMAT, "portOnly": True,
 		"quests": sorted(row[2] for row in new_rows[QUEST_TABLE]),
 		"rows": {name: [row[KEYS[name]] for row in rows] for name, rows in new_rows.items()}, "ended": ended,
 		"text": {"appended": appended, "replaced": replaced}, "textSymbols": len(symbols),
 		"laterArchiveHash": archive_sha}
-	write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+	write_atomically(variant.root / MARKER, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 	return summary
 
 
@@ -513,15 +509,13 @@ def main():
 	native, output = Path(args.native_extracted).resolve(), Path(args.output).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("quest table overlay must be separate from native extraction")
-	if not enabled():
-		remove_quest_tables(output)
-		print(json.dumps({"enabled": False}, indent=2))
-		return
-	root = Path(args.v1696_root) if args.v1696_root else build_env.v1696_input_root()
-	with open(root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		read = later_tables.Archive.media(media, index)
-
-		summary = add_quest_tables(read, tables.sha256_of(media), output)
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled():
+			remove_quest_tables(variant)
+			print(json.dumps({"enabled": False}, indent=2))
+			return
+		root = Path(args.v1696_root) if args.v1696_root else build_env.v1696_input_root()
+		with open(root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+			read = later_tables.Archive.media(media, tables.archive_index(media))
+			summary = add_quest_tables(read, tables.sha256_of(media), variant)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("rows", "text", "quests", "ended")}, indent=2))

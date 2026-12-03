@@ -51,23 +51,25 @@ from the native tables on every run.
 ===========================================================================
 """
 import argparse
+from collections import namedtuple
+from contextlib import ExitStack
 import json
 import mmap
-import struct
 from pathlib import Path
 
 from content import alexandria_npcs as characters
-from variant import variant_files as variant
 from variant import variant_gates
 from cap110 import cap110_monsters as monsters
 from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from core import published_ids
 from core import skilldata_enc as skill_tables
-from core import sro_pk2
+from content import later_sectors
 from content import later_tables
 from content.alexandria_map_tables import later_zone_rows, native_text_row
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from content.skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
 from core import build_env
@@ -77,13 +79,43 @@ MARKER = ".opensro-skytemple.json"
 CHARACTER_SHARD = "characterdata_160000.txt"
 SKILL_SHARD = "skilldata_160000.txt"
 POPULATION_FILE = "skytemple-monsters.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 PIN_FILE = V1696_ARCHIVE_PINS
+# The sky temple's regions, in four fields A-D.
+SKYTEMPLE_REGIONS = 288
+SKYTEMPLE_FIELDS = ("A", "B", "C", "D")
+
+# The tables the family's stages read and write.
+CHARACTER_INDEX = "characterdata.txt"
+SKILL_INDEX = "skilldata.txt"
+NAME_TABLE = "textdataname.txt"
+QUEST_TEXT_TABLE = "textquest.txt"
+CHAT_TABLE = "npcchat.txt"
+STANDING_TABLE = "npcpos.txt"
+REGION_TABLE = "regioncode.txt"
+ZONE_TABLE = "textzonename.txt"
+TELEPORT_DATA = "teleportdata.txt"
+TELEPORT_BUILDING = "teleportbuilding.txt"
+TELEPORT_LINK = "teleportlink.txt"
+GATE_TABLES = (TELEPORT_DATA, TELEPORT_BUILDING, TELEPORT_LINK)
+# The key variant_gates.merge_gate_tables holds the name table under.
+GATE_TEXT = "text"
+# Regioncode's placeholder for a region it never named.
+REGION_PLACEHOLDER = "xxx"
+
+# One continent family's own names: its shards, population, marker and
+# region prefix (Sky Temple's below; Arabia's in arabia_import.py).
+Family = namedtuple("Family", "character_shard skill_shard population_file marker region_prefix")
+# One opened source archive: its bytes, its index, and the client it
+# came from, which a refusal names.
+SourceArchive = namedtuple("SourceArchive", "data index source")
+# The client this family's sources come from.
+LATER_SOURCE = "v1.696"
 
 PREFIX = "MOB_SKYTEMPLE_"
 REGION_PREFIX = "RN_OTHER_SKYTEMPLE_"
 FIRST_LEVEL = 131
 LAST_LEVEL = 178
+SKYTEMPLE = Family(CHARACTER_SHARD, SKILL_SHARD, POPULATION_FILE, MARKER, REGION_PREFIX)
 
 # The client-only nest posture (#3269): the client tables carry placements
 # but no tactics, so an ordinary aggressive field monster is synthesized -
@@ -97,25 +129,6 @@ CLIENT_NEST_SIGHT_RANGE = 100
 # radius 0 nest keeps its monsters homing forever).
 CLIENT_NEST_RADIUS = 700
 CLIENT_NEST_GENERATE_RADIUS = 600
-
-
-# JMXVMAPO1001 placements, as scripts/build/world/jmx/JMXVMAPO1001.mjs:
-# a 12-byte signature, 36 blocks of 4 LOD groups, each a u16 count and
-# that many 30-byte records whose first u32 is the object id.
-MAPO_SIGNATURE = b"JMXVMAPO1001"
-MAPO_SIGNATURE_BYTES = 12
-MAPO_BLOCKS = 36
-MAPO_LOD_GROUPS = 4
-MAPO_RECORD_BYTES = 30
-# JMXVNVM 1000 region navmesh, as scripts/build/world/navmesh/parseNavmesh.mjs:
-# a 12-byte signature, a u16 object count, then per object 32 bytes whose
-# first u32 is the object id and whose last u16 is its link edge count,
-# followed by that many 6-byte link edges.
-NVM_SIGNATURE = b"JMXVNVM 1000"
-NVM_SIGNATURE_BYTES = 12
-NVM_OBJECT_BYTES = 32
-NVM_LINK_COUNT_OFFSET = 30
-NVM_LINK_EDGE_BYTES = 6
 
 
 # ================
@@ -279,154 +292,6 @@ def build_population(found, refs):
 
 
 # ================
-# o2_object_ids
-# ================
-def o2_object_ids(data):
-	"""The object ids a JMXVMAPO1001 placement file uses."""
-	if data[:MAPO_SIGNATURE_BYTES] != MAPO_SIGNATURE:
-		raise ValueError("not a JMXVMAPO1001 placement file")
-	ids, at = set(), MAPO_SIGNATURE_BYTES
-	for _block in range(MAPO_BLOCKS):
-		for _group in range(MAPO_LOD_GROUPS):
-			(count,) = struct.unpack_from("<H", data, at)
-			at += 2
-			for _record in range(count):
-				(object_id,) = struct.unpack_from("<I", data, at)
-				ids.add(object_id)
-				at += MAPO_RECORD_BYTES
-	if at != len(data):
-		raise ValueError(f"placement file is {len(data)} bytes, parsed {at}")
-	return ids
-
-
-# ================
-# patch_o2_objects
-# ================
-def patch_o2_objects(data, remap):
-	"""A placement file with its object ids remapped; scale bits kept."""
-	if not remap:
-		o2_object_ids(data)
-		return data
-	out = bytearray(data)
-	at = MAPO_SIGNATURE_BYTES
-	for _block in range(MAPO_BLOCKS):
-		for _group in range(MAPO_LOD_GROUPS):
-			(count,) = struct.unpack_from("<H", out, at)
-			at += 2
-			for _record in range(count):
-				(object_id,) = struct.unpack_from("<I", out, at)
-				if object_id in remap:
-					struct.pack_into("<I", out, at, remap[object_id])
-				at += MAPO_RECORD_BYTES
-	return bytes(out)
-
-
-# ================
-# nvm_object_offsets
-#
-# The byte offset of every object record in a region navmesh. The object
-# list is the file's first section; the cells and edges after it carry
-# object indices, never object ids, so they are left alone.
-# ================
-def nvm_object_offsets(data):
-	if data[:NVM_SIGNATURE_BYTES] != NVM_SIGNATURE:
-		raise ValueError("not a JMXVNVM 1000 navmesh")
-	(count,) = struct.unpack_from("<H", data, NVM_SIGNATURE_BYTES)
-	offsets, at = [], NVM_SIGNATURE_BYTES + 2
-	for _object in range(count):
-		if at + NVM_OBJECT_BYTES > len(data):
-			raise ValueError(f"navmesh object list runs past its {len(data)} bytes")
-		offsets.append(at)
-		(links,) = struct.unpack_from("<H", data, at + NVM_LINK_COUNT_OFFSET)
-		at += NVM_OBJECT_BYTES + links * NVM_LINK_EDGE_BYTES
-	return offsets
-
-
-# ================
-# nvm_object_ids
-# ================
-def nvm_object_ids(data):
-	"""The object ids a region navmesh places."""
-	return {struct.unpack_from("<I", data, at)[0] for at in nvm_object_offsets(data)}
-
-
-# ================
-# patch_nvm_objects
-#
-# A region navmesh with its object ids remapped, as patch_o2_objects
-# remaps the sector's placements. The client resolves a navmesh object
-# through object.ifo by this id (navigation.ts), so a navmesh copied
-# unpatched beside a patched .o2 names the later client's id for an
-# object the merged catalogue moved: Baghdad's dungeon exits, gates and
-# palace failed to load that way ("Missing navigation BSR 2631").
-# ================
-def patch_nvm_objects(data, remap):
-	offsets = nvm_object_offsets(data)
-	if not remap:
-		return data
-	out = bytearray(data)
-	for at in offsets:
-		(object_id,) = struct.unpack_from("<I", out, at)
-		if object_id in remap:
-			struct.pack_into("<I", out, at, remap[object_id])
-	return bytes(out)
-
-
-# ================
-# copy_sector_navmesh
-#
-# Each sector's region navmesh from the later Data.pk2 into the variant,
-# its object ids remapped with the sector placements' (patch_nvm_objects),
-# rewritten only when its bytes change. Returns the variant paths written.
-# ================
-def copy_sector_navmesh(data, data_index, sectors, output, remap):
-	copied = []
-	for sector_x, sector_y in sectors:
-		nav = tables.navmesh_path(sector_x, sector_y)
-		entry = data_index.get(nav)
-		if entry is None:
-			raise ValueError(f"v1.696 Data.pk2 has no {nav}")
-		target = output / "Data_extracted" / "navmesh" / Path(nav).name
-		stored = patch_nvm_objects(sro_pk2.payload(data, entry), remap)
-		if target.exists() and target.read_bytes() == stored:
-			continue
-		variant.replace_file(target, stored)
-		copied.append("Data_extracted/" + nav)
-	return copied
-
-
-# ================
-# merge_object_catalog_remap
-#
-# The current object.ifo with the later rows added, and the remap of
-# the used ids it could not keep. A later row fills an id the current
-# catalogue lacks or holds as a placeholder. A used id both catalogues
-# define differently moves past every existing id, and the caller
-# patches the copied placements to match; an unused conflicted id
-# keeps the current row, as every catalogue merge keeps the native row.
-# ================
-def merge_object_catalog_remap(current_raw, later_raw, used_ids):
-	current_head, current_rows = variant.catalog_lines(current_raw)
-	_, later_rows = variant.catalog_lines(later_raw)
-	current = tables.object_catalog(current_raw)
-	later = tables.object_catalog(later_raw)
-	merged, remap = dict(current_rows), {}
-	for key, row in later_rows.items():
-		if key not in current_rows or tables.object_placeholder(current[key]):
-			merged[key] = row
-	next_id = max(list(current_rows) + list(later_rows) + [0]) + 1
-	for key in sorted(used_ids):
-		if key in current and key in later and current[key] != later[key] and not tables.object_placeholder(current[key]):
-			merged[next_id] = variant.with_id(later_rows[key], next_id)
-			remap[key] = next_id
-			next_id += 1
-	return variant.format_catalog(current_head[0], merged).encode("cp949"), remap
-
-
-# ================
-
-
-# ================
 # later_object_texts
 #
 # The later client's name texts in the layout the gate and name merges
@@ -461,9 +326,9 @@ def later_object_texts(read):
 # effect program is recorded. With tolerate_gaps (Arabia and the later
 # layers) every other miss and every unparsable file is recorded too.
 # A seed is a Data path, or an (archive, path) pair. Returns the written
-# files (relative to the output root) and the recorded misses.
+# files (under the variant's folder) and the recorded misses.
 # ================
-def copy_resource_closure(seeds, archives, native, output, tolerate_gaps=False):
+def copy_resource_closure(seeds, archives, variant, tolerate_gaps=False):
 	from cap110.cap110_item_import import (CLOSURE_GAPS_ALL, CLOSURE_GAPS_MEDIA, CLOSURE_KEEP, WALK_EVERYTHING,
 		closure_policy, normalized_path, walk_closure)
 	# Normalized before the walk sorts them, as this walk always did, so
@@ -471,91 +336,302 @@ def copy_resource_closure(seeds, archives, native, output, tolerate_gaps=False):
 	pending = {(seed[0], normalized_path(seed[1])) if isinstance(seed, tuple) else ("Data", normalized_path(seed))
 		for seed in seeds}
 	policy = closure_policy(WALK_EVERYTHING, CLOSURE_KEEP, CLOSURE_GAPS_ALL if tolerate_gaps else CLOSURE_GAPS_MEDIA)
-	result = walk_closure(pending, native, output, archives, policy)
+	result = walk_closure(pending, variant, archives, policy)
 	del result["records"]
 	return result
 
 
 #============================================================================
-# The import
+# The family's stages, shared with Arabia (arabia_import.py) and the
+# later fortresses (later_fortress_import.py)
 #============================================================================
+
+
+# ================
+# source_archive
+#
+# One opened source archive with its index, and the client it came from
+# (named in a refusal).
+# ================
+def source_archive(data, source):
+	return SourceArchive(data, tables.archive_index(data), source)
+
+
+# ================
+# entered_archive
+#
+# One v1.696 archive, open until stack closes.
+# ================
+def entered_archive(stack, root, name):
+	_path, handle, data = open_archive(root, name)
+	stack.callback(handle.close)
+	stack.callback(data.close)
+	return data
+
+
+# ================
+# allocate_kinds
+#
+# Identities for refs above every object row of the variant but the
+# family's own shard (kept from the marker), written into the rows.
+# ================
+def allocate_kinds(variant, refs, prior, character_shard):
+	occupied = published_ids.occupied_objects(variant, (character_shard,))
+	allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
+	for code, row in sorted(refs.items()):
+		row[1] = str(allocated[code])
+	return allocated
+
+
+# ================
+# staged_skills
+#
+# The skill rows refs' default skills need, from the client's skills as
+# the client reads them (its encrypted skilldataenc set when it ships
+# one, else the plain manifest, skilldata_enc.py #3374), merged above the
+# variant's skills; refs' skill columns are remapped onto them in place.
+# ================
+def staged_skills(variant, read, refs, prior, skill_shard):
+	native_skills = monsters.tree_skills(variant, skill_shard)
+	needed = {int(skill) for row in refs.values()
+		for skill in row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END] if int(skill)}
+	source_skills = [row for row in skill_tables.client_skill_rows(read) if len(row) > 3 and row[1].isdigit()]
+	client = {int(row[1]): row for row in source_skills}
+	source_skills = monsters.add_native_client_skills(source_skills, needed, native_skills, lambda: client)
+	added, skill_map = monsters.merge_skills(native_skills, source_skills, needed, prior.get("skills", {}))
+	for row in refs.values():
+		row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END] = [
+			str(skill_map[int(skill)]) if int(skill) else "0"
+			for skill in row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END]]
+	return added
+
+
+# ================
+# write_kinds
+#
+# The family's character and skill shards, listed in their indexes.
+# ================
+def write_kinds(variant, family, refs, added):
+	variant.write(variant_tables.text_path(family.character_shard),
+		monsters.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
+	variant.write(variant_tables.text_path(family.skill_shard), monsters.encode_rows(added))
+	variant_tables.list_shard(variant, CHARACTER_INDEX, family.character_shard)
+	variant_tables.list_shard(variant, SKILL_INDEX, family.skill_shard)
+
+
+# ================
+# current_gate_tables
+#
+# The variant's gate tables and name table, keyed as
+# variant_gates.merge_gate_tables reads them.
+# ================
+def current_gate_tables(variant):
+	current = {name: variant.read(variant_tables.text_path(name)) for name in GATE_TABLES}
+	current[GATE_TEXT] = variant.read(variant_tables.text_path(NAME_TABLE))
+	return current
+
+
+# ================
+# later_gate_tables
+#
+# The later client's gate tables and its object texts, keyed the same.
+# ================
+def later_gate_tables(read, object_texts):
+	later = {name: tables.table_rows(read(name)) for name in GATE_TABLES}
+	later[GATE_TEXT] = monsters.encode_rows(object_texts)
+	return later
+
+
+# ================
+# merge_gates
+#
+# The prepared gate rows (gate tables, gate codes) merged over current
+# and written; a link condition the v1.150 server cannot evaluate is
+# dropped and logged. Returns the merge summary. Gates go first: the
+# merge rewrites textdataname.txt, and the name step appends onto what
+# it leaves.
+# ================
+def merge_gates(variant, current, prepared, label):
+	gate_tables, gate_codes = prepared
+	merged, summary = variant_gates.merge_gate_tables(
+		current, gate_tables, codes=gate_codes, level_cap=variant_gates.gate_level_cap())
+	for dropped in summary.get("droppedConditions", []):
+		tables.log(f"{label} gates: link {dropped['from']} -> {dropped['to']}: condition kind "
+			f"{dropped['kind']} dropped; the v1.150 server has no evaluator for it")
+	for name, content in merged.items():
+		variant.write(variant_tables.text_path(NAME_TABLE if name == GATE_TEXT else name), content)
+	return summary
+
+
+# ================
+# stage_names
+#
+# The name rows of the family's kinds the variant lacks, from the later
+# object texts, appended to its name table. A name an earlier build
+# owned that neither names nor keep holds leaves first. Returns the rows
+# appended; a name no text holds refuses.
+# ================
+def stage_names(variant, object_texts, names, prior, keep=frozenset()):
+	base_text = variant.read(variant_tables.text_path(NAME_TABLE))
+	known = {row[1] for row in characters.translation_rows(base_text) if len(row) > 1}
+	wanted = names - known
+	texts = [native_text_row(row) for row in object_texts if len(row) >= 10 and row[1] in wanted]
+	missing = wanted - {row[1] for row in texts}
+	if missing:
+		raise ValueError(f"missing character names: {sorted(missing)}")
+	stale_names = set(prior.get("nameSymbols", [])) - names - keep
+	if stale_names:
+		base_text = monsters.encode_rows(monsters.drop_symboled_rows(characters.translation_rows(base_text), stale_names))
+	variant.write(variant_tables.text_path(NAME_TABLE), characters.append_rows(base_text, texts))
+	return texts
+
+
+# ================
+# merge_regions
+#
+# Region codes on the rules the Alexandria map merge uses: a later code
+# row of region_ids joins where the variant's row is absent or a
+# placeholder; authored(later_rows, current_by_id) adds rows the later
+# table omits.
+# ================
+def merge_regions(variant, later_rows, region_ids, authored=None):
+	game_path = variant_tables.text_path(REGION_TABLE)
+	current_regions = tables.table_rows(variant.read(game_path))
+	current_by_id = {row[1]: row for row in current_regions if len(row) >= 3}
+	code_rows = [row for row in later_rows
+		if len(row) >= 4 and row[1].isdigit() and int(row[1]) in region_ids
+		and current_by_id.get(row[1], [0, 0, REGION_PLACEHOLDER])[2] == REGION_PLACEHOLDER]
+	if authored is not None:
+		code_rows += authored(later_rows, current_by_id)
+	replaced = {row[1] for row in code_rows}
+	kept = [row for row in current_regions if len(row) < 2 or row[1] not in replaced]
+	variant.write(game_path, monsters.encode_rows(kept + code_rows))
+
+
+# ================
+# merge_zone_names
+#
+# The later zone names of region_ids, or of keys starting with
+# prefixes, appended where the variant lacks their key.
+# ================
+def merge_zone_names(variant, read, region_ids, prefixes):
+	game_path = variant_tables.text_path(ZONE_TABLE)
+	raw = variant.read(game_path)
+	zone_keys = {row[1] for row in tables.table_rows(raw) if len(row) > 1}
+	ids = {str(region) for region in region_ids}
+	zone_rows = [native_text_row(row) for row in later_zone_rows(read)
+		if len(row) >= 10 and (row[1] in ids or row[1].startswith(prefixes)) and row[1] not in zone_keys]
+	variant.write(game_path, characters.append_rows(raw, zone_rows))
+
+
+#============================================================================
+# The off path
+#============================================================================
+
+
+# ================
+# keep_rows
+#
+# The rows of one of the variant's tables that keep(row) holds; a table
+# the variant never wrote is the native one and holds no import's rows.
+# ================
+def keep_rows(variant, name, keep):
+	game_path = variant_tables.text_path(name)
+	if variant.laid_file(game_path) is None:
+		return
+	rows = tables.table_rows(variant.read(game_path))
+	kept = [row for row in rows if keep(row)]
+	if len(kept) != len(rows):
+		variant.write(game_path, monsters.encode_rows(kept))
+
+
+# ================
+# strip_symbols
+# ================
+def strip_symbols(variant, symbols):
+	game_path = variant_tables.text_path(NAME_TABLE)
+	if variant.laid_file(game_path) is None:
+		return
+	rows = characters.translation_rows(variant.read(game_path))
+	variant.write(game_path, monsters.encode_rows(monsters.drop_symboled_rows(rows, symbols)))
+
+
+# ================
+# strip_gates
+#
+# The gate rows the marker names: its gates, their buildings, and every
+# link touching one of their ids.
+# ================
+def strip_gates(variant, prior):
+	gate_codes = set(prior.get("gateCodes", []))
+	if not gate_codes or variant.laid_file(variant_tables.text_path(TELEPORT_DATA)) is None:
+		return
+	data_rows = tables.table_rows(variant.read(variant_tables.text_path(TELEPORT_DATA)))
+	removed_ids = {row[1] for row in data_rows if len(row) > 2 and row[2] in gate_codes}
+	if not removed_ids:
+		return
+	buildings = set(prior.get("gateBuildingCodes", []))
+	keep_rows(variant, TELEPORT_DATA, lambda row: len(row) <= 2 or row[2] not in gate_codes)
+	keep_rows(variant, TELEPORT_BUILDING, lambda row: len(row) <= 2 or row[2] not in buildings)
+	keep_rows(variant, TELEPORT_LINK, lambda row: len(row) <= 2 or (row[1] not in removed_ids and row[2] not in removed_ids))
+
+
+# ================
+# strip_owned_rows
+#
+# The table rows a marker owns: names, speech, presentation, gates, NPC
+# talk and standings, region codes. Standings of kinds the native tables
+# own carry the native id, so they leave by their exact row, never by id
+# (Arabia).
+# ================
+def strip_owned_rows(variant, prior, region_prefix):
+	symbols = set(prior.get("nameSymbols", [])) | set(prior.get("gateTextSymbols", []))
+	if symbols:
+		strip_symbols(variant, symbols)
+	speech_symbols = set(prior.get("speechSymbols", []))
+	if speech_symbols:
+		keep_rows(variant, QUEST_TEXT_TABLE, lambda row: len(row) <= 1 or row[1] not in speech_symbols)
+	effects.reap_later_effects(variant, prior)
+	strip_gates(variant, prior)
+	chat_codes = set(prior.get("chatCodes", prior.get("npcCodes", [])))
+	if chat_codes:
+		keep_rows(variant, CHAT_TABLE, lambda row: len(row) <= 1 or row[1] not in chat_codes)
+	npc_ids = {str(identity) for identity in prior.get("npcIds", [])}
+	npc_standings = {tuple(row) for row in prior.get("npcStandings", [])}
+	if npc_ids or npc_standings:
+		keep_rows(variant, STANDING_TABLE,
+			lambda row: len(row) < 1 or (row[0] not in npc_ids and tuple(row[:5]) not in npc_standings))
+	region_ids = {str(region) for region in prior.get("regions", [])}
+	if region_ids:
+		keep_rows(variant, REGION_TABLE,
+			lambda row: len(row) <= 2 or row[1] not in region_ids or not row[2].startswith(region_prefix))
 
 
 # ================
 # remove_owned
 #
 # The off path, the Sky Temple family's one implementation (Arabia
-# calls it with its own shard names and region prefix): everything
-# the marker owns leaves - the shards, the population, the NPC
-# standings and talk rows, the copied files and the owned name,
-# characterinfo, animation and gate rows. The variant build rewrites
-# the gate tables, the catalogues and mapinfo from the native tables
-# on every run, so a standalone off run strips the gate rows itself
-# and a build-run off finds none.
+# calls it with its own family): everything the marker owns leaves -
+# the shards, the population, the NPC standings and talk rows, the
+# copied files and the owned name, characterinfo, animation and gate
+# rows.
 # ================
-def remove_owned(output, prior, character_shard=CHARACTER_SHARD, skill_shard=SKILL_SHARD,
-		population_file=POPULATION_FILE, marker=MARKER, region_prefix=REGION_PREFIX):
-	text_root = output / TEXT_ROOT
+def remove_owned(variant, prior, family=SKYTEMPLE):
 	if prior:
-		symbols = set(prior.get("nameSymbols", [])) | set(prior.get("gateTextSymbols", []))
-		if symbols:
-			text_path = text_root / "textdataname.txt"
-			write_atomically(text_path, monsters.encode_rows(
-				monsters.drop_symboled_rows(characters.translation_rows(text_path.read_bytes()), symbols)))
-		speech_symbols = set(prior.get("speechSymbols", []))
-		if speech_symbols:
-			quest_path = text_root / "textquest.txt"
-			if quest_path.exists():
-				write_atomically(quest_path, monsters.encode_rows(
-					[row for row in tables.table_rows(quest_path.read_bytes())
-						if len(row) <= 1 or row[1] not in speech_symbols]))
-		effects.reap_later_effects(text_root, prior)
-		gate_codes = set(prior.get("gateCodes", []))
-		data_path = text_root / "teleportdata.txt"
-		data_rows = tables.table_rows(data_path.read_bytes()) if gate_codes else []
-		removed_ids = {row[1] for row in data_rows if len(row) > 2 and row[2] in gate_codes}
-		if removed_ids:
-			write_atomically(data_path, monsters.encode_rows(
-				[row for row in data_rows if len(row) <= 2 or row[2] not in gate_codes]))
-			building_path = text_root / "teleportbuilding.txt"
-			write_atomically(building_path, monsters.encode_rows(
-				[row for row in tables.table_rows(building_path.read_bytes())
-					if len(row) <= 2 or row[2] not in set(prior.get("gateBuildingCodes", []))]))
-			link_path = text_root / "teleportlink.txt"
-			write_atomically(link_path, monsters.encode_rows(
-				[row for row in tables.table_rows(link_path.read_bytes())
-					if len(row) <= 2 or (row[1] not in removed_ids and row[2] not in removed_ids)]))
-		chat_codes = set(prior.get("chatCodes", prior.get("npcCodes", [])))
-		if chat_codes:
-			chat_path = text_root / "npcchat.txt"
-			if chat_path.exists():
-				write_atomically(chat_path, monsters.encode_rows(
-					[row for row in tables.table_rows(chat_path.read_bytes())
-						if len(row) <= 1 or row[1] not in chat_codes]))
-		npc_ids = {str(identity) for identity in prior.get("npcIds", [])}
-		# Standings of kinds the native tables own carry the native id,
-		# so they leave by their exact row, never by id (Arabia).
-		npc_standings = {tuple(row) for row in prior.get("npcStandings", [])}
-		if npc_ids or npc_standings:
-			npcpos_path = text_root / "npcpos.txt"
-			if npcpos_path.exists():
-				write_atomically(npcpos_path, monsters.encode_rows(
-					[row for row in tables.table_rows(npcpos_path.read_bytes())
-						if len(row) < 1 or (row[0] not in npc_ids and tuple(row[:5]) not in npc_standings)]))
-		region_ids = {str(region) for region in prior.get("regions", [])}
-		if region_ids:
-			region_path = text_root / "regioncode.txt"
-			write_atomically(region_path, monsters.encode_rows(
-				[row for row in tables.table_rows(region_path.read_bytes())
-					if len(row) <= 2 or row[1] not in region_ids or not row[2].startswith(region_prefix)]))
-	for name in (character_shard, skill_shard, population_file):
-		(text_root / name).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "characterdata.txt", character_shard)
-	monsters.unlist_shard(text_root, "skilldata.txt", skill_shard)
-	for relative in prior.get("files", []):
-		safe_target(output, relative).unlink(missing_ok=True)
-	(output / marker).unlink(missing_ok=True)
+		strip_owned_rows(variant, prior, family.region_prefix)
+	variant_tables.remove_file(variant, family.population_file)
+	variant_tables.remove_shard(variant, CHARACTER_INDEX, family.character_shard)
+	variant_tables.remove_shard(variant, SKILL_INDEX, family.skill_shard)
+	for game_path in prior.get("files", []):
+		if variant.laid_file(game_path) is not None:
+			variant.remove(game_path)
+	(variant.root / family.marker).unlink(missing_ok=True)
 	return {"enabled": False}
+
+
+#============================================================================
+# The import
+#============================================================================
 
 
 # ================
@@ -567,261 +643,112 @@ def add_skytemple(native, output, source=None, closure=copy_resource_closure):
 		raise ValueError("sky temple output must be separate from the native extraction")
 	marker = output / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	if not enabled():
-		return remove_owned(output, prior)
-	root = Path(source) if source else build_env.v1696_input_root()
-	verify_archives(root)
-	text_root = output / TEXT_ROOT
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled():
+			return remove_owned(variant, prior)
+		root = Path(source) if source else build_env.v1696_input_root()
+		verify_archives(root)
+		with ExitStack() as stack:
+			return stage_skytemple(variant, lambda name: entered_archive(stack, root, name), prior, closure)
 
-	media_path, media_handle, media = open_archive(root, "Media")
-	try:
-		media_index = tables.archive_index(media)
-		archive_hashes = {"Media": tables.sha256_of(media)}
 
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, media_index)
+# ================
+# skytemple_kinds
+#
+# The later client's sky temple fields, the monsters placed in them and
+# their kinds: (fields, placements, refs).
+# ================
+def skytemple_kinds(read):
+	later = later_tables.characters(read)
+	codename_by_id = {row[1]: row[2] for row in later.values()}
+	fields, _named = field_regions(tables.table_rows(read(REGION_TABLE)))
+	if len(fields) != SKYTEMPLE_REGIONS or set(fields.values()) != set(SKYTEMPLE_FIELDS):
+		raise ValueError(f"v1.696 regioncode names {len(fields)} sky temple regions, expected {SKYTEMPLE_REGIONS} in four fields")
+	found = placements(tables.table_rows(read(STANDING_TABLE)), codename_by_id, fields)
+	if not found:
+		raise ValueError("v1.696 npcpos places no sky temple monsters in the fields")
+	return fields, found, select_kinds(later, {code for code, *_rest in found})
 
-		later = later_tables.characters(read)
-		codename_by_id = {row[1]: row[2] for row in later.values()}
-		fields, _named = field_regions(tables.table_rows(read("regioncode.txt")))
-		if len(fields) != 288 or set(fields.values()) != {"A", "B", "C", "D"}:
-			raise ValueError(f"v1.696 regioncode names {len(fields)} sky temple regions, expected 288 in four fields")
-		found = placements(tables.table_rows(read("npcpos.txt")), codename_by_id, fields)
-		if not found:
-			raise ValueError("v1.696 npcpos places no sky temple monsters in the fields")
-		refs = select_kinds(later, {code for code, *_rest in found})
-		population = build_population(found, refs)
 
-		occupied = published_ids.occupied_objects(text_root, (CHARACTER_SHARD,))
-		allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
-		for code, row in sorted(refs.items()):
-			row[1] = str(allocated[code])
-		native_skills = monsters.tree_skills(text_root, SKILL_SHARD)
-		needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}
-		# The client's skills as the client reads them: its encrypted
-		# skilldataenc set when it ships one, else the plain manifest
-		# (skilldata_enc.py, #3374).
-		source_skills = [r for r in skill_tables.client_skill_rows(read)
-			if len(r) > 3 and r[1].isdigit()]
-
-		# ================
-		# load_client_skills
-		# ================
-		def load_client_skills():
-			return {int(r[1]): r for r in source_skills}
-
-		source_skills = monsters.add_native_client_skills(source_skills, needed, native_skills, load_client_skills)
-		added, skill_map = monsters.merge_skills(native_skills, source_skills, needed, prior.get("skills", {}))
-		for row in refs.values():
-			row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
-
-		# Gates first: the merge rewrites textdataname.txt, and the name
-		# step below appends onto what it leaves.
-		current = {name: (text_root / name).read_bytes()
-			for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")}
-		current["text"] = (text_root / "textdataname.txt").read_bytes()
-		native_text_root = native / TEXT_ROOT
-		object_texts = later_object_texts(read)
-		later_gate_tables = {
-			"teleportdata.txt": tables.table_rows(read("teleportdata.txt")),
-			"teleportbuilding.txt": tables.table_rows(read("teleportbuilding.txt")),
-			"teleportlink.txt": tables.table_rows(read("teleportlink.txt")),
-			"text": monsters.encode_rows(object_texts),
-		}
-		pre_gate_keys = {row[1] for row in tables.table_rows(current["text"]) if len(row) > 1}
-		gate_tables, gate_codes = prepare_gates(
-			later_gate_tables,
-			tables.table_rows((native_text_root / "teleportdata.txt").read_bytes()),
-			{row[1] for row in tables.table_rows(current["teleportdata.txt"]) if len(row) > 1},
-			variant_gates.gate_building_taken(current["teleportbuilding.txt"], text_root, CHARACTER_SHARD, allocated),
-			d_arrival(found, fields),
-		)
-		merged_gates, gate_summary = variant_gates.merge_gate_tables(
-			current, gate_tables, codes=gate_codes, level_cap=variant_gates.gate_level_cap())
-		for dropped in gate_summary.get("droppedConditions", []):
-			tables.log(f"sky temple gates: link {dropped['from']} -> {dropped['to']}: condition kind "
-				f"{dropped['kind']} dropped; the v1.150 server has no evaluator for it")
-		for name, content in merged_gates.items():
-			variant.replace_file(text_root / ("textdataname.txt" if name == "text" else name), content)
-
-		write_atomically(text_root / CHARACTER_SHARD,
-			monsters.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
-		write_atomically(text_root / SKILL_SHARD, monsters.encode_rows(added))
-		monsters.list_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
-		monsters.list_shard(text_root, "skilldata.txt", SKILL_SHARD)
-
-		base_text = (text_root / "textdataname.txt").read_bytes()
-		known = {r[1] for r in characters.translation_rows(base_text) if len(r) > 1}
-		wanted = {r[5] for r in refs.values()} - known
-		texts = [native_text_row(r) for r in object_texts if len(r) >= 10 and r[1] in wanted]
-		if wanted - {r[1] for r in texts}:
-			raise ValueError("missing sky temple monster names")
-		stale_names = set(prior.get("nameSymbols", [])) - {r[5] for r in refs.values()}
-		if stale_names:
-			base_text = monsters.encode_rows(monsters.drop_symboled_rows(
-				characters.translation_rows(base_text), stale_names))
-		write_atomically(text_root / "textdataname.txt", characters.append_rows(base_text, texts))
-
-		presentation = effects.stage_later_effects(effects.LaterEffects(text_root, effects.later_skill_effect_text(read),
-			{r[3] for r in added}, lambda code: code.startswith(PREFIX), refs, prior))
-
-		# Region codes and zone names, on the rules the Alexandria map
-		# merge uses: a code row joins where the current row is absent or
-		# a placeholder, a zone name where its key is new.
-		region_path = text_root / "regioncode.txt"
-		current_regions = tables.table_rows(region_path.read_bytes())
-		current_by_id = {row[1]: row for row in current_regions if len(row) >= 3}
-		code_rows = [row for row in tables.table_rows(read("regioncode.txt"))
-			if len(row) >= 4 and row[1].isdigit() and int(row[1]) in fields
-			and current_by_id.get(row[1], [0, 0, "xxx"])[2] == "xxx"]
-		replaced = {row[1] for row in code_rows}
-		kept = [row for row in current_regions if len(row) < 2 or row[1] not in replaced]
-		write_atomically(region_path, monsters.encode_rows(kept + code_rows))
-		zone_path = text_root / "textzonename.txt"
-		zone_keys = {row[1] for row in tables.table_rows(zone_path.read_bytes()) if len(row) > 1}
-		zone_prefixes = tuple(sorted({REGION_PREFIX + letter + "_" for letter in "ABCD"}))
-		zone_rows = [native_text_row(row) for row in later_zone_rows(read)
-			if len(row) >= 10 and (row[1] in {str(region) for region in fields} or row[1].startswith(zone_prefixes))
-			and row[1] not in zone_keys]
-		write_atomically(zone_path, characters.append_rows(zone_path.read_bytes(), zone_rows))
-
-		write_atomically(text_root / POPULATION_FILE, (json.dumps(population) + "\n").encode())
-
-		# Map: catalogues over the variant's current ones, terrain with
-		# its tile ids remapped, placements with their object ids.
-		map_path, map_handle, map_data = open_archive(root, "Map")
-		try:
-			map_index = tables.archive_index(map_data)
-			archive_hashes["Map"] = tables.sha256_of(map_data)
-			sectors = sorted({(region & 0xFF, (region >> 8) & 0xFF) for region in fields})
-			terrain, used_tiles, used_objects = {}, set(), set()
-			for sector_x, sector_y in sectors:
-				for extension in tables.MAP_EXTENSIONS:
-					archive_path = f"{sector_y}/{sector_x}{extension}"
-					entry = map_index.get(archive_path)
-					if entry is None:
-						raise ValueError(f"v1.696 Map.pk2 has no {archive_path}")
-					terrain[archive_path] = sro_pk2.payload(map_data, entry)
-				used_tiles |= tables.terrain_tile_ids(terrain[f"{sector_y}/{sector_x}.m"])
-				used_objects |= o2_object_ids(terrain[f"{sector_y}/{sector_x}.o2"])
-			if "tile2d.ifo" not in map_index or "object.ifo" not in map_index:
-				raise ValueError("v1.696 Map.pk2 lacks tile2d.ifo or object.ifo")
-			later_tiles = tables.tile_catalog(sro_pk2.payload(map_data, map_index["tile2d.ifo"]))
-			tiles_merged, tile_remap = variant.merge_tile_catalog(
-				(output / "Map_extracted" / "tile2d.ifo").read_bytes(),
-				sro_pk2.payload(map_data, map_index["tile2d.ifo"]), used_tiles)
-			variant.replace_file(output / "Map_extracted" / "tile2d.ifo", tiles_merged)
-			objects_merged, object_remap = merge_object_catalog_remap(
-				(output / "Map_extracted" / "object.ifo").read_bytes(),
-				sro_pk2.payload(map_data, map_index["object.ifo"]), used_objects)
-			variant.replace_file(output / "Map_extracted" / "object.ifo", objects_merged)
-
-			copied = []
-			current_tiles = tables.tile_catalog((output / "Map_extracted" / "tile2d.ifo").read_bytes())
-			for tile_id in sorted(used_tiles):
-				if tile_id not in later_tiles:
-					raise ValueError(f"sky temple terrain paints tile id {tile_id} missing from tile2d.ifo")
-				if current_tiles.get(tile_remap.get(tile_id, tile_id)) != later_tiles[tile_id]:
-					continue
-				name = later_tiles[tile_id][1].replace("\\", "/")
-				entry = map_index.get("tile2d/" + name.lower())
-				if entry is None:
-					entry = map_index.get("tile2d/" + later_tiles[tile_id][0].replace("\\", "/").lower() + "/" + name.lower())
-				if entry is None:
-					raise ValueError(f"v1.696 Map.pk2 has no tile texture {name}")
-				target = output / "Map_extracted" / "tile2d" / name
-				stored = sro_pk2.payload(map_data, entry)
-				if target.exists() and target.read_bytes() == stored:
-					continue
-				if target.exists():
-					# The variant already holds a texture of this name from
-					# an earlier import; it stands, as in the Alexandria
-					# build, and the clash is reported in the summary.
-					copied.append("clash:Map_extracted/tile2d/" + name)
-					continue
-				variant.replace_file(target, stored)
-				copied.append("Map_extracted/tile2d/" + name)
-			for sector_x, sector_y in sectors:
-				for extension in tables.MAP_EXTENSIONS:
-					archive_path = f"{sector_y}/{sector_x}{extension}"
-					stored = terrain[archive_path]
-					if extension == ".m":
-						stored = variant.remap_terrain(stored, tile_remap)
-					elif extension == ".o2":
-						stored = patch_o2_objects(stored, object_remap)
-					variant.replace_file(output / "Map_extracted" / archive_path, stored)
-					copied.append("Map_extracted/" + archive_path)
-		finally:
-			map_data.close()
-			map_handle.close()
-
-		# Data: the fields' navmesh and the model closures.
-		data_path, data_handle, data = open_archive(root, "Data")
-		particles_path, particles_handle, particles = open_archive(root, "Particles")
-		try:
-			data_index = tables.archive_index(data)
-			archive_hashes["Data"] = tables.sha256_of(data)
-			archive_hashes["Particles"] = tables.sha256_of(particles)
-			archives = {"Data": (data, data_index),
-				"Particles": (particles, tables.archive_index(particles))}
-			copied += copy_sector_navmesh(data, data_index, sectors, output, object_remap)
-			merged_objects = tables.object_catalog((output / "Map_extracted" / "object.ifo").read_bytes())
-			final_ids = {object_remap.get(object_id, object_id) for object_id in used_objects}
-			if not final_ids <= set(merged_objects):
-				raise ValueError("sky temple placements use object ids the merged catalogue lacks")
-			seeds = {merged_objects[object_id][1] for object_id in final_ids}
-			seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
-				for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
-			closure_result = closure(seeds, archives, native, output)
-			copied += closure_result["files"]
-		finally:
-			data.close()
-			data_handle.close()
-			particles.close()
-			particles_handle.close()
-
-		mapinfo = output / "Data_extracted" / "navmesh" / "mapinfo.mfo"
-		variant.replace_file(mapinfo, variant.enable_regions(mapinfo.read_bytes(), sectors))
-
-		files = sorted({entry for entry in set(prior.get("files", [])) | set(copied) if not entry.startswith("clash:")})
-		summary = {
-			"enabled": True,
-			"characters": {code: int(row[1]) for code, row in refs.items()},
-			"skills": {row[3]: int(row[1]) for row in added},
-			"nests": len(population["Rows"]),
-			"kinds": len(refs),
-			"regions": sorted(fields),
-			"sectors": [[x, y] for x, y in sectors],
-			"placements": len(found),
-			"tileRemap": {str(k): v for k, v in sorted(tile_remap.items())},
-			"objectRemap": {str(k): v for k, v in sorted(object_remap.items())},
-			"tileTextureClashes": sorted(e[len("clash:"):] for e in copied if e.startswith("clash:")),
-			"missingSounds": closure_result["missingSounds"],
-			"missingEffects": closure_result["missingEffects"],
-			"gates": gate_summary,
-			"gateCodes": list(gate_codes),
-			"gateBuildingCodes": sorted(row[2] for row in tables.table_rows(gate_tables["teleportbuilding.txt"])),
-			"gateTextSymbols": sorted(({
-				row[4] for row in tables.table_rows(gate_tables["teleportdata.txt"]) if len(row) > 4
-			} | {
-				row[5] for row in tables.table_rows(gate_tables["teleportbuilding.txt"]) if len(row) > 5
-			}) - pre_gate_keys),
-			**presentation,
-			# Owned names follow characters.owned_name_symbols
-			# (#3767): the old union with the base table claimed rows
-			# this build never added, and the off reap drops them.
-			"nameSymbols": characters.owned_name_symbols(texts, prior.get("nameSymbols", []),
-				{r[5] for r in refs.values()}),
-			"files": files,
-			"archives": archive_hashes,
-		}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
-		return summary
-	finally:
-		media.close()
-		media_handle.close()
+# ================
+# stage_skytemple
+#
+# The on path; see add_skytemple. open_later(name) opens one v1.696
+# archive for the pass.
+# ================
+def stage_skytemple(variant, open_later, prior, closure):
+	media = open_later("Media")
+	archive_hashes = {"Media": tables.sha256_of(media)}
+	read = later_tables.Archive.media(media, tables.archive_index(media))
+	fields, found, refs = skytemple_kinds(read)
+	population = build_population(found, refs)
+	allocated = allocate_kinds(variant, refs, prior, CHARACTER_SHARD)
+	added = staged_skills(variant, read, refs, prior, SKILL_SHARD)
+	object_texts = later_object_texts(read)
+	current = current_gate_tables(variant)
+	pre_gate_keys = {row[1] for row in tables.table_rows(current[GATE_TEXT]) if len(row) > 1}
+	gate_tables, gate_codes = prepare_gates(
+		later_gate_tables(read, object_texts),
+		tables.table_rows(variant.native.read(variant_tables.text_path(TELEPORT_DATA))),
+		{row[1] for row in tables.table_rows(current[TELEPORT_DATA]) if len(row) > 1},
+		variant_gates.gate_building_taken(current[TELEPORT_BUILDING], variant, CHARACTER_SHARD, allocated),
+		d_arrival(found, fields),
+	)
+	gate_summary = merge_gates(variant, current, (gate_tables, gate_codes), "sky temple")
+	write_kinds(variant, SKYTEMPLE, refs, added)
+	texts = stage_names(variant, object_texts, {row[5] for row in refs.values()}, prior)
+	presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
+		{row[3] for row in added}, lambda code: code.startswith(PREFIX), refs, prior))
+	merge_regions(variant, tables.table_rows(read(REGION_TABLE)), fields)
+	merge_zone_names(variant, read, fields, tuple(sorted({REGION_PREFIX + letter + "_" for letter in SKYTEMPLE_FIELDS})))
+	variant.write(variant_tables.text_path(POPULATION_FILE), (json.dumps(population) + "\n").encode())
+	map_archive = source_archive(open_later("Map"), LATER_SOURCE)
+	archive_hashes["Map"] = tables.sha256_of(map_archive.data)
+	terrain = later_sectors.stage_map(variant, map_archive, later_sectors.region_sectors(fields), "sky temple")
+	data_archive, particles = source_archive(open_later("Data"), LATER_SOURCE), open_later("Particles")
+	archive_hashes["Data"] = tables.sha256_of(data_archive.data)
+	archive_hashes["Particles"] = tables.sha256_of(particles)
+	archives = {"Data": (data_archive.data, data_archive.index), "Particles": (particles, tables.archive_index(particles))}
+	copied = terrain["copied"] + later_sectors.copy_sector_navmesh(data_archive, terrain["sectors"], variant, terrain["objectRemap"])
+	seeds = later_sectors.object_seeds(variant, terrain, "sky temple")
+	seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
+		for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
+	closure_result = closure(seeds, archives, variant)
+	copied += closure_result["files"]
+	later_sectors.enable_mapinfo(variant, terrain["sectors"])
+	summary = {
+		"enabled": True,
+		"characters": {code: int(row[1]) for code, row in refs.items()},
+		"skills": {row[3]: int(row[1]) for row in added},
+		"nests": len(population["Rows"]),
+		"kinds": len(refs),
+		"regions": sorted(fields),
+		"sectors": [[x, y] for x, y in terrain["sectors"]],
+		"placements": len(found),
+		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},
+		"objectRemap": {str(k): v for k, v in sorted(terrain["objectRemap"].items())},
+		"tileTextureClashes": later_sectors.clashes(copied),
+		"missingSounds": closure_result["missingSounds"],
+		"missingEffects": closure_result["missingEffects"],
+		"gates": gate_summary,
+		"gateCodes": list(gate_codes),
+		"gateBuildingCodes": sorted(row[2] for row in tables.table_rows(gate_tables[TELEPORT_BUILDING])),
+		"gateTextSymbols": sorted(({
+			row[4] for row in tables.table_rows(gate_tables[TELEPORT_DATA]) if len(row) > 4
+		} | {
+			row[5] for row in tables.table_rows(gate_tables[TELEPORT_BUILDING]) if len(row) > 5
+		}) - pre_gate_keys),
+		**presentation,
+		# Owned names follow characters.owned_name_symbols
+		# (#3767): the old union with the base table claimed rows
+		# this build never added, and the off reap drops them.
+		"nameSymbols": characters.owned_name_symbols(texts, prior.get("nameSymbols", []),
+			{row[5] for row in refs.values()}),
+		"files": later_sectors.owned_files(prior, copied),
+		"archives": archive_hashes,
+	}
+	write_atomically(variant.root / MARKER, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
 
 
 # ================

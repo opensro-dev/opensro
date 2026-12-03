@@ -50,6 +50,8 @@ from content import later_tables
 from core import sro_pk2
 from vsro.import_vsro_alexandria import records
 from vsro.v1696_media import verify_media
+from content import variant_tables
+from core import game_tree
 from core.atomic_write import write_atomically
 from core.sro_paths import MAIN_CHECKOUT_ROOT
 from core import build_env
@@ -59,7 +61,8 @@ SPEECH_TABLE = "textquest_speech&name.txt"
 FORMAT = "opensro-titles-v1"
 # The variant's server textdata (build_alexandria_variant's TEXTDATA,
 # import_vsro_alexandria's stage-1 root under Media_extracted).
-TEXT_ROOT = Path("Media_extracted") / "server_dep" / "silkroad" / "textdata"
+# The server table the stage lays in the variant's textdata.
+TITLE_TABLE = "titles.txt"
 # Speech&Name columns: 1, id, code, Korean, then "0" fillers with the
 # English text tenth (the Arabia importer's layout).
 SPEECH_CODE_FIELD = 2
@@ -207,18 +210,23 @@ def title_plan(env=None, default_root=None):
 # Later-native, so there is no off switch and no marker to reap by.
 # ================
 def add_titles(native, out, env=None, default_root=None):
-	target = Path(out) / TEXT_ROOT / "titles.txt"
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_titles(variant, env, default_root)
+
+
+# ================
+# stage_titles
+# ================
+def stage_titles(variant, env, default_root):
 	run, root = title_plan(env, default_root)
 	if not run:
 		print("Titles: skipped (no later client named: SRO_V1696_ROOT is not set and inputs/sro_1696 "
 			"is absent; titles print plain)", flush=True)
-		target.unlink(missing_ok=True)
+		variant_tables.remove_file(variant, TITLE_TABLE)
 		return {"enabled": False, "titles": 0}
-	media = verify_media(root)
-	body, count, unresolved = generate(media)
-	target.parent.mkdir(parents=True, exist_ok=True)
-	write_atomically(target, body)
-	print(f"Titles: wrote {count} titles to {target} ({len(unresolved)} unresolved SN codes left out)",
+	body, count, unresolved = generate(verify_media(root))
+	variant.write(variant_tables.text_path(TITLE_TABLE), body)
+	print(f"Titles: wrote {count} titles to {TITLE_TABLE} ({len(unresolved)} unresolved SN codes left out)",
 		flush=True)
 	return {"enabled": True, "titles": count, "unresolved": len(unresolved)}
 

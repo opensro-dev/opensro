@@ -13,6 +13,7 @@ has.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import os
 import tempfile
@@ -70,24 +71,23 @@ def stone_source():
 # ================
 def build_tree(root):
 	native, output = root / "native", root / "out"
-	for base in (native, output):
-		(base / shared.TEXT_ROOT).mkdir(parents=True)
+	pk2_fixture.variant_text(output).mkdir(parents=True)
 	rows = [item_row("ITEM_CH_BLADE_09_A_RARE", FIRST_ID), item_row("ITEM_CH_BLADE_10_A_RARE", FIRST_ID + 1, 100),
 		item_row("ITEM_CH_BLADE_09_A_RARE_HONOR", FIRST_ID + 2, 88), stone_source()]
-	(output / shared.TEXT_ROOT / "itemdata_5000.txt").write_bytes(utf16(rows))
+	(pk2_fixture.variant_text(output) / "itemdata_5000.txt").write_bytes(utf16(rows))
 	# The builder's output links every native table, so it holds the
 	# manifest and the name table too.
 	names = [["1", "SN_" + honor.stone_code(9), "x", "x", "x", "x", "x", "x", "Repair stone (9 degree)"]]
-	for base in (native, output):
-		(base / shared.TEXT_ROOT / honor.MANIFEST).write_bytes(later_fixtures.index("itemdata_5000.txt"))
-		(base / shared.TEXT_ROOT / honor.NAME_TABLE).write_bytes(utf16(names))
-	(native / shared.GLOW_ROOT).mkdir(parents=True)
-	(native / shared.GLOW_ROOT / shared.GLOW_TABLE).write_bytes(b"ITEM_CH_BLADE_10_A_RARE\t2\r\n")
+	(pk2_fixture.variant_text(output) / honor.MANIFEST).write_bytes(later_fixtures.index("itemdata_5000.txt"))
+	(pk2_fixture.variant_text(output) / honor.NAME_TABLE).write_bytes(utf16(names))
 	rare = "ITEM_CH_BLADE_10_A_RARE\tsystem\\system_rareblade_a.efp\t143\tBone01\tnone\r\n"
 	rare += "ITEM_CH_SHIELD_10_A_RARE_HONOR\tsystem\\system_rareshield_a_honor.efp\t143\tBone01\tnone\r\n"
-	(native / shared.GLOW_ROOT / shared.RARE_TABLE).write_bytes(rare.encode("latin1"))
-	(native / honor.PARTICLES / "system").mkdir(parents=True)
-	(native / honor.PARTICLES / "system" / "system_rareblade_a_honor.efp").write_bytes(b"")
+	pk2_fixture.native_client(native, {
+		**pk2_fixture.text_files({honor.MANIFEST: later_fixtures.index("itemdata_5000.txt"), honor.NAME_TABLE: utf16(names)}),
+		shared.glow_path(shared.GLOW_TABLE): b"ITEM_CH_BLADE_10_A_RARE\t2\r\n",
+		shared.glow_path(shared.RARE_TABLE): rare.encode("latin1"),
+		f"{honor.PARTICLES}/system/system_rareblade_a_honor.efp": b"",
+	})
 	return native, output
 
 
@@ -150,13 +150,13 @@ class HonorImportTest(unittest.TestCase):
 			# the degree 10 and 11 stones; the native degree 9 honor blade stays.
 			self.assertEqual(sorted(summary["items"]), ["ITEM_CH_BLADE_10_A_RARE_HONOR", honor.stone_code(10), honor.stone_code(11)])
 			self.assertTrue(all(identity > FIRST_ID + 2 for identity in summary["items"].values()))
-			shard = tables.table_rows((output / shared.TEXT_ROOT / honor.ITEM_SHARD).read_bytes())
+			shard = tables.table_rows(pk2_fixture.read_variant(native, output, pk2_fixture.text_path(honor.ITEM_SHARD)))
 			self.assertEqual(len(shard), 3)
-			names = (output / shared.TEXT_ROOT / honor.NAME_TABLE).read_bytes().decode("utf-16")
+			names = pk2_fixture.read_variant(native, output, pk2_fixture.text_path(honor.NAME_TABLE)).decode("utf-16")
 			self.assertIn("Repair stone (11 degree)", names)
-			rare = (output / shared.GLOW_ROOT / shared.RARE_TABLE).read_bytes().decode("latin1")
+			rare = pk2_fixture.read_variant(native, output, shared.glow_path(shared.RARE_TABLE)).decode("latin1")
 			self.assertIn("ITEM_CH_BLADE_10_A_RARE_HONOR\tsystem\\system_rareblade_a_honor.efp", rare)
-			glow = (output / shared.GLOW_ROOT / shared.GLOW_TABLE).read_bytes().decode("latin1")
+			glow = pk2_fixture.read_variant(native, output, shared.glow_path(shared.GLOW_TABLE)).decode("latin1")
 			self.assertIn("ITEM_CH_BLADE_10_A_RARE_HONOR\t2", glow)
 
 			staged = snapshot(output)
@@ -165,7 +165,8 @@ class HonorImportTest(unittest.TestCase):
 
 			run(native, output, "0")
 			self.assertEqual(snapshot(output), before)
-			self.assertFalse((output / shared.GLOW_ROOT).exists())
+			for table in (shared.GLOW_TABLE, shared.RARE_TABLE):
+				self.assertFalse(pk2_fixture.laid(native, output, shared.glow_path(table)), table)
 
 	def test_identities_are_kept_across_reruns(self):
 		with tempfile.TemporaryDirectory() as temp:

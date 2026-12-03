@@ -40,16 +40,16 @@ from vsro import import_vsro_alexandria as tables
 from content import later_mall_goods
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
-from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 from core import pin_file
 
-TEXT_ROOT = shared.TEXT_ROOT
+ITEM_MANIFEST = "itemdata.txt"
 NAME_TABLE = "textdataname.txt"
 UI_TABLE = "textuisystem.txt"
 # The later store tables: refshopgoods names a tab (column 2) and the
@@ -174,49 +174,16 @@ def carry_captions(spec, source, base):
 
 
 # ================
-# strip_captions
-#
-# Drops the textuisystem records a previous run added, by key.
-# ================
-def strip_captions(output, keys):
-	path = safe_target(output / TEXT_ROOT, UI_TABLE)
-	if not keys or not path.exists():
-		return
-	raw = path.read_bytes()
-	kept = text_tables.without_rows(raw, set(keys))
-	if kept != raw:
-		write_atomically(path, kept)
-
-
-# ================
-# remove_assets
-#
-# The later icon files a marker records, under output. A native-sourced
-# copy is left: another layer may have copied the same native file.
-# ================
-def remove_assets(output, records):
-	for record in records:
-		if record.get("source") == "later":
-			safe_target(output / shared.FOLDERS[record["archive"]], record["path"]).unlink(missing_ok=True)
-
-
-# ================
 # remove_import
 #
 # The off path: the shard, its manifest line, the merged texts, the
 # captions, the later icon files the marker records and the marker.
 # ================
-def remove_import(spec, output, prior, marker, shard, manifest):
-	nasrun.strip_texts(safe_target(output / TEXT_ROOT, NAME_TABLE), set(prior.get("texts", [])))
-	strip_captions(output, prior.get("captions", []))
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != spec.item_shard]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	remove_assets(output, prior.get("assets", []))
+def remove_import(spec, variant, prior, marker):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
+	variant_tables.remove_shard(variant, ITEM_MANIFEST, spec.item_shard)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -236,72 +203,83 @@ def add_items(spec, native, output, v1696_root=None, extra_texts=(), extra_asset
 		raise ValueError(f"{spec.label} output must be separate from native extraction")
 	marker = output / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, spec.item_shard)
-	manifest = safe_target(text_root, "itemdata.txt")
-	if not flag_enabled(spec):
-		remove_import(spec, output, prior, marker, shard, manifest)
-		return {"enabled": False}
+	with game_tree.variant_tree(native, output) as variant:
+		if not flag_enabled(spec):
+			remove_import(spec, variant, prior, marker)
+			return {"enabled": False}
+		extras = {"texts": extra_texts, "assets": extra_assets}
+		return stage_items(spec, variant, v1696_root, marker, prior, extras)
+
+
+# ================
+# carried_items
+#
+# The variant's own items, through its index (#4770): the store's goods
+# it lacks the items of (a tree built without the cap-110 items) stage
+# here rather than being skipped.
+# ================
+def carried_items(spec, variant):
+	if not spec.store_tabs:
+		return set()
+	tree = later_tables.Archive.game(variant)
+	return {row[items.CODENAME] for row in tree.rows(ITEM_MANIFEST, excluding=(spec.item_shard,))
+		if len(row) > items.CODENAME and row[items.SERVICE] == "1"}
+
+
+# ================
+# staged_item
+# ================
+def staged_item(row, identity):
+	converted = list(row)
+	converted[items.IDENTITY] = str(identity)
+	converted[items.PLACEHOLDER_NAME] = items.UNUSED
+	return converted
+
+
+# ================
+# stage_items
+#
+# The on path; see add_items. extras holds its extra_texts and
+# extra_assets.
+# ================
+def stage_items(spec, variant, v1696_root, marker, prior, extras):
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	# A rebuild starts from the tables without this import's own rows.
-	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
-	strip_captions(output, prior.get("captions", []))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
 		media, index = archives["Media"]
-
 		read_later = later_tables.Archive.media(media, index)
-		shared.refuse_standing_items(text_root, spec.item_shard, [code for code, _ in spec.rows], f"{spec.label} row")
-		# The tree's own items, through its index (#4770): the store's
-		# goods it lacks the items of (a tree built without the cap-110
-		# items) stage here rather than being skipped.
-		carried = set()
-		if spec.store_tabs:
-			tree = later_tables.Archive.tree(text_root)
-			carried = {row[items.CODENAME] for row in tree.rows("itemdata.txt", excluding=(spec.item_shard,))
-				if len(row) > items.CODENAME and row[items.SERVICE] == "1"}
+		shared.refuse_standing_items(variant, spec.item_shard, [code for code, _ in spec.rows], f"{spec.label} row")
+		carried = carried_items(spec, variant)
 		wanted = [(code, spec.store_kinds) for code in store_items(spec, read_later) if code not in carried]
 		rows = select_rows(spec, shared.read_item_tables(read_later), wanted)
 		codes = [row[items.CODENAME] for row in rows]
 		# Identities stand above every object row of the tree, items and
 		# characters alike (#3994).
-		occupied = published_ids.occupied_objects(text_root, (spec.item_shard,))
+		occupied = published_ids.occupied_objects(variant, (spec.item_shard,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
-		staged = []
-		for row in rows:
-			converted = list(row)
-			converted[items.IDENTITY] = str(allocated[row[items.CODENAME]])
-			converted[items.PLACEHOLDER_NAME] = items.UNUSED
-			staged.append(converted)
+		staged = [staged_item(row, allocated[row[items.CODENAME]]) for row in rows]
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
-		name_path = safe_target(text_root, NAME_TABLE)
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
-		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged, extra_texts)
+		base_names = variant.read(variant_tables.text_path(NAME_TABLE))
+		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged, extras["texts"])
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
-		assets = shared.copy_asset_closure(staged, native, output, archives, worn=False)
-		if extra_assets:
-			assets = assets + shared.copy_resource_closure(extra_assets, native, output, archives)
-		ui_path = safe_target(text_root, UI_TABLE)
-		if spec.ui_symbols:
-			ui_base = ui_path.read_bytes() if ui_path.exists() else (native / TEXT_ROOT / UI_TABLE).read_bytes()
-			ui_text, captions = carry_captions(spec, read_later, ui_base)
-		else:
-			ui_text, captions = None, []
+		assets = shared.copy_asset_closure(staged, variant, archives, worn=False)
+		if extras["assets"]:
+			assets = assets + shared.copy_resource_closure(extras["assets"], variant, archives)
+		ui_text, captions = carry_captions(spec, read_later, variant.read(variant_tables.text_path(UI_TABLE))) \
+			if spec.ui_symbols else (None, [])
 	# A previous build's later icons this pass did not copy again go.
-	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	remove_assets(output, [record for record in prior.get("assets", [])
-		if (record["archive"], record["path"]) not in kept_paths])
+	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 	staged.sort(key=lambda row: int(row[items.IDENTITY]))
-	write_atomically(shard, cap110.encode_rows(staged))
-	write_atomically(name_path, merged_names)
+	variant.write(variant_tables.text_path(spec.item_shard), variant_tables.encode_rows(staged))
+	variant.write(variant_tables.text_path(NAME_TABLE), merged_names)
 	if captions:
-		write_atomically(ui_path, ui_text)
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != spec.item_shard] + [spec.item_shard]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+		variant.write(variant_tables.text_path(UI_TABLE), ui_text)
+	variant_tables.list_shard_last(variant, ITEM_MANIFEST, spec.item_shard)
 	summary = {
 		"enabled": True, "format": spec.summary_format, "portOnly": True, "source": "v1696",
 		"laterArchiveHashes": identities,

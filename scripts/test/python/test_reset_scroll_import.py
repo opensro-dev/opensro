@@ -11,6 +11,7 @@ row the later client lacks refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -72,10 +73,10 @@ class ResetScrollImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / resets.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows = [later_row("ITEM_MALL_DECOY", 40000, "2", NO_REQUIREMENT)]
 		if drop != STAT:
 			rows.append(later_row(STAT, 40001, "2", NO_REQUIREMENT))
@@ -105,14 +106,12 @@ class ResetScrollImportTest(unittest.TestCase):
 			self.assertIs(source, avatars.V1696_SOURCE)
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			records = []
 			for row in rows:
 				path = "icon/" + row[items.ICON].replace("\\", "/")
-				target = output_root / shared.FOLDERS["Media"] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"Media/{path}", b"icon")
 				records.append({"archive": "Media", "path": path, "source": "later", "sha256": "x"})
 			return records
 

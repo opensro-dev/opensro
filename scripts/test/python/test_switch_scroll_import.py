@@ -10,6 +10,7 @@ reaps exactly what that scroll added; a missing donor refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -65,16 +66,17 @@ class SwitchScrollImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None):
 		native, output = base / "native", base / "output"
-		text_root = output / switch.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
-		(native / switch.TEXT_ROOT).mkdir(parents=True)
+		native_files = {}
 		rows = [item_row("ITEM_NATIVE_THING", 5000, "item\\etc\\thing.ddj")]
 		for identity, (_, _, donor, _, _) in enumerate(switch.SCROLLS, start=3790):
 			if donor != drop:
 				rows.append(item_row(donor, identity, "item\\etc\\" + donor.lower() + ".ddj"))
 		later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": rows})
-		(native / switch.TEXT_ROOT / switch.NAME_TABLE).write_bytes(
+		native_files[switch.NAME_TABLE] = (
 			utf16([name_row("SN_ITEM_NATIVE_THING", "Native thing")]))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return native, output, text_root
 
 	# ================

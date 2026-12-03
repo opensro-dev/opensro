@@ -51,7 +51,6 @@ MARKER = ".opensro-tomb-boxes.json"
 # another layer's rows (test_later_shard_bands.py).
 CHARACTER_SHARD = "characterdata_350000.txt"
 SKILL_SHARD = "skilldata_350000.txt"
-TEXT_ROOT = later_world_import.TEXT_ROOT
 
 GRADE_COLUMN = 15
 
@@ -121,29 +120,29 @@ def select_kinds(later):
 # variable, so a root read from the environment was never there.
 # ================
 def add_tomb_boxes(vsro_root, native, out, env=None):
-	native, output = Path(native).resolve(), Path(out).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("tomb treasure boxes overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return stage_tomb_boxes(vsro_root, variant, env)
+
+
+# ================
+# stage_tomb_boxes
+# ================
+def stage_tomb_boxes(vsro_root, variant, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	if not flag_enabled(env):
-		later_world_import.reap_monsters(SPEC, output, prior)
+		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False}
 	if not vsro_root:
 		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {build_env.VSRO_ROOT_ENV}.")
 	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, ("Media",))
-	text_root = output / TEXT_ROOT
 	_, handle, media = tables.open_archive(vsro_root, "Media")
-	try:
-		index = tables.archive_index(media)
-		read = later_tables.Archive.media(media, index)
+	with handle, media:
+		read = later_tables.Archive.media(media, tables.archive_index(media))
 		refs = select_kinds(later_tables.characters(read))
-		staged = later_world_import.stage_kinds("treasure guards", read, refs, text_root, prior,
+		staged = later_world_import.stage_kinds("treasure guards", read, refs, variant, prior,
 			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in refs)
-	finally:
-		media.close()
-		handle.close()
 	summary = {
 		"enabled": True, "format": "opensro-tomb-boxes-v1", "source": "vsro",
 		"characters": staged["characters"], "skills": staged["skills"],
