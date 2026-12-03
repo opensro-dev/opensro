@@ -6,7 +6,8 @@ siege-tablet.test.mjs - the fortress tablets', guard scrolls' and flags' pick
 A fortress tablet (TID 3/3/3/6), guard scroll (TID 3/3/3/7) or flag (TID
 3/3/3/9) is judged locally (CIFInventory 560C66 / 560A72 / 5613D3): the
 war participation record, the war period, the occupying guild and the
-position; the judged use arms the bag row and sends nothing. The ground
+item's fortress role mask; the judged use arms the bag row and sends
+nothing. The ground
 click (51A150 / 51A5DA) is judged too, then sends 0x75BD with {u32
 fortress, u16 region, f32 x, y, z} (696EE8 / 696E46). A refusal shows as
 its 0xB5BD answer would.
@@ -80,12 +81,14 @@ plan
 ================
 */
 function plan( kind, overrides = {} ) {
+	// The commander (role 1) under an item whose mask names role 1.
 	return siegeGroundPlan( {
 		kind,
 		fortress: fortressState(),
 		guild: HOLDER,
 		range: 500,
-		position: true,
+		role: 1,
+		roleMask: 1,
 		...overrides
 	} );
 }
@@ -104,7 +107,7 @@ test("only TID 3/3/3/6, 3/3/3/7 and 3/3/3/9 are the fortress ground items", () =
 test("the judgement refuses in the native order", () => {
 	// No war participation record first, whatever else is wrong.
 	assert.deepEqual(
-		plan( "tablet", { fortress: fortressState( { local: false, war: false } ), position: false } ),
+		plan( "tablet", { fortress: fortressState( { local: false, war: false } ), role: 0 } ),
 		{ refusal: SIEGE_GROUND_REFUSAL_NOT_IN_FORTRESS }
 	);
 	// The period: a tablet needs the war, a guard scroll needs its absence.
@@ -119,12 +122,17 @@ test("the judgement refuses in the native order", () => {
 	assert.deepEqual( plan( "guard", { fortress: fortressState( { war: false, holder: "Others" } ) } ), {
 		refusal: SIEGE_GROUND_REFUSAL_NOT_HOLDER
 	} );
-	// Then the position, for both.
-	assert.deepEqual( plan( "tablet", { position: false } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
+	// Then the item's role mask (5529E0), for both: a member with no
+	// fortress role is refused before arming, and so is a role the
+	// mask does not name; a named role arms.
+	assert.deepEqual( plan( "tablet", { role: 0 } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
 	assert.deepEqual(
-		plan( "guard", { fortress: fortressState( { war: false } ), position: false } ),
+		plan( "guard", { fortress: fortressState( { war: false } ), role: 0 } ),
 		{ refusal: SIEGE_GROUND_REFUSAL_POSITION }
 	);
+	assert.deepEqual( plan( "tablet", { role: 2 } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
+	assert.deepEqual( plan( "tablet", { role: 2, roleMask: 2 } ), { fortress: JANGAN, range: 500 } );
+	assert.deepEqual( plan( "tablet", { role: 4, roleMask: 5 } ), { fortress: JANGAN, range: 500 } );
 	// A judged use arms under its fortress with the item's Range.
 	assert.deepEqual( plan( "tablet" ), { fortress: JANGAN, range: 500 } );
 	assert.deepEqual( plan( "guard", { fortress: fortressState( { war: false } ) } ), {
@@ -133,17 +141,17 @@ test("the judgement refuses in the native order", () => {
 	} );
 });
 
-test("a flag is judged as a tablet: the record, the running war, the position", () => {
+test("a flag is judged as a tablet: the record, the running war, the role mask", () => {
 	// 5613D3: no occupying-guild check and no war-not-running check, so an
 	// attacking guild's flag arms while the war runs.
 	assert.deepEqual(
-		plan( "flag", { fortress: fortressState( { local: false, war: false } ), position: false } ),
+		plan( "flag", { fortress: fortressState( { local: false, war: false } ), role: 0 } ),
 		{ refusal: SIEGE_GROUND_REFUSAL_NOT_IN_FORTRESS }
 	);
-	assert.deepEqual( plan( "flag", { fortress: fortressState( { war: false } ), position: false } ), {
+	assert.deepEqual( plan( "flag", { fortress: fortressState( { war: false } ), role: 0 } ), {
 		refusal: SIEGE_GROUND_REFUSAL_NO_WAR
 	} );
-	assert.deepEqual( plan( "flag", { position: false } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
+	assert.deepEqual( plan( "flag", { role: 0 } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
 	assert.deepEqual( plan( "flag", { guild: ENEMY } ), { fortress: JANGAN, range: 500 } );
 	assert.deepEqual( plan( "flag", { fortress: fortressState( { holder: "Others" } ) } ), {
 		fortress: JANGAN,
