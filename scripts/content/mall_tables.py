@@ -32,6 +32,23 @@ PACKAGE_FLAG_COLUMN = 4
 MALL_PRICE_AMOUNT = 5
 # A goods row's slot is one byte on the wire (mallcatalog.go MallAddress.Slot).
 MALL_SLOTS = 256
+# Every mall row's source cell, after its service cell.
+ROW_SOURCE = 1
+# The four tables' columns the imports read: a goods row's tab, package
+# and slot; a package row's identity and code; a scrap row's package
+# and item; a price row's package and currency (one layout in both
+# clients), and the native price row's amount, one left of the later.
+GOODS_TAB, GOODS_PACKAGE, GOODS_SLOT = 2, 3, 4
+PACKAGE_ID, PACKAGE_CODE = 2, 3
+SCRAP_PACKAGE, SCRAP_ITEM = 2, 3
+PRICE_PACKAGE, PRICE_CURRENCY = 2, 3
+NATIVE_PRICE_AMOUNT = MALL_PRICE_AMOUNT - 1
+# The narrowest later package, scrap and goods rows a listing reads.
+PACKAGE_WIDTH, SCRAP_WIDTH, GOODS_WIDTH = 9, 20, 5
+# A row's closing (param, description) pairs, every one unused here.
+PARAM_PAIRS = 4
+# A refshoptab row's identity, code and group columns.
+TAB_ID, TAB_CODE, TAB_GROUP = 2, 3, 4
 
 
 # ================
@@ -102,7 +119,50 @@ class LaterPackage:
 # A refshopgoods row listing package in tab at slot.
 # ================
 def goods_row(tab, package, slot):
-	return ["1", NATIVE_SOURCE, tab, package, str(slot)] + ["-1", items.UNUSED] * 4
+	return ["1", NATIVE_SOURCE, tab, package, str(slot)] + ["-1", items.UNUSED] * PARAM_PAIRS
+
+
+# ================
+# in_service
+#
+# Whether a later table row is in service and at least width cells wide.
+# ================
+def in_service(row, width):
+	return bool(row) and row[0] == later_tables.SERVICE_ON and len(row) >= width
+
+
+# ================
+# package_ids
+#
+# The package identities a set of mall tables holds.
+# ================
+def package_ids(current):
+	return {int(row[PACKAGE_ID]) for row in current["refpackageitem.txt"]
+		if len(row) > PACKAGE_ID and row[PACKAGE_ID].isdigit()}
+
+
+# ================
+# carried_tab_row
+#
+# The later client's refshoptab row for tab, as an import carries it
+# over (the avatar import's attachment tab, the later goods' Devil's
+# Spirit tabs): its group, label and identity, the identity moved past
+# the tree's when it is taken. Appended last, it shifts no other tab's
+# index (mallcatalog.go numbers tabs by row order within a shop).
+# Refused when the later client has no such tab either.
+# ================
+def carried_tab_row(current, later, tab):
+	authored = [row for row in later if in_service(row, TAB_CODE + 1) and row[TAB_CODE] == tab]
+	if not authored:
+		raise ValueError(f"the later client has no {tab} tab to carry over")
+	row = list(authored[0])
+	row[ROW_SOURCE] = NATIVE_SOURCE
+	taken = {int(cells[TAB_ID]) for cells in current if len(cells) > TAB_ID and cells[TAB_ID].isdigit()}
+	identity = int(row[TAB_ID])
+	while identity in taken:
+		identity += 1
+	row[TAB_ID] = str(identity)
+	return row
 
 
 # ================
@@ -114,22 +174,22 @@ def goods_row(tab, package, slot):
 # ================
 def converted_price(price, silk=None):
 	converted = shop_layout.native_row("refpricepolicyofitem.txt", price)
-	converted[1] = NATIVE_SOURCE
-	if silk is not None and converted[3] == SILK_CURRENCY:
-		converted[4] = silk
+	converted[ROW_SOURCE] = NATIVE_SOURCE
+	if silk is not None and converted[PRICE_CURRENCY] == SILK_CURRENCY:
+		converted[NATIVE_PRICE_AMOUNT] = silk
 	return converted
 
 
 def copy_later_package(rows, later, listing):
-	package = listing.package_row[3]
+	package = listing.package_row[PACKAGE_CODE]
 	package_cells = list(listing.package_row)
-	package_cells[1], package_cells[PACKAGE_FLAG_COLUMN] = NATIVE_SOURCE, "0"
+	package_cells[ROW_SOURCE], package_cells[PACKAGE_FLAG_COLUMN] = NATIVE_SOURCE, "0"
 	if listing.package_id is not None:
-		package_cells[2] = str(listing.package_id)
+		package_cells[PACKAGE_ID] = str(listing.package_id)
 	rows["refpackageitem.txt"].append(package_cells)
 	for scrap in later["refscrapofpackageitem.txt"]:
-		if scrap[0] == later_tables.SERVICE_ON and len(scrap) >= 20 and scrap[2] == package:
-			rows["refscrapofpackageitem.txt"].append(scrap[:1] + [NATIVE_SOURCE] + scrap[2:])
+		if in_service(scrap, SCRAP_WIDTH) and scrap[SCRAP_PACKAGE] == package:
+			rows["refscrapofpackageitem.txt"].append(scrap[:ROW_SOURCE] + [NATIVE_SOURCE] + scrap[ROW_SOURCE + 1:])
 	for price in listing.prices:
 		rows["refpricepolicyofitem.txt"].append(converted_price(price, listing.silk))
 	rows["refshopgoods.txt"].append(goods_row(listing.tab, package, listing.slot))

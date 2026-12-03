@@ -59,6 +59,11 @@ from content.mall_tables import (  # noqa: F401  (re-exported: the tests and cal
 	MALL_PRICE_AMOUNT, MALL_SLOTS, MALL_TABLES, NATIVE_SOURCE, PACKAGE_FLAG_COLUMN, SILK_CURRENCY,
 	LaterPackage, copy_later_package, in_packages, strip_mall, without_packages,
 )
+from content.mall_tables import (
+	GOODS_PACKAGE, GOODS_SLOT, GOODS_TAB, GOODS_WIDTH, PACKAGE_CODE, PACKAGE_ID, PACKAGE_WIDTH, PARAM_PAIRS,
+	PRICE_PACKAGE, SCRAP_ITEM, SCRAP_PACKAGE, SCRAP_WIDTH, TAB_CODE, TAB_GROUP, TAB_ID,
+	carried_tab_row, goods_row, in_service, package_ids,
+)
 from content import variant_tables
 from core import game_tree
 from core.atomic_write import write_atomically
@@ -67,6 +72,8 @@ from core import build_env
 
 FLAG = "SRO_MALL_AVATARS"
 REPORT_NAME = ".opensro-mall-avatars.json"
+# The markers' JSON indent, for a reader comparing two runs.
+MARKER_INDENT = 2
 OUTPUT_SHARD = "itemdata_100000.txt"
 
 # The later clients the avatars come from, in import order. Each owns one
@@ -104,7 +111,6 @@ HAT_SUFFIX = "_HAT"
 # carries the row over from the later client.
 ATTACH_TAB = "MALL_AVATAR_ATTACH"
 SHOP_TAB_TABLE = "refshoptab.txt"
-SHOP_TAB_CODE = 3
 MALL_TAB_FOR = {"MALL_AVATAR_DRESS": "MALL_AVATAR_DRESS", "MALL_AVATAR_HAT": "MALL_AVATAR_HAT", ATTACH_TAB: ATTACH_TAB}
 # The silk price of every listed avatar is the v1.150 mall's own tier, not the
 # later client's authored amount (owner, 2026-11-04: "same as the others"):
@@ -228,13 +234,11 @@ def select_avatars(native_rows, later_rows, reserved_ids=(), previous=None, miss
 	fresh = None
 	for row in chosen:
 		code = row[items.CODENAME]
-		if code not in targets:
-			if fresh is None:
-				fresh = max(FRESH_ID_BASE, published_ids.top(taken) + 1)
-			while fresh in taken:
-				fresh += 1
-			targets[code] = fresh
-			taken.add(fresh)
+		if code in targets:
+			continue
+		fresh = fresh_identity(fresh, taken)
+		targets[code] = fresh
+		taken.add(fresh)
 	added = []
 	for row in chosen:
 		converted = list(row)
@@ -252,6 +256,19 @@ def select_avatars(native_rows, later_rows, reserved_ids=(), previous=None, miss
 		},
 		"preservedNativeRows": len(native_rows),
 	}
+
+
+# ================
+# fresh_identity
+#
+# The next fresh identity past previous, or past FRESH_ID_BASE and every
+# taken one when none was handed out yet.
+# ================
+def fresh_identity(previous, taken):
+	fresh = max(FRESH_ID_BASE, published_ids.top(taken) + 1) if previous is None else previous
+	while fresh in taken:
+		fresh += 1
+	return fresh
 
 
 # ================
@@ -275,20 +292,22 @@ def avatar_kind(code):
 # unlisted and are reported.
 # ================
 def mall_rows(later, avatars, current, native_package_ids, list_all=False):
-	scrap_of = {row[3]: row[2] for row in later["refscrapofpackageitem.txt"] if row[0] == later_tables.SERVICE_ON and len(row) >= 20}
-	package_row = {row[3]: row for row in later["refpackageitem.txt"] if row[0] == later_tables.SERVICE_ON and len(row) >= 9}
-	sale = {row[3]: (row[2], int(row[4])) for row in later["refshopgoods.txt"] if row[0] == later_tables.SERVICE_ON and len(row) >= 5}
+	scrap_of = {row[SCRAP_ITEM]: row[SCRAP_PACKAGE] for row in later["refscrapofpackageitem.txt"]
+		if in_service(row, SCRAP_WIDTH)}
+	package_row = {row[PACKAGE_CODE]: row for row in later["refpackageitem.txt"] if in_service(row, PACKAGE_WIDTH)}
+	sale = {row[GOODS_PACKAGE]: (row[GOODS_TAB], int(row[GOODS_SLOT])) for row in later["refshopgoods.txt"]
+		if in_service(row, GOODS_WIDTH)}
 	prices = collections.defaultdict(list)
 	for row in later["refpricepolicyofitem.txt"]:
-		if row[0] == later_tables.SERVICE_ON and len(row) > MALL_PRICE_AMOUNT:
-			prices[row[2]].append(row)
+		if in_service(row, MALL_PRICE_AMOUNT + 1):
+			prices[row[PRICE_PACKAGE]].append(row)
 	# Slots follow the present goods. The caller has already dropped a
 	# later source's stale goods (without_packages): counting them walked
 	# the tab upward a rebuild at a time until the one-byte slot overflowed.
 	next_slot = collections.Counter()
 	for row in current["refshopgoods.txt"]:
-		if len(row) >= 5 and row[2] in MALL_TAB_FOR.values():
-			next_slot[row[2]] = max(next_slot[row[2]], int(row[4]) + 1)
+		if len(row) >= GOODS_WIDTH and row[GOODS_TAB] in MALL_TAB_FOR.values():
+			next_slot[row[GOODS_TAB]] = max(next_slot[row[GOODS_TAB]], int(row[GOODS_SLOT]) + 1)
 	rows = {name: [] for name, _ in MALL_TABLES}
 	packages, unlisted, authored = [], [], []
 	ids = AuthoredIds(later, current, native_package_ids)
@@ -302,7 +321,7 @@ def mall_rows(later, avatars, current, native_package_ids, list_all=False):
 		if reason is not None and list_all:
 			package = author_package(rows, row, ids)
 			tab = KIND_TAB[avatar_kind(code)]
-			rows["refshopgoods.txt"].append(["1", NATIVE_SOURCE, tab, package, str(next_slot[tab])] + ["-1", items.UNUSED] * 4)
+			rows["refshopgoods.txt"].append(goods_row(tab, package, next_slot[tab]))
 			next_slot[tab] += 1
 			packages.append(package)
 			authored.append(code)
@@ -312,7 +331,7 @@ def mall_rows(later, avatars, current, native_package_ids, list_all=False):
 			continue
 		package = scrap_of[code]
 		tab = MALL_TAB_FOR[sale[package][0]]
-		if int(package_row[package][2]) in native_package_ids:
+		if int(package_row[package][PACKAGE_ID]) in native_package_ids:
 			raise ValueError(f"package identity clash: {package}")
 		copy_later_package(rows, later, LaterPackage(package_row[package], prices[package], tab, next_slot[tab],
 			SILK_PRICE[avatar_kind(code)]))
@@ -335,19 +354,9 @@ def mall_rows(later, avatars, current, native_package_ids, list_all=False):
 # by row order within a shop).
 # ================
 def attach_tab_row(current, later):
-	if any(len(row) > SHOP_TAB_CODE and row[SHOP_TAB_CODE] == ATTACH_TAB for row in current):
+	if any(len(row) > TAB_CODE and row[TAB_CODE] == ATTACH_TAB for row in current):
 		return None
-	authored = [row for row in later if len(row) > SHOP_TAB_CODE and row[0] == later_tables.SERVICE_ON and row[SHOP_TAB_CODE] == ATTACH_TAB]
-	if not authored:
-		raise ValueError(f"the later client has no {ATTACH_TAB} tab to carry over")
-	row = list(authored[0])
-	row[1] = NATIVE_SOURCE
-	taken = {int(cells[2]) for cells in current if len(cells) > 2 and cells[2].isdigit()}
-	identity = int(row[2])
-	while identity in taken:
-		identity += 1
-	row[2] = str(identity)
-	return row
+	return carried_tab_row(current, later, ATTACH_TAB)
 
 
 # ================
@@ -360,7 +369,7 @@ def strip_tabs(variant, codes):
 	if not codes or variant.laid_file(game_path) is None:
 		return
 	lines = tables.records(tables.decode_table(variant.read(game_path)))
-	kept = [line for line in lines if not (len(line.split("\t")) > SHOP_TAB_CODE and line.split("\t")[SHOP_TAB_CODE] in codes)]
+	kept = [line for line in lines if not (len(line.split("\t")) > TAB_CODE and line.split("\t")[TAB_CODE] in codes)]
 	if len(kept) != len(lines):
 		variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
 
@@ -397,15 +406,13 @@ class AuthoredIds:
 		package_ids = set(native_package_ids)
 		serials = set()
 		for tables_ in (later, current):
-			for row in tables_["refpackageitem.txt"]:
-				if len(row) > 3 and row[2].isdigit():
-					package_ids.add(int(row[2]))
-			for row in tables_["refscrapofpackageitem.txt"]:
-				if len(row) > SCRAP_SERIAL and row[SCRAP_SERIAL].isdigit():
-					serials.add(int(row[SCRAP_SERIAL]))
+			package_ids |= {int(row[PACKAGE_ID]) for row in tables_["refpackageitem.txt"]
+				if len(row) > PACKAGE_CODE and row[PACKAGE_ID].isdigit()}
+			serials |= {int(row[SCRAP_SERIAL]) for row in tables_["refscrapofpackageitem.txt"]
+				if len(row) > SCRAP_SERIAL and row[SCRAP_SERIAL].isdigit()}
 		# Only the built tree's names can clash: a later package this import
 		# does not carry over (one it never sold) never reaches the output.
-		names = {row[3] for row in current["refpackageitem.txt"] if len(row) > 3}
+		names = {row[PACKAGE_CODE] for row in current["refpackageitem.txt"] if len(row) > PACKAGE_CODE}
 		self.package_names = names
 		self.next_package = max(package_ids, default=0) + 1
 		self.next_serial = max(serials, default=0) + 1
@@ -426,7 +433,7 @@ def author_package(rows, row, ids, price=None):
 	if package in ids.package_names:
 		raise ValueError(f"authored package {package} already exists")
 	ids.package_names.add(package)
-	none = ["-1", items.UNUSED] * 4
+	none = ["-1", items.UNUSED] * PARAM_PAIRS
 	rows["refpackageitem.txt"].append(
 		["1", NATIVE_SOURCE, str(ids.next_package), package, "0", "EXPAND_TERM_ALL",
 		row[items.NAME_KEY], row[items.DESCRIPTION_KEY], row[items.ICON]] + none
@@ -469,20 +476,40 @@ def board_rows(avatars, current, native_package_ids):
 		per_board[board_of(row[items.CODENAME])].append(row)
 	packages, pages = [], []
 	for board in sorted(per_board):
-		members = per_board[board]
-		for page, start in enumerate(range(0, len(members), MALL_SLOTS)):
-			tab = BOARD_TABS[board] if page == 0 else f"{BOARD_TABS[board]}_{page + 1}"
-			pages.append((board, tab))
-			for slot, row in enumerate(members[start:start + MALL_SLOTS]):
-				package = author_package(rows, row, ids)
-				rows["refshopgoods.txt"].append(["1", NATIVE_SOURCE, tab, package, str(slot)] + ["-1", items.UNUSED] * 4)
-				packages.append(package)
+		pages.extend(list_board(rows, ids, board, per_board[board], packages))
 	summary = {
 		"packages": packages, "listed": len(packages),
 		"authored": [row[items.CODENAME] for row in avatars], "unlisted": [],
 		"tabs": [tab for _, tab in pages],
 	}
 	return rows, summary, pages
+
+
+# ================
+# list_board
+#
+# One board's avatars, MALL_SLOTS to a page, the first page under the
+# board's code and the next ones suffixed _2, _3; its (board, tab code)
+# pages. Each authored package is appended to packages.
+# ================
+def list_board(rows, ids, board, members, packages):
+	pages = []
+	for page, start in enumerate(range(0, len(members), MALL_SLOTS)):
+		tab = BOARD_TABS[board] if page == 0 else f"{BOARD_TABS[board]}_{page + 1}"
+		pages.append((board, tab))
+		packages.extend(list_page(rows, ids, tab, members[start:start + MALL_SLOTS]))
+	return pages
+
+
+# ================
+# list_page
+#
+# One board page: an authored package per avatar, listed in slot order.
+# ================
+def list_page(rows, ids, tab, members):
+	packages = [author_package(rows, row, ids) for row in members]
+	rows["refshopgoods.txt"].extend(goods_row(tab, package, slot) for slot, package in enumerate(packages))
+	return packages
 
 
 # ================
@@ -493,8 +520,8 @@ def board_rows(avatars, current, native_package_ids):
 # last, the pages shift no other tab's index.
 # ================
 def board_tab_rows(current, pages):
-	group = next((row[4] for row in current if len(row) > 4 and row[SHOP_TAB_CODE] == "MALL_AVATAR_DRESS"), BOARD_GROUP)
-	taken = {int(cells[2]) for cells in current if len(cells) > 2 and cells[2].isdigit()}
+	group = next((row[TAB_GROUP] for row in current if len(row) > TAB_GROUP and row[TAB_CODE] == "MALL_AVATAR_DRESS"), BOARD_GROUP)
+	taken = {int(cells[TAB_ID]) for cells in current if len(cells) > TAB_ID and cells[TAB_ID].isdigit()}
 	identity = max(taken, default=0) + 1
 	rows = []
 	for board, code in pages:
@@ -585,6 +612,12 @@ def later_text_rows(source, name):
 VSRO_TEXT_COLUMNS = 15
 V1696_TEXT_COLUMNS = 17
 V1696_ABSENT = "0"
+# A v1.696 text row's first cell after its numeric text id: VSRO cell i
+# is v1.696 cell i+1 from the service cell on.
+V1696_AFTER_ID = 2
+# The VSRO cell an absent translation leaves empty; every later one takes
+# the English, as the VSRO client authors its own rows.
+VSRO_EMPTY_CELL = 3
 
 
 # ================
@@ -601,11 +634,11 @@ V1696_ABSENT = "0"
 def vsro_text_row(row):
 	if len(row) != V1696_TEXT_COLUMNS or not row[1].strip().isdigit():
 		return row
-	cells = [row[0]] + row[2:2 + VSRO_TEXT_COLUMNS - 1]
+	cells = [row[0]] + row[V1696_AFTER_ID:V1696_AFTER_ID + VSRO_TEXT_COLUMNS - 1]
 	english = cells[text_tables.TEXT_ENGLISH_COLUMN]
-	for column in range(3, VSRO_TEXT_COLUMNS):
+	for column in range(VSRO_EMPTY_CELL, VSRO_TEXT_COLUMNS):
 		if cells[column] == V1696_ABSENT:
-			cells[column] = "" if column == 3 else english
+			cells[column] = "" if column == VSRO_EMPTY_CELL else english
 	return cells
 
 
@@ -675,7 +708,7 @@ def reserved_identities(variant, imported_before):
 # ================
 def native_resource_paths(variant):
 	return {
-		name: {shared.normalized_path(path.partition("/")[2]) for path in variant.native.files(name)}
+		name: {shared.normalized_path(path.partition("/")[-1]) for path in variant.native.files(name)}
 		for name in FOLDERS
 	}
 
@@ -734,7 +767,7 @@ def import_avatars(variant, vsro_root, source, marker, prior):
 			"Rendered appearance in each slot requires playtesting."
 		]
 	})
-	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	write_atomically(marker, (json.dumps(summary, indent=MARKER_INDENT) + "\n").encode("utf-8"))
 	return summary
 
 
@@ -782,7 +815,7 @@ def list_avatars(variant, source, read_later, avatars):
 def list_on_boards(variant, avatars):
 	current = mall_tables_of(variant)
 	mall, mall_summary, pages = board_rows(
-		avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
+		avatars, current, package_ids(current),
 	)
 	for name, _ in MALL_TABLES:
 		append_table(variant, name, mall[name])
@@ -808,12 +841,12 @@ def list_as_sold(variant, source, read_later, avatars):
 	current = without_packages(mall_tables_of(variant), later_source_packages(variant, source))
 	later_mall = {name: read_later.rows(name) for name, _ in MALL_TABLES}
 	mall, mall_summary = mall_rows(
-		later_mall, avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
+		later_mall, avatars, current, package_ids(current),
 		list_all_enabled(),
 	)
 	for name, _ in MALL_TABLES:
 		append_table(variant, name, mall[name])
-	if not any(row[2] == ATTACH_TAB for row in mall["refshopgoods.txt"]):
+	if not any(row[GOODS_TAB] == ATTACH_TAB for row in mall["refshopgoods.txt"]):
 		return mall_summary
 	tabs = tables.table_rows(variant.read(variant_tables.text_path(SHOP_TAB_TABLE)))
 	row = attach_tab_row(tabs, read_later.rows(SHOP_TAB_TABLE, optional=True))
@@ -933,6 +966,19 @@ def avatars_zip(env=None):
 
 
 # ================
+# print_summary
+#
+# One enabled source's import, as main reports it.
+# ================
+def print_summary(summary, report):
+	print(f"  Hats: {summary['hats']}; skipped: {len(summary['skipped'])}; verified resources: {len(summary['assets'])}")
+	print(f"  Item Mall: {summary['mall']['listed']} listed; {len(summary['mall']['unlisted'])} unlisted")
+	for entry in summary["skipped"]:
+		print(f"  skipped {entry['code']}: {', '.join(entry['missing'])}")
+	print(f"  Report: {report}")
+
+
+# ================
 # main
 # ================
 def main():
@@ -947,10 +993,6 @@ def main():
 		summary = add_source(root, args.native_extracted, args.output_extracted, source)
 		print(f"[{source['name']}] Avatars: {summary['added']}; enabled: {summary['enabled']}")
 		if summary["enabled"]:
-			print(f"  Hats: {summary['hats']}; skipped: {len(summary['skipped'])}; verified resources: {len(summary['assets'])}")
-			print(f"  Item Mall: {summary['mall']['listed']} listed; {len(summary['mall']['unlisted'])} unlisted")
-			for entry in summary["skipped"]:
-				print(f"  skipped {entry['code']}: {', '.join(entry['missing'])}")
-			print(f"  Report: {args.output_extracted / source['report']}")
+			print_summary(summary, args.output_extracted / source["report"])
 		elif "skipped" in summary:
 			print(f"  {summary['skipped']}")
