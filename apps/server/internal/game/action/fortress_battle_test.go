@@ -95,7 +95,7 @@ func TestFortressFatalAttackCreditsOnce(t *testing.T) {
 		if len(scores[c.Name]) != 1 {
 			t.Fatalf("%s got %d scores", c.Name, len(scores[c.Name]))
 		}
-		frames := rt.FortressBattleFrames(testDivision, c)
+		frames := rt.fortressBattleFramesFor(testDivision, entrantOf(c))
 		if len(frames) != 1 || binary.LittleEndian.Uint32(frames[0].Payload[1:]) != id || binary.LittleEndian.Uint32(frames[0].Payload[5:]) != row.Kills {
 			t.Fatalf("entry score %+v", frames)
 		}

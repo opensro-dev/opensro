@@ -457,3 +457,60 @@ func TestFortressWarEntryCapsAndCaptureWait(t *testing.T) {
 		t.Fatalf("an attacker past half of MaxEntrance answered %#x", got)
 	}
 }
+
+/*
+================
+TestLoginCarriesOnlyTheEnteredFortressRegistry
+
+The login's fortress state follows the per-entry rule a re-entry follows
+(server per-entry handler, #5399): the war-guild registry of the fortress
+whose world the player enters, only while the war runs. The client keeps
+one registry and each 0x10 frame replaces it, so a login that sent every
+fortress's set left a defender of Jangan, the catalogue's first fortress,
+holding the last fortress's set (#5405).
+================
+*/
+func TestLoginCarriesOnlyTheEnteredFortressRegistry(t *testing.T) {
+	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	// A second fortress after Jangan in catalogue order: the client keeps
+	// the last 0x10 frame, so an every-fortress login ends on its set.
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Fortresses = fortress.New(append(catalog, fortress.Catalog{ID: 99, CodeName: "FORTRESS_SECOND"}))
+	var jangan uint32
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, 7)
+	holder := int64(7)
+	c.GuildID = &holder
+	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(record fortress.Record) []byte { return []byte{0x10, byte(record.ID)} }
+	registries := func() [][]byte {
+		var out [][]byte
+		for _, frame := range rt.FortressEntryFrames(testDivision, c) {
+			if frame.Opcode == opFortressWarState && frame.Payload[0] == 0x10 {
+				out = append(out, frame.Payload)
+			}
+		}
+		return out
+	}
+	enterFortress(t, rt, c)
+	if got := registries(); len(got) != 0 {
+		t.Fatalf("a login outside the war carried registries % X", got)
+	}
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	if got := registries(); len(got) != 1 || !bytes.Equal(got[0], []byte{0x10, byte(jangan)}) {
+		t.Fatalf("a defender's login in Jangan during the war carried % X, want only Jangan's set", got)
+	}
+	if out := usePortal(rt, c, testInnerFortGate, 40); len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient {
+		t.Fatalf("return gate did not enter: %+v", out)
+	}
+	if got := registries(); len(got) != 0 {
+		t.Fatalf("a field login during the war carried registries % X", got)
+	}
+}

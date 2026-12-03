@@ -129,19 +129,12 @@ func (game *gameplayPlane) worldBound(
 	game.items.DropPartySummon(divisionID, character.Name)
 	game.items.DropTempleRecall(divisionID, character.Name)
 	game.mentorInvites.WorldBound(session, divisionID, character)
-	var guildID int64
 	var cooldown []wire.Frame
 	authorityStore.ReadState(func() {
-		if character.GuildID != nil {
-			guildID = *character.GuildID
-		}
 		cooldown = action.FortressReturnCooldownFrames(character, game.items.Now().UnixMilli())
 		cooldown = append(cooldown, action.MercenaryCooldownFrames(character, game.items.Now().UnixMilli())...)
 	})
-	game.siege.WorldBound(session, guildID)
-	cooldown = append(cooldown, game.items.FortressHolderFrames(divisionID, character)...)
-	cooldown = append(cooldown, game.items.FortressBattleFrames(divisionID, character)...)
-	cooldown = append(cooldown, game.items.FortressRosterFrames(divisionID, character)...)
+	cooldown = append(cooldown, game.items.FortressEntryFrames(divisionID, character)...)
 	for _, frame := range cooldown {
 		_ = session.Send(frame.Opcode, frame.Payload)
 	}
