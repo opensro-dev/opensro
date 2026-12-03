@@ -41,7 +41,12 @@ what the build's game tree holds under its name.
 ================
 */
 export async function readDigest( entry, hashCache ) {
-	if ( entry.startsWith( GAME_READ ) ) return gameReadDigest( entry.slice( GAME_READ.length ) );
+	if ( entry.startsWith( GAME_READ ) ) {
+		return gameReadDigest(
+			entry.slice( GAME_READ.length ),
+			hashCache ? file => hashCache.hashFile( file ) : undefined
+		);
+	}
 	try {
 		if ( entry.startsWith( LISTED ) ) {
 			const names = (await readdir( entry.slice( LISTED.length ) )).sort();

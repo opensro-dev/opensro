@@ -353,7 +353,7 @@ root the action no longer names (which no recorded digest equals).
 ================
 */
 async function discoveredDigest( store, action, root, name ) {
-	if ( root === GAME_ROOT ) return gameReadDigest( name );
+	if ( root === GAME_ROOT ) return gameReadDigest( name, file => store.hashFile( file ) );
 	const folder = action?.discoverRoots?.[root];
 	if ( !folder ) return undefined;
 	return (await store.hashFile( path.join( folder, ...name.split( "/" ) ) )) ?? MISSING_DIGEST;

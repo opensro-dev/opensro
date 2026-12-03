@@ -20,12 +20,21 @@ import {
 	intermediateImagePath,
 	sharedCachePath
 } from "../../lib/generatedRoot.mjs";
+import { stateRootOf } from "../../lib/stateLayout.mjs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export { normalizeAssetPath } from "../shared/assetPaths.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
+// An archive every client root holds (game_tree.GAME_ARCHIVES).
+const PROBE_ARCHIVE = "Media.pk2";
+// The variant runner's record of what it was built from
+// (variant_stamp.py; its arguments.native is the native extracted tree).
+const VARIANT_STAMP = "variant-stamp.json";
+// A stamp path inside the variant's staging (variant_stamp.STAGING_PREFIX).
+const STAGING_PREFIX = "@staging/";
 
 export const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 
@@ -65,6 +74,7 @@ export const gameRoot = resolveGameRoot();
 // Where gameRoot came from, for reports: the variable or the checkout layout.
 export const gameRootSource = process.env.SRO_GAME_ROOT?.trim() ? "SRO_GAME_ROOT" : "beside the main checkout";
 export const extractedRoot = path.join( gameRoot, "extracted" );
+export const gameArchiveRoot = resolveGameArchiveRoot( gameRoot );
 export const dataExtractedRoot = path.join( extractedRoot, "Data_extracted" );
 export const mapExtractedRoot = path.join( extractedRoot, "Map_extracted" );
 export const mediaExtractedRoot = path.join( extractedRoot, "Media_extracted" );
@@ -218,4 +228,28 @@ The retail region id from its unsigned sector bytes.
 */
 export function regionIdFromSectorCoordinates( sectorX, sectorY ) {
 	return toHex16( ((sectorY & 0xff) << 8) | (sectorX & 0xff) );
+}
+
+/*
+================
+resolveGameArchiveRoot
+
+The folder holding the client's resource archives (<name>.pk2) under the
+game tree (lib/gameTree.mjs): the game root itself for a client, the
+native client a variant was built from for a variant root, which holds
+only its extracted tree (variant_stamp.py records the native extracted
+tree; its parent is the client). A root with neither keeps gameRoot, and
+the first archive read names it.
+================
+*/
+export function resolveGameArchiveRoot( root ) {
+	const stamp = path.join( stateRootOf( root ), VARIANT_STAMP );
+	if ( existsSync( path.join( root, PROBE_ARCHIVE ) ) || !existsSync( stamp ) ) {
+		return root;
+	}
+	const native = JSON.parse( readFileSync( stamp, "utf8" ) ).inputs.arguments.native;
+	const resolved = native.startsWith( STAGING_PREFIX ) ?
+		path.join( path.dirname( root ), native.slice( STAGING_PREFIX.length ) ) :
+		native;
+	return path.dirname( path.resolve( resolved ) );
 }

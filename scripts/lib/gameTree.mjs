@@ -23,8 +23,16 @@ what a recorded game read holds now, for the action store and the lane
 memo alike; an archive entry's digest is kept by its extent, since the
 archive is opened read-only and never changes under a build.
 
-The build reads one tree, buildGameTree(): the client's archives under
-gameRoot.
+An overlay is a folder that holds files over the archives: { root,
+folderOf( archive ) }, the folder under root each archive's files lie in.
+A plain folder string lays them as <Archive>/<path>; the extracted tree
+of a game root lays them as <Archive>_extracted/<path> (EXTRACTED_LAYOUT).
+Each overlay is indexed one archive at a time, when a path first asks.
+
+The build reads one tree, buildGameTree(): the game root's extracted tree
+over the client's archives (paths.mjs gameArchiveRoot). Until the
+extracted tree retires (#5204 lane H), its files are exactly today's
+bytes, native and laid alike.
 
 ===========================================================================
 */
@@ -33,7 +41,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { LISTED, noteGameRead, untracked } from "../build/graph/reads.mjs";
-import { gameRoot } from "../build/world/paths.mjs";
+import { extractedRoot, gameArchiveRoot, gameRoot } from "../build/world/paths.mjs";
 import { closeArchive, foldAscii, openArchive, readPayload } from "./pk2.mjs";
 
 // The resource archives, by the name a game path starts with
@@ -48,7 +56,11 @@ const EDGE_SEPARATORS = /^\/+|\/+$/g;
 // MISSING_DIGEST).
 const MISSING_DIGEST = "missing";
 
+/** @type {ReturnType<typeof createGameTree> | null} */
 let buildTree = null;
+
+// The extracted tree's folder for an archive (prepare_client_resources).
+export const EXTRACTED_LAYOUT = archive => `${archive}_extracted`;
 
 /*
 ================
@@ -86,22 +98,56 @@ export function canonicalGamePath( gamePath, options ) {
 
 /*
 ================
-indexOverlay
+overlayOf
 
-One overlay folder, indexed once by folded game path: { root, files:
-Map( folded -> { relative, file } ) }. An overlay is a variant's handful
-of files, not a tree to walk on every lookup.
+An overlay spec (a folder string, or { root, folderOf }) as the tree
+keeps it, its archives not yet indexed.
 ================
 */
-function indexOverlay( root ) {
-	const files = new Map();
-	const entries = readdirSync( root, { recursive: true, withFileTypes: true } ).filter( entry => entry.isFile() );
+function overlayOf( spec ) {
+	const { root, folderOf } = typeof spec === "string" ? { root: spec, folderOf: archive => archive } : spec;
+	return { root, folderOf, byArchive: new Map() };
+}
+
+/*
+================
+overlayArchive
+
+One overlay's files of one archive, indexed on first use: Map( folded
+inner path -> { stored: inner path as stored, file } ).
+================
+*/
+function overlayArchive( overlay, archive ) {
+	let files = overlay.byArchive.get( archive );
+	if ( files ) {
+		return files;
+	}
+	files = new Map();
+	const folder = path.join( overlay.root, overlay.folderOf( archive ) );
+	const entries = untracked( () => listFiles( folder ) );
 	for ( const entry of entries ) {
 		const file = path.join( entry.parentPath, entry.name );
-		const relative = path.relative( root, file ).split( path.sep ).join( SEPARATOR );
-		files.set( foldAscii( relative ), { relative, file } );
+		const stored = path.relative( folder, file ).split( path.sep ).join( SEPARATOR );
+		files.set( foldAscii( stored ), { stored, file } );
 	}
-	return { root, files };
+	overlay.byArchive.set( archive, files );
+	return files;
+}
+
+/*
+================
+listFiles
+
+Every file under folder, or none when it does not exist.
+================
+*/
+function listFiles( folder ) {
+	try {
+		return readdirSync( folder, { recursive: true, withFileTypes: true } ).filter( entry => entry.isFile() );
+	} catch ( error ) {
+		if ( error.code === "ENOENT" ) return [];
+		throw error;
+	}
 }
 
 /*
@@ -113,14 +159,17 @@ archiveRoot (<name>.pk2 for each of GAME_ARCHIVES), each opened the first
 time a path asks for it. close() releases the archives.
 ================
 */
+/**
+ * @param {{ archiveRoot?: string, overlays?: Array<string | { root: string, folderOf: ( archive: string ) => string }> }} [options]
+ */
 export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} ) {
-	const tree = { archiveRoot, overlays: overlays.map( indexOverlay ), archives: new Map(), digests: new Map() };
+	const tree = { archiveRoot, overlays: overlays.map( overlayOf ), archives: new Map(), digests: new Map() };
 	return {
 		exists: gamePath => noted( canonicalGamePath( gamePath ), () => treeExists( tree, gamePath ) ),
 		read: gamePath => noted( canonicalGamePath( gamePath ), () => treeRead( tree, gamePath ) ),
 		files: folder =>
 			noted( LISTED + canonicalGamePath( folder, { folder: true } ), () => treeFiles( tree, folder ) ),
-		digest: gamePath => treeDigest( tree, gamePath ),
+		digest: ( gamePath, hashFile = hashFileNow ) => treeDigest( tree, gamePath, hashFile ),
 		close: () => closeTree( tree )
 	};
 }
@@ -129,12 +178,15 @@ export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} )
 ================
 buildGameTree
 
-The tree the build reads: the client's archives under gameRoot, opened
-once per process.
+The tree the build reads, made once per process: the game root's
+extracted tree over the archives of the client it was made from.
 ================
 */
 export function buildGameTree() {
-	buildTree ??= createGameTree();
+	buildTree ??= createGameTree( {
+		archiveRoot: gameArchiveRoot,
+		overlays: [ { root: extractedRoot, folderOf: EXTRACTED_LAYOUT } ]
+	} );
 	return buildTree;
 }
 
@@ -159,17 +211,28 @@ gameReadDigest
 
 What one recorded game read (its name after reads.mjs GAME_READ) holds
 now in the build's tree: a file's sha256, a listing's sorted game paths
-hashed, MISSING_DIGEST for a file no layer holds. Untracked, like every
-digest a memo takes after its step.
+hashed, MISSING_DIGEST for a file no layer holds. An overlay file is
+hashed by hashFile, the caller's cache (the store's, the lane memo's);
+an archive entry by its extent. Untracked, like every digest a memo
+takes after its step.
 ================
 */
-export function gameReadDigest( name ) {
+export async function gameReadDigest( name, hashFile = hashFileNow ) {
 	const tree = buildGameTree();
 	if ( name.startsWith( LISTED ) ) {
 		const listed = untracked( () => tree.files( name.slice( LISTED.length ) ) );
 		return createHash( "sha256" ).update( listed.join( "\n" ) ).digest( "hex" );
 	}
-	return untracked( () => tree.exists( name ) ) ? tree.digest( name ) : MISSING_DIGEST;
+	return untracked( () => tree.exists( name ) ) ? tree.digest( name, hashFile ) : MISSING_DIGEST;
+}
+
+/*
+================
+hashFileNow
+================
+*/
+async function hashFileNow( file ) {
+	return createHash( "sha256" ).update( readFileSync( file ) ).digest( "hex" );
 }
 
 /*
@@ -188,14 +251,14 @@ function noted( name, run ) {
 ================
 treeDigest
 
-A file's sha256. An archive entry's is kept by its extent: the archive
-is read-only for the whole build.
+A file's sha256: an overlay file's through hashFile, an archive entry's
+kept by its extent (the archive is read-only for the whole build).
 ================
 */
-function treeDigest( tree, gamePath ) {
+async function treeDigest( tree, gamePath, hashFile ) {
 	const laid = overlayFile( tree, gamePath );
 	if ( laid ) {
-		return createHash( "sha256" ).update( readFileSync( laid ) ).digest( "hex" );
+		return hashFile( laid );
 	}
 	const { archive, inner } = splitGamePath( gamePath );
 	const extent = treeArchive( tree, archive ).files.get( inner );
@@ -231,9 +294,8 @@ The overlay file that holds gamePath, or null.
 */
 function overlayFile( tree, gamePath ) {
 	const { archive, inner } = splitGamePath( gamePath );
-	const key = `${foldAscii( archive )}${SEPARATOR}${inner}`;
-	const holder = tree.overlays.find( overlay => overlay.files.has( key ) );
-	return holder ? holder.files.get( key ).file : null;
+	const holder = tree.overlays.find( overlay => overlayArchive( overlay, archive ).has( inner ) );
+	return holder ? overlayArchive( holder, archive ).get( inner ).file : null;
 }
 
 /*
@@ -285,12 +347,12 @@ function treeFiles( tree, folder ) {
 	const { archive, inner } = splitGamePath( folder, { folder: true } );
 	const prefix = inner ? `${inner}${SEPARATOR}` : "";
 	const listed = new Map();
-	for ( const [key, entry] of treeArchive( tree, archive ).files ) {
-		if ( key.startsWith( prefix ) ) listed.set( key, entry.path );
-	}
-	const overlayPrefix = `${foldAscii( archive )}${SEPARATOR}${prefix}`;
-	for ( const overlay of [ ...tree.overlays ].reverse() ) {
-		laidUnder( overlay, overlayPrefix ).forEach( ( [key, relative] ) => listed.set( key, relative ) );
+	const layers = [
+		treeArchive( tree, archive ).files,
+		...[ ...tree.overlays ].reverse().map( overlay => overlayArchive( overlay, archive ) )
+	];
+	for ( const layer of layers ) {
+		laidUnder( layer, prefix ).forEach( ( [key, stored] ) => listed.set( key, stored ) );
 	}
 	const keys = [ ...listed.keys() ].sort( ( one, other ) => one < other ? -1 : one > other ? 1 : 0 );
 	return keys.map( key => `${archive}${SEPARATOR}${listed.get( key )}` );
@@ -300,18 +362,14 @@ function treeFiles( tree, folder ) {
 ================
 laidUnder
 
-An overlay's files under a folded prefix (archive included), as [ folded
-path inside the archive, stored path inside the archive ] pairs.
+One layer's files (an archive's entries or an overlay's) under a folded
+prefix, as [ folded inner path, stored inner path ] pairs.
 ================
 */
-function laidUnder( overlay, prefix ) {
+function laidUnder( files, prefix ) {
 	const pairs = [];
-	for ( const [key, { relative }] of overlay.files ) {
-		if ( !key.startsWith( prefix ) ) continue;
-		pairs.push( [
-			key.slice( key.indexOf( SEPARATOR ) + 1 ),
-			relative.slice( relative.indexOf( SEPARATOR ) + 1 )
-		] );
+	for ( const [key, file] of files ) {
+		if ( key.startsWith( prefix ) ) pairs.push( [ key, file.stored ?? file.path ] );
 	}
 	return pairs;
 }
