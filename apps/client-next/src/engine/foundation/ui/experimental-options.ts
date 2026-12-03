@@ -129,6 +129,12 @@ export interface ExperimentalOptions {
 	// allow (worker/install.ts). Off unless turned on, so each player
 	// opts in to the download and the storage it takes.
 	readonly wholeGameInstall: boolean;
+	// Port-only, not native (#2060): the BC7 variant set, the asset build's
+	// re-encoding of the BC2 textures at the same bits a texel, served to
+	// a device that samples BC (texture-variants.ts). Off unless turned on:
+	// off, no BC7 path is ever asked for. Read when the asset worker
+	// starts, so it applies from the next load.
+	readonly bc7Textures: boolean;
 	// Port-only, not native: the shard's job-kill announcements (their own
 	// 0x3667 channel, server wire.JobKillNoticeChannel). On unless turned off
 	// (the owner's choice, 2026-10-15); off hides them from the banner and
@@ -547,6 +553,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		compressedTextures: record.compressedTextures !== false,
 		hdTextures: enabled( "hdTextures" ),
 		wholeGameInstall: enabled( "wholeGameInstall" ),
+		bc7Textures: enabled( "bc7Textures" ),
 		jobKillNotices: record.jobKillNotices !== false,
 		dropPlusNotices: record.dropPlusNotices !== false,
 		breakNotices: record.breakNotices !== false,

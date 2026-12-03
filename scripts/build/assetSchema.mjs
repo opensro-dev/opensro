@@ -19,6 +19,11 @@ History:
      (ASTC re-encodings at /assets/texture-variants/astc/, NTX code "AS44").
      Older clients never ask for those paths; newer ones read the original
      when a variant is absent.
+     Later additive, without a bump: the lazy texture-variants-bc7 group
+     (BC7 re-encodings of the BC2 textures at
+     /assets/texture-variants/bc7/, NTX code "BC7U", #2060). Only a client
+     with the Experimental "BC7 textures" row on asks for those paths;
+     every other client reads the original.
      Later additive, without a bump: the lazy v1696-interface group (the
      off-by-default v1.696 interface option's art, layouts and text,
      #5148). Older clients never ask for those paths.

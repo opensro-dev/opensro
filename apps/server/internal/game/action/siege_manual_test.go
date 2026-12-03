@@ -56,18 +56,34 @@ user standing on zone's site.
 */
 func siegeManualFixture(t *testing.T) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *fakeClock) {
 	t.Helper()
+	return siegeManualFixtureWith(t, nil, nil)
+}
+
+/*
+================
+siegeManualFixtureWith
+
+siegeManualFixture with more structure references and nests in the
+Jangan world.
+================
+*/
+func siegeManualFixtureWith(t *testing.T, refs map[uint32]monster.MonsterRef, nests []monster.NestRow) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *fakeClock) {
+	t.Helper()
 	// A camp site's nest names the camp it becomes (enterworld/fortress_structures.go).
-	refs := map[uint32]monster.MonsterRef{
+	allRefs := map[uint32]monster.MonsterRef{
 		testCampRef: {RefObjID: testCampRef, Codename: "STRUCTURE_HEADQUARTERS_01", MaxHP: 300000, ScaleDenom: 100, Structure: true, TypeID4: structureKindHeadquarters},
+	}
+	for id, ref := range refs {
+		allRefs[id] = ref
 	}
 	site := func(ref, zone uint32, x float64) monster.NestRow {
 		return monster.NestRow{WorldCode: "INS_FORT_JA", SpawnPoint: monster.SpawnPoint{RefObjID: ref, RegionID: 0x62aa, X: x, Y: 20, Z: 100},
 			PolicyPinned: true, MaxCount: 1, EventStructID: zone, StartVacant: true}
 	}
-	rt, c, store, jangan, clock := constructionFixtureWith(t, refs, []monster.NestRow{
+	rt, c, store, jangan, clock := constructionFixtureWith(t, allRefs, append([]monster.NestRow{
 		site(testCampRef, testCampZone, 300), site(testCampRef, testSecondCampZone, 400),
 		site(testBarricadeRef, testSecondBarricade, 500),
-	})
+	}, nests...))
 	items := testItems()
 	for _, ref := range []*enterworld.ItemRef{
 		{RefObjID: testBarricadeManual, Codename: "ITEM_FORT_MANUAL_BARRICADE", Country: 3, TypeIDs: siegeManualTypeIDs,

@@ -103,6 +103,7 @@ const FIXTURE_FILES = [
 	"assets/images/Particles_extracted/textures/spark.png",
 	"assets/world/constantinople/object-textures/wall.texture",
 	"assets/texture-variants/astc/world/constantinople/object-textures/wall.texture",
+	"assets/texture-variants/bc7/world/constantinople/object-textures/wall.texture",
 	// The off-by-default v1.696 interface option's roots (#5148).
 	"assets/images/v1696/interface/frame/tile.png",
 	"assets/data/res-ui-v1696/index.json",
@@ -183,6 +184,11 @@ function expectedGroups( { outdoorFiles } ) {
 			name: "texture-variants-astc",
 			load: "lazy",
 			files: [ "/assets/texture-variants/astc/world/constantinople/object-textures/wall.texture" ]
+		},
+		{
+			name: "texture-variants-bc7",
+			load: "lazy",
+			files: [ "/assets/texture-variants/bc7/world/constantinople/object-textures/wall.texture" ]
 		},
 		{ name: "v1696-interface", load: "lazy", files: V1696_INTERFACE_PATHS },
 		{

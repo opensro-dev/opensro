@@ -20,8 +20,8 @@ import path from "node:path";
 import { compareText } from "../shared/textOrder.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
-import { GAME_READ, isNamedRead, SETTING_READ, TOOLCHAIN_READ, trackReads } from "../graph/reads.mjs";
-import { settingReadDigest, toolchainReadDigest } from "../graph/readDigests.mjs";
+import { GAME_READ, isNamedRead, trackReads } from "../graph/reads.mjs";
+import { readDigest } from "../graph/readDigests.mjs";
 import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
@@ -143,18 +143,12 @@ fileSetRow
 
 One entry's line in a file set's digest: a listed directory's entry
 names, or a file's content digest. A game entry digests through the
-tree (gameReadDigest, "missing" for a file no layer holds), a setting
-by its answer (settingReadDigest), the toolchain by its versions
-(toolchainReadDigest).
+tree (gameReadDigest, "missing" for a file no layer holds), any other
+named read by what it answers (readDigests.mjs readDigest).
 ================
 */
 async function fileSetRow( entry, keyBase ) {
-	if ( entry.startsWith( SETTING_READ ) ) {
-		return `${entry}\0${settingReadDigest( entry.slice( SETTING_READ.length ) )}\n`;
-	}
-	if ( entry.startsWith( TOOLCHAIN_READ ) ) {
-		return `${entry}\0${await toolchainReadDigest( entry.slice( TOOLCHAIN_READ.length ) )}\n`;
-	}
+	if ( isNamedRead( entry ) && !entry.startsWith( GAME_READ ) ) return `${entry}\0${await readDigest( entry )}\n`;
 	if ( entry.startsWith( GAME_READ ) ) {
 		const name = entry.slice( GAME_READ.length );
 		return entry.startsWith( GAME_READ + LISTING_PREFIX ) ?
