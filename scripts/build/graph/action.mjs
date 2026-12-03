@@ -44,7 +44,7 @@ cannot name in another worktree could not be checked there.
 */
 import path from "node:path";
 import { sha256Hex } from "../shared/hash.mjs";
-import { GAME_READ } from "./reads.mjs";
+import { GAME_READ, SETTING_READ } from "./reads.mjs";
 
 const ACTION_KEY_FORMAT = "sro-action-key";
 // v1: inputs by relative name, code closures, env values, params.
@@ -53,6 +53,8 @@ const ACTION_KEY_VERSION = 1;
 export const MISSING_DIGEST = "missing";
 // The root a discovered game read is recorded under (discoveredName).
 export const GAME_ROOT = "game";
+// The root a discovered setting read is recorded under (discoveredName).
+export const SETTING_ROOT = "setting";
 
 /*
 ================
@@ -115,11 +117,13 @@ discoveredName
 A discovered read as [root, relative name], or null when it lies outside
 every root of the action. A game read (reads.mjs GAME_READ) is
 [GAME_ROOT, its canonical game path] in every action: the game tree is
-every step's to read, by entry.
+every step's to read, by entry. A setting read is [SETTING_ROOT, the
+read] the same way: every step may read the build's settings.
 ================
 */
 export function discoveredName( action, file ) {
 	if ( file.startsWith( GAME_READ ) ) return [ GAME_ROOT, file.slice( GAME_READ.length ) ];
+	if ( file.startsWith( SETTING_READ ) ) return [ SETTING_ROOT, file.slice( SETTING_READ.length ) ];
 	const absolute = path.resolve( file );
 	for ( const [root, folder] of Object.entries( action.discoverRoots ?? {} ) ) {
 		const relative = path.relative( folder, absolute );

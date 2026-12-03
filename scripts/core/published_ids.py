@@ -56,20 +56,23 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import os
 from collections.abc import Mapping, Set
 from pathlib import Path
 
 from vsro import import_vsro_alexandria as tables
 from core import game_tree
-from core.sro_paths import SCRIPTS_DATA
+from core import build_env
+from core.sro_paths import REPO_ROOT, SCRIPTS_DATA
 
 # The pin a release refreshes (pin_published_identities.py).
 PIN = SCRIPTS_DATA / "published-identities.json"
-# Names another pin file; empty names none. The Python tests set it empty
-# (test/python/script_paths.py): a fixture tree holds none of the published
-# rows, so the real pin would reserve all of them and move every fixture id.
+# The pin file a build reads (build-settings.json; its default is PIN,
+# from the checkout). PIN_NONE reads none: the Python tests' choice
+# (test/python/script_paths.py), as a fixture tree holds none of the
+# published rows, so the real pin would reserve all of them and move
+# every fixture id.
 PIN_VARIABLE = "SRO_PUBLISHED_IDENTITIES"
+PIN_NONE = "none"
 PIN_FORMAT = "opensro-published-identities-v1"
 # The pin's map of codes moved off a released id: map -> code -> [ids].
 FORMER = "former"
@@ -84,6 +87,13 @@ MAPS = OBJECTS + SKILLS
 
 # The wire width of a reference id (cap110_skills.MAX_ID, the same bound).
 MAX_ID = 0xFFFFFFFF
+# An object table row: its service flag, its id, its code name.
+ID_COLUMN = 1
+CODE_COLUMN = 2
+# The suffix of a table file (object_rows).
+TABLE_SUFFIX = ".txt"
+# An id two maps pin is shared: one character and one item (settle_shared).
+SHARED_HOLDERS = 2
 
 
 #============================================================================
@@ -129,7 +139,13 @@ def start_recording():
 def stop_recording() -> list[list]:
 	global _observed
 	seen, _observed = _observed or set(), None
-	return [list(row) for row in sorted(seen, key=lambda row: (row[0], row[1], str(row[2])))]
+	return [list(row) for row in sorted(seen, key=observation_order)]
+
+
+def observation_order(row):
+	"""(space, kind, argument) in a stable order: the argument may be a number or text."""
+	space, kind, argument = row
+	return space, kind, str(argument)
 
 
 # ================
@@ -391,13 +407,14 @@ def valid_id(value):
 # ================
 # pin_path
 #
-# The pin this process reads: PIN, the file PIN_VARIABLE names, or none.
+# The pin this process reads: the file PIN_VARIABLE names (PIN by
+# default, a relative name from the checkout), or None for PIN_NONE.
 # ================
 def pin_path():
-	named = os.environ.get(PIN_VARIABLE)
-	if named is None:
-		return PIN
-	return Path(named) if named else None
+	named = build_env.setting(PIN_VARIABLE)
+	if named.lower() == PIN_NONE:
+		return None
+	return REPO_ROOT / named
 
 
 # ================
@@ -438,17 +455,27 @@ def read_merged(path, content, maps):
 	pin = parse_pin(path, content)
 	merged, holders = {}, {}
 	for name in maps:
-		for code, identity in pin[name].items():
-			if merged.get(code, identity) != identity:
-				raise ValueError(f"published identity {code} is pinned at two ids across {', '.join(maps)}")
-			merged[code] = identity
-			holders.setdefault(identity, []).append(code)
+		merge_map(pin[name], maps, merged, holders)
 	shared = {identity: codes for identity, codes in holders.items() if len(codes) > 1}
 	if shared:
 		identity, codes = min(shared.items())
 		raise ValueError(f"published identity {identity} is pinned under {', '.join(codes)}; "
 			"pin_published_identities.py settles a shared id (settle_shared)")
 	return merged
+
+
+# ================
+# merge_map
+#
+# One pin map into merged (code -> id) and holders (id -> codes); a code
+# two maps pin at two ids refuses.
+# ================
+def merge_map(rows, maps, merged, holders):
+	for code, identity in rows.items():
+		if merged.get(code, identity) != identity:
+			raise ValueError(f"published identity {code} is pinned at two ids across {', '.join(maps)}")
+		merged[code] = identity
+		holders.setdefault(identity, []).append(code)
 
 
 # ================
@@ -481,7 +508,7 @@ def settle_shared(document):
 	former = {name: {code: list(ids) for code, ids in rows.items()} for name, rows in document.get(FORMER, {}).items()}
 	characters = dict(document.get("characters", {}))
 	for identity, named in sorted(holders.items()):
-		if len(named) < 2:
+		if len(named) < SHARED_HOLDERS:
 			continue
 		if sorted(name for name, _ in named) != ["characters", "items"]:
 			raise ValueError(f"published identity {identity} is pinned under {', '.join(code for _, code in named)}")
@@ -543,8 +570,8 @@ def taken_objects(tree, own=(), below=None):
 def shared_objects(tree):
 	holders = {}
 	for _, row in object_rows(tree_tables(tree)):
-		if len(row) > 2:
-			holders.setdefault(int(row[1]), set()).add(row[2])
+		if len(row) > CODE_COLUMN:
+			holders.setdefault(int(row[ID_COLUMN]), set()).add(row[CODE_COLUMN])
 	return {identity: sorted(codes) for identity, codes in holders.items() if len(codes) > 1}
 
 
@@ -562,8 +589,11 @@ def moved_objects(tree):
 	pinned = published(OBJECTS)
 	moved = {}
 	for _, row in object_rows(tree_tables(tree)):
-		if len(row) > 2 and row[2] in pinned and pinned[row[2]] != int(row[1]):
-			moved[row[2]] = (pinned[row[2]], int(row[1]))
+		if len(row) <= CODE_COLUMN or row[CODE_COLUMN] not in pinned:
+			continue
+		code, built = row[CODE_COLUMN], int(row[ID_COLUMN])
+		if pinned[code] != built:
+			moved[code] = (pinned[code], built)
 	return moved
 
 
@@ -578,11 +608,14 @@ def object_rows(tables_of, own=()):
 	skipped = {name.lower() for name in own}
 	for name, read in tables_of:
 		name = name.lower()
-		if name in skipped or not name.startswith(OBJECT_TABLES) or not name.endswith(".txt"):
+		if name in skipped or not name.startswith(OBJECT_TABLES) or not name.endswith(TABLE_SUFFIX):
 			continue
-		for row in tables.table_rows(read()):
-			if len(row) > 1 and row[1].isdigit():
-				yield name, row
+		yield from ((name, row) for row in tables.table_rows(read()) if is_id_row(row))
+
+
+def is_id_row(row):
+	"""A table row that carries an object id."""
+	return len(row) > ID_COLUMN and row[ID_COLUMN].isdigit()
 
 
 # ================
@@ -593,7 +626,8 @@ def object_rows(tables_of, own=()):
 # ================
 def tree_tables(tree):
 	for game_path in game_tree.child_files(tree, game_tree.TEXTDATA_FOLDER):
-		yield game_path.rpartition("/")[2], functools.partial(tree.read, game_path)
+		_, _, name = game_path.rpartition("/")
+		yield name, functools.partial(tree.read, game_path)
 
 
 # ================

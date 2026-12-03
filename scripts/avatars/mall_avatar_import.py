@@ -119,8 +119,6 @@ ATTACH_CODE = re.compile(r"_ATTACH(_|$)")
 # authorMallPackage): a package drawn as the item, one plain scrap, the
 # native silk tier. Off lists only what the later mall sold.
 LIST_ALL_FLAG = "SRO_MALL_AVATARS_LIST_ALL"
-# Build-only (the server has no row): unset lists them all.
-LIST_ALL_DEFAULT = "on"
 KIND_TAB = {"dress": "MALL_AVATAR_DRESS", "hat": "MALL_AVATAR_HAT", "attach": ATTACH_TAB}
 PACKAGE_PREFIX = "PACKAGE_"
 SCRAP_ZERO_COLUMNS = 16
@@ -153,7 +151,7 @@ def enabled(env=None):
 # list_all_enabled
 # ================
 def list_all_enabled(env=None):
-	return build_env.switch(LIST_ALL_FLAG, env, LIST_ALL_DEFAULT)
+	return build_env.switch(LIST_ALL_FLAG, env)
 
 
 # ================

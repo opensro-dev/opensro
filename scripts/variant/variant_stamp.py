@@ -15,17 +15,15 @@ What the stamp covers:
 	code       every file the builder can run (codeStamp.mjs codeClosure,
 	           the owner the asset build's stamps use), plus the JSON files
 	           beside those modules that a module names (the archive pins)
-	env        every SRO_* variable except the ones that only name the asset
-	           build's outputs or its parallelism (IGNORED_ENV); flags are
-	           read under names that come from tables, so all are taken.
-	           Only a digest of each value is stored: a shard secret set in
-	           the same shell never reaches the stamp file
+	settings   every build setting's answer (build_env.resolve, read_answer):
+	           a value trimmed and defaulted, a source as whether it is
+	           named. No other variable decides what the variant holds, so
+	           none is taken, and the stamp keeps digests only
 	arguments  the native, imported, VSRO and variant roots
 	sources    every file under each source root: the native extraction,
-	           the stage 1 import, the VSRO client, every importer source
-	           variable that names an existing path (SOURCE_VARIABLE), and
-	           the defaults their owners fall back to (the v1.696 inputs,
-	           the Arabia population)
+	           the stage 1 import, the VSRO client, every source setting
+	           that names an existing path, and the defaults their owners
+	           fall back to (the v1.696 inputs)
 
 The variant tree itself must also still be what the last build left
 (variant_settle.ledger_difference). A tree edited or half-deleted since then is
@@ -51,7 +49,6 @@ import atexit
 import hashlib
 import json
 import os
-import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -64,7 +61,6 @@ from core import tree_scan
 from variant import variant_settle
 from core.atomic_write import file_digest
 from core.sro_paths import REPO_ROOT, tree_state_root, trees_overlap
-from core.named_variables import is_named_variable
 from core import build_env
 from core import game_tree
 
@@ -76,32 +72,12 @@ BUILDER = Path(__file__).with_name("build_alexandria_variant.py")
 # a Node script a Python file names is keyed whole as code it runs, and
 # naming codeStamp.mjs itself took it whole into every key reaching this file.
 CODE_STAMP_WORKER = REPO_ROOT / "scripts" / "build" / "shared" / "codeStampWorker.mjs"
-# SRO_* variables the variant never reads: they name the asset build's own
-# outputs (sro_paths resolves them, the importers never open them) or set
-# how many workers run, not what they produce. SRO_CENSUS_JOBS is the UI
-# census width the release now passes through (ops #507): r204l's rebuild
-# read it as a variant input ("rebuilding: env:SRO_CENSUS_JOBS").
-# The asset build's content caches (SRO_SHARED_CACHE_ROOT, generatedRoot.mjs)
-# hold results named by their own inputs, never a variant input: r203's
-# release walked the whole cache as a source, and each build's own cache
-# writes made the next one rebuild the variant from scratch.
-SHARED_CACHE_ROOT_ENV = "SRO_SHARED_CACHE_ROOT"
-# The worker counts come from the one list every cache key shares
-# (scripts/data/speed-variables.json).
-SPEED_VARIABLES_PATH = REPO_ROOT / "scripts" / "data" / "speed-variables.json"
-SPEED_VARIABLES = frozenset(json.loads(SPEED_VARIABLES_PATH.read_text(encoding="utf-8"))["variables"])
-IGNORED_ENV = SPEED_VARIABLES | frozenset(("SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", "SRO_CHECK_FORCE",
-	SHARED_CACHE_ROOT_ENV))
-ENV_PREFIX = "SRO_"
-# The importers' source variables, by their naming convention:
-# SRO_VSRO_ROOT, SRO_V1696_ROOT, SRO_AVATARS_ZIP, SRO_*_DATABASE,
-# SRO_ARABIA_NESTS. A machine variable (the project folder) is named by no
-# checked-in code and is never walked.
-SOURCE_VARIABLE = re.compile(r"SRO_\w+_(?:ROOT|ZIP|DATABASE|NESTS)")
-# The roots that name the asset build's trees and caches, not the variant's sources.
-OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", SHARED_CACHE_ROOT_ENV))
 # The key prefix of a root inside the variant's staging (portable_path).
 STAGING_PREFIX = "@staging/"
+# The key prefix of a source inside the checkout (the published-identity
+# pin, a committed file a source setting names): every worktree and the
+# release's freeze checkout key it alike.
+CHECKOUT_PREFIX = "@checkout/"
 # A single source file up to this size is hashed by content, not stat.
 SMALL_FILE = 64 << 20
 # Where the source files' content digests and the code keys' syntax-tree
@@ -120,7 +96,7 @@ WORKER_SOURCES_PHASE = "code-stamp/sources"
 WORKER_EXIT_SECONDS = 5
 # The parts of an input record: two compared whole, two key by key.
 WHOLE_PARTS = ("code", "arguments")
-KEYED_PARTS = ("env", "sources")
+KEYED_PARTS = ("settings", "sources")
 
 # The build's one stamp worker, made on the first ask (stamp_worker).
 _worker = None
@@ -259,7 +235,7 @@ def code_closure(entry: Path = BUILDER, repository_root: Path | None = None) -> 
 # what it ran and imported, their module-level imports and the pins beside
 # them, and the scripts the files that ran name - every record in one Node
 # start. Each closure comes with what its Node scripts can reach
-# (scriptReach.mjs): {absolute path: {digest, flags} or None}, None for a
+# (scriptReach.mjs): {absolute path: {digest} or None}, None for a
 # script the step reaches none of.
 # ================
 def module_closures(records: list[tuple], repository_root: Path | None = None) -> list[tuple[list[Path], dict]]:
@@ -290,20 +266,32 @@ def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, e
 	# refuses an unset SRO_ARABIA_NESTS); when set, the source-variable
 	# walk below takes it, so a build without it still stamps.
 	candidates = [native, imported, vsro_root, build_env.v1696_input_root(environ)]
-	candidates += [Path(value.strip()) for key, value in environ.items() if names_source(key, value.strip())]
+	candidates += named_sources(build_env.settings(environ))
 	output = variant.resolve()
 	resolved = [Path(candidate).resolve() for candidate in candidates]
 	return sorted({root for root in resolved if root.exists() and not trees_overlap(root, output)})
 
 
 # ================
-# names_source
+# named_sources
+#
+# The paths the source settings name: an importer reads its source from
+# there. A relative name is the checkout's (the published-identity pin).
 # ================
-def names_source(key: str, value: str) -> bool:
-	"""Whether an environment variable names an importer's source by an absolute path."""
-	if not SOURCE_VARIABLE.fullmatch(key) or key in OUTPUT_ROOTS:
-		return False
-	return bool(value) and Path(value).is_absolute()
+def named_sources(document: dict) -> list[Path]:
+	kinds, values = document["kinds"], document["values"]
+	return [REPO_ROOT / values[name] for name in sorted(values) if kinds[name] == build_env.SOURCE_KIND and values[name]]
+
+
+# ================
+# settings_digests
+#
+# Every setting's answer as the stamp keeps it: a digest, so a value set
+# in the same shell as a secret never reaches the stamp file.
+# ================
+def settings_digests(document: dict) -> dict[str, str]:
+	answers = {name: build_env.read_answer(build_env.SETTING_READ + " " + name, document) for name in document["values"]}
+	return {name: hashlib.sha256(answer.encode("utf-8")).hexdigest() for name, answer in sorted(answers.items())}
 
 
 # ================
@@ -376,31 +364,17 @@ def source_fingerprint(root: Path, native=None, imported=None, cache=None) -> st
 # the variant (its stage 1 import, the variant itself) keys relative to
 # that staging, so a staging copied or restored under another folder
 # keeps its stamp: the content keys say whether anything moved. A root
-# outside it (the checkout's native tree, the VSRO client) keys by its
-# absolute path, as before. Keyed absolute, a staging copy rebuilt every
+# inside the checkout (the published-identity pin) keys relative to it,
+# so every worktree keys it alike. Any other root (the native tree, the
+# VSRO client) keys by its absolute path, as before. Keyed absolute, a staging copy rebuilt every
 # step (#4337 bench: "rebuilding: arguments, sources:F:\...").
 # ================
 def portable_path(path: Path, variant: Path) -> str:
 	resolved = Path(path).resolve()
-	staging = Path(variant).resolve().parent
-	try:
-		return STAGING_PREFIX + resolved.relative_to(staging).as_posix()
-	except ValueError:
-		return str(resolved)
-
-
-# ================
-# env_text
-#
-# A variable's keyed text: an absolute path keys as portable_path does,
-# so SRO_GAME_ROOT naming the staging's variant keys the same wherever
-# that staging is; any other value keys as written.
-# ================
-def env_text(value: str, variant: Path) -> str:
-	stripped = value.strip()
-	if stripped and Path(stripped).is_absolute():
-		return portable_path(Path(stripped), variant)
-	return value
+	for prefix, base in ((STAGING_PREFIX, Path(variant).resolve().parent), (CHECKOUT_PREFIX, REPO_ROOT.resolve())):
+		if resolved == base or base in resolved.parents:
+			return prefix + resolved.relative_to(base).as_posix()
+	return str(resolved)
 
 
 # ================
@@ -413,7 +387,6 @@ def env_text(value: str, variant: Path) -> str:
 # time an unchanged variant took to say so (#4337).
 # ================
 def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, environ=None, code=None) -> dict:
-	environ = build_env.environment(environ)
 	cache = digest_cache.DigestCache(source_digests_path(variant))
 	with ThreadPoolExecutor(max_workers=1) as pool:
 		pending = pool.submit(code_hash) if code is None else None
@@ -424,11 +397,7 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 		code = code if pending is None else pending.result()
 	inputs = {
 		"code": code,
-		"env": {
-			key: hashlib.sha256(env_text(environ[key], variant).encode("utf-8")).hexdigest()
-			for key in sorted(environ)
-			if key.startswith(ENV_PREFIX) and key not in IGNORED_ENV and is_named_variable(REPO_ROOT, key)
-		},
+		"settings": settings_digests(build_env.settings(environ)),
 		"arguments": {
 			"native": portable_path(native, variant),
 			"imported": portable_path(imported, variant),
@@ -500,10 +469,7 @@ def differences(before: dict, after: dict) -> list[str]:
 # for the same build: its own variant argument says where that staging
 # was, so the roots under it key relative. Read as written, every staging
 # built before the change rebuilt once after it, on the spot or moved
-# ("rebuilding: arguments, sources:H:\...\Alexandria_extracted"). The
-# variables are kept as hashed: no release variable names a path inside
-# its staging (the r-3e603747c stamp: 113 variables, none), and one that
-# did rebuilds once.
+# ("rebuilding: arguments, sources:H:\...\Alexandria_extracted").
 # ================
 def portable_stamp(stamp: dict) -> dict:
 	arguments = stamp.get("arguments") or {}
@@ -551,6 +517,8 @@ def portable_text(text: str, staging: Path) -> str:
 def located_path(text: str, variant: Path) -> Path:
 	if text.startswith(STAGING_PREFIX):
 		return Path(variant).resolve().parent / text[len(STAGING_PREFIX):]
+	if text.startswith(CHECKOUT_PREFIX):
+		return REPO_ROOT / text[len(CHECKOUT_PREFIX):]
 	return Path(text)
 
 

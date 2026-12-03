@@ -19,7 +19,8 @@ removed. A step's key covers what the step reads:
 	                data beside them (codeStamp's moduleClosure), each
 	                by checkout-relative path, so a fresh freeze
 	                checkout keys the same (variant_code.py)
-	its flags       the SRO_* variables named in that code, by value
+	its settings    the settings it was heard reading (build_env.hear),
+	                its children's included, each by its answer
 	its sources     the source roots its last run opened files under,
 	                fingerprinted as variant_stamp fingerprints them,
 	                plus any loose file it opened outside those roots
@@ -301,7 +302,10 @@ class Runner:
 	def __init__(self, variant_root: Path, roots: list[Path], environ=None, repository_root: Path | None = None):
 		self.variant = Path(variant_root)
 		self.roots = [Path(root).resolve() for root in roots]
-		self.environ = build_env.environment(environ)
+		# The build's settings (build_env.resolve): a step's heard reads key
+		# by their answers here.
+		self.settings = build_env.settings(environ)
+		build_env.log(build_env.describe(self.settings))
 		# The checkout code closures are taken from; None lets the code
 		# stamp resolve this checkout itself (the step tests key a
 		# scratch repository instead).
@@ -338,6 +342,13 @@ class Runner:
 		# The tree the settled steps' effects leave, moved with state
 		# (advance): what a step read is looked up in it.
 		self.tree = variant_tree_reads.TreeView()
+		# The tree the journal's own steps left, moved one journaled step
+		# at a time beside the walk (named_step), and which step of this
+		# build last wrote each path (advance): a step stale on its tree
+		# reads says which paths moved and who moved them (TreeTrail).
+		self.journal_tree = variant_tree_reads.TreeView()
+		self.writers: dict[str, str] = {}
+		self.settling = ""
 		self.records: list[dict] = []
 		# The tree's variant_snapshot.snapshot, taken at the first step that runs and kept
 		# current from each step's writes (variant_snapshot.SnapshotView).
@@ -348,7 +359,7 @@ class Runner:
 		# root): the folders finish's settle redoes (variant_settle.py).
 		self.touched: set[str] = set()
 		# What a step's key is made of and how it is judged (variant_keys.py).
-		self.keys = variant_keys.StepKeys(self.variant, self.roots, self.environ, self.code_root, self.repository_root)
+		self.keys = variant_keys.StepKeys(self.variant, self.roots, self.settings, self.code_root, self.repository_root)
 		# The action budget (build_progress.Budget), the step to stop
 		# after (--step) and the step to profile (--profile-phase); the
 		# driver sets them, none by default. resumed counts the steps a
@@ -863,7 +874,8 @@ class Runner:
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
-			print(f"step {step['name']}: {self.keys.stale_text(step, entry, now)}", flush=True)
+			trail = variant_keys.TreeTrail(self.journal_tree, self.tree, self.writers)
+			print(f"step {step['name']}: {self.keys.stale_text(step, entry, now, trail=trail)}", flush=True)
 		return self.run_step(step, later, later_key), RAN
 
 	# ================
@@ -963,7 +975,8 @@ class Runner:
 			flush=True,
 		)
 		classifying = time.perf_counter()
-		classified = self.keys.classify_pin(self.keys.classify_reads(reads, code, imported, functions), last.get("pin", ()))
+		classified = self.keys.classify_reads(reads, code, imported, functions)
+		classified = self.keys.classify_flags(self.keys.classify_pin(classified, last.get("pin", ())), last.get("flags"))
 		classified["tree"] = tree_reads
 		keying = time.perf_counter()
 		encoded, key, parts = self.journaled(step, value, classified, later_key)
@@ -1037,6 +1050,7 @@ class Runner:
 	def advance(self, effect: list[list]):
 		self.state = chain(self.state, effect)
 		self.tree.apply(effect)
+		self.writers.update((relative.casefold(), self.settling) for relative, _ in effect)
 
 	# ================
 	# write_journal

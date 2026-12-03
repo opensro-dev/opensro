@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 from core import atomic_write
+from core import build_env
 from core import published_ids
 from variant import variant_blobs
 from variant import variant_settle
@@ -40,6 +41,9 @@ CODE_TOOL = 4
 CODE_TOOL_NAME = "variant-steps"
 # A from-import's "every public name": no module of its own.
 STAR_IMPORT = "*"
+# Where an open audit event carries its mode and flags (sys.addaudithook).
+OPEN_MODE_ARGUMENT = 1
+OPEN_FLAGS_ARGUMENT = 2
 # The runner's own modules. Their code runs inside every step (the audit
 # hook's write log and tree recorder) but is no step's code: counted as
 # what a step ran, moving WriteLog into variant_snapshot.py made all 49
@@ -89,12 +93,16 @@ def audit_hook(event, args):
 # note_read
 #
 # One open event's path into the read log, unless the open writes
-# (variant_snapshot.open_intent) or names no path (an fd).
+# (variant_snapshot.open_intent), names no path (an fd), or is build_env
+# reading its own registry or profile (build_env.answering): the switch
+# it answers is the step's read, not the file.
 # ================
 def note_read(reads: set, args) -> None:
+	if build_env.answering():
+		return
 	path = args[0]
-	mode = args[1] if len(args) > 1 else None
-	flags = args[2] if len(args) > 2 else 0
+	mode = args[OPEN_MODE_ARGUMENT] if len(args) > OPEN_MODE_ARGUMENT else None
+	flags = args[OPEN_FLAGS_ARGUMENT] if len(args) > OPEN_FLAGS_ARGUMENT else 0
 	writes, _ = variant_snapshot.open_intent(mode, flags)
 	if not writes and isinstance(path, (str, os.PathLike)):
 		reads.add(os.fspath(path))
@@ -236,17 +244,20 @@ def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
 	if tree is not None:
 		tree.start()
 	published_ids.start_recording()
+	build_env.start_hearing()
 
 
 # ================
 # stop_recording
 #
-# The recorders off, and what the run left in _last_run: what the step
-# asked of the published-identity pin, keyed by its answers rather than
-# the pin's bytes (Runner.classify_pin), and its write log, closed now
-# its managed writers' blocks have ended.
+# The recorders off, and what the run left in _last_run: the switches it
+# read (build_env.hear, StepKeys.classify_flags), what the step asked of
+# the published-identity pin, keyed by its answers rather than the pin's
+# bytes (StepKeys.classify_pin), and its write log, closed now its
+# managed writers' blocks have ended.
 # ================
 def stop_recording(log: CodeLog, tree) -> None:
+	_last_run["flags"] = build_env.stop_hearing()
 	_last_run["pin"] = published_ids.stop_recording()
 	if tree is not None:
 		tree.stop()

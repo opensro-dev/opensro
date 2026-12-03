@@ -20,7 +20,10 @@ The fingerprint is (path, size, mtimeMs) over:
 - external source/codegen files read or written by character asset builders
 - what the build reads of the Go server: the sro-evidence exports' bytes
   (serverExportsKey), the overlay data folders and the pet design
-plus the env knobs that change what the build produces. It is recorded only
+plus every build setting's answer (buildSettings.mjs). The skip is for
+the whole build, so it cannot know what a lane that replayed or ran a
+child would have read: any setting that moves misses it, by name, and
+each lane then replays by the settings it read itself. It is recorded only
 AFTER a successful build, so it always describes real on-disk state; any
 external touch (content, timestamp, add, delete) misses and forces a full
 build. Per-root hashes (and, for a directory root, per-folder hashes two
@@ -47,12 +50,7 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { cachedServerExportsKey } from "../char/npcModelRoster.mjs";
 import { codeClosure } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
-import { crossCityTeleportEnabled } from "./crossCityTeleport.mjs";
-import { skytempleEnabled } from "./skytemple.mjs";
-import { janganTombTeleportEnabled } from "./janganTombTeleport.mjs";
-import { resolveVsroRoot, VSRO_ROOT_ENV } from "./laterClientRoot.mjs";
-import { muhanEnabled } from "./muhan.mjs";
-import { qinshiTombEnabled } from "./qinshiTomb.mjs";
+import { buildSettings, setting } from "../../lib/buildSettings.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { ledgerRoot } from "./publicationLedger.mjs";
@@ -64,14 +62,19 @@ import {
 	generatedRoot,
 	nativeMusicRoot,
 	publicRoot,
-	rebuildRoot
+	rebuildRoot,
+	serverSourceRoot as serverTree
 } from "../world/paths.mjs";
 import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
 
-const serverSourceRoot = path.resolve(
-	process.env.SRO_SERVER_SOURCE_ROOT ??
-		path.join( rebuildRoot, "apps", "server" )
-);
+// The live pack index a release lays its packs out against (build-settings.json).
+const PACK_BASELINE_ENV = "SRO_ASSET_PACK_BASELINE";
+// The settings document's kind of a row that names a source (build_env.py).
+const SOURCE_KIND = "source";
+// A source setting's root label: the setting's name, never its path text.
+const SOURCE_ROOT_PREFIX = "source:";
+// The Go server tree the overlay roots sit in (world/paths.mjs owns it).
+const serverSourceRoot = serverTree();
 // Beside the generated tree it describes, so a fresh worktree that reads the
 // shared tree finds the last build's fingerprint (generatedRoot.mjs).
 const statePath = buildStatePath( "resource-build-fingerprint.json" );
@@ -86,7 +89,9 @@ const statePath = buildStatePath( "resource-build-fingerprint.json" );
 // v9: the pet design joined; it moved from scripts/build into the server (#1631).
 // v8: the Qin-Shi tomb overlay knob and the enterworld roots joined.
 // v7: the code closure and the pack-layout baseline joined the roots.
-const FINGERPRINT_VERSION = 13;
+// v14: every setting's answer and every named source's files replace the env
+// knobs and postures.
+const FINGERPRINT_VERSION = 14;
 const DIRECTORY_CONCURRENCY = 32;
 // How deep a directory root's recorded folder hashes go: two levels name
 // "public/assets/images" rather than "public", without one row per file.
@@ -105,99 +110,6 @@ const CODE_CLOSURE_CACHE_PATH = buildStatePath(
 	`${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
 );
 const CODE_CLOSURE_CACHE_VERSION = 1;
-
-/** Env vars that alter the build's outputs; a change must invalidate the skip. */
-export const ENV_KNOBS = [
-	"SRO_SERVER_SOURCE_ROOT",
-	// Port-only, not native: the server's Qin-Shi tomb overlays join the
-	// client bake (shared/qinshiTomb.mjs).
-	"SRO_QINSHI_TOMB",
-	// Port-only, not native: the server's Muhan teleport overlays join
-	// the teleport bake (shared/muhan.mjs, #3314).
-	"SRO_MUHAN",
-	// Port-only, not native: the Jangan gate's tomb floor links join the
-	// teleport bake (shared/janganTombTeleport.mjs).
-	"SRO_JANGAN_TOMB_TELEPORT",
-	// Port-only, not native: the direct town-to-town gate links join the
-	// teleport bake (shared/crossCityTeleport.mjs).
-	"SRO_CROSS_CITY_TELEPORT",
-	// Port-only, not native: the Sky Temple fields leave the teleport
-	// bake while the switch is off (shared/skytemple.mjs).
-	"SRO_SKYTEMPLE",
-	"SRO_SOOK_SURVIVAL_ARENA",
-	"SRO_ALLOW_DEV_OUTDOOR_ROUTING",
-	"SRO_SKIP_TEXTURE_CONVERT",
-	"SRO_ASSET_PACKS_NO_CACHE",
-	"SRO_BUILD_HASH_CACHE",
-	// The release builds against the live layout (docs/operations/RELEASE.md); an up-to-date
-	// local tree must not skip that and keep its own layout.
-	"SRO_ASSET_PACK_BASELINE",
-	// The later client's dungeon floor pages join the build from the pinned
-	// archive this names (#2956); setting or moving it must not skip.
-	"SRO_VSRO_ROOT"
-];
-
-/*
-================
-BAKE_SWITCH_POSTURES
-
-The bake switches whose deployed posture joins the knob lines: each
-switch's env name and its enabled reader. A switch joins the fingerprint
-only through this list. Its default stays in the shard settings registry
-(shardsettings.go, the one owner), never copied here (#3779).
-================
-*/
-export const BAKE_SWITCH_POSTURES = [
-	{ env: "SRO_QINSHI_TOMB", enabled: qinshiTombEnabled },
-	{ env: "SRO_MUHAN", enabled: muhanEnabled },
-	{ env: "SRO_JANGAN_TOMB_TELEPORT", enabled: janganTombTeleportEnabled },
-	{ env: "SRO_CROSS_CITY_TELEPORT", enabled: crossCityTeleportEnabled },
-	{ env: "SRO_SKYTEMPLE", enabled: skytempleEnabled }
-];
-
-/*
-================
-buildKnobLines
-
-The knob lines both the whole-build fingerprint and every lane memo
-hash: each raw ENV_KNOBS value, then the postures the bake derives
-from more than its env. The tomb bake follows the shard's deployed
-posture when SRO_QINSHI_TOMB is unset (shared/qinshiTomb.mjs), read
-from the release profile and the shard registry, neither of which is a
-fingerprint root; hashing only the raw env would let a profile or
-registry flip skip the bake and ship the other posture's assets, the
-#2024 split in reverse.
-================
-*/
-export function buildKnobLines() {
-	const lines = ENV_KNOBS.map( ( name ) => `env ${name}=${process.env[name] ?? ""}` );
-	for ( const { env, enabled } of BAKE_SWITCH_POSTURES ) {
-		lines.push( `posture ${env}=${enabled()}` );
-	}
-	// The later client the variant stamp names stands in for an unset
-	// SRO_VSRO_ROOT (laterClientRoot.mjs): finding one must not skip. A
-	// shell that names the root is hashed above already; the line joins
-	// only then, so trees that set it keep their memos.
-	const later = resolveVsroRoot();
-	if ( later.source !== VSRO_ROOT_ENV && later.root ) lines.push( `posture SRO_VSRO_ROOT=${later.root}` );
-	return lines;
-}
-
-/*
-================
-buildKnobsHash
-
-The sha256 of buildKnobLines: the variables that change what the build
-writes. Every other SRO_* variable is either speed only or per run (the
-rebuild lock's token). The key of every memo that replays a step's
-output (laneMemo.mjs, server/projectionMemo.mjs).
-================
-*/
-export function buildKnobsHash() {
-	const hash = createHash( "sha256" );
-	for ( const line of buildKnobLines() ) hash.update( `${line}\n` );
-	return hash.digest( "hex" );
-}
 
 // The entries whose source closure the fingerprint covers beyond scripts/build.
 const CODE_ENTRIES = [
@@ -370,7 +282,7 @@ function's output rather than from files); tests pass their own so no
 Go tool runs. select, when given, keeps only the roots it accepts, and
 codeRoots false leaves out the build entries' code closure (walking it
 costs about 4 s): a test of how the parts combine (a baseline, an
-exports key, a knob) reads a few roots instead of the whole tree's
+exports key, a source) reads a few roots instead of the whole tree's
 147,000 files. The build passes neither.
 ================
 */
@@ -404,10 +316,6 @@ export async function computeResourceBuildFingerprint(
 
 	const hash = createHash( "sha256" );
 	hash.update( `v${FINGERPRINT_VERSION}\n` );
-	const knobLines = buildKnobLines();
-	for ( const line of knobLines ) {
-		hash.update( `${line}\n` );
-	}
 	for ( const line of lines ) {
 		hash.update( line );
 		hash.update( "\n" );
@@ -416,7 +324,7 @@ export async function computeResourceBuildFingerprint(
 	return {
 		hash: hash.digest( "hex" ),
 		fileCount: lines.length,
-		knobs: hashFingerprintLines( knobLines ),
+		settings: settingsPart(),
 		roots,
 		elapsedMs: Math.round( performance.now() - startedAt )
 	};
@@ -426,16 +334,16 @@ export async function computeResourceBuildFingerprint(
 ================
 movedRoots
 
-What a miss moved, against the recorded fingerprint: the build settings
-(the env knobs and postures), each root that changed, appeared or went,
-and for a changed directory root the recorded folders that moved instead
-of the whole root. A record without the knobs or a root's folders (a
-recorder that predates them) names less, never wrongly: the root alone.
+What a miss moved, against the recorded fingerprint: each setting read
+whose answer moved, each root that changed, appeared or went, and for a
+changed directory root the recorded folders that moved instead of the
+whole root. A record without a root's folders (a recorder that predates
+them) names less, never wrongly: the root alone.
 ================
 */
 export function movedRoots( recorded, current ) {
 	const moved = [];
-	if ( recorded.knobs !== undefined && recorded.knobs !== current.knobs ) moved.push( "build settings" );
+	moved.push( ...movedSettings( recorded.settings ?? {}, current.settings ) );
 	const before = new Map( (recorded.roots ?? []).map( ( root ) => [ root.label, root ] ) );
 	for ( const root of current.roots ) {
 		const old = before.get( root.label );
@@ -501,7 +409,8 @@ export function packBaselineRoot( baseline ) {
 dynamicRoots
 
 The code closure of the build entries (each file its own root, so a miss
-names it) and the pack-layout baseline when one is set.
+names it), every named source (sourceRoots) and the pack-layout baseline
+when one is set.
 ================
 */
 async function dynamicRoots( withCode = true ) {
@@ -511,9 +420,32 @@ async function dynamicRoots( withCode = true ) {
 		absolutePath,
 		source: true
 	}) );
-	const baseline = process.env.SRO_ASSET_PACK_BASELINE?.trim();
+	roots.push( ...sourceRoots() );
+	const baseline = setting( PACK_BASELINE_ENV );
 	if ( baseline ) roots.push( packBaselineRoot( baseline ) );
 	return roots;
+}
+
+/*
+================
+sourceRoots
+
+Each named source setting (a client folder, a database, a font face) as
+a root under its name, keyed by its files' size and mtime. The settings
+part answers a source only as named, so that a path's spelling never
+misses the skip; the files it names are keyed here instead, wherever
+they sit. The pack baseline has its own root (packBaselineRoot).
+================
+*/
+function sourceRoots() {
+	const { values, kinds } = buildSettings();
+	const named = Object.keys( kinds ).filter( name =>
+		kinds[name] === SOURCE_KIND && values[name] && name !== PACK_BASELINE_ENV
+	);
+	return named.sort().map( name => ({
+		label: SOURCE_ROOT_PREFIX + name,
+		absolutePath: path.resolve( rebuildRoot, values[name] )
+	}) );
 }
 
 /*
@@ -582,7 +514,7 @@ export async function writeRecordedFingerprint( fingerprint ) {
 				version: FINGERPRINT_VERSION,
 				hash: fingerprint.hash,
 				fileCount: fingerprint.fileCount,
-				knobs: fingerprint.knobs,
+				settings: fingerprint.settings,
 				roots: fingerprint.roots,
 				recordedAt: new Date().toISOString()
 			},
@@ -591,6 +523,49 @@ export async function writeRecordedFingerprint( fingerprint ) {
 		)
 	}\n`;
 	await writeStateFile( statePath, payload );
+}
+
+/*
+================
+settingsPart
+
+Every setting read's answer now, as a digest, by read ("flag SRO_X",
+"deployed SRO_X"): digests only, so a value set beside a secret never
+reaches the record.
+================
+*/
+function settingsPart() {
+	const answers = buildSettings().answers;
+	return Object.fromEntries(
+		Object.keys( answers ).sort().map(
+			read => [ read, createHash( "sha256" ).update( answers[read] ).digest( "hex" ) ]
+		)
+	);
+}
+
+/*
+================
+movedSettings
+
+The reads whose digest differs between two settings parts, a read
+only one holds included, as "setting <read>".
+================
+*/
+function movedSettings( recorded, current ) {
+	const reads = [ ...new Set( [ ...Object.keys( recorded ), ...Object.keys( current ) ] ) ].sort();
+	return reads.filter( read => recorded[read] !== current[read] ).map( read => `setting ${read}` );
+}
+
+/*
+================
+settingsMoved
+
+Whether any setting answers otherwise than the recorded fingerprint
+says, or is new or gone: a miss even when every root holds.
+================
+*/
+export function settingsMoved( recorded, current ) {
+	return movedSettings( recorded.settings ?? {}, current.settings ).length > 0;
 }
 
 /*

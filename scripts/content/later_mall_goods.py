@@ -529,8 +529,6 @@ def item_degree(row):
 # build_env.deployed_switch, the profile's one reader.
 # ================
 def goods_off(env=None, server_root=None):
-	if server_root is None:
-		return build_env.deployed_switch(GOODS_OFF_FLAG, env)
 	return build_env.deployed_switch(GOODS_OFF_FLAG, env, server_root)
 
 

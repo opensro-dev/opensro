@@ -26,8 +26,13 @@ import { describeSpriteFile, expandAuthoredDdjPaths, parseCifLayout } from "./sh
 import { attachCifSpriteResources } from "./shared/cifSpriteResources.mjs";
 import { normalizeAssetPath, readText, writeJson } from "./shared/resourceIo.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "./shared/assetPaths.mjs";
+import { setting, switchOn } from "../lib/buildSettings.mjs";
 
 // The v1.696 interface import's output paths and staging names (#5118).
+// The v1.696 client folder and the switch the Collection Book follows.
+const V1696_ROOT_ENV = "SRO_V1696_ROOT";
+const CAP110_TEMPLE_ENV = "SRO_CAP110_TEMPLE";
+
 const INTERFACE_INDEX = "/assets/data/res-ui-v1696/index.json";
 // The resinfo layouts' publication index.
 const RESINFO_INDEX = "/assets/cif/layouts-v1696/index.json";
@@ -75,7 +80,7 @@ step's one probe, before its plan decides.
 ================
 */
 async function v1696ArchiveThere( env ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	const root = setting( V1696_ROOT_ENV, env );
 	if ( !root ) return false;
 	return stat( path.join( root, V1696_MEDIA_ARCHIVE ) ).then( entry => entry.isFile(), () => false );
 }
@@ -91,7 +96,7 @@ because its switch promises the book.
 ================
 */
 function v1696ArchivePlan( { env, archiveThere, label, without, args } ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	const root = setting( V1696_ROOT_ENV, env );
 	if ( !root ) {
 		return { run: false, line: `${label}: skipped (SRO_V1696_ROOT is not set; ${without})` };
 	}
@@ -264,11 +269,10 @@ book on gets the book or a failure, never a quiet shard without it.
 ================
 */
 export function laterCollectionBookImportPlan( env = process.env, archiveThere = false ) {
-	const flag = (env.SRO_CAP110_TEMPLE ?? "").trim().toLowerCase();
-	if ( ![ "1", "on", "true" ].includes( flag ) ) {
+	if ( !switchOn( CAP110_TEMPLE_ENV, env ) ) {
 		return { run: false, line: "Collection Book: skipped (SRO_CAP110_TEMPLE is off)" };
 	}
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
+	const root = setting( V1696_ROOT_ENV, env );
 	if ( !root ) {
 		throw Error(
 			"Collection Book: SRO_CAP110_TEMPLE is on, but SRO_V1696_ROOT is not set. " +

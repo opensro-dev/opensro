@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { publicRoot, rebuildRoot } from "../world/paths.mjs";
+import { publicRoot, serverSourceRoot } from "../world/paths.mjs";
 import { retailTextdataDir } from "../shared/textDataIo.mjs";
 
 const FORMAT = "sro-unique-nests";
@@ -63,8 +63,8 @@ exportServerUniqueNests
 Asks the server's classifier for the table over the build's textdata.
 ================
 */
-export function exportServerUniqueNests( textdataDir = retailTextdataDir(), env = process.env ) {
-	const serverRoot = path.resolve( env.SRO_SERVER_SOURCE_ROOT ?? path.join( rebuildRoot, "apps", "server" ) );
+export function exportServerUniqueNests( textdataDir = retailTextdataDir() ) {
+	const serverRoot = serverSourceRoot();
 	const result = spawnSync(
 		"go",
 		[ "run", "./cmd/tools/sro-evidence", "unique-nests", "-textdata-dir", textdataDir ],

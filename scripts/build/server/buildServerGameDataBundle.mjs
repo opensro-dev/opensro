@@ -57,7 +57,11 @@ import {
 	sweepProjectionRecords,
 	treeReads
 } from "./projectionMemo.mjs";
+import { setting } from "../../lib/buildSettings.mjs";
 
+// The data version a bundle is stamped with when --data-version is not
+// given (build-settings.json: "dev").
+const GAME_DATA_VERSION_ENV = "SRO_GAME_DATA_VERSION";
 const MANIFEST_FORMAT = "sro-game-data-bundle";
 const SCHEMA_VERSION = 1;
 const GAME_VERSION = "1.150";
@@ -909,7 +913,7 @@ function parseArgs( argv ) {
 		values.set( name.slice( 2 ), value );
 	}
 	const output = values.get( "output" ) ?? defaultServerGameDataRoot;
-	const dataVersion = values.get( "data-version" ) ?? process.env.SRO_GAME_DATA_VERSION ?? "dev";
+	const dataVersion = values.get( "data-version" ) ?? setting( GAME_DATA_VERSION_ENV );
 	const sourceRevision = values.get( "source-revision" ) ?? gitRevision();
 	const archive = values.get( "archive" ) ?? "on";
 	if (

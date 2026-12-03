@@ -3,6 +3,7 @@
 test_cap110_monsters.py - reference identity and optional equipment boundaries.
 ===========================================================================
 """
+import os
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import pk2_fixture
 from content import later_tables
@@ -127,12 +128,12 @@ class Cap110MonstersTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			pin = Path(folder) / "pin.json"
 			pin.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "characters": pinned}), encoding="utf-8")
-			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
-			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(pin)
+			saved = os.environ[published_ids.PIN_VARIABLE]
+			os.environ[published_ids.PIN_VARIABLE] = str(pin)
 			try:
 				self.assertEqual(monsters.allocate_characters({100}, ["MOB_SD_ACHNISH"], stale)["MOB_SD_ACHNISH"], 101)
 			finally:
-				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+				os.environ[published_ids.PIN_VARIABLE] = saved
 		# Without the pin the staging's previous ids win, as before.
 		self.assertEqual(monsters.allocate_characters({100}, ["COS_P_FOX", "MOB_SD_ACHNISH"], stale, {}),
 			{"COS_P_FOX": 101, "MOB_SD_ACHNISH": 105})

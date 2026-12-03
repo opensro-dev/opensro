@@ -22,7 +22,8 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { MISSING_DIGEST } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ, LISTED } from "./reads.mjs";
+import { GAME_READ, LISTED, SETTING_READ } from "./reads.mjs";
+import { readAnswer } from "../../lib/buildSettings.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 
 // Reads digested at once: stats and cached hashes, bounded for the disk.
@@ -41,6 +42,7 @@ what the build's game tree holds under its name.
 ================
 */
 export async function readDigest( entry, hashCache ) {
+	if ( entry.startsWith( SETTING_READ ) ) return settingReadDigest( entry.slice( SETTING_READ.length ) );
 	if ( entry.startsWith( GAME_READ ) ) {
 		return gameReadDigest(
 			entry.slice( GAME_READ.length ),
@@ -59,6 +61,20 @@ export async function readDigest( entry, hashCache ) {
 		if ( error?.code === "ENOENT" || error?.code === "ENOTDIR" ) return MISSING_DIGEST;
 		throw error;
 	}
+}
+
+/*
+================
+settingReadDigest
+
+What a setting read ("flag SRO_X") keys by: its answer in this build's
+settings document (buildSettings.mjs readAnswer), MISSING_DIGEST for a
+read no row answers any more.
+================
+*/
+export function settingReadDigest( read ) {
+	const answer = readAnswer( read );
+	return answer === null ? MISSING_DIGEST : createHash( "sha256" ).update( answer ).digest( "hex" );
 }
 
 /*

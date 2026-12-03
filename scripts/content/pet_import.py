@@ -86,8 +86,6 @@ from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V169
 from core import build_env
 
 FLAG = "SRO_PETS"
-# Build-only (the server has no row): unset imports the pets.
-FLAG_DEFAULT = "on"
 # The one pinned archive the avatar pass reads (#3254): the v2.355
 # export's pets ride the same zip and the same sha256 pin, so the build
 # has one optional supply chain, not two.
@@ -173,7 +171,7 @@ LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # (SRO_AVATARS_ZIP) under this same SRO_PETS switch.
 # ================
 def enabled(env=None):
-	return build_env.switch(FLAG, env, FLAG_DEFAULT)
+	return build_env.switch(FLAG, env)
 
 
 # ================

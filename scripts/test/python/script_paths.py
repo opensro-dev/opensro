@@ -24,7 +24,7 @@ from pathlib import Path
 
 # The published identity pin (published_ids.published): a fixture names
 # its own, so the real one never reserves ids in a test tree.
-os.environ["SRO_PUBLISHED_IDENTITIES"] = ""
+os.environ["SRO_PUBLISHED_IDENTITIES"] = "none"
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 if str(SCRIPTS) not in sys.path:

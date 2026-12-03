@@ -57,7 +57,10 @@ import { baselinePacksOf, planPackLayout, packSlotOf } from "./assetPackLayout.m
 import { currentClaims, isClaimed } from "./shared/publicationLedger.mjs";
 import { collapseRepeats, indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { compareText } from "./shared/textOrder.mjs";
+import { setting } from "../lib/buildSettings.mjs";
 
+// The live pack index a release lays its packs out against (build-settings.json).
+const PACK_BASELINE_ENV = "SRO_ASSET_PACK_BASELINE";
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDir, "..", ".." );
 const publicRoot = CLIENT_PUBLIC_ROOT;
@@ -349,7 +352,7 @@ local index is a layout aid, never a publication to answer to).
 */
 async function layoutBaseline( options, root, outputRoot, indexPath ) {
 	const mainIndex = path.resolve( outputRoot ) === path.resolve( root, "assets", "packs" );
-	const named = options.baselineIndexPath ?? (mainIndex ? process.env.SRO_ASSET_PACK_BASELINE?.trim() : undefined);
+	const named = options.baselineIndexPath ?? (mainIndex ? setting( PACK_BASELINE_ENV ) : undefined);
 	if ( !named ) return { index: await readJsonOrUndefined( indexPath ), named: false };
 	const baseline = await readJsonOrUndefined( path.resolve( named ) );
 	if ( baseline?.format !== "sro-asset-pack-index" || !Array.isArray( baseline.groups ) ) {

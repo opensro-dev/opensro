@@ -14,13 +14,12 @@ and the archive, but not one projected file. Run 9 spent 56 s rebuilding
 After a run, the record holds, per output root:
 - code: what projectServerTree and describeProjectionFiles reach
   (codeStamp.mjs exportsCodeHash);
-- environment: the build knobs (resourceBuildFingerprint.mjs
-  buildKnobsHash);
-- reads: every path the tree's build read, listed or probed, with its
-  digest (graph/readDigests.mjs), outside the temporary tree it wrote;
+- reads: every path the tree's build read, listed or probed, and every
+  build setting it read (buildSettings.mjs), with its digest
+  (graph/readDigests.mjs), outside the temporary tree it wrote;
 - files: the manifest's file list, and each output file's size and
   mtime as published.
-The next build keeps the published tree while all four hold and the
+The next build keeps the published tree while all three hold and the
 output folder holds exactly those files: it writes only the new manifest
 and the archive. Anything else runs the projection and says which part
 moved. A tree whose build started a child process or a worker read what
@@ -44,11 +43,11 @@ import { exportsCodeHash } from "../shared/codeStamp.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { removeIdleEntries } from "../shared/cacheRetention.mjs";
-import { buildKnobsHash } from "../shared/resourceBuildFingerprint.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
 
 const MEMO_FORMAT = "sro-server-projection-memo";
-const MEMO_VERSION = 1;
+// v2: the settings it read replace the build knobs' hash.
+const MEMO_VERSION = 2;
 const MEMO_ROOT = buildStatePath( "server-projection-memo" );
 // The memo's own hash cache, beside its records.
 const HASH_CACHE_NAME = "file-hash-cache.json";
@@ -64,14 +63,11 @@ const MANIFEST_NAME = "manifest.json";
 ================
 projectionKey
 
-The code and environment parts of the record, computed once per build.
+The code part of the record, computed once per build.
 ================
 */
 export async function projectionKey() {
-	return {
-		code: await exportsCodeHash( [ { file: PROJECTION_MODULE, names: PROJECTION_EXPORTS } ] ),
-		environment: buildKnobsHash()
-	};
+	return { code: await exportsCodeHash( [ { file: PROJECTION_MODULE, names: PROJECTION_EXPORTS } ] ) };
 }
 
 /*
@@ -100,7 +96,6 @@ export async function keptProjection( outputRoot, key, listing, memoRoot = MEMO_
 	const record = await readJsonOrUndefined( recordPath( outputRoot, memoRoot ) );
 	if ( record?.format !== MEMO_FORMAT || record.version !== MEMO_VERSION ) return { why: "no record" };
 	if ( record.code !== key.code ) return { why: "code changed" };
-	if ( record.environment !== key.environment ) return { why: "build knobs changed" };
 	const hashCache = await openFileHashCache( path.join( memoRoot, HASH_CACHE_NAME ) );
 	const moved = await movedRead( record.reads, hashCache );
 	await hashCache.save();
@@ -190,7 +185,6 @@ export async function recordProjection( outputRoot, key, { reads, files }, memoR
 		format: MEMO_FORMAT,
 		version: MEMO_VERSION,
 		code: key.code,
-		environment: key.environment,
 		reads: digests,
 		files,
 		signatures: await outputSignatures( outputRoot, names )

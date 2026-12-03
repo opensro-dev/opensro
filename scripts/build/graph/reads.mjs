@@ -55,6 +55,12 @@ export const LISTED = "list:";
 // through gameTree.mjs ("game:Media/<folded path>"), keyed by the bytes the
 // layer that holds it gives, not by the archive file around them.
 export const GAME_READ = "game:";
+// The prefix a build setting carries in every scope's reads: a read made
+// through buildSettings.mjs ("setting:flag SRO_X", "setting:deployed
+// SRO_X"), keyed by its answer in the build's settings document, so a
+// lane reruns when a setting it read answers otherwise and never for one
+// it only spells.
+export const SETTING_READ = "setting:";
 
 // The fs entry points that read or probe a path (first argument), and
 // those that list a directory. open is a read only when its flags are.
@@ -143,6 +149,18 @@ export function noteGameRead( gamePath ) {
 
 /*
 ================
+noteSettingRead
+
+Called by heardSettings.mjs with a setting read ("flag SRO_X"): a read
+of every enclosing scope.
+================
+*/
+export function noteSettingRead( read ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( SETTING_READ + read );
+}
+
+/*
+================
 replayReads
 
 Replays the reads a trackReads scope returned (a cached load shared by
@@ -155,6 +173,7 @@ noteRead the first two would resolve as files named "game:..." and
 export function replayReads( reads ) {
 	for ( const read of reads ) {
 		if ( read.startsWith( GAME_READ ) ) noteGameRead( read.slice( GAME_READ.length ) );
+		else if ( read.startsWith( SETTING_READ ) ) noteSettingRead( read.slice( SETTING_READ.length ) );
 		else if ( read.startsWith( LISTED ) ) noteHooked( read );
 		else noteRead( read );
 	}

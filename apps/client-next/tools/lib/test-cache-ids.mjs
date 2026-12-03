@@ -32,6 +32,7 @@ import {
 	gameRoot,
 	resolveServerGameDataRoot
 } from "../../../../scripts/build/world/paths.mjs";
+import { setting } from "../../../../scripts/lib/buildSettings.mjs";
 
 // Marks a checkout-relative target; never the start of an absolute path.
 export const CHECKOUT_PREFIX = "~/";
@@ -39,7 +40,9 @@ export const CHECKOUT_PREFIX = "~/";
 // The game root's variable, named here only to keep it out of the cache
 // key; its value is read by its owner, scripts/build/world/paths.mjs.
 const GAME_ROOT_ENV = "SRO_GAME_ROOT";
-// Trees with no resolver of their own: an empty value means unset.
+// Source trees, read as build settings (scripts/data/build-settings.json):
+// whether each is named is in the settings' answers, so only their
+// paths are named here; an empty value means unset.
 const V1696_ROOT_ENV = "SRO_V1696_ROOT";
 const PACK_BASELINE_ENV = "SRO_ASSET_PACK_BASELINE";
 
@@ -52,13 +55,7 @@ content under the tree's prefix, so their paths are no test input and stay
 out of the cache key (run-tests.mjs cacheKey).
 ================
 */
-export const LOCATION_VARIABLES = new Set( [
-	GENERATED_ROOT_ENV,
-	SERVER_GAME_DATA_ROOT_ENV,
-	GAME_ROOT_ENV,
-	V1696_ROOT_ENV,
-	PACK_BASELINE_ENV
-] );
+export const LOCATION_VARIABLES = new Set( [ GENERATED_ROOT_ENV, SERVER_GAME_DATA_ROOT_ENV, GAME_ROOT_ENV ] );
 
 const caseless = process.platform === "win32";
 
@@ -79,8 +76,8 @@ export function cacheRoots( checkout, env = process.env ) {
 		[ "@generated/", resolveGeneratedRoot( env ) ],
 		[ "@server-data/", resolveServerGameDataRoot( env ) ],
 		[ "@game/", gameRoot ],
-		[ "@v1696/", env[V1696_ROOT_ENV]?.trim() ],
-		[ "@pack-baseline/", env[PACK_BASELINE_ENV]?.trim() ]
+		[ "@v1696/", setting( V1696_ROOT_ENV, env ) ],
+		[ "@pack-baseline/", setting( PACK_BASELINE_ENV, env ) ]
 	];
 	return pairs.filter( ( [, dir] ) => dir ).map( ( [prefix, dir] ) => [ prefix, path.resolve( dir ) ] )
 		.sort( ( a, b ) => b[1].length - a[1].length );

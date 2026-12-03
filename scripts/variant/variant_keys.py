@@ -5,14 +5,14 @@ variant_keys.py - what a variant step's key is made of, and why it moved
 
 A step is skipped when its key matches its journal entry's
 (variant_steps.py walks the steps; this module keys them). The key's
-parts are the step's arguments, its code, its sources, the flags it
-read, and what it read of the tree in front of it:
+parts are the step's arguments, its code, its sources, the settings
+it read, and what it read of the tree in front of it:
 
 	code      the files its last run ran and imported, by keyed content
-	          (variant_code.py), with the SRO_* switches it read
-	          (build_env.py hears them while the step runs) or, for a
-	          step journaled before its reads were heard, the switches
-	          its code spells
+	          (variant_code.py), with the settings it read, each by
+	          its answer (build_env.py hears them while the step and its
+	          children run); a step journaled before its reads were
+	          heard keys none, so it reruns once and is heard from then
 	sources   the source roots and loose files it opened
 	tree      what it read of the tree the earlier steps left
 	          (variant_tree_reads.py), or the chain state when its
@@ -37,6 +37,7 @@ Split out of variant_steps.py on its keys/walk boundary (size ledger).
 from __future__ import annotations
 
 import hashlib
+import typing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,7 +50,7 @@ from variant import variant_tree_reads
 from variant.variant_code import (
 	code_key_parts, code_location, code_path, flag_values, frozen_functions, is_installed_code, parts_code_key,
 )
-from variant.variant_journal import PIN_PART, REACH_KEYING, moved_code, moved_parts, parts_key
+from variant.variant_journal import PIN_PART, REACH_KEYING, STATE_PART, moved_code, moved_parts, parts_key
 
 STALE_PREFIX = "stale: "
 # The key part that is a step's code, and where a journal entry keeps
@@ -77,6 +78,15 @@ ROOT_READ = "root"
 CODE_READ = "code"
 MODULE_READ = "module"
 FILE_READ = "file"
+# Where a step's record keeps the switches it was heard reading
+# ({"flag NAME" or "deployed NAME": its first reader, "file:function"}).
+FLAG_READS = "flags"
+# What a moved switch says of a step journaled before its reads were heard.
+UNHEARD_NOTE = "journaled before its reads were heard"
+# How many moved tree reads a stale line names; the log holds every one.
+STATE_MOVES_SHOWN = 3
+# How much of a content hash a moved tree read shows.
+SHOWN_SHA = 12
 
 
 # ================
@@ -102,6 +112,89 @@ def append_lines(path, lines: list[str]) -> None:
 		pass
 
 
+# ================
+# CodeRecord
+#
+# What a step's code key is computed from: the files it ran and imported,
+# the functions that started, whether its scripts key by reach, and the
+# switches it was heard reading (None for a record from before they were
+# heard: its code's spellings stand in). One key for the code key caches.
+# ================
+class CodeRecord(typing.NamedTuple):
+	ran: tuple
+	imported: tuple
+	functions: tuple | None
+	reach: bool
+	heard: tuple | None
+
+
+# ================
+# code_record
+# ================
+def code_record(reads: dict) -> CodeRecord:
+	"""A step's recorded reads as the code key's record."""
+	heard = reads.get(FLAG_READS)
+	return CodeRecord(
+		tuple(reads.get("code", [])), tuple(reads.get("imported", [])), frozen_functions(reads.get("functions")),
+		reads.get("keying") == REACH_KEYING, None if heard is None else tuple(sorted(heard)),
+	)
+
+
+# ================
+# TreeTrail
+#
+# What explains a moved tree read: the tree the journal's steps left in
+# front of the step (then), the tree this build's steps left (now), and
+# which step of this build last wrote each path (writers, by folded path).
+# ================
+class TreeTrail(typing.NamedTuple):
+	then: variant_tree_reads.TreeView
+	now: variant_tree_reads.TreeView
+	writers: dict
+
+
+# ================
+# shown_tree_value
+# ================
+def shown_tree_value(value: str) -> str:
+	"""A tree read's value for a person: a hash shortened, a listing counted."""
+	if variant_tree_reads.NAME_SEPARATOR in value:
+		return f"{value.count(variant_tree_reads.NAME_SEPARATOR) + 1} names"
+	return value[:SHOWN_SHA]
+
+
+# ================
+# state_changes
+#
+# Each tree read of a stale step that moved, said with who moved it.
+# ================
+def state_changes(entry: dict, trail: TreeTrail | None) -> list[str]:
+	if trail is None:
+		return []
+	reads = (entry.get("reads") or {}).get("tree")
+	changes = []
+	for relative, then, now in variant_tree_reads.moved_reads(trail.then, trail.now, reads):
+		writer = trail.writers.get(relative.rstrip("/").casefold(), "an earlier step")
+		changes.append(f"tree {relative}: {shown_tree_value(then)} -> {shown_tree_value(now)} (written by {writer})")
+	return changes
+
+
+# ================
+# reader_note
+#
+# A moved setting's line with who read it: the function its last run
+# was heard reading it in.
+# ================
+def reader_note(change: str, heard: dict | None) -> str:
+	component = change.split(":", 1)[0]
+	if not component.startswith(variant_code.SETTING_COMPONENTS):
+		return change
+	if heard is None:
+		return f"{change} ({UNHEARD_NOTE})"
+	reader = heard.get(component)
+	return change if reader is None else f"{change} (read by {reader})"
+
+
 #============================================================================
 # StepKeys
 #============================================================================
@@ -114,10 +207,11 @@ def append_lines(path, lines: list[str]) -> None:
 # keys and source fingerprints a build computes once and shares.
 # ================
 class StepKeys:
-	def __init__(self, variant: Path, roots: list[Path], environ, code_root: Path, repository_root: Path | None):
+	def __init__(self, variant: Path, roots: list[Path], settings: dict, code_root: Path, repository_root: Path | None):
 		self.variant = variant
 		self.roots = roots
-		self.environ = environ
+		# The build's settings document: what a heard read answers.
+		self.settings = settings
 		# The checkout code locations are relative to, and the one code
 		# closures are taken from (None: the code stamp resolves it).
 		self.code_root = code_root
@@ -161,12 +255,10 @@ class StepKeys:
 	# (variant_stamp.module_closures). Steps with the same record share one
 	# closure computation.
 	# ================
-	def recorded_code_key(self, ran: list[str], imported: list[str] = (), functions: dict | None = None,
-			reach: bool = True) -> str:
-		key = (tuple(ran), tuple(imported), frozen_functions(functions), reach)
-		if key not in self._code_keys:
-			self.key_code([key])
-		return self._code_keys[key]
+	def recorded_code_key(self, record: CodeRecord) -> str:
+		if record not in self._code_keys:
+			self.key_code([record])
+		return self._code_keys[record]
 
 	# ================
 	# key_code
@@ -175,11 +267,11 @@ class StepKeys:
 	# computation for all of them (variant_stamp.module_closures). A file
 	# a record names that is gone keys as gone (code_key).
 	# ================
-	def key_code(self, keys: list[tuple]):
+	def key_code(self, keys: list[CodeRecord]):
 		records = [
-			([code_path(location, self.code_root) for location in ran],
-				[code_path(location, self.code_root) for location in imported])
-			for ran, imported, _, _ in keys
+			([code_path(location, self.code_root) for location in key.ran],
+				[code_path(location, self.code_root) for location in key.imported])
+			for key in keys
 		]
 		closures = variant_stamp.module_closures(
 			[([f for f in ran if f.is_file()], [f for f in imported if f.is_file()]) for ran, imported in records],
@@ -200,14 +292,14 @@ class StepKeys:
 	# ================
 	# closure_code_key
 	# ================
-	def closure_code_key(self, key: tuple, record: tuple, closure: tuple) -> str:
+	def closure_code_key(self, key: CodeRecord, record: tuple, closure: tuple) -> str:
 		"""One record's code key over its closure: the files, the functions that started, the scripts reached."""
 		ran, imported = record
 		files, scripts = closure
-		functions = None if key[2] is None else dict(key[2])
+		functions = None if key.functions is None else dict(key.functions)
 		self._code_parts[key] = code_key_parts(
-			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.environ, frozenset(key[0]), functions,
-			scripts if key[3] else None
+			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.settings, frozenset(key.ran), functions,
+			scripts if key.reach else None, key.heard,
 		)
 		return parts_code_key(self._code_parts[key])
 
@@ -216,20 +308,17 @@ class StepKeys:
 	#
 	# A step's code key taken apart, as its journal entry keeps it: every
 	# component of the key (each code file, each flag) and each flag's
-	# value, as this checkout and this environment key the step's
+	# answer, as this checkout and these settings key the step's
 	# recorded reads now. None for a step with no record.
 	# ================
 	def code_components(self, reads: dict | None) -> dict | None:
 		if reads is None:
 			return None
-		key = (
-			tuple(reads.get("code", [])), tuple(reads.get("imported", [])), frozen_functions(reads.get("functions")),
-			reads.get("keying") == REACH_KEYING,
-		)
+		key = code_record(reads)
 		if key not in self._code_parts:
 			self.key_code([key])
 		parts = self._code_parts[key]
-		return {"parts": parts, "values": flag_values(parts, self.environ)}
+		return {"parts": parts, "values": flag_values(parts, self.settings)}
 
 	# ================
 	# stale_text
@@ -240,12 +329,13 @@ class StepKeys:
 	# steps of a finished staging read so on 2026-12-03, and the cause was
 	# guessed three times before it was measured.
 	# ================
-	def stale_text(self, step: dict, entry: dict, now: dict, skip=()) -> str:
+	def stale_text(self, step: dict, entry: dict, now: dict, skip=(), trail: TreeTrail | None = None) -> str:
 		moved = moved_parts(entry.get("parts") or {}, now, skip)
-		if CODE_PART not in moved:
+		changes = self.code_changes(entry) if CODE_PART in moved else []
+		changes += state_changes(entry, trail) if STATE_PART in moved else []
+		if not changes:
 			self.log_stale(step["name"], moved, [])
 			return STALE_PREFIX + ", ".join(moved)
-		changes = moved_code(entry.get(CODE_COMPONENTS), self.code_components(entry.get("reads")))
 		if self.explaining:
 			# A dry run writes nothing (#5204 item 12): its line names every
 			# moved component instead of leaving the rest to the log.
@@ -254,6 +344,17 @@ class StepKeys:
 		more = len(changes) - CODE_CHANGES_SHOWN
 		shown = "; ".join(changes[:CODE_CHANGES_SHOWN]) + (f"; and {more} more ({STALE_LOG_NAME})" if more > 0 else "")
 		return f"{STALE_PREFIX}{', '.join(moved)} [{shown}]"
+
+	# ================
+	# code_changes
+	#
+	# A stale step's moved code components, each moved switch with the
+	# function that read it.
+	# ================
+	def code_changes(self, entry: dict) -> list[str]:
+		reads = entry.get("reads") or {}
+		changes = moved_code(entry.get(CODE_COMPONENTS), self.code_components(entry.get("reads")))
+		return [reader_note(change, reads.get(FLAG_READS)) for change in changes]
 
 	# ================
 	# log_stale
@@ -279,13 +380,8 @@ class StepKeys:
 	# was keyed, and upgraded (reached_entry) once it holds: both keys.
 	# ================
 	def key_journal_code(self, journal: list[dict] | None):
-		reads = [entry.get("reads") or {} for entry in journal or []]
-		records = [
-			(tuple(read.get("code", [])), tuple(read.get("imported", [])), frozen_functions(read.get("functions")),
-				read.get("keying") == REACH_KEYING)
-			for read in reads
-		]
-		wanted = [record[:3] + (reach,) for record in records for reach in {record[3], True}]
+		records = [code_record(entry.get("reads") or {}) for entry in journal or []]
+		wanted = [record._replace(reach=reach) for record in records for reach in {record.reach, True}]
 		keys = list(dict.fromkeys(key for key in wanted if key not in self._code_keys))
 		if keys:
 			self.key_code(keys)
@@ -399,6 +495,16 @@ class StepKeys:
 		return {**recorded, "code": sorted(code), "files": files}
 
 	# ================
+	# classify_flags
+	#
+	# The switches a run was heard reading (build_env.hear) into its
+	# record: its code key is keyed by these, not by the names its code
+	# spells (variant_code.spelled_flags).
+	# ================
+	def classify_flags(self, recorded: dict, heard: dict | None) -> dict:
+		return {**recorded, FLAG_READS: dict(sorted((heard or {}).items()))}
+
+	# ================
 	# key_parts
 	#
 	# What a step's key is made of, by name, so a stale step can say which
@@ -414,10 +520,7 @@ class StepKeys:
 				**recorded_reads,
 				"roots": sorted(set(recorded_reads.get("roots", [])) | set(step["roots"])),
 			}
-		code = UNRECORDED if recorded_reads is None else self.recorded_code_key(
-			recorded_reads.get("code", []), recorded_reads.get("imported", []), recorded_reads.get("functions"),
-			recorded_reads.get("keying") == REACH_KEYING
-		)
+		code = UNRECORDED if recorded_reads is None else self.recorded_code_key(code_record(recorded_reads))
 		read = None if tree is None or recorded_reads is None else variant_tree_reads.tree_key(
 			tree, recorded_reads.get("tree")
 		)
