@@ -36,7 +36,7 @@ import {
 } from "@/engine/foundation/media/replay-window";
 import { createReplayRecorder } from "./recorder";
 import { createBugReportDialog, type OutgoingReport, type SendOutcome } from "./dialog";
-import { fileReport, type BugReportSessionLane, type ReportParts } from "./filing";
+import { fileReport, type BugReportSessionLane, type ReportAnswer, type ReportParts } from "./filing";
 
 export type { ReportParts } from "./filing";
 import { createRecording } from "./recording";
@@ -115,6 +115,8 @@ export interface BugReportOptions {
 	readonly gpu?: () => import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
 	/** The page's live GPU allocation totals, read by the device owner (#4545). */
 	readonly gpuAllocations?: () => import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals | null;
+	/** The renderer's own state: its device's phase, start leg and age, and how many it has started (#5174). */
+	readonly renderer?: () => import("@/engine/foundation/rendering/device-start").RendererStartState | null;
 	/** Game context at the moment the window opens (character, place…). */
 	readonly context: () => readonly BugReportField[];
 	/** The game's sound for the replay, or null until there is any. */
@@ -459,40 +461,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 				media: media ? { field: sent ? "clip" : "screenshot", blob: media } : null
 			};
 			const filed = options.session ? await fileReport( options.session, parts, options.state ) : null;
-			if ( filed ) {
-				// A sent recording is not offered again with the next report.
-				if ( filed.ok ) recording.sent( report.replay );
-				outcome = filed.ok ?
-					{ ok: true, message: `Report ${id} sent. Thank you!` } :
-					{ ok: false, message: refusalMessage( filed.code, filed.retryAfter ) };
-			} else {
-				const form = new FormData();
-				form.append( "description", parts.description );
-				form.append( "meta", parts.meta );
-				if ( parts.diagnostics ) form.append( "diagnostics", parts.diagnostics, "diagnostics.zip" );
-				if ( parts.media ) {
-					form.append(
-						parts.media.field,
-						parts.media.blob,
-						parts.media.field === "clip" ? "replay.mp4" : "screenshot.jpg"
-					);
-				}
-				const response = await fetch( options.apiBase + ROUTE, {
-					method: "POST",
-					headers: { [RELEASE_PROTOCOL_HEADER]: String( RELEASE_PROTOCOL ) },
-					credentials: "include",
-					cache: "no-store",
-					redirect: "error",
-					body: form,
-					signal: lifetime.signal
-				} );
-				const body = await response.json().catch( () => ({}) ) as { code?: string; retryAfter?: number; };
-				// A sent recording is not offered again with the next report.
-				if ( response.ok ) recording.sent( report.replay );
-				outcome = response.ok ?
-					{ ok: true, message: `Report ${id} sent. Thank you!` } :
-					{ ok: false, message: refusalMessage( body.code, body.retryAfter ) };
-			}
+			outcome = filed ? filedOutcome( filed, id, report ) : await fetchOutcome( parts, id, report );
 		} catch ( failure ) {
 			outcome = { ok: false, message: "The report could not be sent: " + String( failure ) };
 		}
@@ -521,6 +490,58 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			note( "Saving the report on this device failed: " + String( failure ) );
 		}
 		return outcome;
+	}
+
+	/*
+	================
+	filedOutcome
+
+	The session lane's answer as the send outcome: a sent recording is
+	not offered again with the next report.
+	================
+	*/
+	function filedOutcome( filed: ReportAnswer, id: string, report: OutgoingReport ): SendOutcome {
+		if ( filed.ok ) recording.sent( report.replay );
+		return filed.ok ?
+			{ ok: true, message: `Report ${id} sent. Thank you!` } :
+			{ ok: false, message: refusalMessage( filed.code, filed.retryAfter ) };
+	}
+
+	/*
+	================
+	fetchOutcome
+
+	The direct cookie fetch's answer as the send outcome, for a page
+	holding no session lane: the same parts the lane sends, posted here.
+	================
+	*/
+	async function fetchOutcome( parts: ReportParts, id: string, report: OutgoingReport ): Promise<SendOutcome> {
+		const form = new FormData();
+		form.append( "description", parts.description );
+		form.append( "meta", parts.meta );
+		if ( parts.diagnostics ) form.append( "diagnostics", parts.diagnostics, "diagnostics.zip" );
+		if ( parts.media ) {
+			form.append(
+				parts.media.field,
+				parts.media.blob,
+				parts.media.field === "clip" ? "replay.mp4" : "screenshot.jpg"
+			);
+		}
+		const response = await fetch( options.apiBase + ROUTE, {
+			method: "POST",
+			headers: { [RELEASE_PROTOCOL_HEADER]: String( RELEASE_PROTOCOL ) },
+			credentials: "include",
+			cache: "no-store",
+			redirect: "error",
+			body: form,
+			signal: lifetime.signal
+		} );
+		const body = await response.json().catch( () => ({}) ) as { code?: string; retryAfter?: number; };
+		// A sent recording is not offered again with the next report.
+		if ( response.ok ) recording.sent( report.replay );
+		return response.ok ?
+			{ ok: true, message: `Report ${id} sent. Thank you!` } :
+			{ ok: false, message: refusalMessage( body.code, body.retryAfter ) };
 	}
 
 	/*
@@ -696,6 +717,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			replay: { phase: recording.phase(), droppedFrames: recorder.dropped(), lastError: recorder.lastError() },
 			gpu: options.gpu?.() ?? null,
 			gpuAllocations: options.gpuAllocations?.() ?? null,
+			renderer: options.renderer?.() ?? null,
 			previousPage,
 			preferences,
 			resources

@@ -15,6 +15,9 @@ through to the native file.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
+import json
+import os
+from types import SimpleNamespace
 from unittest import mock
 from content import later_tables
 import struct
@@ -27,6 +30,7 @@ from variant import build_alexandria_variant as variant
 from content import alexandria_map_tables
 from variant import variant_files
 from variant import variant_gates
+from variant import variant_steps
 from vsro import import_vsro_alexandria as stage1
 from test_import_vsro_alexandria import terrain
 from content.alexandria_map_tables import overview_tiles
@@ -741,3 +745,98 @@ class ClearContentTests(unittest.TestCase):
 		with self.assertRaises(SystemExit):
 			variant.clear_content(self.native.parent, self.native)
 		self.assertTrue(self.native_file.is_file())
+
+
+# ================
+# recorded_step
+#
+# The one step of the recorded build in MovedJournalTests.
+# ================
+def recorded_step():
+	return {"n": 1}
+
+
+# ================
+# MovedJournalTests
+#
+# #5187: the variant root must never lay a finished tree down again
+# because a journal's arguments moved - the build refuses and names
+# the move - and stamped_build refuses outright when the native
+# extraction it would build over is not there.
+# ================
+class MovedJournalTests(unittest.TestCase):
+	# ================
+	# test_a_journal_for_other_arguments_refuses_and_moves_nothing_aside
+	#
+	# Through the runner, as the wanted test asks: a journal recorded
+	# under one native path, loaded under another - nothing is moved
+	# aside, and the refusal names both paths.
+	# ================
+	def test_a_journal_for_other_arguments_refuses_and_moves_nothing_aside(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			variant_root = root / "variant"
+			extracted = variant_root / "extracted"
+			extracted.mkdir(parents=True)
+			(extracted / "kept.txt").write_bytes(b"built")
+			imported = root / "stage1"
+			imported.mkdir()
+			(imported / stage1.MANIFEST_NAME).write_text(json.dumps({"regions": []}), encoding="utf-8")
+			native_was = root / "clients" / "v1.150" / "extracted"
+			native_now = root / "repos" / "extracted"
+			vsro = root / "vsro"
+			# The journal a finished build left, recorded under native_was.
+			runner = variant_steps.Runner(variant_root, ())
+			runner.register("base", recorded_step, ())
+			runner.load({
+				"imported": str(imported), "native": str(native_was),
+				"variant": str(variant_root), "vsro": str(vsro),
+			})
+			runner.begin()
+			runner.result(0)
+			runner.finish()
+			journal = variant_steps.journal_path(variant_root).read_bytes()
+
+			env = {key: value for key, value in os.environ.items()
+				if key not in ("SRO_AVATARS_ZIP", "SRO_V1696_ROOT")}
+			with mock.patch.dict(os.environ, env, clear=True), \
+					mock.patch.object(stage1, "admit_verified_archives", lambda imported: None), \
+					mock.patch.object(stage1, "require_vsro_pin", lambda *args: None):
+				with self.assertRaises(SystemExit) as raised:
+					variant.build_variant(vsro, native_now, variant_root, imported)
+			self.assertIn(
+				f"native: {native_was.resolve()} -> {native_now.resolve()}",
+				str(raised.exception),
+			)
+			# Nothing was moved aside: the finished tree and its journal stand.
+			self.assertEqual((extracted / "kept.txt").read_bytes(), b"built")
+			self.assertEqual(variant_steps.journal_path(variant_root).read_bytes(), journal)
+
+	# ================
+	# test_stamped_build_refuses_a_missing_native_extraction
+	#
+	# With SRO_GAME_ROOT lost, the game root resolves beside the
+	# checkout and its extracted/ is not there; the build refuses
+	# before the stamp is cleared and names the root it resolved.
+	# ================
+	def test_stamped_build_refuses_a_missing_native_extraction(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			missing = root / "beside-the-checkout" / "extracted"
+			args = SimpleNamespace(
+				budget=None, force=False, imported_root=None,
+				profile_phase=None, resume=False, step=None,
+			)
+			cleared = []
+			with mock.patch.object(variant, "EXTRACTED_ROOT", missing), \
+					mock.patch.object(variant, "GAME_ROOT", missing.parent), \
+					mock.patch.object(variant.variant_stamp, "read_inputs", return_value={}), \
+					mock.patch.object(variant.variant_stamp, "stale_parts", return_value=["arguments"]), \
+					mock.patch.object(variant.variant_stamp, "clear_stamp", cleared.append):
+				with self.assertRaises(SystemExit) as raised:
+					variant.stamped_build(args, root / "vsro", root / "stage1", root / "variant")
+			message = str(raised.exception)
+			self.assertIn(str(missing), message)
+			self.assertIn(str(missing.parent), message)
+			self.assertIn("SRO_GAME_ROOT", message)
+			self.assertEqual(cleared, [])

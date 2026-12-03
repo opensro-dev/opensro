@@ -19,6 +19,7 @@ from cap110 import cap110_monsters as cap110
 from cap110 import cap110_skill_effects as effects
 from content import later_tables
 from core import published_ids
+from core import shard_switch
 from core import skilldata_enc as skill_tables
 from core.prepare_client_resources import write_atomically
 
@@ -79,7 +80,8 @@ def allocation_codes(codes, first=()):
 # staged summon is left naming a later-client identity. refs maps
 # codename to its converted row and
 # is renumbered in place; info_owned picks the characterinfo rows the
-# import claims; allocation_order names codes that allocate before the
+# import claims beyond the kinds it stages (every staged kind's row is
+# admitted, claimed or not, #5136); allocation_order names codes that allocate before the
 # rest (allocation_codes); extra_skills names skills to stage that no
 # kind's skill columns reach, and authored_skills are whole skill rows the
 # import writes itself (port-only content no client carries), staged the
@@ -130,9 +132,18 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	# its own skills (and their summons) joining the same closure. A
 	# reference no later character carries refuses: joined by codename,
 	# never by the later client's identity.
+	#
+	# The server appends characters of its own to the tree's (the
+	# Qin-Shi tomb's overlay, shard_switch.server_characters): a summoned
+	# kind among them stands on the server's row and is renumbered onto
+	# it, as hunting2 places such a kind. Staged here instead, the ten
+	# tomb snakes the Rigid Black Snake summons stood twice, and the
+	# roster bake and the server's tomb family both refused the tree
+	# (#5153).
 	later_chars = later_tables.characters(read)
 	later_char_codes = {int(r[1]): code for code, r in later_chars.items() if len(r) > 1 and r[1].isdigit()}
-	native_char_ids = {r[2]: int(r[1]) for r in native_chars if len(r) > 2 and r[1].isdigit()}
+	standing_chars = native_chars + shard_switch.server_characters()
+	native_char_ids = {r[2]: int(r[1]) for r in standing_chars if len(r) > 2 and r[1].isdigit()}
 	native_skill_codes = {r[3] for r in native_skills if r[0] == "1"}
 	while True:
 		needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}

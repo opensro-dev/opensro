@@ -215,20 +215,7 @@ pages a fortress icon opens (#3513).
 ================
 */
 export function worldMapPages( layout: WorldMapLayout = nativeLayout() ) {
-	return [ ...worldMapPagesAround( layout ), ...worldMapFortressPages() ];
-}
-
-/*
-================
-worldMapPagesAround
-
-The pages the window picks by the character's position: 5758D0 probes
-towns 1..5 in order, then the published extra towns. A fortress page is
-never picked so; only its icon opens it.
-================
-*/
-function worldMapPagesAround( layout: WorldMapLayout ) {
-	return [ ...worldMapTownPages(), ...layout.extra ];
+	return [ ...WORLD_MAP_TOWN_PAGES, ...layout.extra, ...WORLD_MAP_FORTRESS_PAGES ];
 }
 
 /*
@@ -248,7 +235,7 @@ export function worldMapPageCaption( page: { readonly name: string; readonly cap
 
 /*
 ================
-worldMapFortressPages
+WORLD_MAP_FORTRESS_PAGES
 
 worldmap_mapinfo.txt row 1001, the Jangan fortress (world INS_FORT_JA):
 the page the three fort_worldmap icons (localinfo 91006-91008) open. Its
@@ -264,84 +251,83 @@ for page 1002 is already in the client (cmp esi, 0x3ea at 0x576acc,
 the SN_FORTRESS_BIJEOKDAN push at 0x576ad4).
 ================
 */
-function worldMapFortressPages() {
-	return [
-		{
-			id: 1001,
-			name: "FORTRESS_JANGAN",
-			caption: "SN_FORTRESS_JANGAN",
-			image: "fort_jangan",
-			size: [ 1024, 819 ],
-			texture: [ 1024, 1024 ],
-			picture: [ 1024, 819 ],
-			bounds: [ 69, 71, 74, 67, -48, 48, 48, 0 ]
-		},
-		{
-			id: 1002,
-			name: "FORTRESS_BIJEOKDAN",
-			caption: "SN_FORTRESS_BIJEOKDAN",
-			image: "fort_bijuckdan",
-			size: [ 964, 1024 ],
-			texture: [ 1024, 1024 ],
-			picture: [ 964, 1024 ],
-			bounds: [ 77, 71, 81, 67, 48, 0, 48, -48 ]
-		}
-	] as const;
-}
+const WORLD_MAP_FORTRESS_PAGES = [
+	{
+		id: 1001,
+		name: "FORTRESS_JANGAN",
+		caption: "SN_FORTRESS_JANGAN",
+		image: "fort_jangan",
+		size: [ 1024, 819 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 1024, 819 ],
+		bounds: [ 69, 71, 74, 67, -48, 48, 48, 0 ]
+	},
+	{
+		id: 1002,
+		name: "FORTRESS_BIJEOKDAN",
+		caption: "SN_FORTRESS_BIJEOKDAN",
+		image: "fort_bijuckdan",
+		size: [ 964, 1024 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 964, 1024 ],
+		bounds: [ 77, 71, 81, 67, 48, 0, 48, -48 ]
+	}
+] as const;
 
 /*
 ================
-worldMapTownPages
+WORLD_MAP_TOWN_PAGES
+
+The five shipped town pages, as one readonly table: worldMapPages and
+worldMapPageAt run every frame, so the pages are built once, not per call.
 ================
 */
-function worldMapTownPages() {
-	return [
-		{
-			id: 1,
-			name: "JANGAN",
-			image: "jangan",
-			size: [ 1024, 768 ],
-			texture: [ 1024, 1024 ],
-			bounds: [ 166, 99, 170, 96, 96, 96, 96, 96 ]
-		},
-		{
-			id: 2,
-			name: "DONHWANG",
-			image: "donhwang",
-			size: [ 640, 640 ],
-			texture: [ 512, 512 ],
-			picture: [ 512, 512 ],
-			bounds: [ 152, 104, 154, 101, 0, 48, 96, 144 ]
-		},
-		{
-			id: 3,
-			name: "KHOTAN",
-			image: "khotan",
-			size: [ 640, 1047 ],
-			texture: [ 512, 1024 ],
-			picture: [ 512, 838 ],
-			bounds: [ 134, 95, 136, 91, 48, 96, 192, 0 ]
-		},
-		{
-			id: 4,
-			name: "SAMARKAND",
-			image: "samarkand",
-			size: [ 640, 534 ],
-			texture: [ 512, 512 ],
-			picture: [ 512, 427 ],
-			bounds: [ 106, 108, 109, 105, 96, 48, 96, 144 ]
-		},
-		{
-			id: 5,
-			name: "CONSTANTINOPLE",
-			image: "constantinople",
-			size: [ 890, 1024 ],
-			texture: [ 1024, 1024 ],
-			picture: [ 890, 1024 ],
-			bounds: [ 77, 108, 81, 102, 0, 48, 192, 96 ]
-		}
-	] as const;
-}
+const WORLD_MAP_TOWN_PAGES = [
+	{
+		id: 1,
+		name: "JANGAN",
+		image: "jangan",
+		size: [ 1024, 768 ],
+		texture: [ 1024, 1024 ],
+		bounds: [ 166, 99, 170, 96, 96, 96, 96, 96 ]
+	},
+	{
+		id: 2,
+		name: "DONHWANG",
+		image: "donhwang",
+		size: [ 640, 640 ],
+		texture: [ 512, 512 ],
+		picture: [ 512, 512 ],
+		bounds: [ 152, 104, 154, 101, 0, 48, 96, 144 ]
+	},
+	{
+		id: 3,
+		name: "KHOTAN",
+		image: "khotan",
+		size: [ 640, 1047 ],
+		texture: [ 512, 1024 ],
+		picture: [ 512, 838 ],
+		bounds: [ 134, 95, 136, 91, 48, 96, 192, 0 ]
+	},
+	{
+		id: 4,
+		name: "SAMARKAND",
+		image: "samarkand",
+		size: [ 640, 534 ],
+		texture: [ 512, 512 ],
+		picture: [ 512, 427 ],
+		bounds: [ 106, 108, 109, 105, 96, 48, 96, 144 ]
+	},
+	{
+		id: 5,
+		name: "CONSTANTINOPLE",
+		image: "constantinople",
+		size: [ 890, 1024 ],
+		texture: [ 1024, 1024 ],
+		picture: [ 890, 1024 ],
+		bounds: [ 77, 108, 81, 102, 0, 48, 192, 96 ]
+	}
+] as const;
 
 /*
 ================
@@ -419,21 +405,44 @@ export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout()
 	if ( !featuresAt( p.regionId ).worldMap ) return 0;
 	const rx = sectorX( p.regionId ),
 		rz = sectorY( p.regionId );
-	for ( const page of worldMapPagesAround( layout ) ) {
-		const [l, t, r, b, lx, ly, rxoff, ry] = page.bounds;
-		if ( rx < l || rx > r || rz < b || rz > t ) continue;
-		const x = (rx - l) * REGION_SIZE + p.x,
-			y = (rz - b) * REGION_SIZE + p.z;
-		if (
-			x >= lx * 10 &&
-			x < ((r - l) * 192 + rxoff) * 10 &&
-			y >= ly * 10 &&
-			y < ((t - b) * 192 + ry) * 10
-		) {
-			return page.id;
-		}
+	// Index loops over the shared town table, then the layout's extra
+	// pages: the follow check runs every frame and must not build the
+	// page list (or an iterator) to answer it. First match wins, in the
+	// probe order 5758D0 uses (towns 1..5, then the published extra
+	// towns); a fortress page is never picked so, only its icon opens it.
+	for ( let i = 0; i < WORLD_MAP_TOWN_PAGES.length; i++ ) {
+		const page = WORLD_MAP_TOWN_PAGES[i]!;
+		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
+	}
+	for ( let i = 0; i < layout.extra.length; i++ ) {
+		const page = layout.extra[i]!;
+		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
 	}
 	return 0;
+}
+
+/*
+================
+worldMapPageHolds
+
+Whether one page's region box holds the pose: the box test 5758D0 runs
+per page, read by index so no page list or tuple iterator is built.
+================
+*/
+function worldMapPageHolds(
+	bounds: readonly [number, number, number, number, number, number, number, number],
+	rx: number,
+	rz: number,
+	p: Pose
+): boolean {
+	const l = bounds[0], t = bounds[1], r = bounds[2], b = bounds[3];
+	if ( rx < l || rx > r || rz < b || rz > t ) return false;
+	const x = (rx - l) * REGION_SIZE + p.x,
+		y = (rz - b) * REGION_SIZE + p.z;
+	return x >= bounds[4] * 10 &&
+		x < ((r - l) * MAP_REGION_UNITS + bounds[6]) * 10 &&
+		y >= bounds[5] * 10 &&
+		y < ((t - b) * MAP_REGION_UNITS + bounds[7]) * 10;
 }
 export interface MapLabel {
 	readonly page: number;

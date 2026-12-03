@@ -14,6 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 const effectBillboard = await import( "../../src/engine/foundation/rendering/effect-billboard.ts" );
 const { faceEffectPlate, faceEffectMesh } = effectBillboard;
 const { identity, placement, viewProjection, cameraBasis } = await import(
@@ -58,7 +59,7 @@ test("instances of one effect retain independent material ages in one reused dra
 		loop: false,
 		scale: 1
 	}) );
-	const gpu = {
+	const gpu = geometryFake( {
 			upload() {
 				uploads++;
 				return {};
@@ -67,10 +68,8 @@ test("instances of one effect retain independent material ages in one reused dra
 				updates++;
 				last = appearance.slice();
 				return draw;
-			},
-			updateBones() {},
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			upload() {
 				return {};
@@ -153,7 +152,7 @@ test("retained billboard draw changes on camera rotation and reuses an unchanged
 		loop: false,
 		scale: 1
 	} ] );
-	const gpu = {
+	const gpu = geometryFake( {
 			upload( data ) {
 				draws++;
 				last = data.bones.slice();
@@ -166,9 +165,8 @@ test("retained billboard draw changes on camera rotation and reuses an unchanged
 			updateBones( draw, data ) {
 				bones++;
 				last = data.slice();
-			},
-			release() {}
-		},
+			}
+		} ),
 		images = {
 			upload() {
 				return {};

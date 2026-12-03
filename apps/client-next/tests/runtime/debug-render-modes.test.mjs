@@ -14,6 +14,7 @@ live in debug-camera.test.mjs.
 */
 import "../helpers/native-source-loader.mjs";
 import { OBJECT_CULL_COMMANDS, visibleDraws } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createWorldRenderer } = await import( "../../src/engine/runtime/renderer/world/world.ts" );
@@ -140,10 +141,9 @@ camera, with the index uploads recorded per terrain re-choice.
 */
 function worldFixture() {
 	const indexUploads = [];
-	const geometry = /** @type {any} */ ({
+	const geometry = geometryFake( {
 		...OBJECT_CULL_COMMANDS,
 		upload: () => ({}),
-		release() {},
 		/*
 		================
 		updateIndices
@@ -151,11 +151,8 @@ function worldFixture() {
 		*/
 		updateIndices( _draw, indices ) {
 			indexUploads.push( indices.length );
-		},
-		updatePositions() {},
-		updateInstances: draw => draw,
-		updateBones() {}
-	});
+		}
+	} );
 	const textures = /** @type {any} */ ({ upload: () => ({}), release() {} });
 	const sky = group( "sky", { color: [ 1, 1, 1, 1 ], alphaCutoff: 0, blend: false, doubleSided: true, sky: 1 } );
 	const terrain = terrainGroup();
@@ -232,21 +229,7 @@ test("/lod forces every terrain cell to LOD 0 until it stands again", () => {
 
 test("/char submits no character draws while its option stands clear", () => {
 	const owner = createCharacters();
-	const geometry = /** @type {any} */ ({
-		...OBJECT_CULL_COMMANDS,
-		upload: () => ({}),
-		release() {},
-		updatePositions() {},
-		updateIndices() {},
-		updateInstances: ( /** @type {any} */ draw ) => draw,
-		updateTransform() {},
-		writeVertices() {},
-		updateMaterialColors() {},
-		updateTextureTransform() {},
-		updateTextureFactor() {},
-		updateEquipmentGlow() {},
-		presentParticles() {}
-	});
+	const geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } );
 	const transform = identity();
 	owner.model(
 		"m",

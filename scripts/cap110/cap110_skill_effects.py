@@ -616,12 +616,41 @@ class LaterEffects:
 
 
 # ================
+# admits_characterinfo
+#
+# A pass writes a characterinfo row for a kind it claims by prefix
+# (info_owned) or stages (refs): a staged skill's summons stage kinds
+# outside the pass's prefixes (Jupiter's skills summon the
+# MOB_GOD_FLAME_* kinds, #5136).
+# ================
+def admits_characterinfo(stage, refs, code):
+	return stage.info_owned(code) or code in refs
+
+
+# ================
+# keeps_characterinfo
+#
+# A pass keeps a row for a kind it stages, or one it claims and wrote
+# itself (its own prior marker lists it): a claimed kind another layer
+# stages keeps the row this pass wrote (place_standing, #5133). A
+# claimed row another layer wrote is never listed, so this pass's reap
+# cannot delete a row that layer still holds.
+# ================
+def keeps_characterinfo(stage, refs, prior, code):
+	return code in refs or (stage.info_owned(code) and code in prior)
+
+
+# ================
 # stage_later_effects
 #
 # The one skilleffect.txt pass every later importer runs: the staged
-# skills' animation sets and effect stages, then the staged kinds'
-# characterinfo rows; a kind a previous build owned and this one no
-# longer stages loses its row. Returns the marker fields the reap reads.
+# skills' animation sets and effect stages, then the characterinfo rows
+# the importer claims (info_owned) or stages; a kind a previous build
+# owned and this one neither stages nor claims-and-wrote loses its row.
+# A claimed kind another layer stages (place_standing, #5133) keeps the
+# row this pass wrote, where keeping only staged kinds dropped it on
+# every second run; a claimed row another layer wrote stays that
+# layer's. Returns the marker fields the reap reads.
 # ================
 def stage_later_effects(stage):
 	path = stage.text_root / SKILL_EFFECT_TABLE
@@ -636,9 +665,12 @@ def stage_later_effects(stage):
 	effect_bases = {base for base, _ in selected.get(EFFECT_SET_SECTION, [])} - native_bases(text) - effect_set_keys(text)
 	text, _ = merge_skill_effect_text(text, selected)
 	known = characterinfo_codenames(text)
-	info = [row for row in later_characterinfo_rows(stage.later_text) if stage.info_owned(row[0]) and row[0] not in known]
-	owned = known & set(stage.refs)
-	stale = set(stage.prior.get("characterInfo", [])) - owned
+	refs = set(stage.refs)
+	prior = set(stage.prior.get("characterInfo", []))
+	info = [row for row in later_characterinfo_rows(stage.later_text)
+		if admits_characterinfo(stage, refs, row[0]) and row[0] not in known]
+	owned = {code for code in known if keeps_characterinfo(stage, refs, prior, code)}
+	stale = prior - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
 	write_atomically(path, characters.skill_effect_section(text.encode("utf-16"), info))

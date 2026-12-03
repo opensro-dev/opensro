@@ -201,7 +201,9 @@ by import and later as run code is walked again for its scripts.
 entries, when given, collects the Node scripts a Python file that ran
 names: the scripts the closure's code may run. namedPython false leaves
 out the Python files a Node module names: exportsCodeHash follows only
-those its reached text names.
+those its reached text names. stopped names modules the walk does not
+enter at all (exportsCodeHash's stop list): neither keyed nor followed,
+so what only a stopped module names leaves with it.
 ================
 */
 async function walkClosure(
@@ -212,7 +214,8 @@ async function walkClosure(
 	pythonImport,
 	importsRun,
 	entries = new Set(),
-	namedPython = true
+	namedPython = true,
+	stopped = new Set()
 ) {
 	// file -> whether it was walked as code that ran.
 	const seen = new Map();
@@ -222,6 +225,7 @@ async function walkClosure(
 	];
 	for ( let next = pending.pop(); next !== undefined; next = pending.pop() ) {
 		const [file, ran] = next;
+		if ( stopped.has( file ) ) continue;
 		if ( seen.has( file ) && (seen.get( file ) || !ran) ) continue;
 		seen.set( file, ran );
 		const directory = path.dirname( file );
@@ -409,10 +413,60 @@ settled together.
 The seeds are a claim: every byte of the cache is a function of what
 they reach. A caller keeps its seeds beside the code that fills the
 cache and names each one's part.
+
+stopFiles are the dual claim: modules the reach stops at because they
+cannot change a byte of the cache - the read tracker, the tree's path
+resolvers, the Python launcher. They are neither keyed nor followed, so
+a refactor inside one leaves the hash standing (#5204 item 5: the
+outdoor reach ran into those three, and each infrastructure change to
+them rebuilt all 3,865 regions). A caller keeps its stop list beside
+its seeds, one reason a module; stopping a seed file itself is refused
+(reachScripts throws for a seed its closure no longer holds).
 ================
 */
-export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
+export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
+	const { files, reached } = await exportsClosure( seeds, repositoryRoot, stopFiles );
+	const hash = createHash( "sha256" );
+	for ( const file of files ) {
+		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
+		if ( !Object.hasOwn( reached, file ) ) {
+			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
+			continue;
+		}
+		const key = reached[file];
+		if ( key === null ) continue;
+		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
+	}
+	return hash.digest( "hex" );
+}
+
+/*
+================
+exportsReach
+
+The files exportsCodeHash keys for these seeds: every file of the
+closure but the scripts the seeds' names never reach. A caller that must
+know what a reach key covers (laneMemo's upgrade of older records) asks
+here instead of walking the closure itself.
+================
+*/
+export async function exportsReach( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
+	const { files, reached } = await exportsClosure( seeds, repositoryRoot, stopFiles );
+	return files.filter( file => !Object.hasOwn( reached, file ) || reached[file] !== null );
+}
+
+/*
+================
+exportsClosure
+
+The closure exportsCodeHash walks, with each script's reach key (null:
+not reached). Reaching more code can name more Python, so the two settle
+together.
+================
+*/
+async function exportsClosure( seeds, repositoryRoot, stopFiles = [] ) {
 	const indexes = await sourceIndexes( repositoryRoot );
+	const stopped = new Set( stopFiles.map( ( file ) => path.resolve( repositoryRoot, file ) ) );
 	const named = seeds.map( ( seed ) => ({ file: path.resolve( seed.file ), names: [ ...seed.names ] }) );
 	const scripts = await walkClosure(
 		named.map( ( seed ) => seed.file ),
@@ -422,7 +476,8 @@ export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
 		PYTHON_IMPORT,
 		true,
 		new Set(),
-		false
+		false,
+		stopped
 	);
 	const python = new Set();
 	let files, entries;
@@ -435,7 +490,9 @@ export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
 			indexes,
 			PYTHON_IMPORT,
 			true,
-			entries
+			entries,
+			true,
+			stopped
 		);
 		files = [ ...new Set( [ ...scripts, ...behindPython ] ) ].sort();
 		const before = python.size;
@@ -453,19 +510,7 @@ export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot ) {
 		}
 		if ( python.size === before ) break;
 	}
-	const reached = await scriptKeys( files, [ ...entries ], named );
-	const hash = createHash( "sha256" );
-	for ( const file of files ) {
-		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
-		if ( !Object.hasOwn( reached, file ) ) {
-			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
-			continue;
-		}
-		const key = reached[file];
-		if ( key === null ) continue;
-		hash.update( relative ).update( "\0" ).update( key.digest ).update( key.flags.join( "," ) ).update( "\0" );
-	}
-	return hash.digest( "hex" );
+	return { files, reached: await scriptKeys( files, [ ...entries ], named ) };
 }
 
 /*

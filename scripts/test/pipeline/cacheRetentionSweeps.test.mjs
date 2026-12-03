@@ -20,7 +20,7 @@ import test from "node:test";
 import { CACHE_MAX_IDLE_MS, removeUnlinkedIdleFiles } from "../../build/shared/cacheRetention.mjs";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
 import { runGraph } from "../../build/graph/graph.mjs";
-import { objectPath, openStore, pruneActionStore } from "../../build/graph/store.mjs";
+import { objectPath, openStore, pruneActionStore, pruneActionStoreDaily } from "../../build/graph/store.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -180,6 +180,40 @@ test("a hit marks its record used, so neither it nor its object is dropped", asy
 		assert.deepEqual( { records: swept.records, objects: swept.objects }, { records: 0, objects: 0 } );
 		assert.ok( (await stat( record )).mtimeMs > Date.now() - DAY_MS, "the hit marked the record used" );
 		await stat( object );
+	} finally {
+		await store.shutdown();
+	}
+});
+
+/*
+================
+TestStoreSweepsOnceADay
+
+#5204 item 8: a second sweep within a day reads nothing and drops
+nothing; a day later, or with no readable stamp, it sweeps again.
+================
+*/
+test("the store is swept at most once a day, and again once the day has passed", async t => {
+	const f = await fixture( t );
+	const store = await f.open();
+	try {
+		await build( store, f.action );
+		const now = Date.now();
+		assert.equal( (await pruneActionStoreDaily( store, now )).sinceLastSweepMs, undefined, "no stamp: it sweeps" );
+		const [record] = await recordFiles( store );
+		await age( record, CACHE_MAX_IDLE_MS + DAY_MS );
+
+		const skipped = await pruneActionStoreDaily( store, now + DAY_MS / 2 );
+		assert.equal( skipped.sinceLastSweepMs, DAY_MS / 2 );
+		await stat( record );
+
+		const swept = await pruneActionStoreDaily( store, now + DAY_MS );
+		assert.equal( swept.records, 1, "a day later the idle record goes" );
+		assert.equal(
+			(await pruneActionStoreDaily( store, now - DAY_MS )).sinceLastSweepMs,
+			undefined,
+			"a stamp in the future sweeps"
+		);
 	} finally {
 		await store.shutdown();
 	}

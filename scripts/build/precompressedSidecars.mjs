@@ -3,28 +3,28 @@
 
 precompressedSidecars.mjs - retire precompressed sidecars nothing produces
 
-A .br/.gz/.zst file beside a public asset is served by content negotiation
-in place of the asset itself. Outside the packs root, the JSON compressor
-(jsonAssetCompression.mjs) is the only producer, so a sidecar is live only
-when its base is an existing .json file. The one exception is the folders
+A .br/.gz/.zst file beside a public asset would be served by content negotiation
+in place of the asset itself. Nothing produces that form any more (#5005:
+the packs derive each .json.gz member from the raw .json and the dev
+middleware gzips on the fly), so outside the packs root every such sidecar
+is unowned. The one exception is the folders
 whose builders publish .json.gz with no raw form (constants.mjs isGzipPrimaryJson):
 a .json.gz there is the asset itself, not a sidecar. Anything else - GLB sidecars left
 by an earlier pipeline, or a sidecar whose asset was retired - would shadow
 a rebuilt asset with stale bytes, so the full build soft-archives it
-through archiveGeneratedArtifact (temp/archives/generated-artifacts/).
+through archiveGeneratedArtifact (the build state's generated-artifacts-archive).
 
 The packs root has its own rule and collector (assetPackGarbage.mjs).
 
 ===========================================================================
 */
 
-import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
 import { listFiles } from "../lib/fsUtils.mjs";
-import { PRECOMPRESSED_ASSET_SUFFIXES, PUBLISHED_SIDECAR_SUFFIXES } from "./shared/compressionUtils.mjs";
+import { PRECOMPRESSED_ASSET_SUFFIXES } from "./shared/compressionUtils.mjs";
 import { isGzipPrimaryJson } from "./world/constants.mjs";
 
 /*
@@ -75,8 +75,6 @@ export async function retireUnownedSidecars( { publicRoot, apply = false } ) {
 		if ( file.startsWith( packsRoot ) ) continue;
 		const base = sidecarBase( file );
 		if ( !base ) continue;
-		const published = PUBLISHED_SIDECAR_SUFFIXES.some( ( suffix ) => file.endsWith( suffix ) );
-		if ( published && base.toLowerCase().endsWith( ".json" ) && existsSync( base ) ) continue;
 		if ( isGzipPrimaryFile( publicRoot, file ) ) continue;
 		retired.push( { file, bytes: (await stat( file )).size } );
 	}

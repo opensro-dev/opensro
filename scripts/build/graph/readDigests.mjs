@@ -1,0 +1,82 @@
+/*
+===========================================================================
+
+readDigests.mjs - what a recorded read holds now
+
+A step that ran inside a complete read scope (reads.mjs trackReads) is
+reused later only while every path it read still holds what it held: a
+file its sha256, a listing its sorted names, a probed directory that it is
+one, an absent path that it is absent. Two memos record reads this way,
+the resource build's lanes (laneMemo.mjs) and the server game-data
+projection (server/projectionMemo.mjs); this module is the one definition
+of a read's digest they both compare.
+
+Digests are taken outside any read scope's interest: the caller records
+them after the step, so they describe the tree the next build finds.
+
+===========================================================================
+*/
+import { createHash } from "node:crypto";
+import { readdir, stat } from "node:fs/promises";
+import { MISSING_DIGEST } from "./action.mjs";
+import { LISTED } from "./reads.mjs";
+import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
+
+// Reads digested at once: stats and cached hashes, bounded for the disk.
+const STAT_CONCURRENCY = 64;
+// A read path that names a directory rather than a file.
+export const DIRECTORY_DIGEST = "dir";
+
+/*
+================
+readDigest
+
+The digest of one recorded read: a listing's sorted names, a file's
+sha256 (through hashCache, fileHashCache.mjs), DIRECTORY_DIGEST for a
+directory probed, MISSING_DIGEST for an absent path.
+================
+*/
+export async function readDigest( entry, hashCache ) {
+	try {
+		if ( entry.startsWith( LISTED ) ) {
+			const names = (await readdir( entry.slice( LISTED.length ) )).sort();
+			return createHash( "sha256" ).update( names.join( "\n" ) ).digest( "hex" );
+		}
+		const info = await stat( entry );
+		if ( info.isDirectory() ) return DIRECTORY_DIGEST;
+		return await hashCache.hashFile( entry, info );
+	} catch ( error ) {
+		if ( error?.code === "ENOENT" || error?.code === "ENOTDIR" ) return MISSING_DIGEST;
+		throw error;
+	}
+}
+
+/*
+================
+readDigests
+
+[entry, digest] for each read, in code-unit order.
+================
+*/
+export async function readDigests( reads, hashCache ) {
+	const sorted = [ ...reads ].sort();
+	return mapWithConcurrency(
+		sorted,
+		STAT_CONCURRENCY,
+		async entry => [ entry, await readDigest( entry, hashCache ) ]
+	);
+}
+
+/*
+================
+movedRead
+
+The first recorded read whose digest is not its recorded one, or
+undefined when they all hold.
+================
+*/
+export async function movedRead( recorded, hashCache ) {
+	const now = await mapWithConcurrency( recorded, STAT_CONCURRENCY, ( [entry] ) => readDigest( entry, hashCache ) );
+	const index = now.findIndex( ( digest, at ) => digest !== recorded[at][1] );
+	return index < 0 ? undefined : recorded[index][0];
+}

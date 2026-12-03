@@ -27,8 +27,27 @@ import {
 	notedReadFile,
 	resolveOnDiskPath,
 	resolveOnDiskPathSync,
+	walkRoots,
 	walkStart
 } from "../../build/world/io.mjs";
+
+/*
+================
+virtualLister
+
+A directory lister over a map of directory to names: a case-sensitive
+tree on any platform. A directory the map lacks is ENOENT, as on disk.
+================
+*/
+function virtualLister( listings ) {
+	return directory => {
+		const names = listings.get( directory );
+		if ( names ) return names;
+		const error = new Error( `ENOENT: no such directory ${directory}` );
+		error.code = "ENOENT";
+		throw error;
+	};
+}
 
 /*
 ================
@@ -169,15 +188,7 @@ test("the synchronous resolver answers from an injected listing", async ( t ) =>
 		[ path.join( dataRoot, "Res" ), [ "Cos" ] ],
 		[ cos, [ "C_Rudolph.BSK", "P_Goldpig01.BMS" ] ]
 	] );
-	const listDirectory = directory => {
-		const names = listings.get( directory );
-		if ( !names ) {
-			const error = new Error( `ENOENT: no such directory ${directory}` );
-			error.code = "ENOENT";
-			throw error;
-		}
-		return names;
-	};
+	const listDirectory = virtualLister( listings );
 
 	const asked = path.join( dataRoot, "res", "cos", "c_rudolph.bsk" );
 	assert.equal( resolveOnDiskPathSync( asked, listDirectory ), path.join( cos, "C_Rudolph.BSK" ) );
@@ -303,8 +314,7 @@ test("the dungeon manifest reads a DOF the table names with authored case", asyn
 
 	const summary = await buildDungeonResourceManifest( {
 		extractedRoot: root,
-		targetPath,
-		refreshSidecars: false
+		targetPath
 	} );
 	const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 
@@ -343,6 +353,43 @@ test("a path under a trusted root is resolved from that root, never above it", a
 		walkStart( path.join( path.dirname( root ), "outside.txt" ), [ root ] ).directory,
 		path.parse( root ).root
 	);
+});
+
+test("a data file is resolved from the extraction's own folder: the game root and extracted/ are never listed", async ( t ) => {
+	// The tree as a build has it: <game>/extracted/Data_extracted/..., with
+	// the game root holding what comes and goes during a build (the outdoor
+	// lock's journal) and extracted/ holding the import markers.
+	const game = await mkdtemp( path.join( tmpdir(), "sro-game-root-" ) );
+	t.after( () => rm( game, { recursive: true, force: true } ) );
+	const extracted = path.join( game, "extracted" );
+	await mkdir( path.join( extracted, "Data_extracted", "dungeon", "wchina" ), { recursive: true } );
+	const onDisk = path.join( extracted, "Data_extracted", "dungeon", "wchina", "roots.txt" );
+	writeFileSync( onDisk, "r" );
+	const listed = [];
+	const list = directory => {
+		listed.push( directory );
+		return readdirSync( directory );
+	};
+	const roots = walkRoots( [ game, extracted, path.join( extracted, "Data_extracted" ) ] );
+	const asked = path.join( extracted, "Data_extracted", "Dungeon", "WChina", "Roots.txt" );
+	assert.equal( resolveOnDiskPathSync( asked, list, roots ), onDisk );
+	assert.ok( listed.length > 0 );
+	assert.ok( !listed.includes( game ), "the game root was listed" );
+	assert.ok( !listed.includes( extracted ), "extracted/ was listed" );
+	// A folder the build does not name is still found, from extracted/.
+	assert.deepEqual( walkStart( path.join( extracted, "Music_mp3", "a.mp3" ), roots ), {
+		directory: extracted,
+		segments: [ "Music_mp3", "a.mp3" ]
+	} );
+	// Under the old roots (the game root alone) the same lookup lists both.
+	const before = [];
+	const listBefore = directory => {
+		before.push( directory );
+		return readdirSync( directory );
+	};
+	const other = path.join( extracted, "Data_extracted", "Dungeon", "WChina", "Other.txt" );
+	resolveOnDiskPathSync( other, listBefore, walkRoots( [ game ] ) );
+	assert.ok( before.includes( game ) && before.includes( extracted ) );
 });
 
 /*

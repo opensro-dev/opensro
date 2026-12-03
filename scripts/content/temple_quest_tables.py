@@ -1,42 +1,56 @@
 """
 ===========================================================================
 
-temple_quest_tables.py - the four Collection Book theme-reward quests (#4933)
+temple_quest_tables.py - the Forgotten World quests' client rows (#4933)
 
 Native v1.188 (research/findings/forgotten-world-collection-quests-v1188.md),
-behind SRO_CAP110_TEMPLE through the build: the v1.188 server runs these four
-one-time quests as Lua chunks in its quest script, and the v1.150 client never
-shipped them. Each is given and turned in by one NPC, is done when one
-Collection Book theme holds all eight of its talismans, and pays one of
-fourteen weapons the player picks. This tool imports, from the later (VSRO)
-client:
+behind SRO_CAP110_TEMPLE through the build: the v1.188 server runs the
+Forgotten World's quests as Lua chunks in its quest script, and the v1.150
+client never shipped them. Four are the Collection Book's one-time quests:
+each is given and turned in by one NPC, is done when one Collection Book
+theme holds all eight of its talismans, and pays one of fourteen weapons the
+player picks. For every quest it owns, this tool imports from the later
+(VSRO) client:
 
-	- the four quest rows (questdata.txt, ids 717, 757, 784 and 799; no id is
-	  used in v1.150),
-	- their four contents rows (questcontentsdata.txt; the later table has four
+	- its quest row (questdata.txt; the four are ids 717, 757, 784 and 799,
+	  and a later id the v1.150 table uses for another quest refuses),
+	- its contents row (questcontentsdata.txt; the later table has four
 	  more trailing columns than the v1.150 layout, which are dropped),
-	- their four rows of the game guide (gameguidedata.txt), plus the
-	  region header (depth 0) each one sits under, 210000-240000, whose
-	  titles come from the later help strings (texthelp.txt): without its
-	  header the client refuses the whole guide ("Orphan quest guide
-	  article"),
-	- the quest strings: the name, pay and condition lines, the notify name
-	  and condition, the contents line and the seven talk lines, plus each
-	  giver's conversation opener (three later files, merged into the one
-	  textquest.txt the v1.150 client reads).
+	- its game guide row (gameguidedata.txt), plus the region header
+	  (depth 0) it sits under, 210000-240000, whose titles come from the
+	  later help strings (texthelp.txt): without its header the client
+	  refuses the whole guide ("Orphan quest guide article"),
+	- its strings: the name, pay and condition lines, the notify name and
+	  condition, the contents lines and the talk lines, plus each giver's
+	  and taker's conversation opener (three later files, merged into the
+	  one textquest.txt the v1.150 client reads).
 
 The v1.150 text holds some of these keys with a blank English column; a blank
 row is replaced by the later client's whole row, a row that has English keeps
 it, absent keys are appended: native text never changes.
 
-The selection is the QUEST_CODE's four codenames, never every QNO_FW_*: the
-rest of the Forgotten World's quests are outside this slice. A quest whose
-giver or rewards the build does not carry is left out whole, rows and text
-alike (the rewards join the questdata row, so a half row would pay nothing):
+The same import carries the rest of the Forgotten World's quests: every
+quest the server's compiled table holds
+(apps/server/internal/game/quest/.generated/forgotten_world_quests.json,
+generate_forgotten_world_quests.py), 79 of the 94 others. That table is the
+one list: a quest the server cannot run (the 15 RS quests that pay skill
+points directly wait in its audit) gets no row, so the client never lists a
+quest no NPC offers. Their givers are native Hotan, Chinese and European
+NPCs and their four weapon rewards are native degree 6 to 9 rares; their
+gather and delivery items are the 47 ITEM_QNO_FW_* rows
+temple_quest_items_import.py stages under SRO_FORGOTTEN_WORLD_ENTRY, so they
+follow that switch. Their 52 daily quests reset on the server at the first
+offer on a new real calendar day (#4933 slice 3); the client rows carry only
+the per-day limit and the count-limit line, as native.
+
+A quest whose giver, rewards or items the build does not carry is left out
+whole, rows and text alike (the rewards join the questdata row, so a half
+row would pay nothing):
 
 	QNO_FW_GS1_001  its degree-10 weapons need SRO_CAP110_ITEMS
 	QNO_FW_RS1_001  its degree-11 weapons need SRO_CAP110_ITEMS, and its giver
 	                NPC_SD_M_AREA_SENMUTE stands only under SRO_ALEXANDRIA
+	the compiled    their quest items need SRO_FORGOTTEN_WORLD_ENTRY
 
 Everything follows the temple switch (SRO_CAP110_TEMPLE), the switch that
 ships the Collection Book the quests complete. Off, the tool removes the rows
@@ -61,6 +75,8 @@ from content import arabia_quest_tables as arabia
 from cap110 import cap110_blue_berserk as blue
 from vsro import import_vsro_alexandria as tables
 from cap110 import cap110_item_import as item_import
+from build import generate_forgotten_world_quests as compiled
+from content import god_import
 from content import later_items_import
 from content import later_tables
 from content import temple_talisman_import as temple
@@ -69,9 +85,10 @@ from core.prepare_client_resources import safe_target, write_atomically
 MARKER = ".opensro-temple-quest-tables.json"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-temple-quest-tables-v1"
-# The four codenames this tool owns, and nothing else: the later QNO_FW_*
-# quests wait for the rest of #4933.
-QUEST_CODE = re.compile(r"QNO_FW_(RB1|BA1|GS1|RS1)_001(?!\d)")
+# A Forgotten World codename: its theme (red blood, burning abyss, green
+# deep sea, blame sea), its tier and its number. Which of them this tool
+# owns is QUESTS.
+QUEST_CODE = re.compile(r"QNO_FW_(RB|BA|GS|RS)[12]_\d{3}(?!\d)")
 TEXT_FILE = "textquest.txt"
 TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textquest_otherstring.txt")
 CONTENTS_COLUMNS = 13
@@ -87,30 +104,48 @@ ID_COLUMN = {QUEST_TABLE: 1}
 
 
 # ================
-# CollectionQuest
+# TempleQuest
 #
-# One of the four quests: its codename, the NPC that gives and takes it back,
-# and the switches beyond SRO_CAP110_TEMPLE its giver and rewards need.
+# One quest: its codename, the NPCs that give it and take it back (each
+# one's conversation opener is imported), and the switches beyond
+# SRO_CAP110_TEMPLE its NPCs, rewards and items need.
 # ================
 @dataclass(frozen=True)
-class CollectionQuest:
+class TempleQuest:
 	code: str
-	giver: str
+	npcs: tuple
 	requires: tuple = ()
 
 
-# The four, in quest id order. The requirements are the build's own switches,
-# tested through their owners below.
-QUESTS = (
-	CollectionQuest("QNO_FW_RB1_001", "NPC_KT_DESIGNER"),
-	CollectionQuest("QNO_FW_BA1_001", "NPC_KT_MINISTER"),
-	CollectionQuest("QNO_FW_GS1_001", "NPC_KT_GUILD", ("items",)),
-	CollectionQuest("QNO_FW_RS1_001", "NPC_SD_M_AREA_SENMUTE", ("alexandria", "items")),
+# The four Collection Book quests, in quest id order. The requirements are
+# the build's own switches, tested through their owners below.
+COLLECTION_QUESTS = (
+	TempleQuest("QNO_FW_RB1_001", ("NPC_KT_DESIGNER",)),
+	TempleQuest("QNO_FW_BA1_001", ("NPC_KT_MINISTER",)),
+	TempleQuest("QNO_FW_GS1_001", ("NPC_KT_GUILD",), ("items",)),
+	TempleQuest("QNO_FW_RS1_001", ("NPC_SD_M_AREA_SENMUTE",), ("alexandria", "items")),
 )
 
 # Switch name -> the owner's own test: SRO_ALEXANDRIA places Senmute,
-# SRO_CAP110_ITEMS stages the degree 10/11 weapons.
-SWITCHES = {"alexandria": tables.flag_enabled, "items": item_import.enabled}
+# SRO_CAP110_ITEMS stages the degree 10/11 weapons, SRO_FORGOTTEN_WORLD_ENTRY
+# the compiled quests' items (temple_quest_items_import.py).
+SWITCHES = {"alexandria": tables.flag_enabled, "items": item_import.enabled, "entry": god_import.entry_enabled}
+
+
+# ================
+# compiled_quests
+#
+# The quests of the server's compiled Forgotten World table, in its order,
+# each with its start and end NPC. Read from the committed table, never
+# listed here a second time.
+# ================
+def compiled_quests():
+	specs = json.loads((compiled.OUTPUT / compiled.SPECS_FILE).read_text(encoding="utf-8"))
+	npcs = lambda spec: tuple(dict.fromkeys((spec["StartNpcCodename"], spec["EndNpcCodename"])))
+	return tuple(TempleQuest(spec["Codename"], npcs(spec), ("entry",)) for spec in specs)
+
+
+QUESTS = COLLECTION_QUESTS + compiled_quests()
 
 
 # ================
@@ -296,7 +331,7 @@ def add_temple_quest_tables(vsro_root, native, output):
 		variant = {name: tables.table_rows(safe_target(text_root, name).read_bytes()) for name in KEYS}
 		new_rows = quest_rows(later, variant, codes)
 		later_texts = [read.rows(name) for name in TEXT_SOURCES]
-		symbols = text_symbols(later_texts, codes, tuple(quest.giver for quest in chosen))
+		symbols = text_symbols(later_texts, codes, tuple(npc for quest in chosen for npc in quest.npcs))
 		titles = head_titles(new_rows[GUIDE_TABLE])
 		if titles:
 			later_texts.append([row for row in read.rows(HELP_TABLE) if len(row) > characters.TEXT_KEY_COLUMN

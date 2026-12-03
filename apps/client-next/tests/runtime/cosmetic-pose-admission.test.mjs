@@ -9,6 +9,7 @@ missed action transition is observable in the actual renderer socket matrix.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
@@ -63,7 +64,7 @@ test("exhausted cosmetic budget still samples cold rigs, new clips, event layers
 		animationLod: { fraction: .8, crowded: true, optional: true }
 	};
 	/** @type {any} */
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	const sample = time => {
 		c.actors( [ actor ] );
 		c.prepare( gpu, gpu, 257, undefined, false, time );
@@ -102,7 +103,7 @@ test("optional sampling shares one budget and resumes the oldest resident pose f
 		}
 	} );
 	/** @type {any} */
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	const sample = time => {
 		remaining = 1;
 		const actors = [ 1, 2 ].map( gid => ({

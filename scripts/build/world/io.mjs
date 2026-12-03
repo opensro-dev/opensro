@@ -1,3 +1,15 @@
+/*
+===========================================================================
+
+io.mjs - the world builders' file reads and writes
+
+How a builder opens a file the game data names (resolveOnDiskPath and
+its synchronous twin: the disk's spelling of an authored path, walked
+from a trusted root), reads that a tracked step must answer for
+(notedExists, notedReadFile), and the JSON and public-tree writes.
+
+===========================================================================
+*/
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -9,7 +21,8 @@ import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { GENERATED_ROOT } from "../../lib/generatedRoot.mjs";
-import { gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
+import { EXTRACTED_FOLDERS } from "../shared/clientInputs.mjs";
+import { extractedRoot, gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
 import { isGzipPrimaryJson } from "./constants.mjs";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
 
@@ -49,27 +62,29 @@ sibling appeared must not answer for it.
 ================
 */
 async function directoryIndex( directory, refresh = false ) {
-	let index = refresh ? undefined : directoryIndexes.get( directory );
-	if ( !index ) {
-		index = (async () => {
-			try {
-				const names = new Set();
-				const byFolded = new Map();
-				for ( const name of await readdir( directory ) ) {
-					names.add( name );
-					const folded = foldAssetCase( name );
-					if ( !byFolded.has( folded ) ) {
-						byFolded.set( folded, name );
-					}
-				}
-				return { names, byFolded };
-			} catch {
-				return null;
-			}
-		})();
-		directoryIndexes.set( directory, index );
-	}
+	const known = refresh ? undefined : directoryIndexes.get( directory );
+	if ( known ) return known;
+	const index = readdir( directory ).then( listingIndex, () => null );
+	directoryIndexes.set( directory, index );
 	return index;
+}
+
+/*
+================
+listingIndex
+
+One listing as an index: its names, and each name under its folded form.
+The first name of a folded form answers for it, as the listing gives them.
+================
+*/
+function listingIndex( listed ) {
+	const names = new Set( listed );
+	const byFolded = new Map();
+	for ( const name of names ) {
+		const folded = foldAssetCase( name );
+		if ( !byFolded.has( folded ) ) byFolded.set( folded, name );
+	}
+	return { names, byFolded };
 }
 
 /*
@@ -133,10 +148,38 @@ export async function resolveOnDiskPath( file ) {
 // the release staging folder for every data file a test opened, and the
 // asset tests that record those listings as inputs reran on every build
 // (r204n: 9 files, 22 s) because the release writes beside the variant.
-// Longest first, so the deepest root holding a file is its base.
-const TRUSTED_ROOTS = [ gameRoot, GENERATED_ROOT, rebuildRoot ]
-	.map( root => path.resolve( root ) )
-	.sort( ( a, b ) => b.length - a.length );
+//
+// The extraction's own folders are such roots too (extracted and the
+// archive folders the build itself names, clientInputs.mjs
+// EXTRACTED_FOLDERS). Starting at the game root listed the game root
+// and extracted/ for every data file a lane opened, and the lane memo
+// recorded both listings as the lane's inputs. The game root is where
+// the outdoor lock database lives: while any lane holds that lock
+// SQLite keeps a -journal file beside it, so the listing a lane
+// recorded depended on whether another lane held the lock at that
+// instant, and the npc lane ran again on a build that had changed
+// nothing (2026-12-02, "read list:<game root> changed"). extracted/
+// holds the content imports' markers, which come and go with their
+// switches (#5087).
+const TRUSTED_ROOTS = walkRoots( [
+	gameRoot,
+	extractedRoot,
+	...EXTRACTED_FOLDERS.map( folder => path.join( extractedRoot, folder ) ),
+	GENERATED_ROOT,
+	rebuildRoot
+] );
+
+/*
+================
+walkRoots
+
+Trusted roots as walkStart takes them: absolute, longest first, so the
+deepest root holding a file is its base.
+================
+*/
+export function walkRoots( roots ) {
+	return roots.map( root => path.resolve( root ) ).sort( ( a, b ) => b.length - a.length );
+}
 
 /*
 ================
@@ -183,16 +226,7 @@ function directoryIndexSync( directory, listDirectory, refresh = false ) {
 	}
 	let index = null;
 	try {
-		const names = new Set();
-		const byFolded = new Map();
-		for ( const name of listDirectory( directory ) ) {
-			names.add( name );
-			const folded = foldAssetCase( name );
-			if ( !byFolded.has( folded ) ) {
-				byFolded.set( folded, name );
-			}
-		}
-		index = { names, byFolded };
+		index = listingIndex( listDirectory( directory ) );
 	} catch {
 		index = null;
 	}

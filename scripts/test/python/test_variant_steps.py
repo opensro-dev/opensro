@@ -577,6 +577,48 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual(stepmod.CALLS["n"], 0)
 
 	# ================
+	# test_a_journal_for_other_arguments_names_the_move
+	#
+	# #5187: a journal recorded under one native root, loaded under
+	# another, is not "no journal": load names the move, old and new,
+	# and touches neither the tree nor the journal - the driver
+	# refuses on moved_arguments instead of clearing a finished tree.
+	# The same arguments again load whole, with nothing moved.
+	# ================
+	def test_a_journal_for_other_arguments_names_the_move(self):
+		counters: dict = {}
+		step = self.write_step(counters, "first", "first.txt", b"one", {"n": 1})
+		native_was = Path(self.temp.name) / "native-a" / "extracted"
+		native_now = Path(self.temp.name) / "native-b" / "extracted"
+
+		def build(native):
+			(self.variant / "extracted").mkdir(parents=True, exist_ok=True)
+			runner = variant_steps.Runner(self.variant, ())
+			runner.register(*step)
+			runner.load({"native": str(native), "variant": str(self.variant)})
+			runner.begin()
+			runner.result(0)
+			runner.finish()
+
+		build(native_was)
+		journal = variant_steps.journal_path(self.variant).read_bytes()
+
+		again = variant_steps.Runner(self.variant, ())
+		again.register(*step)
+		self.assertFalse(again.load({"native": str(native_now), "variant": str(self.variant)}))
+		self.assertEqual(
+			again.moved_arguments,
+			[("native", str(native_was.resolve()), str(native_now.resolve()))],
+		)
+		self.assertEqual((self.variant / "extracted" / "first.txt").read_bytes(), b"one")
+		self.assertEqual(variant_steps.journal_path(self.variant).read_bytes(), journal)
+
+		same = variant_steps.Runner(self.variant, ())
+		same.register(*step)
+		self.assertTrue(same.load({"native": str(native_was), "variant": str(self.variant)}))
+		self.assertEqual(same.moved_arguments, [])
+
+	# ================
 	# test_only_code_the_step_ran_keys_it
 	#
 	# A module only an uncalled function imports is not the step's code;

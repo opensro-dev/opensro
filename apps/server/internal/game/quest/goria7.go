@@ -186,15 +186,14 @@ func (rt *Runtime) goria7Now() int64 {
 goria7EnteredToday
 
 Whether the entry already opened on the current calendar day: the
-persisted quest-supply day under this quest's reference id (the
-native talk stamps the day when the entry row is offered, when
-the entry opens, and at acceptance; the port stamps it when the
-entry opens).
+daily owner's quest-supply day under this quest's reference id
+(daily.go; the native talk stamps the day when the entry row is
+offered, when the entry opens, and at acceptance; the port stamps
+it when the entry opens).
 ================
 */
 func (rt *Runtime) goria7EnteredToday(c *enterworld.Character, def *Definition) bool {
-	state, exists := c.QuestSupplies[def.RefID]
-	return exists && state.Day == rt.CalendarNow().Day
+	return rt.supplyDaySpent(c, def.RefID)
 }
 
 /*
@@ -272,7 +271,7 @@ func (rt *Runtime) advanceGoria7Entry(c *enterworld.Character, npc string) (OpRe
 		return OpResult{}, fmt.Errorf("quest %s instance would not open", goria7QuestCodename)
 	}
 	rt.goria7.rememberLease(outcome.Lease, c.Name)
-	setCaptureSupply(c, def.RefID, rt.CalendarNow().Day, false)
+	rt.stampSupplyDay(c, def.RefID)
 	return OpResult{}, nil
 }
 

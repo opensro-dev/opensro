@@ -37,6 +37,7 @@ import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { createDeviceRecovery, isOutOfMemoryRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
@@ -54,6 +55,12 @@ const ENVIRONMENT_AMBIENT = 12;
 const ENVIRONMENT_SUN_DIRECTION = 84;
 const INVENTORY_DOLL_WIDTH = 176;
 const INVENTORY_DOLL_HEIGHT = 318;
+// A pick casts a 3x3 grid of rays; the centre ray (row 1, column 1 of
+// the grid) is index 4, and the neighbour rays sit this fraction of the
+// pick surface away from it.
+const PICK_GRID_SIZE = 3;
+const PICK_CENTRE_RAY = 4;
+const PICK_RAY_NEIGHBOUR_OFFSET = .016;
 
 /*
 ================
@@ -95,6 +102,151 @@ function withStaticRuns( draws: readonly GeometryDraw[], persistent: WorldPersis
 	}
 	for ( ; next < draws.length; next++ ) merged.push( draws[next]! );
 	return merged;
+}
+
+/*
+================
+PickGrid
+
+A pick's projection: the projector for the stored pick view, the
+picked point, and the pick surface's size.
+================
+*/
+interface PickGrid {
+	readonly project: ( x: number, y: number ) => PickRay | null;
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+/*
+================
+pickRayRow
+
+One row of the pick's ray grid, or null when the projection fails for
+any of its rays: a pick with a missing ray does not count.
+================
+*/
+function pickRayRow( grid: PickGrid, row: number ): PickRay[] | null {
+	const rays: PickRay[] = [];
+	for ( let col = 0; col < PICK_GRID_SIZE; col++ ) {
+		const ray = grid.project(
+			Math.trunc( grid.x * grid.width + (col - 1) * grid.width * PICK_RAY_NEIGHBOUR_OFFSET ) / grid.width,
+			Math.trunc( grid.y * grid.height + (row - 1) * grid.height * PICK_RAY_NEIGHBOUR_OFFSET ) / grid.height
+		);
+		if ( !ray ) return null;
+		rays.push( ray );
+	}
+	return rays;
+}
+
+/*
+================
+pickRays
+
+The pick's whole ray grid, or null when any ray fails to project.
+================
+*/
+function pickRays( grid: PickGrid ): PickRay[] | null {
+	const rays: PickRay[] = [];
+	for ( let row = 0; row < PICK_GRID_SIZE; row++ ) {
+		const rowRays = pickRayRow( grid, row );
+		if ( !rowRays ) return null;
+		rays.push( ...rowRays );
+	}
+	return rays;
+}
+
+/*
+================
+GatePick
+
+One teleport gate's pick scan: the gate, the pick rays and their
+origin region, the scenery veto, and the running winner (its ray and
+distance) the gate's rays must beat.
+================
+*/
+interface GatePick {
+	readonly gate: import("@/engine/contracts/world").EntityState;
+	readonly rays: readonly PickRay[];
+	readonly origin: number;
+	readonly visible: ( ray: number, depth: number ) => boolean;
+	readonly hitRay: number;
+	readonly best: number;
+}
+
+/*
+================
+gatePick
+
+The gate's winning ray, or null when no ray reaches it past the
+running winner: the centre ray takes the gate from a non-centre
+winner even at a longer distance, the rule pickEntity applies.
+CITeleportGate 8764C0: translation-only box, independent of map meshes.
+================
+*/
+function gatePick( pick: GatePick ): { depth: number; ray: number; distance: number; } | null {
+	const b = pick.gate.teleport;
+	if ( !b ) throw Error( "Missing gate pick bounds" );
+	const [gx, gz] = regionRelativeXZ( pick.origin, pick.gate );
+	const matrix = new Float32Array( [
+		1,
+		0,
+		0,
+		0,
+		0,
+		1,
+		0,
+		0,
+		0,
+		0,
+		1,
+		0,
+		gx,
+		pick.gate.y,
+		gz,
+		1
+	] );
+	let winner: { depth: number; ray: number; distance: number; } | null = null,
+		hitRay = pick.hitRay,
+		best = pick.best;
+	for ( let r = 0; r < pick.rays.length; r++ ) {
+		const depth = pickVolumeDepth( pick.rays[r]!, [
+			-b.radius,
+			-b.height,
+			-b.radius,
+			b.radius,
+			b.height,
+			b.radius
+		], matrix );
+		if ( depth === null ) continue;
+		// #4125: the same scenery veto as the character pick.
+		if ( !pick.visible( r, depth ) ) continue;
+		const ray = pick.rays[r]!,
+			distance = depth * hypot3( ray.delta[0]!, ray.delta[1]!, ray.delta[2]! );
+		if ( distance < best || (hitRay !== PICK_CENTRE_RAY && r === PICK_CENTRE_RAY) ) {
+			winner = { depth, ray: r, distance };
+			hitRay = r;
+			best = distance;
+		}
+	}
+	return winner;
+}
+
+/*
+================
+DeferredQuery
+
+One frame's deferred particle visibility query: the eligible effects'
+points, the scene matrix, and the colour and depth it tests against.
+================
+*/
+interface DeferredQuery {
+	readonly points: Float32Array;
+	readonly matrix: Float32Array;
+	readonly color: GPUTextureView;
+	readonly depth: GPUTextureView;
 }
 
 /*
@@ -151,6 +303,46 @@ export function createRenderer(
 		const bounds = characters.bindBounds( input.gid );
 		return bounds ? viewerCamera( dollBounds( bounds ), DOLL_FRONT, aspect ) : undefined;
 	}
+	/*
+	================
+	prepareDoll2
+
+	The pet window's doll pass for this frame: prepare the wolf, size
+	its depth target to the doll's rect, and hand back the pass the
+	device draws with every other portrait.
+	================
+	*/
+	function prepareDoll2(
+		doll2Input: NonNullable<import("@/engine/contracts/ui").UiQuad["doll"]>,
+		timeSeconds: number
+	) {
+		const r = uiProduct!.scene.quads.find( quad => quad.texture === DOLL2_TEXTURE )!.rect,
+			w2 = Math.max( 1, Math.ceil( r[2] ) ),
+			h2 = Math.max( 1, Math.ceil( r[3] ) ),
+			draws = doll2.prepare(
+				characters.portraitSource( doll2Input.gid ),
+				device.geometry()!,
+				device.images()!,
+				{
+					yaw: doll2Input.yaw,
+					seconds: timeSeconds,
+					aspect: w2 / h2,
+					camera: dollCamera( doll2Input, w2 / h2 )
+				}
+			);
+		if ( !doll2Depth || doll2Width !== w2 || doll2Height !== h2 ) {
+			doll2Depth?.dispose();
+			doll2Depth = device.surfaceCommands()!.createDepth( w2, h2 );
+			doll2Width = w2;
+			doll2Height = h2;
+		}
+		// The device draws every portrait pass alike; the wolf rides that list.
+		return {
+			target: device.portraitTarget( DOLL2_TEXTURE, w2, h2 ),
+			depth: doll2Depth.view,
+			draws: device.geometry()!.singleSampled( staleDraws.live( "doll2", draws ) )
+		};
+	}
 	const uiPreparation = createUiPreparation();
 	// Last frame's placed labels: a still label keeps its packed GPU records.
 	const labelProjection = createLabelProjection();
@@ -165,6 +357,9 @@ export function createRenderer(
 		characters = createCharacters( random );
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false );
 	const deviceRecovery = createDeviceRecovery();
+	// The clock of this renderer's device starts: a start that outlives
+	// its leg's bound is replaced like a loss (#5174, device-start.ts).
+	const startWatch = createStartWatch( performance.now() );
 	// The texture features of the first device that learns them; the variant
 	// is chosen once per page. A device lost before it learned them hands over
 	// to its replacement (followFeatures); once no device will, they are empty,
@@ -199,6 +394,110 @@ export function createRenderer(
 		// The text alone left live "Invalid animation layer" and "Buffer
 		// unmapped" failures with nothing to find their throw by (#4504).
 		failureStack = error instanceof Error && typeof error.stack === "string" ? error.stack : null;
+	};
+	/*
+	================
+	failUnlessDisposed
+
+	A frame failure after the renderer was disposed is not a failure:
+	the disposed renderer has already settled its own state.
+	================
+	*/
+	function failUnlessDisposed( error: unknown ): void {
+		if ( !disposed ) frameFailed( error );
+	}
+	/*
+	================
+	launchDeferredQuery
+
+	Send one frame's deferred particle visibility query: the answer
+	lands between frames (deliverDeferred), so the frame never waits
+	for the queue to drain (#2573).
+	================
+	*/
+	function launchDeferredQuery( query: DeferredQuery ): void {
+		device.particleQuery( query.points, query.matrix, query.color, query.depth ).then( results => {
+			if ( !disposed ) characters.deliverDeferred( results );
+		} ).catch( failUnlessDisposed );
+	}
+	/*
+	================
+	applyUiDemand
+
+	Move the UI textures to the residency the prepared scene demands:
+	release first, so window replacement cannot transiently exceed the
+	device budget. CPU bitmaps stay warm for reopen.
+	================
+	*/
+	function applyUiDemand() {
+		const demand = uiTextureResidency(
+			uiProduct?.scene ?? null,
+			uiTextures,
+			residentUi,
+			dirtyUi,
+			uiProduct?.scene.damageText ? damageTextures : []
+		);
+		for ( const id of demand.release ) device.uiTexture( id, null );
+		for ( const id of demand.upload ) device.uiTexture( id, uiTextures.get( id )! );
+		residentUi = demand.needed;
+		residentUiProduct = uiProduct;
+		dirtyUi.clear();
+	}
+	/*
+	================
+	restartDevice
+
+	Replace the device with a fresh one and restart the start clock.
+	Only renderer state restarts: the runtime's simulation and assets
+	remain owned and live. The recovery paths (a due replacement, a
+	stalled start) share this; the caller counts the attempt
+	(deviceRecovery.began).
+	================
+	*/
+	const restartDevice = () => {
+		portraitDepth?.dispose();
+		portraitDepth = null;
+		portrait.invalidate();
+		for ( const child of partyPortraits ) child.invalidate();
+		dollDepth?.dispose();
+		dollDepth = null;
+		doll.invalidate();
+		doll2Depth?.dispose();
+		doll2Depth = null;
+		doll2.invalidate();
+		surface?.dispose();
+		surface = null;
+		frame = null;
+		draw = null;
+		meshDraw = null;
+		characters.invalidate();
+		world.invalidate();
+		device.dispose();
+		deviceRecovery.began();
+		residentUi.clear();
+		residentUiProduct = null;
+		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true );
+		startWatch.replaced( performance.now() );
+		followFeatures( device );
+		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
+		device.experimentalVideo( experimental );
+		for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+	};
+	/*
+	================
+	endStalledStart
+
+	A start that outlived its leg's bound: replaced like a lost device
+	while the watch and the recovery budget allow, then failed for good,
+	so the runtime surfaces the failure instead of playing blind.
+	================
+	*/
+	const endStalledStart = () => {
+		if ( startWatch.replaceStalled() && deviceRecovery.pending() ) {
+			restartDevice();
+			return;
+		}
+		device.fail( startStallError( device.startStage() ) );
 	};
 	// Port-only (the 3D viewer): the studio light written over the frame
 	// environment, or null for the environment's own.
@@ -422,17 +721,8 @@ export function createRenderer(
 			if ( disposed || failure || !pickView || device.phase() !== "running" ) return null;
 			const project = pickRayProjector( pickView );
 			if ( !project ) return null;
-			const rays: PickRay[] = [];
-			for ( let row = 0; row < 3; row++ ) {
-				for ( let col = 0; col < 3; col++ ) {
-					const ray = project(
-						Math.trunc( x * pickWidth + (col - 1) * pickWidth * .016 ) / pickWidth,
-						Math.trunc( y * pickHeight + (row - 1) * pickHeight * .016 ) / pickHeight
-					);
-					if ( !ray ) return null;
-					rays.push( ray );
-				}
-			}
+			const rays = pickRays( { project, x, y, width: pickWidth, height: pickHeight } );
+			if ( !rays ) return null;
 			// #4125 (owner ruling 2026-11-23: a native bug is not copied):
 			// a pick counts only where scenery does not reach the target
 			// first. The occlusion-only scene pick answers that for one
@@ -446,46 +736,18 @@ export function createRenderer(
 				best = hit ?
 					hit.depth * hypot3( rays[hit.ray]!.delta[0]!, rays[hit.ray]!.delta[1]!, rays[hit.ray]!.delta[2]! ) :
 					Infinity;
-			// CITeleportGate 8764C0: translation-only box, independent of map meshes.
 			for ( const gate of gates ) {
-				const b = gate.teleport;
-				if ( !b ) throw Error( "Missing gate pick bounds" );
-				const [gx, gz] = regionRelativeXZ( pickOrigin, gate );
-				const matrix = new Float32Array( [
-					1,
-					0,
-					0,
-					0,
-					0,
-					1,
-					0,
-					0,
-					0,
-					0,
-					1,
-					0,
-					gx,
-					gate.y,
-					gz,
-					1
-				] );
-				for ( let r = 0; r < rays.length; r++ ) {
-					const depth = pickVolumeDepth( rays[r]!, [
-						-b.radius,
-						-b.height,
-						-b.radius,
-						b.radius,
-						b.height,
-						b.radius
-					], matrix );
-					if ( depth === null ) continue;
-					// #4125: the same scenery veto as the character pick.
-					if ( !visible( r, depth ) ) continue;
-					const distance = depth * hypot3( rays[r]!.delta[0]!, rays[r]!.delta[1]!, rays[r]!.delta[2]! );
-					if ( distance < best || (hit?.ray !== 4 && r === 4) ) {
-						hit = { gid: gate.gid, depth, ray: r };
-						best = distance;
-					}
+				const picked = gatePick( {
+					gate,
+					rays,
+					origin: pickOrigin,
+					visible,
+					hitRay: hit ? hit.ray : -1,
+					best
+				} );
+				if ( picked ) {
+					hit = { gid: gate.gid, depth: picked.depth, ray: picked.ray };
+					best = picked.distance;
 				}
 			}
 			// Native 692680 returns the winning entity virtual pick directly -
@@ -637,6 +899,12 @@ export function createRenderer(
 		},
 		adapterFacts: () => device.adapterFacts(),
 		gpuAllocations: () => device.gpuAllocations(),
+		startState: () => ({
+			devicePhase: device.phase(),
+			startStage: device.startStage(),
+			devicesStarted: startWatch.devicesStarted(),
+			deviceAgeMs: startWatch.ageMs( performance.now() )
+		}),
 		gpuTiming: () => ({
 			enabled: diagnostics.gpuTiming === true,
 			...(device.gpuTiming() ??
@@ -674,33 +942,13 @@ export function createRenderer(
 			try {
 				const nowMs = performance.now();
 				if ( device.phase() === "failed" && device.recoverable() && deviceRecovery.due( nowMs ) ) {
-					// Only renderer state restarts. The runtime's simulation and assets remain owned and live.
-					portraitDepth?.dispose();
-					portraitDepth = null;
-					portrait.invalidate();
-					for ( const child of partyPortraits ) child.invalidate();
-					dollDepth?.dispose();
-					dollDepth = null;
-					doll.invalidate();
-					doll2Depth?.dispose();
-					doll2Depth = null;
-					doll2.invalidate();
-					surface?.dispose();
-					surface = null;
-					frame = null;
-					draw = null;
-					meshDraw = null;
-					characters.invalidate();
-					world.invalidate();
-					device.dispose();
-					deviceRecovery.began();
-					residentUi.clear();
-					residentUiProduct = null;
-					device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true );
-					followFeatures( device );
-					device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );
-					device.experimentalVideo( experimental );
-					for ( const id of uiTextures.keys() ) dirtyUi.add( id );
+					restartDevice();
+				}
+				// A start that never finishes is a loss that never reports:
+				// a request the browser never answers leaves the session in
+				// the world with nothing drawn and no error (#5174).
+				if ( device.phase() === "starting" && startWatch.stalled( device.startStage(), nowMs ) ) {
+					endStalledStart();
 				}
 				if ( device.phase() === "failed" && !(device.recoverable() && deviceRecovery.pending()) ) {
 					settleFeatures( [] );
@@ -709,6 +957,7 @@ export function createRenderer(
 					return;
 				}
 				deviceRecovery.running( nowMs );
+				startWatch.running();
 				open = device;
 				open.beginFrame();
 				if ( !surface ) {
@@ -716,22 +965,7 @@ export function createRenderer(
 					frame = createFrame( device.commands()! );
 				}
 				if ( !frame ) frame = createFrame( device.commands()! );
-				if ( residentUiProduct !== uiProduct || dirtyUi.size ) {
-					const demand = uiTextureResidency(
-						uiProduct?.scene ?? null,
-						uiTextures,
-						residentUi,
-						dirtyUi,
-						uiProduct?.scene.damageText ? damageTextures : []
-					);
-					// Release first so window replacement cannot transiently
-					// exceed the device budget. CPU bitmaps stay warm for reopen.
-					for ( const id of demand.release ) device.uiTexture( id, null );
-					for ( const id of demand.upload ) device.uiTexture( id, uiTextures.get( id )! );
-					residentUi = demand.needed;
-					residentUiProduct = uiProduct;
-					dirtyUi.clear();
-				}
+				if ( residentUiProduct !== uiProduct || dirtyUi.size ) applyUiDemand();
 				if ( source && !draw ) draw = device.images()!.upload( source );
 				if ( mesh && !meshDraw ) {
 					meshDraw = device.geometry()!.upload( mesh );
@@ -899,34 +1133,7 @@ export function createRenderer(
 				// reopening the window advanced its glows through the whole closed
 				// interval in one frame.
 				if ( !doll2Input ) doll2.pause();
-				if ( doll2Input ) {
-					const r = uiProduct!.scene.quads.find( quad => quad.texture === DOLL2_TEXTURE )!.rect,
-						w2 = Math.max( 1, Math.ceil( r[2] ) ),
-						h2 = Math.max( 1, Math.ceil( r[3] ) );
-					const draws = doll2.prepare(
-						characters.portraitSource( doll2Input.gid ),
-						device.geometry()!,
-						device.images()!,
-						{
-							yaw: doll2Input.yaw,
-							seconds: timeSeconds,
-							aspect: w2 / h2,
-							camera: dollCamera( doll2Input, w2 / h2 )
-						}
-					);
-					if ( !doll2Depth || doll2Width !== w2 || doll2Height !== h2 ) {
-						doll2Depth?.dispose();
-						doll2Depth = device.surfaceCommands()!.createDepth( w2, h2 );
-						doll2Width = w2;
-						doll2Height = h2;
-					}
-					// The device draws every portrait pass alike; the wolf rides that list.
-					partyDraws.push( {
-						target: device.portraitTarget( DOLL2_TEXTURE, w2, h2 ),
-						depth: doll2Depth.view,
-						draws: device.geometry()!.singleSampled( staleDraws.live( "doll2", draws ) )
-					} );
-				}
+				if ( doll2Input ) partyDraws.push( prepareDoll2( doll2Input, timeSeconds ) );
 				if ( dollTarget && (!dollDepth || dollWidth !== width || dollHeight !== height) ) {
 					dollDepth?.dispose();
 					dollDepth = device.surfaceCommands()!.createDepth( width, height );
@@ -965,17 +1172,11 @@ export function createRenderer(
 						asynchronous: deferredPlan.query,
 						prepare: () => {
 							if ( deferredPlan.query ) {
-								// The answer lands between frames (deliverDeferred):
-								// the frame never waits for the queue to drain (#2573).
-								device.particleQuery(
-									deferredPlan.points,
-									scene.matrix,
+								launchDeferredQuery( {
+									points: deferredPlan.points,
+									matrix: scene.matrix,
 									color,
-									targetSurface.depth()
-								).then( results => {
-									if ( !disposed ) characters.deliverDeferred( results );
-								} ).catch( error => {
-									if ( !disposed ) frameFailed( error );
+									depth: targetSurface.depth()
 								} );
 							}
 							return finishDeferred();
@@ -1143,9 +1344,7 @@ export function createRenderer(
 					// visibility query: the frame stays open until that one is submitted.
 					const frameDevice = open;
 					open = null;
-					return pending.catch( error => {
-						if ( !disposed ) frameFailed( error );
-					} ).finally( () => frameDevice.endFrame() );
+					return pending.catch( failUnlessDisposed ).finally( () => frameDevice.endFrame() );
 				}
 			} catch ( error ) {
 				frameFailed( error );

@@ -102,7 +102,7 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 		nest.Controls, nest.HasControls = request.Tactics.Controls, true
 		nest.ConditionalSkills = request.Tactics.ConditionalSkills
 		nest.SightRange = float64(request.Tactics.Controls.SightRange)
-		nest.Aggressive = request.Tactics.Controls.AggressType == 0
+		nest.Aggressive = monster.SightAggressive(request.Tactics.Controls, s.randomWord)
 	}
 	s.counter++
 	actor := monster.Instance{
