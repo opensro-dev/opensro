@@ -350,7 +350,7 @@ describe( "the test runner", { concurrency: true }, () => {
 			const flagged = await runRunner( suite, { SRO_ARABIA: "on" } );
 			assert.match(
 				flagged.stdout,
-				/test cache: no records under this key; the nearest recorded key differs in SRO_ARABIA: unset -> on\n/
+				/test cache: no records under this key; the nearest recorded key differs in [^\n]*setting flag SRO_ARABIA[,\n]/
 			);
 		} finally {
 			fs.rmSync( suite, { recursive: true, force: true } );

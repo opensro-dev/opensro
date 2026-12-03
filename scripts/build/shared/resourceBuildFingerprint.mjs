@@ -50,7 +50,7 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { cachedServerExportsKey } from "../char/npcModelRoster.mjs";
 import { codeClosure } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
-import { buildSettings, setting } from "../../lib/buildSettings.mjs";
+import { answerDigests, buildSettings, setting } from "../../lib/buildSettings.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { ledgerRoot } from "./publicationLedger.mjs";
@@ -324,7 +324,7 @@ export async function computeResourceBuildFingerprint(
 	return {
 		hash: hash.digest( "hex" ),
 		fileCount: lines.length,
-		settings: settingsPart(),
+		settings: answerDigests(),
 		roots,
 		elapsedMs: Math.round( performance.now() - startedAt )
 	};
@@ -523,24 +523,6 @@ export async function writeRecordedFingerprint( fingerprint ) {
 		)
 	}\n`;
 	await writeStateFile( statePath, payload );
-}
-
-/*
-================
-settingsPart
-
-Every setting read's answer now, as a digest, by read ("flag SRO_X",
-"deployed SRO_X"): digests only, so a value set beside a secret never
-reaches the record.
-================
-*/
-function settingsPart() {
-	const answers = buildSettings().answers;
-	return Object.fromEntries(
-		Object.keys( answers ).sort().map(
-			read => [ read, createHash( "sha256" ).update( answers[read] ).digest( "hex" ) ]
-		)
-	);
 }
 
 /*

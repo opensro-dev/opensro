@@ -212,6 +212,26 @@ export function settingsDigest( env = process.env ) {
 
 /*
 ================
+answerDigests
+
+Every read's answer in env's document as a sha256, by read ("flag
+SRO_X", "deployed SRO_X"), sorted: the settings part of a key that must
+name which setting moved (the resource fingerprint, the client test
+cache). Digests only, so a value set beside a secret never reaches a
+record.
+================
+*/
+export function answerDigests( env = process.env ) {
+	const answers = buildSettings( env ).answers;
+	return Object.fromEntries(
+		Object.keys( answers ).sort().map(
+			read => [ read, createHash( "sha256" ).update( answers[read] ).digest( "hex" ) ]
+		)
+	);
+}
+
+/*
+================
 describeSettings
 
 A build's one line about its settings (build_env.describe): how many

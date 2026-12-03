@@ -55,7 +55,7 @@ import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
-import { settingsDigest } from "../../../scripts/lib/buildSettings.mjs";
+import { answerDigests } from "../../../scripts/lib/buildSettings.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
 // 3: ids relative to the built tree and the other location roots, whose
@@ -228,8 +228,9 @@ cacheKey
 
 What a pass is valid under beyond its files: the runtime, the few
 variables a test sees of its host (ENV_KEYS), whether each location
-variable names anything, and the build settings' answers
-(buildSettings.mjs settingsDigest). No other variable keys it: a
+variable names anything, and each build setting's answer
+(buildSettings.mjs answerDigests), so a new key can name the setting
+that moved. No other variable keys it: a
 setting is read only through its owner and lands in the answers, and
 anything else (worker counts, lock tokens, a machine's own variables)
 says where or how fast, never what. r204l's SRO_CENSUS_JOBS reran 910
@@ -256,7 +257,7 @@ function cacheKey() {
 		arch: process.arch,
 		env,
 		locations,
-		settings: settingsDigest()
+		settings: answerDigests()
 	} );
 }
 
@@ -280,7 +281,9 @@ function readIndex( key ) {
 keyDifferences
 
 What separates one cache key from another, as "name: was -> now" lines
-over the key's fields and its environment ("unset" for a missing one).
+over the key's fields, its environment and its locations ("unset" for a
+missing one), and "setting <read>" for each build setting whose answer
+moved: a key that differs only there must still say so.
 ================
 */
 function keyDifferences( was, now ) {
@@ -288,13 +291,26 @@ function keyDifferences( was, now ) {
 	for ( const field of [ "format", "node", "platform", "arch" ] ) {
 		if ( was[field] !== now[field] ) lines.push( `${field}: ${was[field]} -> ${now[field]}` );
 	}
-	const before = was.env ?? {}, after = now.env ?? {};
-	for ( const name of [ ...new Set( [ ...Object.keys( before ), ...Object.keys( after ) ] ) ].sort() ) {
-		if ( before[name] !== after[name] ) {
-			lines.push( `${name}: ${before[name] ?? "unset"} -> ${after[name] ?? "unset"}` );
-		}
+	const before = { ...was.env, ...was.locations }, after = { ...now.env, ...now.locations };
+	for ( const name of movedNames( before, after ) ) {
+		lines.push( `${name}: ${before[name] ?? "unset"} -> ${after[name] ?? "unset"}` );
 	}
+	for ( const read of movedNames( was.settings ?? {}, now.settings ?? {} ) ) lines.push( `setting ${read}` );
 	return lines;
+}
+
+/*
+================
+movedNames
+
+The names whose values differ between two maps, one only one holds
+included, sorted.
+================
+*/
+function movedNames( before, after ) {
+	return [ ...new Set( [ ...Object.keys( before ), ...Object.keys( after ) ] ) ].sort().filter( name =>
+		before[name] !== after[name]
+	);
 }
 
 /*
