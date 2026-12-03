@@ -232,8 +232,11 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		guildID := characterGuild(actor)
-		outcome := HandlePositionGrant(deps, divisionID, actor, payload)
+		outcome := HandlePositionGrant(deps, divisionID, actor, payload, unions)
 		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildPositionGrantAck, outcome.ErrorPayload)
+			}
 			log.Debugf("guild: 0x765F (position-grant) refused for %s: %s", actor.Name, outcome.Refusal)
 			return
 		}

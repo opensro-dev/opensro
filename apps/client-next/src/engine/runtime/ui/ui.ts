@@ -527,6 +527,7 @@ import {
 	FORTRESS_ROLE_COMMANDER,
 	type FortressStaff,
 	fortressProductionAction,
+	fortressGrantChoices,
 	fortressGrantRole,
 	fortressProductionFactor,
 	fortressProductionMayOperate,
@@ -26848,6 +26849,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							true
 						);
 					}
+					const grantGuild = game?.social?.guild,
+						grantChoices = fortressGrantChoices(
+							grantGuild?.members.map( member => member.role ?? 0 ) ?? [],
+							!!grantGuild && !!game?.fortress?.wars.some( row => row.name === grantGuild.name )
+						);
 					if ( guildDialog === "role" ) {
 						const roles = [
 							"SUBCOMMANDER",
@@ -26867,8 +26873,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							)
 						);
 						roles.forEach( ( role, index ) => {
-							const label = Object.values( page ).find( node => node.id === 712 + index )!;
-							authoredText( label, mx, my, hudCopy( "UIIT_STT_FORT_GUILD_" + role ), true );
+							const label = Object.values( page ).find( node => node.id === 712 + index )!,
+								title = hudCopy( "UIIT_STT_FORT_GUILD_" + role ),
+								choice = grantChoices[index];
+							// Client 5F5524 reddens a title whose radio it disables.
+							authoredText(
+								choice?.enabled === false ? { ...label, color: tooltipColor( 0xffff4a4a ) } : label,
+								mx,
+								my,
+								choice ? title + " (" + choice.remaining + ")" : title,
+								true
+							);
 						} );
 					}
 					if ( donate ) {
@@ -26951,7 +26966,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								label: node.name,
 								rect: authoredRect( node, mx, my ),
 								kind: "button",
-								selected: chosen
+								selected: chosen,
+								disabled: grantChoices[index]?.enabled === false
 							} );
 						}
 					}
