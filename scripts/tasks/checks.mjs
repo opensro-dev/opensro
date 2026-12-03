@@ -172,6 +172,17 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_later_table_reads.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:variant-writes",
+		description:
+			"Refuse importer file writes outside write_atomically (a raw write is read back and copied by the variant runner)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_variant_writes.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:world-space",
 		description: "Refuse open-coded * 1920 sector math and raw 0x8000 region-bit tests outside world-space.ts",
 		kind: "check",
@@ -403,6 +414,7 @@ const sourceTasks = [
 	"check:generated-root",
 	"check:python-imports",
 	"check:later-table-reads",
+	"check:variant-writes",
 	"check:world-space",
 	"check:plane-branches",
 	"check:server-citations",
@@ -456,6 +468,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "generated-root", task: "check:generated-root", after: [] },
 		{ id: "python-imports", task: "check:python-imports", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
+		{ id: "variant-writes", task: "check:variant-writes", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },
 		{ id: "server-citations", task: "check:server-citations", after: [] },

@@ -15,11 +15,13 @@ records the events and diffs the views; this module owns the view.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
 from core import child_outputs
 from core import tree_scan
+from core.prepare_client_resources import WROTE_EVENT
 from variant import variant_settle
 from variant import variant_tree_reads
 
@@ -163,6 +165,10 @@ class WriteLog:
 		# of a shared file under it is refused (in_place).
 		self.content = None if content_root is None else os.path.normcase(os.path.abspath(content_root))
 		self.paths: set[str] = set()
+		# What a managed writer said a content file holds once it laid it:
+		# {case-folded absolute path: (sha256, size, mtime_ns)}. Any later
+		# write of the path takes the word back (add).
+		self.named: dict[str, tuple[str, int, int]] = {}
 		self.opaque: str | None = None
 		# A child process or native call ran under a declaration: what the
 		# full verification checks (advance).
@@ -210,6 +216,7 @@ class WriteLog:
 		absolute = absolute_path(path)
 		if absolute is not None:
 			self.paths.add(absolute)
+			self.named.pop(os.path.normcase(absolute), None)
 
 	# ================
 	# audit
@@ -221,6 +228,8 @@ class WriteLog:
 			self.audit_open(args)
 		elif event in WRITE_EVENTS:
 			self.audit_write(event, args)
+		elif event == WROTE_EVENT:
+			self.audit_named(args)
 		elif event in variant_tree_reads.OPAQUE_EVENTS:
 			self.audit_opaque(event, args)
 
@@ -235,6 +244,27 @@ class WriteLog:
 			self.add(args[0])
 		if shares:
 			self.in_place(args[0])
+
+	# ================
+	# audit_named
+	#
+	# A managed writer's word on a content file it just laid (WROTE_EVENT,
+	# with the path and the bytes): kept with the size and time the file
+	# has now, so the runner takes the word only for the file as it stood
+	# then (variant_steps.effect_between). The writer holds the bytes; the
+	# recorder that read each file back to hash it paid a second open of
+	# every file a step wrote.
+	# ================
+	def audit_named(self, args):
+		absolute = self.content_path(args[0])
+		if absolute is None:
+			return
+		stat = os.stat(absolute)
+		sha = args[2] if len(args) > 2 and args[2] else hashlib.sha256(args[1]).hexdigest()
+		# A file laid from the store raised no write event the log heard
+		# (variant_recorder.lay_from_store): the word is also its write.
+		self.paths.add(absolute)
+		self.named[os.path.normcase(absolute)] = (sha, stat.st_size, stat.st_mtime_ns)
 
 	# ================
 	# audit_write
@@ -353,6 +383,14 @@ class SnapshotView:
 		key = self.folded.pop(fold(relative), None)
 		if key is not None:
 			self.files.pop(key, None)
+
+	# ================
+	# refresh
+	# ================
+	def refresh(self, relatives):
+		"""Rows whose file the runner replaced after the step (a relink onto stored bytes), stat'ed again."""
+		for relative in relatives:
+			self.track(os.path.join(self.root, relative.replace("/", os.sep)), relative)
 
 	# ================
 	# advance

@@ -283,12 +283,14 @@ def lower_paths(root):
 # ================
 def replace_file(target, content):
 	"""
-	Write content to target without writing through a hard link: the old
-	file (possibly a link to the native tree) is unlinked first.
+	Write content to target without writing through a hard link: the new
+	bytes arrive by rename (write_atomically), which replaces the name and
+	never the bytes another name shares. A target that already holds
+	exactly these bytes is left as it is, link, time and all: unlinking it
+	first, as this did, rewrote every unchanged file of every step that
+	ran again, and each rewrite was then read back, copied into the store
+	and re-timed (#5087).
 	"""
-	target.parent.mkdir(parents=True, exist_ok=True)
-	if target.exists():
-		target.unlink()
 	write_atomically(target, content)
 
 
