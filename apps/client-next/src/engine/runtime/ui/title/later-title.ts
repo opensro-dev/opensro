@@ -26,19 +26,17 @@ interface TitleData {
 	later?: TitleLater;
 }
 
-// The port's inferred right margin and vertical offset for the later lobby panel.
-const LOBBY_INFO_RIGHT_MARGIN = 43, LOBBY_INFO_TOP_OFFSET = 41;
-// niflobbycharinfo.2dt: name 1, Level 2/3, ST 4/5, EXP 6/7, SP 8/9
-// (UIIT_STT_LOGIN_CHARACTER_STATE_1), and text box 10 (its sample text is a
-// region name). The lobby's character records carry neither stat points (ST)
-// nor a location, so 4/5 and 10 are not drawn.
-const LOBBY_INFO_TEXT_KEYS = [ "1", "2", "3", "6", "7", "8", "9" ] as const;
-// The SP value's authored 50-unit box overflows the frame for a long skill
-// point count; inferred: it runs to the frame's inner edge instead.
-const LOBBY_INFO_WIDE_VALUE = "9", LOBBY_INFO_INNER_RIGHT = 272;
-// info_europe.ddj rows of the location box that text box 10 fills: left out
-// with it, the rows below move up (rows 103 and 149 match, no seam).
-const LOBBY_INFO_BOX_TOP = 104, LOBBY_INFO_BOX_BOTTOM = 150;
+// The later lobby panel's place, measured on the original client
+// (org_ss/char_select.png): 38 pixels from the left edge, 4 below the top
+// band, drawn at its authored size.
+const LOBBY_INFO_LEFT = 38, LOBBY_INFO_TOP_OFFSET = 4;
+// niflobbycharinfo.2dt: name 1, Level 2/3, ST 4/5 (UIO_CHARINFO_STT_SP reads
+// "ST", the unspent stat points), EXP 6/7, SP 8/9
+// (UIIT_STT_LOGIN_CHARACTER_STATE_1 reads "SP") and text box 10, the town.
+const LOBBY_INFO_VALUES = { name: "1", level: "3", stat: "5", exp: "7", skill: "9", town: "10" } as const;
+// A control flag of the name and the town: their text is centred, as the
+// original draws them; the other statics are left aligned.
+const LOBBY_INFO_CENTRED = 0x100;
 // Controls with no port feature.
 export const LATER_HIDDEN = new Set( [
 	"GDR_EDIT_MAIL",
@@ -58,6 +56,10 @@ const RETAIL_LOGIN_WIDTH = 288, RETAIL_LOGIN_HEIGHT = 140, LOGIN_TOP_OFFSET = 6;
 // art rows it spans, one input pitch, are left out and the rows below move up.
 // Rows 78-111 repeat 28 rows lower, so the two parts meet without a seam.
 const LOGIN_UNUSED_ROW_TOP = 86, LOGIN_ROW_PITCH = 28;
+// The art's ID box is shorter than the PW box below it; the owner asked
+// for one width (2026-12-04): the ID row takes the PW row's art, one
+// pitch lower, and the ID edit takes the PW edit's width.
+const LOGIN_ID_ROW_TOP = 28;
 // The retail server list: its size and its offset above the screen centre.
 const RETAIL_SERVER_WIDTH = 240, RETAIL_SERVER_HEIGHT = 340, SERVER_TOP_OFFSET = 175;
 // The character create phases keep the retail layout.
@@ -123,17 +125,16 @@ export function laterTitleData<T extends TitleData>( data: T | null, later: Titl
 ================
 drawLaterCharacterInfo
 
-CNIFLobbyCharInfo is loaded at 0xea17c0. Placement is inferred: the later
-client's placement has not been traced.
+CNIFLobbyCharInfo is loaded at 0xea17c0. Its place on the screen is
+measured on the original client; every control is drawn as authored.
 ================
 */
 export function drawLaterCharacterInfo(
 	draw: {
 		image( path: string, rect: UiRect, alpha: number, uv: UiRect ): void;
-		text( value: string, rect: UiRect ): void;
+		text( value: string, rect: UiRect, hAlign: number ): void;
 		data: { text: Record<string, string>; };
 		later: TitleLater;
-		w: number;
 		top: number;
 	},
 	character: CharacterRecord
@@ -142,33 +143,33 @@ export function drawLaterCharacterInfo(
 		records = later.charInfo.controls,
 		root = records.find( node => node.key === String( later.charInfo.root ) );
 	if ( !root ) return;
-	const x = draw.w - LOBBY_INFO_RIGHT_MARGIN - root.rect[2],
-		y = draw.top + LOBBY_INFO_TOP_OFFSET,
-		values: Record<string, string> = {
-			"1": character.name,
-			"3": String( character.level ),
-			"7": character.experiencePercent === undefined ? "—" : character.experiencePercent.toFixed( 2 ) + "%",
-			"9": String( character.skillPoints ?? 0 )
-		};
-	const path = resLayoutImagePath( root.texture, later.images ), w = root.rect[2], h = root.rect[3];
-	draw.image( path, [ x, y, w, LOBBY_INFO_BOX_TOP ], 1, [ 0, 0, 1, LOBBY_INFO_BOX_TOP / h ] );
-	draw.image( path, [ x, y + LOBBY_INFO_BOX_TOP, w, h - LOBBY_INFO_BOX_BOTTOM ], 1, [
+	const x = LOBBY_INFO_LEFT, y = draw.top + LOBBY_INFO_TOP_OFFSET;
+	const values: Record<string, string> = {
+		[LOBBY_INFO_VALUES.name]: character.name,
+		[LOBBY_INFO_VALUES.level]: String( character.level ),
+		[LOBBY_INFO_VALUES.stat]: String( character.statPoints ?? 0 ),
+		[LOBBY_INFO_VALUES.exp]: character.experiencePercent === undefined ?
+			"—" :
+			character.experiencePercent.toFixed( 2 ) + "%",
+		[LOBBY_INFO_VALUES.skill]: String( character.skillPoints ?? 0 ),
+		[LOBBY_INFO_VALUES.town]: character.regionId === undefined ?
+			"" :
+			later.zones[String( character.regionId )] ?? ""
+	};
+	draw.image( resLayoutImagePath( root.texture, later.images ), [ x, y, root.rect[2], root.rect[3] ], 1, [
 		0,
-		LOBBY_INFO_BOX_BOTTOM / h,
+		0,
 		1,
-		(h - LOBBY_INFO_BOX_BOTTOM) / h
+		1
 	] );
 	for ( const node of records ) {
-		if ( !LOBBY_INFO_TEXT_KEYS.some( key => key === node.key ) ) continue;
-		const r = node.rect,
-			left = r[0] - root.rect[0],
-			width = node.key === LOBBY_INFO_WIDE_VALUE ? LOBBY_INFO_INNER_RIGHT - left : r[2];
-		draw.text( values[node.key] ?? draw.data.text[node.textKey] ?? "", [
-			x + left,
-			y + r[1] - root.rect[1],
-			width,
-			r[3]
-		] );
+		if ( node === root ) continue;
+		const r = node.rect;
+		draw.text(
+			values[node.key] ?? draw.data.text[node.textKey] ?? "",
+			[ x + r[0] - root.rect[0], y + r[1] - root.rect[1], r[2], r[3] ],
+			node.flags & LOBBY_INFO_CENTRED ? 1 : 0
+		);
 	}
 }
 
@@ -190,9 +191,10 @@ export function loginBox( later: TitleLater | undefined, node: TitleNode, cx: nu
 ================
 loginArt
 
-The login box art as { rect, uv } parts: the whole image for the retail
-box; for the later box, the image above the unused row and the image
-below it, joined (uv is [u, v, width, height]).
+The login box art as { rect, uv } parts (uv is [u, v, width, height]):
+the whole image for the retail box; for the later box, the rows above
+the ID row, the PW row's art in the ID row's place, the rows down to
+the unused row and the rows below it, joined.
 ================
 */
 export function loginArt(
@@ -201,13 +203,18 @@ export function loginArt(
 ): readonly { readonly rect: UiRect; readonly uv: UiRect; }[] {
 	if ( !later ) return [ { rect: box, uv: [ 0, 0, 1, 1 ] } ];
 	const full = box[3] + LOGIN_ROW_PITCH, below = LOGIN_UNUSED_ROW_TOP + LOGIN_ROW_PITCH;
-	return [ {
-		rect: [ box[0], box[1], box[2], LOGIN_UNUSED_ROW_TOP ],
-		uv: [ 0, 0, 1, LOGIN_UNUSED_ROW_TOP / full ]
-	}, {
-		rect: [ box[0], box[1] + LOGIN_UNUSED_ROW_TOP, box[2], full - below ],
-		uv: [ 0, below / full, 1, (full - below) / full ]
-	} ];
+	const passRow = LOGIN_ID_ROW_TOP + LOGIN_ROW_PITCH;
+	// [ box row, art row, rows ]
+	const spans: readonly (readonly [number, number, number])[] = [
+		[ 0, 0, LOGIN_ID_ROW_TOP ],
+		[ LOGIN_ID_ROW_TOP, passRow, LOGIN_ROW_PITCH ],
+		[ passRow, passRow, LOGIN_UNUSED_ROW_TOP - passRow ],
+		[ LOGIN_UNUSED_ROW_TOP, below, full - below ]
+	];
+	return spans.map( ( [at, from, rows] ) => ({
+		rect: [ box[0], box[1] + at, box[2], rows ],
+		uv: [ 0, from / full, 1, rows / full ]
+	}) );
 }
 
 /*
@@ -215,12 +222,20 @@ export function loginArt(
 loginRow
 
 A login control's screen rect: in the later box, a control below the
-unused row moves up with the art beneath it.
+unused row moves up with the art beneath it, and the ID edit takes the
+PW edit's width.
 ================
 */
-export function loginRow( later: TitleLater | undefined, node: TitleNode, rect: UiRect ): UiRect {
-	if ( !later || node.rect.y < LOGIN_UNUSED_ROW_TOP ) return rect;
-	return [ rect[0], rect[1] - LOGIN_ROW_PITCH, rect[2], rect[3] ];
+export function loginRow(
+	later: TitleLater | undefined,
+	nodes: Record<string, TitleNode>,
+	name: string,
+	rect: UiRect
+): UiRect {
+	if ( !later ) return rect;
+	const width = name === "GDR_EDIT_ID" ? nodes.GDR_EDIT_PASS?.rect.width ?? rect[2] : rect[2];
+	const shift = nodes[name]!.rect.y < LOGIN_UNUSED_ROW_TOP ? 0 : LOGIN_ROW_PITCH;
+	return [ rect[0], rect[1] - shift, width, rect[3] ];
 }
 
 /*

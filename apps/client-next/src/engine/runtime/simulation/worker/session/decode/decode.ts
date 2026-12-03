@@ -155,7 +155,17 @@ export function createSessionDecoder() {
 				"maxMp"
 			]
 		) numeric[key] = integer( v[key] );
-		for ( const key of [ "bodyShapeByte", "experiencePercent", "skillPoints", "currentHp", "currentMp" ] ) {
+		for (
+			const key of [
+				"bodyShapeByte",
+				"experiencePercent",
+				"skillPoints",
+				"statPoints",
+				"regionId",
+				"currentHp",
+				"currentMp"
+			]
+		) {
 			if ( v[key] !== undefined ) numeric[key] = number( v[key] );
 		}
 		const height = number( loadout.heightScale ), volume = number( loadout.volumeScale );

@@ -678,6 +678,14 @@ func (api *API) createdCharacterJSON(c *domain.Character) map[string]interface{}
 	if c.SkillPoints != nil {
 		out["skillPoints"] = *c.SkillPoints
 	}
+	// The later client's lobby panel shows the unspent stat points (ST) and
+	// the town the character stands in; v1.150 leaves both unread.
+	if c.StatPoints != nil {
+		out["statPoints"] = *c.StatPoints
+	}
+	if c.World != nil && c.World.Spawn != nil && c.World.Spawn.RegionID != nil {
+		out["regionId"] = *c.World.Spawn.RegionID
+	}
 	if c.CurrentHP != nil {
 		out["currentHp"] = *c.CurrentHP
 	}
