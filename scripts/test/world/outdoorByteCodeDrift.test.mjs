@@ -11,10 +11,15 @@ keep every record. assertKeptRegionsRegenerate is what catches it: a
 sample of the kept regions is generated again and compared. These tests
 pin the sample (even steps through the map, the same for the same set)
 and the verdict (silent on a match, a named failure on any difference).
+The stop list beside the seeds (OUTDOOR_BYTE_CODE_STOPS, the modules
+that decide no byte) is pinned too: real files, none a seed, each with
+its reason, and the real reach honours it.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
 import {
@@ -22,7 +27,10 @@ import {
 	byteCodeSample,
 	passLines
 } from "../../build/world/buildOutdoorWorldRegionResources.mjs";
+import { exportsReach } from "../../build/shared/codeStamp.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
+import { OUTDOOR_BYTE_CODE, OUTDOOR_BYTE_CODE_STOPS } from "../../build/world/outdoorRegionLedger.mjs";
+import { rebuildRoot } from "../../build/world/paths.mjs";
 
 // A map wider than the sample: SECTOR_ROWS rows of SECTOR_COLUMNS sectors.
 const SECTOR_ROWS = 5;
@@ -145,4 +153,30 @@ test("the pass ends by saying why it generated regions and what each phase cost"
 		[ "phases: regions 1.0 s" ],
 		"nothing generated, nothing to explain"
 	);
+});
+
+test("the byte-code stop list names real modules that decide no byte, and the reach honours it", async () => {
+	const world = path.join( rebuildRoot, "scripts", "build", "world" );
+	const seedFiles = new Set( OUTDOOR_BYTE_CODE.map( ( { file } ) => path.resolve( world, file ) ) );
+	const named = new Set();
+	for ( const { file, reason } of OUTDOOR_BYTE_CODE_STOPS ) {
+		const absolute = path.join( rebuildRoot, file );
+		assert.ok( existsSync( absolute ), `${file} exists` );
+		assert.ok( reason.trim().length > 0, `${file} states why it decides no byte` );
+		assert.ok( !seedFiles.has( absolute ), `${file} is not also a byte-code seed` );
+		assert.ok( !named.has( absolute ), `${file} is named once` );
+		named.add( absolute );
+	}
+	const seeds = OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( world, file ), names }) );
+	const reached = new Set(
+		(await exportsReach( seeds, rebuildRoot, [ ...named ] )).map( ( file ) => path.resolve( file ) )
+	);
+	for ( const stop of named ) {
+		assert.ok( !reached.has( stop ), `${path.relative( rebuildRoot, stop )} is stopped` );
+	}
+	// The reach still holds the byte code, including the two asset modules
+	// whose launcher plumbing once moved the hash (#5204 item 5).
+	for ( const name of [ "buildOutdoorWorldRegionResources.mjs", "blockTextures.mjs", "copyWaterImages.mjs" ] ) {
+		assert.ok( [ ...reached ].some( ( file ) => file.endsWith( name ) ), `${name} stays in the reach` );
+	}
 });
