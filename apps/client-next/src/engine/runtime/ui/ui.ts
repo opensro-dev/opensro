@@ -36,10 +36,32 @@ const SPEECH_BOARD_WIDTH = 200;
 const LETTER_VISIBLE_ROWS = 11;
 const LETTER_BODY_EDIT = "letter-body";
 // Port-only, not native (v1.696 interface, #5118): the community window's
-// block tab draws inside the guild shell; the note tab keeps the v1.150
-// letter page (the v1.696 mailbox needs wire 0x70de, BACKLOG).
+// block tab draws inside the guild shell; the note tab draws the v1.696
+// mailbox list over the v1.150 letter wire (its item mail, group letters and
+// multi-select need wire 0x70de, BACKLOG).
 const V1696_BLOCK_TAB = 4;
 const V1696_NOTE_TAB = 5;
+// v1.696's typed whisper command (UIIT_STT_CHAT_COMMAND_SECRET_TALK "/Whisper"), any case.
+const V1696_WHISPER_COMMAND = /^\/whisper\s+/i;
+// v1.696's academy matching title (UIIT_STT_TC_MACHING_TITLE "Guardian
+// Matching"); its text data has no UIIT_PAG_TC_MACHING.
+const ACADEMY_V1696_TITLE = "UIIT_STT_TC_MACHING_TITLE";
+// Port-only, not native (v1.696 interface, #5118): the skin's Academy
+// window's own placement frame (mainPopupStart).
+const ACADEMY_V1696_PLACEMENT = "academy-v1696";
+// Port-only, not native (v1.696 interface, #5118): the later exchange
+// window's text-box lines (exchange-hud.ts), its subframe captions
+// "[guild - name]'s item" (0xa499b0) and the head-shot inset (0x7a8400
+// draws the view 2 px inside the visual box).
+const EXCHANGE_START = "UIIT_MSG_EXCHANGE_START";
+const EXCHANGE_DISTRUST = "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE";
+const EXCHANGE_REAFFIRM = "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM";
+const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
+const EXCHANGE_ITEMS = "UIIT_STT_SOMEONESITEM_GUILD", EXCHANGE_NO_GUILD = "UIIT_STT_WITH_OUT_GUILD";
+const EXCHANGE_PORTRAIT_INSET = 2, EXCHANGE_NOTE_LINE = 14, EXCHANGE_NOTE_INSET = 4;
+// A subframe caption's box inside its frame, as authoredChrome places a
+// sub-frame's text: 10 px in, 7 px down, one 12 px line.
+const EXCHANGE_CAPTION_X = 10, EXCHANGE_CAPTION_Y = 7, EXCHANGE_CAPTION_H = 12;
 // The read and write windows (ifletter.txt ids 55 and 51): 439 x 271
 // popups framed by LETTER_CHILD_FRAME.
 const LETTER_CHILD_WIDTH = 439;
@@ -314,7 +336,8 @@ import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
 	V1696_FRIEND_SCROLL_TRACK,
-	V1696_FRIEND_VISIBLE_ROWS
+	V1696_FRIEND_VISIBLE_ROWS,
+	V1696_MAIL_VISIBLE_ROWS
 } from "./hud/v1696-community-window";
 import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
@@ -1777,7 +1800,16 @@ export function createUi( ports: UiPorts ) {
 	function letterActivate( id: string ) {
 		const letters = view?.gameplay?.letters, rows = letters?.rows ?? [];
 		if ( id.startsWith( "letter-row:" ) ) letterSelected = Number( id.slice( 11 ) );
-		else if ( id === "letter-sort-sender" || id === "letter-sort-time" ) {
+		else if ( id.startsWith( "letter-open:" ) ) {
+			// Port-only, not native (v1.696 interface, #5118): a later mailbox
+			// row selects and reads its letter, as it has no read button.
+			letterSelected = Number( id.slice( 12 ) );
+			if ( rows[letterSelected] ) sendGameplay( { kind: "letter-read", index: letterSelected } );
+		} else if ( id === "letter-page:-1" || id === "letter-page:1" ) {
+			// Port-only, not native (v1.696 interface, #5118): the later mailbox pages.
+			const step = id === "letter-page:1" ? V1696_MAIL_VISIBLE_ROWS : -V1696_MAIL_VISIBLE_ROWS;
+			letterOffset = Math.max( 0, letterOffset + step );
+		} else if ( id === "letter-sort-sender" || id === "letter-sort-time" ) {
 			const byTime = id === "letter-sort-time";
 			letterSortDescending = letterSortByTime === byTime ? !letterSortDescending : false;
 			letterSortByTime = byTime;
@@ -2449,6 +2481,47 @@ export function createUi( ports: UiPorts ) {
 		endpoint = apiBase;
 	let partySettings = false, partyDraft = 0;
 	let popupPosition: readonly [number, number] | null = null;
+	/*
+	================
+	exchangeOpenNotes
+
+	Port-only, not native (v1.696 interface, #5118): the later window's
+	opening lines (0xa49310): START with the partner's name, then COMPARE in
+	red when the partner is neither a friend nor in the own guild or union
+	(0xa47c50). Inference: the port matches guild and union by name, as the
+	target menu's ally test; the alias variant (NAME_WARNING) never applies.
+	================
+	*/
+	function exchangeOpenNotes( next: UiView ) {
+		const partnerGid = next.gameplay?.exchange?.partner, social = next.gameplay?.social;
+		const partner = next.entities.find( e => e.gid === partnerGid ), guild = partner?.guildName;
+		exchangeHud.note( EXCHANGE_START, partner?.name ?? "" );
+		const trusted = !!partner && (!!next.gameplay?.friends?.rows.some( row => row.name === partner.name ) ||
+			!!guild && (guild === social?.guild?.name || !!social?.alliances?.some( row => row.name === guild )));
+		if ( !trusted ) exchangeHud.note( EXCHANGE_DISTRUST, "", true );
+	}
+	/*
+	================
+	mainPopupStart
+
+	Port-only, not native (v1.696 interface, #5118): the later client opens
+	Academy as its own window, not docked with the character pages, so under
+	the skin Academy keeps its own placement frame, centred until dragged
+	and never sharing the docked pages' remembered position. Inference: the
+	v1.696 placement was not traced; centring is how its matching windows
+	open. Every other page keeps the shared position or the native dock.
+	================
+	*/
+	function mainPopupStart( page: string, width: number, height: number ): readonly number[] | null {
+		if ( page !== "Academy" || !skin.v1696() ) return popupPosition;
+		const size = mainPopupFrame( width, height, null );
+		const r = windowPlacement.frame(
+			ACADEMY_V1696_PLACEMENT,
+			[ Math.max( 0, (width - size[2]) / 2 ), Math.max( 0, (height - size[3]) / 2 ), size[2], size[3] ],
+			[ width, height ]
+		);
+		return [ r[0], r[1] ];
+	}
 
 	let socialName = "",
 		socialSubject = "",
@@ -3817,6 +3890,14 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function beginWhisper( name: string ) {
+		// Port-only, not native (v1.696 interface, #5118): the chat command list's
+		// whisper row with no player selected writes the bare "$" prefix.
+		if ( !name && skin.v1696() ) {
+			chatText = "$";
+			focusAtEnd( "chat-text", chatText );
+			dirty = true;
+			return;
+		}
 		if ( !name || name === view?.session?.character || /\s/.test( name ) ) return;
 		chatTarget = name;
 		chatChannel = 2;
@@ -6002,6 +6083,15 @@ export function createUi( ports: UiPorts ) {
 			const row = stallHud.network().row;
 			if ( row >= 0 && view.gameplay?.stall?.network.rows[row] ) openStallPrompt( { kind: "network-buy", row } );
 		} else if ( id === "exchange-confirm" || id === "exchange-cancel" || id === "exchange-close" ) {
+			const trade = view.gameplay?.exchange;
+			// Port-only, not native (v1.696 interface, #5118): the later
+			// confirm handler (0xa47db0) adds REAFFIRM when locking before the
+			// partner, AGREEMENT_WAIT when approving once both locked.
+			// Inference: its flags 0x779 / 0x77a are theirLocked / ownLocked.
+			if ( id === "exchange-confirm" && trade && interfaceSkin.v1696() && !trade.approved ) {
+				if ( !trade.ownLocked && !trade.theirLocked ) exchangeHud.note( EXCHANGE_REAFFIRM );
+				else if ( trade.ownLocked && trade.theirLocked ) exchangeHud.note( EXCHANGE_WAIT );
+			}
 			sendGameplay( { kind: id === "exchange-close" ? "exchange-cancel" : id } );
 		} else if ( id === "exchange-gold-set" ) {
 			// 6B2070 -> 59A850: clicking CIFExchange's Gold button (id 15) while
@@ -6780,6 +6870,12 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 		} else if ( id === "chat-send" && !view.gameplay?.chat?.pending ) {
+			// Port-only, not native (v1.696 interface, #5118): v1.696's /Whisper
+			// command (UIIT_STT_CHAT_COMMAND_SECRET_TALK) is the "$" whisper prefix.
+			const tabPrefix = chatTabPrefix( chatTab ), typed = chatText.slice( tabPrefix.length );
+			if ( skin.v1696() && V1696_WHISPER_COMMAND.test( typed ) ) {
+				chatText = "$" + typed.replace( V1696_WHISPER_COMMAND, "" );
+			}
 			const draft = composeChat(
 				panel === "Chat" ?
 					(chatChannel === 2 ?
@@ -10677,6 +10773,11 @@ export function createUi( ports: UiPorts ) {
 				event.kind === "drag" && event.id === "main-popup-drag" && MAIN_POPUP_PANELS.includes( panel ) &&
 				view
 			) {
+				if ( panel === "Academy" && skin.v1696() ) {
+					windowPlacement.drag( ACADEMY_V1696_PLACEMENT, event.dx, event.dy );
+					dirty = true;
+					return;
+				}
 				const x = popupPosition?.[0] ?? Math.max( 42, view.width - 388 ),
 					y = popupPosition?.[1] ??
 						Math.max(
@@ -12156,7 +12257,9 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( !stallState?.network.open ) stallHud.resetNetwork();
 			// 69FBB0: the exchange opens beside the inventory tab.
-			if ( exchangeHud.opened( !!next.gameplay?.exchange?.open ) && panel !== "Inventory" ) {
+			const exchangeOpened = exchangeHud.opened( !!next.gameplay?.exchange?.open );
+			if ( exchangeOpened && interfaceSkin.v1696() ) exchangeOpenNotes( next );
+			if ( exchangeOpened && panel !== "Inventory" ) {
 				setPanel( "Inventory" );
 				dirty = true;
 			}
@@ -14973,6 +15076,7 @@ export function createUi( ports: UiPorts ) {
 						const result = drawV1696AutoPotion( drawFrame, {
 							windows: v1696Windows,
 							copy: v1696Copy,
+							measure: value => text.run( value, 0 ).width,
 							draft: potionDraft,
 							companionEnabled: experimental.state().saved.transportAutoPotion,
 							companionTab: companionPotions.state().tab === "companion"
@@ -16489,7 +16593,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							hudData.windows.ifmainpopup!,
 							w,
 							h,
-							popupPosition,
+							mainPopupStart( "Academy", w, h ),
 							underBarHud.popupLift( !!compact )
 						),
 						[px, py] = popup.frame,
@@ -17759,7 +17863,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const admission = beginWindow(),
 						placed = windowPlacement.frame( "quest-list", [ 198, 193, 624, 369 ], [ w, h ] );
 					blocks.push( [ placed[0], placed[1], placed[2], placed[3] ] );
-					closeButton( placed[0] + placed[2] - 19, placed[1] + 2, panelCloseId( "Quests" ) );
 					controls.push( {
 						id: "quest-list-drag",
 						label: "Move quest list",
@@ -17768,6 +17871,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect: placed
 					} );
 					questList.drawList( drawFrame, placed[0], placed[1], hudCopy, questTimers );
+					// After the list so its frame art never covers the button;
+					// the mframe_wnd_ title strip's place, as every framed window.
+					closeButton( placed[0] + placed[2] - 26, placed[1] + 10, panelCloseId( "Quests" ) );
 					// The layout's scrollbar (id 6) carries no art; the shared
 					// scrollbar draws over its rect, its arrows inside it.
 					const bar = questList.scrollRect( placed[0], placed[1] ),
@@ -22056,6 +22162,94 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				/*
 				================
+				laterExchangeContent
+
+				Port-only, not native (v1.696 interface, #5118): what the later
+				CIFExchange puts in its page. Each subframe's caption names its
+				side (0xa499b0); the visual boxes 150 / 250 show the partner's and
+				the own head shot (0xa48a50 aims each view at "Bip01 Head",
+				0xa484e0 draws it); the text box 304 lists the trade's notes.
+				Left out: the untraced name flash 153 and the distrust blink
+				155 / 156 (its warning reaches the text box instead).
+				================
+				*/
+				function laterExchangeContent(
+					page: AuthoredLayout,
+					px: number,
+					py: number,
+					partner: UiView["entities"][number] | undefined
+				) {
+					const self = next.entities.find( e => e.gid === game?.localGid );
+					for (
+						const [frame, who] of [
+							[ page.GDR_EXCHANGE_OTHER_SUBFRAME, partner ],
+							[ page.GDR_EXCHANGE_MY_SUBFRAME, self ]
+						] as const
+					) {
+						if ( !frame || !who ) continue;
+						const caption = v1696Copy( EXCHANGE_ITEMS )
+							.replace( "%s", () => who.guildName || v1696Copy( EXCHANGE_NO_GUILD ) )
+							.replace( "%s", () => who.name );
+						const r = authoredRect( frame, px, py );
+						quads.push(
+							...text.quads(
+								caption,
+								[
+									r[0] + EXCHANGE_CAPTION_X,
+									r[1] + EXCHANGE_CAPTION_Y,
+									r[2] - 2 * EXCHANGE_CAPTION_X,
+									EXCHANGE_CAPTION_H
+								],
+								full,
+								white,
+								{
+									hAlign: 1,
+									vAlign: 1,
+									overflow: "ellipsis"
+								}
+							)
+						);
+					}
+					for (
+						const [box, gid] of [
+							[ page.GDR_EXCHANGE_USER_VISUAL, partner?.gid ],
+							[ page.GDR_EXCHANGE_PLAYER_VISUAL, game?.localGid ]
+						] as const
+					) {
+						if ( !box || !gid ) continue;
+						const r = authoredRect( box, px, py ), inset = EXCHANGE_PORTRAIT_INSET;
+						quads.push( {
+							portraitGid: gid,
+							texture: "__portrait",
+							rect: [ r[0] + inset, r[1] + inset, r[2] - 2 * inset, r[3] - 2 * inset ],
+							uv: [ 0, 0, 1, 1 ],
+							color: white,
+							clip: r
+						} );
+					}
+					const box = page.GDR_EXCHANGE_TEXT_BOX;
+					if ( !box ) return;
+					const r = authoredRect( box, px, py ), width = r[2] - 2 * EXCHANGE_NOTE_INSET;
+					// CIFTextBox wraps each line to the box and shows the newest.
+					const rows = exchangeHud.notes().flatMap( note =>
+						textLines(
+							v1696Copy( note.key ).replace( "%s", () => note.name ),
+							width,
+							value => text.run( value, 0 ).width
+						).map( line => ({ line, color: note.color }) )
+					);
+					const shown = rows.slice( -Math.floor( (r[3] - 2 * EXCHANGE_NOTE_INSET) / EXCHANGE_NOTE_LINE ) );
+					shown.forEach( ( row, index ) => {
+						const y = r[1] + EXCHANGE_NOTE_INSET + index * EXCHANGE_NOTE_LINE;
+						quads.push(
+							...text.quads( row.line, [ r[0] + EXCHANGE_NOTE_INSET, y, width, EXCHANGE_NOTE_LINE ], r, [
+								...row.color
+							], { vAlign: 1 } )
+						);
+					} );
+				}
+				/*
+				================
 				exchangeWindow
 
 				CIFExchange (ginterface GDR_EXCHANGE, resinfo\ifexchange.txt): the
@@ -22101,7 +22295,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						root,
 						px,
 						py,
-						hudCopy( root.text ) + (partner ? " - " + partner.name : ""),
+						// The later title is the bare caption: its subframes name both sides.
+						hudCopy( root.text ) + (partner && !laterPage ? " - " + partner.name : ""),
 						"exchange-close"
 					);
 					// Port-only, not native (v1.696 interface, #5118): under the
@@ -22169,6 +22364,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						state.approved || state.ownLocked && !state.theirLocked
 					);
 					authoredLabeledButton( at( 12 ), px, py, "exchange-cancel", hudCopy( at( 12 ).text ) );
+					if ( laterPage ) laterExchangeContent( page, px, py, partner );
 					endWindow( admission, "service:Exchange" );
 				}
 				exchangeWindow();
@@ -22943,13 +23139,26 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				Port-only, not native (v1.696 interface, #5118): the guild and
 				community pages under the later skin, over the v1.150 state and
 				click ids. False keeps the v1.150 window for this frame (the skin
-				is off, the layouts are still loading, or the note tab, whose
-				mailbox the server cannot drive).
+				is off or the layouts are still loading). The note tab draws the
+				later mailbox list over the v1.150 letter wire.
 				================
 				*/
 				function drawV1696GuildPanel( name: "Guild" | "Blocking" ): boolean {
 					const tab = name === "Blocking" ? V1696_BLOCK_TAB : guildTab;
-					if ( !v1696Windows.enabled() || !hudData || tab === V1696_NOTE_TAB ) return false;
+					if ( !v1696Windows.enabled() || !hudData ) return false;
+					// Inference: the later mailbox has no sort headers; it lists the newest letter first.
+					const letterRows = tab === V1696_NOTE_TAB ?
+						(game?.letters?.rows ?? []).map( ( row, index ) => ({
+							index,
+							sender: row.sender,
+							time: letterTimeText( row.received ),
+							read: row.read,
+							key: letterTimeKey( row.received )
+						}) ).sort( ( a, b ) => b.key - a.key || a.index - b.index ) :
+						[];
+					if ( tab === V1696_NOTE_TAB && !letterRows.some( row => row.index === letterSelected ) ) {
+						letterSelected = -1;
+					}
 					const social = game?.social, admission = beginWindow();
 					guildWarHud.reconcile( social );
 					const result = drawV1696Guild( drawFrame, {
@@ -22985,7 +23194,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						blockedAll: localBlocks,
 						blockPending: !!game?.chat?.blockPending,
 						blockError: game?.chat?.blockError ?? null,
-						copy: hudCopy
+						letterRows,
+						letterSelected,
+						letterOffset,
+						letterLimit: LETTER_MAILBOX_LIMIT,
+						copy: v1696Copy
 					} );
 					if ( !result.drawn || !result.rect ) {
 						// Nothing drew: drop the admitted common paths before v1.150 admits its own.
@@ -22997,10 +23210,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					friendSelected = result.friendSelected;
 					blockOffset = result.blockOffset;
 					blockSelected = result.blockSelected;
+					if ( tab === V1696_NOTE_TAB ) letterOffset = result.letterOffset;
 					const r = result.rect;
 					closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( name ) );
+					// The read and write windows stay v1.150's popups over the later list.
+					if ( tab === V1696_NOTE_TAB ) letterChildWindow();
 					endWindow( admission );
 					if ( name === "Guild" && friendDialog ) friendDialogBox();
+					if ( tab === V1696_NOTE_TAB && letterDeleting >= 0 ) letterDialogBox();
 					return true;
 				}
 				/*
@@ -25360,7 +25577,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					quads.push(
 						...text.quads(
-							guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching",
+							// The later client titles the window with its own key.
+							skin.v1696() ?
+								skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
+								guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching",
 							[ ax + 10, ay + 12, 766, 12 ],
 							full,
 							white,

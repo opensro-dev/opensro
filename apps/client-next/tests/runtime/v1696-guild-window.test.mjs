@@ -7,8 +7,8 @@ v1.696 interface option (port-only, #5118)
 Off, the v1.150 community window draws exactly as before and no later
 layout is requested. On, the guild shell (guild_ko, 721x504) draws the
 guild, friend and block pages from the published layouts over the same
-click ids; the note tab keeps the v1.150 letter page, and a skin switch
-closes the window.
+click ids; the note tab draws the v1.696 mailbox list over the v1.150
+letter wire, and a skin switch closes the window.
 
 ===========================================================================
 */
@@ -61,7 +61,9 @@ window) settles.
 ================
 */
 function open( t, on ) {
-	const f = uiFixture();
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( command => sent.push( command ) );
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
 	f.state.height = 768;
@@ -81,6 +83,11 @@ function open( t, on ) {
 				{ jid: 8, name: "Cale", modelRefId: 1907, online: false }
 			],
 			pending: false
+		},
+		letters: {
+			rows: [ { sender: "Dora", modelRefId: 1907, received: 0, read: false, body: null } ],
+			reading: -1,
+			alarm: false
 		}
 	} );
 	let now = 1000, last = null;
@@ -97,7 +104,7 @@ function open( t, on ) {
 	step();
 	f.ui.event( { kind: "activate", id: "open-window:Guild" } );
 	const shell = out => out.controls.some( c => c.id === SHELL_DRAG );
-	return { f, step, shell };
+	return { f, step, shell, sent };
 }
 
 /*
@@ -145,8 +152,8 @@ test("on: the guild page draws in the v1.696 shell over the v1.150 ids", t => {
 	assert.ok( !out.controls.some( c => c.id === "guild-tab:5" ), "guild pages show the guild tabs only" );
 });
 
-test("on: the friend and block pages share the shell; the note tab keeps v1.150", t => {
-	const { f, step, shell } = open( t, true );
+test("on: the friend, block and note pages share the shell", t => {
+	const { f, step, shell, sent } = open( t, true );
 	step( shell );
 	f.ui.event( { kind: "activate", id: "guild-tab:3" } );
 	let out = step( o => o.controls.some( c => c.id === "friend-row:9" ) );
@@ -171,9 +178,20 @@ test("on: the friend and block pages share the shell; the note tab keeps v1.150"
 	control( out, SHELL_DRAG );
 	control( out, "blocking-tab:1" );
 	f.ui.event( { kind: "activate", id: "guild-tab:5" } );
-	out = step( o => !o.controls.some( c => c.id === SHELL_DRAG ) );
-	assert.ok( !out.controls.some( c => c.id === SHELL_DRAG ), "the note tab is the v1.150 window" );
-	control( out, "guild-tab:0" );
+	out = step( o => o.controls.some( c => c.id === "letter-open:0" ) );
+	control( out, SHELL_DRAG );
+	assert.ok( !out.controls.some( c => c.id === "letter-sort-sender" ), "not the v1.150 letter page" );
+	control( out, "letter-write" );
+	assert.equal( control( out, "letter-delete" ).disabled, true, "nothing selected to delete" );
+	assert.equal( control( out, "letter-page:1" ).disabled, true, "one page" );
+	f.ui.event( { kind: "activate", id: "letter-open:0" } );
+	out = step( o => o.controls.some( c => c.id === "letter-delete" && !c.disabled ) );
+	assert.equal( control( out, "letter-open:0" ).selected, true, "the opened letter is selected" );
+	assert.equal( control( out, "letter-delete" ).disabled, false, "the selected letter can be deleted" );
+	assert.ok(
+		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.index === 0 ),
+		"opening a row reads it"
+	);
 });
 
 test("a skin switch closes the open window", t => {

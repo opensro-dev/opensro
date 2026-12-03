@@ -1176,7 +1176,7 @@
 		{
 			"buckets": {
 				"chat": {
-					"reads": 12,
+					"reads": 13,
 					"writes": 1
 				},
 				"step": {
@@ -1216,12 +1216,12 @@
 		{
 			"buckets": {
 				"beginWhisper": {
-					"reads": 1,
-					"writes": 1
+					"reads": 2,
+					"writes": 2
 				},
 				"chat": {
-					"reads": 20,
-					"writes": 9
+					"reads": 21,
+					"writes": 10
 				},
 				"dispose": {
 					"reads": 0,
@@ -2321,7 +2321,7 @@
 				},
 				"beginWhisper": {
 					"reads": 0,
-					"writes": 1
+					"writes": 2
 				},
 				"blocking": {
 					"reads": 0,
@@ -2472,6 +2472,10 @@
 					"writes": 4
 				},
 				"panel:": {
+					"reads": 0,
+					"writes": 1
+				},
+				"panel:Academy": {
 					"reads": 0,
 					"writes": 1
 				},
@@ -4145,6 +4149,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -4197,9 +4205,13 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"letter": {
-					"reads": 2,
-					"writes": 3
+					"reads": 3,
+					"writes": 4
 				},
 				"letterPage": {
 					"reads": 3,
@@ -4219,9 +4231,17 @@
 		},
 		{
 			"buckets": {
-				"letter": {
-					"reads": 4,
+				"drawV1696GuildPanel": {
+					"reads": 1,
 					"writes": 1
+				},
+				"drawV1696GuildPanel#anon3": {
+					"reads": 1,
+					"writes": 0
+				},
+				"letter": {
+					"reads": 6,
+					"writes": 2
 				},
 				"letterPage": {
 					"reads": 3,
@@ -4642,7 +4662,7 @@
 					"writes": 0
 				},
 				"panel:Academy": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				},
 				"panel:Academy Matching": {
@@ -5471,7 +5491,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"panel:Academy": {
+				"mainPopupStart": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -7306,7 +7326,7 @@
 					"writes": 0
 				},
 				"exchange": {
-					"reads": 5,
+					"reads": 6,
 					"writes": 0
 				},
 				"executeAction": {
@@ -8389,6 +8409,12 @@
 			"fn": "activate",
 			"kind": "exact",
 			"ordinal": 1,
+			"pattern": "exchange-confirm"
+		},
+		{
+			"fn": "activate",
+			"kind": "exact",
+			"ordinal": 2,
 			"pattern": "exchange-confirm"
 		},
 		{
@@ -12985,7 +13011,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 286,
-		"routes": 873,
+		"routes": 874,
 		"sharedFields": 231
 	}
 }
