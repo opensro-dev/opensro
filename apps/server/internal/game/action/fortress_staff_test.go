@@ -30,23 +30,23 @@ func TestFortressHolderFlagsOutsideWar(t *testing.T) {
 	rt.Fortresses.Occupy(testDivision, id, guild)
 	for _, war := range []bool{false, true} {
 		rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, war)
-		frames := rt.FortressHolderFrames(testDivision, owner)
+		frames := rt.fortressHolderFramesFor(testDivision, entrantOf(owner))
 		want := fortressHolderFlags(id, 0)
 		if len(frames) != 1 || frames[0].Opcode != want.Opcode || !bytes.Equal(frames[0].Payload, want.Payload) {
 			t.Fatalf("war=%v flags=%+v", war, frames)
 		}
-		if frames := rt.FortressHolderFrames(testDivision, other); len(frames) != 0 {
+		if frames := rt.fortressHolderFramesFor(testDivision, entrantOf(other)); len(frames) != 0 {
 			t.Fatalf("guildless received %+v", frames)
 		}
 	}
 	enemy := int64(42)
 	other.GuildID = &enemy
 	rt.Fortresses.Capture(testDivision, id, enemy, 0)
-	if frames := rt.FortressHolderFrames(testDivision, owner); len(frames) != 0 {
+	if frames := rt.fortressHolderFramesFor(testDivision, entrantOf(owner)); len(frames) != 0 {
 		t.Fatalf("previous holder received %+v", frames)
 	}
 	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: enemy}}
-	if frames := rt.FortressHolderFrames(testDivision, other); len(frames) != 1 {
+	if frames := rt.fortressHolderFramesFor(testDivision, entrantOf(other)); len(frames) != 1 {
 		t.Fatalf("temporary holder missing flags %+v", frames)
 	}
 }

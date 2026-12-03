@@ -29,27 +29,10 @@ func fortressHolderFlags(id uint32, flags uint8) wire.Frame {
 
 /*
 ================
-FortressHolderFrames
-
-The reference server sends the holder flags on siege-world entry even outside war.
-================
-*/
-func (rt *Runtime) FortressHolderFrames(division string, c *enterworld.Character) []wire.Frame {
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	c = rt.characterSnapshot(division, c)
-	if c == nil {
-		return nil
-	}
-	return rt.fortressHolderFramesFor(division, entrantOf(c))
-}
-
-/*
-================
 fortressHolderFramesFor
 
-FortressHolderFrames for an entrant read by the caller, with the division
-lock held.
+The holder flags the reference server sends on siege-world entry, even
+outside the war, with the division lock held.
 ================
 */
 func (rt *Runtime) fortressHolderFramesFor(division string, entrant fortressEntrant) []wire.Frame {
