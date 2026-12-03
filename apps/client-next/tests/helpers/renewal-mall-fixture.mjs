@@ -341,7 +341,8 @@ export function view( mall, options = {} ) {
 		},
 		busy: options.busy ?? false,
 		wearable: options.wearable ?? browse.offers.map( () => true ),
-		searchFocused: options.searchFocused ?? false
+		searchFocused: options.searchFocused ?? false,
+		silkHistoryEnabled: options.silkHistoryEnabled ?? false
 	} );
 }
 

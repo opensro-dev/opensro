@@ -161,8 +161,9 @@ RenewalMallInput
 Everything the window reads, in one struct: the published layouts, the
 browsing state, the balances and character, the screen origin, the
 client's text table (the later client's strings fill the keys it
-lacks), whether an inventory change is in flight, and which offers on
-the page can be tried on (parallel to browse.offers).
+lacks), whether an inventory change is in flight, which offers on
+the page can be tried on (parallel to browse.offers), and whether
+the Experimental silk history option is on (#2269).
 ================
 */
 export interface RenewalMallInput {
@@ -184,6 +185,9 @@ export interface RenewalMallInput {
 	// Whether the search field has the keyboard focus: its prompt gives
 	// way to the caret.
 	readonly searchFocused: boolean;
+	// The Buying List's gate: the renderer owns the Experimental silk
+	// history option, as it does for the classic window's button 6.
+	readonly silkHistoryEnabled: boolean;
 }
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
@@ -522,9 +526,17 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		"item-mall-root:5",
 		browse.worn.length === 0
 	);
-	// The buying and receiving lists stay disabled, as the classic
-	// window's Buying List and Obtained List are born (6BC17E..6BC197).
-	button( control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" ), "item-mall-renewal-buy-list", true );
+	// The Buying List sends the classic window's own open action under
+	// the same Experimental silk-history gate (#2269): the classic
+	// button is born disabled (6BC17E..6BC197), and so is this one
+	// while the option is off. The Obtained List stays disabled: the
+	// classic window's is native-disabled, and no recorded item
+	// source exists for it (the silk history rows carry amounts).
+	button(
+		control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" ),
+		"item-mall-silk-open",
+		!input.silkHistoryEnabled
+	);
 	button( control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKRECIEVELIST_BTN04" ), "item-mall-renewal-receive-list", true );
 	for ( const c of [ "GDR_RENEWAL_ITEM_MALL_RIGHT_BTN01", "GDR_RENEWAL_ITEM_MALL_RIGHT_BTN02" ] ) {
 		const node = control( c );
@@ -537,7 +549,8 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		]
 	) {
 		const node = control( c );
-		label( copy( node.text ), at( node.rect ), MUTED, 1 );
+		const lit = c === "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" && input.silkHistoryEnabled;
+		label( copy( node.text ), at( node.rect ), lit ? node.fontColor : MUTED, 1 );
 	}
 
 	// My info, at the window's MyInfo section origin.

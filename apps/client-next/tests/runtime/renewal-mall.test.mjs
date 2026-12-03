@@ -669,7 +669,7 @@ test("the lists, buy silk and coupon stay disabled as the classic window's are",
 	const ops = view( renewalMall() );
 	for (
 		const id of [
-			"item-mall-renewal-buy-list",
+			"item-mall-silk-open",
 			"item-mall-renewal-receive-list",
 			"item-mall-renewal-211",
 			"item-mall-renewal-212"
@@ -677,6 +677,17 @@ test("the lists, buy silk and coupon stay disabled as the classic window's are",
 	) {
 		assert.equal( button( ops, id ).disabled, true, id );
 	}
+});
+
+test("the Buying List opens under the silk-history option; the Obtained List stays disabled", () => {
+	const mall = renewalMall();
+	const ops = view( mall, { silkHistoryEnabled: true } );
+	// The renewal button sends the classic window's own open action,
+	// so the page state and its inquiry stay the mall owner's (#2269).
+	assert.equal( button( ops, "item-mall-silk-open" ).disabled, false );
+	assert.equal( button( ops, "item-mall-renewal-receive-list" ).disabled, true );
+	mall.openSilk();
+	assert.equal( mall.read( state() ).silk.open, true );
 });
 
 test("an empty main page says so, and the admission lists every picture and frame part once", () => {
