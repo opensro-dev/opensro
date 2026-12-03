@@ -634,6 +634,9 @@ func newGameplayPlane(
 	siegeRuntime, err := siege.NewLane(siege.LaneConfig{
 		Division:   ownedShard.ID,
 		Fortresses: items.Fortresses,
+		Allied: func(holder, guildID int64) bool {
+			return unionAuthority.Allied(ownedShard.ID, holder, guildID)
+		},
 		GuildName: func(guildID int64) string {
 			guild, ok := deps.Guilds.GuildRecord(ownedShard.ID, guildID)
 			if !ok {
@@ -654,6 +657,7 @@ func newGameplayPlane(
 	items.FortressWindows = siegeRuntime.WarStart
 	items.FortressWarDates = siegeRuntime.WarDates
 	items.FortressList = siegeRuntime.FortressList
+	items.WarGuilds = siegeRuntime.WarGuilds
 
 	game := &gameplayPlane{
 		divisionID:    ownedShard.ID,

@@ -331,6 +331,60 @@ func TestFortressWarBeginsByClearingTheFortress(t *testing.T) {
 
 /*
 ================
+TestWarBeginSendsTheRegistryToTheKeptHolder
+
+At the war's beginning (five seconds in) the kept occupying guild hears
+the fortress list and the war-guild registry together: the registry
+changed hands' worth of meaning at the war's start, and a client still
+holding the login set would rate the attackers as defenders. Everyone
+else is sent to the town gate and hears neither.
+================
+*/
+func TestWarBeginSendsTheRegistryToTheKeptHolder(t *testing.T) {
+	rt, c, clock := fortressFixtureWithClock(t, testFieldFortGate)
+	jangan := uint32(0)
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, 7)
+	holder := int64(7)
+	c.GuildID = &holder
+	enterFortress(t, rt, c)
+	attacker := seatAtTheStone(t, rt, c, 90, "Attacker", 9)
+	heard := map[string][]byte{}
+	rt.PushCharacterFrames = func(_, name string, frames []wire.Frame) {
+		for _, frame := range frames {
+			if frame.Opcode == opFortressWarState && len(frame.Payload) > 0 {
+				heard[name] = append(heard[name], frame.Payload[0])
+			}
+		}
+	}
+	rt.PushDivisionPeerFrames = func(_, _ string, _ []wire.Frame) {}
+	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(fortress.Record) []byte { return []byte{0x10} }
+	now := clock.NowMs()
+	rt.FortressWarChanged(testDivision, now, true)
+	rt.advanceFortressPhases(now + fortressBeginDelayMs - 1)
+	if len(heard[c.Name]) != 0 {
+		t.Fatalf("the holder heard %x before the five-second wait", heard[c.Name])
+	}
+	rt.advanceFortressPhases(now + fortressBeginDelayMs)
+	if got := heard[c.Name]; len(got) != 2 || got[0] != 0 || got[1] != 0x10 {
+		t.Fatalf("the kept holder heard %x, want the list then the registry", got)
+	}
+	if c.World.PackedInstance == nil {
+		t.Fatal("the kept holder was sent away")
+	}
+	if len(heard[attacker.Name]) != 0 {
+		t.Fatalf("the attacker heard %x", heard[attacker.Name])
+	}
+	inField(t, rt, attacker, "the war's beginning")
+}
+
+/*
+================
 TestFortressWarEntryCapsAndCaptureWait
 
 The war-entry check, in the original's order: a guild that neither

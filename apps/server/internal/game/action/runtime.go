@@ -413,6 +413,11 @@ type Runtime struct {
 	// FortressList is the lane's subtype-0 fortress list for a guild,
 	// re-sent to the owning guild when its war begins.
 	FortressList func(guildID int64) []byte
+	// WarGuilds is the lane's subtype-0x10 registry of a fortress's
+	// defending side (siege.Lane.WarGuilds), sent with the list when a
+	// war begins and at every capture: the set changes at both moments,
+	// and a client holding the login set rates attackers as defenders.
+	WarGuilds func(record fortress.Record) []byte
 	// fortressPhases are the fortress worlds' scheduled war phases.
 	fortressPhasesMu sync.Mutex
 	fortressPhases   []fortressPhase
