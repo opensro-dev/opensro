@@ -56,7 +56,8 @@ import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { ledgerRoot } from "./publicationLedger.mjs";
 import { gitRootLines, gitWorkTreeIdentity, producedTreeLines, publishedTreeLines } from "./treeIdentity.mjs";
-import { extractedRoot, gameRoot, generatedRoot, publicRoot, rebuildRoot } from "../world/paths.mjs";
+import { extractedRoot, gameArchiveRoot, gameRoot, generatedRoot, nativeMusicRoot, publicRoot, rebuildRoot } from "../world/paths.mjs";
+import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
 
 const serverSourceRoot = path.resolve(
 	process.env.SRO_SERVER_SOURCE_ROOT ??
@@ -206,9 +207,16 @@ const FINGERPRINT_ROOTS = [
 		absolutePath: path.join( rebuildRoot, "docs", "pet-expansion", "assets" ),
 		source: true
 	},
-	// Named by the record its producer (the variant build) writes last; a
-	// tree without one (a plain local extraction) is walked.
+	// The overlay laid over the archives: named by the record its producer
+	// (the variant build) writes last; a game root's own overlay is walked.
 	{ label: "extracted", absolutePath: extractedRoot, produced: true },
+	// The archives the game tree reads in place, and the native client's
+	// converted music a variant's music lookup falls back to.
+	...GAME_ARCHIVES.map( name => ({
+		label: `archive-${name.toLowerCase()}`,
+		absolutePath: path.join( gameArchiveRoot, `${name}${ARCHIVE_SUFFIX}` )
+	}) ),
+	{ label: "native-music", absolutePath: nativeMusicRoot },
 	{ label: "client-executable", absolutePath: path.join( gameRoot, "SRO_Client.exe" ) },
 	// The effects builder checks the archive itself against its evidence.
 	{ label: "particle-archive", absolutePath: path.join( gameRoot, "Particles.pk2" ) },
@@ -265,6 +273,8 @@ const FINGERPRINT_ROOTS = [
 // the NPC lane's roster export runs (serverRosterRoots).
 const DATA_ROOT_LABELS = new Set( [
 	"extracted",
+	...GAME_ARCHIVES.map( name => `archive-${name.toLowerCase()}` ),
+	"native-music",
 	"client-executable",
 	"particle-archive",
 	"rebuild-assets",

@@ -42,7 +42,7 @@ from core.sro_paths import GAME_ROOT
 
 MUSIC_ARCHIVE = "Music.pk2"
 # The folder under the game root's extracted/ the audio publisher reads
-# (resourceIo.mjs musicSourceRoot).
+# (paths.mjs musicSourceRoots).
 MUSIC_FOLDER = Path("extracted") / "Music_mp3"
 MUSIC_SUFFIX = ".mp3"
 SOURCE_SUFFIX = ".ogg"

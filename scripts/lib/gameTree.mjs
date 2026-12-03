@@ -50,7 +50,7 @@ export const GAME_ARCHIVES = Object.freeze( [ "Media", "Data", "Map", "Particles
 // The server's tables and the client's resource lists, as game folders.
 export const TEXTDATA_FOLDER = "Media/server_dep/silkroad/textdata";
 export const RESINFO_FOLDER = "Media/resinfo";
-const ARCHIVE_SUFFIX = ".pk2";
+export const ARCHIVE_SUFFIX = ".pk2";
 const SEPARATOR = "/";
 const ARCHIVE_BY_FOLDED = new Map( GAME_ARCHIVES.map( name => [ foldAscii( name ), name ] ) );
 const BACKSLASHES = /\\/g;
@@ -62,7 +62,7 @@ const MISSING_DIGEST = "missing";
 /** @type {ReturnType<typeof createGameTree> | null} */
 let buildTree = null;
 
-// The extracted tree's folder for an archive (prepare_client_resources).
+// The overlay's folder for an archive's files (a variant's own, the imports).
 export const EXTRACTED_LAYOUT = archive => `${archive}_extracted`;
 
 /*

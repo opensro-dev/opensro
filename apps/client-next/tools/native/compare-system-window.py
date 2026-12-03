@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from sro_paths import EXTRACTED_ROOT
+from core import game_tree
 
 CLIENT_ROOT = Path(__file__).resolve().parents[2]
 RETAIL_CAPTURE = CLIENT_ROOT / "tests/fixtures/native/native-system-retail.png"
@@ -35,7 +35,7 @@ WINDOW_WIDTH = 214
 WINDOW_HEIGHT = 212
 
 # The corner textures and their x offset inside the window.
-FRAME_FOLDER = EXTRACTED_ROOT / "Media_extracted/interface/frame"
+FRAME_FOLDER = "Media/interface/frame"
 CORNERS = (("left_up", 0), ("right_up", 174))
 DDJ_HEADER_BYTES = 20
 
@@ -54,8 +54,9 @@ is transparent.
 """
 def corner_mask() -> Image.Image:
 	mask = Image.new("L", (WINDOW_WIDTH, WINDOW_HEIGHT), 255)
-	for name, x in CORNERS:
-		data = (FRAME_FOLDER / f"mframe_wnd_{name}.ddj").read_bytes()
+	with game_tree.build_game_tree() as tree:
+		corners = [(tree.read(f"{FRAME_FOLDER}/mframe_wnd_{name}.ddj"), x) for name, x in CORNERS]
+	for data, x in corners:
 		texture = Image.open(BytesIO(data[DDJ_HEADER_BYTES:])).convert("RGBA")
 		mask.paste(texture.getchannel("A"), (x, 0))
 	return mask

@@ -78,7 +78,7 @@ export const gameArchiveRoot = resolveGameArchiveRoot( gameRoot );
 // The client's music as MP3 (prepare_client_music.py), the one client
 // input the build does not read from an archive: the native client's
 // tracks, and a variant's own laid over them (area_music.py).
-const MUSIC_FOLDER = "Music_mp3";
+export const MUSIC_FOLDER = "Music_mp3";
 export const nativeMusicRoot = path.join( gameArchiveRoot, "extracted", MUSIC_FOLDER );
 export const musicSourceRoots = [ ...new Set( [ path.join( extractedRoot, MUSIC_FOLDER ), nativeMusicRoot ] ) ];
 

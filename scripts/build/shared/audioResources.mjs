@@ -13,11 +13,11 @@ All copies use the shared public-tree writer.
 import { copyIntoPublicTree, publishGameFile } from "./publicWrite.mjs";
 import { copyFile, mkdir, readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
+import { extractedRoot, MUSIC_FOLDER, musicSourceRoots } from "../world/paths.mjs";
 
 import {
 	audioPublicRoot,
 	DATA_FOLDER,
-	musicSourceRoot,
 	normalizeAssetPath,
 	readGameText,
 	RESINFO_FOLDER,
@@ -30,6 +30,7 @@ import {
 } from "./resourceIo.mjs";
 import { iterateTextDataLines } from "./textDataIo.mjs";
 import { buildGameTree } from "../../lib/gameTree.mjs";
+import { compareText } from "./textOrder.mjs";
 
 const effectEnvSndPath = `${TEXTDATA_FOLDER}/effectenvsnd.txt`;
 const effectSoundPath = `${TEXTDATA_FOLDER}/effectsound.txt`;
@@ -39,6 +40,8 @@ const regionInfoPath = `${TEXTDATA_FOLDER}/regioninfo.txt`;
 // resinfo copy's skilleffectset sound set is a strict subset (measured
 // 2026-07-29: 35 unique wavs, all also present among textdata's 169).
 const skillEffectPath = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+// The converted music's file type (prepare_client_music.py MUSIC_SUFFIX).
+const MUSIC_SUFFIX = ".mp3";
 /*
 ================
 buildAudioResources
@@ -79,31 +82,57 @@ export async function buildAudioResources() {
 }
 /*
 ================
+musicTracks
+
+The converted tracks by file name, from every music folder in order
+(paths.mjs musicSourceRoots: a variant's own tracks first, then the
+native client's): the first folder that holds a name supplies it.
+================
+*/
+async function musicTracks() {
+	const tracks = new Map();
+	for ( const root of musicSourceRoots ) {
+		const entries = await readdir( root, { withFileTypes: true } ).catch( () => [] );
+		for ( const entry of entries.filter( isMusicFile ) ) {
+			if ( !tracks.has( entry.name ) ) tracks.set( entry.name, path.join( root, entry.name ) );
+		}
+	}
+	return [ ...tracks ].sort( ( [a], [b] ) => compareText( a, b ) );
+}
+
+/*
+================
+isMusicFile
+================
+*/
+function isMusicFile( entry ) {
+	return entry.isFile() && path.extname( entry.name ).toLowerCase() === MUSIC_SUFFIX;
+}
+
+/*
+================
 buildAudioCatalog
+
+Each track is named as the game root's music folder holds it
+(extracted/Music_mp3/<name>), wherever the layered lookup found it.
 ================
 */
 async function buildAudioCatalog() {
 	const musicPublicRoot = path.join( audioPublicRoot, "music" );
 	await mkdir( musicPublicRoot, { recursive: true } );
+	const musicFolder = path.join( extractedRoot, MUSIC_FOLDER );
 
 	const musicByName = {};
 	const musicByOriginalName = {};
-	const entries = await readdir( musicSourceRoot, { withFileTypes: true } );
-
-	for ( const entry of entries ) {
-		if ( !entry.isFile() || path.extname( entry.name ).toLowerCase() !== ".mp3" ) {
-			continue;
-		}
-
-		const source = path.join( musicSourceRoot, entry.name );
-		const target = path.join( musicPublicRoot, entry.name );
+	for ( const [name, source] of await musicTracks() ) {
+		const target = path.join( musicPublicRoot, name );
 		await copyIntoPublicTree( source, target );
 
-		const normalizedMp3 = normalizeAudioFileName( entry.name );
+		const normalizedMp3 = normalizeAudioFileName( name );
 		const normalizedOgg = normalizedMp3.replace( /\.mp3$/, ".ogg" );
-		const publicPath = `/assets/audio/music/${entry.name}`;
+		const publicPath = `/assets/audio/music/${name}`;
 		const track = {
-			sourcePath: toGameRelative( source ),
+			sourcePath: toGameRelative( path.join( musicFolder, name ) ),
 			publicPath,
 			kind: "music",
 			codec: "mp3",
@@ -116,7 +145,7 @@ async function buildAudioCatalog() {
 	}
 
 	return {
-		sourcePath: toGameRelative( musicSourceRoot ),
+		sourcePath: toGameRelative( musicFolder ),
 		musicByName,
 		musicByOriginalName
 	};

@@ -25,19 +25,21 @@ which owns four things:
 
 ===========================================================================
 """
+import functools
 import hashlib
 import json
 
 from core.native_texture import ddj_payload, write_png
 from core.atomic_write import write_atomically
-from core.sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT, build_state_path
+from core import game_tree
+from core.sro_paths import PUBLIC_ROOT, build_state_path
 
 # The v1.696 art root, and the v1.150 tree a twin resolves to (the
 # client's RES_LAYOUT_IMAGE_ROOT and RES_LAYOUT_V1696_IMAGE_ROOT).
 IMAGE_ROOT = "assets/images/v1696"
 V1150_IMAGE_ROOT = "assets/images/Media_extracted"
-# The v1.150 Media.pk2 extraction below sro_paths.EXTRACTED_ROOT.
-V1150_MEDIA = "Media_extracted"
+# The v1.150 archive the shared interface art is compared in.
+V1150_MEDIA = "Media"
 # Archive path separators: authored paths may use either.
 WINDOWS_SEPARATOR = "\\"
 ARCHIVE_SEPARATOR = "/"
@@ -91,18 +93,28 @@ def v1150_image(entry):
 
 
 # ================
+# build_tree
+#
+# The build's game tree, opened once for every is_twin a run asks.
+# ================
+@functools.cache
+def build_tree():
+	return game_tree.build_game_tree()
+
+
+# ================
 # is_twin
 #
-# True when v1.150's extracted DDJ holds these exact bytes and the build
+# True when v1.150's Media.pk2 holds these exact bytes and the build
 # already publishes its PNG, so the v1.150 file can stand in.
 # ================
-def is_twin(entry, data, extracted_root=None, public_root=None):
-	extracted = (EXTRACTED_ROOT if extracted_root is None else extracted_root) / V1150_MEDIA / entry
+def is_twin(entry, data, tree=None, public_root=None):
 	published = (PUBLIC_ROOT if public_root is None else public_root) / v1150_image(entry).lstrip("/")
-	try:
-		return published.is_file() and extracted.stat().st_size == len(data) and extracted.read_bytes() == data
-	except OSError:
+	if not published.is_file():
 		return False
+	game_path = f"{V1150_MEDIA}/{entry}"
+	native = build_tree() if tree is None else tree
+	return native.exists(game_path) and native.read(game_path) == data
 
 
 # ================

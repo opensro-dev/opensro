@@ -19,22 +19,27 @@ before anything is read; a missing or changed archive fails the build,
 
 into <variant root>/extracted/:
 
-	Media_extracted, Particles_extracted, Music_mp3
-		hard links to the native files (copies where links are refused);
-		Particles_extracted also gains the VSRO effect files the native lacks.
+only the files the variant adds or changes, in the extracted layout
+(<Archive>_extracted); the native files stay in the archives, and the
+build reads the variant as that overlay over them (game_tree.py):
+
+	Particles_extracted
+		the VSRO effect files the native lacks.
+	Music_mp3
+		the VSRO tracks the city's areas name (area_music.py).
 	Map_extracted
-		native files, plus the city's 36 regions with their ground-tile ids
+		the city's 36 regions with their ground-tile ids
 		remapped where the VSRO catalog disagrees with the native one,
 		plus tile2d.ifo / object.ifo merged (the native row wins; a VSRO row
 		fills a native placeholder or a new id), the new tile textures, and
 		the VSRO environment.ifo (a superset; see ENVIRONMENT_NOTE).
 	Data_extracted
-		native files, plus every VSRO Data.pk2 file the native tree lacks
+		every VSRO Data.pk2 file the native tree lacks
 		(the city's buildings and their materials and textures), the city's
 		navmesh, and navmesh/mapinfo.mfo with the city's bits set.
 
-No native file is ever overwritten or changed: a link is never written
-through, and a VSRO file is added only where no native file of that name
+No native file is ever overwritten or changed: the archives are only
+read, and a VSRO file is added only where no native file of that name
 exists, except source-authored overview tiles covering imported regions.
 A rerun with the same code, flags and sources over an untouched tree is
 skipped (variant_stamp.py); --force rebuilds anyway. Below that, each
@@ -51,6 +56,7 @@ Build the variant with its own generated tree:
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 
 # The steps are functions of their own modules, called by the runner: no
@@ -72,7 +78,6 @@ from variant import variant_stamp
 from variant import variant_steps
 from core import build_progress
 from core import extraction_lock
-from variant import variant_reuse
 from core.build_parallelism import build_jobs
 from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT
@@ -105,11 +110,9 @@ PORT_STOCK_FLAG = "SRO_ALEXANDRIA_PORT_STOCK"
 # clear_content
 #
 # A build lays the variant's content down from nothing. The steps below
-# only add (link_tree skips a target that exists, add_missing_files fills
-# what the native tree lacks), so over last release's tree a re-extracted
-# native file would keep its old bytes and a file the sources dropped
-# would never leave (ops #368 review, 2026-11-16). Removing a hard link
-# leaves the native file it names alone. The build state beside the tree
+# only add (add_missing_files fills what the native tree lacks), so over
+# last release's tree a file the sources dropped would never leave (ops
+# #368 review, 2026-11-16). The build state beside the tree
 # (.state: the settle ledger, the asset caches) and the generated tree
 # stay: settle gives each file whose bytes come back the same its old time
 # (variant_settle.py), so the caches downstream still hit.
@@ -118,9 +121,8 @@ def clear_content(variant, native):
 	out = variant / "extracted"
 	if out.resolve() == Path(native).resolve() or Path(native).resolve() in out.resolve().parents:
 		raise SystemExit(f"{out} is inside the native extraction; refusing to clear it")
-	# Moved aside, not deleted: base takes each unchanged file back
-	# (variant_reuse.py, #4337).
-	variant_reuse.stash_tree(variant, out.name)
+	if out.is_dir():
+		shutil.rmtree(out)
 	for name in (VARIANT_MANIFEST,) + LINKED_FILES:
 		(variant / name).unlink(missing_ok=True)
 	return out
@@ -404,7 +406,6 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		"skills": got["skills"],
 		"skillEffects": got["skill-effects"],
 		"itemGlow": got["item-glow"],
-		"linked": base["linked"],
 		"note": ENVIRONMENT_NOTE
 	}
 	# Absent while nothing was imported, so an off manifest stays byte-for-byte.
@@ -529,10 +530,11 @@ def stamped_build(args, vsro_root, imported, variant):
 	# SRO_GAME_ROOT lost the game root resolves beside the checkout,
 	# whose extracted/ is not there, and the rebuild would clear a
 	# finished tree to build over the empty place (#5187).
-	if not EXTRACTED_ROOT.is_dir():
+	missing = [name for name in game_tree.GAME_ARCHIVES if not (GAME_ROOT / f"{name}{game_tree.ARCHIVE_SUFFIX}").is_file()]
+	if missing:
 		raise SystemExit(
-			f"the native extraction {EXTRACTED_ROOT} is not a folder; the game root resolved to {GAME_ROOT} "
-			"- set SRO_GAME_ROOT to the folder holding the v1.150 client and its extracted/"
+			f"the game root {GAME_ROOT} lacks {missing[0]}{game_tree.ARCHIVE_SUFFIX}; "
+			"set SRO_GAME_ROOT to the folder holding the v1.150 client"
 		)
 	log(f"rebuilding: {', '.join(stale[:8])}{' ...' if len(stale) > 8 else ''}")
 	variant_stamp.clear_stamp(variant)

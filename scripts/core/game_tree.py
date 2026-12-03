@@ -101,7 +101,7 @@ class NoArchive:
 # ================
 # extracted_layout
 #
-# The extracted tree's folder for an archive (prepare_client_resources).
+# The overlay's folder for an archive's files (a variant's own, the imports).
 # ================
 def extracted_layout(archive):
 	return f"{archive}_extracted"
