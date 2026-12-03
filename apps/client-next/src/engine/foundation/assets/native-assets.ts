@@ -14,7 +14,7 @@ or stylesheet that references any other asset URL.
 */
 import type { WorldCursor } from "../ui/world-cursor";
 
-import { nativeImage } from "./native-image-path";
+import { nativeImage } from "./native-image-path.ts";
 
 const BOOT_IMAGES = "Media/interface/";
 

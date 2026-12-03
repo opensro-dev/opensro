@@ -894,14 +894,8 @@ export function createTitleUi(
 							const rect: UiRect = [ list[0], list[1] + i * 20, selectedLater ? list[2] : 204, 20 ],
 								id = "server:" + server.id;
 							if ( input.draft === server.id || input.hover === id ) {
-								image(
-									nativeImage(
-										"Media/interface/outer/server_" +
-											(input.draft === server.id ? "select" : "rollover") + ".ddj"
-									),
-									rect,
-									a
-								);
+								const face = input.draft === server.id ? "select" : "rollover";
+								image( nativeImage( "Media/interface/outer/server_" + face + ".ddj" ), rect, a );
 							}
 							if ( serverList ) {
 								controls.push( {
