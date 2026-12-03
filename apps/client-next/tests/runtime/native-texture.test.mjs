@@ -186,6 +186,28 @@ test("native admission rejects malformed headers, trailing bytes and incomplete 
 	assert.equal( decodeNativeTexture( padded.subarray( 5 ) ).format, "bc1-rgba-unorm" );
 });
 
+/*
+================
+singleLevel
+
+A one-level NTX resource of any extent, its level zero-filled.
+================
+*/
+function singleLevel( format, width, height, levelBytes ) {
+	const bytes = new Uint8Array( 20 + levelBytes );
+	const header = new DataView( bytes.buffer );
+	[ 0x3158544e, width, height, format, 1 ].forEach( ( value, index ) => header.setUint32( index * 4, value, true ) );
+	return bytes;
+}
+
+test("BGRA admits any rectangle and a block format whole blocks or a power of two", () => {
+	const BGRA = 21, BC1_BLOCK = 8;
+	assert.equal( decodeNativeTexture( singleLevel( BGRA, 300, 7, 300 * 7 * 4 ) ).width, 300 );
+	assert.equal( decodeNativeTexture( singleLevel( DXT1, 12, 8, 3 * 2 * BC1_BLOCK ) ).width, 12 );
+	assert.equal( decodeNativeTexture( singleLevel( DXT1, 2, 1, BC1_BLOCK ) ).width, 2 );
+	assert.throws( () => decodeNativeTexture( singleLevel( DXT1, 6, 4, 2 * BC1_BLOCK ) ), /dimensions/ );
+});
+
 test("all BC formats upload original mip blocks and retire the allocation exactly once", t => {
 	const fixture = recordingDevice( t );
 	for ( const format of [ DXT1, DXT3, DXT5 ] ) {
