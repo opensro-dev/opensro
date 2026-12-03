@@ -143,7 +143,7 @@ const VIEWER_LOOK_CATALOGUES: readonly string[] = [
 viewerCatalogueDemand
 
 The demand list a viewer presentation is built with, by subject kind
-(runtime.ts startViewerRuntime). The world client passes no demand and
+(viewer-runtime.ts startViewerRuntime). The world client passes no demand and
 admits the full published set.
 ================
 */

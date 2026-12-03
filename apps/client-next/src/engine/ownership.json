@@ -2,11 +2,20 @@
   "version": 1,
   "root": "src/engine/runtime/runtime.ts",
   "bootstrap": "src/bootstrap.ts",
+  "viewer": {
+    "bootstrap": "src/viewer.ts",
+    "root": "src/engine/runtime/viewer-runtime.ts",
+    "composes": [
+      "src/engine/runtime/random/random.ts",
+      "src/engine/runtime/assets/assets.ts",
+      "src/engine/runtime/renderer/renderer.ts",
+      "src/engine/runtime/characters/characters.ts"
+    ]
+  },
   "modules": {
     "src/engine/runtime/ui/frame/frame.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/debug-console.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/pet-training/pet-training.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
-    "src/engine/runtime/ui/hud/debug-console.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/reverse-return-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-summon-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-recall-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -213,7 +222,7 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/inventory/gacha/gacha.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts",
     "src/engine/runtime/simulation/worker/session/world/gameplay/inventory/magic-option/magic-option.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts",
     "src/engine/runtime/random/random.ts": "src/engine/runtime/runtime.ts",
-    "src/engine/runtime/viewer/viewer.ts": "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/viewer/viewer.ts": "src/engine/runtime/viewer-runtime.ts",
     "src/engine/runtime/renderer/weather/weather.ts": "src/engine/runtime/renderer/world/world.ts",
     "src/engine/runtime/ui/guide/resources.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/characters/pose-presentation.ts": "src/engine/runtime/characters/characters.ts",
@@ -249,7 +258,8 @@
     "src/engine/runtime/ui/hud/map-cave-page.ts": "src/engine/runtime/ui/hud/world-map.ts",
     "src/engine/runtime/ui/hud/reverse-map-buttons.ts": "src/engine/runtime/ui/hud/world-map.ts",
     "src/engine/runtime/ui/hud/unique-nests.ts": "src/engine/runtime/ui/hud/world-map.ts",
-    "src/engine/runtime/ui/hud/companion-potions.ts": "src/engine/runtime/ui/ui.ts"
+    "src/engine/runtime/ui/hud/companion-potions.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
     "src/engine/runtime/ui/hud/market-hud.ts": "src/engine/runtime/ui/ui.ts",

@@ -34,8 +34,15 @@ export function verifyOwnership( base = root ) {
 	const sourcePath = value =>
 		typeof value === "string" && value.startsWith( "src/" ) && !value.includes( "\\" ) &&
 		path.posix.normalize( value ) === value && model.files.has( value );
+	// The viewer page's declared second composition root (docs/guides/VIEWER.md):
+	// its own entry and root, which may compose only the named children of the
+	// game's root, so the page never loads the game's session, UI or input.
+	const viewer = m.viewer;
+	const viewerValid = viewer === undefined || record( viewer ) && sourcePath( viewer.bootstrap ) &&
+			sourcePath( viewer.root ) && Array.isArray( viewer.composes ) && viewer.composes.every( sourcePath );
+	const entry = file => file === m.bootstrap || file === viewer?.bootstrap;
 	if (
-		!record( m ) || !sourcePath( m.root ) || !sourcePath( m.bootstrap ) ||
+		!record( m ) || !sourcePath( m.root ) || !sourcePath( m.bootstrap ) || !viewerValid ||
 		![ "modules", "internals", "workers" ].every( key => record( m[key] ) ) ||
 		m.contracts !== undefined && !record( m.contracts )
 	) {
@@ -53,9 +60,14 @@ export function verifyOwnership( base = root ) {
 	if ( m.version !== 1 || m.root === m.bootstrap || m.modules[m.root] !== m.bootstrap ) {
 		issues.push( "Invalid ownership root" );
 	}
+	if (
+		viewer && (m.modules[viewer.root] !== viewer.bootstrap || viewer.composes.some( c => m.modules[c] !== m.root ))
+	) {
+		issues.push( "Invalid viewer root" );
+	}
 	const common = f => f.startsWith( "src/engine/contracts/" ) || f.startsWith( "src/engine/foundation/" );
 	for ( const file of model.files.keys() ) {
-		const classes = Number( file === m.bootstrap ) + Number( common( file ) ) +
+		const classes = Number( entry( file ) ) + Number( common( file ) ) +
 			[ "modules", "internals", "contracts" ].filter( key => Object.hasOwn( m[key], file ) ).length;
 		if ( classes > 1 ) issues.push( `Conflicting ownership classifications: ${file}` );
 	}
@@ -68,8 +80,10 @@ export function verifyOwnership( base = root ) {
 		if ( m.modules[file] !== owner ) issues.push( `Worker ownership mismatch: ${file}` );
 	}
 	for ( const [file, owner] of Object.entries( m.modules ) ) {
-		if ( owner === m.bootstrap && file !== m.root ) issues.push( `Extra ownership root: ${file}` );
-		if ( owner !== m.bootstrap && !m.modules[owner] ) {
+		if ( owner === m.bootstrap && file !== m.root || owner === viewer?.bootstrap && file !== viewer.root ) {
+			issues.push( `Extra ownership root: ${file}` );
+		}
+		if ( !entry( owner ) && !m.modules[owner] ) {
 			issues.push( `Undeclared owner: ${owner}` );
 		}
 		let p = file, ancestors = new Set();
@@ -87,7 +101,7 @@ export function verifyOwnership( base = root ) {
 			issues.push( `${file}: ${ts.flattenDiagnosticMessageText( diagnostic.messageText, " " )}` );
 		}
 		if (
-			file !== m.bootstrap && !common( file ) && !m.modules[file] && !m.internals[file] && !m.contracts?.[file]
+			!entry( file ) && !common( file ) && !m.modules[file] && !m.internals[file] && !m.contracts?.[file]
 		) {
 			issues.push( `Unclassified source: ${file}` );
 		}
@@ -142,7 +156,7 @@ export function verifyOwnership( base = root ) {
 				issues.push( `${file}: unresolved or external dependency ${edge.specifier}` );
 				continue;
 			}
-			const allowed = common( target ) ||
+			const allowed = common( target ) || file === viewer?.root && viewer.composes.includes( target ) ||
 				m.modules[target] === file && (!m.workers[target] || edge.kind === "worker") ||
 				m.internals[target] === file || m.internals[file] && m.internals[file] === m.internals[target] ||
 				edge.typeOnly && m.contracts?.[target] &&

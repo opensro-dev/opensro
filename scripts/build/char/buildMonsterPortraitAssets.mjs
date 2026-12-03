@@ -84,7 +84,7 @@ const CACHE_FILES = new Set( [ INDEX_NAME, path.basename( RENDERER_CLOSURE ), pa
 // The viewport of one still's page.
 const STILL_VIEWPORT = { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE };
 // The viewer page's own files, keyed beside its code closure.
-const VIEWER_PAGE_FILES = [ "src/bootstrap.ts", "viewer.html" ];
+const VIEWER_PAGE_FILES = [ "src/viewer.ts", "viewer.html" ];
 const VIEWER_MANIFESTS = [
 	"assets/char/roster.json",
 	"assets/npc/manifest.json",

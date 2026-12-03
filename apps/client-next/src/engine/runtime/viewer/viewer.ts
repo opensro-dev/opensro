@@ -3,7 +3,7 @@
 
 viewer.ts - the 3D viewer: one model drawn alone, with no session
 
-Port-only, not native (docs/guides/VIEWER.md). runtime.ts startViewerRuntime
+Port-only, not native (docs/guides/VIEWER.md). viewer-runtime.ts startViewerRuntime
 creates the owners (assets, renderer, character presentation) and calls
 frame() once per animation frame; this module decides what each frame
 shows and reports the outcome. The model is one entity fed through the
