@@ -12,6 +12,7 @@ not refuse them: each main runs against an empty VSRO root and returns.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from core import pin_file
 import contextlib
 import io
@@ -42,7 +43,7 @@ class FlagOffMainTests(unittest.TestCase):
 		base = Path(self.root.name)
 		self.vsro, self.native = base / "vsro", base / "native"
 		self.vsro.mkdir()
-		self.native.mkdir()
+		pk2_fixture.native_client(self.native, {})
 		self.output = base / "output"
 		self.env = mock.patch.dict(os.environ, {flag: "" for flag in FLAGS})
 		self.env.start()

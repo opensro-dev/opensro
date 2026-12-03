@@ -4,6 +4,7 @@ test_constantinople_import.py - the Constantinople fortress import's rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -204,7 +205,7 @@ class FakeClosure:
 	def __init__(self):
 		self.seeds = None
 
-	def __call__(self, seeds, archives, native, output):
+	def __call__(self, seeds, archives, variant):
 		self.seeds = set(seeds)
 		return {"files": [], "missingSounds": [], "missingEffects": []}
 
@@ -215,9 +216,19 @@ class FakeClosure:
 # A native extracted root, a variant output root and a v1.696 source
 # root in tmp, small but complete. Returns (native, output, source).
 # ================
+# lay_native
+#
+# One native textdata table, as the native client's archive holds it.
+# ================
+def lay_native(files, name, rows):
+	files[pk2_fixture.text_path(name)] = utf16(rows)
+
+
+# ================
 def build_trees(base):
 	native, output, source = base / "native", base / "output", base / "source"
-	text = ct.TEXT_ROOT
+	text = pk2_fixture.VARIANT_TEXT
+	native_files = {}
 	write_table(output / text, "characterdata.txt", [["characterdata_5000.txt"]])
 	write_table(output / text, "characterdata_5000.txt", [
 		native_character(100, "MOB_NATIVE_TEST"),
@@ -287,7 +298,8 @@ def build_trees(base):
 	data_files["navmesh/objectstring.ifo"] = ("\r\n".join(zone_lines()) + "\r\n").encode("latin1")
 	(source / "Data.pk2").write_bytes(map_archive(data_files))
 	(source / "Particles.pk2").write_bytes(map_archive({}))
-	native.mkdir(parents=True)
+	pk2_fixture.native_client(native, {})
+	pk2_fixture.native_client(native, native_files)
 	return native, output, source
 
 
@@ -305,7 +317,7 @@ class ConstantinopleImportTest(unittest.TestCase):
 	def test_on_then_off(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source = build_trees(Path(tmp))
-			text = output / ct.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			closure = FakeClosure()
 			with mock.patch.dict(os.environ, {ct.FLAG: "1"}):
 				summary = ct.add_constantinople(native, output, source, closure)

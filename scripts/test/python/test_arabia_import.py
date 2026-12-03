@@ -4,7 +4,9 @@ test_arabia_import.py - the Arabia import's admission and build rules.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
+from content import later_sectors
 from content import later_tables
 import json
 import os
@@ -16,6 +18,7 @@ from unittest import mock
 from content import arabia_gates
 from content import arabia_gates as gates
 from content import arabia_import as arabia
+from content import arabia_people
 from content import arabia_quest_items as quest_items
 from content import arabia_quest_tables as quest_tables
 from cap110 import cap110_item_import
@@ -324,24 +327,32 @@ def data_archive_nested(files):
 # the AINavData) stands in the source either way, so a plain build
 # proves the presence-only staging posture.
 # ================
+# lay_native
+#
+# One native textdata table, as the native client's archive holds it.
+# ================
+def lay_native(files, name, rows):
+	files[pk2_fixture.text_path(name)] = utf16(rows)
+
+
+# ================
 def build_trees(base, hideout=False):
 	native, output, source = base / "native", base / "output", base / "source"
-	text = arabia.TEXT_ROOT
+	text = pk2_fixture.VARIANT_TEXT
+	native_files = {}
 	native_buildings = [["1", "2094", "STORE_CH_GATE"] + ["0"] * 38 + ["25000", "0", "1254", "-6", "1374"] + ["0"] * 12]
-	write_table(native / text, "teleportbuilding.txt", native_buildings)
-	write_table(native / text, "teleportdata.txt", NATIVE_GATE_DATA)
-	write_table(native / text, "textdataname.txt", [
+	lay_native(native_files, "teleportbuilding.txt", native_buildings)
+	lay_native(native_files, "teleportdata.txt", NATIVE_GATE_DATA)
+	lay_native(native_files, "textdataname.txt", [
 		["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""],
 		["1", "SN_NPC_NATIVE_NAMED", "x", "", "", "Native Named", "", "", "", "", ""],
 	])
 	# The quest item's drop model and icon, native-held (the item
 	# closure copies native files first).
-	(native / "Data_extracted" / "res" / "item").mkdir(parents=True)
-	(native / "Data_extracted" / "res" / "item" / "quest_drop.bsr").write_bytes(b"drop")
-	(native / "Media_extracted" / "icon").mkdir(parents=True)
-	(native / "Media_extracted" / "icon" / "item_quest.ddj").write_bytes(b"icon")
-	write_table(native / text, "textquest.txt", [["1", "SN_NATIVE_QUEST", "x", "", "", "", "", "", "Quest", "", ""]])
-	write_table(native / text, "npcchat.txt", [["1", "NPC_NATIVE_NAMED", "SN_NATIVE_CHAT", "0"]])
+	native_files["Data/res/item/quest_drop.bsr"] = b"drop"
+	native_files["Media/icon/item_quest.ddj"] = b"icon"
+	lay_native(native_files, "textquest.txt", [["1", "SN_NATIVE_QUEST", "x", "", "", "", "", "", "Quest", "", ""]])
+	lay_native(native_files, "npcchat.txt", [["1", "NPC_NATIVE_NAMED", "SN_NATIVE_CHAT", "0"]])
 
 	native_char = ["0"] * 120
 	native_char[0], native_char[1], native_char[2] = "1", "100", "MOB_NATIVE_TEST"
@@ -500,6 +511,7 @@ def build_trees(base, hideout=False):
 		nests_data["worlds"]["113"] = {"CodeName": "GROUP_ARABIA_FIELD_02_BOSS", "Type": 0, "Regions": [32793]}
 	nests = base / "nests.json"
 	nests.write_text(json.dumps(nests_data))
+	pk2_fixture.native_client(native, native_files)
 	return native, output, source, nests
 
 
@@ -522,7 +534,7 @@ class ArabiaImportTest(unittest.TestCase):
 	def test_on_then_off(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source, nests = build_trees(Path(tmp))
-			text = output / arabia.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			closure = FakeClosure()
 			with mock.patch.dict(os.environ, {arabia.FLAG: "1"}), \
 					mock.patch.object(cap110_item_import, "resource_dependencies",
@@ -632,9 +644,9 @@ class ArabiaImportTest(unittest.TestCase):
 			# unpatched navmesh failed Baghdad ("Missing navigation BSR").
 			self.assertEqual(summary["objectRemap"], {str(TOWN_OBJECT): MOVED_OBJECT})
 			town_x, town_y = TOWN_REGION & 0xFF, (TOWN_REGION >> 8) & 0xFF
-			self.assertEqual(skytemple_import.o2_object_ids(
+			self.assertEqual(later_sectors.o2_object_ids(
 				(output / "Map_extracted" / str(town_y) / f"{town_x}.o2").read_bytes()), {MOVED_OBJECT})
-			self.assertEqual(skytemple_import.nvm_object_ids(
+			self.assertEqual(later_sectors.nvm_object_ids(
 				(output / "Data_extracted" / "navmesh" / f"nv_{TOWN_REGION:04x}.nvm").read_bytes()), {MOVED_OBJECT})
 			names = {row[1] for row in read_rows(text / "textdataname.txt") if len(row) > 1}
 			self.assertIn("SN_MOB_AR_TEST", names)
@@ -740,7 +752,7 @@ class ArabiaImportTest(unittest.TestCase):
 	def test_earlier_layer_name_row_survives_the_strip(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source, nests = build_trees(Path(tmp))
-			text = output / arabia.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			rows = read_rows(text / "textdataname.txt")
 			rows.append(["1", "SN_MOB_AR_TEST", "x", "", "", "Earlier Beast", "", "", "", "", ""])
 			write_table(text, "textdataname.txt", rows)
@@ -768,7 +780,7 @@ class ArabiaImportTest(unittest.TestCase):
 	def test_hideout_ground_follows_its_nests(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			native, output, source, nests = build_trees(Path(tmp), hideout=True)
-			text = output / arabia.TEXT_ROOT
+			text = pk2_fixture.variant_text(output)
 			closure = FakeClosure()
 			with mock.patch.dict(os.environ, {arabia.FLAG: "1"}), \
 					mock.patch.object(cap110_item_import, "resource_dependencies",
@@ -831,7 +843,7 @@ class ArabiaImportTest(unittest.TestCase):
 	# ================
 	def test_korean_only_talk_takes_the_authored_english(self):
 		key = "SN_LAST_FIELD_PRIEST_BS"
-		korean, english = arabia.SPEECH_ENGLISH[key]
+		korean, english = arabia_people.SPEECH_ENGLISH[key]
 		files = {
 			**later_fixtures.sharded("textquest_speech&name.txt", {"textquest_speech&name_100.txt": [["1", "502", key, korean]]}),
 		}
@@ -845,31 +857,29 @@ class ArabiaImportTest(unittest.TestCase):
 	# test_authored_english_never_replaces_the_sources_own
 	# ================
 	def test_authored_english_never_replaces_the_sources_own(self):
-		self.assertEqual(arabia.speech_english("SN_LAST_FIELD_PRIEST_BS", "other", "Shipped"), "Shipped")
-		self.assertEqual(arabia.speech_english("SN_NPC_UNLISTED", "Korean", ""), "")
+		self.assertEqual(arabia_people.speech_english("SN_LAST_FIELD_PRIEST_BS", "other", "Shipped"), "Shipped")
+		self.assertEqual(arabia_people.speech_english("SN_NPC_UNLISTED", "Korean", ""), "")
 
 	# ================
 	# test_resource_closure_gap_posture
 	# ================
 	def test_resource_closure_gap_posture(self):
-		with tempfile.TemporaryDirectory() as tmp:
-			native, output = Path(tmp) / "native", Path(tmp) / "output"
-			(output / "Data_extracted").mkdir(parents=True)
-			archives = {"Data": (None, {"res/test.bsr": object()}), "Particles": (None, {})}
-			seeds = {"res/test.bsr", "res/absent.bsr"}
-			payload = mock.patch.object(sro_pk2, "payload", return_value=b"bsr-bytes")
-			audit = mock.patch.object(cap110_item_import, "resource_dependencies",
-				side_effect=ValueError("audit cannot read it"))
-			with payload, audit:
-				# The strict default (Sky Temple's) still stops.
-				with self.assertRaisesRegex(ValueError, "missing Data resource"):
-					skytemple_import.copy_resource_closure(seeds, archives, native, output)
-				result = skytemple_import.copy_resource_closure(
-					seeds, archives, native, output, tolerate_gaps=True)
-			self.assertEqual(result["missingFiles"], ["Data:res/absent.bsr"])
-			self.assertEqual(result["unparsedFiles"], ["res/test.bsr"])
-			self.assertEqual(result["files"], ["Data_extracted/res/test.bsr"])
-			self.assertTrue((output / "Data_extracted" / "res" / "test.bsr").is_file())
+		variant = pk2_fixture.scratch_variant(self)
+		data = pk2_fixture.archive_bytes({"res/test.bsr": b"bsr-bytes"})
+		index = {entry.path.lower(): entry for entry in sro_pk2.read_directory(data)}
+		archives = {"Data": (data, index), "Particles": (b"", {})}
+		seeds = {"res/test.bsr", "res/absent.bsr"}
+		audit = mock.patch.object(cap110_item_import, "resource_dependencies",
+			side_effect=ValueError("audit cannot read it"))
+		with audit:
+			# The strict default (Sky Temple's) still stops.
+			with self.assertRaisesRegex(ValueError, "missing Data resource"):
+				skytemple_import.copy_resource_closure(seeds, archives, variant)
+			result = skytemple_import.copy_resource_closure(seeds, archives, variant, tolerate_gaps=True)
+		self.assertEqual(result["missingFiles"], ["Data:res/absent.bsr"])
+		self.assertEqual(result["unparsedFiles"], ["res/test.bsr"])
+		self.assertEqual(result["files"], ["Data/res/test.bsr"])
+		self.assertEqual(variant.read("Data/res/test.bsr"), b"bsr-bytes")
 
 	# ================
 	# test_off_without_marker_is_a_noop
@@ -894,7 +904,8 @@ class ArabiaImportTest(unittest.TestCase):
 			native, output, _source, _nests = build_trees(Path(tmp))
 			env = {key: value for key, value in os.environ.items() if key != arabia.NESTS_ENV}
 			env[arabia.FLAG] = "on"
-			with mock.patch.dict(os.environ, env, clear=True), 					mock.patch.object(arabia, "verify_archives") as archives:
+			with mock.patch.dict(os.environ, env, clear=True), \
+					mock.patch.object(arabia.sky, "verify_archives") as archives:
 				with self.assertRaises(SystemExit) as refusal:
 					arabia.add_arabia(native, output, Path(tmp) / "absent", None, FakeClosure())
 			archives.assert_not_called()

@@ -17,17 +17,19 @@ Port-only, not native: the art is v1.696 client data, under SRO_ARABIA.
 """
 from pathlib import Path
 
-from variant import variant_files as variant
 from content import later_tables
 from core import sro_pk2
 from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, overview_tiles
 from content.alexandria_npcs import append_rows
 from vsro.import_vsro_alexandria import decode_table, table_rows
-from core.atomic_write import safe_target, write_atomically
+from content.variant_tables import BYTE_ORDER_MARK, UTF16_MARK, text_path
+from core.atomic_write import write_atomically
 
 # The native map art a tile import replaced, kept so the off path puts it
 # back: an overview tile is native or Alexandria art, never Arabia's own.
 ORIGINALS = Path(".opensro-arabia-originals")
+# The archive the map art lives in.
+MEDIA = "Media"
 # Regions at y >= 128 are dungeon ids, which have no overview or minimap art.
 DUNGEON_REGION_Y = 128
 
@@ -59,42 +61,57 @@ def map_tile_paths(regions, box):
 # ORIGINALS and the path is recorded as replaced, so the off path restores
 # it rather than deleting a native tile. Returns (owned, replaced).
 # ================
-def import_map_tiles(media, media_index, output, paths):
+def import_map_tiles(media, media_index, variant, paths):
 	owned, replaced = [], []
 	for archive_path in paths:
 		entry = media_index.get(archive_path)
 		if entry is None:
 			continue
-		relative = "Media_extracted/" + archive_path
-		target = safe_target(output, relative)
+		game_path = f"{MEDIA}/{archive_path}"
 		stored = sro_pk2.payload(media, entry)
-		if not target.exists():
-			variant.replace_file(target, stored)
-			owned.append(relative)
+		if not variant.exists(game_path):
+			variant.write(game_path, stored)
+			owned.append(game_path)
 			continue
-		if target.read_bytes() == stored:
+		if variant.read(game_path) == stored:
 			continue
-		original = safe_target(output / ORIGINALS, relative)
-		if not original.exists():
-			original.parent.mkdir(parents=True, exist_ok=True)
-			write_atomically(original, target.read_bytes())
-		variant.replace_file(target, stored)
-		replaced.append(relative)
+		keep_original(variant, game_path)
+		variant.write(game_path, stored)
+		replaced.append(game_path)
 	return owned, replaced
+
+
+# ================
+# keep_original
+#
+# An earlier layer's tile, kept under ORIGINALS before Arabia's replaces
+# it (once: a rebuild keeps the first). A native tile needs no copy:
+# the archive keeps it.
+# ================
+def keep_original(variant, game_path):
+	laid = variant.laid_file(game_path)
+	original = variant.root / ORIGINALS / game_path
+	if laid is None or original.exists():
+		return
+	original.parent.mkdir(parents=True, exist_ok=True)
+	write_atomically(original, laid.read_bytes())
 
 
 # ================
 # restore_map_tiles
 #
-# The off half of import_map_tiles: every replaced tile gets its
-# original bytes back and the kept copy leaves.
+# The off half of import_map_tiles: every replaced tile gets the earlier
+# layer's bytes back (and the kept copy leaves), or, where it was the
+# archive's, the variant's copy goes and the native tile stands again.
 # ================
-def restore_map_tiles(output, prior):
-	for relative in prior.get("replacedTiles", []):
-		original = safe_target(output / ORIGINALS, relative)
+def restore_map_tiles(variant, prior):
+	for game_path in prior.get("replacedTiles", []):
+		original = variant.root / ORIGINALS / game_path
 		if original.exists():
-			variant.replace_file(safe_target(output, relative), original.read_bytes())
+			variant.write(game_path, original.read_bytes())
 			original.unlink()
+		elif variant.laid_file(game_path) is not None:
+			variant.remove(game_path)
 
 
 #============================================================================
@@ -268,36 +285,32 @@ def label_texts(media, media_index, keys):
 # (2026-11-15). append_rows keeps the native bytes first, as the
 # Alexandria merge does.
 # ================
-def import_map_labels(media, media_index, text_root, regions, prior_pins=frozenset()):
-	local_path, names_path = text_root / LOCALINFO, text_root / TEXT_NAMES
-	tables = (local_path, names_path, text_root / MAPINFO)
+def import_map_labels(media, media_index, variant, regions, prior_pins=frozenset()):
+	local_path, names_path, map_path = (text_path(name) for name in (LOCALINFO, TEXT_NAMES, MAPINFO))
 	source = later_tables.Archive.media(media, media_index)
-	if not all(path.exists() for path in tables) or not source.has(LOCALINFO):
+	if not all(variant.exists(path) for path in (local_path, names_path, map_path)) or not source.has(LOCALINFO):
 		return [], [], [], []
-	native = table_rows(local_path.read_bytes())
-	map_path = text_root / MAPINFO
-	pages = {row[0] for row in table_rows(map_path.read_bytes()) if row}
+	pages = {row[0] for row in table_rows(variant.read(map_path)) if row}
 	later = later_rows(source.file(LOCALINFO))
 	stale = overview_npc_pin_ids(later, regions) & {str(pin) for pin in prior_pins}
 	if stale:
-		remove_map_labels(text_root, {"mapPins": stale})
-		native = table_rows(local_path.read_bytes())
+		remove_map_labels(variant, {"mapPins": stale})
+	native = table_rows(variant.read(local_path))
 	later_pages = later_rows(source.file(LATER_MAPINFO)) if source.has(LATER_MAPINFO) else []
 	page_rows = map_page_rows(later_pages, later, regions, pages)
 	if page_rows:
-		write_atomically(map_path, append_rows(map_path.read_bytes(), page_rows))
+		variant.write(map_path, append_rows(variant.read(map_path), page_rows))
 	added = {row[0] for row in page_rows}
 	pins = map_label_rows(later, regions, {row[0] for row in native if row}, pages | added, added)
-	name_rows = table_rows(names_path.read_bytes())
-	known = {row[1] for row in name_rows if len(row) > 1}
+	known = {row[1] for row in table_rows(variant.read(names_path)) if len(row) > 1}
 	wanted = {row[2] for row in pins if row[1] == LABEL_KIND} - known
 	texts = label_texts(media, media_index, wanted)
 	resolved = known | {row[1] for row in texts}
 	pins = [row for row in pins if row[1] != LABEL_KIND or row[2] in resolved]
 	if pins:
-		write_atomically(local_path, append_rows(local_path.read_bytes(), pins))
+		variant.write(local_path, append_rows(variant.read(local_path), pins))
 	if texts:
-		write_atomically(names_path, append_rows(names_path.read_bytes(), texts))
+		variant.write(names_path, append_rows(variant.read(names_path), texts))
 	images = {row[2].replace("\\", "/").lower()[:-len(".ddj")] + face + ".ddj"
 		for row in pins if row[1] == IMAGE_KIND for face in IMAGE_FACES}
 	images |= {row[PAGE_ART].replace("\\", "/").lower() for row in page_rows}
@@ -312,16 +325,21 @@ def import_map_labels(media, media_index, text_root, regions, prior_pins=frozens
 # (each is one line, as import_map_labels wrote it); every other byte,
 # a line break inside a description included, stays as it was.
 # ================
-def remove_map_labels(text_root, prior):
+def remove_map_labels(variant, prior):
 	pins, texts = set(prior.get("mapPins", [])), set(prior.get("mapTexts", []))
 	added = set(prior.get("mapPages", []))
 	for name, column, owned in ((LOCALINFO, 0, pins), (TEXT_NAMES, 1, texts), (MAPINFO, 0, added)):
-		path = text_root / name
-		if not owned or not path.exists():
-			continue
-		lines = decode_table(path.read_bytes()).lstrip("\ufeff").split(ROW_END)
-		kept = [line for line in lines if not owned_line(line, column, owned)]
-		write_atomically(path, b"\xff\xfe" + ROW_END.join(kept).encode("utf-16-le"))
+		if owned and variant.laid_file(text_path(name)) is not None:
+			strip_owned_lines(variant, text_path(name), column, owned)
+
+
+# ================
+# strip_owned_lines
+# ================
+def strip_owned_lines(variant, game_path, column, owned):
+	lines = decode_table(variant.read(game_path)).lstrip(BYTE_ORDER_MARK).split(ROW_END)
+	kept = [line for line in lines if not owned_line(line, column, owned)]
+	variant.write(game_path, UTF16_MARK + ROW_END.join(kept).encode("utf-16-le"))
 
 
 # ================

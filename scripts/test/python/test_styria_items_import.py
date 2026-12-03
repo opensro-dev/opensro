@@ -13,6 +13,7 @@ missing or miscast row, or a codename already in the tree, refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -80,10 +81,10 @@ class StyriaItemsImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / styria_items.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows, texts = [], []
 		for offset, (code, kind) in enumerate(styria_items.ITEMS):
 			if code == drop:
@@ -122,14 +123,12 @@ class StyriaItemsImportTest(unittest.TestCase):
 			self.assertIs(source, avatars.V1696_SOURCE)
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			records = []
 			for row in rows:
 				path = "icon/" + row[items.ICON].replace("\\", "/")
-				target = output_root / shared.FOLDERS["Media"] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"Media/{path}", b"icon")
 				records.append({"archive": "Media", "path": path, "source": "later", "sha256": "x"})
 			return records
 
@@ -212,14 +211,14 @@ class StyriaItemsImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			native_names = (text_root / styria_items.NAME_TABLE).read_bytes()
 			self.run_import(later, native, output, ON)
-			icon = output / shared.FOLDERS["Media"] / "icon" / "item" / "etc" / (CODES[0].lower() + ".ddj")
-			self.assertTrue(icon.exists())
+			icon = "Media/icon/item/etc/" + CODES[0].lower() + ".ddj"
+			self.assertTrue(pk2_fixture.laid(native, output, icon))
 			summary = self.run_import(later, native, output, OFF)
 			self.assertEqual(summary, {"enabled": False})
 			self.assertFalse((text_root / styria_items.ITEM_SHARD).exists())
 			self.assertNotIn(styria_items.ITEM_SHARD, self.manifest(text_root))
 			self.assertFalse((output / styria_items.MARKER).exists())
-			self.assertFalse(icon.exists())
+			self.assertFalse(pk2_fixture.laid(native, output, icon))
 			self.assertEqual((text_root / styria_items.NAME_TABLE).read_bytes(), native_names)
 			# The native item stands untouched beside the reap.
 			self.assertIn(later_fixtures.archive_case("itemdata_5000.txt"), self.manifest(text_root))

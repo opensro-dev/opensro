@@ -17,6 +17,8 @@ from content import alexandria_shop_supplies as supplies
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import shop_layout
+from content import variant_tables
+from core import game_tree
 
 SHOP_TABLES = (
 	"refshopgroup.txt", "refmappingshopgroup.txt", "refshop.txt",
@@ -152,39 +154,53 @@ def merge_shops(native, later, item_codes, npc_codes):
 # honor_items.py derived.
 # ================
 def add_services(vsro_root, native, output, port_stock=False, honor_goods=False):
-	from variant.variant_files import TEXTDATA, replace_file
-	root = output / "Media_extracted" / TEXTDATA
-	native_root = native / "Media_extracted" / TEXTDATA
-	tree = later_tables.Archive.tree(root)
+	with game_tree.variant_tree(native, output) as variant:
+		return stage_services(vsro_root, variant, port_stock, honor_goods)
+
+
+# ================
+# stage_services
+#
+# Each pass merges into the shop tables the one before it left, read
+# back through the tree.
+# ================
+def stage_services(vsro_root, variant, port_stock, honor_goods):
+	tree = later_tables.Archive.game(variant)
 	codes = {r[2] for r in tree.rows("characterdata.txt", width=6) if len(r) > 5 and r[2] in RESTORED_STORE_NPCS}
 	items = {r[2] for r in tree.rows("itemdata.txt", width=3) if len(r) > 2 and r[0] == "1"}
-	base = {name: (root / name).read_bytes() if (root / name).exists() else (native_root / name).read_bytes() for name in SHOP_TABLES}
 	with later_tables.Archive.open(vsro_root) as source:
 		later = {name: source.file(name) for name in SHOP_TABLES}
-	merged, summary = merge_shops(base, later, items, codes)
-	for name, raw in merged.items():
-		replace_file(root / name, raw)
+	merged, summary = merge_shops(shop_tables(variant, SHOP_TABLES), later, items, codes)
+	write_tables(variant, merged)
 	# Ordinary degree 10 goods, on stores of the city's own (a no-op without the degree 10 items).
 	item_rows = {r[2]: r for r in tree.rows("itemdata.txt", width=d10.PRICE_COLUMN + 1) if len(r) > d10.PRICE_COLUMN and r[0] == "1"}
-	stock, stock_summary = d10.merge_d10_stock({name: (root / name).read_bytes() for name in d10.NAMES}, item_rows, port_stock=port_stock)
-	for name, raw in stock.items():
-		replace_file(root / name, raw)
-	summary["degree10"] = stock_summary
+	stock, summary["degree10"] = d10.merge_d10_stock(shop_tables(variant, d10.NAMES), item_rows, port_stock=port_stock)
+	write_tables(variant, stock)
 	# Band consumables and degree 10/11 alchemy (#1748), on the post-degree-10 tables.
-	supplied, supplies_summary = supplies.merge_supplies({name: (root / name).read_bytes() for name in d10.NAMES}, item_rows, port_stock=port_stock)
-	for name, raw in supplied.items():
-		replace_file(root / name, raw)
-	summary["supplies"] = supplies_summary
+	supplied, summary["supplies"] = supplies.merge_supplies(shop_tables(variant, d10.NAMES), item_rows, port_stock=port_stock)
+	write_tables(variant, supplied)
 	# Degree 11 grade A gear (#1748 PR 2, owner-approved), on the same stores.
-	geared, gear_summary = d11.merge_d11_stock({name: (root / name).read_bytes() for name in d10.NAMES}, item_rows, port_stock=port_stock)
-	for name, raw in geared.items():
-		replace_file(root / name, raw)
-	summary["degree11"] = gear_summary
+	geared, summary["degree11"] = d11.merge_d11_stock(shop_tables(variant, d10.NAMES), item_rows, port_stock=port_stock)
+	write_tables(variant, geared)
 	summary["portStock"] = port_stock
 	# The honor stores (#3548), on the final shop tables.
-	honored, summary["honorGoods"] = honor_shops.merge_honor_goods(
-		{name: (root / name).read_bytes() for name in d10.NAMES}, item_rows, honor_goods
-	)
-	for name, raw in honored.items():
-		replace_file(root / name, raw)
+	honored, summary["honorGoods"] = honor_shops.merge_honor_goods(shop_tables(variant, d10.NAMES), item_rows, honor_goods)
+	write_tables(variant, honored)
 	return summary
+
+
+# ================
+# shop_tables
+#
+# The named textdata tables as the variant tree holds them now.
+# ================
+def shop_tables(variant, names):
+	return {name: variant.read(variant_tables.text_path(name)) for name in names}
+
+
+# ================
+# write_tables
+# ================
+def write_tables(variant, tables):
+	for name, raw in tables.items():
+		variant.write(variant_tables.text_path(name), raw)

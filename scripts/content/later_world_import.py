@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Callable
 
 
+from content import later_sectors
 from content import alexandria_npcs as characters
 from content.alexandria_map_tables import (
 	append_rows, later_text_row, later_zone_rows, native_text_row, table_text,
@@ -63,11 +64,14 @@ from content.later_world_staging import allocation_codes, fill_layer_english, la
 from core import sro_pk2
 from content import later_tables
 from core import pin_file
+from content import skytemple_import as sky
+from content import variant_tables
+from core import game_tree
 from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
+from variant import variant_files
 from core import build_env
 
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 # The English cell of a staged textdataname row, in the v1.150 layout
 # (alexandria_map_tables.native_text_row).
 
@@ -78,7 +82,29 @@ MERGE_ARCHIVES = ("Map", "Media", "Data", "Particles")
 # The merged Data files that seed the particle closure: the models and
 # compound objects, the files whose particle sets name effect programs.
 PARTICLE_SEED_EXTENSIONS = (".bsr", ".cpd")
-DATA_PREFIX = "data_extracted/"
+# The archives a merge lays files in.
+DATA = "Data"
+MEDIA = "Media"
+# The Data archive's folded game-path prefix: a region record's Data
+# entries start with it.
+DATA_PREFIX = "data/"
+# A region id with this bit set is a dungeon region (a named interior):
+# no sector terrain, its own authored nav data.
+DUNGEON_REGION = 0x8000
+# The Data archive's navmesh folder (laid per sector, never by the Data
+# pass's every-missing-file copy) and an interior's nav data in it.
+NAVMESH_PREFIX = "navmesh/"
+LOCAL_NAVMESH = "navmesh/ainavdata_{region}.dat"
+# A sector's minimap tile in the Media archive.
+MINIMAP_TILE = "minimap/{x}x{y}.ddj"
+# The Map archive's catalogues and ground-texture folder, as its index
+# names them.
+TILE_CATALOG_ENTRY = "tile2d.ifo"
+OBJECT_CATALOG_ENTRY = "object.ifo"
+TILE_ENTRY_FOLDER = "tile2d/"
+# The region code and zone name tables a merge joins rows to.
+REGION_TABLES = ("regioncode.txt", "textzonename.txt")
+CHAT_TABLE = "npcchat.txt"
 # Where the population exports come from, for the refusal below.
 EXPORT_ORIGIN = ("the maintainers' extraction from an ISRO-R shard backup "
 	"(research/investigations/later-sources-3247); it is not in the repository "
@@ -210,15 +236,15 @@ CHAT_COLUMNS = 4
 # the off reap never strips a native or earlier-layer row. read is the
 # later client's later_tables.Archive.
 # ================
-def merge_layer_chat(read, text_root, codes, prior_codes):
-	path = text_root / "npcchat.txt"
+def merge_layer_chat(read, variant, codes, prior_codes):
+	game_path = variant_tables.text_path(CHAT_TABLE)
 	owned_before = set(prior_codes)
-	kept = [row for row in tables.table_rows(path.read_bytes()) if not (len(row) > 1 and row[1] in owned_before)]
+	kept = [row for row in tables.table_rows(variant.read(game_path)) if not (len(row) > 1 and row[1] in owned_before)]
 	current = {row[1] for row in kept if len(row) > 1}
-	later = [row[:CHAT_COLUMNS] for row in read.rows("npcchat.txt")
+	later = [row[:CHAT_COLUMNS] for row in read.rows(CHAT_TABLE)
 		if len(row) >= CHAT_COLUMNS and row[0] == "1" and row[1] in codes]
 	added = [row for row in later if row[1] not in current]
-	write_atomically(path, cap110.encode_rows(kept + added))
+	variant.write(game_path, cap110.encode_rows(kept + added))
 	return sorted(row[1] for row in added)
 
 
@@ -228,13 +254,10 @@ def merge_layer_chat(read, text_root, codes, prior_codes):
 # The off half of merge_layer_chat: the chat rows a previous build
 # owned leave the table. No archive is read.
 # ================
-def reap_layer_chat(text_root, prior_codes):
-	path = Path(text_root) / "npcchat.txt"
+def reap_layer_chat(variant, prior_codes):
 	owned = set(prior_codes)
-	if not owned or not path.exists():
-		return
-	rows = tables.table_rows(path.read_bytes())
-	write_atomically(path, cap110.encode_rows([row for row in rows if not (len(row) > 1 and row[1] in owned)]))
+	if owned:
+		sky.keep_rows(variant, CHAT_TABLE, lambda row: not (len(row) > 1 and row[1] in owned))
 
 
 # ================
@@ -242,21 +265,32 @@ def reap_layer_chat(text_root, prior_codes):
 #
 # The monster half of a switch off: the previous build's enrolled
 # rows leave the shared tables, and every file the import owns is
-# unlinked. The marker goes last - it is the enrolment both reaps
+# removed. The marker goes last - it is the enrolment both reaps
 # read.
 # ================
-def reap_monsters(spec, output, prior):
-	text_root = output / TEXT_ROOT
+def reap_monsters(spec, variant, prior):
 	if prior:
-		reap_layer_chat(text_root, prior.get("chatCodes", []))
-		effects.reap_later_effects(text_root, prior)
-		text_path = text_root / "textdataname.txt"
-		write_atomically(text_path, cap110.encode_rows(cap110.drop_symboled_rows(characters.translation_rows(text_path.read_bytes()), set(prior.get("nameSymbols", [])))))
-	for name in (spec.character_shard, spec.skill_shard) + tuple(filename for _, filename in spec.population_files):
-		(text_root / name).unlink(missing_ok=True)
-	cap110.unlist_shard(text_root, "characterdata.txt", spec.character_shard)
-	cap110.unlist_shard(text_root, "skilldata.txt", spec.skill_shard)
-	(output / spec.marker).unlink(missing_ok=True)
+		reap_layer_chat(variant, prior.get("chatCodes", []))
+		effects.reap_later_effects(variant, prior)
+		sky.strip_symbols(variant, set(prior.get("nameSymbols", [])))
+	for _group, filename in spec.population_files:
+		variant_tables.remove_file(variant, filename)
+	variant_tables.remove_shard(variant, sky.CHARACTER_INDEX, spec.character_shard)
+	variant_tables.remove_shard(variant, sky.SKILL_INDEX, spec.skill_shard)
+	(variant.root / spec.marker).unlink(missing_ok=True)
+
+
+# ================
+# open_variant
+#
+# The variant tree a world import works on, refused when the variant's
+# folder and the native extraction overlap.
+# ================
+def open_variant(label, native, out):
+	native, out = Path(native).resolve(), Path(out).resolve()
+	if trees_overlap(native, out):
+		raise ValueError(f"{label} overlay must be separate from native extraction")
+	return game_tree.variant_tree(native, out)
 
 
 # ================
@@ -267,15 +301,11 @@ def reap_monsters(spec, output, prior):
 # before it delegates). Off, only the enrolled outputs are reaped and
 # no archive is read.
 # ================
-def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_enabled):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError(f"{spec.label} overlay must be separate from native extraction")
-	marker = output / spec.marker
+def add_monsters(spec, v1696_root, variant, source_root, enabled, sub_enabled):
+	marker = variant.root / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
 	if not enabled:
-		reap_monsters(spec, output, prior)
+		reap_monsters(spec, variant, prior)
 		return {"enabled": False}
 	if spec.claim_groups is None:
 		raise ValueError(f"{spec.label} import drives its own monster pass; add_monsters does not serve it")
@@ -295,47 +325,60 @@ def add_monsters(spec, v1696_root, native, output, source_root, enabled, sub_ena
 	rows = [row for row in export["rows"] if not row["Codename"].startswith("NPC_")]
 	claimed = spec.claim_groups(rows, sub_enabled)
 	with open(Path(v1696_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-
-		later = later_tables.characters(read)
-		claims = {}
-		for family, codes in claimed.items():
-			for code in codes:
-				claims.setdefault(code, []).append(family)
-		refs = {}
-		for code in sorted(claims):
-			if code not in later:
-				raise ValueError("claimed monster has no v1.696 character row: " + code)
-			if spec.admit(code, later[code], claims[code]):
-				refs[code] = characters.convert_character(later[code])
-		for family, codes in claimed.items():
-			missing = sorted(codes - set(refs))
-			if missing:
-				raise ValueError(f"{spec.label} {family} nests name unadmitted monsters: {missing}")
-		staged = stage_kinds(spec.label, read, later_world_population.staged_refs(spec, text_root, refs), text_root, prior,
+		read = later_tables.Archive.media(media, tables.archive_index(media))
+		refs = claimed_refs(spec, later_tables.characters(read), claimed)
+		staged = stage_kinds(spec.label, read, later_world_population.staged_refs(spec, variant, refs), variant, prior,
 			spec.character_shard, spec.skill_shard,
 			lambda code: code.startswith(spec.info_prefixes))
-		populations = spec.build_populations(rows, sub_enabled)
-		for group, filename in spec.population_files:
-			population_path = text_root / filename
-			if group in populations:
-				write_atomically(population_path, (json.dumps(populations[group]) + "\n").encode())
-			else:
-				population_path.unlink(missing_ok=True)
-		summary = {"enabled": True, "npcRows": npc_rows,
-			"characters": staged["characters"], "skills": staged["skills"],
-			**spec.summarize_populations(populations, rows, claimed, refs, sub_enabled),
-			"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
-			"sourcePopulationSha256": spec.source_sha256,
-			"populationFileSha256": sro_pk2.digest((source_root / spec.population_name).read_bytes())}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
-		return summary
+	populations = spec.build_populations(rows, sub_enabled)
+	write_populations(spec, variant, populations)
+	summary = {"enabled": True, "npcRows": npc_rows,
+		"characters": staged["characters"], "skills": staged["skills"],
+		**spec.summarize_populations(populations, rows, claimed, refs, sub_enabled),
+		"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
+		"sourcePopulationSha256": spec.source_sha256,
+		"populationFileSha256": sro_pk2.digest((source_root / spec.population_name).read_bytes())}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
+
+
+# ================
+# claimed_refs
+#
+# The claimed kinds the spec admits, converted to the v1.150 layout. A
+# claim the later client has no row for, or a family nest naming a kind
+# the spec does not admit, refuses.
+# ================
+def claimed_refs(spec, later, claimed):
+	claims = {}
+	for family, codes in claimed.items():
+		for code in codes:
+			claims.setdefault(code, []).append(family)
+	refs = {}
+	for code in sorted(claims):
+		if code not in later:
+			raise ValueError("claimed monster has no v1.696 character row: " + code)
+		if spec.admit(code, later[code], claims[code]):
+			refs[code] = characters.convert_character(later[code])
+	for family, codes in claimed.items():
+		missing = sorted(codes - set(refs))
+		if missing:
+			raise ValueError(f"{spec.label} {family} nests name unadmitted monsters: {missing}")
+	return refs
+
+
+# ================
+# write_populations
+#
+# One population file per group the spec names; a group this build did
+# not populate loses its file.
+# ================
+def write_populations(spec, variant, populations):
+	for group, filename in spec.population_files:
+		if group not in populations:
+			variant_tables.remove_file(variant, filename)
+			continue
+		variant.write(variant_tables.text_path(filename), (json.dumps(populations[group]) + "\n").encode())
 
 
 #============================================================================
@@ -408,10 +451,9 @@ def merge_region_tables(native, later, region_ids):
 # itself (merge_world). A spec with no export-driving shape refuses
 # here: that world drives its own monster pass (see WorldImport).
 # ================
-def add_world(spec, native, out, v1696_root, source_root, sub_enabled):
+def add_world(spec, variant, v1696_root, source_root, sub_enabled):
 	if spec.regions_of is None:
 		raise ValueError(f"{spec.label} import drives its own monster pass; add_world does not serve it")
-	native, out = Path(native), Path(out)
 	require_pairing(spec)
 	v1696_root = client_root(v1696_root, spec.root_env)
 	source_root = source_root or build_env.setting(spec.source_env)
@@ -420,8 +462,8 @@ def add_world(spec, native, out, v1696_root, source_root, sub_enabled):
 	require_pin(spec, v1696_root, MERGE_ARCHIVES)
 	export = later_world_population.read_population(spec, source_root)
 	regions = spec.regions_of(export, sub_enabled)
-	return merge_world(spec, native, out, v1696_root, regions,
-		lambda: add_monsters(spec, v1696_root, native, out, source_root, True, sub_enabled))
+	return merge_world(spec, variant, v1696_root, regions,
+		lambda: add_monsters(spec, v1696_root, variant, source_root, True, sub_enabled))
 
 
 # ================
@@ -429,37 +471,35 @@ def add_world(spec, native, out, v1696_root, source_root, sub_enabled):
 #
 # One world's variant-side merge over a resolved region set: the
 # regions' terrain remapped onto the merged tile catalog, their
-# navmesh and availability bits, every Data file the native tree
-# lacks and the particle closure of its models, the regions' minimap
-# tiles and names, and the monster
-# population (build_monsters, the caller's own pass, run last).
+# navmesh and availability bits, every Data file the variant lacks and
+# the particle closure of its models, the regions' minimap tiles and
+# names, and the monster population (build_monsters, the caller's own
+# pass, run last).
 #
 # The variant root is reused across builds (see the header): the
 # merge enrols what it writes in the marker's regionMerge record -
-# every file it writes (unioned with the previous build's record, so
-# a file an earlier build wrote and this one merely kept is still
-# enrolled), the availability sectors, the region ids and the zone
-# prefixes. The two catalogs are not enrolled: the Alexandria stage
-# rebuilds tile2d.ifo and object.ifo from the native bytes on every
-# build before this merge runs. The availability bits and the two
-# name tables are undone from the record itself (reap_regions).
+# every file it writes, as a folded game path (unioned with the
+# previous build's record, so a file an earlier build wrote and this
+# one merely kept is still enrolled), the availability sectors, the
+# region ids and the zone prefixes. The two catalogs are not enrolled:
+# the Alexandria stage rebuilds tile2d.ifo and object.ifo from the
+# native bytes on every build before this merge runs. The availability
+# bits and the two name tables are undone from the record itself
+# (reap_regions).
 # ================
-def merge_world(spec, native, out, v1696_root, regions, build_monsters):
-	from variant import variant_files as variant
-	native, out = Path(native), Path(out)
+def merge_world(spec, variant, v1696_root, regions, build_monsters):
 	v1696_root = Path(v1696_root)
 	# Each pass is a named, timed phase: r204l spent minutes here with no
 	# line printed (#4337, blind spot B3).
 	phases = build_progress.Phases(f"{spec.label} merge")
-	# The temple sets' named interiors are dungeon regions (bit 15):
-	# no sector terrain exists for them - their geometry is the DOF
-	# tree the Data pass below copies, published into the client's
-	# dungeon catalogue by its own slice. Only outdoor regions take
-	# sector files; the interiors take their authored nav data.
-	local_regions = [region_id for region_id in regions if region_id & 0x8000]
-	sectors = [tables.region_xy(region_id) for region_id in regions if not region_id & 0x8000]
-	textdata = Path("Media_extracted") / tables.TEXTDATA
-	marker = out / spec.marker
+	# The temple sets' named interiors are dungeon regions: no sector
+	# terrain exists for them - their geometry is the DOF tree the Data
+	# pass below copies, published into the client's dungeon catalogue by
+	# its own slice. Only outdoor regions take sector files; the
+	# interiors take their authored nav data.
+	local_regions = [region_id for region_id in regions if region_id & DUNGEON_REGION]
+	sectors = [tables.region_xy(region_id) for region_id in regions if not region_id & DUNGEON_REGION]
+	marker = variant.root / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	prior_record = prior.get("regionMerge") or {}
 	written = set(prior_record.get("files", []))
@@ -467,125 +507,33 @@ def merge_world(spec, native, out, v1696_root, regions, build_monsters):
 	phases.enter("map")
 	# Map: the regions' files, their terrain remapped onto the catalog
 	# the Alexandria merge left, and the ground textures they paint.
-	map_path, map_handle, map_data = tables.open_archive(v1696_root, "Map")
-	try:
-		map_index = tables.archive_index(map_data)
-		terrains, tile_ids, map_missing = {}, set(), []
-		for sector_x, sector_y in sectors:
-			for archive_path in tables.region_files(sector_x, sector_y):
-				entry = map_index.get(archive_path)
-				if entry is None:
-					map_missing.append(archive_path)
-					continue
-				stored = sro_pk2.payload(map_data, entry)
-				if archive_path.endswith(".m"):
-					tile_ids |= tables.terrain_tile_ids(stored)
-				terrains[archive_path] = stored
-		missing_terrain = [path for path in map_missing if path.endswith(".m")]
-		if missing_terrain:
-			raise SystemExit(f"Map.pk2 lacks terrain for {spec.region_label} regions: {missing_terrain}")
-		tiles, remap = variant.merge_tile_catalog(
-			(out / "Map_extracted" / "tile2d.ifo").read_bytes(),
-			sro_pk2.payload(map_data, map_index["tile2d.ifo"]), tile_ids
-		)
-		objects = variant.merge_object_catalog(
-			(out / "Map_extracted" / "object.ifo").read_bytes(),
-			sro_pk2.payload(map_data, map_index["object.ifo"])
-		)
-		variant.replace_file(out / "Map_extracted" / "tile2d.ifo", tiles)
-		variant.replace_file(out / "Map_extracted" / "object.ifo", objects)
-		for archive_path, stored in sorted(terrains.items()):
-			if archive_path.endswith(".m"):
-				stored = variant.remap_terrain(stored, remap)
-			target = out / "Map_extracted" / archive_path
-			variant.replace_file(target, stored)
-			written.add(target.relative_to(out).as_posix().lower())
-		later_tiles = tables.tile_catalog(sro_pk2.payload(map_data, map_index["tile2d.ifo"]))
-		textures = 0
-		for tile_id in sorted(tile_ids):
-			name = later_tiles[tile_id][1].replace("\\", "/")
-			entry = map_index.get("tile2d/" + name.lower())
-			target = out / "Map_extracted" / "tile2d" / name
-			if entry is None:
-				map_missing.append("tile2d/" + name)
-			elif not target.exists():
-				variant.replace_file(target, sro_pk2.payload(map_data, entry))
-				written.add(target.relative_to(out).as_posix().lower())
-				textures += 1
-	finally:
-		map_data.close()
-		map_handle.close()
+	map_summary = merge_map(spec, variant, v1696_root, sectors)
+	written |= map_summary["written"]
 
 	phases.enter("data")
-	# Data: every file the native tree lacks (the regions' objects and
-	# the monsters' models), the regions' navmesh, their availability.
-	data_root = out / "Data_extracted"
-	present = variant.lower_paths(data_root)
-	data_added = variant.add_missing_files(
-		v1696_root, "Data", data_root, present, ("navmesh/",)
-	)
-	written |= {"data_extracted/" + path for path in variant.lower_paths(data_root) - present}
-	data_path, data_handle, data_data = tables.open_archive(v1696_root, "Data")
-	try:
-		data_index = tables.archive_index(data_data)
-		nav_added = 0
-		for sector_x, sector_y in sectors:
-			nav = tables.navmesh_path(sector_x, sector_y)
-			entry = data_index.get(nav)
-			if entry is None:
-				raise SystemExit(f"Data.pk2 has no {nav}; the {spec.region_label} regions are incomplete")
-			target = out / "Data_extracted" / nav
-			variant.replace_file(target, sro_pk2.payload(data_data, entry))
-			written.add(target.relative_to(out).as_posix().lower())
-			nav_added += 1
-		for region_id in local_regions:
-			nav = f"navmesh/ainavdata_{region_id}.dat"
-			entry = data_index.get(nav)
-			if entry is None:
-				raise SystemExit(f"Data.pk2 has no {nav}; the {spec.region_label} regions are incomplete")
-			target = out / "Data_extracted" / nav
-			variant.replace_file(target, sro_pk2.payload(data_data, entry))
-			written.add(target.relative_to(out).as_posix().lower())
-			nav_added += 1
-	finally:
-		data_data.close()
-		data_handle.close()
+	# Data: every file the variant lacks (the regions' objects and the
+	# monsters' models), the regions' navmesh, their availability.
+	data_added = variant_files.lay_missing_files(variant, v1696_root, DATA, (NAVMESH_PREFIX,))
+	written |= {fold(game_path) for game_path in data_added}
+	navmesh = merge_navmesh(spec, variant, v1696_root, (sectors, local_regions))
+	written |= set(navmesh)
 	phases.enter("availability")
-	mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
-	variant.replace_file(mapinfo, variant.enable_regions(mapinfo.read_bytes(), sectors))
+	variant.write(later_sectors.MAPINFO, variant_files.enable_regions(variant.read(later_sectors.MAPINFO), sectors))
 
 	phases.enter("particles")
 	# Particles: the effect programs the merged models name, and what
 	# those programs use. The Data pass above copies the models alone.
-	particles = particle_closure(native, out, v1696_root, written)
+	particles = particle_closure(variant, v1696_root, written)
 	written |= set(particles["added"])
 
 	phases.enter("media")
 	# Media: the regions' minimap tiles and their code and zone rows.
-	media_path, media_handle, media_data = tables.open_archive(v1696_root, "Media")
-	try:
-		media_index = tables.archive_index(media_data)
-		native_media = variant.lower_paths(native / "Media_extracted")
-		minimaps = 0
-		for sector_x, sector_y in sectors:
-			name = f"minimap/{sector_x}x{sector_y}.ddj"
-			entry = media_index.get(name)
-			if entry is not None and name not in native_media:
-				target = out / "Media_extracted" / name
-				variant.replace_file(target, sro_pk2.payload(media_data, entry))
-				written.add(target.relative_to(out).as_posix().lower())
-				minimaps += 1
-
-		# v1.696 keeps its zone names in shards the index names; they
-		# ride along so the merge reads the rows, not the index.
-		later_files = later_tables.Archive.media(media_data, media_index).snapshot(("regioncode.txt", "textzonename.txt"))
-	finally:
-		media_data.close()
-		media_handle.close()
-	current_tables = {name: (out / textdata / name).read_bytes() for name in ("regioncode.txt", "textzonename.txt")}
+	minimaps, later_files = merge_media(variant, v1696_root, sectors)
+	written |= set(minimaps)
+	current_tables = {name: variant.read(variant_tables.text_path(name)) for name in REGION_TABLES}
 	merged_tables, table_summary, prefixes = merge_region_tables_record(current_tables, later_files, regions)
 	for name, content in merged_tables.items():
-		variant.replace_file(out / textdata / name, content)
+		variant.write(variant_tables.text_path(name), content)
 
 	phases.enter("monsters")
 	monsters = build_monsters()
@@ -600,19 +548,180 @@ def merge_world(spec, native, out, v1696_root, regions, build_monsters):
 	enrolled["regionMerge"] = record
 	write_atomically(marker, (json.dumps(enrolled, indent=2) + "\n").encode())
 	return {
-		"enabled": True, "regions": len(regions), "localRegions": len(local_regions), "mapFilesAdded": len(terrains),
-		"tileTexturesAdded": textures, "mapFilesMissing": sorted(map_missing),
-		"dataFilesAdded": data_added, "navmeshAdded": nav_added, "minimapTiles": minimaps,
+		"enabled": True, "regions": len(regions), "localRegions": len(local_regions),
+		"mapFilesAdded": map_summary["files"], "tileTexturesAdded": map_summary["textures"],
+		"mapFilesMissing": sorted(map_summary["missing"]),
+		"dataFilesAdded": len(data_added), "navmeshAdded": len(navmesh), "minimapTiles": len(minimaps),
 		"particleFilesAdded": len(particles["added"]), "particleGaps": particles["gaps"],
 		**table_summary, "monsters": monsters
 	}
 
 
 # ================
+# fold
+#
+# A game path as a region record enrols it: folded, so a rebuild that
+# meets the same file in another case enrols it once.
+# ================
+def fold(game_path):
+	return sro_pk2.fold_ascii(game_path)
+
+
+# ================
+# merge_map
+#
+# The Map half of merge_world over the opened v1.696 Map.pk2. Returns
+# {"written": folded game paths, "files": map files laid, "textures":
+# tile textures laid, "missing": archive paths the archive lacks}.
+# ================
+def merge_map(spec, variant, v1696_root, sectors):
+	_path, handle, map_data = tables.open_archive(v1696_root, later_sectors.MAP_ARCHIVE)
+	with handle, map_data:
+		return merge_map_archive(spec, variant, (map_data, tables.archive_index(map_data)), sectors)
+
+
+# ================
+# sector_files
+#
+# The sectors' map files the archive holds ({archive path: bytes}), the
+# tile ids their terrain paints, and the archive paths it lacks.
+# ================
+def sector_files(map_archive, sectors):
+	map_data, map_index = map_archive
+	terrains, missing = {}, []
+	for archive_path in [path for sector_x, sector_y in sectors for path in tables.region_files(sector_x, sector_y)]:
+		entry = map_index.get(archive_path)
+		if entry is None:
+			missing.append(archive_path)
+			continue
+		terrains[archive_path] = sro_pk2.payload(map_data, entry)
+	tile_ids = set()
+	for archive_path, stored in terrains.items():
+		if archive_path.endswith(later_sectors.TERRAIN_EXTENSION):
+			tile_ids |= tables.terrain_tile_ids(stored)
+	return terrains, tile_ids, missing
+
+
+# ================
+# merge_map_archive
+# ================
+def merge_map_archive(spec, variant, map_archive, sectors):
+	map_data, map_index = map_archive
+	terrains, tile_ids, missing = sector_files(map_archive, sectors)
+	missing_terrain = [path for path in missing if path.endswith(later_sectors.TERRAIN_EXTENSION)]
+	if missing_terrain:
+		raise SystemExit(f"Map.pk2 lacks terrain for {spec.region_label} regions: {missing_terrain}")
+	tiles, remap = variant_files.merge_tile_catalog(variant.read(later_sectors.TILE_CATALOG),
+		sro_pk2.payload(map_data, map_index[TILE_CATALOG_ENTRY]), tile_ids)
+	objects = variant_files.merge_object_catalog(variant.read(later_sectors.OBJECT_CATALOG),
+		sro_pk2.payload(map_data, map_index[OBJECT_CATALOG_ENTRY]))
+	variant.write(later_sectors.TILE_CATALOG, tiles)
+	variant.write(later_sectors.OBJECT_CATALOG, objects)
+	written = set()
+	for archive_path, stored in sorted(terrains.items()):
+		if archive_path.endswith(later_sectors.TERRAIN_EXTENSION):
+			stored = variant_files.remap_terrain(stored, remap)
+		variant.write(f"{later_sectors.MAP_ARCHIVE}/{archive_path}", stored)
+		written.add(fold(f"{later_sectors.MAP_ARCHIVE}/{archive_path}"))
+	textures = lay_tile_textures(variant, map_archive, tile_ids, missing)
+	written |= {fold(game_path) for game_path in textures}
+	return {"written": written, "files": len(terrains), "textures": len(textures), "missing": missing}
+
+
+# ================
+# lay_tile_textures
+#
+# The ground textures the terrain paints that the variant lacks, laid
+# from the archive; a texture the archive lacks joins missing. Returns
+# the game paths laid.
+# ================
+def lay_tile_textures(variant, map_archive, tile_ids, missing):
+	map_data, map_index = map_archive
+	later_tiles = tables.tile_catalog(sro_pk2.payload(map_data, map_index[TILE_CATALOG_ENTRY]))
+	laid = []
+	for tile_id in sorted(tile_ids):
+		name = later_tiles[tile_id][1].replace("\\", "/")
+		entry = map_index.get(TILE_ENTRY_FOLDER + name.lower())
+		game_path = f"{later_sectors.TILE_FOLDER}/{name}"
+		if entry is None:
+			missing.append(TILE_ENTRY_FOLDER + name)
+			continue
+		if variant.exists(game_path):
+			continue
+		variant.write(game_path, sro_pk2.payload(map_data, entry))
+		laid.append(game_path)
+	return laid
+
+
+# ================
+# merge_navmesh
+#
+# The outdoor sectors' navmesh and the interiors' authored nav data,
+# laid from the v1.696 Data.pk2; a file it lacks refuses. Returns the
+# folded game paths laid.
+# ================
+def merge_navmesh(spec, variant, v1696_root, regions):
+	sectors, local_regions = regions
+	navs = [tables.navmesh_path(sector_x, sector_y) for sector_x, sector_y in sectors]
+	navs += [LOCAL_NAVMESH.format(region=region_id) for region_id in local_regions]
+	_path, handle, data = tables.open_archive(v1696_root, DATA)
+	with handle, data:
+		data_index = tables.archive_index(data)
+		return [lay_navmesh(spec, variant, (data, data_index), nav) for nav in navs]
+
+
+# ================
+# lay_navmesh
+# ================
+def lay_navmesh(spec, variant, data_archive, nav):
+	data, data_index = data_archive
+	entry = data_index.get(nav)
+	if entry is None:
+		raise SystemExit(f"Data.pk2 has no {nav}; the {spec.region_label} regions are incomplete")
+	variant.write(f"{DATA}/{nav}", sro_pk2.payload(data, entry))
+	return fold(f"{DATA}/{nav}")
+
+
+# ================
+# merge_media
+#
+# The Media half of merge_world: the sectors' minimap tiles the native
+# client lacks, and the later region and zone tables (v1.696 keeps its
+# zone names in shards the index names; they ride along so the merge
+# reads the rows, not the index). Returns (folded game paths laid,
+# {file name: bytes}).
+# ================
+def merge_media(variant, v1696_root, sectors):
+	_path, handle, media = tables.open_archive(v1696_root, MEDIA)
+	with handle, media:
+		media_index = tables.archive_index(media)
+		laid = [lay_minimap(variant, (media, media_index), sector) for sector in sectors]
+		later_files = later_tables.Archive.media(media, media_index).snapshot(REGION_TABLES)
+	return [game_path for game_path in laid if game_path], later_files
+
+
+# ================
+# lay_minimap
+#
+# One sector's minimap tile, where the archive has one and the native
+# client does not; the folded game path laid, or None.
+# ================
+def lay_minimap(variant, media_archive, sector):
+	media, media_index = media_archive
+	name = MINIMAP_TILE.format(x=sector[0], y=sector[1])
+	entry = media_index.get(name)
+	game_path = f"{MEDIA}/{name}"
+	if entry is None or variant.native.exists(game_path):
+		return None
+	variant.write(game_path, sro_pk2.payload(media, entry))
+	return fold(game_path)
+
+
+# ================
 # particle_closure
 #
 # The particle half of a region merge. The Data pass copies every model
-# the native tree lacks, and those models' particle sets name effect
+# the variant lacks, and those models' particle sets name effect
 # programs (.efp) the Particles archive holds; the client's effect build
 # refuses a model whose program it cannot resolve. So every model and
 # compound object the merge has enrolled - this build's and earlier
@@ -622,21 +731,19 @@ def merge_world(spec, native, out, v1696_root, regions, build_monsters):
 #
 # Later-client content ships with holes, so the walk tolerates them
 # (the Arabia posture) and the summary names them; it never invents
-# a missing file. Returns the files this build wrote, as enrolment
-# paths (the record's lower-case, overlay-relative form), and the gaps.
+# a missing file. Returns the files this build wrote, as folded game
+# paths, and the gaps.
 # ================
-def particle_closure(native, out, v1696_root, written, closure=None, archives=None):
-	if closure is None:
-		from content import skytemple_import
-		closure = skytemple_import.copy_resource_closure
+def particle_closure(variant, v1696_root, written, closure=None, archives=None):
+	closure = closure or sky.copy_resource_closure
 	archives = archives or closure_archives
 	seeds = sorted(path[len(DATA_PREFIX):] for path in written
 		if path.startswith(DATA_PREFIX) and path.endswith(PARTICLE_SEED_EXTENSIONS))
 	if not seeds:
 		return {"added": [], "gaps": {}}
 	with archives(v1696_root) as opened:
-		result = closure(seeds, opened, native, out, tolerate_gaps=True)
-	added = sorted(path.lower() for path in result["files"])
+		result = closure(seeds, opened, variant, tolerate_gaps=True)
+	added = sorted(fold(game_path) for game_path in result["files"])
 	gaps = {key: result[key] for key in ("missingEffects", "missingFiles", "unparsedFiles") if result.get(key)}
 	return {"added": added, "gaps": gaps}
 
@@ -661,96 +768,89 @@ def closure_archives(v1696_root):
 # ================
 # availability
 #
-# An availability file's bytes, checked for its signature; b"" when
-# the file is absent (a native tree without one enables nothing).
+# An availability file's bytes, checked for its signature; label names
+# the file in the refusal.
 # ================
-def availability(variant, path):
-	if not path.exists():
-		return b""
-	raw = path.read_bytes()
-	if raw[:len(variant.MFO_SIGNATURE)] != variant.MFO_SIGNATURE:
-		raise ValueError(f"{path} is not a JMXVMFO availability file")
+def availability(raw, label):
+	if raw[:len(variant_files.MFO_SIGNATURE)] != variant_files.MFO_SIGNATURE:
+		raise ValueError(f"{label} is not a JMXVMFO availability file")
 	return raw
 
 
 # ================
-# on_disk_path
+# clear_availability
 #
-# The overlay path as the file system spells it: the marker enrols
-# folded, overlay-relative paths while the overlay keeps the authored
-# case (`Data_extracted/`), and a case-sensitive file system would
-# otherwise miss the file. Each component falls back to its directory's
-# entry that folds to it; a component with no entry keeps its folded
-# spelling, so the caller's unlink still means what it says.
+# The availability bits a merge set for sectors, cleared. A sector the
+# native client already enables stays enabled: the merge set it again,
+# it did not create it.
 # ================
-def on_disk_path(root, relative):
-	current = Path(root)
-	for part in Path(relative).parts:
-		direct = current / part
-		if direct.exists() or not current.is_dir():
-			current = direct
+def clear_availability(variant, sectors):
+	native_bits = availability(variant.native.read(later_sectors.MAPINFO), later_sectors.MAPINFO) if variant.native.exists(later_sectors.MAPINFO) else b""
+	data = bytearray(availability(variant.read(later_sectors.MAPINFO), later_sectors.MAPINFO))
+	for sector_x, sector_y in sectors:
+		region_id = (sector_y << later_sectors.SECTOR_BITS) | sector_x
+		at = variant_files.MFO_HEADER_BYTES + (region_id >> variant_files.MFO_BYTE_SHIFT)
+		bit = variant_files.MFO_HIGH_BIT >> (region_id & variant_files.MFO_BIT_MASK)
+		if native_bits and at < len(native_bits) and native_bits[at] & bit:
 			continue
-		match = next((entry.name for entry in current.iterdir() if entry.name.casefold() == part.casefold()), None)
-		current = current / match if match else direct
-	return current
+		data[at] &= ~bit
+	variant.write(later_sectors.MAPINFO, bytes(data))
 
 
 # ================
 # reap_regions
 #
 # The region half of a switch off, from the marker's regionMerge
-# record: the enrolled files are unlinked (the next build's link
-# stage re-links anything the native tree owns at those paths), the
-# availability bits the merge set are cleared, and the two name
-# tables are rebuilt without the import's rows - the region ids'
-# native placeholder rows restored from the native tree's tables,
-# the zone rows found by id and by the recorded code prefixes. A
-# table whose native counterpart is missing is left alone: without
-# it the import's rows cannot be told from native ones.
+# record: the enrolled files leave (a path the native client holds
+# takes the native bytes back), the availability bits the merge set
+# are cleared, and the two name tables are rebuilt without the
+# import's rows - the region ids' native placeholder rows restored from
+# the native tables, the zone rows found by id and by the recorded code
+# prefixes. A table the variant never wrote holds no import's rows.
 # ================
-def reap_regions(spec, native, out, record):
-	for relative in record.get("files", []):
-		target = (out / relative).resolve()
-		# The marker is the build's own file, but a path it names is
-		# still checked: a reap never deletes outside the overlay.
-		if out not in target.parents:
-			raise ValueError(f"{spec.label} enrolled file {relative!r} is outside the overlay")
-		on_disk_path(out, relative).unlink(missing_ok=True)
+def reap_regions(variant, record):
+	for game_path in record.get("files", []):
+		variant.drop(game_path)
 	sectors = [tuple(sector) for sector in record.get("sectors", [])]
-	if sectors:
-		from variant import variant_files as variant
-		mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
-		if mapinfo.exists():
-			native_bits = availability(variant, native / "Data_extracted" / "navmesh" / "mapinfo.mfo")
-			data = bytearray(availability(variant, mapinfo))
-			for sector_x, sector_y in sectors:
-				region_id = (sector_y << 8) | sector_x
-				at, bit = variant.MFO_HEADER_BYTES + (region_id >> 3), 0x80 >> (region_id & 7)
-				# A sector the native tree already enables stays enabled:
-				# the merge set it again, it did not create it.
-				if native_bits and at < len(native_bits) and native_bits[at] & bit:
-					continue
-				data[at] &= ~bit
-			write_atomically(mapinfo, bytes(data))
+	if sectors and variant.laid_file(later_sectors.MAPINFO) is not None:
+		clear_availability(variant, sectors)
 	ids = {str(region_id) for region_id in record.get("regions", [])}
-	prefixes = tuple(record.get("prefixes", []))
-	out_tables = out / TEXT_ROOT
-	native_tables = native / TEXT_ROOT
-	regioncode = out_tables / "regioncode.txt"
-	native_regioncode = native_tables / "regioncode.txt"
-	if ids and regioncode.exists() and native_regioncode.exists():
-		kept = [row for row in tables.table_rows(regioncode.read_bytes()) if len(row) < 2 or row[1] not in ids]
-		kept_ids = {row[1] for row in kept if len(row) > 1}
-		restored = [row for row in tables.table_rows(native_regioncode.read_bytes())
-			if len(row) > 1 and row[1] in ids and row[1] not in kept_ids]
-		write_atomically(regioncode, b"\xff\xfe" + table_text(kept + restored).encode("utf-16-le"))
-	zonename = out_tables / "textzonename.txt"
-	native_zonename = native_tables / "textzonename.txt"
-	if zonename.exists() and native_zonename.exists():
-		native_keys = {row[1] for row in tables.table_rows(native_zonename.read_bytes()) if len(row) > 1}
-		kept = [row for row in tables.table_rows(zonename.read_bytes())
-			if not (len(row) > 1 and (row[1] in ids or row[1].startswith(prefixes)) and row[1] not in native_keys)]
-		write_atomically(zonename, b"\xff\xfe" + table_text(kept).encode("utf-16-le"))
+	if ids:
+		restore_region_codes(variant, ids)
+	strip_zone_names(variant, ids, tuple(record.get("prefixes", [])))
+
+
+# ================
+# restore_region_codes
+#
+# The region ids' rows leave regioncode.txt, and the native rows of
+# those ids (their placeholders) come back.
+# ================
+def restore_region_codes(variant, ids):
+	game_path = variant_tables.text_path(REGION_TABLES[0])
+	if variant.laid_file(game_path) is None:
+		return
+	kept = [row for row in tables.table_rows(variant.read(game_path)) if len(row) < 2 or row[1] not in ids]
+	kept_ids = {row[1] for row in kept if len(row) > 1}
+	restored = [row for row in tables.table_rows(variant.native.read(game_path))
+		if len(row) > 1 and row[1] in ids and row[1] not in kept_ids]
+	variant.write(game_path, variant_tables.UTF16_MARK + table_text(kept + restored).encode("utf-16-le"))
+
+
+# ================
+# strip_zone_names
+#
+# The zone names the merge added - keyed by a region id or a recorded
+# code prefix, and absent from the native table - leave.
+# ================
+def strip_zone_names(variant, ids, prefixes):
+	game_path = variant_tables.text_path(REGION_TABLES[1])
+	if variant.laid_file(game_path) is None:
+		return
+	native_keys = {row[1] for row in tables.table_rows(variant.native.read(game_path)) if len(row) > 1}
+	kept = [row for row in tables.table_rows(variant.read(game_path))
+		if not (len(row) > 1 and (row[1] in ids or row[1].startswith(prefixes)) and row[1] not in native_keys)]
+	variant.write(game_path, variant_tables.UTF16_MARK + table_text(kept).encode("utf-16-le"))
 
 
 # ================
@@ -758,18 +858,15 @@ def reap_regions(spec, native, out, record):
 #
 # A switch off for the whole import: the region merge's enrolment is
 # undone first (it reads the marker), then the monster pass's, which
-# unlinks the marker itself. No archive is read.
+# removes the marker itself. No archive is read.
 # ================
-def reap_world(spec, native, out):
-	native, out = Path(native).resolve(), Path(out).resolve()
-	if trees_overlap(native, out):
-		raise ValueError(f"{spec.label} overlay must be separate from native extraction")
-	marker = out / spec.marker
+def reap_world(spec, variant):
+	marker = variant.root / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	record = prior.get("regionMerge")
 	if record:
-		reap_regions(spec, native, out, record)
-	reap_monsters(spec, out, prior)
+		reap_regions(variant, record)
+	reap_monsters(spec, variant, prior)
 
 
 #============================================================================
@@ -794,8 +891,8 @@ def map_world_enabled(spec, env=None):
 # (later_npc_kinds), stages them and returns the marker keys the reap
 # reads (characters, names, chat codes).
 # ================
-def write_map_marker(spec, out, build_kinds=None):
-	marker = Path(out) / spec.marker
+def write_map_marker(spec, variant, build_kinds=None):
+	marker = variant.root / spec.marker
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	record = {key: value for key, value in prior.items() if key == "regionMerge"}
 	record["enabled"] = True
@@ -817,20 +914,17 @@ def write_map_marker(spec, out, build_kinds=None):
 # build_kinds(prior, v1696_root) stages the layer's own NPC kinds in its
 # monster pass (later_npc_kinds.stage_npc_kinds).
 # ================
-def add_map_world(spec, native, out, v1696_root, regions_of, build_kinds=None):
+def add_map_world(spec, variant, v1696_root, regions_of, build_kinds=None):
 	if not map_world_enabled(spec):
-		reap_world(spec, native, out)
+		reap_world(spec, variant)
 		return {"enabled": False}
 	v1696_root = client_root(v1696_root, spec.root_env)
 	require_pin(spec, v1696_root, MERGE_ARCHIVES)
-	_, handle, media = tables.open_archive(v1696_root, "Media")
-	try:
+	_, handle, media = tables.open_archive(v1696_root, MEDIA)
+	with handle, media:
 		regions = regions_of(later_tables.Archive.media(media, tables.archive_index(media)).rows)
-	finally:
-		media.close()
-		handle.close()
 	kinds = (lambda prior: build_kinds(prior, v1696_root)) if build_kinds else None
-	return merge_world(spec, native, out, v1696_root, regions, lambda: write_map_marker(spec, out, kinds))
+	return merge_world(spec, variant, v1696_root, regions, lambda: write_map_marker(spec, variant, kinds))
 
 
 # ================

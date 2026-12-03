@@ -11,6 +11,7 @@ refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from core import pin_file
 import later_fixtures
 import hashlib
@@ -100,10 +101,10 @@ class GearsStoneImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None, unnamed=None):
 		v1696, native, output = base / "v1696", base / "native", base / "output"
-		text_root = output / gears.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		v1696.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows = []
 		identity = 30000
 		for code in gears.stone_codenames():
@@ -126,9 +127,10 @@ class GearsStoneImportTest(unittest.TestCase):
 		native_row = ["0"] * gears.ITEM_COLUMNS
 		native_row[0], native_row[1], native_row[2] = "1", "5000", "ITEM_NATIVE_THING"
 		later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [native_row]})
-		(native / gears.TEXT_ROOT).mkdir(parents=True)
-		(native / gears.TEXT_ROOT / gears.NAME_TABLE).write_bytes(utf16([text_row("SN_ITEM_NATIVE_THING", "Native thing")]))
+		native_files = {}
+		native_files[gears.NAME_TABLE] = (utf16([text_row("SN_ITEM_NATIVE_THING", "Native thing")]))
 		pins = {"Media": hashlib.sha256(media_bytes).hexdigest()}
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return v1696, native, output, text_root, pins
 
 	# ================

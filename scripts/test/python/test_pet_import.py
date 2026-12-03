@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 import unittest
@@ -30,6 +29,8 @@ from content import pet_import as importer
 from content import pet_rows
 from core import build_env
 from core import pin_file
+from core import game_tree
+import pk2_fixture
 
 # A later client's characterdata width (VSRO and v1.696 alike).
 CHAR_COLUMNS = characters.VSRO_CHARACTER_COLUMNS
@@ -232,13 +233,37 @@ class SelectionTests(unittest.TestCase):
 
 
 class ArchiveTests(unittest.TestCase):
+	def setUp(self):
+		self.native_files = {}
+
+	# ================
+	# _lay_native
+	#
+	# Adds files ({textdata name: bytes}) to root's native client, laid
+	# again as archives with everything the test gave it before.
+	# ================
+	def _lay_native(self, root, files):
+		laid = self.native_files.setdefault(root, {})
+		laid.update(pk2_fixture.text_files(files))
+		pk2_fixture.native_client(root, laid)
+
 	def _tree(self, root, chars, item_rows):
-		text_root = root / importer.TEXT_ROOT
-		text_root.mkdir(parents=True, exist_ok=True)
-		(text_root / "characterdata_5000.txt").write_bytes(importer._encode(chars))
-		(text_root / "characterdata.txt").write_bytes(importer._encode([["characterdata_5000.txt"]]))
-		(text_root / "itemdata_5000.txt").write_bytes(importer._encode(item_rows))
-		(text_root / "itemdata.txt").write_bytes(importer._encode([["itemdata_5000.txt"]]))
+		self._lay_native(root, {
+			"characterdata_5000.txt": importer._encode(chars),
+			"characterdata.txt": importer._encode([["characterdata_5000.txt"]]),
+			"itemdata_5000.txt": importer._encode(item_rows),
+			"itemdata.txt": importer._encode([["itemdata_5000.txt"]]),
+			"textdataname.txt": importer._encode([]),
+		})
+
+	# ================
+	# _pets
+	#
+	# The archive pass over the variant tree of native and output.
+	# ================
+	def _pets(self, native, output):
+		with game_tree.variant_tree(native, output) as variant:
+			return importer.add_archive_pets(variant)
 
 	# The pets ride the archive the avatar pass reads: entries at their
 	# pk2 paths under media/ and data/, the whole zip pinned by sha256.
@@ -267,18 +292,11 @@ class ArchiveTests(unittest.TestCase):
 		return entries
 
 	def _run(self, zip_path, pin_path, native, output, env=None):
-		# The build lays the native textdata into the variant output before
-		# any importer runs; the import lists its shards in that index
-		# (list_shard refuses a tree without one, #4848). A kept tree is
-		# already staged and stands as the last run left it.
-		staged = output / importer.TEXT_ROOT
-		if not staged.exists():
-			shutil.copytree(native / importer.TEXT_ROOT, staged)
 		if env is None:
 			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
 		with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
 				unittest.mock.patch.dict(os.environ, env, clear=True):
-			return importer.add_archive_pets(native, output)
+			return self._pets(native, output)
 
 	def test_archive_source_imports_and_unset_removes(self):
 		with tempfile.TemporaryDirectory() as folder:
@@ -293,9 +311,9 @@ class ArchiveTests(unittest.TestCase):
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertTrue(report["enabled"])
 			self.assertEqual([kind["family"] for kind in report["added"]], ["COS_P_DOG"])
-			text_root = output / importer.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			self.assertTrue((text_root / importer.ARCHIVE_SOURCE["char_shard"]).exists())
-			self.assertTrue((output / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())
+			self.assertEqual(pk2_fixture.read_variant(native, output, "Data/res/cos/newpet.bsr"), b"bsr")
 			marker = json.loads((output / importer.ARCHIVE_SOURCE["report"]).read_text(encoding="utf-8"))
 			self.assertEqual(marker["idMap"]["COS_P_DOG"]["target"], 9001)
 			removed = self._run(zip_path, pin_path, native, output, env={})
@@ -309,7 +327,6 @@ class ArchiveTests(unittest.TestCase):
 	# growth tab one at 130: an imported pet lists at its tab's price.
 	# ================
 	def _mall(self, root):
-		text_root = root / importer.TEXT_ROOT
 		none = ["-1", items.UNUSED] * 4
 		goods = [["1", "11", "MALL_PET_B_SILK", "PACKAGE_A", "4"] + none,
 			["1", "11", "MALL_PET_B_SILK", "PACKAGE_B", "7"] + none,
@@ -318,9 +335,8 @@ class ArchiveTests(unittest.TestCase):
 			["1", "11", "PACKAGE_C", "2", "130"] + none]
 		packages = [["1", "11", str(500 + n), name, "0"] + none for n, name in enumerate(("PACKAGE_A", "PACKAGE_B", "PACKAGE_C"))]
 		scraps = [["1", "11", name, "ITEM_" + name] + none for name in ("PACKAGE_A", "PACKAGE_B", "PACKAGE_C")]
-		for name, rows in (("refshopgoods.txt", goods), ("refpricepolicyofitem.txt", prices),
-				("refpackageitem.txt", packages), ("refscrapofpackageitem.txt", scraps)):
-			(text_root / name).write_bytes(importer._encode(rows))
+		self._lay_native(root, {name: importer._encode(rows) for name, rows in (("refshopgoods.txt", goods),
+			("refpricepolicyofitem.txt", prices), ("refpackageitem.txt", packages), ("refscrapofpackageitem.txt", scraps))})
 
 	# ================
 	# test_an_imported_pet_sells_on_its_tab_and_leaves_with_the_import
@@ -344,7 +360,7 @@ class ArchiveTests(unittest.TestCase):
 			self.assertEqual(report["added"][0]["kind"], "pickup")
 			self.assertEqual(report["mall"]["packages"], ["PACKAGE_ITEM_PET_DOG"])
 			self.assertEqual(report["mall"]["unlisted"], [{"code": "ITEM_EVENT_PET_DOG", "reason": "event copy"}])
-			text_root = output / importer.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 
 			def rows(name):
 				return importer.tables.table_rows((text_root / name).read_bytes())
@@ -391,13 +407,14 @@ class ArchiveTests(unittest.TestCase):
 			for _ in range(2):
 				report = {"_prior": {}}
 				prior = importer.read_marker(output, importer.VSRO_SOURCE)
-				importer._list_in_mall(output, native, [], report, prior, importer.VSRO_SOURCE, goods)
-				importer._write_pass(output, importer.VSRO_SOURCE, [], [], report)
+				with game_tree.variant_tree(native, output) as variant:
+					importer._list_in_mall(variant, [], report, prior, importer.VSRO_SOURCE, goods)
+					importer._write_pass(variant, importer.VSRO_SOURCE, [], [], report)
 			self.assertEqual(report["mall"]["packages"], ["PACKAGE_ITEM_COS_P_GGLIDER_SCROLL"])
 			self.assertEqual(sorted((entry["code"], entry["reason"]) for entry in report["mall"]["unlisted"]), [
 				("ITEM_COS_P_SOLD_SILK", "kind already sold"), ("ITEM_EVENT_COS_P_GGLIDER_SCROLL", "event copy"),
 				("ITEM_PACKAGE_A", "already sold")])
-			listed = [row for row in importer.tables.table_rows((output / importer.TEXT_ROOT / "refshopgoods.txt").read_bytes())
+			listed = [row for row in importer.tables.table_rows((pk2_fixture.variant_text(output) / "refshopgoods.txt").read_bytes())
 				if row[3] == "PACKAGE_ITEM_COS_P_GGLIDER_SCROLL"]
 			self.assertEqual([row[2] for row in listed], ["MALL_PET_B_SILK"])
 
@@ -415,7 +432,6 @@ class ArchiveTests(unittest.TestCase):
 			self._tree(native, *native_wolf())
 			self._mall(native)
 			output.mkdir()
-			(output / importer.TEXT_ROOT).mkdir(parents=True)
 			passes = ((importer.VSRO_SOURCE, "ITEM_PET_CAT", 9101), (importer.ARCHIVE_SOURCE, "ITEM_PET_DOG", 9102))
 
 			def build():
@@ -423,9 +439,10 @@ class ArchiveTests(unittest.TestCase):
 				for source, code, identity in passes:
 					prior = importer.read_marker(output, source)
 					report = {"added": [{"kind": "pickup", "scrolls": [code]}]}
-					importer._list_in_mall(output, native, [scroll(code, identity, "COS_P_X")], report, prior, source)
+					with game_tree.variant_tree(native, output) as variant:
+						importer._list_in_mall(variant, [scroll(code, identity, "COS_P_X")], report, prior, source)
 					(output / source["report"]).write_text(json.dumps({"mall": report["mall"]}), encoding="utf-8")
-				text_root = output / importer.TEXT_ROOT
+				text_root = pk2_fixture.variant_text(output)
 				goods = importer.tables.table_rows((text_root / "refshopgoods.txt").read_bytes())
 				packages = importer.tables.table_rows((text_root / "refpackageitem.txt").read_bytes())
 				for _, code, _ in passes:
@@ -452,12 +469,12 @@ class ArchiveTests(unittest.TestCase):
 			with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
 					unittest.mock.patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(zip_path)}, clear=True):
 				with self.assertRaises(SystemExit):
-					importer.add_archive_pets(native, output)
+					self._pets(native, output)
 			# The refusal lands before a byte is read: nothing imported.
-			text_root = output / importer.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			self.assertFalse((text_root / importer.ARCHIVE_SOURCE["char_shard"]).exists())
 			self.assertFalse((output / importer.ARCHIVE_SOURCE["report"]).exists())
-			self.assertFalse((output / "Data_extracted").exists())
+			self.assertFalse((output / pk2_fixture.game_tree.extracted_layout("Data")).exists())
 
 	def test_an_archive_without_pet_tables_imports_nothing(self):
 		with tempfile.TemporaryDirectory() as folder:
@@ -468,14 +485,14 @@ class ArchiveTests(unittest.TestCase):
 			zip_path, pin_path = self._archive(base, {"data/res/cos/newpet.bsr": b"bsr"})
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertFalse(report["enabled"])
-			self.assertFalse((output / importer.TEXT_ROOT / importer.ARCHIVE_SOURCE["char_shard"]).exists())
+			self.assertFalse((pk2_fixture.variant_text(output) / importer.ARCHIVE_SOURCE["char_shard"]).exists())
 
 	def test_shard_identity_used_by_an_earlier_import_is_reserved(self):
 		with tempfile.TemporaryDirectory() as folder:
 			base = Path(folder)
 			native, output = base / "native", base / "out"
 			self._tree(native, *native_wolf())
-			text_root = output / importer.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			# The staged native index the build lays down first (#4848).
 			(text_root / "characterdata_5000.txt").write_bytes(importer._encode(native_wolf()[0]))
@@ -514,7 +531,7 @@ class ArchiveTests(unittest.TestCase):
 				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")], texts))
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertEqual(report["missingNameText"], [])
-			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			name_rows = importer.characters.translation_rows((pk2_fixture.variant_text(output) / "textdataname.txt").read_bytes())
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG"} <= {row[1] for row in name_rows if len(row) > 1})
 
 	def _typo_import(self, twin, typo):
@@ -530,7 +547,7 @@ class ArchiveTests(unittest.TestCase):
 				[char_row("COS_P_DOG", 9001)],
 				[scroll(twin, 9002, "COS_P_DOG"), scroll(typo, 9003, "COS_P_DOG")], texts))
 			report = self._run(zip_path, pin_path, native, output)
-			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			name_rows = importer.characters.translation_rows((pk2_fixture.variant_text(output) / "textdataname.txt").read_bytes())
 			return report, {row[1]: row[2:] for row in name_rows if len(row) > 1}
 
 	def test_the_listed_dark_griffin_typo_takes_its_twins_title(self):
@@ -558,7 +575,7 @@ class ArchiveTests(unittest.TestCase):
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertEqual(report["missingNameText"], [])
 			self.assertEqual(report["missingDescText"], [])
-			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			name_rows = importer.characters.translation_rows((pk2_fixture.variant_text(output) / "textdataname.txt").read_bytes())
 			self.assertTrue({"SN_COS_P_DOG", "SN_ITEM_PET_DOG", "SN_ITEM_PET_DOG_TT_DESC"}
 				<= {row[1] for row in name_rows if len(row) > 1})
 
@@ -596,7 +613,7 @@ class ArchiveTests(unittest.TestCase):
 			self.assertEqual(report["missingDescText"], [])
 			self.assertEqual(report["nameTextTypos"]["SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"],
 				"SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC")
-			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			name_rows = importer.characters.translation_rows((pk2_fixture.variant_text(output) / "textdataname.txt").read_bytes())
 			by_key = {row[1]: row[2:] for row in name_rows if len(row) > 1}
 			self.assertEqual(by_key.get("SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC"),
 				by_key["SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC"])
@@ -627,26 +644,9 @@ class ArchiveTests(unittest.TestCase):
 			zip_path, pin_path = self._archive(base, entries)
 			report = self._run(zip_path, pin_path, native, output)
 			self.assertEqual(report["missingNameText"], [])
-			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
+			name_rows = importer.characters.translation_rows((pk2_fixture.variant_text(output) / "textdataname.txt").read_bytes())
 			english = {row[1]: row[8] for row in name_rows if len(row) > 8}
 			self.assertEqual((english.get("SN_COS_P_DOG"), english.get("SN_ITEM_PET_DOG")), ("Dog", "Dog scroll"))
-
-	def test_a_tree_without_the_index_refuses_the_pass(self):
-		# Since #4848 the shard line goes through list_shard: a fresh
-		# one-line index would hide every native shard, so an output the
-		# build never staged stops the pass instead of being created.
-		with tempfile.TemporaryDirectory() as folder:
-			base = Path(folder)
-			native, output = base / "native", base / "out"
-			self._tree(native, *native_wolf())
-			output.mkdir()
-			zip_path, pin_path = self._archive(base, self._entries(
-				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")]))
-			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
-			with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
-					unittest.mock.patch.dict(os.environ, env, clear=True):
-				with self.assertRaises(SystemExit):
-					importer.add_archive_pets(native, output)
 
 	def test_a_pass_that_selects_nothing_drops_its_manifest_lines(self):
 		with tempfile.TemporaryDirectory() as folder:
@@ -658,7 +658,7 @@ class ArchiveTests(unittest.TestCase):
 			self._run(zip_path, pin_path, native, output)
 			self._archive(base, self._entries([], []))
 			self._run(zip_path, pin_path, native, output)
-			text_root = output / importer.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			for manifest_name, shard in (("characterdata.txt", importer.ARCHIVE_SOURCE["char_shard"]),
 					("itemdata.txt", importer.ARCHIVE_SOURCE["item_shard"])):
 				names = [row[0] for row in importer.tables.table_rows((text_root / manifest_name).read_bytes()) if row]
@@ -679,7 +679,8 @@ class SkillStagingTests(unittest.TestCase):
 
 	def test_stage_pet_skills_writes_the_shard_and_remaps_ids(self):
 		with tempfile.TemporaryDirectory() as folder:
-			text_root = Path(folder) / importer.TEXT_ROOT
+			native, output = pk2_fixture.native_client(Path(folder) / "native", {}), Path(folder) / "out"
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			(text_root / "skilldata.txt").write_bytes(importer._encode([["skilldata_5000.txt"]]))
 			(text_root / "skilldata_5000.txt").write_bytes(importer._encode([
@@ -691,8 +692,8 @@ class SkillStagingTests(unittest.TestCase):
 			char[characters.NATIVE_DEFAULT_SKILL_AT] = "5001"
 			client = {5001: self._skill_row(5001, "PSKILL_P_FOX_01_ATTACK01")}
 
-			chars, skills = importer.stage_pet_skills(
-				[client[5001]], text_root, "skilldata_140000.txt", [char])
+			with game_tree.variant_tree(native, output) as variant:
+				chars, skills = importer.stage_pet_skills([client[5001]], variant, "skilldata_140000.txt", [char])
 			self.assertEqual(set(skills), {"PSKILL_P_FOX_01_ATTACK01"})
 			assigned = skills["PSKILL_P_FOX_01_ATTACK01"]
 			self.assertEqual(chars[0][characters.NATIVE_DEFAULT_SKILL_AT], str(assigned))
@@ -703,15 +704,16 @@ class SkillStagingTests(unittest.TestCase):
 
 	def test_stage_pet_skills_drops_the_shard_when_nothing_is_needed(self):
 		with tempfile.TemporaryDirectory() as folder:
-			text_root = Path(folder) / importer.TEXT_ROOT
+			native, output = pk2_fixture.native_client(Path(folder) / "native", {}), Path(folder) / "out"
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			(text_root / "skilldata.txt").write_bytes(importer._encode([
 				["skilldata_5000.txt"], ["skilldata_140000.txt"]]))
 			(text_root / "skilldata_140000.txt").write_bytes(importer._encode([
 				self._skill_row(5001, "PSKILL_STALE")]))
 			char = ["0"] * characters.NATIVE_CHARACTER_COLUMNS
-			chars, skills = importer.stage_pet_skills(
-				[], text_root, "skilldata_140000.txt", [char])
+			with game_tree.variant_tree(native, output) as variant:
+				chars, skills = importer.stage_pet_skills([], variant, "skilldata_140000.txt", [char])
 			self.assertEqual((skills, chars[0][characters.NATIVE_DEFAULT_SKILL_AT]), ({}, "0"))
 			self.assertFalse((text_root / "skilldata_140000.txt").exists())
 			manifest = [row[0] for row in importer.tables.table_rows((text_root / "skilldata.txt").read_bytes()) if row]
@@ -729,9 +731,8 @@ class PetIconTest(unittest.TestCase):
 
 	def test_missing_icons_are_copied_native_ones_kept_and_absent_ones_reported(self):
 		with tempfile.TemporaryDirectory() as folder:
-			native, output = Path(folder) / "native", Path(folder) / "out"
-			(native / importer.ICON_ROOT / "cos").mkdir(parents=True)
-			(native / importer.ICON_ROOT / "cos" / "native_pet.ddj").write_bytes(b"native")
+			native = pk2_fixture.native_client(Path(folder) / "native", {f"{importer.ICON_FOLDER}/cos/native_pet.ddj": b"native"})
+			output = Path(folder) / "out"
 			later = {"cos/item_cos_p_event_winter_snowman.ddj": b"snowman"}
 			report = {}
 			rows = [
@@ -740,22 +741,24 @@ class PetIconTest(unittest.TestCase):
 				self._row("cos\\nowhere.ddj"),
 				self._row(items.UNUSED),
 			]
-			importer.copy_icon_files(native, output, rows, report, later.get)
-			self.assertEqual(report["icons"], ["cos/item_cos_p_event_winter_snowman.ddj"])
-			self.assertEqual(report["missingIcons"], ["cos/nowhere.ddj"])
-			copied = output / importer.ICON_ROOT / "cos" / "item_cos_p_event_winter_snowman.ddj"
-			self.assertEqual(copied.read_bytes(), b"snowman")
-			self.assertFalse((output / importer.ICON_ROOT / "cos" / "native_pet.ddj").exists())
+			with game_tree.variant_tree(native, output) as variant:
+				importer.copy_icon_files(variant, rows, report, later.get)
+				self.assertEqual(report["icons"], ["cos/item_cos_p_event_winter_snowman.ddj"])
+				self.assertEqual(report["missingIcons"], ["cos/nowhere.ddj"])
+				self.assertEqual(variant.read(f"{importer.ICON_FOLDER}/cos/item_cos_p_event_winter_snowman.ddj"), b"snowman")
+				self.assertIsNone(variant.laid_file(f"{importer.ICON_FOLDER}/cos/native_pet.ddj"))
 
 	def test_a_rebuild_removes_what_the_last_pass_copied(self):
 		with tempfile.TemporaryDirectory() as folder:
-			native, output = Path(folder) / "native", Path(folder) / "out"
+			native = pk2_fixture.native_client(Path(folder) / "native", {})
+			gone = f"{importer.ICON_FOLDER}/cos/gone.ddj"
 			first = {}
-			importer.copy_icon_files(native, output, [self._row("cos\\gone.ddj")], first, {"cos/gone.ddj": b"x"}.get)
-			self.assertTrue((output / importer.ICON_ROOT / "cos" / "gone.ddj").exists())
-			second = {"_prior": first}
-			importer.copy_icon_files(native, output, [], second, {}.get)
-			self.assertFalse((output / importer.ICON_ROOT / "cos" / "gone.ddj").exists())
+			with game_tree.variant_tree(native, Path(folder) / "out") as variant:
+				importer.copy_icon_files(variant, [self._row("cos\\gone.ddj")], first, {"cos/gone.ddj": b"x"}.get)
+				self.assertIsNotNone(variant.laid_file(gone))
+				second = {"_prior": first}
+				importer.copy_icon_files(variant, [], second, {}.get)
+				self.assertFalse(variant.exists(gone))
 			self.assertEqual(second["icons"], [])
 			self.assertNotIn("_prior", second)
 

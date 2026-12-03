@@ -26,7 +26,9 @@ from core import published_ids
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
 from core import build_env
 
@@ -37,8 +39,9 @@ from core import build_env
 FLAG = "SRO_CAP110_SKILLS"
 REPORT_NAME = ".opensro-cap110-skills.json"
 EFFECT_REPORT_NAME = ".opensro-cap110-skill-effects.json"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 NAME_INDEX = "textdataname.txt"
+SKILL_INDEX = "skilldata.txt"
+SKILL_EFFECT_TABLE = "skilleffect.txt"
 
 
 # ================
@@ -60,53 +63,81 @@ def add_skills(vsro_root, native, output, database_export=None):
 		raise ValueError("skill output must be separate from the native extraction")
 	marker = output / REPORT_NAME
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(output / TEXT_ROOT, skills.OUTPUT_SHARD)
-	manifest = safe_target(output / TEXT_ROOT, "skilldata.txt")
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked skill import shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior["shardSha256"]:
-			raise ValueError("refusing to replace a locally changed imported shard")
-	if not enabled():
-		if marker.exists():
-			text_path = output / TEXT_ROOT / "textdataname.txt"
-			owned_names = set(prior.get("textSymbolsAdded", prior.get("nameSymbolsAdded", [])))
-			if owned_names and text_path.exists():
-				original = {r[1] for r in text_tables.translation_rows((native / TEXT_ROOT / "textdataname.txt").read_bytes()) if len(r) > 1}
-				owned_names -= original
-				rows = text_tables.translation_rows(text_path.read_bytes())
-				if any(len(r) > 1 and r[1] in owned_names for r in rows):
-					rows = [r for r in rows if len(r) < 2 or r[1] not in owned_names]
-					write_atomically(text_path, b"\xff\xfe" + text_tables.table_text(rows).encode("utf-16-le"))
-			if shard.exists():
-				shard.unlink()
-			write_atomically(manifest, (native / TEXT_ROOT / "skilldata.txt").read_bytes())
-			marker.unlink()
-		return {"enabled": False, "added": 0}
+	with game_tree.variant_tree(native, output) as variant:
+		variant_tables.refuse_changed_shard(variant, skills.OUTPUT_SHARD, marker, prior.get("shardSha256"))
+		if not enabled():
+			remove_skills(variant, marker, prior)
+			return {"enabled": False, "added": 0}
+		return stage_skills(variant, vsro_root, (marker, prior), database_export)
+
+
+# ================
+# remove_skills
+#
+# The off path: the name texts the marker owns (less the native ones),
+# the shard, the native skill index back, and the marker.
+# ================
+def remove_skills(variant, marker, prior):
+	if not marker.exists():
+		return
+	owned = set(prior.get("textSymbolsAdded", prior.get("nameSymbolsAdded", [])))
+	names = variant_tables.text_path(NAME_INDEX)
+	if owned and variant.laid_file(names) is not None:
+		original = {r[1] for r in text_tables.translation_rows(variant.native.read(names)) if len(r) > 1}
+		strip_owned_names(variant, names, owned - original)
+	if variant.laid_file(variant_tables.text_path(skills.OUTPUT_SHARD)) is not None:
+		variant.remove(variant_tables.text_path(skills.OUTPUT_SHARD))
+	variant.restore(variant_tables.text_path(SKILL_INDEX))
+	marker.unlink()
+
+
+# ================
+# strip_owned_names
+# ================
+def strip_owned_names(variant, names, owned):
+	rows = text_tables.translation_rows(variant.read(names))
+	if any(len(r) > 1 and r[1] in owned for r in rows):
+		rows = [r for r in rows if len(r) < 2 or r[1] not in owned]
+		variant.write(names, variant_tables.UTF16_MARK + text_tables.table_text(rows).encode("utf-16-le"))
+
+
+# ================
+# later_name_texts
+#
+# The later client's name rows for wanted_text, in the native layout,
+# from the tables its textdataname.txt index lists (VSRO: equip&skill,
+# object, new), never every file that happens to share their prefix.
+# Found symbols leave wanted_text.
+# ================
+def later_name_texts(read_later, wanted_text):
+	new_text = []
+	for row in read_later.rows(NAME_INDEX, text_tables.translation_rows) if wanted_text else []:
+		if len(row) >= 10 and row[1] in wanted_text and not text_tables.is_placeholder_text(row[8]):
+			new_text.append([row[0], row[1], row[2], "", "", row[5], row[4], row[7], row[8], row[9], ""])
+			wanted_text.remove(row[1])
+	return new_text
+
+
+# ================
+# stage_skills
+#
+# The on path; see add_skills. marked is (marker, prior).
+# ================
+def stage_skills(variant, vsro_root, marked, database_export):
+	marker, prior = marked
 	with ExitStack() as stack:
 		handle = stack.enter_context(open(Path(vsro_root) / "Media.pk2", "rb"))
 		media = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
 		index = {sro_pk2.fold_ascii(entry.path): entry for entry in sro_pk2.read_directory(media)}
 		identity = tables.sha256_of(media)
-		base = native / TEXT_ROOT
-		base_paths = {sro_pk2.fold_ascii(path.name): path for path in base.iterdir() if path.is_file()}
 		native_hashes = {}
-		# ================
-		# read_native
-		# ================
-		def read_native(name):
-			raw = base_paths[name].read_bytes()
-			native_hashes[name] = sro_pk2.digest(raw)
-			return raw
-		# ================
-		# read_later
-		# ================
+		native, read_native = variant_tables.native_tables(variant, native_hashes)
 		read_later = later_tables.Archive.media(media, index)
 		# Both sides read the way their client does: the later client's
 		# encrypted skilldataenc set (skilldata_enc.py), whose plain twin is
-		# an older copy that lacks skills (#3374); the native extraction has
+		# an older copy that lacks skills (#3374); the native client has
 		# only the plain manifest.
-		native_rows = skill_tables.client_skill_rows(later_tables.Archive(read_native, base_paths.__contains__, str(base)))
+		native_rows = skill_tables.client_skill_rows(native)
 		later_rows = skill_tables.client_skill_rows(read_later)
 		database_path = database_export or build_env.setting(database_skills.DATABASE_ENV) or None
 		database_rows, database_hash = database_skills.load_database_rows(database_path) if database_path else ([], None)
@@ -114,31 +145,25 @@ def add_skills(vsro_root, native, output, database_export=None):
 			pinned=published_ids.published(published_ids.SKILLS))
 		if database_hash:
 			summary["databaseSnapshotSha256"] = database_hash
-		text_path = output / TEXT_ROOT / "textdataname.txt"
-		base_text = text_path.read_bytes() if text_path.exists() else read_native("textdataname.txt")
+		names = variant_tables.text_path(NAME_INDEX)
+		base_text = variant.read(names) if variant.laid_file(names) is not None else read_native(NAME_INDEX)
 		known_text = {r[1] for r in text_tables.translation_rows(base_text) if len(r) > 8 and not text_tables.is_placeholder_text(r[8])}
 		wanted_names = {r[62] for r in added if r[62] not in ("", "xxx")} - known_text
 		wanted_text = {r[column] for r in added for column in (62, 64, 65) if r[column] not in ("", "xxx")} - known_text
-		# The client's name tables are the ones its textdataname.txt index
-		# lists (VSRO: equip&skill, object, new), never every file that
-		# happens to share their prefix.
-		new_text = []
-		for row in read_later.rows(NAME_INDEX, text_tables.translation_rows) if wanted_text else []:
-			if len(row) >= 10 and row[1] in wanted_text and not text_tables.is_placeholder_text(row[8]):
-				new_text.append([row[0], row[1], row[2], "", "", row[5], row[4], row[7], row[8], row[9], ""])
-				wanted_text.remove(row[1])
+		new_text = later_name_texts(read_later, wanted_text)
 		if wanted_names & wanted_text:
 			raise ValueError(f"missing imported skill names: {sorted(wanted_names & wanted_text)}")
 		summary["textSymbolsAdded"] = sorted(set(prior.get("textSymbolsAdded", prior.get("nameSymbolsAdded", []))) | {r[1] for r in new_text})
 		summary["missingDescriptionSymbols"] = sorted(wanted_text)
 		if new_text:
-			write_atomically(text_path, text_tables.append_rows(base_text, new_text))
-		raw_shard = b"\xff\xfe" + text_tables.table_text(added).encode("utf-16-le")
-		base_manifest = tables.decode_table(read_native("skilldata.txt")).rstrip("\r\n")
+			variant.write(names, text_tables.append_rows(base_text, new_text))
+		raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(added).encode("utf-16-le")
+		base_manifest = tables.decode_table(read_native(SKILL_INDEX)).rstrip("\r\n")
 		if skills.OUTPUT_SHARD in sro_pk2.fold_ascii(base_manifest):
 			raise ValueError("native skill manifest already owns the import shard")
-		write_atomically(shard, raw_shard)
-		write_atomically(manifest, b"\xff\xfe" + (base_manifest + "\r\n" + skills.OUTPUT_SHARD + "\r\n").encode("utf-16-le"))
+		variant.write(variant_tables.text_path(skills.OUTPUT_SHARD), raw_shard)
+		variant.write(variant_tables.text_path(SKILL_INDEX),
+			variant_tables.UTF16_MARK + (base_manifest + "\r\n" + skills.OUTPUT_SHARD + "\r\n").encode("utf-16-le"))
 		summary.update({
 			"enabled": True, "format": "opensro-cap110-skills-v1", "portOnly": True,
 			"laterArchiveHashes": {"Media": identity}, "shardSha256": sro_pk2.digest(raw_shard),
@@ -161,6 +186,15 @@ def decode_skill_effect(raw):
 
 
 # ================
+# encode_skill_effect
+#
+# decode_skill_effect's inverse: the form the table was read in.
+# ================
+def encode_skill_effect(text, utf16):
+	return variant_tables.UTF16_MARK + text.encode("utf-16-le") if utf16 else text.encode("latin1")
+
+
+# ================
 # add_skill_effects
 #
 # Merge the later client's animation sets for the imported ranks into the
@@ -169,27 +203,42 @@ def decode_skill_effect(raw):
 # ================
 def add_skill_effects(vsro_root, native, output):
 	native, output = native.resolve(), output.resolve()
-	source = native / TEXT_ROOT / "skilleffect.txt"
-	target = safe_target(output / TEXT_ROOT, "skilleffect.txt")
 	marker = output / EFFECT_REPORT_NAME
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(output / TEXT_ROOT, skills.OUTPUT_SHARD)
-	if not enabled():
-		if target.exists() and prior:
-			text, utf16 = decode_skill_effect(target.read_bytes())
-			merged = skill_effects.remove_presentation(text, set(prior["bases"]), set(prior.get("effectBases", [])))
-			encoded = b"\xff\xfe" + merged.encode("utf-16-le") if utf16 else merged.encode("latin1")
-			write_atomically(target, encoded)
-			marker.unlink()
-		return {"enabled": False, "inserted": 0}
-	if not shard.exists():
-		return {"enabled": True, "inserted": 0, "skipped": "no imported skill shard"}
-	native_raw = source.read_bytes()
-	native_text, _native_utf16 = decode_skill_effect(native_raw)
-	target_raw = target.read_bytes() if target.exists() else native_raw
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled():
+			remove_skill_effects(variant, marker, prior)
+			return {"enabled": False, "inserted": 0}
+		if variant.laid_file(variant_tables.text_path(skills.OUTPUT_SHARD)) is None:
+			return {"enabled": True, "inserted": 0, "skipped": "no imported skill shard"}
+		return stage_skill_effects(variant, vsro_root, marker)
+
+
+# ================
+# remove_skill_effects
+# ================
+def remove_skill_effects(variant, marker, prior):
+	target = variant_tables.text_path(SKILL_EFFECT_TABLE)
+	if variant.laid_file(target) is None or not prior:
+		return
+	text, utf16 = decode_skill_effect(variant.read(target))
+	merged = skill_effects.remove_presentation(text, set(prior["bases"]), set(prior.get("effectBases", [])))
+	variant.write(target, encode_skill_effect(merged, utf16))
+	marker.unlink()
+
+
+# ================
+# stage_skill_effects
+#
+# The on path; see add_skill_effects.
+# ================
+def stage_skill_effects(variant, vsro_root, marker):
+	target = variant_tables.text_path(SKILL_EFFECT_TABLE)
+	native_text, _native_utf16 = decode_skill_effect(variant.native.read(target))
+	target_raw = variant.read(target)
 	target_text, utf16 = decode_skill_effect(target_raw)
 	imported_bases = {
-		row[5].strip() for row in tables.table_rows(shard.read_bytes())
+		row[5].strip() for row in tables.table_rows(variant.read(variant_tables.text_path(skills.OUTPUT_SHARD)))
 		if row[0] == "1" and row[5].strip() not in ("", "xxx")
 	}
 	wanted = imported_bases - skill_effects.native_bases(native_text)
@@ -199,7 +248,7 @@ def add_skill_effects(vsro_root, native, output):
 		index = {sro_pk2.fold_ascii(entry.path): entry for entry in sro_pk2.read_directory(media)}
 		later_text = skill_effects.later_skill_effect_text(later_tables.Archive.media(media, index))
 	selected = skill_effects.select_later_rows(later_text, wanted)
-	unplayable = skill_effects.player_skill_faults(selected, skill_effects.client_effect_text(source.parent, native_text))
+	unplayable = skill_effects.player_skill_faults(selected, skill_effects.client_effect_text(variant.native, native_text))
 	if unplayable:
 		raise ValueError(f"later skills the v1.150 client cannot play: {unplayable}")
 	# The stages of a base the tree presents natively stay native; the
@@ -207,9 +256,9 @@ def add_skill_effects(vsro_root, native, output):
 	effect_bases = ({base for base, _line in selected.get(skill_effects.EFFECT_SET_SECTION, [])}
 		- skill_effects.native_bases(native_text) - skill_effects.effect_set_keys(native_text))
 	merged, inserted = skill_effects.merge_skill_effect_text(target_text, selected)
-	encoded = (b"\xff\xfe" + merged.encode("utf-16-le")) if utf16 else merged.encode("latin1")
+	encoded = encode_skill_effect(merged, utf16)
 	if encoded != target_raw:
-		write_atomically(target, encoded)
+		variant.write(target, encoded)
 	owned_bases = sorted({base for rows in selected.values() for base, _line in rows})
 	write_atomically(marker, (json.dumps({"bases": owned_bases, "effectBases": sorted(effect_bases)}, indent=2) + "\n").encode("utf-8"))
 	return {

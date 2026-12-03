@@ -13,6 +13,7 @@ what the import added. A missing or miscast row refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -23,7 +24,7 @@ from unittest import mock
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
-from core import pin_file
+from core import game_tree, pin_file
 from content import god_import
 from content import god_rewards
 from content import jupiter_import as jupiter
@@ -106,10 +107,10 @@ class TalismanImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None, mutate_book=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / later_items_import.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows, texts = [], []
 		for offset, (code, kind) in enumerate(talismans.ITEMS):
 			if code == drop:
@@ -162,23 +163,19 @@ class TalismanImportTest(unittest.TestCase):
 			self.assertIs(source, avatars.V1696_SOURCE)
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			records = []
 			for row in rows:
 				path = "icon/" + row[items.ICON].replace("\\", "/")
-				target = output_root / shared.FOLDERS["Media"] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"Media/{path}", b"icon")
 				records.append({"archive": "Media", "path": path, "source": "later", "sha256": "x"})
 			return records
 
-		def copy_resource_closure(seeds, native_root, output_root, archives, posture=None):
+		def copy_resource_closure(seeds, variant, archives, posture=None):
 			records = []
 			for archive, path in seeds:
-				target = output_root / shared.FOLDERS[archive] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"art")
+				variant.write(f"{archive}/{path}", b"art")
 				records.append({"archive": archive, "path": path, "source": "later", "sha256": "x"})
 			return records
 
@@ -302,14 +299,14 @@ class TalismanImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			native_ui = (text_root / later_items_import.UI_TABLE).read_bytes()
 			self.run_import(later, native, output, ON)
-			big_icon = output / shared.FOLDERS["Media"] / "icon" / "item" / "etc" / "talisman_00.ddj"
-			underbar = output / shared.FOLDERS["Media"] / talismans.UNDERBAR_ICON
-			self.assertTrue(big_icon.exists())
-			self.assertTrue(underbar.exists())
+			big_icon = "Media/icon/item/etc/talisman_00.ddj"
+			underbar = "Media/" + talismans.UNDERBAR_ICON
+			self.assertTrue(pk2_fixture.laid(native, output, big_icon))
+			self.assertTrue(pk2_fixture.laid(native, output, underbar))
 			self.run_import(later, native, output, OFF)
 			self.assertFalse((output / talismans.BOOK_CATALOG).exists())
-			self.assertFalse(big_icon.exists())
-			self.assertFalse(underbar.exists())
+			self.assertFalse(pk2_fixture.laid(native, output, big_icon))
+			self.assertFalse(pk2_fixture.laid(native, output, underbar))
 			self.assertEqual((text_root / later_items_import.UI_TABLE).read_bytes(), native_ui)
 
 	# ================
@@ -349,7 +346,8 @@ class TalismanImportTest(unittest.TestCase):
 			self.assertEqual(marker["items"], summary["items"])
 			# The reader god_rewards.add_rewards joins through finds
 			# every staged talisman in the tree.
-			installed = roc_rewards.installed_items(text_root)
+			with game_tree.variant_tree(native, output) as variant:
+				installed = roc_rewards.installed_items(variant)
 			self.assertTrue(set(CODES) <= set(installed))
 
 	# ================
@@ -438,14 +436,14 @@ class TalismanImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			native_names = (text_root / later_items_import.NAME_TABLE).read_bytes()
 			self.run_import(later, native, output, ON)
-			icon = output / shared.FOLDERS["Media"] / "icon" / "item" / "etc" / "talisman.ddj"
-			self.assertTrue(icon.exists())
+			icon = "Media/icon/item/etc/talisman.ddj"
+			self.assertTrue(pk2_fixture.laid(native, output, icon))
 			summary = self.run_import(later, native, output, OFF)
 			self.assertEqual(summary, {"enabled": False})
 			self.assertFalse((text_root / talismans.ITEM_SHARD).exists())
 			self.assertNotIn(talismans.ITEM_SHARD, self.manifest(text_root))
 			self.assertFalse((output / talismans.MARKER).exists())
-			self.assertFalse(icon.exists())
+			self.assertFalse(pk2_fixture.laid(native, output, icon))
 			self.assertEqual((text_root / later_items_import.NAME_TABLE).read_bytes(), native_names)
 			# The native item stands untouched beside the reap.
 			self.assertIn(later_fixtures.archive_case("itemdata_5000.txt"), self.manifest(text_root))

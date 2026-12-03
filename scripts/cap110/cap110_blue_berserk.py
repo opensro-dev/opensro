@@ -37,7 +37,6 @@ client table; they belong to the server step. No retail table is committed to Gi
 import argparse
 from contextlib import ExitStack
 import json
-import mmap
 from pathlib import Path
 
 from content import alexandria_map_tables as map_tables
@@ -50,12 +49,14 @@ from cap110 import cap110_rewards as rewards
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 
 MARKER = ".opensro-cap110-blue-berserk.json"
 OUTPUT_SHARD = "itemdata_110003.txt"
 LEVEL_TABLE = "hwanleveldata.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
+ITEM_INDEX = "itemdata.txt"
 FORMAT = "opensro-cap110-blue-berserk-v1"
 VARIANT_VERSION = "11"
 KOREAN_COLUMN = 2
@@ -217,19 +218,29 @@ SHOP_KEY = {"refshopgoods.txt": 3, "refpackageitem.txt": 3, "refscrapofpackageit
 # rows of the four packages, the level table, and the text (appended lines
 # leave, replaced lines come back).
 # ================
-def remove_owned(text_root, prior):
-	(text_root / OUTPUT_SHARD).unlink(missing_ok=True)
-	(text_root / LEVEL_TABLE).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
+def remove_owned(variant, prior):
+	variant_tables.remove_shard(variant, ITEM_INDEX, OUTPUT_SHARD)
+	variant_tables.remove_file(variant, LEVEL_TABLE)
 	for name in SHOP_TABLES:
-		path = text_root / name
-		if path.exists():
-			kept = [row for row in tables.table_rows(path.read_bytes()) if len(row) <= SHOP_KEY[name] or row[SHOP_KEY[name]] not in PACKAGES]
-			write_atomically(path, monsters.encode_rows(kept))
+		strip_shop_rows(variant, name)
 	for name, record in prior.get("texts", {}).items():
-		path = text_root / name
-		if path.exists():
-			write_atomically(path, restore_text(path.read_bytes(), set(record["appended"]), record["replaced"]))
+		game_path = variant_tables.text_path(name)
+		if variant.laid_file(game_path) is not None:
+			variant.write(game_path, restore_text(variant.read(game_path), set(record["appended"]), record["replaced"]))
+
+
+# ================
+# strip_shop_rows
+#
+# One shop table without the rows of the four packages.
+# ================
+def strip_shop_rows(variant, name):
+	game_path = variant_tables.text_path(name)
+	if variant.laid_file(game_path) is None:
+		return
+	key = SHOP_KEY[name]
+	kept = [row for row in tables.table_rows(variant.read(game_path)) if len(row) <= key or row[key] not in PACKAGES]
+	variant.write(game_path, monsters.encode_rows(kept))
 
 
 # ================
@@ -239,70 +250,76 @@ def add_blue_berserk(vsro_root, native, output):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("Blue Berserk overlay must be separate from native extraction")
-	text_root, marker = output / TEXT_ROOT, output / MARKER
+	marker = output / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(text_root, OUTPUT_SHARD)
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked Blue Berserk item shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior["shardSha256"]:
-			raise ValueError("refusing to replace a locally changed Blue Berserk item shard")
-	if marker.exists():
-		remove_owned(text_root, prior)
-		marker.unlink()
-	if not enabled():
-		return {"enabled": False}
-	with ExitStack() as stack:
-		archives, identities = {}, {}
-		for name in item_import.FOLDERS:
-			handle = stack.enter_context(open(Path(vsro_root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-			identities[name] = tables.sha256_of(data)
-		media, index = archives["Media"]
+	with game_tree.variant_tree(native, output) as variant:
+		variant_tables.refuse_changed_shard(variant, OUTPUT_SHARD, marker, prior.get("shardSha256"))
+		if marker.exists():
+			remove_owned(variant, prior)
+			marker.unlink()
+		if not enabled():
+			return {"enabled": False}
+		return stage_blue_berserk(variant, vsro_root, marker, prior)
 
-		# ================
-		# read_later
-		# ================
+
+# ================
+# filled_texts
+#
+# Each text file's bytes with the later client's rows for its symbols:
+# item symbols from textdata_object, interface symbols from
+# textuisystem. Returns {name: {"appended", "replaced", "raw"}}.
+# ================
+def filled_texts(variant, read_later):
+	texts = {}
+	for name, source, symbols in TEXT_FILES:
+		by_key = {row[characters.TEXT_KEY_COLUMN]: row for row in read_later.rows(source, width=characters.TEXT_ENGLISH_COLUMN + 2)
+			if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
+		raw, appended, replaced = fill_text(variant.read(variant_tables.text_path(name)), by_key, symbols)
+		texts[name] = {"appended": appended, "replaced": replaced, "raw": raw}
+	return texts
+
+
+# ================
+# stage_blue_berserk
+#
+# The on path; see add_blue_berserk.
+# ================
+def stage_blue_berserk(variant, vsro_root, marker, prior):
+	with ExitStack() as stack:
+		archives, identities = rewards.open_later_archives(stack, vsro_root)
+		media, index = archives["Media"]
 		read_later = later_tables.Archive.media(media, index)
 		later_rows = item_import.read_item_tables(read_later)
 		later = items.index_items(later_rows)
-		base = native / TEXT_ROOT
-		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.tree(base)))
+		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.game(variant.native)))
 		selected = select_items(later, native_items)
-		converted = rewards.convert_rows(selected, rewards.occupied_identities(text_root, later_rows, OUTPUT_SHARD),
+		converted = rewards.convert_rows(selected, rewards.occupied_identities(variant, later_rows, OUTPUT_SHARD),
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
-		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
-		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		# Texts: item symbols from textdata_object, interface symbols from textuisystem.
-		texts = {}
-		for name, source, symbols in TEXT_FILES:
-			path = safe_target(text_root, name)
-			by_key = {row[characters.TEXT_KEY_COLUMN]: row for row in read_later.rows(source, width=characters.TEXT_ENGLISH_COLUMN + 2) if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
-			raw, appended, replaced = fill_text(path.read_bytes(), by_key, symbols)
-			texts[name] = {"appended": appended, "replaced": replaced, "raw": raw}
+		assets = item_import.copy_asset_closure(converted, variant, archives, worn=False)
+		texts = filled_texts(variant, read_later)
 		later_shop = {name: read_later.rows(name) for name in SHOP_TABLES if name != "refshopgoods.txt"}
 		later_shop["refshopgoods.txt"] = []
-		variant_shop = {name: tables.table_rows(safe_target(text_root, name).read_bytes()) for name in SHOP_TABLES}
-		new_shop = shop_rows(later_shop, variant_shop)
 		level_table = read_later(LEVEL_TABLE)
-		write_atomically(shard, raw_shard)
-		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-		for name, record in texts.items():
-			write_atomically(safe_target(text_root, name), record.pop("raw"))
-		for name, rows in new_shop.items():
-			path = safe_target(text_root, name)
-			write_atomically(path, characters.append_rows(path.read_bytes(), rows))
-		write_atomically(safe_target(text_root, LEVEL_TABLE), level_table)
-		summary = {"enabled": True, "format": FORMAT, "portOnly": True,
-			"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
-			"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
-				"target": int(row[items.IDENTITY])} for row in converted},
-			"shopRows": {name: len(rows) for name, rows in new_shop.items()}, "texts": texts,
-			"levelTableSha256": sro_pk2.digest(level_table), "assets": assets,
-			"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
-		write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-		return summary
+	raw_shard = variant_tables.UTF16_MARK + characters.table_text(converted).encode("utf-16-le")
+	variant_shop = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in SHOP_TABLES}
+	new_shop = shop_rows(later_shop, variant_shop)
+	variant.write(variant_tables.text_path(OUTPUT_SHARD), raw_shard)
+	variant_tables.list_shard(variant, ITEM_INDEX, OUTPUT_SHARD)
+	for name, record in texts.items():
+		variant.write(variant_tables.text_path(name), record.pop("raw"))
+	for name, rows in new_shop.items():
+		game_path = variant_tables.text_path(name)
+		variant.write(game_path, characters.append_rows(variant.read(game_path), rows))
+	variant.write(variant_tables.text_path(LEVEL_TABLE), level_table)
+	summary = {"enabled": True, "format": FORMAT, "portOnly": True,
+		"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
+		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
+			"target": int(row[items.IDENTITY])} for row in converted},
+		"shopRows": {name: len(rows) for name, rows in new_shop.items()}, "texts": texts,
+		"levelTableSha256": sro_pk2.digest(level_table), "assets": assets,
+		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
+	write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+	return summary
 
 
 # ================

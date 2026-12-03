@@ -28,7 +28,8 @@ from vsro import import_vsro_alexandria as stage1
 from core import sro_pk2
 from variant import variant_reuse
 from core.prepare_client_resources import log
-from core.atomic_write import safe_target, write_atomically
+from core.atomic_write import write_atomically
+from core import game_tree
 
 TEXTDATA = stage1.TEXTDATA
 # The availability file's layout is stage 1's to name.
@@ -324,38 +325,49 @@ def read_vsro_file(vsro_root, archive, name):
 
 
 # ================
-# add_missing_files
+# lay_missing_files
 # ================
-def add_missing_files(vsro_root, archive, destination, present, skip_prefix=()):
-	"""Extract the VSRO archive's files whose lower-case path is not in present."""
-	with vsro_archive(vsro_root, archive) as (_, data):
-		added = extract_missing(data, destination, present, skip_prefix)
-	log(f"{destination.name}: {added} VSRO files added")
-	return added
+def lay_missing_files(variant, source_root, archive, skip_prefix=(), native_only=False):
+	"""
+	The source client's archive files the variant tree lacks (an earlier
+	layer's or the native archive's file stands), laid; their game paths.
+	With native_only, every file the native archive lacks is laid, over
+	whatever a reused variant root still holds (the base step's rule). An
+	entry under one of skip_prefix (folded) is someone else's to lay.
+	"""
+	held = variant.native if native_only else variant
+	with vsro_archive(source_root, archive) as (_, data):
+		laid = lay_missing((variant, held), data, archive, skip_prefix)
+	log(f"{archive}: {len(laid)} source files added")
+	return laid
 
 
 # ================
-# extract_missing
+# lay_missing
+# ================
+def lay_missing(trees, data, archive, skip_prefix):
+	variant, held = trees
+	laid = []
+	for entry in sro_pk2.read_directory(data):
+		inner = entry.path.replace("\\", "/")
+		game_path = f"{archive}/{inner}"
+		if sro_pk2.fold_ascii(inner).startswith(skip_prefix) or held.exists(game_path):
+			continue
+		variant.write(game_path, sro_pk2.payload(data, entry))
+		laid.append(game_path)
+	return laid
+
+
+# ================
+# lay_vsro_file
 #
-# The archive's entries the destination lacks, written there; how many.
-# An entry under one of skip_prefix is someone else's to lay.
+# One VSRO archive file laid over the variant's at its game path: the
+# environment step (environment.ifo is a superset of the native one,
+# ENVIRONMENT_NOTE).
 # ================
-def extract_missing(data, destination, present, skip_prefix):
-	keys = [(entry, entry.path.replace("\\", "/").lower()) for entry in sro_pk2.read_directory(data)]
-	missing = [entry for entry, key in keys if key not in present and not key.startswith(skip_prefix)]
-	for entry in missing:
-		write_atomically(safe_target(destination, entry.path), sro_pk2.payload(data, entry))
-	return len(missing)
-
-
-# ================
-# copy_vsro_file
-#
-# One VSRO archive file laid over the variant's: the environment step
-# (environment.ifo is a superset of the native one, ENVIRONMENT_NOTE).
-# ================
-def copy_vsro_file(vsro_root, archive, name, target):
-	replace_file(target, read_vsro_file(vsro_root, archive, name))
+def lay_vsro_file(vsro_root, archive, name, native, out):
+	with game_tree.variant_tree(native, out) as variant:
+		variant.write(f"{archive}/{name}", read_vsro_file(vsro_root, archive, name))
 	return {"file": name}
 
 

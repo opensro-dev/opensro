@@ -62,6 +62,7 @@ from content import area_music
 from vsro import import_vsro_alexandria as stage1
 from content import later_presentation
 from content import pharaoh_temple as temple
+from core import game_tree
 from core import published_ids
 from variant import variant_base
 from variant import variant_files
@@ -79,6 +80,8 @@ from variant.variant_files import link_file, log
 from core import build_env
 
 VARIANT_MANIFEST = ".opensro-alexandria-variant.json"
+# The native navmesh table that names the regions the native tree holds.
+NATIVE_MAPINFO = "Data/navmesh/mapinfo.mfo"
 # Game-root files the build reads besides extracted/: the doctor and the
 # builders want the client and Particles.pk2 beside it.
 LINKED_FILES = ("SRO_Client.exe", "Particles.pk2")
@@ -274,8 +277,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# in the tree, stage 1's, the temple's and each later layer's (#3546).
 	runner.register("music", area_music.add_music, (vsro_root, native, out, later,), roots=(later,) if later else ())
 	runner.register(
-		"environment", variant_files.copy_vsro_file,
-		(vsro_root, "Map", "environment.ifo", out / "Map_extracted" / "environment.ifo")
+		"environment", variant_files.lay_vsro_file, (vsro_root, "Map", "environment.ifo", native, out)
 	)
 	# The effect programs, stage objects, sounds and sound rules every
 	# imported skill and kind names (#4730): after every step that writes
@@ -320,8 +322,10 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	got["base"] = take("base")
 	got["gates"] = take("gates")
 	gate_tables = got["gates"][1]
+	with game_tree.variant_tree(native, out) as tree:
+		native_regions = stage1.mfo_regions(tree.native.read(NATIVE_MAPINFO))
 	stranded = stage1.gates_without_terrain(gate_tables["teleportdata.txt"], variant_gates.GATE_CODES,
-		set(regions) | stage1.mfo_regions((native / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()))
+		set(regions) | native_regions)
 	if stranded:
 		raise SystemExit(f"gates {', '.join(stranded)} stand on regions stage 1 did not import; rerun stage 1")
 	got["temple"] = take("temple")
@@ -411,13 +415,14 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# Items, characters and teleport buildings share one id space and the
 	# client keeps one object per id: a fox pet whose id a gears stone also
 	# held spawned as a ground item and disconnected players (#3994).
-	shared = published_ids.shared_objects(out / "Media_extracted" / stage1.TEXTDATA)
+	with game_tree.variant_tree(native, out) as tree:
+		shared = published_ids.shared_objects(tree)
+		moved = published_ids.moved_objects(tree)
 	if shared:
 		sample = ", ".join(f"{identity} {'/'.join(codes)}" for identity, codes in sorted(shared.items())[:5])
 		raise ValueError(f"{len(shared)} object ids are held by two rows: {sample}")
 	# A released object keeps its id whichever importer numbered it: a
 	# player's records name it by id (#4019).
-	moved = published_ids.moved_objects(out / "Media_extracted" / stage1.TEXTDATA)
 	if moved:
 		sample = ", ".join(f"{code} {pinned}->{built}" for code, (pinned, built) in sorted(moved.items())[:5])
 		raise ValueError(f"{len(moved)} released object ids moved: {sample}")

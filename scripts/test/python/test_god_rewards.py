@@ -12,13 +12,12 @@ test_god_rewards.py - the Forgotten World's database rewards (#4892).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import copy
 import hashlib
 import json
 import struct
-import tempfile
 import unittest
-from pathlib import Path
 
 from content import god_rewards as rewards
 from build import import_god_rewards as evidence
@@ -262,13 +261,12 @@ class JoinTest(unittest.TestCase):
 	# test_nothing_kept_writes_no_file
 	# ================
 	def test_nothing_kept_writes_no_file(self):
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
-			later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [item_row(1, "ITEM_ETC_OTHER")]})
-			summary = rewards.add_rewards(text_root)
-			self.assertEqual(summary["random"], 0)
-			self.assertEqual(len(summary["waiting"]), 52)
-			self.assertFalse((text_root / rewards.REWARDS_FILE).exists())
+		variant = pk2_fixture.scratch_variant(self)
+		pk2_fixture.lay_tables(variant, later_fixtures.sharded("itemdata.txt", {"itemdata_5000.txt": [item_row(1, "ITEM_ETC_OTHER")]}))
+		summary = rewards.add_rewards(variant)
+		self.assertEqual(summary["random"], 0)
+		self.assertEqual(len(summary["waiting"]), 52)
+		self.assertFalse(variant.exists(pk2_fixture.text_path(rewards.REWARDS_FILE)))
 
 	# ================
 	# test_installed_members_are_kept_at_their_authored_weights
@@ -276,18 +274,17 @@ class JoinTest(unittest.TestCase):
 	def test_installed_members_are_kept_at_their_authored_weights(self):
 		source = self.evidence()
 		installed = [member["codename"] for group in ("10", "11") for member in source["groups"][group]]
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
-			later_fixtures.write_sharded(text_root, "itemdata.txt",
-				{"itemdata_5000.txt": [item_row(at, code) for at, code in enumerate(installed)]})
-			summary = rewards.add_rewards(text_root)
-			written = json.loads((text_root / rewards.REWARDS_FILE).read_text(encoding="utf-8"))
-			self.assertEqual(summary["random"], 8)
-			self.assertEqual(summary["members"], 18)
-			self.assertEqual(len(summary["waiting"]), 44)
-			self.assertEqual(sorted(written["Groups"]), ["3000010", "3000011"])
-			self.assertEqual(written["Groups"]["3000010"][0]["Probability"],
-				source["groups"]["10"][0]["probability"])
+		variant = pk2_fixture.scratch_variant(self)
+		pk2_fixture.lay_tables(variant, later_fixtures.sharded("itemdata.txt",
+			{"itemdata_5000.txt": [item_row(at, code) for at, code in enumerate(installed)]}))
+		summary = rewards.add_rewards(variant)
+		written = json.loads(variant.read(pk2_fixture.text_path(rewards.REWARDS_FILE)).decode("utf-8"))
+		self.assertEqual(summary["random"], 8)
+		self.assertEqual(summary["members"], 18)
+		self.assertEqual(len(summary["waiting"]), 44)
+		self.assertEqual(sorted(written["Groups"]), ["3000010", "3000011"])
+		self.assertEqual(written["Groups"]["3000010"][0]["Probability"],
+			source["groups"]["10"][0]["probability"])
 
 	# ================
 	# test_unrepresentable_rules_and_other_evidence_refuse

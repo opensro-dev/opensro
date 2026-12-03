@@ -31,12 +31,11 @@ invented: a later row naming an unknown animation state is refused here.
 """
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Iterable
 
 from content import alexandria_npcs as characters
 from vsro import import_vsro_alexandria as tables
-from core.atomic_write import write_atomically
+from core import game_tree
 
 SECTION_HEADER = "#section"
 ANIMSET_SECTIONS = ("skillaniset", "skillaniset2")
@@ -44,6 +43,8 @@ SERVICE_COLUMN = "skillaniset2"
 EFFECT_SET_SECTION = "skilleffectset"
 CHARACTER_INFO_SECTION = "characterinfo"
 SKILL_EFFECT_TABLE = "skilleffect.txt"
+# The UTF-16 little-endian mark a client text table opens with.
+UTF16_MARK = b"\xff\xfe"
 # A skilleffectset row's base name (its skill's animation-set base).
 EFFECT_SET_KEY = 1
 
@@ -236,7 +237,7 @@ def move_homologs(text):
 # table the build's adapter takes its homologs from (paths.mjs
 # clientV150ResinfoRoot). It carries none of the server table's
 # MOV_PIERCE stages.
-CLIENT_TABLE = Path("resinfo") / SKILL_EFFECT_TABLE
+CLIENT_TABLE = f"Media/resinfo/{SKILL_EFFECT_TABLE}"
 # A stage's start event (its animation phase) and damage flag, in the
 # native layout; retail validates phases 0..9 (parseSkillEffect.mjs
 # deriveTargetResultCapacity, GlobalEffectManager_ValidateDamageEffectEntry).
@@ -247,14 +248,11 @@ DAMAGE_PHASES = range(10)
 # ================
 # client_effect_text
 #
-# The client table for a server textdata folder, or fallback when the
-# tree has none (a unit fixture).
+# The client's own table in a game tree (Media resinfo/), or fallback
+# when the tree has none (a unit fixture).
 # ================
-def client_effect_text(text_root, fallback):
-	parents = Path(text_root).parents
-	# text_root is Media_extracted/server_dep/silkroad/textdata.
-	path = parents[2] / CLIENT_TABLE if len(parents) > 2 else None
-	return tables.decode_table(path.read_bytes()) if path is not None and path.is_file() else fallback
+def client_effect_text(tree, fallback):
+	return tables.decode_table(tree.read(CLIENT_TABLE)) if tree.exists(CLIENT_TABLE) else fallback
 
 
 # ================
@@ -582,13 +580,14 @@ def drop_characterinfo_rows(effect_text, owned):
 # join_characterinfo
 #
 # The characterinfo rows of codes (from later_characterinfo) joined to the
-# tree's skilleffect.txt at effect_path; a code the tree already carries,
-# or one in staged, is left alone. Returns the codes whose rows joined.
+# variant's skilleffect.txt; a code the tree already carries, or one in
+# staged, is left alone. Returns the codes whose rows joined.
 # ================
-def join_characterinfo(effect_path, later, codes, staged=()):
-	known = characterinfo_codenames(tables.decode_table(effect_path.read_bytes())) | set(staged)
+def join_characterinfo(variant, later, codes, staged=()):
+	raw = variant.read(effect_table())
+	known = characterinfo_codenames(tables.decode_table(raw)) | set(staged)
 	info = [later[code] for code in sorted(codes) if code in later and code not in known]
-	write_atomically(effect_path, characters.skill_effect_section(effect_path.read_bytes(), info))
+	variant.write(effect_table(), characters.skill_effect_section(raw, info))
 	return [row[0] for row in info]
 
 
@@ -600,14 +599,14 @@ def join_characterinfo(effect_path, later, codes, staged=()):
 # ================
 # LaterEffects
 #
-# What one importer stages: the tree's textdata folder, the later client's
+# What one importer stages: the variant (its game tree), the later client's
 # presentation text (later_skill_effect_text), the animation-set bases of
 # the skills it staged, which characterinfo rows it may claim, the kinds
 # it staged, and its previous marker.
 # ================
 @dataclass
 class LaterEffects:
-	text_root: Path
+	variant: object
 	later_text: str
 	bases: Iterable[str]
 	info_owned: Callable[[str], bool]
@@ -653,10 +652,9 @@ def keeps_characterinfo(stage, refs, prior, code):
 # layer's. Returns the marker fields the reap reads.
 # ================
 def stage_later_effects(stage):
-	path = stage.text_root / SKILL_EFFECT_TABLE
-	text = tables.decode_table(path.read_bytes())
+	text = tables.decode_table(stage.variant.read(effect_table()))
 	selected = select_later_rows(stage.later_text, set(stage.bases) - native_bases(text))
-	unplayable = unplayable_bases(selected, client_effect_text(stage.text_root, text))
+	unplayable = unplayable_bases(selected, client_effect_text(stage.variant, text))
 	if unplayable:
 		print(f"skill effects: {len(unplayable)} later skills carry stages the v1.150 client cannot load and keep no "
 			f"presentation: {', '.join(sorted(unplayable)[:8])}{' ...' if len(unplayable) > 8 else ''}")
@@ -673,7 +671,7 @@ def stage_later_effects(stage):
 	stale = prior - owned
 	if stale:
 		text = drop_characterinfo_rows(text, stale)
-	write_atomically(path, characters.skill_effect_section(text.encode("utf-16"), info))
+	stage.variant.write(effect_table(), characters.skill_effect_section(text.encode("utf-16"), info))
 	return {
 		"animationBases": sorted(set(stage.prior.get("animationBases", [])) | {base for rows in selected.values() for base, _ in rows}),
 		"effectBases": sorted(set(stage.prior.get("effectBases", [])) | effect_bases),
@@ -689,9 +687,17 @@ def stage_later_effects(stage):
 # stages and characterinfo rows leave the tree's skilleffect.txt. A marker
 # written before the stages were imported has no effectBases: none stand.
 # ================
-def reap_later_effects(text_root, prior):
-	path = text_root / SKILL_EFFECT_TABLE
-	text = remove_presentation(tables.decode_table(path.read_bytes()), set(prior.get("animationBases", [])),
+def reap_later_effects(variant, prior):
+	text = remove_presentation(tables.decode_table(variant.read(effect_table())), set(prior.get("animationBases", [])),
 		set(prior.get("effectBases", [])))
 	text = drop_characterinfo_rows(text, set(prior.get("characterInfo", [])))
-	write_atomically(path, b"\xff\xfe" + text.encode("utf-16-le"))
+	variant.write(effect_table(), UTF16_MARK + text.encode("utf-16-le"))
+
+
+# ================
+# effect_table
+#
+# The game path of the server's skilleffect.txt.
+# ================
+def effect_table():
+	return f"{game_tree.TEXTDATA_FOLDER}/{SKILL_EFFECT_TABLE}"

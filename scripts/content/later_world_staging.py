@@ -21,7 +21,12 @@ from content import later_tables
 from core import published_ids
 from core import shard_switch
 from core import skilldata_enc as skill_tables
-from core.atomic_write import write_atomically
+
+# The indexes and the name table a staging writes to.
+CHARACTER_INDEX = "characterdata.txt"
+SKILL_INDEX = "skilldata.txt"
+NAME_TABLE = "textdataname.txt"
+from content import variant_tables
 
 
 # ================
@@ -102,14 +107,14 @@ def allocation_codes(codes, first=()):
 # summary keys every later-world marker records, so the reap finds
 # exactly what this build owned.
 # ================
-def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shard, info_owned, extra_skills=(),
+def stage_kinds(label, read, refs, variant, prior, character_shard, skill_shard, info_owned, extra_skills=(),
 		unnamed=frozenset(), english=None, allocation_order=(), extra_effect_bases=(), authored_skills=()):
-	native_chars = cap110.tree_characters(text_root, character_shard)
+	native_chars = cap110.tree_characters(variant, character_shard)
 	standing = sorted(set(refs) & {r[2] for r in native_chars if len(r) > 2})
 	if standing:
 		raise ValueError(f"{label} kinds {standing}: each already stands in the character tables")
-	occupied = published_ids.occupied_objects(text_root, (character_shard,))
-	native_skills = cap110.tree_skills(text_root, skill_shard)
+	occupied = published_ids.occupied_objects(variant, (character_shard,))
+	native_skills = cap110.tree_skills(variant, skill_shard)
 	client_skills = [r for r in skill_tables.client_skill_rows(read) if len(r) > 3 and r[1].isdigit()]
 	# Skills no staged kind names in its skill columns (a Muhan change
 	# form's BUFF01, cast by its NPC) are staged by codename.
@@ -190,11 +195,11 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 		row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
 	# Sorted by identity: the codename set has no stable order, and a
 	# rebuild should write the same bytes.
-	write_atomically(text_root / character_shard, cap110.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
-	write_atomically(text_root / skill_shard, cap110.encode_rows(added))
-	cap110.list_shard(text_root, "characterdata.txt", character_shard)
-	cap110.list_shard(text_root, "skilldata.txt", skill_shard)
-	base_text = (text_root / "textdataname.txt").read_bytes()
+	variant.write(variant_tables.text_path(character_shard), cap110.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
+	variant.write(variant_tables.text_path(skill_shard), cap110.encode_rows(added))
+	variant_tables.list_shard(variant, CHARACTER_INDEX, character_shard)
+	variant_tables.list_shard(variant, SKILL_INDEX, skill_shard)
+	base_text = variant.read(variant_tables.text_path(NAME_TABLE))
 	known = {r[1] for r in characters.translation_rows(base_text) if len(r) > 1}
 	wanted = {r[5] for r in refs.values()} - known
 	object_raw = b"\xff\xfe" + later_object_text(read).encode("utf-16-le")
@@ -210,10 +215,10 @@ def stage_kinds(label, read, refs, text_root, prior, character_shard, skill_shar
 	stale_names = set(prior.get("nameSymbols", [])) - {r[5] for r in refs.values()}
 	if stale_names:
 		base_text = cap110.encode_rows(cap110.drop_symboled_rows(characters.translation_rows(base_text), stale_names))
-	write_atomically(text_root / "textdataname.txt", characters.append_rows(base_text, texts))
+	variant.write(variant_tables.text_path(NAME_TABLE), characters.append_rows(base_text, texts))
 	# Same rule for the characterinfo rows: a species no longer
 	# referenced loses its row, one still referenced keeps it.
-	presentation = effects.stage_later_effects(effects.LaterEffects(text_root, effects.later_skill_effect_text(read),
+	presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
 		{r[3] for r in added} | set(extra_effect_bases), info_owned, refs, prior))
 	return {
 		"characters": {c: int(r[1]) for c, r in refs.items()}, "skills": {r[3]: int(r[1]) for r in added},

@@ -4,6 +4,7 @@ test_cap110_rewards.py - the monsters' database rewards and their items.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 from pathlib import Path
 import tempfile
@@ -85,13 +86,12 @@ class RewardsTest(unittest.TestCase):
 	# contributes nothing.
 	# ================
 	def test_an_installed_qinshi_population_earns_its_rules(self):
-		with tempfile.TemporaryDirectory() as directory:
-			root = Path(directory)
-			(root / monsters.POPULATION_FILE).write_text(
-				json.dumps({"Rows": [{"Codename": "MOB_SD_SPHINX"}]}), encoding="utf-8")
-			(root / monsters.QINSHI_FILE).write_text(
-				json.dumps({"Rows": [{"Codename": "MOB_TQ_TOMBGUARD"}, {"Codename": "MOB_QT_TQ_SCOUT"}]}), encoding="utf-8")
-			population = rewards.population_codes(root)
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(pk2_fixture.text_path(monsters.POPULATION_FILE),
+			json.dumps({"Rows": [{"Codename": "MOB_SD_SPHINX"}]}).encode("utf-8"))
+		variant.write(pk2_fixture.text_path(monsters.QINSHI_FILE), json.dumps(
+			{"Rows": [{"Codename": "MOB_TQ_TOMBGUARD"}, {"Codename": "MOB_QT_TQ_SCOUT"}]}).encode("utf-8"))
+		population = rewards.population_codes(variant)
 		self.assertEqual(population, {"MOB_SD_SPHINX", "MOB_TQ_TOMBGUARD", "MOB_QT_TQ_SCOUT"})
 		got = rewards.project_rewards(
 			[fixed("MOB_TQ_TOMBGUARD", "ITEM_ETC_ARCHEMY_STONE"), fixed("MOB_GOD_UNRELATED", "ITEM_B")],
@@ -103,11 +103,10 @@ class RewardsTest(unittest.TestCase):
 	# test_no_qinshi_file_no_qinshi_rules
 	# ================
 	def test_no_qinshi_file_no_qinshi_rules(self):
-		with tempfile.TemporaryDirectory() as directory:
-			root = Path(directory)
-			(root / monsters.POPULATION_FILE).write_text(
-				json.dumps({"Rows": [{"Codename": "MOB_SD_SPHINX"}]}), encoding="utf-8")
-			population = rewards.population_codes(root)
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(pk2_fixture.text_path(monsters.POPULATION_FILE),
+			json.dumps({"Rows": [{"Codename": "MOB_SD_SPHINX"}]}).encode("utf-8"))
+		population = rewards.population_codes(variant)
 		got = rewards.project_rewards([fixed("MOB_TQ_TOMBGUARD", "ITEM_A")], [], [], population)
 		self.assertEqual(got["Fixed"], [])
 
@@ -194,8 +193,8 @@ class RewardsTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			native, output = base / "native", base / "output"
-			native.mkdir()
-			text_root = output / rewards.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			(text_root / monsters.POPULATION_FILE).write_text(
 				json.dumps({"Version": 2, "Rows": [{"Codename": "MOB_SD_FIELD"}]}), encoding="utf-8")
@@ -216,15 +215,14 @@ class RewardsTest(unittest.TestCase):
 	# later read of the tree, so the line must go with the file (#4848).
 	# ================
 	def test_switch_off_drops_the_shard_and_its_index_line(self):
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
-			(text_root / "itemdata.txt").write_bytes(
-				monsters.encode_rows([["itemdata_5000.txt"], [rewards.OUTPUT_SHARD]]))
-			(text_root / rewards.OUTPUT_SHARD).write_bytes(b"rows")
-			rewards.remove_owned(text_root, {})
-			self.assertFalse((text_root / rewards.OUTPUT_SHARD).exists())
-			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
-				[["itemdata_5000.txt"]])
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(pk2_fixture.text_path("itemdata.txt"),
+			monsters.encode_rows([["itemdata_5000.txt"], [rewards.OUTPUT_SHARD]]))
+		variant.write(pk2_fixture.text_path(rewards.OUTPUT_SHARD), b"rows")
+		rewards.remove_owned(variant, {})
+		self.assertFalse(variant.exists(pk2_fixture.text_path(rewards.OUTPUT_SHARD)))
+		self.assertEqual(tables.table_rows(variant.read(pk2_fixture.text_path("itemdata.txt"))),
+			[["itemdata_5000.txt"]])
 
 	# ================
 	# test_client_only_rewards_refuse_without_a_population
@@ -235,8 +233,8 @@ class RewardsTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			native, output = base / "native", base / "output"
-			native.mkdir()
-			(output / rewards.TEXT_ROOT).mkdir(parents=True)
+			pk2_fixture.native_client(native, {})
+			(pk2_fixture.variant_text(output)).mkdir(parents=True)
 			with mock.patch.dict(os.environ, {"SRO_CAP110_MONSTERS": "on"}):
 				os.environ.pop(monsters.SOURCE_ENV, None)
 				with self.assertRaisesRegex(ValueError, "no installed Alexandria monster population"):

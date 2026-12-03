@@ -10,6 +10,7 @@ or a jewel that would reinforce a v1.150 item class, refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import os
@@ -103,10 +104,10 @@ class NasrunImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / nasrun.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows, texts = [], []
 		for offset, (code, kind) in enumerate(nasrun.ROWS):
 			if code == drop:
@@ -145,7 +146,7 @@ class NasrunImportTest(unittest.TestCase):
 		def open_archives(stack, root, source):
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			self.copied = [row[items.CODENAME] for row in rows]
 			return []
@@ -297,9 +298,9 @@ class NasrunSkillImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop=None, mutate=None):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / nasrun.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
-		(native / nasrun.TEXT_ROOT).mkdir(parents=True)
+		native_files = {}
 		vsro.mkdir()
 		rows, texts = [], set()
 		for offset, code in enumerate(nasrun.SKILL_CODES):
@@ -317,11 +318,12 @@ class NasrunSkillImportTest(unittest.TestCase):
 		})
 		native_skill = ["0"] * nasrun.SKILL_COLUMNS
 		native_skill[0], native_skill[1], native_skill[3] = "1", str(self.NATIVE_SKILL), "SKILL_NATIVE_THING"
-		(native / nasrun.TEXT_ROOT / "skilldata_5000.txt").write_bytes(utf16([native_skill]))
+		native_files["skilldata_5000.txt"] = (utf16([native_skill]))
 		(text_root / "skilldata.txt").write_bytes(later_fixtures.index("skilldata_5000.txt", "skilldata_110000.txt"))
 		# The earlier layer's shard the index lists.
 		(text_root / "skilldata_110000.txt").write_bytes(utf16([]))
 		(text_root / nasrun.NAME_TABLE).write_bytes(utf16([["1", "SN_NATIVE_A", "", "", "", "", "", "", "Native A"]]))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return vsro, native, output, text_root
 
 	# ================
@@ -335,7 +337,7 @@ class NasrunSkillImportTest(unittest.TestCase):
 		def open_archives(stack, root, source):
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_resource_closure(pending, native_root, output_root, archives):
+		def copy_resource_closure(pending, variant, archives):
 			self.icons = set(pending)
 			return []
 

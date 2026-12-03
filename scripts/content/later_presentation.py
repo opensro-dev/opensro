@@ -39,15 +39,17 @@ from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from core import sro_pk2
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 
 MARKER = ".opensro-later-presentation.json"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 SOUND_TABLE = "effectsound.txt"
 SOUND_ENCODING = "cp949"
 ARCHIVES = ("Data", "Particles")
 SOUND_ARCHIVE = "Media"
-FOLDERS = {"Data": "Data_extracted", "Particles": "Particles_extracted"}
+# The sound table's line end.
+RULE_END = "\r\n"
 SERVICE_OFF = "0"
 # The holes the tolerant closure walk records (skytemple_import).
 CLOSURE_GAPS = ("missingSounds", "missingEffects", "missingFiles", "unparsedFiles")
@@ -99,12 +101,12 @@ def rule_cells(line):
 # answers only what an earlier one did not.
 # ================
 def join_sound_rules(current, sources, objects, skills):
-	ruled = [cells for cells in map(rule_cells, current.split("\r\n")) if cells]
+	ruled = [cells for cells in map(rule_cells, current.split(RULE_END)) if cells]
 	wanted_objects = set(objects) - {cells[RULE_OBJECT] for cells in ruled}
 	wanted_skills = set(skills) - {cells[RULE_SKILL] for cells in ruled}
 	joined = []
 	for text in sources:
-		answered = [cells for cells in map(rule_cells, text.split("\r\n"))
+		answered = [cells for cells in map(rule_cells, text.split(RULE_END))
 			if cells and (cells[RULE_OBJECT] in wanted_objects or cells[RULE_SKILL] in wanted_skills)]
 		joined += ["\t" + "\t".join(cells) for cells in answered]
 		wanted_objects -= {cells[RULE_OBJECT] for cells in answered}
@@ -120,7 +122,7 @@ def join_sound_rules(current, sources, objects, skills):
 # ================
 def drop_sound_rules(text, lines):
 	owned = set(lines)
-	return "\r\n".join(line for line in text.split("\r\n") if line not in owned)
+	return RULE_END.join(line for line in text.split(RULE_END) if line not in owned)
 
 
 # ================
@@ -169,46 +171,46 @@ def later_source(root, pins):
 # Take out what the marker says a previous run wrote: its files (only
 # while they still hold the bytes it wrote) and its sound rules.
 # ================
-def reap(out, prior):
+def reap(variant, prior):
 	for record in prior.get("files", []):
-		target = out / record["path"]
-		if target.is_file() and sro_pk2.digest(target.read_bytes()) == record["sha256"]:
-			target.unlink()
+		path = record["path"]
+		if variant.laid_file(path) is not None and sro_pk2.digest(variant.read(path)) == record["sha256"]:
+			variant.drop(path)
 	rules = prior.get("soundRules", [])
-	sound_path = out / TEXT_ROOT / SOUND_TABLE
-	if rules and sound_path.is_file():
-		text = sound_path.read_bytes().decode(SOUND_ENCODING)
-		write_atomically(sound_path, drop_sound_rules(text, rules).encode(SOUND_ENCODING))
+	sound_path = variant_tables.text_path(SOUND_TABLE)
+	if rules and variant.laid_file(sound_path) is not None:
+		text = variant.read(sound_path).decode(SOUND_ENCODING)
+		variant.write(sound_path, drop_sound_rules(text, rules).encode(SOUND_ENCODING))
 
 
 # ================
 # present
 #
-# Whether a seed's file stands in the native tree or the variant.
+# Whether a seed's file stands in the variant tree (native or laid).
 # ================
-def present(seed, native, out):
+def present(seed, variant):
 	archive, path = seed
-	return any((root / FOLDERS[archive] / path).is_file() for root in (native, out))
+	return variant.exists(f"{archive}/{path}")
 
 
 # ================
 # copy_missing
 #
-# Copy the seeds neither tree holds, with their closure, from each opened
-# source in turn. Returns (files written, seeds no source held, the
+# Copy the seeds the tree lacks, with their closure, from each opened
+# source in turn. Returns (game paths written, seeds no source held, the
 # closure walk's own holes).
 # ================
-def copy_missing(seeds, opened, native, out):
+def copy_missing(seeds, opened, variant):
 	from content import skytemple_import
-	pending = {seed for seed in seeds if not present(seed, native, out)}
+	pending = {seed for seed in seeds if not present(seed, variant)}
 	written, holes = [], set()
 	for source in opened:
 		if not pending:
 			break
-		result = skytemple_import.copy_resource_closure(sorted(pending), source["archives"], native, out, tolerate_gaps=True)
+		result = skytemple_import.copy_resource_closure(sorted(pending), source["archives"], variant, tolerate_gaps=True)
 		written += result["files"]
 		holes |= {hole for key in CLOSURE_GAPS for hole in result[key]}
-		pending = {seed for seed in pending if not present(seed, native, out)}
+		pending = {seed for seed in pending if not present(seed, variant)}
 	return written, pending, holes
 
 
@@ -220,17 +222,26 @@ def copy_missing(seeds, opened, native, out):
 # manifest records.
 # ================
 def add_presentation(native, out, sources):
-	native, out = Path(native), Path(out)
-	marker = out / MARKER
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_presentation(variant, sources)
+
+
+# ================
+# stage_presentation
+#
+# The variant's skill-effect rows that the native table lacks name the
+# objects and skills whose sound rules and files the pass joins.
+# ================
+def stage_presentation(variant, sources):
+	marker = variant.root / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else {}
-	reap(out, prior)
-	effect_path = out / TEXT_ROOT / effects.SKILL_EFFECT_TABLE
-	if not effect_path.is_file():
+	reap(variant, prior)
+	effect_path = variant_tables.text_path(effects.SKILL_EFFECT_TABLE)
+	if variant.laid_file(effect_path) is None:
 		marker.unlink(missing_ok=True)
 		return {"enabled": False}
-	text = tables.decode_table(effect_path.read_bytes())
-	native_text = tables.decode_table((native / TEXT_ROOT / effects.SKILL_EFFECT_TABLE).read_bytes())
-	rows, info = added_rows(text, native_text)
+	text = tables.decode_table(variant.read(effect_path))
+	rows, info = added_rows(text, tables.decode_table(variant.native.read(effect_path)))
 	if not rows and not info:
 		# Nothing imported: the tree keeps no marker, as before the pass.
 		marker.unlink(missing_ok=True)
@@ -238,21 +249,21 @@ def add_presentation(native, out, sources):
 	objects = {row[at] for row in info for at in (INFO_CODE, INFO_PROFILE) if len(row) > at and row[at]}
 	skills = {cells[effects.EFFECT_SET_KEY] if section == effects.EFFECT_SET_SECTION else effects.animset_base(section, cells)
 		for section, cells in rows}
-	sound_path = out / TEXT_ROOT / SOUND_TABLE
-	current = (sound_path if sound_path.is_file() else native / TEXT_ROOT / SOUND_TABLE).read_bytes().decode(SOUND_ENCODING)
+	sound_path = variant_tables.text_path(SOUND_TABLE)
+	current = variant.read(sound_path).decode(SOUND_ENCODING)
 	with contextlib.ExitStack() as stack:
 		opened = [source for source in (stack.enter_context(later_source(root, pins)) for root, pins in sources) if source]
 		rules = join_sound_rules(current, [source["sound"] for source in opened], objects, skills)
 		if rules:
-			kept = current if current.endswith("\r\n") else current + "\r\n"
-			write_atomically(safe_target(out / TEXT_ROOT, SOUND_TABLE), (kept + "\r\n".join(rules) + "\r\n").encode(SOUND_ENCODING))
-		written, missing, holes = copy_missing(effects.row_resources(rows) | rule_resources(rules), opened, native, out)
+			kept = current if current.endswith(RULE_END) else current + RULE_END
+			variant.write(sound_path, (kept + RULE_END.join(rules) + RULE_END).encode(SOUND_ENCODING))
+		written, missing, holes = copy_missing(effects.row_resources(rows) | rule_resources(rules), opened, variant)
 	gaps = {}
 	if missing:
 		gaps["missing"] = sorted(f"{archive}:{path}" for archive, path in missing)
 	if holes:
 		gaps["closureGaps"] = sorted(holes)
-	files = [{"path": path, "sha256": sro_pk2.digest((out / path).read_bytes())} for path in sorted(set(written))]
+	files = [{"path": path, "sha256": sro_pk2.digest(variant.read(path))} for path in sorted(set(written))]
 	record = {"enabled": True, "rows": len(rows), "characterInfo": len(info), "soundRules": rules, "files": files, **gaps}
 	write_atomically(marker, (json.dumps(record, indent=2) + "\n").encode("utf-8"))
 	return {"enabled": True, "rows": len(rows), "soundRules": len(rules), "files": len(files), **gaps}
