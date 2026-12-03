@@ -63,6 +63,17 @@ class InterfaceArtTest(unittest.TestCase):
 		self.assertEqual(missing, [])
 
 	# ================
+	# test_tab_faces - either authored state includes the available sibling faces.
+	# ================
+	def test_tab_faces(self):
+		names = {"tab_off.ddj", "tab_off_focus.ddj", "tab_on.ddj", "tab_on_press.ddj"}
+		for authored in ("tab_off.ddj", "tab_on.ddj"):
+			with self.subTest(authored=authored):
+				wanted, missing = importer.art_entries(names, [authored], [], ())
+				self.assertEqual(wanted, sorted(names))
+				self.assertEqual(missing, [])
+
+	# ================
 	# test_worldmap_chrome - exact names are allowed while expansions refuse.
 	# ================
 	def test_worldmap_chrome(self):
