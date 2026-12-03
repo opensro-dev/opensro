@@ -28,6 +28,9 @@ makes is read the way the server's bindings store it
 	                               the end NPC, (count, item) pairs and its
 	                               hand-over line
 	LuaSetDialLogMissionData       a talk at the end NPC with its line
+	LuaSetRealTime                 no arguments: a daily quest (DailyReset);
+	                               the count-limit menu row projects as
+	                               CountLimitSymbol
 
 Anything else, or a known call with a value this projection does not carry,
 refuses the quest into the audit rather than shipping a different quest.
@@ -83,11 +86,11 @@ MENU_FIELDS = {
 	"BASIC_MENUSTRING_ACHIEVED": "CompletePromptSymbol",
 	"BASIC_MENUSTRING_ACHIEVED_NOW": "AchievedNowSymbol",
 	"BASIC_MENUSTRING_INVENTORY_FULL": "InventoryFullSymbol",
+	"BASIC_MENUSTRING_COUNT_LIMIT": "CountLimitSymbol",
 }
 # Read but not projected: the NPC's greeting, which the NPC's own talk
-# owns, and the daily quests' "done today" line, which the calendar-day
-# reset (#4933 slice 3) will carry.
-MENU_IGNORED = {"BASIC_MENUSTRING_GREETING", "BASIC_MENUSTRING_COUNT_LIMIT"}
+# owns.
+MENU_IGNORED = {"BASIC_MENUSTRING_GREETING"}
 
 # Calls whose content the projection reads, and calls that carry nothing
 # a spec needs (the id, the NPC lists the menus and missions repeat).
@@ -267,8 +270,7 @@ def project(code, calls, reward):
 	spec = {
 		"Codename": code,
 		# LuaSetAchievementLimit. For the 52 LuaSetRealTime quests the
-		# limit is per calendar day natively; until the reset lands they
-		# keep it for good (interim until #4933 slice 3, not native).
+		# limit is per real calendar day: DailyReset below.
 		"MaxCompletions": one_call(calls, "LuaSetAchievementLimit")[1],
 		# The start condition's last value is the minimum level.
 		"MinLevel": start_condition[-1],
@@ -279,6 +281,11 @@ def project(code, calls, reward):
 		**symbols,
 		"RequiredQuests": required,
 	}
+	# LuaSetRealTime flags the daily quests: the server's start-condition
+	# check zeroes the completion count at the first offer on a new real
+	# calendar day, so the limit above is per day (the server's daily.go).
+	if any(call[0] == "LuaSetRealTime" for call in calls):
+		spec["DailyReset"] = True
 	spec.update(rewards(code, {"reward": None}, {code: reward}))
 	# A talk or delivery mission's own line is what the end NPC says.
 	spec.update(objective(missions))

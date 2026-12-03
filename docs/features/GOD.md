@@ -382,7 +382,7 @@ The v1.188 server's Forgotten World has 98 `QNO_FW_*` quests, all Lua chunks in 
 The census comes from the decoded script (`investigations/quest/quest-bytecode-dossier.json`,
 sha256 `bf8d6f31...`), whose 98 chunks match the vSRO 1.188 shard's 98 `_RefQuest` rows:
 
-- 43 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
+- 42 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
   missions above;
 - 35 quests require an earlier one;
 - 52 call `LuaSetRealTime`, the daily quests.
@@ -416,8 +416,10 @@ no NPC offers. The server loads a spec only where its row stands, so the switch 
 at once. Read against the VSRO 1.188 client and the v1.150 tables, all 83 rows exist, no quest id
 collides, and the four region headers 210000-240000 head every article.
 
-**Interim, not native.** The 52 daily quests run once per character until the calendar-day reset
-lands (#4933 slice 3).
+The 52 daily quests (`LuaSetRealTime`) reset at the first offer on a new real calendar day
+(#4933 slice 3): the server's daily owner zeroes the completion count, and a daily spent for
+today answers at its NPC with the quest's count-limit line. 42 of the 52 are in the projected
+table; the rest follow when they leave the audit.
 
 ## Attendants (#4891)
 

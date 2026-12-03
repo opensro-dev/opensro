@@ -17,6 +17,7 @@ whose bytes changed, so a churning pack is a resend).
 */
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -231,8 +232,14 @@ test("a cold build of the same files packs to the same bytes, whatever the listi
 	for ( const name of [ "b.json", "c.glb", "d.json", "e.glb", "f.json" ] ) {
 		const target = path.join( publicRoot, "assets", "models", name );
 		await mkdir( path.dirname( target ), { recursive: true } );
-		// Repetitive text compresses, so the gzip member path is covered too.
-		await writeFile( target, name.repeat( 200 ) );
+		// Incompressible bytes (a hash chain), so the derived .json.gz
+		// members stay large enough to span packs; repetitive text would
+		// gzip to a few dozen bytes and fit in one.
+		const hex = Array.from(
+			{ length: 48 },
+			( _, i ) => createHash( "sha256" ).update( `${name}:${i}` ).digest( "hex" )
+		).join( "" );
+		await writeFile( target, name.endsWith( ".json" ) ? JSON.stringify( { d: hex } ) : hex );
 		paths.push( `/assets/models/${name}` );
 	}
 	const build = ( slot, files ) =>

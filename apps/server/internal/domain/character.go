@@ -622,8 +622,14 @@ type Character struct {
 	CompletedQuestIds []uint32 `json:"completedQuestIds,omitempty"`
 	// Completion counts are server-side repeat limits; the native login wire
 	// continues to carry only the unique completed quest IDs.
-	QuestCompletionCounts map[uint32]uint32           `json:"questCompletionCounts,omitempty"`
-	QuestSupplies         map[uint32]QuestSupplyState `json:"questSupplies,omitempty"`
+	QuestCompletionCounts map[uint32]uint32 `json:"questCompletionCounts,omitempty"`
+	// DailyCompletionDays records, per daily-reset quest id, the real
+	// calendar day (packed YYYYMMDD) of its last completion: the server
+	// offers the quest again on a later day. Server-side only, absent =
+	// never completed on a daily quest (the same no-bump omitempty
+	// posture as the counts above).
+	DailyCompletionDays map[uint32]uint32           `json:"dailyCompletionDays,omitempty"`
+	QuestSupplies       map[uint32]QuestSupplyState `json:"questSupplies,omitempty"`
 	// EndedQuestIds are quests closed for good without being completed
 	// (native quest state 5, written by the server's ended-record routine): a
 	// branch the character turned down. Server-side only, like the

@@ -9,7 +9,7 @@ per-frame view state their callers set.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import type { ResLayout, ResLayoutSet } from "@/engine/foundation/ui/res-layout";
+import type { ResLayout, ResLayoutImages, ResLayoutSet } from "@/engine/foundation/ui/res-layout";
 import { createResLayoutWindow, type ResLayoutWindow } from "../res-layout/res-layout";
 import type { UiFrame } from "../frame/frame-contract";
 import type { InterfaceSkin } from "./interface-skin";
@@ -38,10 +38,12 @@ createV1696Windows
 */
 export function createV1696Windows( deps: {
 	readonly resLayouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, images?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	};
 	readonly skin: InterfaceSkin;
+	// The v1.696 index's image roots (v1696-resources), null until known.
+	readonly images: () => ResLayoutImages | null;
 } ): V1696Windows {
 	const cached = new Map<string, ResLayoutWindow>();
 	let revision = deps.skin.revision();
@@ -53,7 +55,10 @@ export function createV1696Windows( deps: {
 	function layout( name: string ): ResLayout | null {
 		// Port-only, not native (v1.696 interface, #5118): admit layouts only while enabled.
 		if ( !deps.skin.v1696() ) return null;
-		deps.resLayouts.request( LAYOUT_SET, name );
+		// Wait for the index, so shared stems resolve to v1.150 (#5148).
+		const images = deps.images();
+		if ( !images ) return null;
+		deps.resLayouts.request( LAYOUT_SET, name, images );
 		return deps.resLayouts.take( LAYOUT_SET, name );
 	}
 	/*
