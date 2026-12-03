@@ -222,7 +222,7 @@ guild: the id, then the name only when the id is not zero (client 4FA266 reads
 the name behind a nonzero id; the v1.188 siege object writer sends both). The
 coordinates take the monster row's frame (spawnFrameXZ): the outdoor unsigned
 range outdoors, a cave's signed F32 values indoors (client 852F80 reads the
-three F32 verbatim; 853B20 adds only the region offset, zero in a dungeon).
+three F32 verbatim; client 853B20 adds only the region offset, zero in a dungeon).
 ================
 */
 func BuildStructureCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
