@@ -225,6 +225,23 @@ function resolveReadKey( key, keyBase = null ) {
 
 /*
 ================
+foreignReads
+
+The recorded reads another writer could move: those outside the public
+tree this build publishes into. The previous build read some of its own
+outputs (published textures and meshes); this build rewrites them, so a
+"changed during build" check over them fails whenever the outputs
+change, as on the first build after a publishing change.
+================
+*/
+function foreignReads( reads, outputPublicRoot ) {
+	const own = path.resolve( outputPublicRoot ) + path.sep;
+	const outside = ( read ) => !path.resolve( read.replace( LISTING_PREFIX, "" ) ).startsWith( own );
+	return reads.filter( ( read ) => read.startsWith( GAME_READ ) || outside( read ) );
+}
+
+/*
+================
 recordedReads
 
 A shared record's dependency entries ({read}) resolved back to the
@@ -361,6 +378,8 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 	const record = readSharedRecord( recordsRoot, "render-assets" );
 	const previousReads = recordedReads( record, keyBase );
 	const inputDigest = await contentDigestOfFileSet( [ ...dependencyFiles, ...previousReads ], keyBase );
+	const foreign = [ ...dependencyFiles, ...foreignReads( previousReads, outputPublicRoot ) ];
+	const foreignDigest = await contentDigestOfFileSet( foreign, keyBase );
 	if (
 		!options.force && record && record.builderHash === options.builderHash &&
 		record.inputDigest === inputDigest &&
@@ -389,7 +408,7 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 		outputPublicRoot
 	);
 	if (
-		await contentDigestOfFileSet( [ ...dependencyFiles, ...previousReads ], keyBase ) !== inputDigest
+		await contentDigestOfFileSet( foreign, keyBase ) !== foreignDigest
 	) {
 		throw new Error( "Known render dependencies changed during build" );
 	}
@@ -609,6 +628,8 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		keyBase
 	);
 	const inputDigest = sha256Hex( Buffer.from( `${dependencyDigest}\0${usageDigest}`, "utf8" ) );
+	const foreign = [ objectInfoRead, ...foreignReads( previousReads, outputPublicRoot ) ];
+	const foreignDigest = await contentDigestOfFileSet( foreign, keyBase );
 	if (
 		!options.force && previousRecord && previousRecord.builderHash === builderIdentity &&
 		previousRecord.inputDigest === inputDigest &&
@@ -704,7 +725,7 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		read: portableReadKey( read, keyBase )
 	}) );
 	if (
-		await contentDigestOfFileSet( [ objectInfoRead, ...previousReads ], keyBase ) !== dependencyDigest
+		await contentDigestOfFileSet( foreign, keyBase ) !== foreignDigest
 	) {
 		throw new Error( "Known object dependencies changed during build" );
 	}
