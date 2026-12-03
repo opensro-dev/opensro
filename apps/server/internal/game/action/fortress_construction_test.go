@@ -301,7 +301,7 @@ func TestGMSiegeStructureAndPeriodCommands(t *testing.T) {
 	}
 
 	// GATE (0x15) toggles gate state on gateFixture (zone 88) and pushes 0xB1E1.
-	gateRT, gateFortress, _ := gateFixture(t)
+	gateRT, _, gateFortress, _ := gateFixture(t)
 	gateChars := gateRT.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)[testDivision]
 	gateChars[0].GMPrivilege, gateChars[0].GMCapabilities = true, uint32(staff.All)
 	pushed = nil

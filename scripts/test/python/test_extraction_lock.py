@@ -26,14 +26,20 @@ from core import extraction_lock
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NODE_TIMEOUT_S = 60
 
-# Prints the builder's lock path for argv[2], then runs an outdoor action
-# over that tree and reports whether the lock was free.
+# Prints the builder's lock path for argv[3], then runs an outdoor action
+# over the game tree laid at that root and reports whether the lock was
+# free. The builder locks the roots of the tree it reads, so the probe
+# installs the fixture's extracted tree as that tree's only overlay -
+# the shape every migrated caller takes (no caller names an extracted
+# root to the lock any more).
 NODE_PROBE = """
 const { outdoorRootLockPath, withOutdoorPublicationLock } = await import(process.argv[1]);
-const [ extracted, records, published ] = process.argv.slice(2);
+const { createGameTree, useBuildGameTree, EXTRACTED_LAYOUT } = await import(process.argv[2]);
+const [ extracted, records, published ] = process.argv.slice(3);
+useBuildGameTree(createGameTree({ archiveRoot: null, overlays: [{ root: extracted, folderOf: EXTRACTED_LAYOUT }] }));
 const report = { lockPath: outdoorRootLockPath(extracted) };
 try {
-	await withOutdoorPublicationLock({ recordsRoot: records, publicRoot: published, extractedRoot: extracted }, async () => {});
+	await withOutdoorPublicationLock({ recordsRoot: records, publicRoot: published }, async () => {});
 	report.acquired = true;
 } catch (error) {
 	report.acquired = false;
@@ -57,8 +63,9 @@ class ExtractionLockTest(unittest.TestCase):
 
 	def probe(self) -> dict:
 		ledger = (REPO_ROOT / "scripts" / "build" / "world" / "outdoorRegionLedger.mjs").as_uri()
+		game_tree = (REPO_ROOT / "scripts" / "lib" / "gameTree.mjs").as_uri()
 		completed = subprocess.run(
-			[self.node, "--no-warnings", "--input-type=module", "-e", NODE_PROBE, ledger,
+			[self.node, "--no-warnings", "--input-type=module", "-e", NODE_PROBE, ledger, game_tree,
 				str(self.extracted), str(self.root / "records"), str(self.root / "public")],
 			cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
 			timeout=NODE_TIMEOUT_S, stdin=subprocess.DEVNULL,

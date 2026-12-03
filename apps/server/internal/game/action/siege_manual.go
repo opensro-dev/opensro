@@ -493,10 +493,12 @@ func (rt *Runtime) guildCamp(division string, fortressID uint32, guild int64) (m
 ================
 clearFortressCamps
 
-The war's end takes every camp of the fortress down before its structures
-are reinstalled: the camps were the attackers' for that war alone.
-INFERENCE: the v1.188 war-end handler is not traced to the camp removal;
-a camp outliving its war would stand in the next peace.
+A capture and a war's end reset every camp of the fortress to its
+empty site (the native _SiegeFortressTempFinished and
+_SiegeFortressFinished both run it): the camp's ledger entry goes, its
+zone empties - the empty site is the vacant nest, as the template
+keeps no site reference standing - and the vacancy is stored as a
+structure row of no object and no guild.
 ================
 */
 func (rt *Runtime) clearFortressCamps(division string, fortressID uint32, world instance.ID, nowMs int64) {

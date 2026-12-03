@@ -38,9 +38,7 @@ export async function publishLooseFamily( family ) {
 	const { updates } = await refreshOwnedPackFiles( {
 		name: family.name,
 		files: family.files,
-		defaultGroup: family.defaultGroup,
-		// Families keep the full-strength manifest sidecars they always published.
-		manifestSidecars: {}
+		defaultGroup: family.defaultGroup
 	} );
 	// The family's files are its whole claim (publicationLedger.mjs). Inside a
 	// larger open publication they join that owner instead.

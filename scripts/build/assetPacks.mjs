@@ -37,6 +37,8 @@ import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { createLimiter, mapWithConcurrency, settleAll } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
 import { openMemberCompression } from "./shared/memberCompression.mjs";
+import { openJsonMemberGzip } from "./shared/jsonMemberGzip.mjs";
+import { isGzipPrimaryJson } from "./world/constants.mjs";
 import {
 	ASSET_PACK_HEADER_FORMAT,
 	ASSET_PACK_MAGIC,
@@ -62,6 +64,19 @@ const publicRoot = CLIENT_PUBLIC_ROOT;
 const packsRoot = path.join( publicRoot, "assets", "packs" );
 
 export const DEFAULT_ASSET_PACK_TARGET_BYTES = 50 * 1024 * 1024;
+// The smallest raw .json the pack carries as a derived .json.gz member:
+// the form rule the retired sidecar pass wrote by (its 1 KiB floor), kept
+// so member forms - and therefore pack bytes - do not move.
+export const PACKED_JSON_MIN_BYTES = 1024;
+// VAT JSON packs as its raw self at any size: its dedicated sweeps
+// (assetPackGroups' VAT groups) feed it in authored form, and the
+// retired sidecar copies beside it were never members. Both VAT roots
+// the sweeps serve (the char/vat exclusion is also the JSON pass's own,
+// in jsonAssetCompression.mjs).
+const PACKED_JSON_RAW_EXCLUDES = [
+	/[/\\]char[/\\]vat[/\\].*\.vat\.json$/i,
+	/[/\\]npc[/\\]vat[/\\].*\.vat\.json$/i
+];
 // The pack layout (packFormat.mjs); re-exported for existing importers.
 export { ASSET_PACK_MAGIC, ASSET_PACK_VERSION };
 
@@ -152,6 +167,7 @@ export async function buildAssetPacks( options = {} ) {
 	const hashCache = await openFileHashCache( options.hashCachePath );
 	// Injectable for the same reason as hashCachePath.
 	const memberCompression = openMemberCompression( { cacheRoot: options.memberCacheRoot } );
+	const jsonMemberGzip = openJsonMemberGzip( { cacheRoot: options.jsonMemberCacheRoot } );
 	const counters = { built: 0, reused: 0, kept: 0, fresh: 0 };
 	const { index: baselineIndex, named: baselineNamed } = await layoutBaseline( options, root, outputRoot, indexPath );
 
@@ -185,6 +201,7 @@ export async function buildAssetPacks( options = {} ) {
 			reusablePacks,
 			hashCache,
 			memberCompression,
+			jsonMemberGzip,
 			counters,
 			baselineIndex,
 			packSlots
@@ -242,8 +259,8 @@ export async function buildAssetPacks( options = {} ) {
 	} );
 
 	// Reuse the previous timestamp when nothing else changed: the written bytes then stay
-	// identical, the write is skipped, and every downstream mtime cache (JSON sidecars, web
-	// manifest hashing) holds across no-op rebuilds. Written minified - that is the form the
+	// identical, the write is skipped, and every downstream mtime cache (the
+	// web manifest's hashing) holds across no-op rebuilds. Written minified - that is the form the
 	// JSON optimizer would rewrite it to anyway.
 	let skipIndexWrite = false;
 	if ( previousIndex?.generatedAt ) {
@@ -267,6 +284,7 @@ export async function buildAssetPacks( options = {} ) {
 	if ( path.resolve( outputRoot ) === path.resolve( root, "assets", "packs" ) ) {
 		await collectPackGarbage( { publicRoot: root, apply: true, index } );
 		await memberCompression.prune();
+		await jsonMemberGzip.prune();
 	}
 	await hashCache.save();
 
@@ -342,6 +360,44 @@ async function layoutBaseline( options, root, outputRoot, indexPath ) {
 
 /*
 ================
+packedJsonMember
+
+The member a loose file packs as, when it is not itself: a raw .json of
+at least PACKED_JSON_MIN_BYTES carries as its derived gzip member
+(publicPath + ".gz", shared/jsonMemberGzip.mjs), the member the retired
+sidecar pass used to source from a loose .json.gz. Anything else packs
+as itself and this returns null. A gzip-primary path (world/constants.mjs
+isGzipPrimaryJson) never derives: its builder owns the .json.gz form at
+its own gzip level, the loose .json.gz is the member source, and no raw
+file is expected beside it.
+================
+*/
+export function packedJsonMember( publicPath, sizeBytes, absolutePath ) {
+	if ( !publicPath.toLowerCase().endsWith( ".json" ) ) return null;
+	if ( sizeBytes < PACKED_JSON_MIN_BYTES ) return null;
+	if ( isGzipPrimaryJson( publicPath ) ) return null;
+	if ( PACKED_JSON_RAW_EXCLUDES.some( ( exclude ) => exclude.test( absolutePath ) ) ) return null;
+	return `${publicPath}.gz`;
+}
+
+/*
+================
+packedJsonSource
+
+The loose file a member is sourced from: a derived .json.gz member reads
+its raw .json; a gzip-primary member (and anything else) is its own
+source. The full inverse of packedJsonMember for index-side lookups;
+existence is the caller's to check.
+================
+*/
+export function packedJsonSource( memberPath ) {
+	if ( !memberPath.toLowerCase().endsWith( ".json.gz" ) ) return memberPath;
+	const rawPath = memberPath.slice( 0, -".gz".length );
+	return isGzipPrimaryJson( rawPath ) ? memberPath : rawPath;
+}
+
+/*
+================
 buildAssetPackGroup
 ================
 */
@@ -355,6 +411,7 @@ async function buildAssetPackGroup(
 		reusablePacks,
 		hashCache,
 		memberCompression,
+		jsonMemberGzip,
 		counters,
 		baselineIndex,
 		packSlots
@@ -368,18 +425,40 @@ async function buildAssetPackGroup(
 		if ( !fileStat.isFile() ) {
 			throw new Error( `Asset pack input is not a file: ${publicPath}` );
 		}
+		// A derived JSON member is named by its member path from here on:
+		// the index, the pack layout and the aliases all speak member paths.
+		const memberPath = packedJsonMember( publicPath, fileStat.size, absolutePath );
 		return {
-			publicPath,
+			publicPath: memberPath ?? publicPath,
+			sourcePublicPath: publicPath,
 			absolutePath,
 			stat: fileStat,
 			bytes: fileStat.size,
-			mime: mimeTypeForPath( publicPath )
+			mime: mimeTypeForPath( memberPath ?? publicPath ),
+			derivedJson: memberPath ? { rawSha256: null } : null
 		};
 	} );
 
 	files.sort( ( left, right ) => compareText( left.publicPath, right.publicPath ) );
 	await mapWithConcurrency( files, FILE_HASH_CONCURRENCY, async ( file ) => {
-		file.sha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+		if ( !file.derivedJson ) {
+			file.sha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+			return;
+		}
+		// The member's identity is its derived bytes, not the raw file's:
+		// the derivation cache answers by the raw hash, so an unchanged
+		// JSON costs one marker read, never a re-encode.
+		const rawSha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+		file.derivedJson = { rawSha256 };
+		const known = await jsonMemberGzip.lookup( rawSha256 );
+		if ( known ) {
+			file.sha256 = known.sha256;
+			file.bytes = known.length;
+			return;
+		}
+		const derived = await jsonMemberGzip.derive( await readFile( file.absolutePath ), rawSha256 );
+		file.sha256 = sha256Hex( derived );
+		file.bytes = derived.length;
 	} );
 	// One member per content; the other paths of it are aliases (#5038).
 	const { members, aliases } = collapseRepeats( files, name );
@@ -419,6 +498,7 @@ async function buildAssetPackGroup(
 				reusablePacks,
 				hashCache,
 				memberCompression,
+				jsonMemberGzip,
 				counters
 			} )
 		)
@@ -525,7 +605,18 @@ buildOrReusePack
 ================
 */
 async function buildOrReusePack(
-	{ name, plan, outputRoot, publicRoot, packRoot, reusablePacks, hashCache, memberCompression, counters }
+	{
+		name,
+		plan,
+		outputRoot,
+		publicRoot,
+		packRoot,
+		reusablePacks,
+		hashCache,
+		memberCompression,
+		jsonMemberGzip,
+		counters
+	}
 ) {
 	const { slot, files: chunk } = plan;
 	const plannedKey = packContentKey(
@@ -556,8 +647,13 @@ async function buildOrReusePack(
 	const entries = [];
 	let offset = 0;
 	for ( const file of chunk ) {
-		const bytes = await readFile( file.absolutePath );
-		const sha256 = hashCache.noteFileBytes( file.absolutePath, file.stat, bytes );
+		const bytes = file.derivedJson ?
+			await jsonMemberGzip.bytes( file.derivedJson.rawSha256, () => readFile( file.absolutePath ) ) :
+			await readFile( file.absolutePath );
+		// A derived member's bytes are not the loose file's: noting them
+		// against the raw path would teach the file hash cache a hash the
+		// file does not have.
+		const sha256 = file.derivedJson ? file.sha256 : hashCache.noteFileBytes( file.absolutePath, file.stat, bytes );
 		const { stored, encoding } = await memberCompression.store( bytes, sha256 );
 		entries.push( {
 			path: file.publicPath,

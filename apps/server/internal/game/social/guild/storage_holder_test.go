@@ -47,7 +47,7 @@ func TestStorageHolderCannotBeExpelled(t *testing.T) {
 	t.Parallel()
 	deps, _, alfa, berk, guildID := newTwoMemberGuildFixture(t)
 
-	outcome := guild.HandleKick(deps, mutatorDivision, alfa, mutatorKickPayload("Berk"), "Berk")
+	outcome := guild.HandleKick(deps, mutatorDivision, alfa, mutatorKickPayload("Berk"), "Berk", nil)
 	if outcome.Refusal == "" || outcome.PushPayload != nil {
 		t.Fatalf("kicking the holder answered %+v", outcome)
 	}
@@ -58,7 +58,7 @@ func TestStorageHolderCannotBeExpelled(t *testing.T) {
 		t.Fatal("the holder was expelled")
 	}
 	// Another member holding the room does not shield Berk.
-	outcome = guild.HandleKick(deps, mutatorDivision, alfa, mutatorKickPayload("Berk"), "Alfa")
+	outcome = guild.HandleKick(deps, mutatorDivision, alfa, mutatorKickPayload("Berk"), "Alfa", nil)
 	if outcome.Refusal != "" {
 		t.Fatalf("kicking a non-holder refused: %s", outcome.Refusal)
 	}
@@ -88,7 +88,7 @@ func TestStorageKickOfHolderNeedsAnAdmittedKicker(t *testing.T) {
 	}) {
 		t.Fatal("fixture member join refused")
 	}
-	outcome := guild.HandleKick(deps, mutatorDivision, cid, mutatorKickPayload("Berk"), "Berk")
+	outcome := guild.HandleKick(deps, mutatorDivision, cid, mutatorKickPayload("Berk"), "Berk", nil)
 	if outcome.ErrorPayload != nil {
 		t.Fatalf("a bit-less kicker was answered % X", outcome.ErrorPayload)
 	}
@@ -128,7 +128,7 @@ func TestStorageHeldGuildCannotBeDissolved(t *testing.T) {
 	t.Parallel()
 	deps, _, alfa, berk, guildID := newTwoMemberGuildFixture(t)
 
-	outcome := guild.HandleBreak(deps, mutatorDivision, alfa, mutatorBreakPayload(0), "Berk")
+	outcome := guild.HandleBreak(deps, mutatorDivision, alfa, mutatorBreakPayload(0), "Berk", nil)
 	if outcome.Refusal == "" || !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
 		t.Fatalf("breaking a held guild answered %+v", outcome)
 	}
@@ -136,12 +136,12 @@ func TestStorageHeldGuildCannotBeDissolved(t *testing.T) {
 		t.Fatal("a held guild was dissolved")
 	}
 	// A member who could never dissolve hears nothing new.
-	outcome = guild.HandleBreak(deps, mutatorDivision, berk, mutatorBreakPayload(0), "Berk")
+	outcome = guild.HandleBreak(deps, mutatorDivision, berk, mutatorBreakPayload(0), "Berk", nil)
 	if outcome.Refusal == "" || outcome.AckPayload != nil {
 		t.Fatalf("a member's break answered %+v", outcome)
 	}
 	// Unheld, the dissolve runs as before.
-	outcome = guild.HandleBreak(deps, mutatorDivision, alfa, mutatorBreakPayload(0), "")
+	outcome = guild.HandleBreak(deps, mutatorDivision, alfa, mutatorBreakPayload(0), "", nil)
 	if outcome.Refusal != "" {
 		t.Fatalf("an unheld break refused: %s", outcome.Refusal)
 	}

@@ -109,6 +109,12 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 	if rt.monsterImpactRefused(caster, target) {
 		return nil, false
 	}
+	// A flag takes damage only from a player's own basic attack
+	// (siege_object_attack.go): companions, creatures and credited
+	// hits plan nothing against one.
+	if rt.siegeFlagImpactRefused(caster, skill, target) {
+		return nil, false
+	}
 	mover, ok := rt.Monsters.Mover(division, target.Gid)
 	if !ok {
 		return nil, false

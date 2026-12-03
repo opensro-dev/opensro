@@ -6,6 +6,7 @@ generatedArtifactArchive.test.mjs - archive across publication volumes safely, a
 import assert from "node:assert/strict";
 import * as files from "node:fs/promises";
 import { constants } from "node:fs";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -184,4 +185,29 @@ test("a day folder leaves the archive once idle past the cache retention; a fres
 		await pruneGeneratedArtifactArchive( { archiveRoot: path.join( archiveRoot, "absent" ), now } ),
 		[]
 	);
+});
+
+/*
+================
+default archive root
+
+Every checkout retires files of the one shared generated tree, so the
+default archive is the build state beside that tree: a child process
+pointed at another generated root archives under that root's .state and
+never inside the checkout that ran it.
+================
+*/
+test("the default archive is the shared build state, not the running checkout", async t => {
+	const root = await files.mkdtemp( path.join( os.tmpdir(), "archive-root-" ) );
+	t.after( () => files.rm( root, { recursive: true, force: true } ) );
+	const generated = path.join( root, ".generated" );
+	const moduleUrl = new URL( "../../build/artifacts/generatedArtifactArchive.mjs", import.meta.url ).href;
+	const script = `import( ${JSON.stringify( moduleUrl )} ).then( m => console.log( m.DEFAULT_ARCHIVE_ROOT ) )`;
+	const result = spawnSync( process.execPath, [ "--input-type=module", "-e", script ], {
+		env: { ...process.env, SRO_GENERATED_ROOT: generated },
+		encoding: "utf8"
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	const archiveRoot = result.stdout.trim();
+	assert.equal( archiveRoot, path.join( root, ".state", "cache", "generated-artifacts-archive" ) );
 });

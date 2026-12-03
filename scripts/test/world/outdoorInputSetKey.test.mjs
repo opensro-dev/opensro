@@ -26,6 +26,7 @@ import {
 	OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH
 } from "../../build/world/constants.mjs";
 import { publishedFile } from "../../build/world/io.mjs";
+import { installGameTree, layGameFile } from "./gameFiles.mjs";
 import {
 	closeOutdoorActionStore,
 	commitRegionRecord,
@@ -115,20 +116,17 @@ async function writeFixtureIndex( world, index ) {
 makeFixtureWorld
 
 A three-sector world in a temp tree: each sector's four input files
-under Map_extracted, the shared inputs outdoorSharedInputDigest reads,
-a records root of its own, and a written bundle per sector. Nothing
-here touches the retail extraction.
+in a fixture game tree (gameFiles.mjs), the shared inputs the region
+check reads, a records root of its own, and a written bundle per
+sector. Nothing here touches the retail extraction.
 ================
 */
 async function makeFixtureWorld() {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-setkey-" ) );
-	const extractedRoot = path.join( root, "extracted" );
-	const mapRoot = path.join( extractedRoot, "Map_extracted" );
 	const publicRoot = path.join( root, "public" );
-	await mkdir( mapRoot, { recursive: true } );
-	await writeFile( path.join( mapRoot, "object.ifo" ), "objects" );
-	await writeFile( path.join( mapRoot, "tile2d.ifo" ), "tiles" );
-	await writeFile( path.join( mapRoot, "layerobject.json" ), "{}" );
+	layGameFile( root, "Map/object.ifo", "objects" );
+	layGameFile( root, "Map/tile2d.ifo", "tiles" );
+	layGameFile( root, "Map/layerobject.json", "{}" );
 	const sharedRenderFile = publicPathToFile( OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH, publicRoot );
 	await mkdir( path.dirname( sharedRenderFile ), { recursive: true } );
 	await writeFile( sharedRenderFile, "{}" );
@@ -138,15 +136,16 @@ async function makeFixtureWorld() {
 	await writeFixtureIndex( { publicRoot, recordsRoot: path.join( root, "records" ) }, fixtureIndex() );
 	const sectors = [];
 	for ( const id of [ "r1", "r2", "r3" ] ) {
-		const mapBasePath = path.join( mapRoot, `sector-${id}` );
-		for ( const suffix of [ ".m", ".t", ".o2" ] ) {
-			await writeFile( `${mapBasePath}${suffix}`, `${id}${suffix} bytes` );
+		const mapBasePath = `Map/sector-${id}`;
+		for ( const suffix of [ "m", "t", "o2" ] ) {
+			layGameFile( root, `${mapBasePath}.${suffix}`, `${id}.${suffix} bytes` );
 		}
 		const navmeshPath = `${mapBasePath}.nvm`;
-		await writeFile( navmeshPath, `${id} navmesh` );
+		layGameFile( root, navmeshPath, `${id} navmesh` );
 		sectors.push( { id, mapBasePath, navmeshPath } );
 	}
-	const world = { root, extractedRoot, publicRoot, sectors, recordsRoot: path.join( root, "records" ) };
+	const restoreTree = installGameTree( root );
+	const world = { root, publicRoot, sectors, recordsRoot: path.join( root, "records" ), restoreTree };
 	await mkdir( world.recordsRoot, { recursive: true } );
 	for ( const sector of sectors ) {
 		const file = bundlePath( world, sector );
@@ -154,6 +153,17 @@ async function makeFixtureWorld() {
 		await writeFile( file, `${sector.id} bundle bytes` );
 	}
 	return world;
+}
+
+/*
+================
+sectorFile
+
+The file under a fixture root a sector's game path names.
+================
+*/
+function sectorFile( world, sector, suffix = "" ) {
+	return path.join( world.root, ...`${sector.mapBasePath}${suffix}`.split( "/" ) );
 }
 
 /*
@@ -183,12 +193,13 @@ async function primeFixtureRecords( world, builderHash = FIXTURE_BUILDER ) {
 		// The usage row under the signature the collector would write:
 		// the builder identity over the .o2 file's content hash. The
 		// shared context verifies rows against exactly that.
-		const o2Hash = createHash( "sha256" ).update( await readFile( `${sector.mapBasePath}.o2` ) ).digest( "hex" );
+		const o2Hash = createHash( "sha256" ).update( await readFile( sectorFile( world, sector, ".o2" ) ) ).digest(
+			"hex"
+		);
 		commitSectorUsage( world.recordsRoot, sector.id, { signature: `${builderHash}:${o2Hash}`, ids: [ [ 7, 1 ] ] } );
 	}
 	const sharedContext = await prepareRegionSharedContext(
 		world.recordsRoot,
-		world.extractedRoot,
 		world.publicRoot,
 		world.sectors,
 		builderHash
@@ -247,7 +258,6 @@ findStaleOutdoorRegions over the fixture world with a counting digest.
 */
 function checkFixture( world, counter, builderHash = FIXTURE_BUILDER ) {
 	return findStaleOutdoorRegions( {
-		extractedRoot: world.extractedRoot,
 		publicRoot: world.publicRoot,
 		sectors: world.sectors,
 		jobs: 1,
@@ -263,6 +273,7 @@ cleanup
 ================
 */
 async function cleanup( world ) {
+	world.restoreTree();
 	closeOutdoorActionStore( world.recordsRoot );
 	await rm( world.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 }
@@ -288,7 +299,7 @@ test("one moved region is the only region re-hashed and the only one named stale
 	try {
 		await primeFixtureRecords( world );
 		const moved = world.sectors[1];
-		await writeFile( `${moved.mapBasePath}.m`, "r2.m bytes, rewritten longer" );
+		await writeFile( sectorFile( world, moved, ".m" ), "r2.m bytes, rewritten longer" );
 
 		const counter = { calls: 0 };
 		assert.deepEqual( await checkFixture( world, counter ), [ "r2" ] );
@@ -373,7 +384,7 @@ test("an unrelated placement-count change and an object.ifo edit name no region"
 				} ]
 			} )
 		);
-		await writeFile( path.join( world.extractedRoot, "Map_extracted", "object.ifo" ), "objects, renumbered" );
+		await writeFile( path.join( world.root, "Map", "object.ifo" ), "objects, renumbered" );
 
 		const counter = { calls: 0 };
 		assert.deepEqual( await checkFixture( world, counter ), [] );
@@ -389,7 +400,7 @@ test("a content change preserving size and mtime is corruption and names its reg
 		// it, so content must. Accepting it would certify a bundle
 		// built from bytes that no longer exist.
 		const sector = world.sectors[0];
-		const file = `${sector.mapBasePath}.m`;
+		const file = sectorFile( world, sector, ".m" );
 		const pinned = new Date( "2026-01-01T00:00:00.000Z" );
 		await utimes( file, pinned, pinned );
 		await primeFixtureRecords( world );
@@ -540,7 +551,7 @@ test("a partial build's record never validates the restored set (A -> partial B 
 		const pinned = new Date( "2026-01-01T00:00:00.000Z" );
 		for ( const sector of world.sectors ) {
 			for ( const suffix of [ ".m", ".t", ".o2", ".nvm" ] ) {
-				await utimes( `${sector.mapBasePath}${suffix}`, pinned, pinned );
+				await utimes( sectorFile( world, sector, suffix ), pinned, pinned );
 			}
 		}
 		const sharedDigest = await primeFixtureRecords( world );
@@ -549,7 +560,7 @@ test("a partial build's record never validates the restored set (A -> partial B 
 		// rebuilt and committed under the same builder; a partial run
 		// writes no set record, so the set record still describes A.
 		const sector = world.sectors[1];
-		const terrainFile = `${sector.mapBasePath}.m`;
+		const terrainFile = sectorFile( world, sector, ".m" );
 		const originalBytes = await readFile( terrainFile );
 		await writeFile( terrainFile, "r2.m bytes from build B, longer" );
 		const bundleFile = bundlePath( world, sector );
@@ -584,7 +595,7 @@ test("same-builder input changes A -> B -> A name the region, then clear it", as
 	try {
 		await primeFixtureRecords( world );
 		const sector = world.sectors[1];
-		const terrainFile = `${sector.mapBasePath}.m`;
+		const terrainFile = sectorFile( world, sector, ".m" );
 		const originalBytes = await readFile( terrainFile );
 
 		await writeFile( terrainFile, "r2.m bytes, generation B" );

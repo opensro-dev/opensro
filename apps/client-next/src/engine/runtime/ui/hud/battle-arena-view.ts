@@ -125,6 +125,8 @@ const SCORE_DIGIT_TOP = 0;
 // each the place (100), the team mark (101), the name (102) and the
 // points (103).
 const RANK_SIZE = [ 252, 136 ] as const;
+// v1.696 arena_game_rank.2dt record 35, relative to the root.
+const V1696_RANK_STRIP: UiRect = [ 0, 145, 252, 32 ];
 const RANK_ROWS = 5;
 const RANK_ROW_TOP = 5;
 const RANK_ROW_PITCH = 26;
@@ -804,6 +806,7 @@ while an armed match stands; screenWidth places them (584EF0, 582D2B).
 export function battleArenaHudOps( input: {
 	readonly screenWidth: number;
 	readonly state: BattleArenaHudState;
+	readonly v1696?: boolean;
 } ): BattleArenaOp[] {
 	const match = input.state.feed?.match;
 	if ( !match ) return [];
@@ -828,6 +831,8 @@ export function battleArenaHudOps( input: {
 	if ( match.rule === ARENA_RULE_FLAG ) return ops;
 	const ry = ARENA_RANK_TOP;
 	ops.push( { kind: "image", path: LIST_FRAME, rect: [ ox, ry, RANK_SIZE[0], RANK_SIZE[1] ] } );
+	// Port-only, not native (v1.696 interface, #5118): record 35 is an unfilled framed strip.
+	if ( input.v1696 ) ops.push( staticImage( LIST_FRAME, at( ox, ry, V1696_RANK_STRIP ) ) );
 	// The rows fill in order and stop at the first entry with no points
 	// (the rank fill's cmp [entry - 8], 0): a pointless entry and every
 	// one after it leave their rows empty.

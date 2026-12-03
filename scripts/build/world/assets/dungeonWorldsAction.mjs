@@ -106,9 +106,7 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 		params: { sectors },
 		discoverRoots: DUNGEON_READ_ROOTS,
 		run: async () => {
-			// The sidecars are the family's (onlyWhenStale after the action),
-			// never an undeclared output of the action.
-			await buildDungeonResourceManifest( { targetPath: manifestPath, refreshSidecars: false } );
+			await buildDungeonResourceManifest( { targetPath: manifestPath } );
 			const manifest = JSON.parse( await readFile( manifestPath, "utf8" ) );
 			const built = await buildDungeonWorlds( manifest, { publishFiles: false } );
 			const admitted = [ ...built.bundles.keys() ].sort( ( a, b ) => a - b );

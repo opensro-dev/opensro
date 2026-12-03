@@ -144,9 +144,12 @@ func (s *MonsterState) Contributions(divisionID string, gid uint32) []MonsterCon
 ReinstallStructures
 
 Removes every structure of a world's population and spawns each one's
-nest afresh, at full hit points under a new object: the reinstall that
-follows a capture and a war's end (the 0x1D/0x1E results of the retail
-server's fortress database-result handler). Returns how many stand again.
+nest afresh, at full hit points under a new object. A capture and a war
+end used to settle this way (the 0x1D/0x1E results of the retail
+server's fortress database-result handler); they now settle each
+structure by the native level rules (action/fortress_settle.go), and
+this wholesale reinstall remains for population tests and repairs.
+Returns how many stand again.
 ================
 */
 func (s *MonsterState) ReinstallStructures(divisionID string, world instance.ID, nowMs int64) int {
@@ -464,6 +467,35 @@ func (s *MonsterState) WorldSiegeFlags(divisionID string, world instance.ID) []m
 	var out []monster.Instance
 	for _, row := range state.instances.values() {
 		if monster.SiegeFlag(row.Ref) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+/*
+================
+WorldSiegeObjects
+
+Every siege object standing in a world's population (SiegeGuildID
+set, standing or fallen): the guards, flags and tablet monsters of
+its fortresses, by kind through their references.
+================
+*/
+func (s *MonsterState) WorldSiegeObjects(divisionID string, world instance.ID) []monster.Instance {
+	lease, ok := s.PopulationLease(divisionID, world)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(divisionID, lease)
+	if state == nil {
+		return nil
+	}
+	var out []monster.Instance
+	for _, row := range state.instances.values() {
+		if row.SiegeGuildID != 0 {
 			out = append(out, row)
 		}
 	}

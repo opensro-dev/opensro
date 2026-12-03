@@ -11,6 +11,7 @@ import script_paths  # noqa: F401
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from vsro import import_v1696_res_layouts as importer
@@ -88,6 +89,7 @@ class InterfaceArtTest(unittest.TestCase):
 	def test_curated_patterns(self):
 		names = {
 			"interface/underbar/a.ddj", "interface/minimap/a.ddj", "interface/ifcommon/window_all.ddj",
+			"interface/ifcommon/com_job_hunter_icon.ddj", "interface/ifcommon/com_job_teaf_icon.ddj",
 			"interface/quick_slot/a.ddj", "icon/etc/summer_event_calendar.ddj", "icon/etc/mecro_0.ddj",
 			"icon/etc/mail_box_black1.ddj", "icon/etc/itemmall_0.ddj", "icon/etc/location_1.ddj",
 			"icon/item/etc/mall_buff_01.ddj", "icon/item/etc/moon_buff1.ddj", "icon/etc/green_battery_buff.ddj",
@@ -97,6 +99,17 @@ class InterfaceArtTest(unittest.TestCase):
 		wanted, missing = importer.art_entries(names, [], [])
 		self.assertEqual(set(wanted), names)
 		self.assertEqual(missing, [])
+
+	# ================
+	# test_shared_stems_stay_below_interface - a v1.150 twin outside interface/
+	# is decoded under v1.696, never named in the index the client refuses.
+	# ================
+	def test_shared_stems_stay_below_interface(self):
+		entries = ["interface/a/same.ddj", "icon/skillmastery/europe/eu_bard.ddj"]
+		with mock.patch.object(importer.art, "is_twin", return_value=True):
+			decode, shared = importer.art.split_twins(lambda entry: b"", entries, (), importer.interface_twin)
+		self.assertEqual(decode, ["icon/skillmastery/europe/eu_bard.ddj"])
+		self.assertEqual(shared, ["interface/a/same"])
 
 	# ================
 	# test_index_names_shared_stems - the index lists the set's twins and no cache.

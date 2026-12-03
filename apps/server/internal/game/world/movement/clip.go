@@ -64,9 +64,11 @@ const (
 	// ClipDungeonExempt: either end on the dungeon plane (bit 15);
 	// outdoor tile math must not be applied. Never clips.
 	ClipDungeonExempt ClipOutcome = "dungeonExempt"
-	// ClipStartBlocked: the DEPARTURE tile is blocked. Never clips - the
-	// player must always be able to leave (same doctrine as the pathguard
-	// startBlocked verdict).
+	// ClipStartBlocked: the DEPARTURE tile is blocked. The outdoor clip
+	// no longer produces it (#5310: only entered tiles clip, as in the
+	// client's terrain move, so a walk out of a blocked tile steps into
+	// open neighbours and rests at the first blocked tile it would
+	// enter). Kept for the validators and telemetry that still name it.
 	ClipStartBlocked ClipOutcome = "startBlocked"
 )
 
@@ -110,6 +112,10 @@ type ClipReport struct {
 	// for ClipBlocked with Class terrain; an object contact is an edge,
 	// not a tile, and leaves these zero).
 	BlockedTileX, BlockedTileZ int
+	// BlockedAtGoal marks a terrain ClipBlocked whose first blocking tile
+	// is the goal's own tile: nothing blocks the chord before the goal's
+	// tile. LineOfSight reads it (#5306); a walk still clips.
+	BlockedAtGoal bool
 	// TilesChecked / TilesUncovered mirror PathReport semantics.
 	TilesChecked   int
 	TilesUncovered int
@@ -453,15 +459,14 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		return true
 	}
 
-	// A blocked departure tile never clips: the player must always be able
-	// to leave (spawn-rescue debris, ungated history).
-	if blockedAt(startTile, 0) {
-		report.Outcome = ClipStartBlocked
-		if covered == 0 {
-			report.Outcome = ClipNoCoverage
-		}
-		return report, nil
-	}
+	// The departure tile never clips: the chord walk tests only the
+	// tiles it enters (the client's terrain move does the same), so a
+	// walk out of a blocked tile steps into open neighbours and rests
+	// at the first blocked tile it would enter. An earlier port-only
+	// rescue let such a walk cross the whole chord unclipped, which
+	// ended slope walks tens of units past the client's stop (#5310).
+	// The probe stays for coverage accounting; its verdict is unused.
+	blockedAt(startTile, 0)
 
 	// The object plane's first contact runs on the FULL chord (a same-tile
 	// move can still cross a deck rail). Composition below is
@@ -519,6 +524,7 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 	report.continuation = false
 	report.NativeResult = monster.NavResultClipped
 	report.BlockedTileX, report.BlockedTileZ = contact.tile.x, contact.tile.z
+	report.BlockedAtGoal = contact.tile == endTile
 
 	// Rest = the chord point at the contact parameter, pulled back just
 	// short of the crossed boundary on each crossed axis so the rest tile

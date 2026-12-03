@@ -198,9 +198,10 @@ type SiegeObjectExit struct {
 ================
 SiegeGuardKind
 
-Whether a siege reference is one of the guard kinds (TID 1/2/4/1 or
-1/2/4/4): the kinds with no countdown, which a restart stands back up
-from their stored rows while flags and tablet monsters stay stored.
+Whether a siege reference is in the guard band (TID 1/2/4/1 or 1/2/4/4).
+Flags share that band, so a caller that must tell a guard from a flag
+tests monster.SiegeFlag first (action.siegeObjectIsGuard, the war-end
+settlement).
 ================
 */
 func SiegeGuardKind(ref monster.MonsterRef) bool {

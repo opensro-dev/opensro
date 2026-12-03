@@ -7,7 +7,12 @@ player-gauge-hud.ts - draw the player and pet mini-info gauges
 */
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
-import { authoredRect, authoredClientRect } from "@/engine/foundation/ui/authored-layout";
+import {
+	authoredRect,
+	authoredClientRect,
+	type AuthoredLayout,
+	type AuthoredControl
+} from "@/engine/foundation/ui/authored-layout";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import { vitalWarning } from "@/engine/foundation/ui/vital-warning";
@@ -26,6 +31,8 @@ import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
+import type { V1696HudData } from "./v1696-resources";
+import { RES_LAYOUT_V1696_IMAGE_ROOT } from "@/engine/foundation/ui/res-layout";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -61,6 +68,10 @@ const BERSERK_FIRE_HEIGHT = 28;
 const BERSERK_APPEARANCE_INDEX = 2;
 // Retail pet health texture right/bottom padding and frame (112x8).
 const PET_SHIELD_INSET = 5;
+// EntityState job codes, mapped to the later client's two emblem images (0xb39af0).
+const JOB_TRADER = 1, JOB_THIEF = 2, JOB_HUNTER = 3;
+const JOB_HUNTER_ART = RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_hunter_icon.png";
+const JOB_THIEF_ART = RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_teaf_icon.png";
 
 /*
 ================
@@ -69,6 +80,8 @@ PlayerGaugeHudDeps
 */
 export interface PlayerGaugeHudDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	skin: { v1696(): boolean; revision(): number; };
+	v1696: { hud(): V1696HudData | null; };
 	gauges: ReturnType<typeof createGaugePresentation>;
 	playerLayoutCache: ReturnType<
 		typeof createRetainedLayout<{ quads: UiQuad[]; controls: UiControl[]; blocks: UiRect[]; paths: string[]; }>
@@ -93,6 +106,11 @@ createPlayerGaugeHud
 */
 export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	let abilityDetails = false;
+	let skinKey: { revision: number; data: V1696HudData | null; activeJob: number | undefined; } = {
+		revision: -1,
+		data: null,
+		activeJob: undefined
+	};
 	const { retainedHud, authoredImage, authoredText, authoredButton, rect, buffViewer } = deps.draw;
 	const {
 		gauges,
@@ -120,9 +138,10 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		py: number,
 		protection: ReturnType<typeof shieldGauge>,
 		hpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>,
-		mpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>
+		mpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>,
+		p: AuthoredLayout
 	) {
-		const { game, local, character } = view, p = view.hudData!.player;
+		const { game, local, character } = view;
 		const { paths, quads, full, resources, text } = drawFrame;
 		const current = vital === "HP" ? local?.hp : local?.mp,
 			max = vital === "HP" ?
@@ -187,8 +206,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	drawAbilities
 	================
 	*/
-	function drawAbilities( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
-		const { game, character } = view, p = view.hudData!.player;
+	function drawAbilities( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number, p: AuthoredLayout ) {
+		const { game, character } = view;
 		const { blocks } = drawFrame;
 		if ( !abilityDetails ) return;
 		authoredImage( drawFrame, p.GDR_PMI_STA_CINFOBG!, px, py );
@@ -225,8 +244,14 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	drawFortressIndicators
 	================
 	*/
-	function drawFortressIndicators( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
-		const { game } = view, p = view.hudData!.player;
+	function drawFortressIndicators(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		px: number,
+		py: number,
+		p: AuthoredLayout
+	) {
+		const { game } = view;
 		const { controls, blocks } = drawFrame;
 		if ( !game?.fortress ) return;
 		for (
@@ -272,8 +297,14 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	drawAnimatedBerserk
 	================
 	*/
-	function drawAnimatedBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
-		const { now, berserkStarted } = view, p = view.hudData!.player;
+	function drawAnimatedBerserk(
+		drawFrame: UiAuthoredFrame,
+		view: HudView,
+		px: number,
+		py: number,
+		p: AuthoredLayout
+	) {
+		const { now, berserkStarted } = view;
 		const { paths, resources } = drawFrame;
 		const animation = berserkHud( now - berserkStarted ),
 			burn = blue( drawFrame, view, ROOT + "interface/playerminiinfo/pmi_jahwan_burn.png" ),
@@ -320,8 +351,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	drawStaticBerserk
 	================
 	*/
-	function drawStaticBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
-		const gauge = view.next!.berserkGauge, p = view.hudData!.player;
+	function drawStaticBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number, p: AuthoredLayout ) {
+		const gauge = view.next!.berserkGauge;
 		const { paths } = drawFrame;
 		for ( let i = 0; i < Math.min( BERSERK_CIRCLES, gauge?.displayed ?? 0 ); i++ ) {
 			const circle = p["GDR_PMI_CIRCLE" + (BERSERK_LAST_CIRCLE - i)]!,
@@ -339,12 +370,12 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 	drawBerserk
 	================
 	*/
-	function drawBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number ) {
+	function drawBerserk( drawFrame: UiAuthoredFrame, view: HudView, px: number, py: number, p: AuthoredLayout ) {
 		const { game, berserkActor } = view;
-		const next = view.next!, gauge = next.berserkGauge, p = view.hudData!.player;
+		const next = view.next!, gauge = next.berserkGauge;
 
-		if ( berserkActor ) drawAnimatedBerserk( drawFrame, view, px, py );
-		else drawStaticBerserk( drawFrame, view, px, py );
+		if ( berserkActor ) drawAnimatedBerserk( drawFrame, view, px, py, p );
+		else drawStaticBerserk( drawFrame, view, px, py, p );
 		if (
 			gauge?.displayed === BERSERK_CIRCLES &&
 			next.entities.find( e => e.gid === game?.localGid )?.appearanceState?.[BERSERK_APPEARANCE_INDEX] !==
@@ -372,19 +403,24 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		view: HudView,
 		protection: ReturnType<typeof shieldGauge>,
 		hpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>,
-		mpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>
+		mpGauge: ReturnType<ReturnType<typeof createGaugePresentation>["read"]>,
+		p: AuthoredLayout,
+		root: AuthoredControl,
+		jobArt: string
 	) {
 		const { game, character, local, options, now } = view;
-		const hudData = view.hudData!, next = view.next!;
+		const next = view.next!;
 		const { quads, controls, blocks, paths, full, white, resources } = drawFrame;
-		const root = hudData.root.GDR_PLAYER_MINI_INFO!, p = hudData.player, [px, py] = root.rect;
+		const [px, py] = root.rect;
 		authoredImage( drawFrame, root, 0, 0 );
 		blocks.push( authoredRect( root, 0, 0 ) );
 		// GDR_PMI_SELECT (ID 200) frames the whole panel while the local
 		// character is the target, as GDR_QPS_SELECT frames a party slot.
 		if ( game?.localGid && game.target === game.localGid ) {
-			authoredImage( drawFrame, p.GDR_PMI_SELECT!, px, py );
+			authoredImage( drawFrame, jobArt ? p.GDR_PMI_SELECT_JOB_STATE! : p.GDR_PMI_SELECT!, px, py );
 		}
+		// Port-only, not native (v1.696 interface, #5118): job emblem and selected frame (0xb39880, 0xb39af0).
+		if ( jobArt && p.GDR_PMI_JOB_MARK ) authoredImage( drawFrame, p.GDR_PMI_JOB_MARK, px, py, jobArt );
 		// Clicking the panel anywhere but its buttons selects your own
 		// character, so a targeted buff or heal can be aimed at yourself.
 		// The buttons are pushed after this control and sit above it.
@@ -397,7 +433,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			} );
 		}
 		for ( const vital of [ "HP", "MP" ] as const ) {
-			drawVital( drawFrame, view, vital, px, py, protection, hpGauge, mpGauge );
+			drawVital( drawFrame, view, vital, px, py, protection, hpGauge, mpGauge, p );
 		}
 		// Native caution atlas: eight 128x32 cells, four columns, 100ms per cell.
 		for ( const vital of [ "HP", "MP" ] as const ) {
@@ -452,7 +488,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			"ability-details",
 			hudCopy( "UIIT_STT_CHARACTER_ABILITY_VIEW_OFF" ) || "See/hide major ability"
 		);
-		drawAbilities( drawFrame, view, px, py );
+		drawAbilities( drawFrame, view, px, py, p );
 		// 6B5150: GDR_PMI_PK shows while any PK counter is non-zero.
 		const pkTip = game?.pkStatus && pkStatusTooltip( game.pkStatus, hudCopy );
 		if ( pkTip && p.GDR_PMI_PK ) {
@@ -461,7 +497,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			controls.push( { id: "GDR_PMI_PK", kind: "region", label: pkTip, helpText: pkTip, rect } );
 			blocks.push( rect );
 		}
-		drawFortressIndicators( drawFrame, view, px, py );
+		drawFortressIndicators( drawFrame, view, px, py, p );
 		authoredText( drawFrame, p.GDR_PMI_TXT_ID!, px, py, next.session?.character ?? "" );
 		const level = game?.progression?.level ?? character?.level;
 		if ( level !== undefined ) {
@@ -473,7 +509,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				(hudCopy( "UIIT_STT_LV_LEVEL" ) || "Lv %d").replace( "%d", String( level ) )
 			);
 		}
-		drawBerserk( drawFrame, view, px, py );
+		drawBerserk( drawFrame, view, px, py, p );
 		if ( (game?.progression?.statPoints ?? 0) > 0 ) {
 			authoredButton(
 				drawFrame,
@@ -640,17 +676,36 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		} = view;
 		const next = nextView!;
 		const gauge = next.berserkGauge;
+		// Port-only, not native (v1.696 interface, #5118): compact and unavailable layouts retain v1.150.
+		const later = !compact && deps.skin.v1696() ? deps.v1696.hud() : null;
+		const laterPlayer = later?.layouts.ifplayerminiinfo, laterPet = later?.layouts.ifpetminiinfo;
+		const useLater = !!laterPlayer && !!laterPet;
+		const playerLayout = useLater ? laterPlayer : hudData?.player;
+		const playerRoot = (useLater && later?.layouts.ginterface?.GDR_PLAYER_MINI_INFO) ||
+			hudData?.root.GDR_PLAYER_MINI_INFO;
+		const skinRevision = deps.skin.revision();
 		const { w, h, hover, pressed, focus, controls } = drawFrame;
 		let targetBottom = view.targetBottom;
 		if ( compact && hudData ) {
-			const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
+			const player = playerRoot!.rect;
 			targetBottom = player[1] + player[RECT_HEIGHT] + COMPACT_PANEL_GAP;
 		}
-		if ( hudData ) {
+		const localEntity = hudData ? next.entities.find( e => e.gid === game?.localGid ) : undefined;
+		const activeJob = useLater ? localEntity?.activeJob : undefined;
+		if ( skinKey.revision !== skinRevision || skinKey.data !== later || skinKey.activeJob !== activeJob ) {
+			skinKey = { revision: skinRevision, data: later, activeJob };
+		}
+		// Trader uses the hunter icon as a port default (v1.696 has two job codes).
+		const jobArt = useLater && (activeJob === JOB_TRADER || activeJob === JOB_HUNTER) ?
+			JOB_HUNTER_ART :
+			useLater && activeJob === JOB_THIEF ?
+			JOB_THIEF_ART :
+			"";
+		if ( hudData && playerLayout && playerRoot ) {
 			const hpMax = game?.progression?.stats?.maxHp ?? local?.maxHp ?? character?.maxHp,
 				mpMax = game?.progression?.stats?.maxMp ?? local?.maxMp ?? character?.maxMp;
 			const protection = shieldGauge(
-				next.entities.find( e => e.gid === game?.localGid ),
+				localEntity,
 				(local?.hp ?? 0) / Math.max( 1, hpMax ?? 1 ),
 				next.simulationTimeMs ?? 0,
 				hpMax
@@ -672,6 +727,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				);
 			retainedHud( drawFrame, playerLayoutCache, [
 				hudData,
+				skinKey,
 				layoutResourcesRevision,
 				w,
 				h,
@@ -707,7 +763,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				berserkFrame,
 				...(abilityDetails ? Object.values( game?.progression?.stats ?? {} ) : [])
 			], () => {
-				drawPlayerSection( drawFrame, view, protection, hpGauge, mpGauge );
+				drawPlayerSection( drawFrame, view, protection, hpGauge, mpGauge, playerLayout, playerRoot, jobArt );
 			} );
 		}
 		// CIFPetMiniInfo (6B3AD0 / 6B34C0): the attack pet's panel, child 100
@@ -725,15 +781,17 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 			) :
 			null;
 		view.pet = pet;
-		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
-		if ( hudData && pet && petPanel && petLayout ) {
+		// The later SP-gain button is not drawn: its use is untraced.
+		const petPanel = playerLayout?.GDR_PMI_PET_MINI_INFO,
+			petLayout = useLater ? laterPet : hudData?.windows.ifpetminiinfo;
+		if ( hudData && playerRoot && pet && petPanel && petLayout ) {
 			if ( compact ) {
-				const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
+				const player = playerRoot!.rect;
 				const petBounds = authoredRect( petPanel, player[0], player[1] );
 				targetBottom = Math.max( targetBottom, petBounds[1] + petBounds[RECT_HEIGHT] + COMPACT_PANEL_GAP );
 			}
 			if ( experimental.state().saved.petClickOpensWindow ) {
-				const player = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
+				const player = playerRoot!.rect;
 				controls.push( {
 					id: "pet-mini-open",
 					label: pet.name?.length ? pet.name : hudCopy( "UIIT_STT_COSNEWUI_TITLE" ),
@@ -741,7 +799,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 					rect: authoredRect( petPanel, player[0], player[1] )
 				} );
 			}
-			const [px, py] = hudData.root.GDR_PLAYER_MINI_INFO!.rect,
+			const [px, py] = playerRoot.rect,
 				hpPath = ROOT + "interface/playerminiinfo/pmi_pet_hp.png",
 				hgpPath = ROOT + "interface/playerminiinfo/pmi_pet_hgp.png",
 				facePath = PICTURE_CLIP_PET,
@@ -757,6 +815,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				petControlStart = controls.length;
 			retainedHud( drawFrame, petLayoutCache, [
 				hudData,
+				skinKey,
 				layoutResourcesRevision,
 				pet.gid,
 				pet.name,

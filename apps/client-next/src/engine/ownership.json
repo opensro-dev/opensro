@@ -346,14 +346,20 @@
     "src/engine/runtime/ui/hud/player-gauge-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-board-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/target-window-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/target-menu-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/party-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/minimap-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/option-window-v1696.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/chat-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/guide-icons-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/main-popup-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/quest-list.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/res-layout/res-layout.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/party-summon-v1696.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/reverse-party-v1696.ts": "src/engine/runtime/ui/ui.ts"
+    "src/engine/runtime/ui/hud/reverse-party-v1696.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/stall-network-v1696.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",

@@ -3,13 +3,12 @@
 
 premiumupgrade_test.go - the port-only premium upgrade (SRO_PREMIUM_UPGRADE)
 
-With the flag on, a strictly higher-grade premium of the same family
-replaces the running lower one; the old ticket's remaining time moves
-the new ticket's end later (#1624, owner decision), its board row
-ends, the new clock restarts today's grant. Off (default) and equal
-and lower grades within a family keep the native 0x1894 refusal; a
-full premium also replaces a running skill-only ticket (#3146),
-never the reverse.
+With the flag on, any premium used while another runs replaces it,
+whatever its grade or family (owner 2026-12-03: players switch over;
+#1624 and #3146 allowed only a higher grade): the old ticket's
+remaining time moves the new ticket's end later, its board row ends,
+the new clock restarts today's grant. Off (default) keeps the native
+0x1894 refusal for every premium while one runs.
 
 ===========================================================================
 */
@@ -59,14 +58,11 @@ func premiumUsePayload(slot uint8, ref *enterworld.ItemRef) []byte {
 	return wire.NewWriter(3).U8(slot).U16(ref.TypeFlags()).Payload()
 }
 
-// The shipped grade order, as synthetic tickets.
+// Synthetic tickets spanning the shipped families and durations.
 var (
 	gold1D    = premiumUpgradeTicket(3701, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_1D", false, 86400, 10800000)
 	gold4W    = premiumUpgradeTicket(3704, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_4W", false, 2419200, 10800000)
 	gold8W    = premiumUpgradeTicket(3708, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_8W", false, 4838400, 10800000)
-	gold16W   = premiumUpgradeTicket(3716, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_16W", false, 9676800, 10800000)
-	goldPlus  = premiumUpgradeTicket(3744, "ITEM_PRE_GOLTAM_4W_PLUS", false, 2419200, 18000000)
-	skill1D   = premiumUpgradeTicket(3721, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D", true, 86400, 10800000)
 	skill4W   = premiumUpgradeTicket(3724, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W", true, 2419200, 10800000)
 	skillPlus = premiumUpgradeTicket(3745, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_PLUS", true, 86400, 18000000)
 )
@@ -177,11 +173,33 @@ func TestPremiumUpgradeReplacesWithAHigherGrade(t *testing.T) {
 
 /*
 ================
-TestPremiumUpgradeRefusesEqualAndLowerGrades
+TestPremiumSwitchOverTakesEqualAndLowerGrades
+
+The switch-over: a second ticket of the same grade, then a lower one,
+each replace the running premium and inherit its remaining time, so a
+switch never loses paid time. Flag off, both keep the native refusal.
 ================
 */
-func TestPremiumUpgradeRefusesEqualAndLowerGrades(t *testing.T) {
-	rt, c, _ := premiumUpgradeRuntime(t, true, gold1D, gold4W)
+func TestPremiumSwitchOverTakesEqualAndLowerGrades(t *testing.T) {
+	rt, c, clock := premiumUpgradeRuntime(t, true, gold1D, gold4W)
+	holdTicket(c, 25, gold4W)
+	holdTicket(c, 26, gold4W)
+	holdTicket(c, 27, gold1D)
+	if out := useTicket(t, rt, c, 25, gold4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("first ticket = %+v", out.Frames)
+	}
+	clock.Advance(7 * 24 * time.Hour)
+	if out := useTicket(t, rt, c, 26, gold4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("equal grade = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	}
+	// Four weeks fresh plus the three weeks the first ticket had left.
+	assertPremiumEnds(t, c, gold4W, clock.NowMs()+(2419200+1814400)*1000)
+	if out := useTicket(t, rt, c, 27, gold1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("lower grade = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	}
+	assertPremiumEnds(t, c, gold1D, clock.NowMs()+(86400+2419200+1814400)*1000)
+
+	rt, c, _ = premiumUpgradeRuntime(t, false, gold1D, gold4W)
 	holdTicket(c, 25, gold4W)
 	holdTicket(c, 26, gold4W)
 	holdTicket(c, 27, gold1D)
@@ -194,58 +212,50 @@ func TestPremiumUpgradeRefusesEqualAndLowerGrades(t *testing.T) {
 
 /*
 ================
-TestPremiumUpgradeDailyAllotmentOutranksDuration
+assertPremiumEnds
 
-Five hours a day for four weeks outranks three hours a day for
-sixteen; the reverse refuses.
+Every live keeper belongs to ticket and ends at end, and the daily
+clock follows it.
 ================
 */
-func TestPremiumUpgradeDailyAllotmentOutranksDuration(t *testing.T) {
-	rt, c, _ := premiumUpgradeRuntime(t, true, gold16W, goldPlus)
-	holdTicket(c, 25, gold16W)
-	holdTicket(c, 26, goldPlus)
-	if out := useTicket(t, rt, c, 25, gold16W); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("first ticket = %+v", out.Frames)
+func assertPremiumEnds(t *testing.T, c *enterworld.Character, ticket *enterworld.ItemRef, end int64) {
+	t.Helper()
+	for _, job := range c.ParamJobs {
+		if job.ItemRefObjID != ticket.RefObjID || job.EndUnixMs != end {
+			t.Fatalf("job = %+v, want %s ending at %d", job, ticket.Codename, end)
+		}
 	}
-	if out := useTicket(t, rt, c, 26, goldPlus); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("plus over 16-week = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	if c.PremiumClock == nil || c.PremiumClock.ItemRefObjID != ticket.RefObjID || c.PremiumClock.EndUnixMs != end {
+		t.Fatalf("clock = %+v, want %s ending at %d", c.PremiumClock, ticket.Codename, end)
 	}
-	rt, c, _ = premiumUpgradeRuntime(t, true, gold16W, goldPlus)
-	holdTicket(c, 25, goldPlus)
-	holdTicket(c, 26, gold16W)
-	if out := useTicket(t, rt, c, 25, goldPlus); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("first ticket = %+v", out.Frames)
-	}
-	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(26, gold16W), errCodePremiumActive)
 }
 
 /*
 ================
-TestPremiumUpgradeStaysInFamily
+TestPremiumSwitchOverCrossesFromFullToSkill
 
-The skill family still upgrades inside itself, and a skill ticket
-used over a running full premium keeps the native refusal even at a
-higher grade: the crossing runs only from skill-only up to full
-(#3146).
+A skill ticket used over a running full premium switches over too
+(the reverse of #3146's crossing), with the full premium's time
+credited; flag off refuses.
 ================
 */
-func TestPremiumUpgradeStaysInFamily(t *testing.T) {
-	rt, c, _ := premiumUpgradeRuntime(t, true, skill1D, skill4W)
-	holdTicket(c, 25, skill1D)
-	holdTicket(c, 26, skill4W)
-	if out := useTicket(t, rt, c, 25, skill1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("skill ticket = %+v", out.Frames)
+func TestPremiumSwitchOverCrossesFromFullToSkill(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		rt, c, clock := premiumUpgradeRuntime(t, on, gold4W, skillPlus)
+		holdTicket(c, 25, gold4W)
+		holdTicket(c, 26, skillPlus)
+		if out := useTicket(t, rt, c, 25, gold4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
+			t.Fatalf("gold ticket = %+v", out.Frames)
+		}
+		if !on {
+			assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(26, skillPlus), errCodePremiumActive)
+			continue
+		}
+		if out := useTicket(t, rt, c, 26, skillPlus); out.Frames[0].Payload[0] != wire.ResultSuccess {
+			t.Fatalf("skill over gold = %+v / %q", out.Frames, out.DiagnosticRefusal)
+		}
+		assertPremiumEnds(t, c, skillPlus, clock.NowMs()+(86400+2419200)*1000)
 	}
-	if out := useTicket(t, rt, c, 26, skill4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("skill upgrade = %+v / %q", out.Frames, out.DiagnosticRefusal)
-	}
-	rt, c, _ = premiumUpgradeRuntime(t, true, gold4W, skillPlus)
-	holdTicket(c, 25, gold4W)
-	holdTicket(c, 26, skillPlus)
-	if out := useTicket(t, rt, c, 25, gold4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("gold ticket = %+v", out.Frames)
-	}
-	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(26, skillPlus), errCodePremiumActive)
 }
 
 /*
@@ -291,8 +301,10 @@ func TestPremiumUpgradeCrossesFromSkillToFullPremium(t *testing.T) {
 	if exp, _ := paramJobRewardBonus(c, 1000, 0, now); exp != 2000 {
 		t.Fatalf("bonus after crossing = %d, want doubled", exp)
 	}
-	// Within the full family the grade gate still applies after a crossing.
-	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(27, gold1D), errCodePremiumActive)
+	// A lower grade switches over after a crossing too.
+	if out := useTicket(t, rt, c, 27, gold1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("lower grade after crossing = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	}
 
 	// A lower-grade full premium frees a longer skill ticket too.
 	rt, c, _ = premiumUpgradeRuntime(t, true, skill4W, gold1D)
@@ -485,4 +497,59 @@ func TestPremiumUpgradePackageCreditsTheReplacedTicketsRemainingTime(t *testing.
 	if c.PremiumClock == nil || c.PremiumClock.ItemRefObjID != inner.RefObjID || c.PremiumClock.EndUnixMs != wantEnd {
 		t.Fatalf("clock after package upgrade = %+v, want the embedded ticket ending at %d", c.PremiumClock, wantEnd)
 	}
+}
+
+/*
+================
+TestPremiumSwitchOverPlusOverPlusOnShippedData
+
+The reported case: a Premium Plus package used while a Premium Plus
+runs. Flag on, the second package's ticket replaces the first and
+inherits its remaining time; flag off, the native refusal stands.
+================
+*/
+func TestPremiumSwitchOverPlusOverPlusOnShippedData(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		rt, c, clock, _ := goldTimeRuntime(t)
+		rt.PremiumUpgrade = on
+		plus, found := rt.deps.ItemReferences().ItemRefByCodename("ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS")
+		if !found {
+			t.Fatal("shipped Premium Plus package missing")
+		}
+		inner, found := rt.deps.ItemReferences().ItemRefByCodename("ITEM_PRE_GOLTAM_4W_PLUS")
+		if !found {
+			t.Fatal("shipped Premium Plus ticket missing")
+		}
+		holdPackage(c, 41, plus)
+		holdPackage(c, 42, plus)
+		if out := rt.HandleItemUse(testDivision, c, premiumUsePayload(41, plus)); out.Frames[0].Payload[0] != wire.ResultSuccess {
+			t.Fatalf("first Plus = %+v / %q", out.Frames, out.DiagnosticRefusal)
+		}
+		clock.Advance(24 * time.Hour)
+		if !on {
+			assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(42, plus), errCodePremiumActive)
+			continue
+		}
+		if out := rt.HandleItemUse(testDivision, c, premiumUsePayload(42, plus)); out.Frames[0].Payload[0] != wire.ResultSuccess {
+			t.Fatalf("second Plus = %+v / %q", out.Frames, out.DiagnosticRefusal)
+		}
+		// Four weeks fresh plus the 27 days the first Plus had left.
+		assertPremiumEnds(t, c, inner, clock.NowMs()+(2419200+2332800)*1000)
+		// The first package's buff left with its ticket: one hand, not two.
+		if len(c.TimedSkillJobs) != 1 {
+			t.Fatalf("timed buffs after the switch = %+v, want only the second package's", c.TimedSkillJobs)
+		}
+	}
+}
+
+/*
+================
+holdPackage
+
+A premium package sits in the mission inventory, as the mall delivers it.
+================
+*/
+func holdPackage(c *enterworld.Character, slot uint8, ref *enterworld.ItemRef) {
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: int64(slot), RefObjID: ref.RefObjID,
+		Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: 1})
 }

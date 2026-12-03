@@ -21,8 +21,9 @@ may be retired.
 import { containedPublicFile } from "./shared/assetPaths.mjs";
 import path from "node:path";
 
-// The index and its published sidecar (PUBLISHED_SIDECAR_SUFFIXES).
-const INDEX_SIDECARS = [ "", ".gz" ];
+// The index alone: its .json.gz sidecar is retired (#5005), so a stale
+// one left on disk is garbage this live set no longer protects.
+const INDEX_SIDECARS = [ "" ];
 
 /*
 ================

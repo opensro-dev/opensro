@@ -62,6 +62,7 @@ import os
 import pstats
 import time
 import typing
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core import state_document
@@ -78,10 +79,13 @@ from core import action_deadline
 from core import child_outputs
 from variant import variant_code
 from core import published_ids
-from variant.variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
+from core import digest_cache
+from variant.variant_code import (
+	code_key_parts, code_location, code_path, flag_values, frozen_functions, is_installed_code, parts_code_key,
+)
 from variant.variant_journal import (
 	EMPTY_STATE, JOURNAL_FIELD, JOURNAL_FORMAT, JOURNAL_VERSION, PIN_PART, REACH_KEYING, STATE_PART,
-	arguments_digest, chain, effects_state, journal_path, moved_parts, parts_key, portable_journal,
+	arguments_digest, chain, effects_state, journal_path, moved_code, moved_parts, parts_key, portable_journal,
 )
 from core.sro_paths import REPO_ROOT, tree_state_root
 from core import build_env
@@ -94,6 +98,17 @@ CURRENT = "current"
 REPLAYED = "replayed"
 RAN = "ran"
 STALE_PREFIX = "stale: "
+# The key part that is a step's code, and where a journal entry keeps
+# what that part was made of ({"parts": components, "values": flag
+# values}; variant_code.code_key_parts, flag_values).
+CODE_PART = "code"
+CODE_COMPONENTS = "codeParts"
+# How many moved code components a step's stale line names; the log
+# beside the journal (STALE_LOG_NAME) holds every one.
+CODE_CHANGES_SHOWN = 3
+# Every stale verdict of every build, a line a moved component: the
+# record of what a rebuild was paid for.
+STALE_LOG_NAME = "variant-stale-steps.log"
 # Key parts of a step with no record: sentinels nothing matches.
 UNRECORDED = "unrecorded"
 # What a loose source file that is gone keys as.
@@ -114,6 +129,12 @@ PACKAGE_CODE_RAN = "ran installed package code"
 PROFILE_ROWS = 25
 # A first snapshot shorter than this is not worth a word in the step's line.
 SNAPSHOT_NOTE_SECONDS = 0.05
+# A step's record (classifying its reads, keying it, journaling it) and the
+# build's finish are named with their parts once they take this long. The
+# staging build of 2026-12-03 spent up to 114 s in one step after its
+# "importer, effect" line and 49 s after its last step, with no line for
+# either (#5204).
+RECORD_NOTE_SECONDS = 1.0
 MEBIBYTE = 1048576
 
 
@@ -284,6 +305,28 @@ def print_profile(name: str, profiler) -> None:
 	print(f"profile of step {name}:\n{stream.getvalue()}", flush=True)
 
 
+# ================
+# lap
+# ================
+def lap(clock: list[float], seconds: dict[str, float], name: str) -> None:
+	"""The time since the last lap, kept under a name; clock holds the last lap's time."""
+	now = time.perf_counter()
+	seconds[name] = now - clock[0]
+	clock[0] = now
+
+
+# ================
+# append_lines
+# ================
+def append_lines(path, lines: list[str]) -> None:
+	"""Lines added to a log file; a log that cannot be written never stops a build."""
+	try:
+		path.parent.mkdir(parents=True, exist_ok=True)
+		path.open("a", encoding="utf-8").write("".join(line + "\n" for line in lines))
+	except OSError:
+		pass
+
+
 #============================================================================
 # The runner
 #============================================================================
@@ -322,6 +365,8 @@ class Runner:
 		self.code_root = REPO_ROOT if repository_root is None else Path(repository_root)
 		self.steps: list[dict] = []
 		self.journal: list[dict] | None = None
+		# What the step that just ran cost to record, by part (say_record).
+		self.record_seconds: dict[str, float] = {}
 		# How many of the journal's steps are this build's steps, in
 		# order (load): those keep their files where they lie. The rest
 		# are undone, and each that is still a step of this build keeps
@@ -334,6 +379,11 @@ class Runner:
 		# the driver gave them (located): load sets both.
 		self.arguments: dict | None = None
 		self.located: dict | None = None
+		# The arguments a journal was recorded for that this build does
+		# not share, as (name, recorded, this build's) located texts
+		# (load): the driver refuses on these rather than clearing a
+		# finished tree for what is only a moved input (#5187).
+		self.moved_arguments: list[tuple[str, str, str]] = []
 		# Where the staging was when a journal from before the relative
 		# keys was written (load); None for a journal this code wrote.
 		self.legacy_staging: Path | None = None
@@ -353,7 +403,18 @@ class Runner:
 		# root): the folders finish's settle redoes (variant_settle.py).
 		self.touched: set[str] = set()
 		self._root_fingerprints: dict[str, str] = {}
+		# The sha256 of each source file the keys read, kept beside the
+		# journal by (size, mtime) (digest_cache.py, the stamp's own
+		# record): an unchanged file keys unread. Without it every step's
+		# key re-read what earlier steps had hashed, 61 of explain's 124 s
+		# on the release staging (#5204 item 12). Saved with the journal.
+		self._source_digests = digest_cache.DigestCache(variant_stamp.source_digests_path(self.variant))
+		# Set while explain judges the steps: it reports, it never writes
+		# (a dry run on a staging another build owns, #5204 item 12).
+		self.explaining = False
 		self._code_keys: dict[tuple[str, ...], str] = {}
+		# What each code key is made of, by the same record (closure_code_key).
+		self._code_parts: dict[tuple[str, ...], dict[str, str]] = {}
 		# The action budget (build_progress.Budget), the step to stop
 		# after (--step) and the step to profile (--profile-phase); the
 		# driver sets them, none by default. resumed counts the steps a
@@ -412,7 +473,10 @@ class Runner:
 	# load
 	#
 	# The journal is this build's when its arguments are this build's;
-	# anything else (or nothing readable) starts the record over. Its
+	# nothing readable starts the record over. A journal recorded for
+	# other arguments also starts over, but says so (moved_arguments):
+	# it is a moved input, not an absent record, and the driver refuses
+	# to clear a finished tree for it without --force (#5187). Its
 	# steps are judged as far as they are the registered ones, in order
 	# (matched): a step added, renamed or split ends the match there,
 	# and begin rolls the tree back to that point, so the steps in front
@@ -434,6 +498,15 @@ class Runner:
 			return False
 		recorded, entries = portable_journal(body["arguments"], entries)
 		if recorded != self.arguments:
+			# Named, old and new, as the folders they are (located_text):
+			# "the journal's arguments differ" alone once sent a build
+			# whose SRO_GAME_ROOT was lost to clearing a finished tree
+			# (#5187).
+			self.moved_arguments = [
+				(name, self.located_text(recorded.get(name)), self.located_text(self.arguments.get(name)))
+				for name in sorted(set(recorded) | set(self.arguments))
+				if recorded.get(name) != self.arguments.get(name)
+			]
 			return False
 		self.legacy_staging = variant_stamp.recorded_staging(body["arguments"])
 		names = [step["name"] for step in self.steps]
@@ -466,6 +539,16 @@ class Runner:
 		self.matched = matched
 		self.behind = behind
 		return True
+
+	# ================
+	# located_text
+	#
+	# One keyed argument text as the folder it names for this variant
+	# (variant_stamp.located_path), for messages; an argument the other
+	# side never recorded reads as such.
+	# ================
+	def located_text(self, text) -> str:
+		return str(variant_stamp.located_path(text, self.variant)) if text else "(not recorded)"
 
 	# ================
 	# legacy_digest
@@ -526,7 +609,7 @@ class Runner:
 		if key not in self._root_fingerprints:
 			arguments = self.located or {}
 			self._root_fingerprints[key] = variant_stamp.source_fingerprint(
-				root, arguments.get("native"), arguments.get("imported"))
+				root, arguments.get("native"), arguments.get("imported"), self._source_digests)
 		return self._root_fingerprints[key]
 
 	# ================
@@ -568,7 +651,7 @@ class Runner:
 				key: self.closure_code_key(key, record, closure)
 				for key, record, closure in zip(keys, records, closures)
 			})
-		if len(variant_code.CONTENT_DIGESTS) != parsed:
+		if len(variant_code.CONTENT_DIGESTS) != parsed and not self.explaining:
 			# Kept at once, not at the first checkpoint: a start stopped at its
 			# budget parsed the same files again on every try and never got
 			# further (#4337).
@@ -582,10 +665,70 @@ class Runner:
 		ran, imported = record
 		files, scripts = closure
 		functions = None if key[2] is None else dict(key[2])
-		return code_key(
+		self._code_parts[key] = code_key_parts(
 			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.environ, frozenset(key[0]), functions,
 			scripts if key[3] else None
 		)
+		return parts_code_key(self._code_parts[key])
+
+	# ================
+	# code_components
+	#
+	# A step's code key taken apart, as its journal entry keeps it: every
+	# component of the key (each code file, each flag) and each flag's
+	# value, as this checkout and this environment key the step's
+	# recorded reads now. None for a step with no record.
+	# ================
+	def code_components(self, reads: dict | None) -> dict | None:
+		if reads is None:
+			return None
+		key = (
+			tuple(reads.get("code", [])), tuple(reads.get("imported", [])), frozen_functions(reads.get("functions")),
+			reads.get("keying") == REACH_KEYING,
+		)
+		if key not in self._code_parts:
+			self.key_code([key])
+		parts = self._code_parts[key]
+		return {"parts": parts, "values": flag_values(parts, self.environ)}
+
+	# ================
+	# stale_text
+	#
+	# What a stale step says: the key parts that moved, and for its code
+	# the components that moved (the first CODE_CHANGES_SHOWN on the line,
+	# every one in the log). "stale: code" alone named nothing: all 55
+	# steps of a finished staging read so on 2026-12-03, and the cause was
+	# guessed three times before it was measured.
+	# ================
+	def stale_text(self, step: dict, entry: dict, now: dict, skip=()) -> str:
+		moved = moved_parts(entry.get("parts") or {}, now, skip)
+		if CODE_PART not in moved:
+			self.log_stale(step["name"], moved, [])
+			return STALE_PREFIX + ", ".join(moved)
+		changes = moved_code(entry.get(CODE_COMPONENTS), self.code_components(entry.get("reads")))
+		if self.explaining:
+			# A dry run writes nothing (#5204 item 12): its line names every
+			# moved component instead of leaving the rest to the log.
+			return f"{STALE_PREFIX}{', '.join(moved)} [{'; '.join(changes)}]"
+		self.log_stale(step["name"], moved, changes)
+		more = len(changes) - CODE_CHANGES_SHOWN
+		shown = "; ".join(changes[:CODE_CHANGES_SHOWN]) + (f"; and {more} more ({STALE_LOG_NAME})" if more > 0 else "")
+		return f"{STALE_PREFIX}{', '.join(moved)} [{shown}]"
+
+	# ================
+	# log_stale
+	#
+	# One stale verdict into the log beside the journal: the step, the
+	# parts that moved, and a line for every code component that moved.
+	# Best effort: a log that cannot be written never stops a build. A dry
+	# run (explain) logs nothing: it writes nothing (#5204 item 12).
+	# ================
+	def log_stale(self, name: str, moved: list[str], changes: list[str]) -> None:
+		if self.explaining:
+			return
+		stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+		lines = [f"{stamp} step {name}: {STALE_PREFIX}{', '.join(moved)}"] + [f"{stamp} step {name}:   {change}" for change in changes]
+		append_lines(tree_state_root(self.variant) / STALE_LOG_NAME, lines)
 
 	# ================
 	# key_journal_code
@@ -626,7 +769,7 @@ class Runner:
 			digest.update(f"root\0{label}\0{self.root_fingerprint(located)}\n".encode("utf-8"))
 		for path in sorted(recorded.get("files", {})):
 			target = Path(path)
-			key = variant_stamp.file_key(target, True) if target.is_file() else GONE
+			key = variant_stamp.file_key(target, True, None, self._source_digests) if target.is_file() else GONE
 			digest.update(f"file\0{path}\0{key}\n".encode("utf-8"))
 		return digest.hexdigest()
 
@@ -772,6 +915,7 @@ class Runner:
 			return [(step["name"], "no usable journal: every step runs") for step in self.steps]
 		lines = []
 		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
+		self.explaining = True
 		self.key_journal_code()
 		for step, entry in zip(self.steps[:self.matched], self.journal):
 			lines.append((step["name"], self.placed_verdict(step, entry, state, tree)))
@@ -787,7 +931,7 @@ class Runner:
 		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), tree)
 		if parts_key(step["name"], now) == entry.get("key"):
 			return CURRENT
-		return STALE_PREFIX + ", ".join(moved_parts(entry.get("parts") or {}, now))
+		return self.stale_text(step, entry, now)
 
 	# ================
 	# behind_verdict
@@ -801,9 +945,8 @@ class Runner:
 		if entry is None:
 			return "new in the step list: runs"
 		now = self.key_parts(step, entry.get("reads"), state, entry.get("laterKey", ""), None)
-		moved = moved_parts(entry.get("parts") or {}, now, skip=(STATE_PART,))
-		if moved:
-			return STALE_PREFIX + ", ".join(moved)
+		if moved_parts(entry.get("parts") or {}, now, skip=(STATE_PART,)):
+			return self.stale_text(step, entry, now, skip=(STATE_PART,))
 		return "moved in the step list: laid back from the store if what it read is unchanged"
 
 	# ================
@@ -1041,8 +1184,24 @@ class Runner:
 		"""One step settled; a step that ran is journaled at once (checkpoint)."""
 		value, how = self.named_step(index)
 		if how == RAN:
+			journaling = time.perf_counter()
 			self.checkpoint()
+			self.say_record(self.steps[index]["name"], time.perf_counter() - journaling)
 		return value, how
+
+	# ================
+	# say_record
+	#
+	# What a step cost after its importer and effect: classifying what it
+	# read, keying it, and journaling it. Said once it is worth a line.
+	# ================
+	def say_record(self, name: str, journal_seconds: float) -> None:
+		parts = {**self.record_seconds, "journal": journal_seconds}
+		total = sum(parts.values())
+		if total < RECORD_NOTE_SECONDS:
+			return
+		shown = ", ".join(f"{part} {seconds:.1f} s" for part, seconds in parts.items())
+		print(f"step {name}: record {total:.1f} s ({shown})", flush=True)
 
 	# ================
 	# named_step
@@ -1077,8 +1236,7 @@ class Runner:
 		if now is not None:
 			# Said, not silent: r204l's rebuild reran avatars-v1696 with no
 			# source or script changed, and nothing named the part that moved.
-			moved = moved_parts(entry.get("parts") or {}, now)
-			print(f"step {step['name']}: {STALE_PREFIX}{', '.join(moved)}", flush=True)
+			print(f"step {step['name']}: {self.stale_text(step, entry, now)}", flush=True)
 		return self.run_step(step, later, later_key), RAN
 
 	# ================
@@ -1177,13 +1335,17 @@ class Runner:
 			+ (f", reads unknown: {last['readsUnknown']}" if last.get("readsUnknown") else ""),
 			flush=True,
 		)
+		classifying = time.perf_counter()
 		classified = self.classify_pin(self.classify_reads(reads, code, imported, functions), last.get("pin", ()))
 		classified["tree"] = tree_reads
+		keying = time.perf_counter()
 		encoded, key, parts = self.journaled(step, value, classified, later_key)
+		self.record_seconds = {"reads": keying - classifying, "key": time.perf_counter() - keying}
 		self.touched.update(relative for relative, _ in effect)
 		self.advance(effect)
 		self.records.append({
-			"name": step["name"], "key": key, "parts": parts, "reads": classified, "effect": effect,
+			"name": step["name"], "key": key, "parts": parts, CODE_COMPONENTS: self.code_components(classified),
+			"reads": classified, "effect": effect,
 			"result": encoded, "laterKey": later_key,
 		})
 		return value
@@ -1217,11 +1379,26 @@ class Runner:
 	# ================
 	def reached_entry(self, step: dict, entry: dict) -> dict:
 		reads = entry.get("reads")
-		if reads is None or entry.get("key") is None or reads.get("keying") == REACH_KEYING:
+		if reads is None or entry.get("key") is None:
 			return entry
+		if reads.get("keying") == REACH_KEYING:
+			return self.itemized_entry(entry)
 		reached = {**reads, "keying": REACH_KEYING}
 		parts = self.key_parts(step, reached, self.state, entry.get("laterKey", ""), self.tree)
-		return {**entry, "reads": reached, "parts": parts, "key": parts_key(step["name"], parts)}
+		return self.itemized_entry({**entry, "reads": reached, "parts": parts, "key": parts_key(step["name"], parts)})
+
+	# ================
+	# itemized_entry
+	#
+	# A journal entry that held, with its code components: one journaled
+	# before they were kept held under its key, so what the key is made of
+	# now is what it was made of then, and the entry learns it here, on
+	# the build it earned, without running again.
+	# ================
+	def itemized_entry(self, entry: dict) -> dict:
+		if entry.get(CODE_COMPONENTS):
+			return entry
+		return {**entry, CODE_COMPONENTS: self.code_components(entry.get("reads"))}
 
 	# ================
 	# advance
@@ -1241,6 +1418,7 @@ class Runner:
 		"""The digests kept between builds, then the journal of the steps settled so far."""
 		variant_blobs.save_digests(self.variant)
 		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
+		self._source_digests.save()
 		body = {"arguments": self.arguments, "steps": self.records}
 		if partial:
 			body["partial"] = True
@@ -1274,15 +1452,23 @@ class Runner:
 	# finish_action
 	# ================
 	def finish_action(self):
+		clock = [time.perf_counter()]
+		seconds = {}
 		self.write_journal(partial=False)
+		lap(clock, seconds, "journal")
 		# The ledger the next build's verification trusts is settled here,
 		# over the tree the journal now describes: a fresh build records the
 		# whole tree, any other only the folders it wrote (the build's own
 		# settle in main() afterwards finds nothing left to do).
 		variant_settle.settle(self.variant, changed=None if self.fresh else self.touched)
 		variant_reuse.clear(self.variant)
+		lap(clock, seconds, "settle")
 		# The journal now names every blob a later build can lay; the rest
 		# are unreachable (variant_blobs.prune_unnamed).
 		removed, freed = variant_blobs.prune_unnamed(self.variant, variant_blobs.named_blobs(self.records))
+		lap(clock, seconds, "unnamed blobs")
 		if removed:
 			print(f"variant: dropped {removed} blob(s) the journal no longer names ({freed / MEBIBYTE:.1f} MB)", flush=True)
+		if sum(seconds.values()) >= RECORD_NOTE_SECONDS:
+			shown = ", ".join(f"{part} {taken:.1f} s" for part, taken in seconds.items())
+			print(f"variant: finish: {shown}", flush=True)

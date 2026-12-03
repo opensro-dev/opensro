@@ -19,7 +19,7 @@ pack reader. Only the few files the browser loads by URL itself
 import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { requireRuntimeTextAssets } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
-import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationLedger.mjs";
+import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationAudit.mjs";
 import { linkRefused } from "../../../../scripts/build/shared/fileLink.mjs";
 import {
 	decodeStoredMember,
