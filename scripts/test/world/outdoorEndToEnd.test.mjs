@@ -5,9 +5,9 @@ outdoorEndToEnd.test.mjs - the actual builder over a small production fixture
 
 A representative fixture through the production entry point
 (buildOutdoorWorldRegionResources), never a re-implementation: four
-real extracted sectors (terrain, terrain texture, placements,
-navmesh, catalogues, tile DDJs, lens and environment files copied
-from the staging extraction) in an isolated root, built by child
+real sectors (terrain, terrain texture, placements,
+navmesh, catalogues, tile DDJs, lens and environment files read
+through the game tree, archives in place) in an isolated root, built by child
 processes whose game tree and roots (SRO_GAME_ROOT /
 SRO_GENERATED_ROOT) are the fixture's alone. Every action runs under
 a five-second external
@@ -23,7 +23,7 @@ after its first built region of a forced build; the next build
 completes the world and routing publishes), and the standalone
 production loader gate over the result.
 
-Skips when the staging extraction or its source images are not
+Skips when the game client or its source images are not
 on this machine: the fixture copies real producer files, it does
 not fabricate shared records to certify old outputs.
 
@@ -32,7 +32,7 @@ not fabricate shared records to certify old outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -42,17 +42,18 @@ import {
 	outdoorRegionBundleFile
 } from "../../build/world/buildOutdoorWorldRegionResources.mjs";
 import {
+	parseJmxMapObjectInfo,
 	parseJmxMapObjectPlacementO2,
 	parseJmxMapTerrain,
-	readJmxMapObjectInfo,
-	readJmxMapTileCatalog
+	parseJmxMapTileCatalog
 } from "../../build/world/jmx/index.mjs";
 import {
 	parseJmxBmtMaterialSet,
 	parseJmxResourceBsr,
 	resolveBmtTexturePath
 } from "../../build/world/objects/formats.mjs";
-import { extractedRoot } from "../../build/world/paths.mjs";
+import { decodeJmxText } from "../../build/shared/jmxBinaryReader.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 
 const ZERO_PLACEMENT_COUNT = 4;
 // The publication ledger's owner of the outdoor plane (outdoorBuildRun.mjs).
@@ -66,6 +67,13 @@ const MAPO2_PLACEMENT_BYTES = 30;
 // A uid no retail placement in the fixture sectors uses.
 const DUPLICATE_PLACEMENT_UID = 0x7ff1;
 const WORLD_DIR = path.dirname( fileURLToPath( import.meta.url ) );
+// The two world catalogues, by game path (the names
+// buildOutdoorWorldRegionResources.mjs reads them under).
+const OBJECT_INFO_GAME_PATH = "Map/object.ifo";
+const TILE_CATALOG_GAME_PATH = "Map/tile2d.ifo";
+// The build's game tree: every real file the fixture stages is
+// read through it (#5438), never the retired extraction.
+const gameTree = buildGameTree();
 
 /*
 ================
@@ -102,11 +110,16 @@ files on disk, so the production object store and bundle importer
 run over real placements too, not only empty terrain.
 ================
 */
-async function findFixtureSectors( sourceExtracted ) {
+async function findFixtureSectors() {
 	const source = {
-		sourceExtracted,
-		catalog: await readJmxMapTileCatalog( path.join( sourceExtracted, "Map_extracted", "tile2d.ifo" ) ),
-		objectInfo: await readJmxMapObjectInfo( path.join( sourceExtracted, "Map_extracted", "object.ifo" ) )
+		catalog: parseJmxMapTileCatalog(
+			decodeJmxText( gameTree.read( TILE_CATALOG_GAME_PATH ) ),
+			TILE_CATALOG_GAME_PATH
+		),
+		objectInfo: parseJmxMapObjectInfo(
+			decodeJmxText( gameTree.read( OBJECT_INFO_GAME_PATH ) ),
+			OBJECT_INFO_GAME_PATH
+		)
 	};
 	const found = { chosen: [], objectBearing: null };
 	for ( const sector of await discoverOutdoorWorldSectors() ) {
@@ -131,6 +144,18 @@ function stagingSectorFile( extracted, sector, suffix ) {
 
 /*
 ================
+sectorGamePath
+
+A discovered sector's real file as a game path (Map/<y>/<x><suffix>):
+discovery and staging read the client through the tree by this name.
+================
+*/
+function sectorGamePath( sector, suffix ) {
+	return `Map/${sector.sectorY}/${sector.sectorX}${suffix}`;
+}
+
+/*
+================
 completeTileNames
 
 The DDJ file names of every terrain tile a sector uses, or null when a
@@ -138,16 +163,12 @@ tile is not in the catalogue or its file is not on disk.
 ================
 */
 async function completeTileNames( sector, source ) {
-	const terrainPath = stagingSectorFile( source.sourceExtracted, sector, ".m" );
-	const terrain = parseJmxMapTerrain( await readFile( terrainPath ), terrainPath );
+	const terrainPath = sectorGamePath( sector, ".m" );
+	const terrain = parseJmxMapTerrain( gameTree.read( terrainPath ), terrainPath );
 	const tileIds = [ ...new Set( terrain.blocks.flatMap( ( block ) => block.textureIds ) ) ];
 	const ddjNames = tileIds.map( ( id ) => source.catalog.entriesById[String( id )]?.ddjFileName );
 	if ( ddjNames.some( ( name ) => !name ) ) return null;
-	const present = await Promise.all(
-		ddjNames.map( ( name ) =>
-			exists( path.join( source.sourceExtracted, "Map_extracted", "tile2d", path.basename( name ) ) )
-		)
-	);
+	const present = ddjNames.map( ( name ) => gameTree.exists( `Map/tile2d/${path.basename( name )}` ) );
 	return present.every( Boolean ) ? ddjNames : null;
 }
 
@@ -163,9 +184,7 @@ async function objectsResolve( objectIds, source ) {
 	if ( objectIds.length > OBJECT_KINDS_AT_MOST ) return false;
 	for ( const objectId of objectIds ) {
 		const entry = source.objectInfo.entriesById[String( objectId )];
-		const file = entry &&
-			path.join( source.sourceExtracted, "Data_extracted", ...entry.sourcePath.split( /[\\/]/ ) );
-		if ( !file || !(await exists( file )) ) return false;
+		if ( !entry || !gameTree.exists( `Data/${entry.sourcePath.replaceAll( "\\", "/" )}` ) ) return false;
 	}
 	return true;
 }
@@ -180,8 +199,8 @@ chosen, or the first small object-bearing one.
 ================
 */
 async function considerSector( sector, found, source ) {
-	const o2Path = stagingSectorFile( source.sourceExtracted, sector, ".o2" );
-	const o2 = await readFile( o2Path );
+	const o2Path = sectorGamePath( sector, ".o2" );
+	const o2 = gameTree.read( o2Path );
 	const placements = parseJmxMapObjectPlacementO2( o2, o2Path ).placements;
 	if ( placements.length === 0 ) {
 		await considerEmptySector( sector, found, source );
@@ -221,7 +240,7 @@ converted path. False when anything named is not on disk: the
 candidate sector cannot be built by the production producers.
 ================
 */
-async function copyObjectClosure( fixtureMapRoot, source, entry ) {
+async function copyObjectClosure( fixtureMapRoot, entry ) {
 	const dataDestRoot = path.join( fixtureMapRoot, "..", "Data_extracted" );
 	const queue = [ entry.sourcePath.replaceAll( "\\", "/" ) ];
 	const seen = new Set();
@@ -230,13 +249,14 @@ async function copyObjectClosure( fixtureMapRoot, source, entry ) {
 		const relative = queue.shift();
 		if ( seen.has( relative ) ) continue;
 		seen.add( relative );
-		const from = path.join( source.extracted, "Data_extracted", ...relative.split( "/" ) );
-		if ( !(await exists( from )) ) return false;
+		const gamePath = `Data/${relative}`;
+		if ( !gameTree.exists( gamePath ) ) return false;
+		const bytes = gameTree.read( gamePath );
 		const to = path.join( dataDestRoot, ...relative.split( "/" ) );
 		await mkdir( path.dirname( to ), { recursive: true } );
-		await copyFile( from, to );
+		await writeFile( to, bytes );
 		copied.push( relative );
-		queue.push( ...(await namedResources( from, relative )) );
+		queue.push( ...(await namedResources( bytes, relative )) );
 	}
 	return true;
 }
@@ -249,14 +269,14 @@ What a copied resource names, as the production parsers read it: a
 BSR's mesh and material-set paths, a material set's textures.
 ================
 */
-async function namedResources( from, relative ) {
+async function namedResources( bytes, relative ) {
 	const lower = relative.toLowerCase();
 	if ( lower.endsWith( ".bsr" ) ) {
-		const resource = parseJmxResourceBsr( await readFile( from ), relative );
+		const resource = parseJmxResourceBsr( bytes, relative );
 		return [ ...(resource.meshPaths ?? []), ...(resource.materialPaths ?? []) ];
 	}
 	if ( !lower.endsWith( ".bmt" ) ) return [];
-	const set = parseJmxBmtMaterialSet( await readFile( from ), relative );
+	const set = parseJmxBmtMaterialSet( bytes, relative );
 	return set.materials.map( ( material ) => resolveBmtTexturePath( relative, material.textureName ) ).filter(
 		Boolean
 	);
@@ -270,14 +290,29 @@ copyObjectClosure for every placed object of the fixture; false when
 one cannot be built by the production producers.
 ================
 */
-async function copyObjectClosures( mapRoot, source, objectIds ) {
-	const objectInfo = await readJmxMapObjectInfo( path.join( source.extracted, "Map_extracted", "object.ifo" ) );
+async function copyObjectClosures( mapRoot, objectIds ) {
+	const objectInfo = parseJmxMapObjectInfo(
+		decodeJmxText( gameTree.read( OBJECT_INFO_GAME_PATH ) ),
+		OBJECT_INFO_GAME_PATH
+	);
 	for ( const objectId of objectIds ) {
-		if ( !(await copyObjectClosure( mapRoot, source, objectInfo.entriesById[String( objectId )] )) ) {
+		if ( !(await copyObjectClosure( mapRoot, objectInfo.entriesById[String( objectId )] )) ) {
 			return false;
 		}
 	}
 	return true;
+}
+
+/*
+================
+stageGameFile
+
+One real file into the fixture, read through the game tree.
+================
+*/
+async function stageGameFile( gamePath, to ) {
+	await mkdir( path.dirname( to ), { recursive: true } );
+	await writeFile( to, gameTree.read( gamePath ) );
 }
 
 /*
@@ -289,7 +324,7 @@ catalogues and shared sources the builder's producers read, and a
 crafted mapinfo bitmap enabling exactly those sectors.
 ================
 */
-async function buildFixture( root, chosen, source ) {
+async function buildFixture( root, chosen ) {
 	const gameRoot = path.join( root, "game" );
 	const extracted = path.join( gameRoot, "extracted" );
 	const mapRoot = path.join( extracted, "Map_extracted" );
@@ -301,8 +336,8 @@ async function buildFixture( root, chosen, source ) {
 		bitmap[regionId >> 3] |= 0x80 >> (regionId & 7);
 		await mkdir( path.join( mapRoot, String( sector.sectorY ) ), { recursive: true } );
 		for ( const suffix of [ ".m", ".t", ".o2" ] ) {
-			await copyFile(
-				stagingSectorFile( source.extracted, sector, suffix ),
+			await stageGameFile(
+				sectorGamePath( sector, suffix ),
 				path.join(
 					mapRoot,
 					String( sector.sectorY ),
@@ -310,13 +345,8 @@ async function buildFixture( root, chosen, source ) {
 				)
 			);
 		}
-		await copyFile(
-			path.join(
-				source.extracted,
-				"Data_extracted",
-				"navmesh",
-				`nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm`
-			),
+		await stageGameFile(
+			`Data/navmesh/nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm`,
 			path.join( navRoot, `nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm` )
 		);
 	}
@@ -327,13 +357,12 @@ async function buildFixture( root, chosen, source ) {
 	] );
 	await writeFile( path.join( navRoot, "mapinfo.mfo" ), mapInfo );
 	for ( const name of [ "object.ifo", "tile2d.ifo", "environment.ifo", "layerobject.json" ] ) {
-		const from = path.join( source.extracted, "Map_extracted", name );
-		if ( await exists( from ) ) await copyFile( from, path.join( mapRoot, name ) );
+		if ( gameTree.exists( `Map/${name}` ) ) await stageGameFile( `Map/${name}`, path.join( mapRoot, name ) );
 	}
 	await mkdir( path.join( mapRoot, "tile2d" ), { recursive: true } );
 	for ( const name of [ ...new Set( chosen.flatMap( ( entry ) => entry.ddjNames ) ) ] ) {
-		await copyFile(
-			path.join( source.extracted, "Map_extracted", "tile2d", path.basename( name ) ),
+		await stageGameFile(
+			`Map/tile2d/${path.basename( name )}`,
 			path.join( mapRoot, "tile2d", path.basename( name ) )
 		);
 	}
@@ -342,13 +371,10 @@ async function buildFixture( root, chosen, source ) {
 	// builds real resources from these, or the fixture is not
 	// representative and the test skips.
 	const objectIds = chosen.flatMap( ( entry ) => entry.objectIds ?? [] );
-	if ( objectIds.length > 0 && !(await copyObjectClosures( mapRoot, source, objectIds )) ) return null;
+	if ( objectIds.length > 0 && !(await copyObjectClosures( mapRoot, objectIds )) ) return null;
 	await mkdir( path.join( mapRoot, "sun" ), { recursive: true } );
 	for ( let index = 1; index <= 8; index += 1 ) {
-		await copyFile(
-			path.join( source.extracted, "Map_extracted", "sun", `lens${index}.ddj` ),
-			path.join( mapRoot, "sun", `lens${index}.ddj` )
-		);
+		await stageGameFile( `Map/sun/lens${index}.ddj`, path.join( mapRoot, "sun", `lens${index}.ddj` ) );
 	}
 	for ( const dir of [ "weather", "skybox", "water" ] ) await mkdir( path.join( mapRoot, dir ), { recursive: true } );
 
@@ -367,11 +393,8 @@ async function buildFixture( root, chosen, source ) {
 		"water/wave3.ddj"
 	];
 	for ( const name of imageNames ) {
-		const from = path.join( source.extracted, "Map_extracted", ...name.split( "/" ) );
-		if ( !(await exists( from )) ) return null;
-		const to = path.join( mapRoot, ...name.split( "/" ) );
-		await mkdir( path.dirname( to ), { recursive: true } );
-		await copyFile( from, to );
+		if ( !gameTree.exists( `Map/${name}` ) ) return null;
+		await stageGameFile( `Map/${name}`, path.join( mapRoot, ...name.split( "/" ) ) );
 	}
 	return {
 		gameRoot,
@@ -706,14 +729,13 @@ async function removeFixture( root ) {
 }
 
 test("the actual builder over a representative fixture: warm reuse, one change, CAS repair, interruption", async ( t ) => {
-	const source = { extracted: extractedRoot };
-	if ( !(await exists( path.join( source.extracted, "Map_extracted", "tile2d.ifo" ) )) ) {
-		t.skip( "staging extraction not present on this machine" );
+	if ( !gameTree.exists( TILE_CATALOG_GAME_PATH ) ) {
+		t.skip( "the game client is not on this machine" );
 		return;
 	}
-	const { chosen, objectBearing } = await findFixtureSectors( source.extracted );
+	const { chosen, objectBearing } = await findFixtureSectors();
 	if ( chosen.length < ZERO_PLACEMENT_COUNT || !objectBearing ) {
-		t.skip( "no complete fixture sectors (zero-placement and object-bearing) in the staging extraction" );
+		t.skip( "no complete fixture sectors (zero-placement and object-bearing) in the game client" );
 		return;
 	}
 	const entries = [ ...chosen, objectBearing ];
@@ -721,7 +743,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-e2e-" ) );
 	const report = [];
 	t.after( () => removeFixture( root ) );
-	const fixture = await buildFixture( root, entries, source );
+	const fixture = await buildFixture( root, entries );
 	if ( !fixture ) {
 		t.skip( "fixture sources (object closure or source images) not present on this machine" );
 		return;
