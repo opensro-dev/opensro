@@ -236,7 +236,6 @@ apps/client-next/tests/runtime/snapshot-age.test.mjs
 apps/client-next/tests/runtime/ui-cleanup.test.mjs
 scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/char/compileBanTimeline.mjs
-scripts/build/char/defaultWearPolicy.mjs
 scripts/build/char/materialVariants.mjs
 scripts/build/char/native/scriptObjAnimationRegistry.ts
 scripts/build/char/weatherEvents.mjs

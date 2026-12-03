@@ -32,12 +32,11 @@ reuse --skip-textures when they're in.
 */
 
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
-import fs from "node:fs";
 import path from "node:path";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { listGameTextDataShards, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
 
 export { assembleStaticBsrModel, compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import {
@@ -46,11 +45,11 @@ import {
 	readPreviousResourceGlbPaths,
 	resourceGlbOutput
 } from "./resourceGlbOutput.mjs";
-import { publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { publicAssetsRoot } from "../world/paths.mjs";
 import { PORT_PET_DROP_MODEL } from "../shared/portItemRows.mjs";
 import { createPetLootCollar, petLootDropModifiers } from "./petLootCollar.mjs";
 
-const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 /*
 ================
@@ -62,10 +61,10 @@ Key = normalized game path ("item/etc/drop_ch_bag.bsr").
 ================
 */
 function collectDropModels() {
-	const files = listTextDataShardNamesSync( textdataDir, /^itemdata.*\.txt$/i );
+	const files = listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i );
 	const models = new Set();
 	for ( const file of files ) {
-		for ( const line of readTextDataLinesSync( path.join( textdataDir, file ) ) ) {
+		for ( const line of readGameTextDataLines( `${TEXTDATA_FOLDER}/${file}` ) ) {
 			const cols = splitTextDataRow( line );
 			let drop = "";
 			for ( const col of cols ) {

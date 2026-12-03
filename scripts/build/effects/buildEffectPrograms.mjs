@@ -49,20 +49,19 @@ import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAni
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
-import { buildGameTree } from "../../lib/gameTree.mjs";
 import { dataAssetExists, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import {
 	extractedRoot,
 	gameRoot,
 	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	rebuildRoot,
-	retailTextdataRoot
+	rebuildRoot
 } from "../world/paths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
@@ -73,10 +72,9 @@ import { layLinkSync } from "../shared/fileLink.mjs";
 
 // The archive the effect programs, their meshes and textures come from.
 const PARTICLES_ARCHIVE = "Particles";
-const skillEffectPath = path.join(
-	retailTextdataRoot,
-	"skilleffect.txt"
-);
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const clientBinaryPath = path.join( gameRoot, "SRO_Client.exe" );
 // The effect meshes and textures no client archive ships (splitEffectClosureGaps).
 export const EFFECT_CLOSURE_GAP_EVIDENCE = "scripts/build/reference/effect-closure-gaps.json";
@@ -217,7 +215,7 @@ Every reachable EFP, grouped by the native owner that references it.
 ================
 */
 export function collectEffectReferences() {
-	const { table, namedTable } = buildEffectRecordTable( retailTextdataRoot, skillEffectPath );
+	const { table, namedTable } = buildEffectRecordTable( TEXTDATA_FOLDER, SKILL_EFFECT_GAME_PATH );
 	const recordReferences = new Set();
 	const add = ( value ) => {
 		const normalized = normalizeAssetPath( value ?? "" );
@@ -385,7 +383,7 @@ modifiers of its stage models (CICATStruct_SetVisualStage loads them).
 ================
 */
 export function collectStructureEffectReferences(
-	text = fs.readFileSync( path.join( retailTextdataRoot, "atstructeffect.txt" ), "utf16le" ),
+	text = buildGameTree().read( ATSTRUCT_EFFECT_GAME_PATH ).toString( "utf16le" ),
 	known = knownCharacter(),
 	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
@@ -422,7 +420,7 @@ lookup per structure row that reloaded them cost ~1.2 s of every build.
 ================
 */
 function knownCharacter() {
-	const codenames = new Set( loadCharacterDataRows( retailTextdataRoot, { codenamePattern: /./ } ).keys() );
+	const codenames = new Set( loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./ } ).keys() );
 	return codename => codenames.has( codename );
 }
 
@@ -716,7 +714,7 @@ Build and publish the catalog; see the file banner.
 ================
 */
 export async function buildEffectProgramsAsset() {
-	if ( !buildGameTree().files( PARTICLES_ARCHIVE ).length || !fs.existsSync( skillEffectPath ) ) {
+	if ( !buildGameTree().files( PARTICLES_ARCHIVE ).length || !buildGameTree().exists( SKILL_EFFECT_GAME_PATH ) ) {
 		console.warn( "[effect-programs] source missing - skipping" );
 		return { written: false, effects: 0, meshes: 0, textures: 0 };
 	}

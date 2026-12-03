@@ -15,9 +15,8 @@ and the later imports' gates whose model is not on the map name a .bsr.
 ===========================================================================
 */
 
-import path from "node:path";
-
-import { readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
 
 // RefObjCommon AssocFileObj128 (CRefObjCommon_ParseTextRow, record+0x11C).
 export const ASSOC_FILE_OBJ_COLUMN = 52;
@@ -41,8 +40,8 @@ export function collectTeleportModelRows( rows ) {
 loadTeleportModelRows
 ================
 */
-export function loadTeleportModelRows( textdataDir ) {
-	const rows = readTextDataLinesSync( path.join( textdataDir, "teleportbuilding.txt" ) )
+export function loadTeleportModelRows( folder = TEXTDATA_FOLDER ) {
+	const rows = readGameTextDataLines( `${folder}/teleportbuilding.txt` )
 		.map( ( line ) => splitTextDataRow( line.trim() ) );
 	return collectTeleportModelRows( rows );
 }

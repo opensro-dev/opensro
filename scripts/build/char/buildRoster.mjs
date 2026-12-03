@@ -56,10 +56,9 @@ import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
-import { gameRoot, modelReadRoots, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { gameRoot, modelReadRoots, publicAssetsRoot } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
-const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 // The trees a model's build reads: extracted game data and converted images.
 const MODEL_READ_ROOTS = modelReadRoots();
@@ -393,7 +392,7 @@ export async function buildRoster( options = {} ) {
 	if ( !skipTextures ) await convertTextureTrees( "roster", [ "prim/mtrl" ] );
 
 	const manifestPath = path.join( publicAssets, "char", "roster.json" );
-	const { resolved, missing } = resolveRoster( textdataDir );
+	const { resolved, missing } = resolveRoster();
 	if ( missing.length ) throw new Error( `[roster] unresolved codenames: ${missing.join( ", " )}` );
 
 	const store = options.store ?? (await openStore());

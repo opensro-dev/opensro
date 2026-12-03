@@ -24,7 +24,6 @@ import {
 	pickAttachedMotionClips,
 	attachedMotionMetadata
 } from "./attachedMotionClips.mjs";
-import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { characterMaterialVariants } from "./materialVariants.mjs";
 import path from "node:path";
@@ -50,10 +49,12 @@ import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { normalizeAssetPath } from "../shared/assetPaths.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
-import { modelReadRoots, retailTextdataRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { modelReadRoots } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
-const textdataDir = retailTextdataRoot;
+// Game path of the native skilleffect source, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 // The trees one resource's bake reads: extracted game data and converted
 // images (the native texture cache lives under the latter).
 const MODEL_READ_ROOTS = modelReadRoots();
@@ -119,7 +120,7 @@ function nonDefaultMonsterSkillStates() {
 	let cached = nonDefaultSkillStatesByTomb.get( tombKey );
 	if ( cached ) return cached;
 	cached = new Map();
-	const aniMap = parseSkillAniSet( path.join( textdataDir, "skilleffect.txt" ) );
+	const aniMap = parseSkillAniSet( SKILL_EFFECT_GAME_PATH );
 	for ( const [name, row] of aniMap ) {
 		if ( !/^MSKILL_/i.test( name ) ) continue;
 		const set = String( row.aniGroup ?? "default" ).toLowerCase();
