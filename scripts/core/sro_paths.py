@@ -201,6 +201,21 @@ def checkout_state_path(checkout: Path, name: str, *rest) -> Path:
 
 
 SHARED_CACHE_ROOT_ENV = "SRO_SHARED_CACHE_ROOT"
+# Another Go server tree the build reads its registry, profile and
+# overlays from (world/paths.mjs serverSourceRoot, the same contract).
+SERVER_SOURCE_ROOT_ENV = "SRO_SERVER_SOURCE_ROOT"
+
+
+# ================
+# server_source_root
+#
+# The Go server's source tree: SRO_SERVER_SOURCE_ROOT when set (a test's
+# fixture registry, the roster export's override), else this checkout's
+# apps/server.
+# ================
+def server_source_root(env=os.environ) -> Path:
+	override = env.get(SERVER_SOURCE_ROOT_ENV)
+	return Path(override).resolve() if override else REPO_ROOT / "apps" / "server"
 
 
 # ================

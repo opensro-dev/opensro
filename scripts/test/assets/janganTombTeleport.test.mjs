@@ -13,8 +13,7 @@ the client publishes the floor rows exactly when the shard admits them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { janganTombTeleportEnabled, loadJanganTombTeleportLinkRows } from "../../build/shared/janganTombTeleport.mjs";
-import { computeResourceBuildFingerprint } from "../../build/shared/resourceBuildFingerprint.mjs";
-import { STUB_FINGERPRINT_KEYS } from "../helpers/fingerprintKeys.mjs";
+import { flipMoves, shardFlipMoved } from "../helpers/fingerprintKeys.mjs";
 import { switchServerRoot, withEnv } from "../helpers/shardSwitchFixture.mjs";
 
 const JANGAN_ROW = { env: "SRO_JANGAN_TOMB_TELEPORT", nomadVar: "jangan_tomb_teleport", defaultValue: "off" };
@@ -49,12 +48,10 @@ test("an unset switch follows a profile that turns it on", ( t ) => {
 	assert.equal( janganTombTeleportEnabled(), true, "the profile turns it on" );
 });
 
-test("flipping the switch changes the resource build fingerprint", async ( t ) => {
+test("flipping the switch misses the resource build skip, by name", async ( t ) => {
 	withEnv( t, { SRO_QINSHI_TOMB: "on", SRO_JANGAN_TOMB_TELEPORT: "off" } );
-	const off = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
-	process.env.SRO_JANGAN_TOMB_TELEPORT = "on";
-	const on = await computeResourceBuildFingerprint( STUB_FINGERPRINT_KEYS );
-	assert.notEqual( on.hash, off.hash );
+	const moved = await flipMoves( "SRO_JANGAN_TOMB_TELEPORT", "off", "on" );
+	assert.deepEqual( moved, shardFlipMoved( "SRO_JANGAN_TOMB_TELEPORT" ) );
 });
 
 test("the overlay links the Jangan gate to the floor arrival rows, floor 4 by corner", () => {

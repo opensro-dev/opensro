@@ -24,6 +24,7 @@ import { readFileSync } from "node:fs";
 
 import { gameRoot } from "../world/paths.mjs";
 import { VARIANT_STAMP_FORMAT, variantStampPath } from "./treeIdentity.mjs";
+import { setting } from "../../lib/buildSettings.mjs";
 
 export const VSRO_ROOT_ENV = "SRO_VSRO_ROOT";
 
@@ -61,7 +62,7 @@ SRO_VSRO_ROOT first, then the variant stamp, else none.
 ================
 */
 export function resolveVsroRoot( env = process.env, stamped = stampedVsroRoot() ) {
-	const named = (env[VSRO_ROOT_ENV] ?? "").trim();
+	const named = setting( VSRO_ROOT_ENV, env );
 	if ( named ) return { root: named, source: VSRO_ROOT_ENV };
 	if ( stamped ) return { root: stamped, source: "the variant stamp" };
 	return { root: "", source: "" };

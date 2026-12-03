@@ -9,6 +9,7 @@ published_ids owns and the refresh tool that writes its pin.
 
 ===========================================================================
 """
+import os
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import random
@@ -69,8 +70,8 @@ class PublishedIdsTest(unittest.TestCase):
 		self.assertEqual(published_ids.settle_shared(settled), settled)
 		with tempfile.TemporaryDirectory() as folder:
 			path = Path(folder) / "pin.json"
-			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
-			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
+			saved = os.environ[published_ids.PIN_VARIABLE]
+			os.environ[published_ids.PIN_VARIABLE] = str(path)
 			try:
 				path.write_text(json.dumps(pin), encoding="utf-8")
 				with self.assertRaises(ValueError):
@@ -86,7 +87,7 @@ class PublishedIdsTest(unittest.TestCase):
 					pinned)
 				self.assertEqual(scrolls, {"ITEM_PRE_COS_P_TOGUIDOL_SCROLL": 50331})
 			finally:
-				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+				os.environ[published_ids.PIN_VARIABLE] = saved
 		# Two items under one id has no holder to prefer, so it refuses.
 		with self.assertRaises(ValueError):
 			published_ids.settle_shared({**pin, "items": {"ITEM_PRE_COS_P_TOGUIDOL_SCROLL": 50331, "ITEM_TWIN": 50331}})
@@ -153,8 +154,8 @@ class PublishedIdsTest(unittest.TestCase):
 	def test_the_gate_band_keys_by_the_ids_under_its_limit(self):
 		with tempfile.TemporaryDirectory() as folder:
 			path = Path(folder) / "pin.json"
-			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
-			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
+			saved = os.environ[published_ids.PIN_VARIABLE]
+			os.environ[published_ids.PIN_VARIABLE] = str(path)
 
 			def write(items):
 				path.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "items": items}), encoding="utf-8")
@@ -172,7 +173,7 @@ class PublishedIdsTest(unittest.TestCase):
 				write({"AVATAR": 27751, "LATER": 60000, "GATE": 27760})
 				self.assertNotEqual(published_ids.observation_key(asked), key)
 			finally:
-				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+				os.environ[published_ids.PIN_VARIABLE] = saved
 
 	# ================
 	def test_occupied_objects_reads_every_object_table(self):
@@ -219,8 +220,8 @@ class PublishedIdsTest(unittest.TestCase):
 			path = Path(folder) / "pin.json"
 			path.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "items": {"A": 5}, "skills": {"S": 5}}),
 				encoding="utf-8")
-			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
-			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
+			saved = os.environ[published_ids.PIN_VARIABLE]
+			os.environ[published_ids.PIN_VARIABLE] = str(path)
 			try:
 				self.assertEqual(published_ids.published(published_ids.OBJECTS), {"A": 5})
 				self.assertEqual(published_ids.published(published_ids.SKILLS), {"S": 5})
@@ -228,7 +229,7 @@ class PublishedIdsTest(unittest.TestCase):
 				with self.assertRaises(ValueError):
 					published_ids.published(published_ids.OBJECTS)
 			finally:
-				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+				os.environ[published_ids.PIN_VARIABLE] = saved
 
 
 	# ================
@@ -248,14 +249,14 @@ class PublishedIdsTest(unittest.TestCase):
 			root.mkdir(parents=True)
 			(root / "itemdata_10000.txt").write_text("1\t50853\tITEM_STONE\n1\t7\tITEM_NEW\n", encoding="utf-8")
 			(root / "characterdata_10000.txt").write_text("1\t51295\tCOS_P_FOX_001\n", encoding="utf-8")
-			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
-			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
+			saved = os.environ[published_ids.PIN_VARIABLE]
+			os.environ[published_ids.PIN_VARIABLE] = str(path)
 			try:
 				self.assertEqual(published_ids.moved_objects(game_tree.files_tree(folder)), {})
 				(root / "characterdata_10000.txt").write_text("1\t51300\tCOS_P_FOX_001\n", encoding="utf-8")
 				self.assertEqual(published_ids.moved_objects(game_tree.files_tree(folder)), {"COS_P_FOX_001": (51295, 51300)})
 			finally:
-				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
+				os.environ[published_ids.PIN_VARIABLE] = saved
 
 
 class PinToolTest(unittest.TestCase):

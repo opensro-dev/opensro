@@ -46,9 +46,10 @@ import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
-import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, outputPath } from "./action.mjs";
+import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, outputPath, SETTING_ROOT } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ } from "./reads.mjs";
+import { GAME_READ, SETTING_READ } from "./reads.mjs";
+import { settingReadDigest } from "./readDigests.mjs";
 
 export const RECORD_FORMAT = "sro-action-record";
 export const RECORD_VERSION = 1;
@@ -135,11 +136,10 @@ async function toolchainHash( store, entry, { codeHashOf, toolchainOf } ) {
 keyOf
 ================
 */
-export function keyOf( store, action, env = process.env ) {
+export function keyOf( store, action ) {
 	return actionKey( action, {
 		hashInput: file => store.hashFile( file ),
-		codeHashOf: entry => store.codeHash( entry ),
-		env
+		codeHashOf: entry => store.codeHash( entry )
 	} );
 }
 
@@ -354,6 +354,7 @@ root the action no longer names (which no recorded digest equals).
 */
 async function discoveredDigest( store, action, root, name ) {
 	if ( root === GAME_ROOT ) return gameReadDigest( name, file => store.hashFile( file ) );
+	if ( root === SETTING_ROOT ) return settingReadDigest( name );
 	const folder = action?.discoverRoots?.[root];
 	if ( !folder ) return undefined;
 	return (await store.hashFile( path.join( folder, ...name.split( "/" ) ) )) ?? MISSING_DIGEST;
@@ -414,17 +415,29 @@ export async function storeOutputs( store, action, key, options = {} ) {
 
 /*
 ================
+isTreeRead
+
+A read of the build's game tree or of its settings: every action's to
+make, recorded whatever roots it declares.
+================
+*/
+function isTreeRead( file ) {
+	return file.startsWith( GAME_READ ) || file.startsWith( SETTING_READ );
+}
+
+/*
+================
 discoveredDigests
 
 The record's discovered reads, sorted by root and name; undefined when
 there are none to record. An action that declares no roots records only
-its game reads: its files are its declared inputs (action.mjs), and what
+its game and setting reads: its files are its declared inputs (action.mjs), and what
 its readers note on disk is already in them.
 ================
 */
 async function discoveredDigests( store, action, reads ) {
 	const all = [ ...(reads ?? []) ];
-	const recorded = action.discoverRoots ? all : all.filter( file => file.startsWith( GAME_READ ) );
+	const recorded = action.discoverRoots ? all : all.filter( isTreeRead );
 	if ( !action.discoverRoots && recorded.length === 0 ) return undefined;
 	const named = [];
 	for ( const file of recorded ) {

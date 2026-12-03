@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { LISTED } from "../../build/graph/reads.mjs";
+import { LISTED, SETTING_READ } from "../../build/graph/reads.mjs";
 import {
 	keptProjection,
 	recordProjection,
@@ -23,7 +23,9 @@ import {
 	treeReads
 } from "../../build/server/projectionMemo.mjs";
 
-const KEY = { code: "code-a", environment: "knobs-a" };
+const KEY = { code: "code-a" };
+// A build-only switch row (scripts/data/build-settings.json) the projection reads.
+const SWITCH = "SRO_PETS";
 // A published file and its manifest entry.
 const OUTPUT_NAME = "textdata/a.txt";
 const FILES = [ { path: OUTPUT_NAME, mediaType: "text/plain; charset=utf-8", size: 6, digest: "sha256:x" } ];
@@ -63,7 +65,6 @@ test("each moved part names itself", async ( t ) => {
 		"no record"
 	);
 	assert.equal( await why( { ...KEY, code: "code-b" } ), "code changed" );
-	assert.equal( await why( { ...KEY, environment: "knobs-b" } ), "build knobs changed" );
 	assert.equal( await why( KEY, [ OUTPUT_NAME, "stray.json" ] ), "output folder changed: stray.json" );
 	assert.equal( await why( KEY, [] ), "output folder changed: " + OUTPUT_NAME );
 	// An output edited since it was published.
@@ -73,6 +74,24 @@ test("each moved part names itself", async ( t ) => {
 	// An input with new bytes.
 	await writeFile( input, "input, edited" );
 	assert.equal( await why( KEY ), "read changed: " + input );
+});
+
+test("a setting the projection read names itself when it answers otherwise", async ( t ) => {
+	const { memoRoot, outputRoot, input } = await withProjection( t );
+	const before = process.env[SWITCH];
+	t.after( () => {
+		if ( before === undefined ) delete process.env[SWITCH];
+		else process.env[SWITCH] = before;
+	} );
+	const read = `${SETTING_READ}flag ${SWITCH}`;
+	process.env[SWITCH] = "off";
+	await recordProjection( outputRoot, KEY, { reads: [ input, read ], files: FILES }, memoRoot );
+	assert.deepEqual( await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot ), { files: FILES } );
+	// White space around the same word answers the same.
+	process.env[SWITCH] = " off\r\n";
+	assert.deepEqual( await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot ), { files: FILES } );
+	process.env[SWITCH] = "on";
+	assert.equal( (await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot )).why, "read changed: " + read );
 });
 
 test("reads inside the run's temporary tree are not inputs", () => {

@@ -15,7 +15,8 @@ together (cap110_blue_berserk.py): SRO_CAP110_ITEMS on with a cap of 110.
 ===========================================================================
 */
 
-import { shardSwitchEnabled, shardSwitchPosture } from "./shardSwitch.mjs";
+import { shardSwitchEnabled } from "./shardSwitch.mjs";
+import { deployedWord } from "../../lib/buildSettings.mjs";
 
 export const LEVEL_CAP_ENV = "SRO_LEVEL_CAP";
 export const NATIVE_LEVEL_CAP = 90;
@@ -36,8 +37,7 @@ configuredLevelCap
 ================
 */
 export function configuredLevelCap( env = process.env ) {
-	const explicit = (env[LEVEL_CAP_ENV] ?? "").trim();
-	const word = (explicit !== "" ? explicit : shardSwitchPosture( LEVEL_CAP_ENV )).trim().toLowerCase();
+	const word = deployedWord( LEVEL_CAP_ENV, env ).trim().toLowerCase();
 	if ( NATIVE_CAP_WORDS.includes( word ) ) return NATIVE_LEVEL_CAP;
 	if ( DEGREE10_CAP_WORDS.includes( word ) ) return DEGREE10_LEVEL_CAP;
 	if ( EXPANSION_CAP_WORDS.includes( word ) ) return EXPANSION_LEVEL_CAP;

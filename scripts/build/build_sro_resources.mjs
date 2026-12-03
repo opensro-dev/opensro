@@ -19,11 +19,13 @@ a full build of the shared generated tree.
 import "./shared/buildParallelism.mjs";
 import { assertClientInputs, PYTHON_BUILD_MODULES, PYTHON_INSTALL_HINT } from "./shared/clientInputs.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
+import { describeSettings } from "../lib/buildSettings.mjs";
 import {
 	computeResourceBuildFingerprint,
 	describeMovedRoots,
 	movedRoots,
 	readRecordedFingerprint,
+	settingsMoved,
 	writeRecordedFingerprint
 } from "./shared/resourceBuildFingerprint.mjs";
 import { buildSroResources } from "./resourceBuild.mjs";
@@ -101,7 +103,7 @@ touch causes an unnecessary (and internally incremental) rebuild.
 async function upToDate( recorded ) {
 	const current = await computeResourceBuildFingerprint();
 	const seconds = (current.elapsedMs / MS_PER_SECOND).toFixed( 1 );
-	if ( current.hash !== recorded.hash ) {
+	if ( current.hash !== recorded.hash || settingsMoved( recorded, current ) ) {
 		console.log(
 			`SRO resource inputs/outputs changed since the last build ` +
 				`(fingerprint miss over ${current.fileCount} files, ${seconds}s; moved: ${
@@ -128,6 +130,7 @@ One resource build under the generated-assets lock.
 */
 async function build() {
 	assertClientInputs( "asset build" );
+	console.log( `[resource-build] ${describeSettings()}` );
 	// An unfinished earlier run (its ledger marker) may have overwritten
 	// outputs the fingerprint recorded: never skip past it. That is all
 	// it costs: the lanes it finished still replay

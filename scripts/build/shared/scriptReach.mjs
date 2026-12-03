@@ -49,9 +49,6 @@ import ts from "typescript";
 const NAMESPACE = "*";
 // What a script's source must not hold to be reached by name: names there
 // are computed, so the module is reached whole.
-// The environment flags a reached text names (variant_code.py keys their
-// values): the same pattern the Python side scans.
-const FLAG_LITERAL = /\bSRO_[A-Z0-9_]+/g;
 
 /*
 ================
@@ -417,17 +414,15 @@ export async function reachScripts( files, entries, seeds = [] ) {
 scriptKeys
 
 reachScripts as the variant runner keys it: per script, the digest of its
-reached text and the environment flags that text names, or null for a
-script that reaches nothing (it leaves the key).
+reached text, or null for a script that reaches nothing (it leaves the
+key). The settings a script reads are heard where it runs
+(heardSettings.mjs), never read off its text.
 ================
 */
 export async function scriptKeys( files, entries, seeds = [] ) {
 	const keys = {};
 	for ( const [file, text] of await reachScripts( files, entries, seeds ) ) {
-		keys[file] = text === "" ? null : {
-			digest: createHash( "sha256" ).update( text ).digest( "hex" ),
-			flags: [ ...new Set( text.match( FLAG_LITERAL ) ?? [] ) ].sort()
-		};
+		keys[file] = text === "" ? null : { digest: createHash( "sha256" ).update( text ).digest( "hex" ) };
 	}
 	return keys;
 }
