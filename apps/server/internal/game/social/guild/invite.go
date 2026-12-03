@@ -68,6 +68,10 @@ type InviteRuntime struct {
 
 	// Unions patches the joined guild's union row (nil: no union lane).
 	Unions *UnionRuntime
+
+	// Wars is the fortress-war status: a guild fighting a running
+	// fortress war invites nobody (#5330). Nil never refuses.
+	Wars WarStatus
 }
 
 // NewInviteRuntime builds the runtime over an empty pending table and retains
@@ -238,6 +242,14 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 	}
 	if actorMember.PermMask&PermMaskInvite == 0 {
 		log.Debugf("guild: 0x73AD (invite) refused for %s: permMask %#x lacks the invite bit %#x", actor.Name, actorMember.PermMask, PermMaskInvite)
+		return
+	}
+	// A guild fighting a running fortress war invites nobody (#5330).
+	// The reference server words this refusal (its 0x71 guild error);
+	// this lane has no result frame to carry it, so it stays silent
+	// like every refusal here.
+	if r.Wars != nil && r.Wars.GuildInWar(divisionID, guildID) {
+		log.Debugf("guild: 0x73AD (invite) refused for %s: guild %d fights a fortress war (error %#x unworded)", actor.Name, guildID, GuildErrFortressInviteWar)
 		return
 	}
 	if len(members) >= min(GuildWireMemberCap, domain.GuildMemberCapacity(record.Level)) {

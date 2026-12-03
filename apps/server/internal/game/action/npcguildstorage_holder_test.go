@@ -77,10 +77,10 @@ func TestGuildWarehouseHolderIsLockedInUntilHeCloses(t *testing.T) {
 	}
 	kick := wire.NewWriter(2 + len(heir.Name)).U16(uint16(len(heir.Name)))
 	kick.Bytes([]byte(heir.Name))
-	if outcome := guild.HandleKick(deps, testDivision, master, kick.Payload(), holder); !bytes.Equal(outcome.ErrorPayload, []byte{2, guild.GuildErrStorageHeld}) {
+	if outcome := guild.HandleKick(deps, testDivision, master, kick.Payload(), holder, nil); !bytes.Equal(outcome.ErrorPayload, []byte{2, guild.GuildErrStorageHeld}) {
 		t.Fatalf("expelling the holder answered % X (%s)", outcome.ErrorPayload, outcome.Refusal)
 	}
-	if outcome := guild.HandleBreak(deps, testDivision, master, gidOnly, holder); !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
+	if outcome := guild.HandleBreak(deps, testDivision, master, gidOnly, holder, nil); !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
 		t.Fatalf("breaking over the holder answered % X (%s)", outcome.AckPayload, outcome.Refusal)
 	}
 	// And a grant clearing his storage right refuses the whole update.
@@ -99,7 +99,7 @@ func TestGuildWarehouseHolderIsLockedInUntilHeCloses(t *testing.T) {
 	}
 	kick = wire.NewWriter(2 + len(heir.Name)).U16(uint16(len(heir.Name)))
 	kick.Bytes([]byte(heir.Name))
-	if outcome := guild.HandleKick(deps, testDivision, master, kick.Payload(), ""); outcome.Refusal != "" {
+	if outcome := guild.HandleKick(deps, testDivision, master, kick.Payload(), "", nil); outcome.Refusal != "" {
 		t.Fatalf("expelling the closed-out member refused: %s", outcome.Refusal)
 	}
 	if _, member := guilds.GuildOfCharacter(testDivision, heir.ID); member {
