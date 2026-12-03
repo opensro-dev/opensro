@@ -16,6 +16,7 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CULL_COMMANDS } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 
@@ -159,15 +160,10 @@ function frontendScene( id, terrainDetail = "full" ) {
 }
 
 test("the renderer settles only the drawn frontend scene at full detail, and a loss reports it", () => {
-	const geometry = {
-		upload: () => ({}),
-		release() {},
-		updateInstances: draw => draw,
-		updateIndices() {},
+	const geometry = geometryFake( {
 		...CULL_COMMANDS,
-		streamVertices() {},
-		dropMirror() {}
-	};
+		upload: () => ({})
+	} );
 	const textures = { upload: () => ({}), release() {} };
 	const world = createWorldRenderer();
 	world.camera( { eye: [ 0, 0, 0 ], target: [ 0, 0, -1 ], near: 1, far: 1000, fov: Math.PI / 3 } );
@@ -239,15 +235,11 @@ function wideScene( id, count ) {
 
 test("a hidden tab releases a superseded pending scene's draws without a frame (BUG-070)", () => {
 	const released = [];
-	const geometry = {
-		upload: () => ({}),
-		release: draw => released.push( draw ),
-		updateInstances: draw => draw,
-		updateIndices() {},
+	const geometry = geometryFake( {
 		...CULL_COMMANDS,
-		streamVertices() {},
-		dropMirror() {}
-	};
+		upload: () => ({}),
+		release: draw => released.push( draw )
+	} );
 	const textures = { upload: () => ({}), release() {} };
 	const world = createWorldRenderer();
 	world.camera( { eye: [ 0, 0, 0 ], target: [ 0, 0, -1 ], near: 1, far: 1000, fov: Math.PI / 3 } );

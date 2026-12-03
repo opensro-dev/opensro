@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { effectScript } = await import( "../../src/engine/foundation/animation/effect-script.ts" );
 const { stepMaterial, stageEffectScale, stepHwanScale } = await import(
@@ -329,7 +330,7 @@ test("GPU actor snapshots isolate tints and retire tint batches; absolute EFP si
 			} ]
 		};
 	owner.model( "body", model, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { material: data.material, instances: data.instances.slice() };
 		},
@@ -337,10 +338,8 @@ test("GPU actor snapshots isolate tints and retire tint batches; absolute EFP si
 			draw.instances = value.slice();
 			draw.appearance = appearance?.slice();
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	const a = { gid: 1, model: "body", pose, scale: 3, time: 0, clip: "", loop: false, materialTint: [ .5, .25, 1 ] },
 		b = { ...a, gid: 2, materialTint: undefined },
 		effect = {
