@@ -12,7 +12,6 @@ files listed in dungeoninfo.txt.
 import { resolveDungeonWater } from "./dungeonWater.mjs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../../generatedManifestSidecars.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
 import { BinaryReader } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
@@ -102,10 +101,6 @@ export async function buildDungeonResourceManifest( options = {} ) {
 
 	await mkdir( path.dirname( targetPath ), { recursive: true } );
 	await writeJsonIfChanged( targetPath, manifest );
-	// A cached build (dungeonWorldsAction.mjs) leaves the sidecars to its caller.
-	if ( options.refreshSidecars !== false ) {
-		await refreshPrecompressedSidecars( [ targetPath ], { onlyWhenStale: true } );
-	}
 	return {
 		publicPath: DUNGEON_RESOURCE_PUBLIC_PATH,
 		dungeonCount: manifest.entries.length,

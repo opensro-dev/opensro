@@ -88,6 +88,7 @@ class InterfaceArtTest(unittest.TestCase):
 	def test_curated_patterns(self):
 		names = {
 			"interface/underbar/a.ddj", "interface/minimap/a.ddj", "interface/ifcommon/window_all.ddj",
+			"interface/ifcommon/com_job_hunter_icon.ddj", "interface/ifcommon/com_job_teaf_icon.ddj",
 			"interface/quick_slot/a.ddj", "icon/etc/summer_event_calendar.ddj", "icon/etc/mecro_0.ddj",
 			"icon/etc/mail_box_black1.ddj", "icon/etc/itemmall_0.ddj", "icon/etc/location_1.ddj",
 			"icon/item/etc/mall_buff_01.ddj", "icon/item/etc/moon_buff1.ddj", "icon/etc/green_battery_buff.ddj",

@@ -61,6 +61,61 @@ test("requests are opt-in, index-driven, and cancel on disposal", () => {
 	assert.equal( cancelled.length, V1696_HUD_LAYOUTS.length + 2 );
 });
 
+/*
+================
+windowOwner
+
+An owner whose asset requests stay pending until the test settles them.
+================
+*/
+function windowOwner() {
+	const pending = new Map();
+	/** @type {[string, any][]} */
+	const admitted = [];
+	let next = 0;
+	const assets = /** @type {any} */ ({
+		available: () => 100,
+		request: () => ++next,
+		take: id => {
+			const result = pending.get( id );
+			pending.delete( id );
+			return result;
+		},
+		cancel: () => {}
+	});
+	const layouts = /** @type {any} */ ({
+		request: ( set, name, images ) => admitted.push( [ name, images ] ),
+		take: () => null
+	});
+	return { owner: createV1696Resources( assets, "https://example.test", layouts ), pending, admitted };
+}
+test("on-demand .2dt windows wait for the index and carry its shared stems", () => {
+	const { owner, pending, admitted } = windowOwner();
+	owner.step( true );
+	assert.equal( owner.images(), null );
+	assert.equal( owner.resUiWindow( "ui_return" ), null );
+	assert.deepEqual( admitted, [] );
+	const index = { layouts: [], shared: [ "interface/ifcommon/com_bt" ] };
+	pending.set( 2, { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( index ) ) } );
+	owner.step( true );
+	owner.resUiWindow( "ui_return" );
+	assert.equal( admitted.length, 1 );
+	assert.equal( admitted[0][0], "ui_return" );
+	const roots = owner.images();
+	assert.ok( roots );
+	assert.equal( admitted[0][1], roots );
+	assert.deepEqual( [ ...roots.shared ], [ "interface/ifcommon/com_bt" ] );
+});
+test("a failed index leaves on-demand windows on the v1.696 root alone", () => {
+	const { owner, pending, admitted } = windowOwner();
+	owner.step( true );
+	pending.set( 2, { kind: "error" } );
+	owner.step( true );
+	owner.resUiWindow( "stallnetwork" );
+	assert.equal( admitted.length, 1 );
+	assert.equal( admitted[0][1].root, "/assets/images/v1696/" );
+	assert.equal( admitted[0][1].shared.size, 0 );
+});
 test("disposal is terminal and idempotent", () => {
 	const calls = { available: 0, request: 0, take: 0, cancel: 0, resTake: 0 };
 	const assets = /** @type {any} */ ({

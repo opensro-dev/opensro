@@ -220,7 +220,7 @@
 		{
 			"buckets": {
 				"event": {
-					"reads": 2,
+					"reads": 3,
 					"writes": 1
 				},
 				"step": {
@@ -2309,7 +2309,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 84
+					"writes": 87
 				},
 				"executeAction": {
 					"reads": 0,
@@ -2877,7 +2877,7 @@
 					"reads": 6,
 					"writes": 4
 				},
-				"event#anon100": {
+				"event#anon101": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -6951,6 +6951,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"event": {
+					"reads": 1,
+					"writes": 0
+				},
 				"gachaInput": {
 					"reads": 1,
 					"writes": 0
@@ -7166,10 +7170,10 @@
 					"writes": 0
 				},
 				"event": {
-					"reads": 54,
+					"reads": 59,
 					"writes": 0
 				},
-				"event#anon35": {
+				"event#anon36": {
 					"reads": 3,
 					"writes": 0
 				},
@@ -7306,7 +7310,7 @@
 					"writes": 0
 				},
 				"main": {
-					"reads": 5,
+					"reads": 9,
 					"writes": 0
 				},
 				"mall": {
@@ -7394,7 +7398,7 @@
 					"writes": 0
 				},
 				"persistWindowPositions": {
-					"reads": 9,
+					"reads": 11,
 					"writes": 0
 				},
 				"pet": {

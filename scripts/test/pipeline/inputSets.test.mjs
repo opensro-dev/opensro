@@ -49,12 +49,20 @@ test("the data set is the build's code without its test sources (opensro-ops #59
 		const read of [
 			"scripts/variant/variant_stamp.py",
 			"scripts/tasks/registry.mjs",
-			"apps/server/cmd/tools/sro-evidence",
+			"apps/server/config/shard-settings.json",
+			"apps/server/go.mod",
 			"apps/client-next/tests/helpers/native-source-loader.mjs"
 		]
 	) {
 		assert.ok( files.some( ( file ) => file === read || file.startsWith( `${read}/` ) ), read );
 	}
+});
+
+test("the data set reads the server's Go code through its exports, not its sources (opensro-ops #597)", () => {
+	const inputs = inputSet( "data" );
+	const files = snapshot( inputs.filter( ( input ) => !/^[@!]/.test( input ) ) ).map( ( [file] ) => file );
+	assert.deepEqual( files.filter( ( file ) => file.endsWith( ".go" ) ), [] );
+	assert.ok( inputs.includes( "@node,scripts/build/shared/serverDataKey.mjs" ) );
 });
 
 test("an exclusion pathspec never narrows which changes reach a gate", () => {

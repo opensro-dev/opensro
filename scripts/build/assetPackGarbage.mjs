@@ -9,7 +9,8 @@ The superseded slots are never read again, but nothing retired them, so every
 refresh left dead packs behind. collectPackGarbage finds every file under the
 packs root that the live index does not use (assetPackLiveSet.mjs) and, when
 applied, soft-archives it through archiveGeneratedArtifact into
-temp/archives/generated-artifacts/, keeping its path and provenance.
+the build state's generated-artifacts-archive (beside the shared generated
+tree), keeping its path and provenance.
 
 A slot folder that still holds a live pack keeps its local manifest and
 delivery files: the slot's own build reads them. Emptied folders are removed.
