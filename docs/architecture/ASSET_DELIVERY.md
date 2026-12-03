@@ -10,7 +10,8 @@ pack format, the asset worker or the release tools.
 
 ## The short version
 
-1. `pnpm assets build` turns `extracted/` into the public tree
+1. `pnpm assets build` turns the game tree — the client's archives read in
+   place, plus the `extracted/` overlay — into the public tree
    `.generated/client-public/assets/` and packs it into about 190 binary
    packs (`assets/packs/*.bin`) listed in `assets/packs/manifest.json`.
 2. The browser's asset worker reads every file through that manifest:
@@ -36,7 +37,7 @@ pack format, the asset worker or the release tools.
 | Stage | Location | Owner |
 | --- | --- | --- |
 | Client | `<game root>/*.pk2`, `SRO_Client.exe` | the player's own install, never committed |
-| Extraction | `<game root>/extracted/` | `pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) |
+| Overlay | `<game root>/extracted/` | imports and the variant write here; `pnpm assets prepare` adds only `Music_mp3` |
 | Converted sources | `.generated/intermediate/` | image conversion, native texture mips |
 | Public tree | `.generated/client-public/assets/` | the build steps (`scripts/build/`) |
 | Packs | `.generated/client-public/assets/packs/` | the pack tail (`scripts/build/packPublicTree.mjs`) |

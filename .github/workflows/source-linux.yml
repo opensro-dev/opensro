@@ -1,6 +1,6 @@
 # ===========================================================================
 # source-linux.yml - prove release inputs on a clean Linux checkout.
-# These checks need no extracted game data or deployment credentials. Asset
+# These checks need no game data or deployment credentials. Asset
 # verification remains in the full client check on a licensed asset workspace.
 # The full Go gate (check_go_server.mjs) runs here, once: Linux runners build
 # and restore the Go cache several times faster than Windows ones, and a

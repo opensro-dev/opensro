@@ -15,7 +15,7 @@ deployment tooling is not part of this repository.
 | Go | 1.27.1, the release `apps/server/go.mod` names; an older Go downloads it automatically |
 | Node.js | 24 LTS (CI runs it); 22.15 is the oldest supported |
 | pnpm | 12.6.0, the version `package.json` `packageManager` names; through Corepack (`npm install --global corepack` if missing) |
-| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: client extraction, image and font conversion, cursor extraction |
+| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: image and font conversion, cursor extraction |
 | ffmpeg | Any current build on `PATH`; `assets prepare` converts the client's OGG music to MP3 with it |
 | DirectX End-User Runtime | Install [Microsoft's runtime](https://www.microsoft.com/en-us/download/details.aspx?id=35); lens mip generation uses its 32-bit `d3dx9_39.dll`. Windows' built-in DirectX alone does not supply this library. Without it (no elevation, Remote Desktop), set `SRO_PORTABLE_MIPS=1` for a local build: the portable generator writes equivalent mips that are not byte-identical. |
 | Browser | Current Chrome or Edge with WebGPU |
@@ -40,7 +40,7 @@ corepack enable
 ## 2. Game data
 
 Retail game media is not in this repository. You need a Silkroad Online
-v1.150 (Legend III) client that you have the right to use. The tools below extract and
+v1.150 (Legend III) client that you have the right to use. The tools below read and
 convert it on your machine; nothing is uploaded. On Windows the asset build
 reproduces the original lens mips (32-bit D3DX) and font atlas (GDI) byte for
 byte; on macOS portable generators produce equivalent output. D3DX needs a
@@ -58,13 +58,13 @@ address from a report or a fixture.
 
 The **game root** is the client folder. By default it is the folder that
 contains this checkout; to keep the client elsewhere, set `SRO_GAME_ROOT` to
-it (the folder holding `SRO_Client.exe`, not `extracted`):
+it (the folder holding `SRO_Client.exe`):
 
 ```text
 <game root>\
   SRO_Client.exe
   Media.pk2  Data.pk2  Map.pk2  Particles.pk2  Music.pk2
-  extracted\          <- written by `assets prepare`
+  extracted\          <- overlay folder: imports, variant files, Music_mp3
   <this checkout>\    <- any name, when it lives here
 ```
 
@@ -75,7 +75,7 @@ $env:SRO_GAME_ROOT = 'D:\Games\Silkroad-v1.150'   # only if the client is elsewh
 $env:SRO_PROBE_CHROME_EXECUTABLE = '<path-to-your-chrome-install>' # only if Google Chrome is not installed
 corepack pnpm install --frozen-lockfile
 py -3 -m pip install -r scripts/config/requirements-build.txt
-corepack pnpm assets prepare            # extract the archives, convert the music (a few minutes)
+corepack pnpm assets prepare            # convert the music to MP3 (a few minutes)
 corepack pnpm assets doctor             # every input and tool, with the fix for each problem
 corepack pnpm assets build full         # outdoor world, everything else, every family; about 6 minutes on 16 cores
 corepack pnpm assets ledger             # must report nothing unclaimed
@@ -83,10 +83,10 @@ corepack pnpm task build server-game-data
 corepack pnpm assets check integrity
 ```
 
-`assets prepare` writes `extracted\Media_extracted`, `Data_extracted`,
-`Map_extracted`, `Particles_extracted` and `Music_mp3`, byte for byte from
-your archives. Running it again repairs missing or damaged files and leaves
-correct ones alone. `assets doctor` only reads; run it whenever a build
+`assets prepare` only converts your `Music.pk2` into `extracted\Music_mp3`;
+the build reads every other archive in place and extracts nothing. Running
+it again repairs missing or damaged tracks and leaves correct ones alone.
+`assets doctor` only reads; run it whenever a build
 refuses to start. The first build must be `assets build full`: plain
 `assets build` reuses the outdoor world of an earlier full build and has
 none on a fresh machine.
