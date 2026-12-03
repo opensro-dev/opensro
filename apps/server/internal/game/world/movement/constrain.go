@@ -84,9 +84,9 @@ walk already never clips a departure from a blocked tile
 blocked slope tile saw out; the mirror case, a line whose only block
 is the goal's own tile (BlockedAtGoal), must be clear too, or that
 monster hits players who cannot hit it back. Inferred, not read from
-the original: its terrain move test (0x9a0710) does not decompile
-cleanly, and an actor the original lets stand on a tile must be
-targetable there. A wall between two open tiles still blocks both ways.
+the original (its terrain move test does not decompile cleanly): an
+actor the original lets stand on a tile must be targetable there. A
+wall between two open tiles still blocks both ways.
 ==================
 */
 func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
