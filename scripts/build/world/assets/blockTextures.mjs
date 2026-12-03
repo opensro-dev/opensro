@@ -97,12 +97,11 @@ function blockFormatOfDdsHeader( dds ) {
 	return BLOCK_FOURCCS.get( dds.readUInt32LE( FOURCC_CODE_OFFSET ) ) ?? null;
 }
 
-
 /*
 ================
 probeBlockTextureBytes
 
-probeBlockTextureFile's verdict on bytes already read (a game tree
+the block verdict on bytes already read (a game tree
 read): the same "JMXVDDJ " + DDS shape, no disk. Too short for the
 fourCC field is simply not a block file.
 ================

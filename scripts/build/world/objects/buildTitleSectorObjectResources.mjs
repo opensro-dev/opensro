@@ -157,7 +157,9 @@ export async function buildTitleSectorObjectResources( options ) {
 		if ( !blockFormats.has( textureSourcePath ) ) {
 			blockFormats.set(
 				textureSourcePath,
-				dataAssetExists( textureSourcePath ) ? probeBlockTextureBytes( readDataAssetSync( textureSourcePath ) ) : null
+				dataAssetExists( textureSourcePath ) ?
+					probeBlockTextureBytes( readDataAssetSync( textureSourcePath ) ) :
+					null
 			);
 		}
 		return blockFormats.get( textureSourcePath );

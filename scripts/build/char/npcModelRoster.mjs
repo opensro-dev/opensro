@@ -30,7 +30,6 @@ import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
 import { gitRootLines } from "../shared/treeIdentity.mjs";
 
-
 // characterdata columns for the COS gate: service flag, then TypeID1..4.
 const CHARACTERDATA_SERVICE = 0;
 const CHARACTERDATA_REF_OBJ_ID = 1;

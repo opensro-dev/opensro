@@ -57,7 +57,15 @@ import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { ledgerRoot } from "./publicationLedger.mjs";
 import { gitRootLines, gitWorkTreeIdentity, producedTreeLines, publishedTreeLines } from "./treeIdentity.mjs";
-import { extractedRoot, gameArchiveRoot, gameRoot, generatedRoot, nativeMusicRoot, publicRoot, rebuildRoot } from "../world/paths.mjs";
+import {
+	extractedRoot,
+	gameArchiveRoot,
+	gameRoot,
+	generatedRoot,
+	nativeMusicRoot,
+	publicRoot,
+	rebuildRoot
+} from "../world/paths.mjs";
 import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
 
 const serverSourceRoot = path.resolve(
