@@ -66,7 +66,7 @@ used as test oracles live in `tests/fixtures/native/`.
 
 ## Asset pipeline (`scripts/`)
 
-Node and Python build steps that read the client extraction and
+Node and Python build steps that read the client's archives in place and
 produce the browser asset tree (content-addressed packs plus a verified
 manifest) and the server game-data projection. See
 [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
