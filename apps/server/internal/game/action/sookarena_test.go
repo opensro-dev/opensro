@@ -629,7 +629,7 @@ func TestSookFlagOffKeepsNativePaths(t *testing.T) {
 	c := instanceWorldTestCharacter(11, "Native")
 	rt, _ := newInstanceWorldRuntime(t, c)
 	rt.ConfigureSookArena("off")
-	if rt.sookArena != nil || len(rt.sookTalkOptions(sookarena.NPC)) != 0 || rt.sookRun(testDivision, c) != nil {
+	if rt.sookArena != nil || len(rt.sookTalkOptions(sookarena.NPC, true)) != 0 || rt.sookRun(testDivision, c) != nil {
 		t.Fatal("flag-off changed native routing")
 	}
 	formula := combat.Result{Damage: 123}
@@ -953,5 +953,58 @@ func TestSookBuildDamage(t *testing.T) {
 				t.Fatalf("%s INT %d surge %d: %+v", tc.model, tc.intellect, surge, got)
 			}
 		}
+	}
+}
+
+/*
+================
+TestSookGMStageAdmission
+================
+*/
+func TestSookGMStageAdmission(t *testing.T) {
+	for stage := 2; stage <= sookarena.StageCount; stage++ {
+		c := instanceWorldTestCharacter(11, "StageTester")
+		rt, _ := sookFixture(t, c)
+		normal := rt.sookTalkOptions(sookarena.NPC, false)
+		gm := rt.sookTalkOptions(sookarena.NPC, true)
+		if len(normal) != 1 || len(gm) != 5 || gm[stage-1].SookStage != stage {
+			t.Fatal("incorrect stage choices", stage)
+		}
+		rt.enterSookStage(testDivision, c, stage)
+		if c.SookArenaActive || sookEntries(rt, c) != 0 {
+			t.Fatal("ordinary character entered GM stage")
+		}
+		c.GMPrivilege = true
+		rt.enterSookStage(testDivision, c, stage)
+		run := rt.sookRun(testDivision, c)
+		if run == nil || run.program.Phase(0) != stage-1 || run.program.Unique != stage-1 || sookEntries(rt, c) != 0 || c.SookChest.Stage != 0 {
+			t.Fatal("incorrect GM starting stage or rewards", stage)
+		}
+	}
+}
+
+/*
+================
+TestSookHandicapBoardLifecycle
+================
+*/
+func TestSookHandicapBoardLifecycle(t *testing.T) {
+	run := &sookArenaRun{ownerID: 11}
+	for _, mask := range []uint8{1, 2, 3} {
+		frames := run.setHandicap(mask)
+		row := frames[len(frames)-1]
+		if row.Opcode != wire.OpParamJobStart || binary.LittleEndian.Uint32(row.Payload[8:]) != sookPowerRefBase|0x10|uint32(mask) {
+			t.Fatalf("mask %d: %+v", mask, row)
+		}
+		if mask > 1 && (len(frames) != 2 || frames[0].Opcode != wire.OpParamJobEnd) {
+			t.Fatal("old handicap retained")
+		}
+		if len(run.setHandicap(mask)) != 0 {
+			t.Fatal("duplicate handicap")
+		}
+	}
+	end := sookPowerEnds(run, 0, true)
+	if len(end) != 1 || end[0].Opcode != wire.OpParamJobEnd || run.handicap != 0 {
+		t.Fatal("handicap survived exit")
 	}
 }

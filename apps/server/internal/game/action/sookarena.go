@@ -48,6 +48,7 @@ sookArenaRun
 ================
 */
 type sookArenaRun struct {
+	handicap       uint8
 	clearing       bool
 	pause          *sookPause
 	lastChestPush  int64
@@ -92,11 +93,20 @@ func (rt *Runtime) ConfigureSookArena(value string) {
 sookTalkOptions
 ================
 */
-func (rt *Runtime) sookTalkOptions(npc string) []NpcQuestOption {
+func (rt *Runtime) sookTalkOptions(npc string, gm bool) []NpcQuestOption {
 	if rt.sookArena == nil || npc != sookarena.NPC {
 		return nil
 	}
-	return []NpcQuestOption{{Codename: sookarena.Service, TitleSymbol: "UIIT_PORT_SOOK_ARENA", PromptSymbol: "UIIT_CTL_WK_EVENT", Immediate: true}}
+	options := []NpcQuestOption{{Codename: sookarena.Service, TitleSymbol: "UIIT_PORT_SOOK_ARENA", PromptSymbol: "UIIT_CTL_WK_EVENT", Immediate: true}}
+	if gm {
+		for stage := 2; stage <= sookarena.StageCount; stage++ {
+			option := options[0]
+			option.SookStage = stage
+			option.TitleSymbol = fmt.Sprintf("UIIT_PORT_SOOK_STAGE_%d", stage)
+			options = append(options, option)
+		}
+	}
+	return options
 }
 
 /*
@@ -129,9 +139,13 @@ enterSookArena - the dialog has already verified the selected So-ok.
 ================
 */
 func (rt *Runtime) enterSookArena(division string, c *enterworld.Character) []wire.Frame {
+	return rt.enterSookStage(division, c, 1)
+}
+
+func (rt *Runtime) enterSookStage(division string, c *enterworld.Character, stage int) []wire.Frame {
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	return rt.enterSookArenaInsideDoor(division, c)
+	return rt.enterSookArenaInsideDoor(division, c, stage)
 }
 
 /*
@@ -139,9 +153,12 @@ func (rt *Runtime) enterSookArena(division string, c *enterworld.Character) []wi
 enterSookArenaInsideDoor - entry and checkpoint resume share admission checks.
 ================
 */
-func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Character) []wire.Frame {
+func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Character, stage int) []wire.Frame {
 	refuse := func(text string) []wire.Frame {
 		return []wire.Frame{sookBanner(text), {Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer("SN_TALK_COMMON_DENY")}}
+	}
+	if stage < 1 || stage > sookarena.StageCount || stage > 1 && !c.GMPrivilege {
+		return refuse("Only GMs can select a later Survival Arena stage.")
 	}
 	selected, selectedOK := rt.Selected.Get(division, c.Name)
 	npc, liveNPC := rt.npcForCurrentViewer(division, c, selected)
@@ -149,6 +166,9 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 		return refuse("Select Event So-ok nearby to enter the Survival Arena.")
 	}
 	resume := c.SookChest != nil && c.SookChest.Checkpoint && !c.SookChest.Pending
+	if resume && stage > 1 {
+		return refuse("Finish your saved checkpoint before starting a GM stage.")
+	}
 	if c.SookChest != nil && c.SookChest.Pending {
 		return rt.arenaChestFrames(c, nil, "")
 	}
@@ -164,10 +184,14 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	if _, open := rt.storageSession(division, c.Name); open {
 		return refuse("Close storage first.")
 	}
-	if !resume && !rt.sookEntryLeft(c) {
+	if stage == 1 && !resume && !rt.sookEntryLeft(c) {
 		return refuse(sookEntriesSpentText)
 	}
-	refs := rt.sookArena.pool.StageNormals(int(rewardLevel(c)), 0)
+	// Normal progression keeps the last populated band when a later stage is empty.
+	var refs []monster.MonsterRef
+	for band := stage - 1; band >= 0 && len(refs) == 0; band-- {
+		refs = rt.sookArena.pool.StageNormals(int(rewardLevel(c)), band)
+	}
 	if len(refs) == 0 {
 		return refuse("Survival Arena: no suitable encounters are installed for your level.")
 	}
@@ -223,7 +247,7 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	spent, exhausted := false, false
 	status := rt.transferCharacterToInstanceAdmitted(division, c, lease, center, func() bool {
 		account := rt.deps.SookArenaAccount(accountID)
-		if resume {
+		if resume || stage > 1 {
 			shown = sookarena.Used(account.Day, account.Entries, rt.Now())
 			return true
 		}
@@ -253,6 +277,7 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 		return refuse("Survival Arena: entry failed; your daily entry was not spent.")
 	}
 	run := &sookArenaRun{division: division, name: c.Name, ownerID: c.ID, lease: lease, center: center, refs: refs, program: sookarena.New(rt.Now().UnixMilli()), bossPowerups: map[uint32]bool{}}
+	run.program.Completed, run.program.Unique = stage-1, stage-1
 	run.program.CheckpointInterval = tunables.Current().Int(tunables.SookCheckpointSeconds) * 1000
 	if resume {
 		run.program.Started = rt.Now().UnixMilli() - c.SookChest.ElapsedMs
@@ -270,6 +295,9 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	}
 	rt.sookArena.runs.Store(simulation.WorldKey(division, c.Name), run)
 	rt.sookArena.byWorld.Store(instanceWorldKey{division, lease.ID}, run)
+	if stage > 1 {
+		return []wire.Frame{sookBanner(fmt.Sprintf("GM entry: stage %d. First wave in 20s.", stage)), rt.arenaChestFrame(c, run, "")}
+	}
 	return []wire.Frame{sookBanner(fmt.Sprintf("Survival: five stages, EXP/SP x5, chest rewards, no floor loot. Entry %d/%d. First wave in 20s.", shown, domain.SookArenaDailyEntries)), rt.arenaChestFrame(c, run, "")}
 }
 
@@ -328,6 +356,9 @@ func (rt *Runtime) advanceSookArena(now int64) {
 		if _, present := rt.EntryPopulationLease(run.division, run.name); !present {
 			rt.forgetSookArena(run.division, run.name)
 			return true
+		}
+		if frames := run.setHandicap(sookHandicap(c)); len(frames) > 0 {
+			rt.PushCharacterFrames(run.division, run.name, frames)
 		}
 		actors := rt.Monsters.PopulationInstances(run.division, run.lease, []uint16{run.center.RegionID})
 		alive := 0

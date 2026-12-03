@@ -55,11 +55,36 @@ export interface ParamJobReference {
 	readonly icon?: string;
 	readonly name?: string;
 	readonly description?: string;
+	readonly arenaLifetime?: boolean;
 }
 
 // Port-only virtual rows emitted exclusively by the flagged survival arena.
 // They reuse the native timed board protocol without creating inventory items.
 const SURVIVAL_POWERS: Readonly<Record<number, ParamJobReference>> = {
+	0x7f530011: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "stateodd/s_powerless_icon.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"European characters deal 20% less attack and skill damage in Solo Survival. Includes damage over time. Ends when you leave the arena."
+	},
+	0x7f530012: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "stateodd/s_powerless_icon.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"Your base INT exceeds your base STR. You deal 20% less attack and skill damage in Solo Survival. Includes damage over time. Ends when you leave the arena."
+	},
+	0x7f530013: {
+		durationSec: 0xffffffff,
+		arenaLifetime: true,
+		icon: "stateodd/s_powerless_icon.ddj",
+		name: "Solo Survival Handicap",
+		description:
+			"European race and base INT above base STR each reduce attack and skill damage by 20%. Together you deal 64% damage (36% less). Includes damage over time. Ends when you leave the arena."
+	},
 	0x7f530001: {
 		durationSec: 30,
 		icon: "port/survival/damage-surge.ddj",

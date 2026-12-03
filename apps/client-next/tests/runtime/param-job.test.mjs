@@ -218,3 +218,22 @@ test("new arena buffs have distinct icons and correct help", () => {
 	assert.match( cells.find( c => c.label === "Mirror Shell" )?.helpText ?? "", /500%/ );
 	assert.match( cells.find( c => c.label === "Fleetfoot" )?.helpText ?? "", /200%/ );
 });
+
+test("Solo Survival handicap explains each build penalty for the life of the run", () => {
+	for ( const { id, explanation } of [
+		{ id: 0x11, explanation: /European.*20%/ },
+		{ id: 0x12, explanation: /INT.*STR.*20%/ },
+		{ id: 0x13, explanation: /64% damage \(36% less\)/ }
+	] ) {
+		const jobs = createParamJobs();
+		jobs.receive( frame( 0x3602, 1, 0xffffffff, 0x7f530000 | id ), 0 );
+		const [cell] = buffBoard( { localGid: 1, vitals: [], paramJobs: jobs.state() }, 1000 );
+		assert.ok( cell );
+		assert.equal( cell.label, "Solo Survival Handicap" );
+		assert.match( cell.helpText ?? "", explanation );
+		assert.doesNotMatch( cell.helpText ?? "", /seconds|s remaining/ );
+		assert.equal( cell.fraction, 1 );
+		jobs.receive( frame( 0x36d4, 1, 0x7f530000 | id ), 2000 );
+		assert.equal( jobs.state().length, 0 );
+	}
+});

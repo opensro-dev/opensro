@@ -37,6 +37,7 @@ row speaks its line and records it as heard through Finish.
 ================
 */
 type NpcQuestOption struct {
+	SookStage            int
 	Codename             string
 	TitleSymbol          string
 	PromptSymbol         string
@@ -405,7 +406,7 @@ func (rt *Runtime) HandleNpcDialogResponse(divisionID string, character *enterwo
 		if conversation.Pending.Immediate {
 			if conversation.Pending.Codename == sookarena.Service {
 				rt.NpcDialogs.Clear(divisionID, character.Name)
-				return rt.enterSookArena(divisionID, character), ""
+				return rt.enterSookStage(divisionID, character, max(1, conversation.Pending.SookStage)), ""
 			}
 			// Port-only (#3648): the Styria Clash application rows.
 			if conversation.Pending.Codename == styria.ServiceApply {

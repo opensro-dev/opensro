@@ -407,7 +407,7 @@ func (rt *Runtime) HandleArenaDecision(division string, c *enterworld.Character,
 		if rt.sookArena == nil {
 			return OpResult{Frames: rt.arenaChestFrames(c, nil, "Arena entry is disabled. Your saved rewards can still be claimed.")}
 		}
-		return OpResult{Frames: rt.enterSookArenaInsideDoor(division, c)}
+		return OpResult{Frames: rt.enterSookArenaInsideDoor(division, c, 1)}
 	}
 	if c.SookChest.Checkpoint || c.SookChest.Pending {
 		if !rt.deps.Update(c, "sook-recovered-payout", func() bool {
