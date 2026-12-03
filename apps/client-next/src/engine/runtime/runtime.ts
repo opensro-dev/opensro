@@ -649,6 +649,17 @@ export function startRuntime(
 				saveVideo: value => platform.saveVideoOptions( value ),
 				saveBlocks: value => platform.saveChatBlocks( value ),
 				saveQuickslots: value => platform.saveQuickslotOptions( value ),
+				// Port-only, not native (v1.696 interface, #5118): scope at the time of each request.
+				loadV1696Quickslots: (): unknown =>
+					platform.v1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" )
+					),
+				saveV1696Quickslots: value =>
+					platform.saveV1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" ),
+						value
+					),
+				claimAltDigits: on => platform.claimAltDigits( on ), // Port-only, not native (v1.696 interface, #5118): second-bar keys.
 				extensions: {
 					bugReport,
 					setRenderMode: ( mode, enabled ) => renderer.setWorldRenderMode( mode, enabled ),
@@ -809,6 +820,24 @@ export function startRuntime(
 				true,
 				simulation.session( { kind: "gameplay", command: { kind: "arrow-key", key, down: true } } )
 			);
+		}
+		/*
+		================
+		worldPlayerMenu
+
+		Pick only another player; selection belongs to the UI after its modal gates.
+		================
+		*/
+		function worldPlayerMenu( x: number, y: number, uiX: number, uiY: number ) {
+			// Port-only, not native (v1.696 interface, #5118): right-click target menu (0x7ebd10).
+			const game = presentation.gameplay();
+			if ( frontend.snapshot().phase !== "world" || sessionState?.phase !== "world" || !game?.localGid ) return;
+			const gid = renderer.pickEntity( x, y, game.localGid, input.blindHeld() );
+			if ( gid === null || gid === game.localGid ) return;
+			const entity = presentation.read( gid );
+			if ( entity?.kind !== "player" ) return;
+			ui.event( { kind: "player-menu", gid, x: uiX, y: uiY } );
+			uiCadence.reset();
 		}
 		/*
 		================
@@ -1103,7 +1132,8 @@ export function startRuntime(
 					worldPointer = point;
 					frontend.pointer( point );
 				},
-				summonFlowerArmed
+				summonFlowerArmed,
+				worldPlayerMenu
 			)
 		);
 		platform.setMovementDump( bugReport.dumpMovement );

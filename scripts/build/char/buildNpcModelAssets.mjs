@@ -61,7 +61,6 @@ import { openStore } from "../graph/store.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import {
 	claimResourceOutput,
 	readPreviousResourceGlbPaths,
@@ -542,7 +541,6 @@ async function publishNpcModels( options, store ) {
 	};
 	const animationCatalogPath = path.join( publicAssets, "npc", "animation-catalog.json" );
 	writeJsonIfChangedSync( animationCatalogPath, animationCatalog );
-	await refreshPrecompressedSidecars( [ manifestPath, animationCatalogPath ], { onlyWhenStale: true } );
 	console.log( `[npc] retail animation catalog -> ${path.relative( gameRoot, animationCatalogPath )}` );
 	const removed = removeSupersededResourceOutputs( {
 		previousPublicPaths: previousGlbPaths,

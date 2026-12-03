@@ -39,6 +39,20 @@ const layouts = Object.fromEntries(
 );
 const entity = { gid: 1, kind: "monster", name: "Mangyang", level: 10, maxHp: 100, rarity: 0 };
 const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.png" );
+test("target width follows the selected authored frame", () => {
+	const root = layouts.iftargetwindow;
+	const wide = {
+		...layouts,
+		iftargetwindow: {
+			...root,
+			GDR_TW_SPECIALMOBWND: { ...root.GDR_TW_SPECIALMOBWND, rect: [ 0, 0, 236, 78 ] }
+		}
+	};
+	const output = defined( targetStatus( wide, entity, 10, 50, k => k, s => s.length * 6, "" ) );
+	assert.equal( output.width, 236 );
+	assert.equal( output.images[0].node.rect[2], 236 );
+	assert.equal( defined( render( entity ) ).width, 196 );
+});
 test("retail difficulty thresholds and monster HP grade/party multipliers", () => {
 	assert.deepEqual( [ -8, -7, -6, -4, -3, 0, 1, 5, 6 ].map( d => targetDifficulty( 10 + d, 10 ) ), [
 		0,
@@ -148,4 +162,32 @@ test("fortress structures and guards take the native fortress or wide NPC window
 	assert.equal( defined( standard.texts.find( t => t.node.name === "GDR_TWCE_TEXT_ID" ) ).node.rect[2], 137 );
 	assert.ok( gem( standard ).endsWith( "tw_gem_normal.png" ) );
 	assert.equal( layouts.iftw_fortressstructure.GDR_TWFS_GAUGE_HPGAUGE.rect[2], 50, "authored data is never mutated" );
+});
+
+test("later short companion targets use the player frame and authored name width", () => {
+	const roots = layouts.iftargetwindow;
+	const playerFrame = { ...roots.GDR_TW_PLAYERWND, rect: [ 0, 0, 236, 35 ], uv: [ .1, .2, .3, .4 ] };
+	const later = {
+		...layouts,
+		iftargetwindow: {
+			...roots,
+			GDR_TW_PLAYERWND: playerFrame,
+			GDR_TW_COMMONENEMY: { ...roots.GDR_TW_COMMONENEMY, rect: [ 0, 0, 236, 51 ] }
+		},
+		iftw_commonenemy: {
+			...layouts.iftw_commonenemy,
+			GDR_TWCE_TEXT_ID: { ...layouts.iftw_commonenemy.GDR_TWCE_TEXT_ID, rect: [ 34, 10, 170, 12 ] }
+		}
+	};
+	const cos = { ...entity, kind: "cos", tidWord: 0x1c6 | (3 << 11) };
+	const output = defined( targetStatus( later, cos, 10, 50, k => k, s => s.length * 6, "", true ) );
+	assert.equal( output.width, 236 );
+	assert.equal( output.height, 35 );
+	assert.deepEqual( output.images[0].node.uv, playerFrame.uv );
+	assert.equal( output.texts[0].node.rect[2], 170 );
+	assert.ok( !output.images.some( item => item.fraction !== undefined ) );
+	const native = defined( render( cos ) );
+	assert.equal( native.width, 196 );
+	assert.equal( native.height, 36 );
+	assert.equal( native.texts[0].node.rect[2], 122 );
 });

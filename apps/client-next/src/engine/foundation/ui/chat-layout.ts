@@ -184,6 +184,9 @@ export interface ChatLayoutInput {
 	// Port-only adaptive layout; omitted retains the native desktop geometry.
 	// bottom reserves pixels below chat; maxRows caps the native 56px row groups.
 	compact?: { bottom: number; maxRows: number; };
+	// Port-only, not native (v1.696 interface, #5118): the desktop bar height under the
+	// later skin (chat sits on the bar, 0x80ab49); omitted keeps the native 52.
+	bottom?: number;
 	rows: number;
 	tab: number;
 	input: string;
@@ -323,7 +326,7 @@ export function chatLayout( state: ChatLayoutInput ) {
 		activeTab = Math.min( Math.max( 0, tab ), tabCount - 1 );
 	// Only the displayed rows change: resizing must not overwrite the saved size.
 	const chatWidth = state.compact ? Math.max( 0, Math.min( 399, width ) ) : 399,
-		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : 52,
+		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : state.bottom ?? 52,
 		rows = state.compact ?
 			Math.max(
 				0,

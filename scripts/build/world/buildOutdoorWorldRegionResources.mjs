@@ -74,7 +74,6 @@ import {
 import { OUTDOOR_WORLD_REGION_CATALOG_PUBLIC_PATH, overlayWorldRegionCatalog } from "./buildWorldRegionCatalog.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exists, publishedFile, retireRawJson, writeCompactJson, writeJson } from "./io.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
@@ -533,7 +532,6 @@ async function publishOutdoorWorldRegionRoutingUnlocked( options ) {
 	// therefore make the browser observe an older contract than every source
 	// and loose-artifact check sees. Keep all representations one atomic build
 	// generation before any catalog or pack refresh can advertise the index.
-	await refreshPrecompressedSidecars( [ indexPath ], { onlyWhenStale: true } );
 	const catalog = options.updateCatalog === false ?
 		undefined :
 		await overlayWorldRegionCatalog(
