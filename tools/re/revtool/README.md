@@ -51,13 +51,14 @@ the checkout; the paths below are only the defaults.
    .state/re/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9 rzpipe==0.6.2
    ```
 
-3. The seed: release `revtool-seed-2026-11-13`, the one whose hashes
-   `seed-manifest.json` pins. Name the tag: `gh release download` without
-   one takes the release GitHub marks Latest, which can be an older seed,
-   and verify refuses it ("seed bytes do not match the released pin").
+3. The seed: the release `seed-manifest.json` pins - its `tag` field
+   names it, and the manifest is the only spelling of the tag. Name the
+   tag: `gh release download` without one takes the release GitHub marks
+   Latest, which can be an older seed, and verify refuses it ("seed
+   bytes do not match the released pin").
 
    ```
-   gh release download revtool-seed-2026-11-13 -R opensro-dev/opensro -p revtool-seed-client.xz
+   gh release download <tag> -R opensro-dev/opensro -p revtool-seed-client.xz
    ```
 
 4. Verify, apply, index. The lines are for Git Bash or another POSIX
