@@ -12,7 +12,9 @@ cache and publication ledger. Licensed images never enter source control.
 A published still is named by its own PNG bytes, so an unchanged portrait
 keeps its name (and its pack) across builds whose other inputs moved
 (#3104). The renderer fingerprint below only decides whether a still must
-be drawn again; the drawn bytes live in a cache outside the public tree.
+be drawn again; the cache outside the public tree holds which published
+still each key drew (portraitStillIndex.mjs), never a second copy of its
+bytes.
 The catalogue's switch to this manifest and retirement of its old publishing
 stage are a maintainer follow-up after this family lands.
 
@@ -29,7 +31,7 @@ they were drawn by an older renderer.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { launchProbeBrowser } from "../../lib/probeBrowser.mjs";
 import { generatedRoot, publicRoot } from "../world/paths.mjs";
@@ -43,7 +45,7 @@ import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-me
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { removeIdleEntries } from "../shared/cacheRetention.mjs";
+import { finishIndex, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
 	effectProgramIndexFiles
@@ -78,6 +80,10 @@ const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
 const FINGERPRINT_PARTS = [ "code", "viewerData", "effects", "models", "builder" ];
 // The last build's parts, so a redraw can name the part that moved.
 const FINGERPRINT_RECORD = path.join( CACHE_ROOT, "fingerprint-parts.json" );
+// Everything the cache folder may hold: the still index and the two records.
+const CACHE_FILES = new Set( [ INDEX_NAME, path.basename( RENDERER_CLOSURE ), path.basename( FINGERPRINT_RECORD ) ] );
+// The viewport of one still's page.
+const STILL_VIEWPORT = { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE };
 // The viewer page's own files, keyed beside its code closure.
 const VIEWER_PAGE_FILES = [ "src/bootstrap.ts", "viewer.html" ];
 const VIEWER_MANIFESTS = [
@@ -382,20 +388,20 @@ export function nextRendererClosure( previous, loaded, complete ) {
 ================
 recordRendererClosure
 
-Writes the closure and, when it moves the key, the stills under the new key
-first: a build that dies between the two keeps the old closure, whose
-stills are all still there.
+Writes the closure and, when it moves the key, the stills' index lines
+under the new key first: a build that dies between the two keeps the old
+closure, whose lines are all still there. Fallback stills (source
+"published") were drawn by an older renderer and never enter the index.
 ================
 */
-async function recordRendererClosure( closure, manifest, fingerprint, outcomes ) {
+async function recordRendererClosure( closure, manifest, fingerprint, run ) {
 	const next = await monsterPortraitRendererFingerprint( manifest, readPortraitAsset, { closure } );
 	if ( next !== fingerprint ) {
-		await mkdir( CACHE_ROOT, { recursive: true } );
-		for ( const outcome of outcomes ) {
-			if ( outcome.source === "published" ) continue;
-			await writeFile(
-				path.join( CACHE_ROOT, monsterPortraitCacheKey( next, outcome.refObjId ) + ".png" ),
-				outcome.bytes
+		for ( const outcome of run.outcomes.filter( item => item.source !== "published" ) ) {
+			await noteStill(
+				run.index,
+				monsterPortraitCacheKey( next, outcome.refObjId ),
+				monsterPortraitPublishedPath( outcome.bytes )
 			);
 		}
 	}
@@ -404,26 +410,45 @@ async function recordRendererClosure( closure, manifest, fingerprint, outcomes )
 
 /*
 ================
-prunePortraitCache
+publishStill
 
-Drop the cache's stills whose key the current fingerprint and monster rows
-no longer produce, once a still has been idle (cacheRetention.mjs)
-(#5029: 3,249 stills waited there for 226 published). A still this build
-can produce is kept and marked used, so the idle age only ever measures
-foreign keys; the guard keeps a concurrent build of an older branch,
-whose fingerprint differs, from losing stills it is still drawing. A
-closure recorded by this build keys its copies afresh, so they survive on
-age and become producible on the next build. root names another cache
-folder (tests). Returns the removed file names.
+A still's bytes in the public tree under their content name, written
+only when the tree lacks them and claimed either way. Returns the
+public path.
 ================
 */
-export async function prunePortraitCache( keep, root = CACHE_ROOT, now = Date.now() ) {
-	return removeIdleEntries( root, {
-		accept: name => name.endsWith( ".png" ),
-		keep: name => keep.has( name ),
-		touchKept: true,
-		now
-	} );
+async function publishStill( bytes ) {
+	const output = monsterPortraitPublishedPath( bytes );
+	const target = path.join( publicRoot, output.slice( 1 ) );
+	if ( await stillStands( target ) ) claimPublicFile( target );
+	else await writeIntoPublicTree( target, bytes );
+	return output;
+}
+
+/*
+================
+stillStands
+
+A still file present and larger than a torn write.
+================
+*/
+async function stillStands( file ) {
+	return stat( file ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false );
+}
+
+/*
+================
+indexedStill
+
+The bytes of the published still the index names for a key, or null
+when it names none or the tree no longer holds it.
+================
+*/
+async function indexedStill( index, key ) {
+	const still = lookupStill( index, key );
+	if ( !still ) return null;
+	const file = containedPublicFile( publicRoot, still );
+	return await stillStands( file ) ? readFile( file ) : null;
 }
 
 /*
@@ -441,6 +466,24 @@ function monsterPortraitFailure( refObjId, row, error ) {
 	const who = row?.codename ? `${refObjId} (${row.codename})` : String( refObjId );
 	const what = row?.glb ? ` on ${row.glb}` : "";
 	return Error( `Monster portrait ${who} failed${what}: ${message}`, { cause: error } );
+}
+
+/*
+================
+viewerStillInPage
+
+Runs in the viewer page (page.evaluate sends its source, so it names
+nothing outside itself): the still the batch viewer draws for id, the
+first page's still when id is null, or a timeout's error.
+================
+*/
+async function viewerStillInPage( { id, timeout } ) {
+	const still = id === null ? window.__viewerStill : window.__viewerNext( id );
+	let timer;
+	const expiry = new Promise( ( _, reject ) => {
+		timer = setTimeout( () => reject( Error( "Monster portrait timed out" ) ), timeout );
+	} );
+	return Promise.race( [ still, expiry ] ).finally( () => clearTimeout( timer ) );
 }
 
 /*
@@ -466,20 +509,7 @@ export async function renderMonsterPortrait( page, base, refObjId, row ) {
 			await page.waitForFunction( () => !!window.__viewerStill );
 			id = null;
 		}
-		const png = await page.evaluate( async ( { id, timeout } ) => {
-			let timer;
-			try {
-				const still = id === null ? window.__viewerStill : window.__viewerNext( id );
-				return await Promise.race( [
-					still,
-					new Promise( ( _, reject ) => {
-						timer = setTimeout( () => reject( Error( "Monster portrait timed out" ) ), timeout );
-					} )
-				] );
-			} finally {
-				clearTimeout( timer );
-			}
-		}, { id, timeout: STILL_TIMEOUT_MS } );
+		const png = await page.evaluate( viewerStillInPage, { id, timeout: STILL_TIMEOUT_MS } );
 		const match = PNG_DATA_URL.exec( png ?? "" );
 		if ( !match ) throw Error( `Monster ${refObjId} did not return a PNG still` );
 		return Buffer.from( match[1], "base64" );
@@ -554,55 +584,85 @@ export async function collectPortraitRows( references, ports, lanes = 1 ) {
 		slots.push( { row, drawable, bytes, source: bytes ? "cache" : null } );
 	}
 	const queue = slots.filter( slot => slot.drawable && !slot.bytes );
-	let drawn = 0, reused = 0, down = null;
-	// The first draw runs alone: it starts the viewer, and its failure is
-	// the environment's, not a row's (#4015).
-	if ( queue.length > 0 ) {
-		try {
-			queue[0].bytes = await ports.draw( queue[0].row, 0 );
-			queue[0].source = "drawn";
-			drawn++;
-		} catch ( error ) {
-			down = error;
-		}
+	const drawing = await drawQueue( queue, ports, lanes );
+	const reused = drawing.down ? await publishedFallback( queue, ports ) : 0;
+	const outcomes = slots.filter( slot => slot.bytes ).map( ( { row, bytes, source } ) => (
+		{ refObjId: row.refObjId, bytes, source }
+	) );
+	const missing = slots.filter( slot => !slot.bytes ).map( slot => slot.row.refObjId );
+	return { outcomes, missing, drawn: drawing.drawn, reused, down: drawing.down };
+}
+
+/*
+================
+drawQueue
+
+Draws the queue's stills: the first alone (it starts the viewer, and its
+failure is the environment's, not a row's, #4015), the rest on lanes
+pages at once. Returns { drawn, down }: down is the first draw's error,
+and a later draw's error is thrown once every lane has stopped.
+================
+*/
+async function drawQueue( queue, ports, lanes ) {
+	const state = { next: 1, drawn: 0, failure: null };
+	if ( queue.length === 0 ) return { drawn: 0, down: null };
+	try {
+		await drawSlot( queue[0], ports, 0 );
+	} catch ( error ) {
+		return { drawn: 0, down: error };
 	}
-	if ( !down ) {
-		let next = 1, failure = null;
-		/*
-		================
-		lane
-		================
-		*/
-		async function lane( index ) {
-			while ( !failure && next < queue.length ) {
-				const slot = queue[next++];
-				try {
-					slot.bytes = await ports.draw( slot.row, index );
-				} catch ( error ) {
-					failure ??= error;
-					return;
-				}
-				slot.source = "drawn";
-				drawn++;
-			}
-		}
-		await Promise.all( Array.from( { length: Math.max( 1, lanes ) }, ( _, index ) => lane( index ) ) );
-		if ( failure ) throw failure;
-	} else {
-		for ( const slot of queue ) {
-			slot.bytes = await ports.publishedBytes( slot.row );
-			if ( slot.bytes ) {
-				slot.source = "published";
-				reused++;
-			}
-		}
+	state.drawn = 1;
+	await Promise.all(
+		Array.from( { length: Math.max( 1, lanes ) }, ( _, lane ) => drawLane( queue, ports, state, lane ) )
+	);
+	if ( state.failure ) throw state.failure;
+	return { drawn: state.drawn, down: null };
+}
+
+/*
+================
+drawSlot
+================
+*/
+async function drawSlot( slot, ports, lane ) {
+	slot.bytes = await ports.draw( slot.row, lane );
+	slot.source = "drawn";
+}
+
+/*
+================
+drawLane
+
+One lane: takes the next undrawn slot until the queue is done or a draw
+has failed anywhere.
+================
+*/
+async function drawLane( queue, ports, state, lane ) {
+	while ( !state.failure && state.next < queue.length ) {
+		const slot = queue[state.next++];
+		await drawSlot( slot, ports, lane ).catch( error => {
+			state.failure ??= error;
+		} );
+		if ( !state.failure ) state.drawn++;
 	}
-	const outcomes = [], missing = [];
-	for ( const { row, bytes, source } of slots ) {
-		if ( bytes ) outcomes.push( { refObjId: row.refObjId, bytes, source } );
-		else missing.push( row.refObjId );
+}
+
+/*
+================
+publishedFallback
+
+The viewer could not draw: each queued still is taken from the previous
+published set where it has one. Returns how many were.
+================
+*/
+async function publishedFallback( queue, ports ) {
+	let reused = 0;
+	for ( const slot of queue ) {
+		slot.bytes = await ports.publishedBytes( slot.row );
+		slot.source = slot.bytes ? "published" : null;
+		reused += slot.bytes ? 1 : 0;
 	}
-	return { outcomes, missing, drawn, reused, down };
+	return reused;
 }
 
 /*
@@ -648,35 +708,208 @@ export async function portraitsNeedViewer() {
 	const manifest = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
 	const closure = await readRendererClosure();
 	const fingerprint = await monsterPortraitRendererFingerprint( manifest, readPortraitAsset, { closure } );
+	const index = await openStillIndex( CACHE_ROOT );
 	for ( const row of monsterPortraitReferences( manifest ).filter( portraitRowDrawable ) ) {
-		if ( !await cachedStillExists( fingerprint, row.refObjId ) ) return true;
+		if ( !await indexedStill( index, monsterPortraitCacheKey( fingerprint, row.refObjId ) ) ) return true;
 	}
 	return false;
 }
 
 /*
 ================
-cachedStillPath
+startViewer
 
-The cache file for one reference under a fingerprint.
+The Vite server and probe browser behind the draws, started once, on
+the first still the cache cannot serve.
 ================
 */
-function cachedStillPath( fingerprint, refObjId ) {
-	return path.join( CACHE_ROOT, monsterPortraitCacheKey( fingerprint, refObjId ) + ".png" );
+async function startViewer() {
+	// The workspace's one Vite (the root package declares it). A literal
+	// specifier: a computed one made the code key take this module whole
+	// (scriptReach.mjs), so any unused export here reran every caller.
+	const { createServer } = await import( "vite" );
+	const server = await createServer( {
+		configFile: false,
+		root: CLIENT,
+		publicDir: false,
+		logLevel: "error",
+		define: clientBuildDefinitions( CLIENT ),
+		resolve: { alias: { "@": path.join( CLIENT, "src" ) } },
+		server: { host: "127.0.0.1", port: 0 },
+		plugins: [ publishedAssets() ]
+	} );
+	// A launch that fails here is the GPU-less case this family falls
+	// back for (#4015): the server must not outlive it, or its open
+	// listener keeps the build process from exiting.
+	const launched = await server.listen().then( () => launchProbeBrowser( { viewport: STILL_VIEWPORT } ) ).catch(
+		async error => {
+			await server.close();
+			throw error;
+		}
+	);
+	return {
+		server,
+		browser: launched.browser,
+		pages: [ launched.page ],
+		base: `http://127.0.0.1:${server.httpServer.address().port}/`
+	};
 }
 
 /*
 ================
-cachedStillExists
+viewerPage
 
-The one test of a usable cached still, shared by the cache check and the
-family: present and larger than a torn write.
+The page of one draw lane, opened on its first still.
 ================
 */
-async function cachedStillExists( fingerprint, refObjId ) {
-	return stat( cachedStillPath( fingerprint, refObjId ) ).then( value => value.size > MIN_STILL_BYTES ).catch( () =>
-		false
+async function viewerPage( run, lane ) {
+	run.viewer.pages[lane] ??= await run.viewer.browser.newPage( { viewport: STILL_VIEWPORT } );
+	return run.viewer.pages[lane];
+}
+
+/*
+================
+drawStill
+
+One still drawn, published and indexed at once: a build that dies later
+keeps it. Ref ids have their own presentation (rides, scale, effects):
+never collapse them solely because they alias the same base GLB.
+================
+*/
+async function drawStill( run, row, lane ) {
+	run.viewer ??= await startViewer();
+	const bytes = await renderMonsterPortrait( await viewerPage( run, lane ), run.viewer.base, row.refObjId, row );
+	await noteStill( run.index, monsterPortraitCacheKey( run.fingerprint, row.refObjId ), await publishStill( bytes ) );
+	return bytes;
+}
+
+/*
+================
+publishedStillBytes
+
+The still the previous published manifest names for a row, for the
+build whose viewer cannot draw (#4015), or null.
+================
+*/
+async function publishedStillBytes( run, row ) {
+	const published = run.publishedIndex.get( row.refObjId );
+	if ( !published ) return null;
+	const file = containedPublicFile( publicRoot, published );
+	return await stillStands( file ) ? readFile( file ) : null;
+}
+
+/*
+================
+drawPorts
+
+What collectPortraitRows asks of this build: the indexed still, a draw,
+and the published fallback.
+================
+*/
+function drawPorts( run ) {
+	return {
+		cached: row => indexedStill( run.index, monsterPortraitCacheKey( run.fingerprint, row.refObjId ) ),
+		draw: ( row, lane ) => drawStill( run, row, lane ),
+		publishedBytes: row => publishedStillBytes( run, row )
+	};
+}
+
+/*
+================
+recordDrawnClosure
+
+After a build that drew, the viewer's loaded modules become the
+renderer closure the fingerprint keys on (nextRendererClosure).
+================
+*/
+async function recordDrawnClosure( run, collected ) {
+	if ( !run.viewer ) return;
+	const graph = run.viewer.server.environments?.client?.moduleGraph ?? run.viewer.server.moduleGraph;
+	const drawable = run.references.filter( portraitRowDrawable ).length;
+	const next = nextRendererClosure(
+		run.closure,
+		viewerClosure( graph.fileToModulesMap.keys() ),
+		collected.drawn === drawable && !collected.down
 	);
+	if ( next ) {
+		await recordRendererClosure( next, run.manifest, run.fingerprint, {
+			outcomes: collected.outcomes,
+			index: run.index
+		} );
+	}
+}
+
+/*
+================
+writePortraitManifest
+
+The family's published manifest: one row a still, and the references
+whose model is missing.
+================
+*/
+async function writePortraitManifest( rows, missing ) {
+	const manifest = path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) );
+	await writeJsonIfChanged( manifest, {
+		format: "sro-hunting-portraits",
+		version: 1,
+		image: { mime: "image/png", width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE, transparent: true },
+		rows,
+		missing
+	} );
+	await refreshPrecompressedSidecars( [ manifest ], { onlyWhenStale: true } );
+}
+
+/*
+================
+familyNote
+================
+*/
+function familyNote( rowCount, collected, moved ) {
+	const note =
+		`${rowCount} native references (${collected.drawn} rendered: ${redrawReason( collected.drawn, moved )}), ` +
+		`${collected.missing.length} missing models`;
+	if ( !collected.down ) return note;
+	return `${note}; the viewer could not draw (${collected.down.message}), ` +
+		`${collected.reused} stills reused from the published set`;
+}
+
+/*
+================
+closeViewer
+================
+*/
+async function closeViewer( run ) {
+	await run.viewer?.browser?.close();
+	await run.viewer?.server.close();
+}
+
+/*
+================
+publishPortraits
+
+The family's work once its run state is open: the stills, published and
+listed, then the cache kept to what this build names.
+================
+*/
+async function publishPortraits( run ) {
+	const collected = await collectPortraitRows( run.references, drawPorts( run ), PORTRAIT_DRAW_LANES );
+	await recordDrawnClosure( run, collected );
+	const rows = [], files = [];
+	for ( const outcome of collected.outcomes ) {
+		const output = await publishStill( outcome.bytes );
+		rows.push( [ outcome.refObjId, output ] );
+		files.push( output );
+	}
+	await writePortraitManifest( rows, collected.missing );
+	files.push( PREFIX + "manifest.json.gz" );
+	// A key this build names stays; another branch's goes once idle.
+	await finishIndex(
+		run.index,
+		new Set( run.references.map( row => monsterPortraitCacheKey( run.fingerprint, row.refObjId ) ) )
+	);
+	await keepOnly( CACHE_ROOT, CACHE_FILES );
+	await writeJsonIfChanged( FINGERPRINT_RECORD, run.parts );
+	return { files, note: familyNote( rows.length, collected, run.moved ) };
 }
 
 /*
@@ -685,154 +918,27 @@ buildMonsterPortraitAssets
 ================
 */
 export async function buildMonsterPortraitAssets() {
-	const manifestData = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
-	const references = monsterPortraitReferences( manifestData );
+	const manifest = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
 	const closure = await readRendererClosure();
-	const parts = await monsterPortraitFingerprintParts( manifestData, readPortraitAsset, { closure } );
-	const fingerprint = fingerprintOfParts( parts ), rows = [], files = [];
-	const moved = movedParts( await readJsonOrNull( FINGERPRINT_RECORD ), parts );
+	const parts = await monsterPortraitFingerprintParts( manifest, readPortraitAsset, { closure } );
 	const publishedIndex = await readFile( path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) ), "utf8" )
 		.then( text => portraitManifestIndex( JSON.parse( text ) ) ).catch( () => new Map() );
 	// The viewer starts on the first still the cache cannot serve, so a
 	// fully cached build never needs a browser - or a GPU - at all.
-	let viewer = null;
-	/*
-	================
-	startViewer
-
-	The Vite server and probe browser behind ports.draw, started once.
-	================
-	*/
-	async function startViewer() {
-		// The workspace's one Vite (the root package declares it). A literal
-		// specifier: a computed one made the code key take this module whole
-		// (scriptReach.mjs), so any unused export here reran every caller.
-		const { createServer } = await import( "vite" );
-		const server = await createServer( {
-			configFile: false,
-			root: CLIENT,
-			publicDir: false,
-			logLevel: "error",
-			define: clientBuildDefinitions( CLIENT ),
-			resolve: { alias: { "@": path.join( CLIENT, "src" ) } },
-			server: { host: "127.0.0.1", port: 0 },
-			plugins: [ publishedAssets() ]
-		} );
-		// A launch that fails here is the GPU-less case this family falls
-		// back for (#4015): the server must not outlive it, or its open
-		// listener keeps the build process from exiting.
-		let launched;
-		try {
-			await server.listen();
-			launched = await launchProbeBrowser( {
-				viewport: { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE }
-			} );
-		} catch ( error ) {
-			await server.close();
-			throw error;
-		}
-		return {
-			server,
-			browser: launched.browser,
-			pages: [ launched.page ],
-			base: `http://127.0.0.1:${server.httpServer.address().port}/`
-		};
-	}
-	/*
-	================
-	viewerPage
-
-	The page of one draw lane, opened on its first still.
-	================
-	*/
-	async function viewerPage( lane ) {
-		viewer.pages[lane] ??= await viewer.browser.newPage( {
-			viewport: { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE }
-		} );
-		return viewer.pages[lane];
-	}
+	const run = {
+		manifest,
+		closure,
+		parts,
+		references: monsterPortraitReferences( manifest ),
+		fingerprint: fingerprintOfParts( parts ),
+		moved: movedParts( await readJsonOrNull( FINGERPRINT_RECORD ), parts ),
+		publishedIndex,
+		index: await openStillIndex( CACHE_ROOT ),
+		viewer: null
+	};
 	try {
-		const collected = await collectPortraitRows( references, {
-			async cached( row ) {
-				if ( !await cachedStillExists( fingerprint, row.refObjId ) ) return null;
-				return readFile( cachedStillPath( fingerprint, row.refObjId ) );
-			},
-			async draw( row, lane ) {
-				viewer ??= await startViewer();
-				// Ref ids have their own presentation (rides, scale, effects). Never
-				// collapse them solely because they alias the same base GLB.
-				const bytes = await renderMonsterPortrait( await viewerPage( lane ), viewer.base, row.refObjId, row );
-				const cacheFile = path.join(
-					CACHE_ROOT,
-					monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png"
-				);
-				await mkdir( CACHE_ROOT, { recursive: true } );
-				await writeFile( cacheFile, bytes );
-				return bytes;
-			},
-			async publishedBytes( row ) {
-				const published = publishedIndex.get( row.refObjId );
-				if ( !published ) return null;
-				const file = containedPublicFile( publicRoot, published );
-				return await stat( file ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ?
-					await readFile( file ) :
-					null;
-			}
-		}, PORTRAIT_DRAW_LANES );
-		if ( viewer ) {
-			const graph = viewer.server.environments?.client?.moduleGraph ?? viewer.server.moduleGraph;
-			const drawable = references.filter( portraitRowDrawable ).length;
-			const next = nextRendererClosure(
-				closure,
-				viewerClosure( graph.fileToModulesMap.keys() ),
-				collected.drawn === drawable && !collected.down
-			);
-			if ( next ) await recordRendererClosure( next, manifestData, fingerprint, collected.outcomes );
-		}
-		for ( const outcome of collected.outcomes ) {
-			const output = monsterPortraitPublishedPath( outcome.bytes ),
-				target = path.join( publicRoot, output.slice( 1 ) );
-			if ( await stat( target ).then( value => value.size > MIN_STILL_BYTES ).catch( () => false ) ) {
-				claimPublicFile( target );
-			} else await writeIntoPublicTree( target, outcome.bytes );
-			rows.push( [ outcome.refObjId, output ] );
-			files.push( output );
-		}
-		const missing = collected.missing;
-		const manifest = path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) );
-		await writeJsonIfChanged( manifest, {
-			format: "sro-hunting-portraits",
-			version: 1,
-			image: {
-				mime: "image/png",
-				width: MONSTER_PORTRAIT_SIZE,
-				height: MONSTER_PORTRAIT_SIZE,
-				transparent: true
-			},
-			rows,
-			missing
-		} );
-		await refreshPrecompressedSidecars( [ manifest ], { onlyWhenStale: true } );
-		files.push( PREFIX + "manifest.json.gz" );
-		await prunePortraitCache(
-			new Set( references.map( row => monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png" ) )
-		);
-		await mkdir( CACHE_ROOT, { recursive: true } );
-		await writeJsonIfChanged( FINGERPRINT_RECORD, parts );
-		const note =
-			`${rows.length} native references (${collected.drawn} rendered: ${
-				redrawReason( collected.drawn, moved )
-			}), ` +
-			`${missing.length} missing models`;
-		return {
-			files,
-			note: collected.down ?
-				`${note}; the viewer could not draw (${collected.down.message}), ` +
-				`${collected.reused} stills reused from the published set` :
-				note
-		};
+		return await publishPortraits( run );
 	} finally {
-		await viewer?.browser?.close();
-		await viewer?.server.close();
+		await closeViewer( run );
 	}
 }
