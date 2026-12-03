@@ -21,6 +21,11 @@ the variant import and root, the asset build and the server data bundle.
 It is the build's code minus test sources, so a change to tests alone
 reruns none of them. Test folders are not excluded whole: a build imports
 from them (buildCatalogue.mjs loads tests/helpers/native-source-loader.mjs).
+The server's Go sources are out of it too: the data build reads that code
+only through what serverDataKey.mjs keys (the sro-evidence exports' bytes
+and the shard registry), so a Go change that moves no exported byte is a
+server-only release (opensro-ops #597). The release runs that command in
+the checkout at the freeze, under the data steps' env.
 
 ===========================================================================
 */

@@ -252,6 +252,17 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_shared_fixtures.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:data-build-go",
+		description:
+			"Name every script that runs Go and what keys it: the release's data key reads Go through its exports",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_data_build_go.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:format",
 		description: "Enforce dprint (id Software style) formatting outside the shrinking baseline ledger",
 		kind: "check",
@@ -263,7 +274,7 @@ export const CHECK_TASKS = [
 	} ),
 	commandTask( {
 		name: "check:precompressed",
-		description: "Validate freshness of precompressed assets",
+		description: "Validate the precompressed sidecar retirement (no loose sidecar beside its asset)",
 		kind: "check",
 		ci: false,
 		requires: [ "generated-assets" ],
@@ -396,6 +407,7 @@ const sourceTasks = [
 	"check:plane-branches",
 	"check:server-citations",
 	"check:shared-fixtures",
+	"check:data-build-go",
 	"check:format",
 	"check:scripts",
 	"check:scripts-tests",
@@ -448,6 +460,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },
 		{ id: "server-citations", task: "check:server-citations", after: [] },
 		{ id: "shared-fixtures", task: "check:shared-fixtures", after: [] },
+		{ id: "data-build-go", task: "check:data-build-go", after: [] },
 		{ id: "format", task: "check:format", after: [] },
 		{ id: "typecheck-scripts", task: "check:scripts", after: [] },
 		{ id: "typecheck-scripts-tests", task: "check:scripts-tests", after: [] },
