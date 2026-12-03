@@ -3,7 +3,7 @@
 NativeLensResources.cs - shared D3DX texture generation without a C++ SDK
 
 Run in 32-bit Windows PowerShell with d3dx9_39.dll to preserve the compressed
-mip bytes produced by tools/native-lens-resources.cpp. The caller owns the
+mip bytes produced by apps/client-next/tools/native/native-lens-resources.cpp. The caller owns the
 generated-asset lock. All Direct3D objects have explicit, local lifetimes.
 ===========================================================================
 */

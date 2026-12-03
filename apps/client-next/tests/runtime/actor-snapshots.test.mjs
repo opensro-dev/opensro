@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 
 const { createActorSnapshots } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/characters/actor-snapshots.ts" ).href
@@ -396,19 +397,16 @@ test("the drawn palette follows a spine aim armed, turned and released after the
 	c.model( "body", spineRig(), [] );
 	/** @type {Float32Array | null} */
 	let bones = null;
-	/** @type {any} */
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			bones = data.bones.slice();
 			return {};
 		},
-		updateInstances: draw => draw,
 		updateBones( _draw, value ) {
 			bones = value.slice();
 			return 0;
-		},
-		release() {}
-	};
+		}
+	} );
 	const base = {
 		gid: 1,
 		model: "body",
@@ -423,7 +421,7 @@ test("the drawn palette follows a spine aim armed, turned and released after the
 	const tip = ( actor, time ) => {
 		bones = null;
 		c.actors( [ actor ] );
-		c.prepare( gpu, gpu, 257, view, false, time );
+		c.prepare( gpu, /** @type {any} */ (gpu), 257, view, false, time );
 		assert.ok( bones, "the frame drew the actor's palette" );
 		return [ bones[32 + 12], bones[32 + 13] ].map( v => Math.round( v * 1e4 ) / 1e4 );
 	};
@@ -545,6 +543,7 @@ function everyField() {
 		effectBaseScale: 1,
 		absoluteEffectScale: false,
 		emissionEnd: 5,
+		trail: true,
 		effectRotation: { axis: "x", angle: 0 },
 		effectAnchor: { bone: "b", offset: [ 0, 0, 0 ] },
 		height: 2,
@@ -586,6 +585,7 @@ function everyField() {
 		effectBaseScale: 2,
 		absoluteEffectScale: true,
 		emissionEnd: 6,
+		trail: true,
 		effectRotation: { axis: "y", angle: 1 },
 		effectAnchor: { bone: "c", offset: [ 1, 0, 0 ] },
 		height: 3,

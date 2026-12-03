@@ -77,7 +77,7 @@ Tests are type-checked too (`pnpm verify:test-types`, over
 `tsconfig.tests.json`): strict null checks on, implicit `any` and indexed
 access relaxed for untyped test JavaScript. Files in
 `tests/architecture/test-type-debt.txt` still have errors; a new test must be
-clean, and a fixed file leaves the ledger (`node tools/verify-test-types.mjs
+clean, and a fixed file leaves the ledger (`node tools/check/verify-test-types.mjs
 --update`). Browser tests are included; `tests/browser/types/page-globals.d.ts`
 declares the probes their page code reads.
 
@@ -95,7 +95,7 @@ declares the probes their page code reads.
 `verify:quick` runs the typecheck and the ownership, capability and
 execution-flow gates. A new module, async function, timer, stored callback
 or cross-module call needs an entry in `src/engine/ownership.json`,
-`execution-contract.json` or the owner lists in `tools/verify-capabilities.mjs`;
+`execution-contract.json` or the owner lists in `tools/check/verify-capabilities.mjs`;
 design against those before writing the code, not after the gate fails.
 
 Read a gate's own output and exit code. Do not pipe it through a filter such

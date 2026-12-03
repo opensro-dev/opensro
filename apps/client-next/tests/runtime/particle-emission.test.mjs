@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { particleEmission, particleBirthFrames } = await import(
@@ -364,21 +365,20 @@ largest particle capacity, so a few dozen fill the render budget.
 */
 function crowdFixture( body ) {
 	const c = createCharacters(), reference = createParticleReference(), births = new Map();
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { gid: data.positions[0], indexCount: 3, instanceCount: 1 };
 		},
 		updateInstances( draw ) {
 			return draw;
 		},
-		updateBones() {},
 		presentParticles( draw, particles ) {
 			births.set( draw.gid, reference.present( draw, particles ).matrices[12] );
 		},
 		release( draw ) {
 			reference.release( draw );
 		}
-	};
+	} );
 	const images = {
 		upload() {
 			return {};

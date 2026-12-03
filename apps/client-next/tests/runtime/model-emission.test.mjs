@@ -150,6 +150,19 @@ test("installed override animation hides ambient wrappers without restarting the
 	assert.equal( restored.deferredParticle.lodHidden, false );
 });
 
+test("a worn aura's trail flag reaches its published actor, and only there", () => {
+	// Port-only (#4754): a later-client worn aura's emitted particles keep
+	// their birth position; the flag rides the row to the actor the
+	// renderer reads it from.
+	let next = -1;
+	const owner = createModelEmission( () => next-- ),
+		actor = { gid: 1, model: "body", pose: { regionId: 257, x: 0, y: 0, z: 0, yaw: 0 }, scale: 1 };
+	const plain = [ { effectPath: "system/a.efp", root: true, bone: "", offset: [ 0, 0, 0 ] } ],
+		aura = [ { effectPath: "system/b.efp", root: true, bone: "", offset: [ 0, 0, 0 ], trail: true } ];
+	assert.equal( owner.step( [ { actor, particles: plain } ], 0, () => true, 10 )[0].trail, undefined );
+	assert.equal( owner.step( [ { actor, particles: aura } ], 1, () => true, 10 )[0].trail, true );
+});
+
 test("a republished holder hides its wrappers by its clock entry's override", () => {
 	let next = -1;
 	const owner = createModelEmission( () => next-- ),

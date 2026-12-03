@@ -1,13 +1,14 @@
 """
 ===========================================================================
 
-test_import_v1696_res_layouts.py - interface art selection and cache
+test_import_v1696_res_layouts.py - interface art selection and the index
 
 Synthetic archive names and bytes exercise publication without retail data.
 
 ===========================================================================
 """
 import script_paths  # noqa: F401
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,7 +39,27 @@ class InterfaceArtTest(unittest.TestCase):
 		self.assertEqual(missing, ["missing.ddj"])
 		with self.assertRaises(SystemExit):
 			importer.art_entries(names, [], [], ("none*.ddj",))
-		self.assertTrue(importer.public_image("a.ddj").startswith("/assets/images/v1696/"))
+
+	# ================
+	# test_tab_faces - either authored state includes the available sibling faces.
+	# ================
+	def test_tab_faces(self):
+		names = {"tab_off.ddj", "tab_off_focus.ddj", "tab_on.ddj", "tab_on_press.ddj"}
+		for authored in ("tab_off.ddj", "tab_on.ddj"):
+			with self.subTest(authored=authored):
+				wanted, missing = importer.art_entries(names, [authored], [], ())
+				self.assertEqual(wanted, sorted(names))
+				self.assertEqual(missing, [])
+
+	# ================
+	# test_attendance_art - the exe-formatted digits and months are selected
+	# without any layout naming them (0xd4b450 / 0xd27090 formats them).
+	# ================
+	def test_attendance_art(self):
+		names = {"interface/event/summer_day_7.ddj", "interface/event/summer_holiday_9.ddj"}
+		wanted, missing = importer.art_entries(names, [], (), importer.ATTENDANCE_ART)
+		self.assertEqual(wanted, sorted(names))
+		self.assertEqual(missing, [])
 
 	# ================
 	# test_worldmap_chrome - exact names are allowed while expansions refuse.
@@ -71,38 +92,21 @@ class InterfaceArtTest(unittest.TestCase):
 			"icon/etc/mail_box_black1.ddj", "icon/etc/itemmall_0.ddj", "icon/etc/location_1.ddj",
 			"icon/item/etc/mall_buff_01.ddj", "icon/item/etc/moon_buff1.ddj", "icon/etc/green_battery_buff.ddj",
 			"icon/etc/red_battery_buff.ddj", "icon/etc/event_probability_up.ddj", "interface/pet/a.ddj",
-			"interface/title/a.ddj", "interface/macro/a.ddj",
+			"interface/title/a.ddj", "interface/macro/a.ddj", "interface/event/summer_day_7.ddj",
 		}
 		wanted, missing = importer.art_entries(names, [], [])
 		self.assertEqual(set(wanted), names)
 		self.assertEqual(missing, [])
 
 	# ================
-	# test_cache - a matching digest and PNG avoid another decode.
+	# test_index_names_shared_stems - the index lists the set's twins and no cache.
 	# ================
-	def test_cache(self):
+	def test_index_names_shared_stems(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
-			decoded = []
-			# ================
-			# decode - record a decode and stand in for the PNG writer.
-			# ================
-			def decode(data, target):
-				decoded.append(data)
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(data)
-			paths, cache, count = importer.publish_art(lambda _: b"a", ["a.ddj"], {}, decode, root)
-			self.assertEqual(count, 1)
-			self.assertEqual(decoded, [b"a"])
-			self.assertEqual(importer.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)[2], 0)
-			self.assertEqual(decoded, [b"a"])
-			self.assertEqual(importer.publish_art(lambda _: b"b", ["a.ddj"], cache, decode, root)[2], 1)
-			self.assertEqual(decoded, [b"a", b"b"])
-			old_cache = {paths[0]: "old-version:" + cache[paths[0]].split(":", 1)[1]}
-			self.assertEqual(importer.publish_art(lambda _: b"a", ["a.ddj"], old_cache, decode, root)[2], 1)
-			self.assertEqual(decoded, [b"a", b"b", b"a"])
-			target = root / paths[0].lstrip("/")
-			target.unlink()
-			self.assertEqual(importer.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)[2], 1)
-			self.assertEqual(decoded, [b"a", b"b", b"a", b"a"])
-			self.assertEqual(target.read_bytes(), b"a")
+			layout = {"name": "minimap", "controls": []}
+			importer.publish_layouts([layout], ["/assets/images/v1696/a.png"], [], ["interface/same"], root)
+			index = json.loads((root / importer.LAYOUT_ROOT / importer.INDEX_FILE).read_text(encoding="utf-8"))
+			self.assertEqual(index["shared"], ["interface/same"])
+			self.assertEqual(index["published"], ["/assets/data/res-ui-v1696/minimap.json", "/assets/images/v1696/a.png"])
+			self.assertNotIn("sources", index)

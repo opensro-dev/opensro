@@ -18,6 +18,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildServerGameDataArchive, extractServerGameDataArchive } from "../../build/server/serverGameDataArchive.mjs";
+import { publishBundleArchive } from "../../build/server/buildServerGameDataBundle.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
 
 /*
@@ -64,6 +65,26 @@ test("a built archive extracts byte for byte, and a prefix keeps only its files"
 			assert.equal( await readFile( path.join( out, relative ), "utf8" ), files[relative] );
 		}
 		assert.equal( await extractServerGameDataArchive( archive, path.join( scratch, "all" ) ), 4 );
+	} finally {
+		await rm( scratch, { recursive: true, force: true } );
+	}
+});
+
+test("the bundle's archive step writes beside the directory, or removes a stale archive when off", async () => {
+	const scratch = await mkdtemp( path.join( os.tmpdir(), "srogz-" ) );
+	try {
+		const root = path.join( scratch, "bundle" );
+		await bundle( root );
+		const archive = await publishBundleArchive( root, true );
+		assert.equal( archive.fileCount, 4 );
+		assert.ok( (await readdir( scratch )).includes( "bundle.srogz" ) );
+
+		const skipped = await publishBundleArchive( root, false );
+		assert.equal( skipped, null );
+		assert.ok(
+			!(await readdir( scratch )).includes( "bundle.srogz" ),
+			"an archive a skipped build leaves behind would boot stale data when the directory goes"
+		);
 	} finally {
 		await rm( scratch, { recursive: true, force: true } );
 	}

@@ -22,6 +22,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { changedGates } from "../../checks/changed_gates.mjs";
+import { snapshot } from "../../checks/checkStamps.mjs";
 import { INPUT_SETS_FORMAT, inputSet, inputSetTouched } from "../../lib/inputSets.mjs";
 
 const repository = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
@@ -33,6 +34,33 @@ test("the gates' sets resolve to what they read", () => {
 	assert.ok( inputSet( "client" ).includes( "apps/client-next" ) );
 	assert.ok( inputSet( "server" ).includes( "apps/server" ) );
 	assert.ok( inputSet( "server" ).includes( "@go,version" ) );
+});
+
+test("the data set is the build's code without its test sources (opensro-ops #598)", () => {
+	const files = snapshot( inputSet( "data" ).filter( ( input ) => !/^[@!]/.test( input ) ) ).map( ( [file] ) =>
+		file
+	);
+	const tests = files.filter( ( file ) =>
+		/(_test\.go|\.test\.mjs)$|^scripts\/test\/python\/test_[^/]*\.py$/.test( file )
+	);
+	assert.deepEqual( tests, [] );
+	// What the data steps run is in, a test helper a build imports included.
+	for (
+		const read of [
+			"scripts/variant/variant_stamp.py",
+			"scripts/tasks/registry.mjs",
+			"apps/server/cmd/tools/sro-evidence",
+			"apps/client-next/tests/helpers/native-source-loader.mjs"
+		]
+	) {
+		assert.ok( files.some( ( file ) => file === read || file.startsWith( `${read}/` ) ), read );
+	}
+});
+
+test("an exclusion pathspec never narrows which changes reach a gate", () => {
+	const inputs = [ "apps/server", ":(exclude,glob)**/*_test.go" ];
+	assert.equal( inputSetTouched( inputs, [ "apps/server/a_test.go" ] ), true );
+	assert.equal( inputSetTouched( inputs, [ ":(exclude,glob)**/*_test.go" ] ), false );
 });
 
 test("an unknown set or another format is refused", t => {

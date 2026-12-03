@@ -237,6 +237,29 @@ class StageTests(unittest.TestCase):
 			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
 
 	# ================
+	# test_a_claimed_row_another_layer_wrote_stays_that_layers
+	#
+	# Layer A stages MOB_NEW and writes its row; layer B claims MOB_NEW
+	# by prefix without staging it. B's marker must not list the row, or
+	# B's reap (its off path) deletes a row A still holds (#5134 review).
+	# ================
+	def test_a_claimed_row_another_layer_wrote_stays_that_layers(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			path = root / effects.SKILL_EFFECT_TABLE
+			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
+			nothing_claimed = lambda code: False
+			first = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
+			self.assertEqual(first["characterInfo"], ["MOB_NEW"])
+			claims_new = lambda code: code == "MOB_NEW"
+			second = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), claims_new, set(), {}))
+			self.assertEqual(second["characterInfo"], [])
+			text = path.read_bytes().decode("utf-16")
+			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+
+	# ================
 	# test_the_native_placeholder_of_a_staged_base_stays
 	# ================
 	def test_the_native_placeholder_of_a_staged_base_stays(self):

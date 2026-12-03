@@ -1,14 +1,15 @@
 /*
 ===========================================================================
 
-siege-tablet.test.mjs - the fortress tablets' and guard scrolls' pick
+siege-tablet.test.mjs - the fortress tablets', guard scrolls' and flags' pick
 
-A fortress tablet (TID 3/3/3/6) or guard scroll (TID 3/3/3/7) is judged
-locally (CIFInventory 560C66 / 560A72): the war participation record, the
-war period, the occupying guild and the position; the judged use arms
-the bag row and sends nothing. The ground click (51A150 / 51A5DA) is
-judged too, then sends 0x75BD with {u32 fortress, u16 region, f32 x, y,
-z} (696EE8 / 696E46). A refusal shows as its 0xB5BD answer would.
+A fortress tablet (TID 3/3/3/6), guard scroll (TID 3/3/3/7) or flag (TID
+3/3/3/9) is judged locally (CIFInventory 560C66 / 560A72 / 5613D3): the
+war participation record, the war period, the occupying guild and the
+position; the judged use arms the bag row and sends nothing. The ground
+click (51A150 / 51A5DA) is judged too, then sends 0x75BD with {u32
+fortress, u16 region, f32 x, y, z} (696EE8 / 696E46). A refusal shows as
+its 0xB5BD answer would.
 
 ===========================================================================
 */
@@ -46,7 +47,8 @@ function flags( group, subtype ) {
 	return 3 << 2 | 3 << 5 | group << 7 | subtype << 11;
 }
 
-const TABLET_FLAGS = flags( 3, 6 ), GUARD_FLAGS = flags( 3, 7 ), POTION_FLAGS = flags( 1, 1 );
+const TABLET_FLAGS = flags( 3, 6 ), GUARD_FLAGS = flags( 3, 7 ), FLAG_FLAGS = flags( 3, 9 );
+const POTION_FLAGS = flags( 1, 1 );
 
 // The fortress world row (gameworlddata id 2), its fortress (siegefortress
 // id 1) and two guilds: the holder and an attacker.
@@ -88,9 +90,10 @@ function plan( kind, overrides = {} ) {
 	} );
 }
 
-test("only TID 3/3/3/6 and 3/3/3/7 are the fortress ground items", () => {
+test("only TID 3/3/3/6, 3/3/3/7 and 3/3/3/9 are the fortress ground items", () => {
 	assert.equal( siegeGroundKind( TABLET_FLAGS ), "tablet" );
 	assert.equal( siegeGroundKind( GUARD_FLAGS ), "guard" );
+	assert.equal( siegeGroundKind( FLAG_FLAGS ), "flag" );
 	for ( const type of [ flags( 3, 8 ), flags( 3, 20 ), flags( 1, 6 ), flags( 13, 7 ), POTION_FLAGS ] ) {
 		assert.equal( siegeGroundKind( type ), undefined );
 	}
@@ -130,6 +133,24 @@ test("the judgement refuses in the native order", () => {
 	} );
 });
 
+test("a flag is judged as a tablet: the record, the running war, the position", () => {
+	// 5613D3: no occupying-guild check and no war-not-running check, so an
+	// attacking guild's flag arms while the war runs.
+	assert.deepEqual(
+		plan( "flag", { fortress: fortressState( { local: false, war: false } ), position: false } ),
+		{ refusal: SIEGE_GROUND_REFUSAL_NOT_IN_FORTRESS }
+	);
+	assert.deepEqual( plan( "flag", { fortress: fortressState( { war: false } ), position: false } ), {
+		refusal: SIEGE_GROUND_REFUSAL_NO_WAR
+	} );
+	assert.deepEqual( plan( "flag", { position: false } ), { refusal: SIEGE_GROUND_REFUSAL_POSITION } );
+	assert.deepEqual( plan( "flag", { guild: ENEMY } ), { fortress: JANGAN, range: 500 } );
+	assert.deepEqual( plan( "flag", { fortress: fortressState( { holder: "Others" } ) } ), {
+		fortress: JANGAN,
+		range: 500
+	} );
+});
+
 test("the click refuses no ground and an out-of-Range point", () => {
 	const pose = { regionId: 0x8006, x: 0, y: 0, z: 0 };
 	const at = ( x, y = 0, z = 0 ) => ({ regionId: 0x8006, x, y, z });
@@ -158,7 +179,7 @@ test("the tail is fortress u32, region u16, then x, y, z f32 little-endian", () 
 
 test("the item-use tail carries the pick, and only the pick", () => {
 	const point = { fortress: JANGAN, region: 0x8006, x: 500, y: 100, z: 0 };
-	for ( const type of [ TABLET_FLAGS, GUARD_FLAGS ] ) {
+	for ( const type of [ TABLET_FLAGS, GUARD_FLAGS, FLAG_FLAGS ] ) {
 		assert.deepEqual(
 			[ ...cosItemUseTail( type, [], { records: [], siegePoint: point } ) ],
 			[ ...siegeGroundTail( JANGAN, 0x8006, 500, 100, 0 ) ]
@@ -167,7 +188,7 @@ test("the item-use tail carries the pick, and only the pick", () => {
 	}
 });
 
-const TABLET = 33001, GUARD = 33002, POTION = 3630;
+const TABLET = 33001, GUARD = 33002, FLAG = 33003, POTION = 3630;
 const DUNGEON = 0x8006;
 const GROUND_QUERY = {
 	originRegion: DUNGEON,
@@ -201,7 +222,8 @@ fixture
 
 A gameplay owner standing in a dungeon whose navigation product is
 resident-only and complete, entered into Jangan's fortress world,
-holding a tablet (slot 13), a guard scroll (slot 14) and a potion (15).
+holding a tablet (slot 13), a guard scroll (slot 14), a potion (15) and a
+flag (16).
 ================
 */
 function fixture() {
@@ -219,12 +241,14 @@ function fixture() {
 		refItemSnapshot: [
 			{ refObjId: TABLET, typeFlags: TABLET_FLAGS },
 			{ refObjId: GUARD, typeFlags: GUARD_FLAGS },
-			{ refObjId: POTION, typeFlags: POTION_FLAGS, nativeFields: { maxStack: 50 } }
+			{ refObjId: POTION, typeFlags: POTION_FLAGS, nativeFields: { maxStack: 50 } },
+			{ refObjId: FLAG, typeFlags: FLAG_FLAGS }
 		],
 		equipItems: [
 			{ slot: 13, refObjId: TABLET, body: itemBody( TABLET, 3 ) },
 			{ slot: 14, refObjId: GUARD, body: itemBody( GUARD, 3 ) },
-			{ slot: 15, refObjId: POTION, body: itemBody( POTION, 5 ) }
+			{ slot: 15, refObjId: POTION, body: itemBody( POTION, 5 ) },
+			{ slot: 16, refObjId: FLAG, body: itemBody( FLAG, 3 ) }
 		],
 		localPlayerEntry: { fortressWorld: 0x10000 | WORLD.id },
 		gameWorldData: [ { gameWorldId: WORLD.id, warName: WORLD.code, codeName: WORLD.world } ],
@@ -331,6 +355,37 @@ test("a judged guard scroll sends its own row and type word", () => {
 	const view = new DataView( use.payload.buffer, use.payload.byteOffset, use.payload.byteLength );
 	assert.equal( view.getUint16( 1, true ), GUARD_FLAGS );
 	assert.equal( view.getUint32( 3, true ), JANGAN );
+	game.dispose();
+});
+
+test("a judged flag arms with no confirm, and the ground click sends its tail bytes", () => {
+	const { game, sent } = fixture();
+	game.command( { kind: "item-use", slot: 16, siegeArm: { fortress: JANGAN, range: 500 } }, 0, undefined );
+	assert.deepEqual( sent, [], "the flag's activation sent a use" );
+	game.command( { kind: "ground-move", query: GROUND_QUERY }, 100, undefined );
+	const use = uses( sent, 16 ).at( -1 );
+	assert.ok( use, "the ground click sent no flag use" );
+	assert.equal( use.payload.length, 3 + 18 );
+	const view = new DataView( use.payload.buffer, use.payload.byteOffset, use.payload.byteLength );
+	assert.equal( view.getUint16( 1, true ), FLAG_FLAGS );
+	assert.equal( view.getUint32( 3, true ), JANGAN );
+	assert.equal( view.getUint16( 7, true ), DUNGEON );
+	assert.equal( view.getFloat32( 9, true ), 500 );
+	assert.equal( view.getFloat32( 13, true ), 100 );
+	assert.equal( view.getFloat32( 17, true ), 0 );
+	game.dispose();
+});
+
+test("a flag's click past its Range or off the ground refuses and sends nothing", () => {
+	const { game, sent } = fixture();
+	game.command( { kind: "item-use", slot: 16, siegeArm: { fortress: JANGAN, range: 300 } }, 0, undefined );
+	game.command( { kind: "ground-move", query: GROUND_QUERY }, 100, undefined );
+	assert.deepEqual( uses( sent ), [] );
+	assert.equal( lastNoticeKey( game ), "UIIT_MSG_FORT_NOT_USE_ITEM" );
+	game.command( { kind: "item-use", slot: 16, siegeArm: { fortress: JANGAN, range: 500 } }, 200, undefined );
+	game.command( { kind: "ground-move", query: NO_PICK_QUERY }, 300, undefined );
+	assert.deepEqual( uses( sent ), [] );
+	assert.equal( lastNoticeKey( game ), "UIIT_MSG_FORT_NOT_USE_ITEM" );
 	game.dispose();
 });
 

@@ -117,6 +117,13 @@ func RollNativeSpawn(ref MonsterRef, nest NestRow, partyArmed bool, draw func() 
 			}
 		}
 	}
+	if nest.HasControls {
+		// The hatch is the activation the native tactics reset rolls
+		// for: a type-2 row draws its AggressData roll here, once per
+		// spawn, against the row the spawn actually carries (the
+		// champion row when promoted). Other types consume no draw.
+		nest.Aggressive = SightAggressive(nest.Controls, draw)
+	}
 	nest.HasRarityOverride = true
 	nest.RarityOverride = grade
 	roll := NativeSpawnRoll{Nest: nest}

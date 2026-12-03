@@ -19,6 +19,9 @@ History:
      (ASTC re-encodings at /assets/texture-variants/astc/, NTX code "AS44").
      Older clients never ask for those paths; newer ones read the original
      when a variant is absent.
+     Later additive, without a bump: the lazy v1696-interface group (the
+     off-by-default v1.696 interface option's art, layouts and text,
+     #5148). Older clients never ask for those paths.
   5  EasyFX effect programs as one file per effect and per BMS mesh under
      /assets/effects/programs/ and /assets/effects/meshes/ (#3951); the
      single effects/programs.json is no longer published

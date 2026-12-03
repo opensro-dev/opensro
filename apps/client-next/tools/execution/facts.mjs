@@ -38,10 +38,28 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { ts } from "../project.mjs";
+import { importClosure, sourceImports, ts, tsConfig } from "../project.mjs";
 import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { isIdle } from "../../../../scripts/build/shared/cacheRetention.mjs";
 import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
+
+// Array methods that run their callback synchronously, before the method
+// returns. A callback handed to any of them is the same execution, so
+// functionName names them all for the family (callback:array:<argument>),
+// never by the receiving method's spelling: `.map( cb )` and `.every( cb )`
+// must not key the execution contract differently (#4878). The frame
+// closure in check/verify-execution.mjs follows the same table.
+export const SYNCHRONOUS_ARRAY_METHODS = new Set( [
+	"map",
+	"forEach",
+	"filter",
+	"some",
+	"every",
+	"sort",
+	"reduce",
+	"find",
+	"flatMap"
+] );
 
 // 4: facts stored by content (keys/ and facts/).
 const FACTS_VERSION = 4;
@@ -58,6 +76,9 @@ const CHILD_FLAG = "--execution-facts-child";
 // facts/<digest>.json holds them once.
 const KEYS_FOLDER = "keys";
 const FACTS_FOLDER = "facts";
+// A facts entry's suffix, and a writer's temporary file's (stateFile.mjs).
+const FACTS_SUFFIX = ".json";
+const TEMP_SUFFIX = ".tmp";
 // The store's byte budget. One full set of the client's facts is about
 // 300 MB (2026-11-26: 920 sources), so this keeps six or seven distinct
 // sets; with only the age rule, a week of edits across worktrees reached
@@ -65,6 +86,12 @@ const FACTS_FOLDER = "facts";
 export const MAX_STORE_BYTES = 2 * 1024 ** 3;
 // A module that augments a global or another module (factKeys).
 const AUGMENTATION = /^\s*declare\s+(global\b|module\s+["'])/m;
+// A quoted property name's quotes ({ "a": 1 }).
+const QUOTES = /^['"]|['"]$/g;
+// The declared calls the facts follow through: a native Map, whose values
+// they track, and Object.freeze, which returns its argument.
+const MAP_CONSTRUCTOR = "MapConstructor";
+const OBJECT_FREEZE = "Object.freeze";
 
 /*
 ================
@@ -75,9 +102,7 @@ as computeExecutionFlow has always ordered them.
 ================
 */
 export function readProject( base ) {
-	const config = ts.readConfigFile( path.join( base, "tsconfig.json" ), ts.sys.readFile );
-	if ( config.error ) throw new Error( ts.flattenDiagnosticMessageText( config.error.messageText, "\n" ) );
-	const parsed = ts.parseJsonConfigFileContent( config.config, ts.sys, base );
+	const parsed = tsConfig( base );
 	const prefix = base.replaceAll( "\\", "/" ) + "/src/";
 	const sources = parsed.fileNames
 		.filter( file => !file.endsWith( ".d.ts" ) && file.replaceAll( "\\", "/" ).startsWith( prefix ) )
@@ -92,6 +117,411 @@ export function readProject( base ) {
 
 /*
 ================
+nodeKey
+================
+*/
+function nodeKey( ctx, n ) {
+	return `N:${
+		path.relative( ctx.base, n.getSourceFile().fileName ).replaceAll( "\\", "/" )
+	}:${n.pos}:${n.end}:${n.kind}`;
+}
+
+/*
+================
+symbolKey
+================
+*/
+function symbolKey( ctx, s ) {
+	const declaration = s.declarations?.[0] ?? s.valueDeclaration;
+	return declaration ?
+		`S:${nodeKey( ctx, declaration ).slice( 2 )}:${s.escapedName}` :
+		`S#${s.escapedName}:${s.flags}`;
+}
+
+/*
+================
+symbolOf
+
+The key of the symbol a node names, through an alias; the node's own key
+when it names none.
+================
+*/
+function symbolOf( ctx, n ) {
+	let s = ctx.checker.getSymbolAtLocation( n );
+	if ( s?.flags & ts.SymbolFlags.Alias ) s = ctx.checker.getAliasedSymbol( s );
+	return s ? symbolKey( ctx, s ) : nodeKey( ctx, n );
+}
+
+/*
+================
+syntax
+================
+*/
+function syntax( ctx, n ) {
+	return ctx.printer.printNode( ts.EmitHint.Unspecified, n, n.getSourceFile() );
+}
+
+/*
+================
+lineOf
+================
+*/
+function lineOf( n ) {
+	return n.getSourceFile().getLineAndCharacterOfPosition( n.getStart() ).line + 1;
+}
+
+/*
+================
+propertyKey
+================
+*/
+function propertyKey( objectKey, name ) {
+	return `P:${objectKey}#${name}`;
+}
+
+/*
+================
+calleeName
+
+The name a callback's callee goes by: a member's, an identifier's, or
+"call". A synchronous array method (SYNCHRONOUS_ARRAY_METHODS) is named
+for the family, not the spelling, so the execution contract keys the
+callback the same however it is handed over (#4878).
+================
+*/
+function calleeName( callee ) {
+	if ( ts.isPropertyAccessExpression( callee ) ) {
+		return SYNCHRONOUS_ARRAY_METHODS.has( callee.name.text ) ? "array" : callee.name.text;
+	}
+	return ts.isIdentifier( callee ) ? callee.text : "call";
+}
+
+/*
+================
+functionName
+
+A function's own name, the name it is bound to, or where it is passed
+as a callback.
+================
+*/
+function functionName( ctx, n ) {
+	if ( n.name ) return syntax( ctx, n.name );
+	const parent = n.parent;
+	if ( ts.isVariableDeclaration( parent ) || ts.isPropertyAssignment( parent ) ) return syntax( ctx, parent.name );
+	if ( ts.isCallExpression( parent ) || ts.isNewExpression( parent ) ) {
+		return `callback:${calleeName( parent.expression )}:${parent.arguments.indexOf( n )}`;
+	}
+	if ( ts.isBinaryExpression( parent ) && parent.right === n ) return `callback:${syntax( ctx, parent.left )}`;
+	return "callback";
+}
+
+/*
+================
+callDeclarations
+
+The declarations a call can reach. A callee whose type is a union of two
+or more callable members reaches every member's signatures: the checker's
+resolved signature names only the first member by its internal type
+order, which depends on what it checked first, so it differed between
+one program and a worker's (the UI's
+`for ( const owner of [ ... ] ) owner.dispose()`). A union with one
+callable member (an optional chain's `f | undefined`) keeps the signature
+the checker resolved, overloads and all. Sorted by key.
+================
+*/
+function callDeclarations( ctx, n, resolved ) {
+	const callee = ctx.checker.getTypeAtLocation( n.expression );
+	const kind = ts.isNewExpression( n ) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
+	const callable = callee.isUnion() ?
+		callee.types.filter( member => ctx.checker.getSignaturesOfType( member, kind ).length > 0 ) :
+		[];
+	if ( callable.length < 2 ) return resolved ? [ resolved ] : [];
+	const signatures = callable.flatMap( member => ctx.checker.getSignaturesOfType( member, kind ) );
+	const found = new Map();
+	for ( const signature of signatures.filter( s => s.declaration ) ) {
+		found.set( nodeKey( ctx, signature.declaration ), signature.declaration );
+	}
+	if ( found.size === 0 && resolved ) found.set( nodeKey( ctx, resolved ), resolved );
+	return [ ...found.entries() ].sort( ( a, b ) => a[0].localeCompare( b[0] ) ).map( entry => entry[1] );
+}
+
+/*
+================
+inDeclarationFile
+
+A call is a declared boundary when it can reach no src function body and
+a declaration file declares it: for one resolved signature, exactly
+"resolved in a .d.ts", the rule before unions were expanded.
+================
+*/
+function inDeclarationFile( d ) {
+	return d.getSourceFile().isDeclarationFile;
+}
+
+/*
+================
+hasBody
+================
+*/
+function hasBody( d ) {
+	return ts.isFunctionLike( d ) && !!d.body;
+}
+
+/*
+================
+edge
+================
+*/
+function edge( f, from, to ) {
+	f.facts.edges.push( [ from, to ] );
+}
+
+/*
+================
+put
+================
+*/
+function put( f, key, value ) {
+	f.facts.puts.push( [ key, value ] );
+}
+
+/*
+================
+addFunction
+
+Records a function with a body under owner; returns its id, unique in
+the file (a repeated name gets ~2, ~3, ...).
+================
+*/
+function addFunction( f, n, owner ) {
+	const { ctx } = f;
+	const name = functionName( ctx, n );
+	const key = `${owner ?? f.file + "#module"}/${name}`;
+	const occurrence = (f.identities.get( key ) ?? 0) + 1;
+	f.identities.set( key, occurrence );
+	const id = occurrence === 1 ? key : `${key}~${occurrence}`;
+	f.ids.set( n, id );
+	f.facts.functions.push( {
+		node: nodeKey( ctx, n ),
+		id,
+		name,
+		line: lineOf( n ),
+		async: !!n.modifiers?.some( m => m.kind === ts.SyntaxKind.AsyncKeyword ),
+		params: n.parameters.map( p => symbolOf( ctx, p.name ) )
+	} );
+	put( f, nodeKey( ctx, n ), `F:${id}` );
+	if ( n.name && ts.isFunctionDeclaration( n ) ) edge( f, nodeKey( ctx, n ), symbolOf( ctx, n.name ) );
+	return id;
+}
+
+/*
+================
+scan
+
+The first pass: every function's id and every node's owning function,
+and the object literals.
+================
+*/
+function scan( f, n, owner ) {
+	const own = ts.isFunctionLike( n ) && n.body ? addFunction( f, n, owner ) : owner;
+	f.parents.set( n, own );
+	if ( ts.isObjectLiteralExpression( n ) ) {
+		f.facts.objects.push( nodeKey( f.ctx, n ) );
+		put( f, nodeKey( f.ctx, n ), `O:${nodeKey( f.ctx, n )}` );
+	}
+	ts.forEachChild( n, child => scan( f, child, own ) );
+}
+
+/*
+================
+buildValueFlow
+
+Where a value flows unchanged: a name's use, an initializer, a wrapper
+expression, a conditional's branches.
+================
+*/
+function buildValueFlow( f, n, key ) {
+	const { ctx } = f;
+	if ( ts.isIdentifier( n ) ) edge( f, symbolOf( ctx, n ), key );
+	if ( (ts.isVariableDeclaration( n ) || ts.isParameter( n )) && n.initializer ) {
+		edge( f, nodeKey( ctx, n.initializer ), symbolOf( ctx, n.name ) );
+	}
+	if (
+		ts.isParenthesizedExpression( n ) || ts.isNonNullExpression( n ) || ts.isAsExpression( n ) ||
+		ts.isTypeAssertionExpression( n ) || ts.isSatisfiesExpression( n )
+	) edge( f, nodeKey( ctx, n.expression ), key );
+	if ( ts.isConditionalExpression( n ) ) {
+		edge( f, nodeKey( ctx, n.whenTrue ), key );
+		edge( f, nodeKey( ctx, n.whenFalse ), key );
+	}
+}
+
+/*
+================
+buildBinary
+
+An assignment flows its right side into its target and its value; any
+other binary expression flows both sides into its value.
+================
+*/
+function buildBinary( f, n, key ) {
+	if ( !ts.isBinaryExpression( n ) ) return;
+	const { ctx } = f;
+	if ( n.operatorToken.kind !== ts.SyntaxKind.EqualsToken ) {
+		edge( f, nodeKey( ctx, n.left ), key );
+		edge( f, nodeKey( ctx, n.right ), key );
+		return;
+	}
+	if ( ts.isIdentifier( n.left ) ) edge( f, nodeKey( ctx, n.right ), symbolOf( ctx, n.left ) );
+	else if ( ts.isPropertyAccessExpression( n.left ) ) {
+		f.facts.properties.push( {
+			object: nodeKey( ctx, n.left.expression ),
+			name: n.left.name.text,
+			value: nodeKey( ctx, n.right ),
+			write: true
+		} );
+	}
+	edge( f, nodeKey( ctx, n.right ), key );
+}
+
+/*
+================
+buildObjectLiteral
+
+Each property's value flows into the object's property slot.
+================
+*/
+function buildObjectLiteral( f, n, key ) {
+	if ( !ts.isObjectLiteralExpression( n ) ) return;
+	const { ctx } = f;
+	for ( const p of n.properties ) {
+		if ( ts.isPropertyAssignment( p ) ) {
+			edge( f, nodeKey( ctx, p.initializer ), propertyKey( key, p.name.getText().replace( QUOTES, "" ) ) );
+		} else if ( ts.isShorthandPropertyAssignment( p ) ) {
+			const value = ctx.checker.getShorthandAssignmentValueSymbol( p );
+			edge( f, value ? symbolKey( ctx, value ) : symbolOf( ctx, p.name ), propertyKey( key, p.name.text ) );
+		} else if ( ts.isMethodDeclaration( p ) ) {
+			edge( f, nodeKey( ctx, p ), propertyKey( key, p.name.getText() ) );
+		}
+	}
+}
+
+/*
+================
+buildAccess
+
+Property reads by name, and what a function returns.
+================
+*/
+function buildAccess( f, n, key ) {
+	const { ctx } = f;
+	if ( ts.isPropertyAccessExpression( n ) ) {
+		f.facts.properties.push( {
+			object: nodeKey( ctx, n.expression ),
+			name: n.name.text,
+			value: key,
+			write: false
+		} );
+	}
+	if ( ts.isElementAccessExpression( n ) && ts.isStringLiteralLike( n.argumentExpression ) ) {
+		f.facts.properties.push( {
+			object: nodeKey( ctx, n.expression ),
+			name: n.argumentExpression.text,
+			value: key,
+			write: false
+		} );
+	}
+	if ( ts.isReturnStatement( n ) && n.expression && f.parents.get( n ) ) {
+		edge( f, nodeKey( ctx, n.expression ), `R:${f.parents.get( n )}` );
+	}
+	if ( ts.isArrowFunction( n ) && !ts.isBlock( n.body ) ) edge( f, nodeKey( ctx, n.body ), `R:${f.ids.get( n )}` );
+}
+
+/*
+================
+buildCall
+
+One call: its src declarations, or the declared boundary it stops at.
+A native Map's values are tracked conservatively (keys are unioned), so
+capabilities stored in owned job tables stay visible to the gate;
+Object.freeze returns its argument, so it hides no capability value.
+================
+*/
+function buildCall( f, n, key ) {
+	if ( !ts.isCallExpression( n ) && !ts.isNewExpression( n ) ) return;
+	const { ctx } = f;
+	const declaration = ctx.checker.getResolvedSignature( n )?.declaration;
+	const candidates = callDeclarations( ctx, n, declaration );
+	const declared = candidates.filter( inDeclarationFile );
+	const external = declared.length > 0 && !candidates.some( d => !inDeclarationFile( d ) && hasBody( d ) );
+	const label = external ? declared[0] : null;
+	const call = {
+		node: key,
+		expr: nodeKey( ctx, n.expression ),
+		owner: f.parents.get( n ) ?? null,
+		args: (n.arguments ?? []).map( argument => nodeKey( ctx, argument ) ),
+		line: lineOf( n ),
+		expression: syntax( ctx, n.expression ),
+		text: n.expression.getText(),
+		external: label ?
+			`${path.basename( label.getSourceFile().fileName )}:${label.name?.getText() ?? "signature"}` :
+			null,
+		// The src declarations: the functions they are, when they are ones,
+		// are known only once every file's facts are in.
+		declarations: candidates.filter( d => !inDeclarationFile( d ) ).map( d => nodeKey( ctx, d ) )
+	};
+	if ( external && ts.isPropertyAccessExpression( n.expression ) ) {
+		call.receiver = nodeKey( ctx, n.expression.expression );
+		call.member = n.expression.name.text;
+	}
+	f.facts.calls.push( call );
+	if ( ts.isNewExpression( n ) && external && declaration.parent?.name?.getText() === MAP_CONSTRUCTOR ) {
+		f.facts.objects.push( key );
+		f.facts.maps.push( key );
+		put( f, key, `O:${key}` );
+	}
+	if ( n.expression.getText() === OBJECT_FREEZE && n.arguments?.[0] ) edge( f, nodeKey( ctx, n.arguments[0] ), key );
+}
+
+/*
+================
+build
+
+The second pass: every node's value flow, in tree order.
+================
+*/
+function build( f, n ) {
+	const key = nodeKey( f.ctx, n );
+	buildValueFlow( f, n, key );
+	buildBinary( f, n, key );
+	buildObjectLiteral( f, n, key );
+	buildAccess( f, n, key );
+	buildCall( f, n, key );
+	ts.forEachChild( n, child => build( f, child ) );
+}
+
+/*
+================
+fileFacts
+================
+*/
+function fileFacts( ctx, source ) {
+	const file = path.relative( ctx.base, source.fileName ).replaceAll( "\\", "/" );
+	const f = {
+		ctx,
+		file,
+		facts: { file, functions: [], objects: [], maps: [], edges: [], puts: [], properties: [], calls: [] },
+		ids: new Map(),
+		parents: new Map(),
+		identities: new Map()
+	};
+	scan( f, source, null );
+	build( f, source );
+	return f.facts;
+}
+
+/*
+================
 extractFacts
 
 One program over the whole project, and the facts of the named sources
@@ -102,219 +532,11 @@ from computeExecutionFlow's scan and build passes.
 export function extractFacts( base, files ) {
 	const { parsed } = readProject( base );
 	const program = ts.createProgram( parsed.fileNames, parsed.options );
-	const checker = program.getTypeChecker();
-	const relative = fileName => path.relative( base, fileName ).replaceAll( "\\", "/" );
-	const nodeKey = n => `N:${relative( n.getSourceFile().fileName )}:${n.pos}:${n.end}:${n.kind}`;
-	const symbolKey = s => {
-		const declaration = s.declarations?.[0] ?? s.valueDeclaration;
-		return declaration ?
-			`S:${nodeKey( declaration ).slice( 2 )}:${s.escapedName}` :
-			`S#${s.escapedName}:${s.flags}`;
-	};
-	const symbol = n => {
-		let s = checker.getSymbolAtLocation( n );
-		if ( s?.flags & ts.SymbolFlags.Alias ) s = checker.getAliasedSymbol( s );
-		return s ? symbolKey( s ) : nodeKey( n );
-	};
-	const printer = ts.createPrinter( { removeComments: true } );
-	const syntax = n => printer.printNode( ts.EmitHint.Unspecified, n, n.getSourceFile() );
-	const lineOf = n => n.getSourceFile().getLineAndCharacterOfPosition( n.getStart() ).line + 1;
-	const functionName = n => {
-		if ( n.name ) return syntax( n.name );
-		const parent = n.parent;
-		if ( ts.isVariableDeclaration( parent ) || ts.isPropertyAssignment( parent ) ) return syntax( parent.name );
-		if ( ts.isCallExpression( parent ) || ts.isNewExpression( parent ) ) {
-			const callee = parent.expression;
-			return `callback:${
-				ts.isPropertyAccessExpression( callee ) ?
-					callee.name.text :
-					ts.isIdentifier( callee ) ?
-					callee.text :
-					"call"
-			}:${parent.arguments.indexOf( n )}`;
-		}
-		if ( ts.isBinaryExpression( parent ) && parent.right === n ) return `callback:${syntax( parent.left )}`;
-		return "callback";
-	};
-	const propertyKey = ( objectKey, name ) => `P:${objectKey}#${name}`;
-	// The declarations a call can reach. A callee whose type is a union of
-	// two or more callable members reaches every member's signatures: the
-	// checker's resolved signature names only the first member by its
-	// internal type order, which depends on what it checked first, so it
-	// differed between one program and a worker's (the UI's
-	// `for ( const owner of [ ... ] ) owner.dispose()`). A union with one
-	// callable member (an optional chain's `f | undefined`) keeps the
-	// signature the checker resolved, overloads and all. Sorted by key.
-	const callDeclarations = ( n, resolved ) => {
-		const callee = checker.getTypeAtLocation( n.expression );
-		const kind = ts.isNewExpression( n ) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
-		const callable = callee.isUnion() ?
-			callee.types.filter( member => checker.getSignaturesOfType( member, kind ).length > 0 ) :
-			[];
-		if ( callable.length < 2 ) return resolved ? [ resolved ] : [];
-		const found = new Map();
-		for ( const member of callable ) {
-			for ( const signature of checker.getSignaturesOfType( member, kind ) ) {
-				if ( signature.declaration ) found.set( nodeKey( signature.declaration ), signature.declaration );
-			}
-		}
-		if ( found.size === 0 && resolved ) found.set( nodeKey( resolved ), resolved );
-		return [ ...found.entries() ].sort( ( a, b ) => a[0].localeCompare( b[0] ) ).map( entry => entry[1] );
-	};
-	// A call is a declared boundary when it can reach no src function body
-	// and a declaration file declares it: for one resolved signature, exactly
-	// "resolved in a .d.ts", the rule before unions were expanded.
-	const inDeclarationFile = d => d.getSourceFile().isDeclarationFile;
-	const hasBody = d => ts.isFunctionLike( d ) && !!d.body;
-
-	const fileFacts = source => {
-		const file = relative( source.fileName );
-		const facts = { file, functions: [], objects: [], maps: [], edges: [], puts: [], properties: [], calls: [] };
-		const ids = new Map(), parents = new Map(), identities = new Map();
-		const edge = ( from, to ) => facts.edges.push( [ from, to ] );
-		const put = ( key, value ) => facts.puts.push( [ key, value ] );
-		const scan = ( n, owner ) => {
-			if ( ts.isFunctionLike( n ) && n.body ) {
-				const name = functionName( n );
-				const key = `${owner ?? file + "#module"}/${name}`;
-				const occurrence = (identities.get( key ) ?? 0) + 1;
-				identities.set( key, occurrence );
-				const id = occurrence === 1 ? key : `${key}~${occurrence}`;
-				ids.set( n, id );
-				facts.functions.push( {
-					node: nodeKey( n ),
-					id,
-					name,
-					line: lineOf( n ),
-					async: !!n.modifiers?.some( m => m.kind === ts.SyntaxKind.AsyncKeyword ),
-					params: n.parameters.map( p => symbol( p.name ) )
-				} );
-				put( nodeKey( n ), `F:${id}` );
-				if ( n.name && ts.isFunctionDeclaration( n ) ) edge( nodeKey( n ), symbol( n.name ) );
-				owner = id;
-			}
-			parents.set( n, owner );
-			if ( ts.isObjectLiteralExpression( n ) ) {
-				facts.objects.push( nodeKey( n ) );
-				put( nodeKey( n ), `O:${nodeKey( n )}` );
-			}
-			ts.forEachChild( n, child => scan( child, owner ) );
-		};
-		const build = n => {
-			const key = nodeKey( n );
-			if ( ts.isIdentifier( n ) ) edge( symbol( n ), key );
-			if ( (ts.isVariableDeclaration( n ) || ts.isParameter( n )) && n.initializer ) {
-				edge( nodeKey( n.initializer ), symbol( n.name ) );
-			}
-			if (
-				ts.isParenthesizedExpression( n ) || ts.isNonNullExpression( n ) || ts.isAsExpression( n ) ||
-				ts.isTypeAssertionExpression( n ) || ts.isSatisfiesExpression( n )
-			) edge( nodeKey( n.expression ), key );
-			if ( ts.isConditionalExpression( n ) ) {
-				edge( nodeKey( n.whenTrue ), key );
-				edge( nodeKey( n.whenFalse ), key );
-			}
-			if ( ts.isBinaryExpression( n ) ) {
-				if ( n.operatorToken.kind === ts.SyntaxKind.EqualsToken ) {
-					if ( ts.isIdentifier( n.left ) ) edge( nodeKey( n.right ), symbol( n.left ) );
-					else if ( ts.isPropertyAccessExpression( n.left ) ) {
-						facts.properties.push( {
-							object: nodeKey( n.left.expression ),
-							name: n.left.name.text,
-							value: nodeKey( n.right ),
-							write: true
-						} );
-					}
-					edge( nodeKey( n.right ), key );
-				} else {
-					edge( nodeKey( n.left ), key );
-					edge( nodeKey( n.right ), key );
-				}
-			}
-			if ( ts.isObjectLiteralExpression( n ) ) {
-				for ( const p of n.properties ) {
-					if ( ts.isPropertyAssignment( p ) ) {
-						edge(
-							nodeKey( p.initializer ),
-							propertyKey( key, p.name.getText().replace( /^['"]|['"]$/g, "" ) )
-						);
-					} else if ( ts.isShorthandPropertyAssignment( p ) ) {
-						const value = checker.getShorthandAssignmentValueSymbol( p );
-						edge( value ? symbolKey( value ) : symbol( p.name ), propertyKey( key, p.name.text ) );
-					} else if ( ts.isMethodDeclaration( p ) ) {
-						edge( nodeKey( p ), propertyKey( key, p.name.getText() ) );
-					}
-				}
-			}
-			if ( ts.isPropertyAccessExpression( n ) ) {
-				facts.properties.push( {
-					object: nodeKey( n.expression ),
-					name: n.name.text,
-					value: key,
-					write: false
-				} );
-			}
-			if ( ts.isElementAccessExpression( n ) && ts.isStringLiteralLike( n.argumentExpression ) ) {
-				facts.properties.push( {
-					object: nodeKey( n.expression ),
-					name: n.argumentExpression.text,
-					value: key,
-					write: false
-				} );
-			}
-			if ( ts.isReturnStatement( n ) && n.expression && parents.get( n ) ) {
-				edge( nodeKey( n.expression ), `R:${parents.get( n )}` );
-			}
-			if ( ts.isArrowFunction( n ) && !ts.isBlock( n.body ) ) edge( nodeKey( n.body ), `R:${ids.get( n )}` );
-			if ( ts.isCallExpression( n ) || ts.isNewExpression( n ) ) {
-				const declaration = checker.getResolvedSignature( n )?.declaration;
-				const candidates = callDeclarations( n, declaration );
-				const declared = candidates.filter( inDeclarationFile );
-				const external = declared.length > 0 &&
-					!candidates.some( d => !inDeclarationFile( d ) && hasBody( d ) );
-				const label = external ? declared[0] : null;
-				const call = {
-					node: key,
-					expr: nodeKey( n.expression ),
-					owner: parents.get( n ) ?? null,
-					args: (n.arguments ?? []).map( nodeKey ),
-					line: lineOf( n ),
-					expression: syntax( n.expression ),
-					text: n.expression.getText(),
-					external: label ?
-						`${path.basename( label.getSourceFile().fileName )}:${label.name?.getText() ?? "signature"}` :
-						null,
-					// The src declarations: the functions they are, when they are
-					// ones, are known only once every file's facts are in.
-					declarations: candidates.filter( d => !inDeclarationFile( d ) ).map( nodeKey )
-				};
-				if ( external && ts.isPropertyAccessExpression( n.expression ) ) {
-					call.receiver = nodeKey( n.expression.expression );
-					call.member = n.expression.name.text;
-				}
-				facts.calls.push( call );
-				// Track native Map values conservatively (keys are unioned). This
-				// keeps capabilities stored in owned job tables visible to the gate.
-				if ( ts.isNewExpression( n ) && external && declaration.parent?.name?.getText() === "MapConstructor" ) {
-					facts.objects.push( key );
-					facts.maps.push( key );
-					put( key, `O:${key}` );
-				}
-				// Object.freeze preserves object identity; it does not hide capability values.
-				if ( n.expression.getText() === "Object.freeze" && n.arguments?.[0] ) {
-					edge( nodeKey( n.arguments[0] ), key );
-				}
-			}
-			ts.forEachChild( n, build );
-		};
-		scan( source, null );
-		build( source );
-		return facts;
-	};
+	const ctx = { base, checker: program.getTypeChecker(), printer: ts.createPrinter( { removeComments: true } ) };
 	return files.map( file => {
 		const source = program.getSourceFile( file );
 		if ( !source ) throw new Error( `execution facts: ${file} is not in the program` );
-		return fileFacts( source );
+		return fileFacts( ctx, source );
 	} );
 }
 
@@ -373,37 +595,10 @@ export function factKeys( base, project ) {
 	const sharedKey = sha256( ...shared );
 
 	// The import graph of every non-package file the sources reach.
-	const cache = ts.createModuleResolutionCache( base, name => name, parsed.options );
-	const imports = new Map();
-	const importsOf = file => {
-		if ( imports.has( file ) ) return imports.get( file );
-		const found = [];
-		imports.set( file, found );
-		const info = ts.preProcessFile( read( file ).toString( "utf8" ), true, true );
-		for ( const reference of info.referencedFiles ) {
-			const target = path.resolve( path.dirname( file ), reference.fileName ).replaceAll( "\\", "/" );
-			if ( fs.existsSync( target ) ) found.push( target );
-		}
-		for ( const imported of info.importedFiles ) {
-			const resolved =
-				ts.resolveModuleName( imported.fileName, file, parsed.options, ts.sys, cache ).resolvedModule;
-			if ( resolved && !resolved.isExternalLibraryImport ) {
-				found.push( resolved.resolvedFileName.replaceAll( "\\", "/" ) );
-			}
-		}
-		return found;
-	};
+	const importsOf = sourceImports( base, parsed, read );
 	const keys = new Map();
 	for ( const source of sources ) {
-		const closure = new Set( [ source ] ), stack = [ source ];
-		while ( stack.length ) {
-			for ( const next of importsOf( stack.pop() ) ) {
-				if ( !closure.has( next ) ) {
-					closure.add( next );
-					stack.push( next );
-				}
-			}
-		}
+		const closure = importClosure( [ source ], importsOf );
 		const parts = [ sharedKey, relative( source ) ];
 		for ( const file of [ ...closure ].sort() ) parts.push( relative( file ), read( file ) );
 		keys.set( source, sha256( ...parts ) );
@@ -440,7 +635,7 @@ export function readStored( store, key, file ) {
 	try {
 		const pointer = path.join( store, KEYS_FOLDER, key );
 		const digest = fs.readFileSync( pointer, "utf8" );
-		const entry = path.join( store, FACTS_FOLDER, `${digest}.json` );
+		const entry = path.join( store, FACTS_FOLDER, digest + FACTS_SUFFIX );
 		const facts = JSON.parse( fs.readFileSync( entry, "utf8" ) );
 		if ( file !== undefined && facts?.file !== file ) return null;
 		const now = new Date();
@@ -468,7 +663,7 @@ export function writeStored( store, key, facts ) {
 	try {
 		const text = JSON.stringify( facts );
 		const digest = sha256( text );
-		const entry = path.join( store, FACTS_FOLDER, `${digest}.json` );
+		const entry = path.join( store, FACTS_FOLDER, digest + FACTS_SUFFIX );
 		if ( !fs.existsSync( entry ) ) writeStateFileSync( entry, text );
 		writeStateFileSync( path.join( store, KEYS_FOLDER, key ), digest );
 	} catch ( error ) {
@@ -478,77 +673,165 @@ export function writeStored( store, key, facts ) {
 
 /*
 ================
+listFolder
+
+Every entry of one folder of a store ("" for its root) with its size and
+last use. An entry gone between the listing and its stat is left out.
+================
+*/
+function listFolder( store, folder ) {
+	const dir = path.join( store, folder );
+	if ( !fs.existsSync( dir ) ) return [];
+	const entries = fs.readdirSync( dir ).map( name => {
+		const file = path.join( dir, name );
+		const info = fs.statSync( file, { throwIfNoEntry: false } );
+		return info && { name, file, size: info.size, mtimeMs: info.mtimeMs };
+	} );
+	return entries.filter( Boolean );
+}
+
+/*
+================
 storedEntries
 
 The key pointers and the facts files of a store, with their sizes, last
-use and (for a pointer) the digest it names. Unreadable entries are left
-out: a later prune or write settles them.
+use and (for a pointer) the digest it names; its dead entries: anything
+else at the root (the flat <key>.json entries of a store before version
+4, which no reader reads) and non-facts junk under facts/; and its
+temporary files, at the root or under keys/ or facts/. Unreadable
+entries are left out: a later prune or write settles them.
 ================
 */
 function storedEntries( store ) {
-	const read = ( folder, name ) => {
-		const file = path.join( store, folder, name );
-		const info = fs.statSync( file, { throwIfNoEntry: false } );
-		return info && { name, file, size: info.size, mtimeMs: info.mtimeMs };
-	};
-	const list = folder =>
-		fs.existsSync( path.join( store, folder ) ) ? fs.readdirSync( path.join( store, folder ) ) : [];
-	const keys = list( KEYS_FOLDER ).filter( name => !name.endsWith( ".tmp" ) ).map( name => read( KEYS_FOLDER, name ) )
-		.filter( Boolean );
+	const pointers = listFolder( store, KEYS_FOLDER ), entries = listFolder( store, FACTS_FOLDER );
+	const keys = pointers.filter( entry => !entry.name.endsWith( TEMP_SUFFIX ) );
 	for ( const key of keys ) key.digest = fs.readFileSync( key.file, "utf8" );
-	const facts = list( FACTS_FOLDER ).filter( name => name.endsWith( ".json" ) ).map( name =>
-		read( FACTS_FOLDER, name )
-	)
-		.filter( Boolean );
-	return { keys, facts };
+	const facts = entries.filter( entry => entry.name.endsWith( FACTS_SUFFIX ) );
+	const root = listFolder( store, "" ).filter( entry => entry.name !== KEYS_FOLDER && entry.name !== FACTS_FOLDER );
+	const dead = [
+		...root.filter( entry => !entry.name.endsWith( TEMP_SUFFIX ) ),
+		...entries.filter( entry => !entry.name.endsWith( FACTS_SUFFIX ) && !entry.name.endsWith( TEMP_SUFFIX ) )
+	];
+	const temps = [
+		...root.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) ),
+		...pointers.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) ),
+		...entries.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) )
+	];
+	return { keys, facts, dead, temps };
+}
+
+/*
+================
+dropStrays
+
+Removes the store's dead entries and its idle temporary files; returns
+the bytes of the temporary files that stay. A dead entry goes at once:
+no reader reads the root, so an older checkout sharing the store sees a
+cache miss, never wrong facts. A temporary file goes only once idle
+past the shared retention: a fresh one may be a write in flight, or a
+running extraction's request or reply (extractInChild). One that stays
+still occupies the store, so its bytes count against the budget (#5067).
+================
+*/
+function dropStrays( { dead, temps }, now ) {
+	for ( const entry of dead ) fs.rmSync( entry.file, { recursive: true, force: true } );
+	let bytes = 0;
+	for ( const entry of temps ) {
+		if ( isIdle( entry.mtimeMs, now ) ) fs.rmSync( entry.file, { recursive: true, force: true } );
+		else bytes += entry.size;
+	}
+	return bytes;
+}
+
+/*
+================
+removeIdle
+
+Removes the unused keys idle past the shared retention; returns the
+keys that stay.
+================
+*/
+function removeIdle( { keys }, used, now ) {
+	const idle = key => !used.has( key.name ) && isIdle( key.mtimeMs, now );
+	for ( const key of keys.filter( idle ) ) fs.rmSync( key.file, { force: true } );
+	return keys.filter( key => !idle( key ) );
+}
+
+/*
+================
+sizeFacts
+
+Removes the facts no live key names; returns the rest by digest and
+their total bytes.
+================
+*/
+function sizeFacts( facts, references ) {
+	const sizes = new Map();
+	let bytes = 0;
+	for ( const entry of facts ) {
+		const digest = entry.name.slice( 0, -FACTS_SUFFIX.length );
+		if ( !references.has( digest ) ) {
+			fs.rmSync( entry.file, { force: true } );
+			continue;
+		}
+		sizes.set( digest, entry );
+		bytes += entry.size;
+	}
+	return { sizes, bytes };
+}
+
+/*
+================
+evictKey
+
+Removes one key, and its facts when no other key names them; returns the
+bytes freed.
+================
+*/
+function evictKey( key, references, sizes ) {
+	fs.rmSync( key.file, { force: true } );
+	const left = references.get( key.digest ) - 1;
+	references.set( key.digest, left );
+	const entry = sizes.get( key.digest );
+	if ( left !== 0 || !entry ) return 0;
+	fs.rmSync( entry.file, { force: true } );
+	return entry.size;
+}
+
+/*
+================
+pruneEntries
+================
+*/
+function pruneEntries( stored, used, maxBytes, now ) {
+	const strayBytes = dropStrays( stored, now );
+	const live = removeIdle( stored, used, now );
+	const references = new Map();
+	for ( const key of live ) references.set( key.digest, (references.get( key.digest ) ?? 0) + 1 );
+	let { sizes, bytes } = sizeFacts( stored.facts, references );
+	bytes += strayBytes;
+	const evictable = live.filter( key => !used.has( key.name ) ).sort( ( a, b ) => a.mtimeMs - b.mtimeMs );
+	for ( const key of evictable ) {
+		if ( bytes <= maxBytes ) break;
+		bytes -= evictKey( key, references, sizes );
+	}
 }
 
 /*
 ================
 pruneStore
 
-Keeps this run's keys and their facts. Other keys go once idle past the
-shared cache retention (cacheRetention.mjs isIdle), then, while the facts
-still exceed maxBytes, the least recently used. Facts no remaining key
-names go with them. A cache, never an input: failures only warn.
+Keeps this run's keys and their facts. The store's dead entries go at
+once; other keys and its temporary files go once idle past the shared
+cache retention (cacheRetention.mjs isIdle), then, while the facts and
+the temporary files that stay still exceed maxBytes, the least recently
+used keys. Facts no remaining key names go with them. A cache, never an
+input: failures only warn.
 ================
 */
 export function pruneStore( store, used, maxBytes = MAX_STORE_BYTES, now = Date.now() ) {
 	try {
-		const { keys, facts } = storedEntries( store );
-		const kept = [], evictable = [];
-		for ( const key of keys ) {
-			if ( used.has( key.name ) ) kept.push( key );
-			else if ( isIdle( key.mtimeMs, now ) ) fs.rmSync( key.file, { force: true } );
-			else evictable.push( key );
-		}
-		const references = new Map();
-		for ( const key of [ ...kept, ...evictable ] ) {
-			references.set( key.digest, (references.get( key.digest ) ?? 0) + 1 );
-		}
-		const sizes = new Map();
-		let bytes = 0;
-		for ( const entry of facts ) {
-			const digest = entry.name.replace( /\.json$/, "" );
-			if ( !references.has( digest ) ) {
-				fs.rmSync( entry.file, { force: true } );
-				continue;
-			}
-			sizes.set( digest, entry );
-			bytes += entry.size;
-		}
-		evictable.sort( ( a, b ) => a.mtimeMs - b.mtimeMs );
-		for ( const key of evictable ) {
-			if ( bytes <= maxBytes ) break;
-			fs.rmSync( key.file, { force: true } );
-			const left = references.get( key.digest ) - 1;
-			references.set( key.digest, left );
-			const entry = sizes.get( key.digest );
-			if ( left === 0 && entry ) {
-				fs.rmSync( entry.file, { force: true } );
-				bytes -= entry.size;
-			}
-		}
+		pruneEntries( storedEntries( store ), used, maxBytes, now );
 	} catch ( error ) {
 		console.error( `execution facts: prune skipped (${error.message})` );
 	}
@@ -568,8 +851,8 @@ exit code fails this call: a failed extraction never hangs or half-answers.
 */
 function extractInChild( base, files, store ) {
 	fs.mkdirSync( store, { recursive: true } );
-	const request = path.join( store, `request-${process.pid}.tmp` ),
-		reply = path.join( store, `reply-${process.pid}.tmp` );
+	const request = path.join( store, `request-${process.pid}${TEMP_SUFFIX}` ),
+		reply = path.join( store, `reply-${process.pid}${TEMP_SUFFIX}` );
 	fs.writeFileSync( request, JSON.stringify( { base, files } ) );
 	try {
 		const child = spawnSync( process.execPath, [ THIS_FILE, CHILD_FLAG, request, reply ], {
@@ -604,19 +887,31 @@ async function runPool( request, reply ) {
 	const size = Math.ceil( files.length / count );
 	const parts = [];
 	for ( let i = 0; i < files.length; i += size ) parts.push( files.slice( i, i + size ) );
-	const results = await Promise.all( parts.map( part =>
-		new Promise( ( resolve, reject ) => {
-			let facts = null;
-			const worker = new Worker( THIS_FILE, { workerData: { executionFacts: true, base, files: part } } );
-			worker.once( "message", message => facts = message );
-			worker.once( "error", reject );
-			worker.once( "exit", code => {
-				if ( code === 0 && facts ) resolve( facts );
-				else reject( new Error( `execution facts worker exited with ${code}` ) );
-			} );
-		} )
-	) );
+	const results = await Promise.all( parts.map( part => runWorker( base, part ) ) );
 	fs.writeFileSync( reply, JSON.stringify( results.flat() ) );
+}
+
+/*
+================
+runWorker
+
+One worker thread's facts for files; rejects on its error or a bad exit.
+================
+*/
+function runWorker( base, files ) {
+	return new Promise( ( resolve, reject ) => {
+		let facts = null;
+		const worker = new Worker( THIS_FILE, { workerData: { executionFacts: true, base, files } } );
+		worker.once( "message", message => facts = message );
+		worker.once( "error", reject );
+		worker.once(
+			"exit",
+			code =>
+				code === 0 && facts ?
+					resolve( facts ) :
+					reject( new Error( `execution facts worker exited with ${code}` ) )
+		);
+	} );
 }
 
 /*

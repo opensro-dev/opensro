@@ -10,6 +10,7 @@ exactly what the marker enrolled.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from core import pin_file
+from core import shard_switch
 from content import later_tables
 import later_fixtures
 import hashlib
@@ -301,7 +302,7 @@ class Hunting2ImportTest(unittest.TestCase):
 			with tempfile.TemporaryDirectory() as root:
 				v1696, native, output, text_root, pins = self.fixture(Path(root))
 				with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), 						mock.patch.object(hunting2.shard_switch, "overlay_rows", return_value=[overlay]):
-					with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on", hunting2.QINSHI_TOMB_FLAG: tomb}):
+					with mock.patch.dict(os.environ, {"SRO_HUNTING2": "on", shard_switch.QINSHI_TOMB_FLAG: tomb}):
 						hunting2.add_monsters(v1696, native, output)
 				shard = (text_root / hunting2.CHARACTER_SHARD).read_bytes().decode("utf-16")
 				self.assertEqual("MOB_TQ_INSIDE" in shard, staged, tomb)

@@ -1,7 +1,5 @@
 # Files written before dprint was adopted. This ledger may only shrink:
 # format a file, then delete its line. See scripts/checks/check_formatting.mjs.
-apps/client-next/src/engine/contracts/damage-text.ts
-apps/client-next/src/engine/contracts/effective-hp.ts
 apps/client-next/src/engine/contracts/footprint.ts
 apps/client-next/src/engine/contracts/presentation-random.ts
 apps/client-next/src/engine/foundation/animation/action-time.ts
@@ -46,7 +44,6 @@ apps/client-next/src/engine/foundation/gameplay/equipment-drop.ts
 apps/client-next/src/engine/foundation/gameplay/guide.ts
 apps/client-next/src/engine/foundation/gameplay/item-activation.ts
 apps/client-next/src/engine/foundation/gameplay/merchant-branches.ts
-apps/client-next/src/engine/foundation/gameplay/party-notices.ts
 apps/client-next/src/engine/foundation/gameplay/player-stats.ts
 apps/client-next/src/engine/foundation/gameplay/quest.ts
 apps/client-next/src/engine/foundation/gameplay/spawn-skills.ts
@@ -237,17 +234,6 @@ apps/client-next/tests/oracles/legacy/packages/wip-bridge/src/navmesh/navmeshWir
 apps/client-next/tests/runtime/character-info.test.mjs
 apps/client-next/tests/runtime/snapshot-age.test.mjs
 apps/client-next/tests/runtime/ui-cleanup.test.mjs
-apps/client-next/tools/beta/archive.mjs
-apps/client-next/tools/beta/serve.mjs
-apps/client-next/tools/beta/verify.mjs
-apps/client-next/tools/dev/edge.mjs
-apps/client-next/tools/dev/updates-client.mjs
-apps/client-next/tools/generate-windows1252.mjs
-apps/client-next/tools/verify-animation-dispatch.mjs
-apps/client-next/tools/verify-bsr-transforms.mjs
-apps/client-next/tools/verify-deferred-alpha.mjs
-apps/client-next/tools/verify-layout.mjs
-apps/client-next/tools/verify-modifier-keys.mjs
 scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/char/compileBanTimeline.mjs
 scripts/build/char/defaultWearPolicy.mjs

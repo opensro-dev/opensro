@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
+import { buildWorldRegionCatalogDescriptor } from "../../build/world/buildWorldRegionCatalog.mjs";
 
 async function readJson(relativePath) {
   return readPublishedAssetJson(`/assets/world/${relativePath}`);
@@ -55,4 +56,30 @@ test("Manyang Lab is one ordinary catalogued region with matched visual and move
   assert.equal(tile(51, 49), 0, "the server-owned Mangyang anchor is walkable");
   assert.equal(tile(48, 56), 1, "the visual wall footprint is movement-blocked");
   assert.equal(tile(37, 48), 1, "the checker room boundary is movement-blocked");
+});
+
+test("the world catalog reads no bundle from a region group", () => {
+  // The world lane records each group's summary in its memo (#5029), so
+  // a group must be worth no more to the catalog with its in-memory
+  // bundle than without it: the catalog reads the index descriptor,
+  // the index path and the source name, nothing else.
+  const group = {
+    regionIndexDescriptor: {
+      area: "manyang-lab",
+      seedSector: { sectorX: 126, sectorY: 126 },
+      regions: [{
+        id: "0x7e7e",
+        seedRegionId: "0x7e7e",
+        sectorX: 126,
+        sectorY: 126,
+        bundlePublicPath: "/assets/world/manyang-lab/region-7e7e.json"
+      }]
+    },
+    worldRegionsPublicPath: "/assets/world/manyang-lab/world-regions-7e7e.json",
+    sourceName: "authored-area-manyang-lab"
+  };
+  assert.deepEqual(
+    buildWorldRegionCatalogDescriptor([{ ...group, bundle: { terrain: {} } }]),
+    buildWorldRegionCatalogDescriptor([group])
+  );
 });

@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -134,20 +135,17 @@ test("production renderer owns independent modifier clocks across clip changes, 
 		loop: true,
 		...extra
 	});
-	const gpu = {
+	const gpu = geometryFake( {
 		upload() {
 			return {};
 		},
-		release() {},
-		updateInstances: d => d,
-		updateBones() {},
 		updateMaterialColors( draw, rgb ) {
 			draw.rgb = [ ...rgb ];
 		},
 		updateTextureTransform( draw, matrix ) {
 			draw.uv = [ ...matrix ];
 		}
-	};
+	} );
 	owner.actors( [ actor( 1 ) ] );
 	owner.prepare( gpu, {}, 257, undefined, false, 10 );
 	owner.actors( [ actor( 1, { clip: "run", time: 0 } ), actor( 2 ) ] );
@@ -342,18 +340,14 @@ test("production animation material queue retains clocks through blends, applies
 			dispatch: []
 		}
 	});
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { rgb: data.material.color.slice( 0, 3 ) };
 		},
-		release() {},
-		updateInstances: d => d,
-		updateBones() {},
 		updateMaterialColors( draw, rgb ) {
 			draw.rgb = [ ...rgb ];
-		},
-		updateTextureTransform() {}
-	};
+		}
+	} );
 	const step = ( time, state, lod ) => {
 		owner.actors( [ actor( state, lod ) ] );
 		return owner.prepare( gpu, {}, 257, undefined, false, time )[0].rgb;

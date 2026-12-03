@@ -745,7 +745,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					// dispatch starts only once the programs are resident, so
 					// admission cannot consume a time-zero key.
 					if (
-						animation.sets.length && animation.paths.map( path => resources.ready( path ) ).every( Boolean )
+						animation.sets.length && animation.paths.every( path => resources.ready( path ) )
 					) {
 						const dispatch = child.dispatch.step(
 							layers,
