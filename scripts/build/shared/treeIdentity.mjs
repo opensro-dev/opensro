@@ -27,11 +27,13 @@ record) answers null and its caller walks it as before.
 */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { stateRootOf } from "../../lib/stateLayout.mjs";
+import { noteStampRead, untracked } from "../graph/reads.mjs";
 
 const run = promisify( execFile );
 // The variant build's records in the state beside the tree it describes
@@ -45,6 +47,15 @@ const VARIANT_INDEX_FORMAT = "sro-variant-content-index";
 const VARIANT_LEDGER_VERSION = 2;
 const VARIANT_STAMP = "variant-stamp.json";
 export const VARIANT_STAMP_FORMAT = "sro-variant-stamp";
+// Between the variant and the argument name of a stamp read
+// (reads.mjs STAMP_READ): no Windows or POSIX path a build uses holds it.
+export const STAMP_ARGUMENT_SEPARATOR = "|";
+// The content generation of a tree no producer has finished.
+export const ABSENT_GENERATION = "absent";
+// What a generation was taken from: the producer's content index, or its
+// stamp while it has none (variantContentGeneration).
+const INDEX_GENERATION = "index:";
+const STAMP_GENERATION = "stamp:";
 const GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 // The pack tail's outputs below assets/ (publicationLedger PACK_TAIL_*).
 const PACK_MANIFEST = "manifest.json";
@@ -262,6 +273,105 @@ export function variantStampPath( variant ) {
 
 /*
 ================
+readVariantStamp
+
+The stamp of the variant build at variant, or null when it has none.
+Read untracked: the stamp holds the variant code digest and every
+setting's answer, and a step that keyed on the whole file reran for
+every one of them (the world lane, every release). A reader notes what it
+depends on instead (stampedArgument, variantContentGeneration). Something
+else at the stamp's path, or an unreadable stamp, throws: guessing would
+bring a quiet skip back.
+================
+*/
+export function readVariantStamp( variant ) {
+	return untracked( () => {
+		const file = variantStampPath( variant );
+		let text;
+		try {
+			text = readFileSync( file, "utf8" );
+		} catch ( error ) {
+			if ( error?.code === "ENOENT" ) return null;
+			throw error;
+		}
+		const stamp = JSON.parse( text );
+		if ( stamp?.format !== VARIANT_STAMP_FORMAT ) throw Error( `${file} is not a variant stamp` );
+		return stamp;
+	} );
+}
+
+/*
+================
+stampArgumentValue
+
+One argument the variant build was run with (variant_stamp.py
+inputs.arguments), trimmed; "" when there is no stamp or it names none.
+Notes no read: stampedArgument does, readDigests.mjs digests by this.
+================
+*/
+export function stampArgumentValue( variant, name ) {
+	const value = readVariantStamp( variant )?.inputs?.arguments?.[name];
+	return typeof value === "string" ? value.trim() : "";
+}
+
+/*
+================
+stampedArgument
+
+stampArgumentValue, as a read of every enclosing scope keyed by the
+value: a step that took the later client from the stamp reruns when the
+stamp names another, though neither tree moved.
+================
+*/
+export function stampedArgument( variant, name ) {
+	const value = stampArgumentValue( variant, name );
+	noteStampRead( `${path.resolve( variant )}${STAMP_ARGUMENT_SEPARATOR}${name}` );
+	return value;
+}
+
+/*
+================
+variantContentGeneration
+
+What the variant build at variant last laid, as one string: the digest
+of the content index its producer committed (variant_settle.py, one
+digest per folder of every file's size and sha256), so it moves with
+what the tree holds and not with the producer's code or settings. A
+commit the producer did not finish (its pending marker) or a build with
+no index falls back to the stamp's digest, and no stamp is
+ABSENT_GENERATION. The kinds carry a prefix, so the first finished
+index after a fallback moves the generation once instead of latching.
+Its reads are tracked on purpose: they are the generation.
+================
+*/
+export function variantContentGeneration( variant ) {
+	const ledger = path.join( stateRootOf( variant ), VARIANT_LEDGER_FOLDER );
+	const index = readOrNull( path.join( ledger, VARIANT_INDEX ) );
+	if ( index !== null && !existsSync( path.join( ledger, VARIANT_PENDING ) ) ) {
+		return INDEX_GENERATION + sha256Hex( index );
+	}
+	const stamp = readOrNull( variantStampPath( variant ) );
+	return stamp === null ? ABSENT_GENERATION : STAMP_GENERATION + sha256Hex( stamp );
+}
+
+/*
+================
+readOrNull
+
+A file's bytes, or null when it is absent.
+================
+*/
+function readOrNull( file ) {
+	try {
+		return readFileSync( file );
+	} catch ( error ) {
+		if ( error?.code === "ENOENT" ) return null;
+		throw error;
+	}
+}
+
+/*
+================
 producedTreeLines
 
 A produced tree's lines from the index its producer committed
@@ -286,9 +396,9 @@ SRO_VERIFY_VARIANT_TREE=1).
 export async function producedTreeLines( root ) {
 	const variant = path.dirname( root.absolutePath );
 	const state = stateRootOf( variant );
-	let stampFormat, index;
+	let index;
 	try {
-		stampFormat = JSON.parse( await readFile( variantStampPath( variant ), "utf8" ) ).format;
+		if ( readVariantStamp( variant ) === null ) return null;
 		const document = JSON.parse(
 			await readFile( path.join( state, VARIANT_LEDGER_FOLDER, VARIANT_INDEX ), "utf8" )
 		);
@@ -297,7 +407,6 @@ export async function producedTreeLines( root ) {
 	} catch {
 		return null;
 	}
-	if ( stampFormat !== VARIANT_STAMP_FORMAT ) return null;
 	// A commit the producer did not finish: its shards may be ahead of the
 	// index, so the index does not describe the tree.
 	const pending = path.join( state, VARIANT_LEDGER_FOLDER, VARIANT_PENDING );
