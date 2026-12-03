@@ -140,6 +140,15 @@ test("32-bit layouts ship as BGRA, X8R8G8B8 made opaque, at any size", () => {
 	assert.deepEqual( clientPixels( Buffer.concat( [ xrgb, pixels32( [ 0x00102030 ] ) ] ) ).rgba, [ 16, 32, 48, 255 ] );
 });
 
+test("red-low 32-bit layouts (the avatars input's) ship as the same BGRA", () => {
+	const abgr = ddsHeader( { width: 2, height: 1, masks: [ 32, 0xff, 0xff00, 0xff0000, 0xff000000 ] } );
+	const image = Buffer.concat( [ abgr, pixels32( [ 0x80302010, 0x00605040 ] ) ] );
+	assert.equal( nativeTextureSurface( image ).code, D3DFMT_A8R8G8B8 );
+	assert.deepEqual( clientPixels( image ).rgba, [ 16, 32, 48, 128, 64, 80, 96, 0 ] );
+	const xbgr = ddsHeader( { width: 1, height: 1, masks: [ 32, 0xff, 0xff00, 0xff0000, 0 ] } );
+	assert.deepEqual( clientPixels( Buffer.concat( [ xbgr, pixels32( [ 0x00302010 ] ) ] ) ).rgba, [ 16, 32, 48, 255 ] );
+});
+
 test("a format no rule reads is refused by name", () => {
 	const dxt4 = Buffer.concat( [ ddsHeader( { width: 4, height: 4, fourcc: "DXT4" } ), Buffer.from( BC2_BLOCK ) ] );
 	assert.throws( () => nativeTextureSurface( dxt4, "a.ddj" ), /a\.ddj has block format DXT4/ );

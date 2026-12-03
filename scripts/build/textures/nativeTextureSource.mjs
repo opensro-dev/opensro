@@ -69,6 +69,11 @@ const BLOCK_FORMATS = new Map( [
 const PACKED_FORMATS = new Map( [
 	[ "32:ff0000:ff00:ff:ff000000", { name: "A8R8G8B8", bits: 32, alpha: true } ],
 	[ "32:ff0000:ff00:ff:0", { name: "X8R8G8B8", bits: 32, alpha: false } ],
+	// Red in the low byte: none of the retail client's images, but 22
+	// mall avatar images of the avatars input (census of a variant tree,
+	// 2026-12-03). The channels are read by mask, so the row is the rule.
+	[ "32:ff:ff00:ff0000:ff000000", { name: "A8B8G8R8", bits: 32, alpha: true } ],
+	[ "32:ff:ff00:ff0000:0", { name: "X8B8G8R8", bits: 32, alpha: false } ],
 	[ "16:7c00:3e0:1f:8000", { name: "A1R5G5B5", bits: 16, alpha: true } ],
 	[ "16:7c00:3e0:1f:0", { name: "X1R5G5B5", bits: 16, alpha: false } ],
 	[ "16:f800:7e0:1f:0", { name: "R5G6B5", bits: 16, alpha: false } ],

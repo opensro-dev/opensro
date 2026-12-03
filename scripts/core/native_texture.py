@@ -83,6 +83,10 @@ BLOCK_FORMATS = {
 PACKED_FORMATS = {
 	(32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000): "A8R8G8B8",
 	(32, 0xFF0000, 0xFF00, 0xFF, 0): "X8R8G8B8",
+	# Red in the low byte: 22 mall avatar images of the avatars input
+	# (nativeTextureSource.mjs PACKED_FORMATS, the same rows).
+	(32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000): "A8B8G8R8",
+	(32, 0xFF, 0xFF00, 0xFF0000, 0): "X8B8G8R8",
 	(16, 0x7C00, 0x3E0, 0x1F, 0x8000): "A1R5G5B5",
 	(16, 0x7C00, 0x3E0, 0x1F, 0): "X1R5G5B5",
 	(16, 0xF800, 0x7E0, 0x1F, 0): "R5G6B5",
