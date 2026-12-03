@@ -824,6 +824,10 @@ the bundle, stored once.
 async function generateRegion( sector, region, run ) {
 	const { regionId, outputPath, signature, regionShared, inputDigest } = region;
 	const { bytes, fields } = await run.generate( sector );
+	// Generation publishes the region's terrain tiles; on a worker thread its
+	// claims stay in that thread's ledger, so this thread publishes and claims
+	// them (a no-op job when the generation ran here).
+	await copyReferencedTerrainTileImages( fields.tiles );
 	const outputSha256 = await storeBundleBlob( run.recordsRoot, bytes );
 	// The whole build runs under the publication lock, so
 	// materialize, verify, stat and commit cannot interleave with

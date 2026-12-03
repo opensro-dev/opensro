@@ -8,7 +8,9 @@ so --jobs=16 kept one core busy (34% CPU on 16 cores, 2026-12-03): the
 bundle is JavaScript work. generateOutdoorRegionBundle is a pure function
 of a sector and the shared region context (it holds no record, claim or
 lock), so each worker gets the context once and generates regions; the
-main thread keeps storing, verifying and committing them.
+main thread keeps storing, verifying and committing them. Its one side
+effect, publishing the region's terrain tiles, is claimed in a worker's
+own ledger: generateRegion publishes them again on the main thread.
 
 The workers read the default build game tree, which each one builds from
 the same paths. A build that swapped the tree in (a test, through
