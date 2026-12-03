@@ -41,7 +41,11 @@ EXTRA_CODEPOINTS = (
 # alphabets. Coverage is a separate packing batch: existing ASCII and authored
 # punctuation must keep their pixel coordinates in every font and style.
 LATIN_CODEPOINTS = range(0xA0, 0x180)
-COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS)
+# The Dimension Hole grade stars (U+2605, UIIT_STT_GOD_CLASS_1..4 in the later
+# client's text, #5028). Its own batch for the same reason: no earlier glyph
+# moves.
+STAR_CODEPOINTS = (0x2605,)
+COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS, STAR_CODEPOINTS)
 FONT_RECORDS = (
 	{"fontIndex": 0, "role": "ui-default", "recordHeight": 9},
 	{"fontIndex": 1, "role": "ui-small", "recordHeight": 8},
