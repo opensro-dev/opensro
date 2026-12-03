@@ -78,15 +78,16 @@ const (
 	// NpcTalkImplementedFlags is the subset whose request -> authority ->
 	// response lifecycle exists in this port; a row the client would draw
 	// for any other bit could only be refused. Bits without a row (repair,
-	// stable, thief buy, general) carry nothing to refuse. Still closed:
-	// gate pulleys, whose u16 tail the select answer does not write.
+	// stable, thief buy, general) carry nothing to refuse. The gate pulley
+	// is implemented: the select answer writes its u16 gate-state tail
+	// after the word (action/select.go), as the client reads it.
 	NpcTalkImplementedFlags uint32 = NpcTalkFlagShop | NpcTalkFlagTalk | NpcTalkFlagStorage |
 		NpcTalkFlagRepair | NpcTalkFlagRecallPoint | NpcTalkFlagTeleport | NpcTalkFlagResurrectPoint | NpcTalkFlagWithdrawSkill | NpcTalkFlagStable |
 		NpcTalkFlagSpecialTrade | NpcTalkFlagThiefBuy | NpcTalkFlagGeneral | NpcTalkFlagGachaMachine | NpcTalkFlagGachaOperator |
 		NpcTalkFlagJobTrader | NpcTalkFlagJobThief | NpcTalkFlagJobHunter | NpcTalkFlagReverseReturn |
 		NpcTalkFlagGuild | NpcTalkFlagMagicOption | NpcTalkFlagFortressOfficial |
 		NpcTalkFlagFortressAide | NpcTalkFlagFortressManager | NpcTalkFlagFortressSmith |
-		NpcTalkFlagFortressTrainer
+		NpcTalkFlagFortressTrainer | NpcTalkFlagGatePulley
 )
 
 // npcGachaMachines are the NPCs the reference data binds a Magic POP to

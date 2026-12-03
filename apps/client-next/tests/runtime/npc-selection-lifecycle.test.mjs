@@ -475,6 +475,53 @@ test("close and release barrier retire a conversation before the same NPC opens 
 	}
 });
 
+test("a gate pulley grant seeds the operate latch and the operate command flips it", () => {
+	// 764E82: the pulley bit's grant ends with the gate's state word,
+	// seeded into the talk latch; a pulley command latches the state it
+	// sends (5D8E45), so the next row offers the opposite action.
+	const f = fixture();
+	try {
+		f.select();
+		const grant = Buffer.alloc( 13 );
+		grant[0] = 1;
+		grant.writeUInt32LE( NPC_GID, 1 );
+		grant.writeUInt32LE( 0x40000000, 6 );
+		grant.writeUInt16LE( 0, 11 );
+		f.game.receive( { opcode: SELECT_RESULT, payload: grant }, 1 );
+		let state = f.snapshot();
+		assert.equal( state.npcConversation.phase, "menu" );
+		assert.equal( state.targetGateState, 0 );
+		f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2 );
+		const frame = f.sent.find( row => row.opcode === 0x71e1 );
+		assert.deepEqual(
+			[ ...defined( frame, "the 0x71E1 frame" ).payload ],
+			[ 7, 0, 0, 0, 0x15, 1, 0, 0, 0, 2, 0 ],
+			"target, action 0x15, fortress, requested state 2"
+		);
+		assert.equal( f.snapshot().targetGateState, 2 );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("a gate pulley request names the granted pulley and nothing else", () => {
+	// The operate command exists only on the selected pulley: another
+	// NPC's word (no pulley bit) refuses it before any frame is sent.
+	const f = fixture();
+	try {
+		f.select();
+		f.grant( NPC_GID, 3 );
+		assert.equal( f.snapshot().targetGateState, undefined );
+		assert.throws(
+			() => f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2 ),
+			/Select a fortress gate pulley/
+		);
+		assert.equal( f.sent.some( row => row.opcode === 0x71e1 ), false );
+	} finally {
+		f.game.dispose();
+	}
+});
+
 test("failed target switch preserves the existing menu and a successful switch retires it", () => {
 	const f = fixture();
 	try {

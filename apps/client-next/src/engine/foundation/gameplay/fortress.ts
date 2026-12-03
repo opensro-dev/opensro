@@ -65,6 +65,25 @@ export const FORTRESS_REQUEST_ALLY = 1;
 // 754A40 shows an official refusal as native notice category 0x1E.
 export const FORTRESS_NOTICE_CATEGORY = 0x1e;
 
+// The gate pulley's talk-word bit (option 0x1F): 5D8FF0 appends action
+// 0x35 for it, and the select grant ends with the gate's state word
+// (764E82) that the operate row offers from.
+export const FORTRESS_GATE_PULLEY_CAPABILITY = 0x40000000;
+
+/*
+================
+fortressGateOperator
+
+5D7AD0 case 0x35 draws the pulley row in the ordinary color only when
+GuildMember_IsFortressRole1/2/4 (827DB0, 827DE0, 827E10) answers, and
+5D8E45 sends only then: the commander, sub-commander or battle
+commander of the holding guild.
+================
+*/
+export function fortressGateOperator( role: number ): boolean {
+	return role === FORTRESS_ROLE_COMMANDER || role === ROLE_SUB_COMMANDER || role === ROLE_BATTLE_COMMANDER;
+}
+
 /*
 ================
 FortressRow

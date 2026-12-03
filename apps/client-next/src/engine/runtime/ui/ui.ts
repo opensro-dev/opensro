@@ -868,7 +868,12 @@ import { createMessageScroll } from "./hud/scroll";
 import { createHudMessages } from "./hud/messages";
 import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
 import { fortressTargetKind } from "@/engine/foundation/ui/target-status";
-import { fortressActive, fortressDeleteAction } from "@/engine/foundation/gameplay/fortress";
+import {
+	fortressActive,
+	fortressDeleteAction,
+	fortressGateOperator,
+	FORTRESS_GATE_PULLEY_CAPABILITY
+} from "@/engine/foundation/gameplay/fortress";
 import {
 	loadingPresentation,
 	type LoadingPresentation,
@@ -7048,6 +7053,21 @@ export function createUi( ports: UiPorts ) {
 			if ( conversation && conversation.phase === "menu" ) {
 				fortressWarHud.request( conversation.gid );
 				sendGameplay( { kind: "fortress-war-status", gid: conversation.gid } );
+			}
+		} else if ( id.startsWith( "npc-gate-pulley:" ) ) {
+			// 5D8E45 (action 0x35): roles 1, 2 and 4 send the row's state
+			// as 0x71E1 action 0x15; anyone else's click sends nothing.
+			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
+			if (
+				conversation?.phase === "menu" && staff.fortress !== undefined &&
+				fortressGateOperator( staff.member?.role ?? 0 )
+			) {
+				sendGameplay( {
+					kind: "fortress-gate",
+					gid: conversation.gid,
+					fortress: staff.fortress,
+					state: Number( id.slice( "npc-gate-pulley:".length ) )
+				} );
 			}
 		} else if ( id === "fortress-war-close" ) {
 			setPanel( "" );
@@ -19101,6 +19121,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
 						canFortressSmith: !!(capabilities & 0x2000000),
 						canFortressTrainer: !!(capabilities & 0x4000000),
+						// 5D7AD0 case 0x35: the pulley row belongs to the
+						// holding guild; its latch rides the select grant.
+						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
+								fortressStaffView().holder ?
+							{
+								state: game.targetGateState ?? 0,
+								allowed: fortressGateOperator( fortressStaffView().member?.role ?? 0 )
+							} :
+							undefined,
 						// 5D7870: the outcome page offers only the collect row (0x25),
 						// and only for a reward above zero.
 						guildSoldierRows: outcomePage ?

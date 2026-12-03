@@ -202,6 +202,7 @@ import {
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
+	FORTRESS_GATE_PULLEY_CAPABILITY,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
@@ -3654,6 +3655,26 @@ state here before a command can claim a native wire conversation.
 							command.request
 						)
 				);
+			}
+			if ( command.kind === "fortress-gate" ) {
+				// 5D8E45: the pulley row exists only on the selected gate
+				// pulley (capability 0x40000000); the window's role test
+				// stays in the HUD. The click latches the requested state.
+				const target = targeting.state();
+				if (
+					!localGid || target.target !== command.gid ||
+					!((target.targetCapabilities ?? 0) & FORTRESS_GATE_PULLEY_CAPABILITY)
+				) throw Error( "Select a fortress gate pulley" );
+				const frame = sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: 0x15,
+						fortress: command.fortress,
+						word: command.state
+					} )
+				);
+				targeting.noteGateRequest( command.state );
+				return frame;
 			}
 			if ( command.kind === "storage-open" ) {
 				const target = targeting.state();
