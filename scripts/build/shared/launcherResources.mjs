@@ -1,24 +1,30 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): launcher cluster -
-// refresources/reflinkurl manifest, skin definitions and the PNG copy pass.
+/*
+===========================================================================
+
+launcherResources.mjs - the launcher cluster: the refresources/reflinkurl
+manifest (game files), skin definitions and the converted PNG copy pass
+
+===========================================================================
+*/
 import { copyIntoPublicTree } from "./publicWrite.mjs";
 import path from "node:path";
 
 import {
 	exists,
-	extractedRoot,
 	gameRoot,
 	imagePublicRoot,
 	imageSourceRoot,
 	listFiles,
 	publicRoot,
-	readText,
+	readGameText,
 	stripQuotes,
-	toGameRelative,
+	MEDIA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
 
-const launcherRefResourcesPath = path.join( extractedRoot, "Media_extracted", "launcher", "refresources.txt" );
-const launcherRefLinkUrlPath = path.join( extractedRoot, "Media_extracted", "launcher", "reflinkurl.txt" );
+// The launcher's tables, as game paths.
+const launcherRefResourcesPath = `${MEDIA_FOLDER}/launcher/refresources.txt`;
+const launcherRefLinkUrlPath = `${MEDIA_FOLDER}/launcher/reflinkurl.txt`;
 const launcherSkinDefinitions = [
 	{
 		id: "global-1",
@@ -64,8 +70,8 @@ export async function buildLauncherResources( textCatalog ) {
 async function buildLauncherManifest( textCatalog ) {
 	const rectsById = {};
 	const linksById = {};
-	const resourcesRaw = await readText( launcherRefResourcesPath );
-	const linksRaw = await readText( launcherRefLinkUrlPath );
+	const resourcesRaw = await readGameText( launcherRefResourcesPath );
+	const linksRaw = await readGameText( launcherRefLinkUrlPath );
 
 	for ( const line of resourcesRaw.split( /\r?\n/ ) ) {
 		const parsed = parseLauncherRecord( line, 5 );
@@ -99,8 +105,8 @@ async function buildLauncherManifest( textCatalog ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( launcherRefResourcesPath ),
-		linksSourcePath: toGameRelative( launcherRefLinkUrlPath ),
+		sourcePath: launcherRefResourcesPath,
+		linksSourcePath: launcherRefLinkUrlPath,
 		skinRoot: "/assets/images/Media_extracted/launcher",
 		europeSkinRoot: "/assets/images/Media_extracted/launcher_europe",
 		skins: launcherSkinDefinitions,
@@ -122,7 +128,7 @@ function buildLauncherVersionInfo() {
 		value: workspaceVersion,
 		source: workspaceVersion ? "workspace-folder" : "unknown",
 		formatStringSource: "Silkroad.exe:ver %.3f",
-		encodedVersionSourcePath: "Media_extracted/SV.T"
+		encodedVersionSourcePath: `${MEDIA_FOLDER}/SV.T`
 	};
 }
 

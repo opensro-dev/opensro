@@ -17,13 +17,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
 import {
-	readText,
-	textDataDir,
+	readGameText,
+	TEXTDATA_FOLDER,
 	imageSourceRoot,
 	imagePublicRoot
 } from "../../../../scripts/build/shared/resourceIo.mjs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
 ================
@@ -48,7 +48,7 @@ test("guide publication discovers inline images and preserves converted retail p
 		[ "interface/guide/gd_start.ddj" ]
 	);
 	assert.throws( () => collectGuideImageReferences( '<img src="interface/../secret.ddj">' ) );
-	const references = collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) );
+	const references = collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) );
 	assert.ok( references.includes( "interface/guide/gd_start.ddj" ) );
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
@@ -124,7 +124,7 @@ test("automatic guide scan preserves native precedence and novice-region edges",
 });
 test("published event articles parse without dropping native images, colors or emphasis", async () => {
 	const data = await readPublishedAssetJson( "/assets/data/event-guide-catalog.json" );
-	const nativeQuest = readLocalizedTextDataRowsSync( path.join( textDataDir, "texthelp.txt" ) ).find( row =>
+	const nativeQuest = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/texthelp.txt` ).find( row =>
 		row[1] === "SRO_GGW_EVE_QUEST"
 	);
 	assert.equal( nativeQuest?.[8], "", "the extracted English quest article is authored empty" );

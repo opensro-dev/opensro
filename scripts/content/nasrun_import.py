@@ -60,6 +60,8 @@ from avatars import mall_avatar_import as avatars
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
+from content import variant_tables
+from core import game_tree
 from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
@@ -67,7 +69,7 @@ from core import build_env
 FLAG = "SRO_NASRUN"
 MARKER = ".opensro-nasrun.json"
 ITEM_SHARD = "itemdata_190001.txt"
-TEXT_ROOT = shared.TEXT_ROOT
+ITEM_MANIFEST = "itemdata.txt"
 NAME_TABLE = "textdataname.txt"
 # The VSRO text tables that carry item names (mall_avatar_import reads
 # the same three).
@@ -173,36 +175,14 @@ def select_rows(later_rows):
 
 
 # ================
-# strip_texts
-#
-# Drops the name-table rows a previous on build added, by key. Every
-# other line keeps its own ending: the shipped table mixes CRLF and LF
-# rows, and the off build must give back the table's exact bytes.
-# ================
-def strip_texts(path, keys):
-	if not keys or not path.exists():
-		return
-	lines = tables.decode_table(path.read_bytes()).lstrip("\ufeff").splitlines(keepends=True)
-	kept = [line for line in lines if not (len(line.split("\t")) > 1 and line.split("\t")[1] in keys)]
-	if len(kept) != len(lines):
-		write_atomically(path, b"\xff\xfe" + "".join(kept).encode("utf-16-le"))
-
-
-# ================
 # remove_import
 #
 # The off path: the shard, its manifest line, the texts the marker
 # records and the marker.
 # ================
-def remove_import(output, prior, marker, shard, manifest):
-	strip_texts(safe_target(output / TEXT_ROOT, NAME_TABLE), set(prior.get("texts", [])))
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
+def remove_import(variant, prior, marker):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.remove_shard(variant, ITEM_MANIFEST, ITEM_SHARD)
 	marker.unlink(missing_ok=True)
 
 
@@ -220,56 +200,62 @@ def add_nasrun(vsro_root, native, output):
 		raise ValueError("Nasrun output must be separate from the native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, ITEM_SHARD)
-	manifest = safe_target(text_root, "itemdata.txt")
-	if not flag_enabled():
-		remove_import(output, prior, marker, shard, manifest)
-		return {"enabled": False}
-	if not avatars.source_present(vsro_root, avatars.VSRO_SOURCE):
-		remove_import(output, prior, marker, shard, manifest)
-		return {"enabled": False, "skipped": "no VSRO client found"}
+	with game_tree.variant_tree(native, output) as variant:
+		if not flag_enabled():
+			remove_import(variant, prior, marker)
+			return {"enabled": False}
+		if not avatars.source_present(vsro_root, avatars.VSRO_SOURCE):
+			remove_import(variant, prior, marker)
+			return {"enabled": False, "skipped": "no VSRO client found"}
+		return stage_items(variant, vsro_root, marker, prior)
+
+
+# ================
+# staged_item
+#
+# One admitted row under its identity, bound when its type is.
+# ================
+def staged_item(row, identity):
+	converted = list(row)
+	converted[items.IDENTITY] = str(identity)
+	converted[items.PLACEHOLDER_NAME] = items.UNUSED
+	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] in BOUND_TYPES:
+		for column in (CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP):
+			converted[column] = "0"
+	return converted
+
+
+# ================
+# stage_items
+#
+# The on path: the admitted rows in their shard, their name texts, their
+# resources and the manifest line.
+# ================
+def stage_items(variant, vsro_root, marker, prior):
 	# A rebuild starts from the tables without this import's own rows.
-	strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
-
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
-
 		rows = select_rows(shared.read_item_tables(read_later))
 		codes = [row[items.CODENAME] for row in rows]
-		shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "Nasrun row")
+		shared.refuse_standing_items(variant, ITEM_SHARD, codes, "Nasrun row")
 		# Identities stand above every object row of the tree, items and
 		# characters alike (#3994).
-		occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
-		staged = []
-		for row in rows:
-			converted = list(row)
-			converted[items.IDENTITY] = str(allocated[row[items.CODENAME]])
-			converted[items.PLACEHOLDER_NAME] = items.UNUSED
-			if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] in BOUND_TYPES:
-				for column in (CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP):
-					converted[column] = "0"
-			staged.append(converted)
+		staged = [staged_item(row, allocated[row[items.CODENAME]]) for row in rows]
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
-		name_path = safe_target(text_root, NAME_TABLE)
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
+		base_names = variant.read(variant_tables.text_path(NAME_TABLE))
 		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged)
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
-		assets = shared.copy_asset_closure(staged, native, output, archives, worn=False)
+		assets = shared.copy_asset_closure(staged, variant, archives, worn=False)
 	staged.sort(key=lambda row: int(row[items.IDENTITY]))
-	write_atomically(shard, cap110.encode_rows(staged))
-	write_atomically(name_path, merged_names)
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD] + [ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+	variant.write(variant_tables.text_path(ITEM_SHARD), variant_tables.encode_rows(staged))
+	variant.write(variant_tables.text_path(NAME_TABLE), merged_names)
+	variant_tables.list_shard_last(variant, ITEM_MANIFEST, ITEM_SHARD)
 	summary = {
 		"enabled": True, "format": "opensro-nasrun-v1", "portOnly": True, "source": "vsro",
 		"laterArchiveHashes": identities,
@@ -357,21 +343,17 @@ def select_skill_rows(later_rows):
 # The skill pass's off path: its shard, its manifest line, the texts its
 # marker records and the marker.
 # ================
-def remove_skills(output, prior, marker, shard, manifest):
-	strip_texts(safe_target(output / TEXT_ROOT, NAME_TABLE), set(prior.get("texts", [])))
-	if shard.exists():
-		shard.unlink()
-	safe_target(output / TEXT_ROOT, VISUAL_CHANGE_TABLE).unlink(missing_ok=True)
-	shutil.rmtree(safe_target(output, LATER_BSR_DIR), ignore_errors=True)
-	effect_path = safe_target(output / TEXT_ROOT, SKILL_EFFECT_TABLE)
-	if effect_path.exists() and prior.get("effectKeys"):
-		text, _ = merge_skill_effects(tables.decode_table(effect_path.read_bytes()), "", set(), set(prior["effectKeys"]))
-		write_atomically(effect_path, b"\xff\xfe" + text.lstrip("\ufeff").encode("utf-16-le"))
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != SKILL_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
+def remove_skills(variant, prior, marker):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	for table in (SKILL_SHARD, VISUAL_CHANGE_TABLE):
+		if variant.laid_file(variant_tables.text_path(table)) is not None:
+			variant.remove(variant_tables.text_path(table))
+	shutil.rmtree(safe_target(variant.root, LATER_BSR_DIR), ignore_errors=True)
+	effect_path = variant_tables.text_path(SKILL_EFFECT_TABLE)
+	if variant.laid_file(effect_path) is not None and prior.get("effectKeys"):
+		text, _ = merge_skill_effects(tables.decode_table(variant.read(effect_path)), "", set(), set(prior["effectKeys"]))
+		variant.write(effect_path, variant_tables.UTF16_MARK + text.lstrip(variant_tables.BYTE_ORDER_MARK).encode("utf-16-le"))
+	variant_tables.unlist_shard(variant, SKILL_MANIFEST, SKILL_SHARD)
 	marker.unlink(missing_ok=True)
 
 
@@ -547,153 +529,186 @@ TRANSFORM_EFFECT_PATH = re.compile(rb"system[\\/]avatar_nasrun[ -~]+?\.efp", re.
 # later_bodies
 #
 # The later client's character BSRs that author the transformation sets,
-# for the bodies the tree has: {archive path: bytes}, and the Nasrun clips
-# and state-bound effects they play, as (archive, path) pairs. The builds
-# take only those sets from them (laterAnimationSets.mjs); every other
-# clip they name is the body's own.
+# for the bodies the variant has: {archive path: bytes}, and the Nasrun
+# clips and state-bound effects they play, as (archive, path) pairs. The
+# builds take only those sets from them (laterAnimationSets.mjs); every
+# other clip they name is the body's own.
 # ================
-def later_bodies(data, index, trees):
+def later_bodies(data, index, variant):
 	bodies, clips = {}, set()
 	for key, entry in index.items():
 		if not key.endswith(".bsr") or not key.startswith(LATER_BODY_ROOT):
 			continue
 		body = bytes(sro_pk2.payload(data, entry))
-		if TRANSFORM_SETS[0].encode() not in body:
-			continue
-		if not any((tree / shared.FOLDERS["Data"] / key).is_file() for tree in trees):
+		if TRANSFORM_SETS[0].encode() not in body or not variant.exists(f"Data/{key}"):
 			continue
 		bodies[key] = body
-		for match in BAN_PATH.findall(body):
-			clip = shared.normalized_path(match.decode("ascii"))
-			if clip.startswith(TRANSFORM_CLIP_ROOT):
-				clips.add(("Data", clip))
-		# The state-bound auras of those sets (ModDataParticle), keep03.
-		for match in TRANSFORM_EFFECT_PATH.findall(body):
-			clips.add(("Particles", shared.normalized_path(match.decode("ascii"))))
+		clips |= body_clips(body)
 	return bodies, clips
 
 
+# ================
+# body_clips
+#
+# The Nasrun clips one body plays and the state-bound auras of its sets
+# (ModDataParticle, keep03), as (archive, path) pairs.
+# ================
+def body_clips(body):
+	clips = set()
+	for match in BAN_PATH.findall(body):
+		clip = shared.normalized_path(match.decode("ascii"))
+		if clip.startswith(TRANSFORM_CLIP_ROOT):
+			clips.add(("Data", clip))
+	for match in TRANSFORM_EFFECT_PATH.findall(body):
+		clips.add(("Particles", shared.normalized_path(match.decode("ascii"))))
+	return clips
+
+
+# ================
+# add_nasrun_skills
+#
+# The skills a worn Spirit lends: their rows in their shard under
+# marker-kept ids, their texts, cast effects, costume rows, the later
+# bodies that author the transformation and every resource they name,
+# or (switch off, or no VSRO client) reap a previous import.
+# ================
 def add_nasrun_skills(vsro_root, native, output):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("Nasrun output must be separate from the native extraction")
 	marker = output / SKILL_MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, SKILL_SHARD)
-	manifest = safe_target(text_root, SKILL_MANIFEST)
-	if not flag_enabled():
-		remove_skills(output, prior, marker, shard, manifest)
-		return {"enabled": False}
-	if not avatars.source_present(vsro_root, avatars.VSRO_SOURCE):
-		remove_skills(output, prior, marker, shard, manifest)
-		return {"enabled": False, "skipped": "no VSRO client found"}
-	strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
+	with game_tree.variant_tree(native, output) as variant:
+		if not flag_enabled():
+			remove_skills(variant, prior, marker)
+			return {"enabled": False}
+		if not avatars.source_present(vsro_root, avatars.VSRO_SOURCE):
+			remove_skills(variant, prior, marker)
+			return {"enabled": False, "skipped": "no VSRO client found"}
+		return stage_skills(variant, vsro_root, marker, prior)
+
+
+# ================
+# occupied_skills
+#
+# The skill ids of the variant's tables, less this import's shard: ids
+# stand above every skill of the native tables and of each shard an
+# earlier pass wrote. A lent skill already standing there refuses.
+# ================
+def occupied_skills(variant):
+	occupied = set()
+	for row in later_tables.Archive.game(variant).rows(SKILL_MANIFEST, excluding=(SKILL_SHARD,)):
+		if len(row) <= SKILL_CODENAME or not row[SKILL_ID].strip().isdigit():
+			continue
+		occupied.add(int(row[SKILL_ID]))
+		if row[SKILL_CODENAME] in SKILL_CODES:
+			raise ValueError(f"Nasrun skill {row[SKILL_CODENAME]} already stands in the skill tables")
+	return occupied
+
+
+# ================
+# staged_skill
+#
+# One lent skill under its id, with the later official tables' overrides.
+# ================
+def staged_skill(row, identity):
+	converted = list(row)
+	converted[SKILL_ID] = str(identity)
+	for column, value in SKILL_OVERRIDES.get(row[SKILL_CODENAME], {}).items():
+		converted[column] = value
+	return converted
+
+
+# ================
+# visual_change_rows
+#
+# The lent skills' costume rows (#4407).
+# ================
+def visual_change_rows(read_later):
+	visual_table = read_later.rows(VISUAL_CHANGE_TABLE) if read_later.has(VISUAL_CHANGE_TABLE) else []
+	return [row for row in visual_table
+		if len(row) > VC_BSR_F and row[VC_SERVICE].strip() == "1" and row[VC_SKILL].strip() in SKILL_CODES]
+
+
+# ================
+# skill_seeds
+#
+# The resources the lent skills name before their effects: their icons,
+# the worn, awake Spirit's icon edge (#4384: the later clients animate it
+# over the Spirit's avatar socket, item-slot-effects.ts) and the BSRs
+# their costume rows name.
+# ================
+def skill_seeds(staged, visual_rows):
+	seeds = {("Media", "icon/" + shared.normalized_path(row[SKILL_ICON])) for row in staged}
+	seeds.add(("Media", SPIRIT_EDGE_SHEET))
+	for row in visual_rows:
+		seeds |= {("Data", shared.normalized_path(row[column])) for column in (VC_BSR_M, VC_BSR_F)}
+	return seeds
+
+
+# ================
+# merged_names
+#
+# The variant's name table with the lent skills' names and descriptions,
+# the texts it already had, and the descriptions the later client lacks.
+# A missing name refuses.
+# ================
+def merged_names(variant, read_later, staged):
+	symbols = {row[column] for row in staged for column in (SKILL_NAME_KEY, SKILL_DESCRIPTION_KEY)} - set(SKILL_UNUSED)
+	later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
+	base_names = variant.read(variant_tables.text_path(NAME_TABLE))
+	merged, absent = items.merge_texts(base_names, later_texts, [], extra=sorted(symbols))
+	known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
+	after = {row[1] for row in tables.table_rows(merged) if len(row) > 1}
+	missing_names = {row[SKILL_NAME_KEY] for row in staged} - after
+	if missing_names:
+		raise ValueError(f"missing Nasrun skill names: {sorted(missing_names)}")
+	return merged, absent, sorted(after - known)
+
+
+# ================
+# stage_skills
+#
+# The on path; see add_nasrun_skills.
+# ================
+def stage_skills(variant, vsro_root, marker, prior):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
-
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
-
 		rows = select_skill_rows(skill_tables.client_skill_rows(read_later))
-		# Ids stand above every skill of the native tables and of each
-		# shard an earlier pass wrote into the output.
-		occupied = set()
-		tree = later_tables.Archive.overlay(native / TEXT_ROOT, text_root)
-		for row in tree.rows("skilldata.txt", excluding=(SKILL_SHARD,)):
-			if len(row) > SKILL_CODENAME and row[SKILL_ID].strip().isdigit():
-				occupied.add(int(row[SKILL_ID]))
-				if row[SKILL_CODENAME] in SKILL_CODES:
-					raise ValueError(f"Nasrun skill {row[SKILL_CODENAME]} already stands in the skill tables")
-		allocated = published_ids.allocate(published_ids.SKILLS, occupied, list(SKILL_CODES), prior.get("skills", {}))
-		staged = []
-		for row in rows:
-			converted = list(row)
-			converted[SKILL_ID] = str(allocated[row[SKILL_CODENAME]])
-			for column, value in SKILL_OVERRIDES.get(row[SKILL_CODENAME], {}).items():
-				converted[column] = value
-			staged.append(converted)
-		symbols = {row[column] for row in staged for column in (SKILL_NAME_KEY, SKILL_DESCRIPTION_KEY)} - set(SKILL_UNUSED)
-		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
-		name_path = safe_target(text_root, NAME_TABLE)
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
-		merged_names, absent = items.merge_texts(base_names, later_texts, [], extra=sorted(symbols))
-		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
-		after = {row[1] for row in tables.table_rows(merged_names) if len(row) > 1}
-		missing_names = {row[SKILL_NAME_KEY] for row in staged} - after
-		if missing_names:
-			raise ValueError(f"missing Nasrun skill names: {sorted(missing_names)}")
-		icons = {("Media", "icon/" + shared.normalized_path(row[SKILL_ICON])) for row in staged}
-		# The worn, awake Spirit's icon edge (#4384): the later clients
-		# animate it over the Spirit's avatar socket (item-slot-effects.ts).
-		icons.add(("Media", SPIRIT_EDGE_SHEET))
-		# The lent skills' costume rows and the BSRs they name (#4407).
-		visual_table = read_later.rows(VISUAL_CHANGE_TABLE) if read_later.has(VISUAL_CHANGE_TABLE) else []
-		visual_rows = [row for row in visual_table
-			if len(row) > VC_BSR_F and row[VC_SERVICE].strip() == "1" and row[VC_SKILL].strip() in SKILL_CODES]
-		for row in visual_rows:
-			for column in (VC_BSR_M, VC_BSR_F):
-				icons.add(("Data", shared.normalized_path(row[column])))
-		# Their cast effects and costume auras, and the effect files they play.
-		effect_keys = set(SKILL_CODES) | {row[VC_AVATAR_EFFECT].strip() for row in visual_rows} - {"xxx", ""}
-		# The Spirits' presentation records (equip, unequip, wake, lapse).
-		spirits = {code for code, kind in ROWS if kind is WEARABLE_TYPE}
-		spirit_effects = item_effects(tables.decode_table(read_later(ITEM_EFFECT_TABLE)), spirits) 			if read_later.has(ITEM_EFFECT_TABLE) else {}
-		effect_keys |= {key for rows in spirit_effects.values() for key in rows.values()}
-		# A tree or a later client without the table (the unit fixtures)
-		# stages no effect rows.
-		effect_path = safe_target(text_root, SKILL_EFFECT_TABLE)
-		native_effects = native / TEXT_ROOT / SKILL_EFFECT_TABLE
-		tree_effects = effect_path.read_bytes() if effect_path.exists() else (
-			native_effects.read_bytes() if native_effects.exists() else None)
-		merged_effects, efps = None, []
-		if tree_effects is not None and read_later.has(SKILL_EFFECT_TABLE):
-			merged_effects, efps = merge_skill_effects(tables.decode_table(tree_effects),
-				tables.decode_table(read_later(SKILL_EFFECT_TABLE)), effect_keys, set(prior.get("effectKeys", [])))
-		icons.update(efps)
+		allocated = published_ids.allocate(published_ids.SKILLS, occupied_skills(variant), list(SKILL_CODES),
+			prior.get("skills", {}))
+		staged = [staged_skill(row, allocated[row[SKILL_CODENAME]]) for row in rows]
+		names, absent, added_texts = merged_names(variant, read_later, staged)
+		visual_rows = visual_change_rows(read_later)
+		seeds = skill_seeds(staged, visual_rows)
+		effects = skill_effect_rows(variant, read_later, visual_rows, prior)
+		seeds.update(effects["files"])
 		# The transformation's animation sets and clips.
 		bodies, clips = {}, set()
-		if merged_effects is not None and "Data" in archives:
+		if effects["merged"] is not None and "Data" in archives:
 			data, data_index = archives["Data"]
-			bodies, clips = later_bodies(data, data_index, (output, native))
-		icons.update(clips)
-		assets = shared.copy_resource_closure(icons, native, output, archives)
+			bodies, clips = later_bodies(data, data_index, variant)
+		seeds.update(clips)
+		assets = shared.copy_resource_closure(seeds, variant, archives)
 		# The costume's steady auras, its effect files now in the tree.
-		particles = (output / "Particles_extracted", native / "Particles_extracted")
 		worn, worn_refused = costume_effects(tables.decode_table(read_later(SKILL_EFFECT_TABLE)),
 			{row[VC_AVATAR_EFFECT].strip() for row in visual_rows},
-			lambda path: any((root / path).is_file() for root in particles)) if merged_effects is not None else ({}, [])
-	write_atomically(shard, cap110.encode_rows(staged))
-	if merged_effects is not None:
-		write_atomically(effect_path, b"\xff\xfe" + merged_effects.lstrip("\ufeff").encode("utf-16-le"))
-	visual_path = safe_target(text_root, VISUAL_CHANGE_TABLE)
-	if visual_rows:
-		write_atomically(visual_path, cap110.encode_rows(visual_rows))
-	else:
-		visual_path.unlink(missing_ok=True)
-	later_root = safe_target(output, LATER_BSR_DIR)
-	shutil.rmtree(later_root, ignore_errors=True)
-	for key, body in bodies.items():
-		target = safe_target(later_root, key)
-		target.parent.mkdir(parents=True, exist_ok=True)
-		write_atomically(target, body)
-	write_atomically(name_path, merged_names)
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / SKILL_MANIFEST).read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != SKILL_SHARD] + [SKILL_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+			lambda path: variant.exists(f"Particles/{path}")) if effects["merged"] is not None else ({}, [])
+	write_skills(variant, staged, effects["merged"], visual_rows, bodies)
+	variant.write(variant_tables.text_path(NAME_TABLE), names)
+	variant_tables.list_shard_last(variant, SKILL_MANIFEST, SKILL_SHARD)
 	summary = {
 		"enabled": True, "format": "opensro-nasrun-skills-v1", "portOnly": True, "source": "vsro",
 		"laterArchiveHashes": identities,
 		"skills": {row[SKILL_CODENAME]: int(row[SKILL_ID]) for row in staged},
-		"texts": sorted(after - known), "absentDescriptions": absent, "assets": assets,
+		"texts": added_texts, "absentDescriptions": absent, "assets": assets,
 		"visualChanges": len(visual_rows),
-		"effectKeys": sorted(effect_keys),
+		"effectKeys": sorted(effects["keys"]),
 		"costumeEffects": worn, "costumeEffectsRefused": worn_refused,
-		"itemEffects": spirit_effects,
+		"itemEffects": effects["items"],
 		"animationSources": {key: f"{LATER_BSR_DIR}/{key}" for key in sorted(bodies)},
 		"animationSets": list(TRANSFORM_SETS) if bodies else [],
 		"limits": [
@@ -703,3 +718,51 @@ def add_nasrun_skills(vsro_root, native, output):
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
+
+
+# ================
+# skill_effect_rows
+#
+# The lent skills' cast effects and costume auras, and the Spirits'
+# presentation records (equip, unequip, wake, lapse), merged into the
+# variant's skilleffect.txt: {"keys", "items", "merged" (the table's text,
+# or None when the variant or the later client lacks the table, as the
+# unit fixtures do), "files" (the effect files they play)}.
+# ================
+def skill_effect_rows(variant, read_later, visual_rows, prior):
+	keys = set(SKILL_CODES) | {row[VC_AVATAR_EFFECT].strip() for row in visual_rows} - {"xxx", ""}
+	spirits = {code for code, kind in ROWS if kind is WEARABLE_TYPE}
+	spirit_effects = item_effects(tables.decode_table(read_later(ITEM_EFFECT_TABLE)), spirits) \
+		if read_later.has(ITEM_EFFECT_TABLE) else {}
+	keys |= {key for rows in spirit_effects.values() for key in rows.values()}
+	effect_path = variant_tables.text_path(SKILL_EFFECT_TABLE)
+	merged, files = None, []
+	if variant.exists(effect_path) and read_later.has(SKILL_EFFECT_TABLE):
+		merged, files = merge_skill_effects(tables.decode_table(variant.read(effect_path)),
+			tables.decode_table(read_later(SKILL_EFFECT_TABLE)), keys, set(prior.get("effectKeys", [])))
+	return {"keys": keys, "items": spirit_effects, "merged": merged, "files": files}
+
+
+# ================
+# write_skills
+#
+# The shard, the merged effect table, the costume rows (or their removal)
+# and the later bodies, staged beside the tree (LATER_BSR_DIR, a record
+# of the variant's folder, not a game path).
+# ================
+def write_skills(variant, staged, merged_effects, visual_rows, bodies):
+	variant.write(variant_tables.text_path(SKILL_SHARD), variant_tables.encode_rows(staged))
+	if merged_effects is not None:
+		variant.write(variant_tables.text_path(SKILL_EFFECT_TABLE),
+			variant_tables.UTF16_MARK + merged_effects.lstrip(variant_tables.BYTE_ORDER_MARK).encode("utf-16-le"))
+	visual_path = variant_tables.text_path(VISUAL_CHANGE_TABLE)
+	if visual_rows:
+		variant.write(visual_path, variant_tables.encode_rows(visual_rows))
+	elif variant.laid_file(visual_path) is not None:
+		variant.remove(visual_path)
+	later_root = safe_target(variant.root, LATER_BSR_DIR)
+	shutil.rmtree(later_root, ignore_errors=True)
+	for key, body in bodies.items():
+		target = safe_target(later_root, key)
+		target.parent.mkdir(parents=True, exist_ok=True)
+		write_atomically(target, body)

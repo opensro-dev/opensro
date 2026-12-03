@@ -4,7 +4,8 @@
 pack_avatars.py - pack a newer client's exported avatars and pets into one archive
 
 Port-only, not native (owner ask #3254). Reads an already-extracted client
-export (tables and resources on disk, nothing executed) and writes the
+export (tables and resources on disk, nothing executed) against the
+native client's archives (read in place) and writes the
 single pinned archive mall_avatar_import.py reads when SRO_AVATARS_ZIP
 names it: the avatar item rows and their name texts under media/, and the
 resource files the native tree lacks under data/, media/ and particles/,
@@ -52,7 +53,8 @@ from content import pet_rows
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
-from core.sro_paths import EXTRACTED_ROOT, REPO_ROOT
+from core import game_tree
+from core.sro_paths import GAME_ARCHIVE_ROOT, REPO_ROOT
 from core import pin_file
 
 SHARD_NAME = importer.AVATARS_SOURCE["shard"]
@@ -151,15 +153,48 @@ def export_archives(root):
 
 
 # ================
-# native_files
+# NativeFiles
 #
-# The native tree as {archive: {path: file}} for resource reads.
+# The native client's archives, read in place, with every file's
+# normalized name per archive for the resource walks.
 # ================
-def native_files(native):
-	return {name: {
-		shared.normalized_path(path.relative_to(native / folder).as_posix()): path
-		for path in (native / folder).rglob("*") if path.is_file()
-	} for name, folder in shared.FOLDERS.items()}
+class NativeFiles:
+	def __init__(self, archive_root):
+		self.archive_root = Path(archive_root)
+		self.tree = game_tree.GameTree(self.archive_root)
+		self.paths = {name: {
+			shared.normalized_path(game_path.partition(game_tree.SEPARATOR)[2]): game_path
+			for game_path in self.tree.files(name)
+		} for name in shared.FOLDERS}
+
+	def names(self, archive):
+		return set(self.paths[archive])
+
+	def read(self, archive, name):
+		game_path = self.paths[archive].get(name)
+		return None if game_path is None else self.tree.read(game_path)
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *_):
+		self.tree.close()
+
+
+# ================
+# later_files
+#
+# The later files copy(variant) lays in a scratch variant over the
+# native archives, as {archive/path (archive lower case): bytes}: the
+# importer's own closure decides them, the packer only collects them.
+# ================
+def later_files(archive_root, copy):
+	with tempfile.TemporaryDirectory() as staging, game_tree.VariantTree(staging, archive_root) as variant:
+		records = copy(variant)
+		return {
+			f"{record['archive'].lower()}/{record['path']}": variant.read(f"{record['archive']}/{record['path']}")
+			for record in records if record["source"] == "later"
+		}
 
 
 # ================
@@ -168,9 +203,9 @@ def native_files(native):
 # One resource's bytes, native first as the build resolves it.
 # ================
 def read_resource(archives, natives, archive, name):
-	local = natives[archive].get(name)
+	local = natives.read(archive, name)
 	if local is not None:
-		return local.read_bytes()
+		return local
 	data, index = archives[archive]
 	entry = index.get(name)
 	return sro_pk2.payload(data, entry) if entry is not None else None
@@ -301,18 +336,18 @@ def closure_completeness(rows, archives, natives):
 	# copy does.
 	# ================
 	def resolve(archive, name):
-		local = natives[archive].get(name)
+		local = natives.read(archive, name)
 		if local is not None:
-			return name, local.read_bytes(), "native"
+			return name, local, "native"
 		data, index = archives[archive]
 		if archive == "Particles" and "/" not in name and name not in index:
-			matches = {path for path in set(natives[archive]) | set(index) if path.endswith("/" + name)}
+			matches = {path for path in natives.names(archive) | set(index) if path.endswith("/" + name)}
 			if len(matches) != 1:
 				return None
 			name = matches.pop()
-			local = natives[archive].get(name)
+			local = natives.read(archive, name)
 			if local is not None:
-				return name, local.read_bytes(), "native"
+				return name, local, "native"
 		entry = index.get(name)
 		if entry is None:
 			return None
@@ -408,31 +443,25 @@ def model_path(row):
 # one broken closure drops one family. texts maps an object-text key to
 # its converted row (export_text_row); closure is a seam for tests.
 # ================
-def pack_pets(archives, native, texts, closure=None):
+def pack_pets(archives, natives, texts, closure=None):
 	closure = closure or shared.copy_resource_closure
 	media, index = archives["Media"]
 	_data, data_index = archives["Data"]
 	if not later_tables.Archive.media(media, index).has("characterdata.txt"):
 		return [], [], [], {}, [], {"families": [], "excluded": []}
 	later_chars, later_items, _text = pets.later_tables_from_media(media, index, object_text_required=False)
-	native_chars, native_items = pets.native_tables(native)
-	icon_root = Path(native) / pets.ICON_ROOT
+	native_chars, native_items = pets.native_tables(natives.tree)
 
 	def has_icon(name):
-		return (icon_root / name).is_file() or ("icon/" + name) in index
+		return natives.tree.exists(pets.icon_path(name)) or ("icon/" + name) in index
 
 	inferred_chars, inferred_scrolls, text_rows = pet_inference.infer_kinds(
 		later_chars, later_items, texts, has_icon, kinds=pet_inference.ARCHIVE_KINDS)
 	later_chars, later_items = later_chars + inferred_chars, later_items + inferred_scrolls
 
-	def missing(family, rows):
-		for row in rows:
-			model = model_path(row)
-			if not model or not ((Path(native) / "Data_extracted" / "res" / model).exists() or f"res/{model}" in data_index):
-				return ["model"]
-		return []
-
-	_rows, _items, selection = pets.select_pets(native_chars, native_items, set(), later_chars, later_items, missing=missing)
+	has_model = lambda model: natives.tree.exists(f"{pets.MODEL_FOLDER}/{model}") or f"res/{model}" in data_index
+	_rows, _items, selection = pets.select_pets(native_chars, native_items, set(), later_chars, later_items,
+		missing=lambda family, rows: pets.model_missing(rows, has_model))
 	char_rows, item_rows, entries, families, excluded = [], [], {}, [], list(selection["skipped"])
 	for added in selection["added"]:
 		family = added["family"]
@@ -446,13 +475,7 @@ def pack_pets(archives, native, texts, closure=None):
 		pending |= portrait_assets(rows, has_icon)
 		pending |= items.direct_assets(scrolls)
 		try:
-			with tempfile.TemporaryDirectory() as staging:
-				records = closure(pending, native, Path(staging), archives, posture=PET_POSTURE)
-				found = {
-					f"{record['archive'].lower()}/{record['path']}":
-						(Path(staging) / shared.FOLDERS[record["archive"]] / record["path"]).read_bytes()
-					for record in records if record["source"] == "later"
-				}
+			found = later_files(natives.archive_root, lambda variant: closure(pending, variant, archives, posture=PET_POSTURE))
 		except ValueError as error:
 			excluded.append({"family": family, "missing": [str(error)]})
 			continue
@@ -500,13 +523,21 @@ def portrait_assets(rows, has_icon):
 # the archive and its report. Screen and completeness are seams for
 # tests; the copy itself is the importer's own closure.
 # ================
-def pack(export_root, native, output, screen=screen_models, completeness=closure_completeness):
-	export_root, native = Path(export_root).resolve(), Path(native).resolve()
+def pack(export_root, archive_root, output, screen=screen_models, completeness=closure_completeness):
+	with NativeFiles(archive_root) as natives:
+		return pack_with(Path(export_root).resolve(), natives, Path(output), (screen, completeness))
+
+
+# ================
+# pack_with
+#
+# pack over the opened native archives; seams is (screen, completeness).
+# ================
+def pack_with(export_root, natives, output, seams):
+	screen, completeness = seams
 	archives = export_archives(export_root)
 	media, index = archives["Media"]
-	natives = native_files(native)
-	base = native / importer.TEXT_ROOT
-	native_rows = shared.read_item_tables(later_tables.Archive.tree(base))
+	native_rows = shared.read_item_tables(later_tables.Archive.game(natives.tree))
 	native_codes = {row[items.CODENAME] for row in native_rows}
 	source = later_tables.Archive.media(media, index)
 	later_rows = shared.read_item_tables(source)
@@ -516,7 +547,7 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 			converted = export_text_row(row)
 			if converted is not None and converted[1] not in texts:
 				texts[converted[1]] = (name, converted)
-	missing = importer.resource_check(archives, {name: set(files) for name, files in natives.items()})
+	missing = importer.resource_check(archives, {name: natives.names(name) for name in shared.FOLDERS})
 	selected, excluded = [], []
 	seen_codes, seen_ids = set(), set()
 	for row in later_rows:
@@ -552,17 +583,10 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 	excluded += dropped
 	final = surviving
 	pet_chars, pet_items, pet_skills, pet_entries, pet_text, pet_report = pack_pets(
-		archives, native, {key: row for key, (_name, row) in texts.items()})
+		archives, natives, {key: row for key, (_name, row) in texts.items()})
 	for row in pet_text:
 		texts.setdefault(row[text_tables.TEXT_KEY_COLUMN], (OBJECT_TEXT_TABLE, row))
-	with tempfile.TemporaryDirectory() as staging:
-		records = shared.copy_asset_closure(final, native, Path(staging), archives)
-		entries = {}
-		for record in records:
-			if record["source"] != "later":
-				continue
-			raw = (Path(staging) / shared.FOLDERS[record["archive"]] / record["path"]).read_bytes()
-			entries[f"{record['archive'].lower()}/{record['path']}"] = raw
+	entries = later_files(natives.archive_root, lambda variant: shared.copy_asset_closure(final, variant, archives))
 	entries.update(pet_entries)
 	wanted = {row[column] for row in final + pet_items for column in (items.NAME_KEY, items.DESCRIPTION_KEY)}
 	wanted |= {row[text_tables.NAME_KEY_COLUMN] for row in pet_chars if len(row) > text_tables.NAME_KEY_COLUMN}
@@ -583,7 +607,6 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 		entries["media/" + tables.TEXTDATA + PET_SKILL_SHARD] = table_bytes(pet_skills)
 	for name in TEXT_TABLES:
 		entries["media/" + tables.TEXTDATA + name] = table_bytes(per_table[name])
-	output = Path(output)
 	output.parent.mkdir(parents=True, exist_ok=True)
 	pin_file.write_archive(output, entries)
 	return {
@@ -601,11 +624,11 @@ def pack(export_root, native, output, screen=screen_models, completeness=closure
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--export-root", type=Path, required=True, help="the extracted v2.355 export (data only, nothing in it is run)")
-	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
+	parser.add_argument("--native-client", type=Path, default=GAME_ARCHIVE_ROOT, help="the folder holding the native client's .pk2 archives")
 	parser.add_argument("--output", type=Path, required=True, help="the archive to write, outside the repository")
 	parser.add_argument("--report", type=Path, help="also write the pack report as JSON here")
 	args = parser.parse_args()
-	report = pack(args.export_root, args.native_extracted, args.output)
+	report = pack(args.export_root, args.native_client, args.output)
 	# The report is written before the summary, and the summary never
 	# fails on a console codepage: export reasons carry raw bytes.
 	if args.report:

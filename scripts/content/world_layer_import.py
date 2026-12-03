@@ -21,7 +21,7 @@ placement of the same region and uid (3334 rows, all DECO rows joined;
 measured on the pinned archives). This import copies the members of the
 layers the later client ships switched off into the variant's own .o2
 files, records which (region, uid) belongs to which layer in
-Map_extracted/layerobject.json, and copies the resources they draw. A
+Map/layerobject.json, and copies the resources they draw. A
 region the variant imports whole from the later map (Baghdad) already
 holds its members as plain placements: those are tagged where they
 stand, never copied again, or the plain copy would show in every season.
@@ -54,12 +54,17 @@ from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from cap110.cap110_item_import import FOLDERS, copy_resource_closure, normalized_path
 from core.atomic_write import write_atomically
+from core import game_tree
 
 LAYER_DEFINITIONS = "layerobjdef.txt"
 LAYER_LIST = "layerobjectlist.ifo"
 LAYER_LIST_SIGNATURE = "JMXVOBJL1000"
 OBJECT_CATALOG = "object.ifo"
 OUTPUT_NAME = "layerobject.json"
+# The Map archive the layers, the catalog and the table live in, by game path.
+MAP = "Map"
+LAYER_TABLE = f"{MAP}/{OUTPUT_NAME}"
+CATALOG_ENCODING = "cp949"
 OUTPUT_FORMAT = "opensro-world-layers-v1"
 REPORT_NAME = ".opensro-world-layers.json"
 LAYER_KIND_DECO = 1
@@ -206,15 +211,15 @@ def held_placement(held, later_path, record, rows):
 # ================
 # strip_previous
 # ================
-def strip_previous(out, report):
+def strip_previous(tree, report):
 	"""Remove a previous import's records from the variant's .o2 files."""
 	for relative, keys in report.get("files", {}).items():
-		target = out / "Map_extracted" / relative
-		if not target.is_file():
+		game_path = f"{MAP}/{relative}"
+		if tree.laid_file(game_path) is None:
 			continue
 		owned = {tuple(key) for key in keys}
-		groups = read_o2(target.read_bytes(), relative)
-		variant.replace_file(target, write_o2([[r for r in records if record_key(r) not in owned] for records in groups]))
+		groups = read_o2(tree.read(game_path), relative)
+		tree.write(game_path, write_o2([[r for r in records if record_key(r) not in owned] for records in groups]))
 
 
 # ================
@@ -233,26 +238,26 @@ def allocate_uid(taken, region, wanted):
 # ================
 # import_layers
 # ================
-def import_layers(map_data, map_index, out):
+def import_layers(map_data, map_index, tree):
 	"""
-	Copy the seasonal members into out's .o2 files and object catalog.
+	Copy the seasonal members into the variant's .o2 files and object catalog.
 	Returns (summary, report files, resource paths to copy).
 	"""
 	layers = parse_layer_definitions(sro_pk2.payload(map_data, map_index[LAYER_DEFINITIONS]))
 	members = parse_layer_list(sro_pk2.payload(map_data, map_index[LAYER_LIST]))
 	wanted = seasonal_layers(layers)
 	_, later_rows = variant.catalog_lines(sro_pk2.payload(map_data, map_index[OBJECT_CATALOG]))
-	catalog = out / "Map_extracted" / OBJECT_CATALOG
-	head, rows = variant.catalog_lines(catalog.read_bytes())
+	catalog = f"{MAP}/{OBJECT_CATALOG}"
+	head, rows = variant.catalog_lines(tree.read(catalog))
 	paths = catalog_paths(rows)
 
 	# Every placement uid the variant already uses, per owning region, and
 	# each region file's own records by key.
 	targets, taken, held = {}, {}, {}
 	for later_key in sorted(region_files(map_index)):
-		target = out / "Map_extracted" / str(later_key[0]) / f"{later_key[1]}.o2"
-		if target.is_file():
-			targets[later_key] = (target, read_o2(target.read_bytes(), str(target)))
+		target = f"{MAP}/{later_key[0]}/{later_key[1]}.o2"
+		if tree.exists(target):
+			targets[later_key] = (target, read_o2(tree.read(target), target))
 			held[later_key] = {}
 			for records in targets[later_key][1]:
 				for record in records:
@@ -305,18 +310,18 @@ def import_layers(map_data, map_index, out):
 				placements.add((key[0], uids[key], layer))
 		if inserted:
 			relative = f"{later_key[0]}/{later_key[1]}.o2"
-			variant.replace_file(targets[later_key][0], write_o2(targets[later_key][1]))
+			tree.write(targets[later_key][0], write_o2(targets[later_key][1]))
 			files[relative] = inserted
 	mesh_layers = {row["id"] for row in layers if not row["enabled"] and row["kind"] != LAYER_KIND_DECO}
 	mesh_rows = sum(1 for layer in members.values() if layer in mesh_layers)
-	variant.replace_file(catalog, variant.format_catalog(head[0], rows).encode("cp949"))
+	tree.write(catalog, variant.format_catalog(head[0], rows).encode(CATALOG_ENCODING))
 	table = {
 		"format": OUTPUT_FORMAT,
 		"layers": [{"id": row["id"], "name": row["name"], "kind": row["kind"], "nativeEnabled": row["enabled"]}
 			for row in layers if row["id"] in wanted],
 		"placements": sorted(placements)
 	}
-	write_atomically(out / "Map_extracted" / OUTPUT_NAME, (json.dumps(table, separators=(",", ":")) + "\n").encode("utf-8"))
+	tree.write(LAYER_TABLE, (json.dumps(table, separators=(",", ":")) + "\n").encode("utf-8"))
 	summary = {
 		"enabled": True,
 		"layers": sorted(wanted),
@@ -340,28 +345,41 @@ def import_layers(map_data, map_index, out):
 # variant build, so only the .o2 records and the table need removing.
 # ================
 def add_layers(later_root, native, out, pins):
-	marker = out / REPORT_NAME
+	with game_tree.variant_tree(native, out) as tree:
+		return stage_layers(later_root, tree, pins)
+
+
+# ================
+# stage_layers
+# ================
+def stage_layers(later_root, tree, pins):
+	marker = tree.root / REPORT_NAME
 	report = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	strip_previous(out, report)
-	table = out / "Map_extracted" / OUTPUT_NAME
+	strip_previous(tree, report)
 	if later_root is None:
-		if table.exists():
-			table.unlink()
-		if marker.exists():
-			marker.unlink()
+		tree.drop(LAYER_TABLE)
+		marker.unlink(missing_ok=True)
 		return {"enabled": False}
-	tables.require_vsro_pin(later_root, ("Map",) + tuple(FOLDERS), pins)
+	tables.require_vsro_pin(later_root, (MAP,) + tuple(FOLDERS), pins)
 	with ExitStack() as stack:
-		archives = {}
-		for name in ("Map",) + tuple(FOLDERS):
-			handle = stack.enter_context(open(Path(later_root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-		map_data, map_index = archives.pop("Map")
-		summary, files, resources = import_layers(map_data, map_index, out)
-		records = copy_resource_closure(resources, native, out, archives)
+		archives = {name: opened_archive(stack, later_root, name) for name in (MAP,) + tuple(FOLDERS)}
+		map_data, map_index = archives.pop(MAP)
+		summary, files, resources = import_layers(map_data, map_index, tree)
+		records = copy_resource_closure(resources, tree, archives)
 	summary["resourcesCopied"] = sum(1 for record in records if record["source"] == "later")
 	write_atomically(marker, (json.dumps({"summary": summary, "files": files}, indent=1) + "\n").encode("utf-8"))
 	variant.log(f"world layers: {summary['placements']} placements of layers {summary['layers']} "
 		f"in {summary['regionFiles']} region files, {summary['objectsAdded']} objects")
 	return summary
+
+
+# ================
+# opened_archive
+#
+# One later archive mapped for the walk, with its index by normalized
+# path; closed with the stack.
+# ================
+def opened_archive(stack, later_root, name):
+	handle = stack.enter_context(open(Path(later_root) / f"{name}.pk2", "rb"))
+	data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
+	return data, {normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)}

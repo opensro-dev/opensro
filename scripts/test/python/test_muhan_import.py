@@ -8,6 +8,7 @@ the wave file, and a switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from core import pin_file
 import later_fixtures
 import hashlib
@@ -150,10 +151,10 @@ class MuhanImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, kinds, waves, extra_rows=(), untranslated=()):
 		v1696, native, output, source = base / "v1696", base / "native", base / "output", base / "source"
-		text_root = output / muhan.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		v1696.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		source.mkdir()
 		native_char = ["0"] * 104
 		native_char[1], native_char[2] = "100", "MOB_NATIVE"

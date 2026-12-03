@@ -26,11 +26,20 @@ from pathlib import Path
 
 from core import sro_paths
 from core import sro_pk2
+from core.atomic_write import write_atomically
 
 # The resource archives, by the name a game path starts with.
 GAME_ARCHIVES = ("Media", "Data", "Map", "Particles")
 ARCHIVE_SUFFIX = ".pk2"
 SEPARATOR = "/"
+# The server-side tables every importer reads and writes, and the
+# client's resource layouts beside them.
+TEXTDATA_FOLDER = "Media/server_dep/silkroad/textdata"
+RESINFO_FOLDER = "Media/resinfo"
+# Path segments that would leave the folder they name: a game path from a
+# marker or a table never climbs out of its archive (or out of a
+# variant's overlay folder, where its file is laid).
+DOT_SEGMENTS = ("", ".", "..")
 
 
 # ================
@@ -46,6 +55,8 @@ def split_game_path(game_path, folder=False):
 	named = {sro_pk2.fold_ascii(name): name for name in GAME_ARCHIVES}.get(sro_pk2.fold_ascii(archive))
 	if named is None or not (inner or folder):
 		raise ValueError(f"Not a game path (archive/path): {game_path!r}")
+	if inner and any(segment in DOT_SEGMENTS for segment in inner.split(SEPARATOR)):
+		raise ValueError(f"Not a game path (a segment leaves its folder): {game_path!r}")
 	return named, sro_pk2.fold_ascii(inner)
 
 
@@ -63,6 +74,28 @@ class Archive:
 
 	def read(self, folded):
 		return bytes(sro_pk2.payload(self.data, self.entries[folded]))
+
+	def close(self):
+		self.data.close()
+
+
+# ================
+# NoArchive
+#
+# The stand-in for an archive in a tree of loose files only (files_tree):
+# it holds nothing.
+# ================
+class NoArchive:
+	def __init__(self, name):
+		self.name = name
+		self.path = Path(f"{name}{ARCHIVE_SUFFIX}")
+		self.entries = {}
+
+	def read(self, folded):
+		raise KeyError(folded)
+
+	def close(self):
+		pass
 
 
 # ================
@@ -128,15 +161,16 @@ class GameTree:
 	folder laid as <Archive>/<path>, or an Overlay.
 	"""
 
-	def __init__(self, archive_root=None, overlays=()):
+	def __init__(self, archive_root=None, overlays=(), archives=True):
 		self.archive_root = Path(archive_root) if archive_root is not None else sro_paths.GAME_ARCHIVE_ROOT
 		self.overlays = [overlay if isinstance(overlay, Overlay) else Overlay(overlay) for overlay in overlays]
+		self.archives = archives
 		self._archives = {}
 
 	def archive(self, name):
 		opened = self._archives.get(name)
 		if opened is None:
-			opened = Archive(name, self.archive_root / f"{name}{ARCHIVE_SUFFIX}")
+			opened = Archive(name, self.archive_root / f"{name}{ARCHIVE_SUFFIX}") if self.archives else NoArchive(name)
 			self._archives[name] = opened
 		return opened
 
@@ -169,11 +203,17 @@ class GameTree:
 	def close(self):
 		"""Releases the archives' maps; a later read opens them again."""
 		for opened in self._archives.values():
-			opened.data.close()
+			opened.close()
 		self._archives.clear()
 
 	def digest(self, game_path):
 		return hashlib.sha256(self.read(game_path)).hexdigest()
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *_):
+		self.close()
 
 	def files(self, folder):
 		"""
@@ -199,3 +239,142 @@ class GameTree:
 # ================
 def build_game_tree():
 	return GameTree(sro_paths.GAME_ARCHIVE_ROOT, [Overlay(sro_paths.EXTRACTED_ROOT, extracted_layout)])
+
+
+# ================
+# VariantTree
+#
+# A variant's game files: its own folder (laid as <Archive>_extracted/
+# <path> until #5299 moves it to the archive layout) over the archives of
+# the native client it is built from. An importer reads every file
+# through it, so a file the variant never wrote comes from the archive,
+# never from a copy; it writes through it, so the file lands in the
+# variant's folder by the one writer (write_atomically), under the case
+# the file already has in any layer. The variant's own records (markers,
+# summaries) are files of root, not game paths.
+# ================
+class VariantTree:
+	def __init__(self, root, archive_root, layout=extracted_layout):
+		self.root = Path(root)
+		self.overlay = Overlay(self.root, layout)
+		self.tree = GameTree(archive_root, [self.overlay])
+		self.native = GameTree(archive_root)
+
+	def read(self, game_path):
+		return self.tree.read(game_path)
+
+	def exists(self, game_path):
+		return self.tree.exists(game_path)
+
+	def files(self, folder):
+		return self.tree.files(folder)
+
+	def digest(self, game_path):
+		return self.tree.digest(game_path)
+
+	def laid_file(self, game_path):
+		"""The variant's own file for game_path, or None when it reads the archive."""
+		return self.tree.overlay_file(game_path)
+
+	def target(self, game_path):
+		"""
+		Where a write of game_path lands: the variant's file when it has one,
+		else under the stored case of the archive's file, else as named.
+		"""
+		archive, inner = split_game_path(game_path)
+		laid = self.overlay.archive_files(archive).get(inner)
+		if laid is not None:
+			return laid[1]
+		entry = self.native.archive(archive).entries.get(inner)
+		stored = entry.path if entry is not None else game_path.replace("\\", SEPARATOR).strip(SEPARATOR).partition(SEPARATOR)[2]
+		return self.root / self.overlay.folder_of(archive) / stored
+
+	def write(self, game_path, data):
+		"""Lays data as game_path in the variant's folder; returns the file."""
+		target = self.target(game_path)
+		write_atomically(target, data)
+		archive, inner = split_game_path(game_path)
+		stored = target.relative_to(self.root / self.overlay.folder_of(archive)).as_posix()
+		self.overlay.archive_files(archive)[inner] = (stored, target)
+		return target
+
+	def remove(self, game_path):
+		"""
+		Takes the variant's own file for game_path away, so the path reads
+		the archive again (or nothing). A file only the archive holds cannot
+		be removed: refused, since nothing would hide it from the build.
+		"""
+		archive, inner = split_game_path(game_path)
+		laid = self.overlay.archive_files(archive).pop(inner, None)
+		if laid is not None:
+			laid[1].unlink(missing_ok=True)
+			return
+		if inner in self.native.archive(archive).entries:
+			raise ValueError(f"{game_path}: shipped by the native archive; a variant cannot remove it")
+
+	def restore(self, game_path):
+		"""
+		Puts the native file back where a step had changed it: the variant's
+		file for game_path, when it has one, takes the archive's bytes again.
+		Until #5299 the variant's folder holds every file (its link farm), so
+		the bytes are laid rather than the file removed.
+		"""
+		if self.laid_file(game_path) is not None:
+			self.write(game_path, self.native.read(game_path))
+
+	def drop(self, game_path):
+		"""
+		Takes this variant's change to game_path back: where the native
+		archive holds the path its bytes return (restore), otherwise the
+		variant's own file, when it has one, leaves (remove).
+		"""
+		if self.native.exists(game_path):
+			self.restore(game_path)
+			return
+		if self.laid_file(game_path) is not None:
+			self.remove(game_path)
+
+	def close(self):
+		self.tree.close()
+		self.native.close()
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *_):
+		self.close()
+
+
+# ================
+# child_files
+#
+# The files directly in folder (a game path), as game paths in stored
+# case, sorted by folded path: a table folder's shards, not its
+# subfolders'.
+# ================
+def child_files(tree, folder):
+	prefix = sro_pk2.fold_ascii(folder.replace("\\", SEPARATOR).strip(SEPARATOR)) + SEPARATOR
+	return [game_path for game_path in tree.files(folder)
+		if SEPARATOR not in sro_pk2.fold_ascii(game_path)[len(prefix):]]
+
+
+# ================
+# variant_tree
+#
+# The tree a variant step reads and writes: out, the variant's folder,
+# over the archives of the native client whose extraction native names
+# (its parent holds the .pk2 files).
+# ================
+def variant_tree(native, out):
+	return VariantTree(out, Path(native).resolve().parent)
+
+
+# ================
+# files_tree
+#
+# A tree of loose files only, laid as <Archive>/<path> under root, with no
+# archive beneath: a test's tables, or a tool's scratch tree. The JS
+# twin is createGameTree( { archiveRoot: null } ).
+# ================
+def files_tree(root):
+	return GameTree(overlays=[Overlay(root)], archives=False)

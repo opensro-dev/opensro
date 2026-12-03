@@ -14,6 +14,7 @@ through to the native file.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import contextlib
 import json
 import os
@@ -182,15 +183,15 @@ class GateTests(unittest.TestCase):
 
 	def test_a_later_gate_import_steps_over_every_other_object(self):
 		# r203r: the Sky Temple gate took max(teleportbuilding) + 1, a fox pet's id.
-		with tempfile.TemporaryDirectory() as scratch:
-			root = Path(scratch)
-			(root / "characterdata_5000.txt").write_bytes(table([["1", "51301", "COS_P_FOX_001"]]))
-			(root / "characterdata_160000.txt").write_bytes(table([["1", "60000", "MOB_OWN_OLD"]]))
-			(root / "itemdata_5000.txt").write_bytes(table([["1", "700", "ITEM_X"]]))
-			(root / "teleportbuilding.txt").write_bytes(table([["1", "900", "STORE_OWN_OLD"]]))
-			taken = variant_gates.gate_building_taken(
-				table([["1", "950", "STORE_KEPT"]]), root, "characterdata_160000.txt", {"MOB_NEW": 51400}
-			)
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			"characterdata_5000.txt": table([["1", "51301", "COS_P_FOX_001"]]),
+			"itemdata_5000.txt": table([["1", "700", "ITEM_X"]]),
+			"teleportbuilding.txt": table([["1", "900", "STORE_OWN_OLD"]]),
+		}))
+		variant.write(pk2_fixture.text_path("characterdata_160000.txt"), table([["1", "60000", "MOB_OWN_OLD"]]))
+		taken = variant_gates.gate_building_taken(
+			table([["1", "950", "STORE_KEPT"]]), variant, "characterdata_160000.txt", {"MOB_NEW": 51400}
+		)
 		self.assertEqual(taken, {"51301", "700", "950", "51400"})
 
 	def test_gates_links_buildings_and_texts_are_added_to_the_native_tables(self):
@@ -654,11 +655,8 @@ class AddGatesTests(unittest.TestCase):
 		original_cap = variant.os.environ.get(variant_gates.LEVEL_CAP_FLAG)
 		with tempfile.TemporaryDirectory() as scratch:
 			native, out = Path(scratch) / "native", Path(scratch) / "out"
-			textdata = native / "Media_extracted" / variant_files.TEXTDATA
-			textdata.mkdir(parents=True)
-			for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt"):
-				(textdata / name).write_bytes(native_tables[name])
-			(textdata / "textdataname.txt").write_bytes(native_tables["text"])
+			native_files = {name: native_tables[name] for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")}
+			pk2_fixture.native_client(native, pk2_fixture.text_files({**native_files, "textdataname.txt": native_tables["text"]}))
 			opener = mock.patch.object(later_tables.Archive, "open", lambda root, archive="Media": contextlib.nullcontext(
 				later_tables.Archive.of({name[len(variant_files.TEXTDATA):]: raw for name, raw in vsro_files.items()})))
 			opener.start()
@@ -667,7 +665,7 @@ class AddGatesTests(unittest.TestCase):
 			variant.os.environ[variant_gates.LEVEL_CAP_FLAG] = cap
 			try:
 				summary, merged = variant_gates.add_gates(Path(scratch) / "vsro", native, out)
-				written = (out / "Media_extracted" / variant_files.TEXTDATA / "teleportlink.txt").read_bytes()
+				written = pk2_fixture.read_variant(native, out, pk2_fixture.text_path("teleportlink.txt"))
 			finally:
 				opener.stop()
 				variant_gates.merge_gate_tables = original_merge

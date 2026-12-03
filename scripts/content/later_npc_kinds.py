@@ -35,7 +35,6 @@ codes, effect bases), so the layer's off reap removes exactly that.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
@@ -43,6 +42,7 @@ from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import later_world_import
+from content import variant_tables
 
 # skilldata: codename, and the basic code a skill's presentation rows
 # may be keyed by instead (the client joins col[5], else the exact
@@ -58,8 +58,8 @@ NO_BASE = "xxx"
 # Every codename the tree's character shards hold, the layer's own
 # shard excepted (its rows are this build's to restage).
 # ================
-def standing_codenames(text_root, own_shard):
-	return {row[2] for row in cap110.tree_characters(text_root, own_shard) if len(row) > 2}
+def standing_codenames(variant, own_shard):
+	return {row[2] for row in cap110.tree_characters(variant, own_shard) if len(row) > 2}
 
 
 # ================
@@ -101,10 +101,10 @@ def named_skill_bases(skill_rows, extra_skills):
 # refs keeps the kinds' characterinfo rows owned. Returns the merged
 # presentation fields.
 # ================
-def stage_named_skill_effects(read, text_root, bases, refs, staged):
+def stage_named_skill_effects(read, variant, bases, refs, staged):
 	if not bases:
 		return {}
-	presentation = effects.stage_later_effects(effects.LaterEffects(text_root, effects.later_skill_effect_text(read),
+	presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
 		bases, lambda code: False, refs, staged))
 	unplayable = {**staged.get("unplayableSkills", {}), **presentation.get("unplayableSkills", {})}
 	return {**presentation, **({"unplayableSkills": unplayable} if unplayable else {})}
@@ -121,14 +121,13 @@ def stage_named_skill_effects(read, text_root, bases, refs, staged):
 # (stage_named_skill_effects); one the later client lacks refuses by
 # name.
 # ================
-def stage_npc_kinds(spec, out, v1696_root, codenames, prior, extra_skills=()):
-	text_root = Path(out) / later_world_import.TEXT_ROOT
-	held = standing_codenames(text_root, spec.character_shard)
+def stage_npc_kinds(spec, variant, v1696_root, codenames, prior, extra_skills=()):
+	held = standing_codenames(variant, spec.character_shard)
 	with later_tables.Archive.open(v1696_root) as read:
 		standing, refs = select_npc_kinds(spec.label, codenames, held, later_tables.characters(read))
-		staged = later_world_import.stage_kinds(spec.label, read, refs, text_root, prior,
+		staged = later_world_import.stage_kinds(spec.label, read, refs, variant, prior,
 			spec.character_shard, spec.skill_shard, lambda code: code in refs, extra_skills=extra_skills)
-		bases = named_skill_bases(tables.table_rows((text_root / spec.skill_shard).read_bytes()), extra_skills)
-		presentation = stage_named_skill_effects(read, text_root, bases, refs, staged)
-		chat = later_world_import.merge_layer_chat(read, text_root, set(refs), prior.get("chatCodes", []))
+		bases = named_skill_bases(tables.table_rows(variant.read(variant_tables.text_path(spec.skill_shard))), extra_skills)
+		presentation = stage_named_skill_effects(read, variant, bases, refs, staged)
+		chat = later_world_import.merge_layer_chat(read, variant, set(refs), prior.get("chatCodes", []))
 	return {**staged, **presentation, "standingKinds": standing, "chatCodes": chat}

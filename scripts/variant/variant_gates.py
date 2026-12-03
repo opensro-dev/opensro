@@ -18,12 +18,13 @@ step moved here too, so its key is this module's code (#4251).
 
 import itertools
 import typing
-from pathlib import Path
 
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
 
-from variant.variant_files import TEXTDATA, log, log_omitted_links, replace_file
+from variant.variant_files import log, log_omitted_links
+from content import variant_tables
+from core import game_tree
 from content import pharaoh_temple as temple
 from core import published_ids
 from content.alexandria_map_tables import native_text_row
@@ -58,7 +59,6 @@ GATE_TABLES = (TELEPORT_DATA, TELEPORT_BUILDING, TELEPORT_LINK)
 TEXT_TABLE = "text"
 NATIVE_TEXT_FILE = "textdataname.txt"
 SOURCE_TEXT_FILE = "textdata_object.txt"
-MEDIA_FOLDER = "Media_extracted"
 
 # teleportdata: a gate's id, its code, the building (or NPC) it stands on
 # and its name's text key.
@@ -198,8 +198,8 @@ def free_building_ids(taken, count):
 # once written. Numbered against teleportbuilding alone, the Sky Temple
 # gate took the id a fox pet held (#4004).
 # ================
-def gate_building_taken(buildings_raw, text_root, character_shard, allocated):
-	held = published_ids.taken_objects(text_root, (character_shard, TELEPORT_BUILDING), BUILDING_ID_LIMIT)
+def gate_building_taken(buildings_raw, tree, character_shard, allocated):
+	held = published_ids.taken_objects(tree, (character_shard, TELEPORT_BUILDING), BUILDING_ID_LIMIT)
 	held |= by_ids(buildings_raw) | {int(identity) for identity in allocated.values()}
 	return {str(identity) for identity in held}
 
@@ -529,9 +529,9 @@ def gate_level_cap(environ=None):
 # The gate tables and the object-name text table of the native tree and
 # of the source client, each keyed as merge_gate_tables reads them.
 # ================
-def read_gate_tables(vsro_root, native_textdata):
-	tables = {name: (native_textdata / name).read_bytes() for name in GATE_TABLES}
-	tables[TEXT_TABLE] = (native_textdata / NATIVE_TEXT_FILE).read_bytes()
+def read_gate_tables(vsro_root, native_tree):
+	tables = {name: native_tree.read(variant_tables.text_path(name)) for name in GATE_TABLES}
+	tables[TEXT_TABLE] = native_tree.read(variant_tables.text_path(NATIVE_TEXT_FILE))
 	with later_tables.Archive.open(vsro_root) as source:
 		vsro = {name: source.file(name) for name in GATE_TABLES}
 		vsro[TEXT_TABLE] = source.file(SOURCE_TEXT_FILE)
@@ -543,9 +543,18 @@ def read_gate_tables(vsro_root, native_textdata):
 # ================
 def add_gates(vsro_root, native, out):
 	"""Write the gate rows into the variant's textdata; returns their summary and tables."""
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_gates(vsro_root, variant)
+
+
+# ================
+# stage_gates
+#
+# add_gates over the variant's tree.
+# ================
+def stage_gates(vsro_root, variant):
 	level_cap = gate_level_cap()
-	textdata = Path(MEDIA_FOLDER) / TEXTDATA
-	tables, vsro = read_gate_tables(vsro_root, native / textdata)
+	tables, vsro = read_gate_tables(vsro_root, variant.native)
 	from cap110.cap110_monsters import tomb_enabled
 	codes = GATE_CODES + TOMB_GATE_CODES if tomb_enabled() else GATE_CODES
 	buildings = ()
@@ -556,8 +565,8 @@ def add_gates(vsro_root, native, out):
 	# and every released id, whose items later steps add (the pin).
 	# Every consumer tests building ids, all under BUILDING_ID_LIMIT
 	# (building_identities, free_building_ids).
-	taken = published_ids.occupied_objects(native / textdata) | published_ids.taken_objects(
-		out / textdata, below=BUILDING_ID_LIMIT)
+	taken = published_ids.occupied_objects(variant.native) | published_ids.taken_objects(
+		variant, below=BUILDING_ID_LIMIT)
 	merged, summary = merge_gate_tables(
 		tables, vsro, codes=codes, level_cap=level_cap, flatten=TEMPLE_GATE_CODES, taken=taken,
 		buildings=buildings
@@ -567,5 +576,5 @@ def add_gates(vsro_root, native, out):
 			f"({', '.join(dropped['operands'])}) dropped; the v1.150 server has no evaluator for it")
 	log_omitted_links("gates", summary)
 	for name, content in merged.items():
-		replace_file(out / textdata / (NATIVE_TEXT_FILE if name == TEXT_TABLE else name), content)
+		variant.write(variant_tables.text_path(NATIVE_TEXT_FILE if name == TEXT_TABLE else name), content)
 	return summary, merged

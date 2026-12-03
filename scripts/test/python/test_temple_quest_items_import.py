@@ -15,6 +15,7 @@ belongs to.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import os
 import tempfile
 import unittest
@@ -56,10 +57,10 @@ class TempleQuestItemsImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, kind=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / later_items_import.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		rows = [later_row(code, LATER_ID + i, quest_items.QUEST_ITEM_TYPE, "material_mark.ddj")
 			for i, code in enumerate(quest_items.CODENAMES)]
 		if kind:
@@ -93,7 +94,7 @@ class TempleQuestItemsImportTest(unittest.TestCase):
 			self.opened = True
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			return []
 
 		with mock.patch.dict(os.environ, env), \

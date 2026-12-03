@@ -47,26 +47,41 @@ What a source authors, and what the engine does with it:
 
 ===========================================================================
 """
+from collections import namedtuple
+from contextlib import ExitStack
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from content import later_sectors
 from content import alexandria_npcs as characters
-from variant import variant_files as variant
 from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
 from core import published_ids
 from content import skytemple_import as sky
 from core import sro_pk2
 from content import later_tables
-from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, later_zone_rows, native_text_row
-from core.atomic_write import safe_target, write_atomically
+from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 
-TEXT_ROOT = sky.TEXT_ROOT
-NAVMESH = Path("Data_extracted") / "navmesh"
+# The archives the fortress's files land in.
+DATA = "Data"
+MEDIA = "Media"
+# The tables the fortress joins rows to.
+ZONE_TABLE = "eventzonedata.txt"
+SIEGE_TABLE = "siegefortress.txt"
+MAPINFO_TABLE = "worldmap_mapinfo.txt"
+LOCALINFO_TABLE = "worldmap_localinfo.txt"
+# The source's object placements (navmesh/objectstring.ifo in Data.pk2),
+# their file signature and text encoding.
+OBJECTSTRING = "navmesh/objectstring.ifo"
+OBJECTSTRING_HEADER = "JMXVOBJI1000"
+OBJECTSTRING_ENCODING = "latin1"
 
 
 # ================
@@ -308,32 +323,17 @@ def resource_key(model_path):
 # tolerant walk it admits no gap: a missing file, or an unparsable one
 # only this walk brought in, stops the build by name.
 # ================
-def shipped_closure(seeds, archives, native, output):
-	result = sky.copy_resource_closure(seeds, archives, native, output, tolerate_gaps=True)
+def shipped_closure(seeds, archives, variant):
+	result = sky.copy_resource_closure(seeds, archives, variant, tolerate_gaps=True)
 	if result.get("missingFiles"):
 		raise ValueError("fortress resources missing from every source: " + ", ".join(result["missingFiles"]))
 	brought = set(result.get("files", []))
 	foreign = [name for name in result.get("unparsedFiles", [])
-		if not (Path(native) / "Data_extracted" / name).is_file()
-		and ("Data_extracted/" + name in brought or not (Path(output) / "Data_extracted" / name).is_file())]
+		if not variant.native.exists(f"{DATA}/{name}")
+		and (f"{DATA}/{name}" in brought or not variant.exists(f"{DATA}/{name}"))]
 	if foreign:
 		raise ValueError("fortress resources the dependency reader cannot parse: " + ", ".join(foreign))
 	return result
-
-
-# ================
-# restore_or_unlink
-#
-# An owned file leaves the variant; where the native tree holds the same
-# path (a replaced sector), its native bytes come back instead.
-# ================
-def restore_or_unlink(native, output, relative):
-	target = safe_target(output, relative)
-	source = Path(native) / relative
-	if source.is_file():
-		variant.replace_file(target, source.read_bytes())
-	else:
-		target.unlink(missing_ok=True)
 
 
 # ================
@@ -341,64 +341,44 @@ def restore_or_unlink(native, output, relative):
 #
 # The off path: everything the marker owns leaves - the character
 # shard, the placement file, the copied files, and the owned event-zone,
-# siege-fortress, region, name and npcpos rows. The catalogues and
-# mapinfo need no reaping because the variant build rewrites them from
-# the native tables on every run.
+# siege-fortress, map page, region, name and npcpos rows. The catalogues
+# and mapinfo need no reaping because the variant build rewrites them
+# from the native tables on every run.
 # ================
-def remove_owned(spec, native, output, prior):
-	text_root = output / TEXT_ROOT
+def remove_owned(spec, variant, prior):
 	zone_ids = {str(zone) for zone in prior.get("zoneIds", [])}
-	if zone_ids:
-		zone_path = text_root / "eventzonedata.txt"
-		if zone_path.exists():
-			write_atomically(zone_path, monsters.encode_rows(
-				[row for row in tables.table_rows(zone_path.read_bytes())
-					if len(row) <= 1 or row[1] not in zone_ids]))
-	siege_path = text_root / "siegefortress.txt"
-	if prior.get("fortressRow") and siege_path.exists():
-		write_atomically(siege_path, monsters.encode_rows(
-			[row for row in tables.table_rows(siege_path.read_bytes())
-				if len(row) <= 2 or row[2] != spec.fortress_code]))
+	sky.keep_rows(variant, ZONE_TABLE, lambda row: len(row) <= 1 or row[1] not in zone_ids)
+	if prior.get("fortressRow"):
+		sky.keep_rows(variant, SIEGE_TABLE, lambda row: len(row) <= 2 or row[2] != spec.fortress_code)
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
-	if page_ids:
-		mapinfo_path = text_root / "worldmap_mapinfo.txt"
-		if mapinfo_path.exists():
-			write_atomically(mapinfo_path, monsters.encode_rows(
-				[row for row in tables.table_rows(mapinfo_path.read_bytes())
-					if not row or row[0] not in page_ids]))
+	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
-	if pin_ids:
-		localinfo_path = text_root / "worldmap_localinfo.txt"
-		if localinfo_path.exists():
-			write_atomically(localinfo_path, monsters.encode_rows(
-				[row for row in tables.table_rows(localinfo_path.read_bytes())
-					if not row or row[0] not in pin_ids]))
+	sky.keep_rows(variant, LOCALINFO_TABLE, lambda row: not row or row[0] not in pin_ids)
 	region_ids = {str(region) for region in prior.get("regions", [])}
-	if region_ids:
-		region_path = text_root / "regioncode.txt"
-		if region_path.exists():
-			write_atomically(region_path, monsters.encode_rows(
-				[row for row in tables.table_rows(region_path.read_bytes())
-					if len(row) <= 2 or row[1] not in region_ids or row[2].strip() != spec.region_code]))
+	sky.keep_rows(variant, sky.REGION_TABLE,
+		lambda row: len(row) <= 2 or row[1] not in region_ids or row[2].strip() != spec.region_code)
 	symbols = set(prior.get("nameSymbols", []))
 	if symbols:
-		text_path = text_root / "textdataname.txt"
-		if text_path.exists():
-			write_atomically(text_path, monsters.encode_rows(
-				monsters.drop_symboled_rows(characters.translation_rows(text_path.read_bytes()), symbols)))
+		sky.strip_symbols(variant, symbols)
 	standings = {tuple(row) for row in prior.get("npcStandings", [])}
-	if standings:
-		npcpos_path = text_root / "npcpos.txt"
-		if npcpos_path.exists():
-			write_atomically(npcpos_path, monsters.encode_rows(
-				[row for row in tables.table_rows(npcpos_path.read_bytes()) if tuple(row[:5]) not in standings]))
-	(text_root / spec.character_shard).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "characterdata.txt", spec.character_shard)
-	(output / NAVMESH / spec.portonly_ifo).unlink(missing_ok=True)
-	for relative in prior.get("files", []):
-		restore_or_unlink(native, output, relative)
-	(output / spec.marker).unlink(missing_ok=True)
+	sky.keep_rows(variant, sky.STANDING_TABLE, lambda row: tuple(row[:5]) not in standings)
+	variant_tables.remove_shard(variant, sky.CHARACTER_INDEX, spec.character_shard)
+	# An owned file leaves; where the native archive holds the same path
+	# (a replaced sector), its native bytes come back instead.
+	variant.drop(placement_path(spec))
+	for game_path in prior.get("files", []):
+		variant.drop(game_path)
+	(variant.root / spec.marker).unlink(missing_ok=True)
 	return {"enabled": False}
+
+
+# ================
+# placement_path
+#
+# The spec's port-only placement file, beside the native objectstring.
+# ================
+def placement_path(spec):
+	return f"{later_sectors.NAVMESH_FOLDER}/{spec.portonly_ifo}"
 
 
 # ================
@@ -410,311 +390,293 @@ def add_fortress(spec, native, output, source=None, closure=sky.copy_resource_cl
 		raise ValueError(f"{spec.label} output must be separate from the native extraction")
 	marker = output / spec.marker
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	if not enabled(spec):
-		return remove_owned(spec, native, output, prior)
-	root = Path(source) if source else spec.default_root()
-	spec.verify_archives(root)
-	text_root = output / TEXT_ROOT
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled(spec):
+			return remove_owned(spec, variant, prior)
+		root = Path(source) if source else spec.default_root()
+		spec.verify_archives(root)
+		with ExitStack() as stack:
+			run = FortressRun(lambda name: entered_archive(stack, spec, root, name), prior, closure)
+			return stage_fortress(spec, variant, run)
 
-	media_path, media_handle, media = spec.open_archive(root, "Media")
-	try:
-		media_index = tables.archive_index(media)
-		archive_hashes = {"Media": tables.sha256_of(media)}
 
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, media_index)
+# ================
+# FortressRun
+#
+# One on pass: open(name) opens one source archive until the pass ends,
+# prior is the marker an earlier run left, closure walks the resources.
+# ================
+FortressRun = namedtuple("FortressRun", "open prior closure")
 
-		later = later_tables.characters(read)
-		codename_by_id = {row[1]: row[2] for row in later.values()}
-		regions = fortress_regions(spec, tables.table_rows(read("regioncode.txt")))
-		zones = fortress_zones(spec, tables.table_rows(read("eventzonedata.txt")))
-		zone_names = {row[2].strip() for row in zones}
-		later_npcpos = tables.table_rows(read("npcpos.txt"))
-		needed = needed_characters(later, zones, later_npcpos, codename_by_id, regions)
-		fortress_row = next((row for row in tables.table_rows(read("siegefortress.txt"))
-			if len(row) > 2 and row[2] == spec.fortress_code), None)
-		if fortress_row is None:
-			raise ValueError(f"{spec.source_label} siegefortress.txt names no {spec.fortress_code}")
-		page_rows, pin_rows = map_page_rows(spec, read)
 
-		# Before the first write, a provisional marker owns what this run
-		# is about to change: a run that stops part way (a missing model,
-		# an interrupted build) still leaves the off path everything it
-		# needs, including the native sectors a later fortress replaces.
-		sectors = sorted({(region & 0xFF, (region >> 8) & 0xFF) for region in regions})
-		planned = {f"Map_extracted/{y}/{x}{extension}" for x, y in sectors for extension in tables.MAP_EXTENSIONS}
-		provisional = {
-			"enabled": True,
-			"provisional": True,
-			"characters": prior.get("characters", {}),
-			"zoneIds": sorted(int(row[1]) for row in zones),
-			"fortressRow": True,
-			"regions": sorted(regions),
-			"nameSymbols": prior.get("nameSymbols", []),
-			"npcStandings": prior.get("npcStandings", []),
-			"files": sorted(set(prior.get("files", [])) | planned),
-		}
-		if page_rows:
-			provisional["mapPageIds"] = [int(row[0]) for row in page_rows]
-			provisional["localInfoIds"] = [int(row[0]) for row in pin_rows]
-		write_atomically(marker, (json.dumps(provisional, indent=2) + "\n").encode())
+# ================
+# entered_archive
+#
+# One source archive through the spec's opener, open until stack closes.
+# ================
+def entered_archive(stack, spec, root, name):
+	_path, handle, data = spec.open_archive(root, name)
+	stack.callback(handle.close)
+	stack.callback(data.close)
+	return data
 
-		# The characters the shipped tables lack, converted to the
-		# v1.150 layout (the conversion gives a structure the skills
-		# its shipped twin carries, so no skill shard joins). The
-		# shipped rows carry the same codenames and identities as the
-		# later ones, so the codename test is the identity test.
-		shipped_chars = monsters.tree_characters(text_root, spec.character_shard)
-		shipped_codes = {r[2] for r in shipped_chars if len(r) > 2}
-		refs = {code: characters.convert_character(later[code])
-			for code in needed if code not in shipped_codes}
-		occupied = published_ids.occupied_objects(text_root, (spec.character_shard,))
-		allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
-		fallbacks = dict(spec.model_fallbacks)
-		for code, row in refs.items():
-			row[1] = str(allocated[code])
-			row[characters.MODEL_COLUMN] = fallbacks.get(row[characters.MODEL_COLUMN], row[characters.MODEL_COLUMN])
-		if refs:
-			write_atomically(text_root / spec.character_shard,
-				monsters.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
-			monsters.list_shard(text_root, "characterdata.txt", spec.character_shard)
-		else:
-			(text_root / spec.character_shard).unlink(missing_ok=True)
-			monsters.unlist_shard(text_root, "characterdata.txt", spec.character_shard)
 
-		# The event zones and the fortress row join their tables by
-		# identity; rows already present (a reused variant root) stand.
-		zone_path = text_root / "eventzonedata.txt"
-		current_zones = tables.table_rows(zone_path.read_bytes())
-		known_zone_ids = {row[1] for row in current_zones if len(row) > 1}
-		write_atomically(zone_path, monsters.encode_rows(
-			current_zones + [row for row in zones if row[1] not in known_zone_ids]))
-		siege_path = text_root / "siegefortress.txt"
-		current_siege = tables.table_rows(siege_path.read_bytes())
-		if not any(len(row) > 2 and row[2] == spec.fortress_code for row in current_siege):
-			write_atomically(siege_path, monsters.encode_rows(current_siege + [fortress_row]))
+# ================
+# fortress_source
+#
+# What the source's tables say of the fortress: its regions, zones,
+# staff standings, the characters they need, the fortress row and its
+# map page.
+# ================
+def fortress_source(spec, read):
+	later = later_tables.characters(read)
+	regions = fortress_regions(spec, tables.table_rows(read(sky.REGION_TABLE)))
+	zones = fortress_zones(spec, tables.table_rows(read(ZONE_TABLE)))
+	later_npcpos = tables.table_rows(read(sky.STANDING_TABLE))
+	needed = needed_characters(later, zones, later_npcpos, {row[1]: row[2] for row in later.values()}, regions)
+	fortress_row = next((row for row in tables.table_rows(read(SIEGE_TABLE))
+		if len(row) > 2 and row[2] == spec.fortress_code), None)
+	if fortress_row is None:
+		raise ValueError(f"{spec.source_label} siegefortress.txt names no {spec.fortress_code}")
+	page_rows, pin_rows = map_page_rows(spec, read)
+	return {"later": later, "regions": regions, "zones": zones, "zoneNames": {row[2].strip() for row in zones},
+		"laterNpcpos": later_npcpos, "needed": needed, "fortressRow": fortress_row,
+		"pageRows": page_rows, "pinRows": pin_rows}
 
-		# The fortress's world-map page and the icons that name it join
-		# their tables by identity; a page already published stands.
-		if page_rows:
-			mapinfo_path = text_root / "worldmap_mapinfo.txt"
-			published = {row[0] for row in tables.table_rows(mapinfo_path.read_bytes()) if row}
-			write_atomically(mapinfo_path, characters.append_rows(mapinfo_path.read_bytes(),
-				[row for row in page_rows if row[0] not in published]))
-			localinfo_path = text_root / "worldmap_localinfo.txt"
-			published = {row[0] for row in tables.table_rows(localinfo_path.read_bytes()) if row}
-			write_atomically(localinfo_path, characters.append_rows(localinfo_path.read_bytes(),
-				[row for row in pin_rows if row[0] not in published]))
 
-		# The staff's standings, by the shipped ids. A standing the
-		# world already has stays the world's; one the prior marker
-		# named stays owned through a rebuild.
-		npcpos_path = text_root / "npcpos.txt"
-		owned_standings = []
-		if spec.staff_codes:
-			native_id_by_code = {r[2]: r[1] for r in shipped_chars if len(r) > 2}
-			later_id_by_code = {code: row[1] for code, row in later.items()}
-			wanted = staff_standings(spec, later_npcpos, later_id_by_code, native_id_by_code)
-			current = tables.table_rows(npcpos_path.read_bytes())
-			standing = {tuple(row[:5]) for row in current if len(row) >= 5}
-			prior_standings = {tuple(row) for row in prior.get("npcStandings", [])}
-			appended = [row for row in wanted if tuple(row) not in standing]
-			if appended:
-				write_atomically(npcpos_path, characters.append_rows(npcpos_path.read_bytes(), appended))
-			owned_standings = [row for row in wanted
-				if tuple(row) not in standing or tuple(row) in prior_standings]
+# ================
+# write_provisional
+#
+# Before the first write, a provisional marker owns what this run is
+# about to change: a run that stops part way (a missing model, an
+# interrupted build) still leaves the off path everything it needs,
+# including the native sectors a later fortress replaces.
+# ================
+def write_provisional(spec, variant, prior, source, sectors):
+	planned = {f"{later_sectors.MAP_ARCHIVE}/{y}/{x}{extension}" for x, y in sectors for extension in tables.MAP_EXTENSIONS}
+	provisional = {
+		"enabled": True,
+		"provisional": True,
+		"characters": prior.get("characters", {}),
+		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
+		"fortressRow": True,
+		"regions": sorted(source["regions"]),
+		"nameSymbols": prior.get("nameSymbols", []),
+		"npcStandings": prior.get("npcStandings", []),
+		"files": sorted(set(prior.get("files", [])) | planned),
+	}
+	provisional.update(page_ids(source))
+	write_atomically(variant.root / spec.marker, (json.dumps(provisional, indent=2) + "\n").encode())
 
-		# Region codes and zone names, on the rules the Alexandria map
-		# merge uses: a code row joins where the current row is absent
-		# or a placeholder, a zone name where its key is new.
-		region_path = text_root / "regioncode.txt"
-		current_regions = tables.table_rows(region_path.read_bytes())
-		current_by_id = {row[1]: row for row in current_regions if len(row) >= 3}
-		code_rows = [row for row in tables.table_rows(read("regioncode.txt"))
-			if len(row) >= 4 and row[1].isdigit() and int(row[1]) in regions
-			and current_by_id.get(row[1], [0, 0, "xxx"])[2] == "xxx"]
-		replaced = {row[1] for row in code_rows}
-		kept = [row for row in current_regions if len(row) < 2 or row[1] not in replaced]
-		write_atomically(region_path, monsters.encode_rows(kept + code_rows))
-		zone_name_path = text_root / "textzonename.txt"
-		zone_keys = {row[1] for row in tables.table_rows(zone_name_path.read_bytes()) if len(row) > 1}
-		zone_rows = [native_text_row(row) for row in later_zone_rows(read)
-			if len(row) >= 10 and row[1] in {str(region) for region in regions}
-			and row[1] not in zone_keys]
-		write_atomically(zone_name_path, characters.append_rows(zone_name_path.read_bytes(), zone_rows))
 
-		# The fortress's and the new structures' name texts join the
-		# name table; a wanted symbol the later client never wrote is
-		# a data-contract break. Only the rows this import writes need
-		# names - the shipped characters' names ship with them.
-		object_texts = (spec.object_texts or sky.later_object_texts)(read)
-		base_text = (text_root / "textdataname.txt").read_bytes()
-		known = {r[1] for r in characters.translation_rows(base_text) if len(r) > 1}
-		wanted_symbols = {spec.name_symbol} | {row[5] for row in refs.values()}
-		wanted = wanted_symbols - known
-		texts = [native_text_row(r) for r in object_texts if len(r) >= 10 and r[1] in wanted]
-		if wanted - {r[1] for r in texts}:
-			raise ValueError(f"missing {spec.label} name texts: "
-				+ str(sorted(wanted - {r[1] for r in texts})))
-		stale_names = set(prior.get("nameSymbols", [])) - wanted_symbols
-		if stale_names:
-			base_text = monsters.encode_rows(monsters.drop_symboled_rows(
-				characters.translation_rows(base_text), stale_names))
-		write_atomically(text_root / "textdataname.txt", characters.append_rows(base_text, texts))
+# ================
+# page_ids
+#
+# The marker's record of the map page and pins, when the spec has one.
+# ================
+def page_ids(source):
+	if not source["pageRows"]:
+		return {}
+	return {"mapPageIds": [int(row[0]) for row in source["pageRows"]],
+		"localInfoIds": [int(row[0]) for row in source["pinRows"]]}
 
-		# Map: catalogues over the variant's current ones, terrain with
-		# its tile ids remapped, placements with their object ids.
-		map_path, map_handle, map_data = spec.open_archive(root, "Map")
-		try:
-			map_index = tables.archive_index(map_data)
-			archive_hashes["Map"] = tables.sha256_of(map_data)
-			terrain, used_tiles, used_objects = {}, set(), set()
-			for sector_x, sector_y in sectors:
-				for extension in tables.MAP_EXTENSIONS:
-					archive_path = f"{sector_y}/{sector_x}{extension}"
-					entry = map_index.get(archive_path)
-					if entry is None:
-						raise ValueError(f"{spec.source_label} Map.pk2 has no {archive_path}")
-					terrain[archive_path] = sro_pk2.payload(map_data, entry)
-				used_tiles |= tables.terrain_tile_ids(terrain[f"{sector_y}/{sector_x}.m"])
-				used_objects |= sky.o2_object_ids(terrain[f"{sector_y}/{sector_x}.o2"])
-			if "tile2d.ifo" not in map_index or "object.ifo" not in map_index:
-				raise ValueError(f"{spec.source_label} Map.pk2 lacks tile2d.ifo or object.ifo")
-			later_tiles = tables.tile_catalog(sro_pk2.payload(map_data, map_index["tile2d.ifo"]))
-			tiles_merged, tile_remap = variant.merge_tile_catalog(
-				(output / "Map_extracted" / "tile2d.ifo").read_bytes(),
-				sro_pk2.payload(map_data, map_index["tile2d.ifo"]), used_tiles)
-			variant.replace_file(output / "Map_extracted" / "tile2d.ifo", tiles_merged)
-			objects_merged, object_remap = sky.merge_object_catalog_remap(
-				(output / "Map_extracted" / "object.ifo").read_bytes(),
-				sro_pk2.payload(map_data, map_index["object.ifo"]), used_objects)
-			variant.replace_file(output / "Map_extracted" / "object.ifo", objects_merged)
 
-			copied = []
-			current_tiles = tables.tile_catalog((output / "Map_extracted" / "tile2d.ifo").read_bytes())
-			for tile_id in sorted(used_tiles):
-				if tile_id not in later_tiles:
-					raise ValueError(f"{spec.label} terrain paints tile id {tile_id} missing from tile2d.ifo")
-				if current_tiles.get(tile_remap.get(tile_id, tile_id)) != later_tiles[tile_id]:
-					continue
-				name = later_tiles[tile_id][1].replace("\\", "/")
-				entry = map_index.get("tile2d/" + name.lower())
-				if entry is None:
-					entry = map_index.get("tile2d/" + later_tiles[tile_id][0].replace("\\", "/").lower() + "/" + name.lower())
-				if entry is None:
-					raise ValueError(f"{spec.source_label} Map.pk2 has no tile texture {name}")
-				target = output / "Map_extracted" / "tile2d" / name
-				stored = sro_pk2.payload(map_data, entry)
-				if target.exists() and target.read_bytes() == stored:
-					continue
-				if target.exists():
-					# The variant already holds a texture of this name
-					# from an earlier import; it stands, as in the
-					# Alexandria build, and the clash is reported.
-					copied.append("clash:Map_extracted/tile2d/" + name)
-					continue
-				variant.replace_file(target, stored)
-				copied.append("Map_extracted/tile2d/" + name)
-			for sector_x, sector_y in sectors:
-				for extension in tables.MAP_EXTENSIONS:
-					archive_path = f"{sector_y}/{sector_x}{extension}"
-					stored = terrain[archive_path]
-					if extension == ".m":
-						stored = variant.remap_terrain(stored, tile_remap)
-					elif extension == ".o2":
-						stored = sky.patch_o2_objects(stored, object_remap)
-					variant.replace_file(output / "Map_extracted" / archive_path, stored)
-					copied.append("Map_extracted/" + archive_path)
-		finally:
-			map_data.close()
-			map_handle.close()
+# ================
+# stage_characters
+#
+# The characters the shipped tables lack, converted to the v1.150
+# layout (the conversion gives a structure the skills its shipped twin
+# carries, so no skill shard joins). The shipped rows carry the same
+# codenames and identities as the later ones, so the codename test is
+# the identity test. Returns (the converted rows by codename, the
+# shipped rows).
+# ================
+def stage_characters(spec, variant, source, prior):
+	shipped_chars = monsters.tree_characters(variant, spec.character_shard)
+	shipped_codes = {row[2] for row in shipped_chars if len(row) > 2}
+	refs = {code: characters.convert_character(source["later"][code])
+		for code in source["needed"] if code not in shipped_codes}
+	occupied = published_ids.occupied_objects(variant, (spec.character_shard,))
+	allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
+	fallbacks = dict(spec.model_fallbacks)
+	for code, row in refs.items():
+		row[1] = str(allocated[code])
+		row[characters.MODEL_COLUMN] = fallbacks.get(row[characters.MODEL_COLUMN], row[characters.MODEL_COLUMN])
+	if not refs:
+		variant_tables.remove_shard(variant, sky.CHARACTER_INDEX, spec.character_shard)
+		return refs, shipped_chars
+	variant.write(variant_tables.text_path(spec.character_shard),
+		monsters.encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
+	variant_tables.list_shard(variant, sky.CHARACTER_INDEX, spec.character_shard)
+	return refs, shipped_chars
 
-		# Data: the sectors' navmesh, the zones' placements, and the
-		# model closures of the placed objects and new characters.
-		data_path, data_handle, data = spec.open_archive(root, "Data")
-		particles_path, particles_handle, particles = spec.open_archive(root, "Particles")
-		try:
-			data_index = tables.archive_index(data)
-			archive_hashes["Data"] = tables.sha256_of(data)
-			archive_hashes["Particles"] = tables.sha256_of(particles)
-			archives = {"Data": (data, data_index),
-				"Particles": (particles, tables.archive_index(particles))}
-			for authored in fallbacks:
-				if resource_key(authored) in data_index:
-					raise ValueError(f"{spec.source_label} Data.pk2 ships {authored}; drop its model fallback")
-			copied += sky.copy_sector_navmesh(data, data_index, sectors, output, object_remap)
-			ifo_entry = data_index.get("navmesh/objectstring.ifo")
-			if ifo_entry is None:
-				raise ValueError(f"{spec.source_label} Data.pk2 has no navmesh/objectstring.ifo")
-			placements = objectstring_lines(spec,
-				sro_pk2.payload(data, ifo_entry).decode("latin1"), zone_names)
-			ifo_text = "JMXVOBJI1000\n" + str(len(placements)) + "\n" + "\n".join(placements) + "\n"
-			variant.replace_file(output / NAVMESH / spec.portonly_ifo, ifo_text.encode("latin1"))
-			copied.append((NAVMESH / spec.portonly_ifo).as_posix())
-			merged_objects = tables.object_catalog((output / "Map_extracted" / "object.ifo").read_bytes())
-			final_ids = {object_remap.get(object_id, object_id) for object_id in used_objects}
-			if not final_ids <= set(merged_objects):
-				raise ValueError(f"{spec.label} placements use object ids the merged catalogue lacks")
-			seeds = {merged_objects[object_id][1] for object_id in final_ids}
-			seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
-				for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
-			closure_result = closure(seeds, archives, native, output)
-			copied += closure_result["files"]
-		finally:
-			data.close()
-			data_handle.close()
-			particles.close()
-			particles_handle.close()
 
-		# The page art the native Media lacks, staged beside its files;
-		# art the tree already ships stands and is never the import's.
-		art_files = []
-		if page_rows:
-			for relative in map_art_paths(page_rows, pin_rows, fortress_row):
-				if (output / "Media_extracted" / relative).is_file():
-					continue
-				entry = media_index.get(relative.lower())
-				if entry is None:
-					raise ValueError(f"{spec.source_label} Media.pk2 has no {relative}")
-				variant.replace_file(output / "Media_extracted" / relative,
-					sro_pk2.payload(media, entry))
-				art_files.append("Media_extracted/" + relative)
+# ================
+# stage_zone_rows
+#
+# The event zones and the fortress row join their tables by identity;
+# rows already present (a reused variant root) stand.
+# ================
+def stage_zone_rows(spec, variant, source):
+	zone_path = variant_tables.text_path(ZONE_TABLE)
+	current_zones = tables.table_rows(variant.read(zone_path))
+	known_zone_ids = {row[1] for row in current_zones if len(row) > 1}
+	variant.write(zone_path, monsters.encode_rows(
+		current_zones + [row for row in source["zones"] if row[1] not in known_zone_ids]))
+	siege_path = variant_tables.text_path(SIEGE_TABLE)
+	current_siege = tables.table_rows(variant.read(siege_path))
+	if not any(len(row) > 2 and row[2] == spec.fortress_code for row in current_siege):
+		variant.write(siege_path, monsters.encode_rows(current_siege + [source["fortressRow"]]))
 
-		mapinfo = output / NAVMESH / "mapinfo.mfo"
-		variant.replace_file(mapinfo, variant.enable_regions(mapinfo.read_bytes(), sectors))
 
-		files = sorted({entry for entry in set(prior.get("files", [])) | set(copied) | set(art_files)
-			if not entry.startswith("clash:")})
-		summary = {
-			"enabled": True,
-			"characters": {code: int(row[1]) for code, row in refs.items()},
-			"zones": len(zones),
-			"zoneIds": sorted(int(row[1]) for row in zones),
-			"fortressRow": True,
-			"regions": sorted(regions),
-			"sectors": [[x, y] for x, y in sectors],
-			"tileRemap": {str(k): v for k, v in sorted(tile_remap.items())},
-			"objectRemap": {str(k): v for k, v in sorted(object_remap.items())},
-			"tileTextureClashes": sorted(e[len("clash:"):] for e in copied if e.startswith("clash:")),
-			"missingSounds": closure_result["missingSounds"],
-			"missingEffects": closure_result["missingEffects"],
-			# The marker owns the rows this run appended and the ones an
-			# earlier run owned, never a native row that already held a
-			# wanted symbol: the off run reaps exactly these.
-			"nameSymbols": sorted(((set(prior.get("nameSymbols", [])) & wanted_symbols)
-				| {r[1] for r in texts})),
-			"files": files,
-			"archives": archive_hashes,
-		}
-		if spec.staff_codes:
-			summary["npcStandings"] = owned_standings
-		if page_rows:
-			summary["mapPageIds"] = [int(row[0]) for row in page_rows]
-			summary["localInfoIds"] = [int(row[0]) for row in pin_rows]
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
-		return summary
-	finally:
-		media.close()
-		media_handle.close()
+# ================
+# append_new_rows
+#
+# The rows of one table whose id (first column) it does not list yet,
+# appended; a row already published stands.
+# ================
+def append_new_rows(variant, name, rows):
+	game_path = variant_tables.text_path(name)
+	raw = variant.read(game_path)
+	published = {row[0] for row in tables.table_rows(raw) if row}
+	variant.write(game_path, characters.append_rows(raw, [row for row in rows if row[0] not in published]))
+
+
+# ================
+# stage_staff
+#
+# The staff's standings, by the shipped ids. A standing the world
+# already has stays the world's; one the prior marker named stays owned
+# through a rebuild. Returns the owned rows.
+# ================
+def stage_staff(spec, variant, source, shipped_chars, prior):
+	if not spec.staff_codes:
+		return []
+	native_id_by_code = {row[2]: row[1] for row in shipped_chars if len(row) > 2}
+	later_id_by_code = {code: row[1] for code, row in source["later"].items()}
+	wanted = staff_standings(spec, source["laterNpcpos"], later_id_by_code, native_id_by_code)
+	game_path = variant_tables.text_path(sky.STANDING_TABLE)
+	raw = variant.read(game_path)
+	standing = {tuple(row[:5]) for row in tables.table_rows(raw) if len(row) >= 5}
+	prior_standings = {tuple(row) for row in prior.get("npcStandings", [])}
+	appended = [row for row in wanted if tuple(row) not in standing]
+	if appended:
+		variant.write(game_path, characters.append_rows(raw, appended))
+	return [row for row in wanted if tuple(row) not in standing or tuple(row) in prior_standings]
+
+
+# ================
+# stage_placements
+#
+# The zones' placements out of the source objectstring.ifo, written as
+# the spec's port-only file. Returns its game path.
+# ================
+def stage_placements(spec, variant, data_archive, zone_names):
+	entry = data_archive.index.get(OBJECTSTRING)
+	if entry is None:
+		raise ValueError(f"{spec.source_label} Data.pk2 has no {OBJECTSTRING}")
+	placements = objectstring_lines(spec, sro_pk2.payload(data_archive.data, entry).decode(OBJECTSTRING_ENCODING), zone_names)
+	ifo_text = OBJECTSTRING_HEADER + "\n" + str(len(placements)) + "\n" + "\n".join(placements) + "\n"
+	variant.write(placement_path(spec), ifo_text.encode(OBJECTSTRING_ENCODING))
+	return placement_path(spec)
+
+
+# ================
+# stage_map_art
+#
+# The page art the native Media lacks, staged beside its files; art the
+# tree already ships stands and is never the import's.
+# ================
+def stage_map_art(spec, variant, media_archive, source):
+	art_files = []
+	for relative in map_art_paths(source["pageRows"], source["pinRows"], source["fortressRow"]):
+		game_path = f"{MEDIA}/{relative}"
+		if variant.exists(game_path):
+			continue
+		entry = media_archive.index.get(relative.lower())
+		if entry is None:
+			raise ValueError(f"{spec.source_label} Media.pk2 has no {relative}")
+		variant.write(game_path, sro_pk2.payload(media_archive.data, entry))
+		art_files.append(game_path)
+	return art_files
+
+
+# ================
+# refuse_shipped_fallbacks
+#
+# A model fallback the source does ship is stale.
+# ================
+def refuse_shipped_fallbacks(spec, data_index):
+	for authored in dict(spec.model_fallbacks):
+		if resource_key(authored) in data_index:
+			raise ValueError(f"{spec.source_label} Data.pk2 ships {authored}; drop its model fallback")
+
+
+# ================
+# stage_fortress
+#
+# The on path; see add_fortress.
+# ================
+def stage_fortress(spec, variant, run):
+	media_archive = sky.source_archive(run.open("Media"), spec.source_label)
+	archive_hashes = {"Media": tables.sha256_of(media_archive.data)}
+	read = later_tables.Archive.media(media_archive.data, media_archive.index)
+	source = fortress_source(spec, read)
+	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]))
+	refs, shipped_chars = stage_characters(spec, variant, source, run.prior)
+	stage_zone_rows(spec, variant, source)
+	if source["pageRows"]:
+		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
+		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
+	owned_standings = stage_staff(spec, variant, source, shipped_chars, run.prior)
+	sky.merge_regions(variant, tables.table_rows(read(sky.REGION_TABLE)), source["regions"])
+	sky.merge_zone_names(variant, read, source["regions"], ())
+	# The fortress's and the new structures' name texts join the name
+	# table; a wanted symbol the source never wrote is a data-contract
+	# break. Only the rows this import writes need names - the shipped
+	# characters' names ship with them.
+	wanted_symbols = {spec.name_symbol} | {row[5] for row in refs.values()}
+	texts = sky.stage_names(variant, (spec.object_texts or sky.later_object_texts)(read), wanted_symbols, run.prior)
+	map_archive = sky.source_archive(run.open("Map"), spec.source_label)
+	archive_hashes["Map"] = tables.sha256_of(map_archive.data)
+	terrain = later_sectors.stage_map(variant, map_archive, later_sectors.region_sectors(source["regions"]), spec.label)
+	data_archive, particles = sky.source_archive(run.open("Data"), spec.source_label), run.open("Particles")
+	archive_hashes["Data"] = tables.sha256_of(data_archive.data)
+	archive_hashes["Particles"] = tables.sha256_of(particles)
+	refuse_shipped_fallbacks(spec, data_archive.index)
+	copied = terrain["copied"] + later_sectors.copy_sector_navmesh(data_archive, terrain["sectors"], variant, terrain["objectRemap"])
+	copied.append(stage_placements(spec, variant, data_archive, source["zoneNames"]))
+	seeds = later_sectors.object_seeds(variant, terrain, spec.label)
+	seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
+		for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
+	archives = {"Data": (data_archive.data, data_archive.index), "Particles": (particles, tables.archive_index(particles))}
+	closure_result = run.closure(seeds, archives, variant)
+	copied += closure_result["files"]
+	if source["pageRows"]:
+		copied += stage_map_art(spec, variant, media_archive, source)
+	later_sectors.enable_mapinfo(variant, terrain["sectors"])
+	summary = {
+		"enabled": True,
+		"characters": {code: int(row[1]) for code, row in refs.items()},
+		"zones": len(source["zones"]),
+		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
+		"fortressRow": True,
+		"regions": sorted(source["regions"]),
+		"sectors": [[x, y] for x, y in terrain["sectors"]],
+		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},
+		"objectRemap": {str(k): v for k, v in sorted(terrain["objectRemap"].items())},
+		"tileTextureClashes": later_sectors.clashes(copied),
+		"missingSounds": closure_result["missingSounds"],
+		"missingEffects": closure_result["missingEffects"],
+		# The marker owns the rows this run appended and the ones an
+		# earlier run owned, never a native row that already held a
+		# wanted symbol: the off run reaps exactly these.
+		"nameSymbols": sorted((set(run.prior.get("nameSymbols", [])) & wanted_symbols) | {row[1] for row in texts}),
+		"files": later_sectors.owned_files(run.prior, copied),
+		"archives": archive_hashes,
+		**page_ids(source),
+	}
+	if spec.staff_codes:
+		summary["npcStandings"] = owned_standings
+	write_atomically(variant.root / spec.marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary

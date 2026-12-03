@@ -183,14 +183,14 @@ def loop_effect_row(row, code, has_particle, effects, refused):
 #
 # The auras of avatars (the source's own rows, and an earlier source's:
 # the VSRO client keeps PirateCrew's in a table this import does not
-# read) from later_rows, and their effect programs copied into output,
-# native files first (copy_resource_closure). Returns (effects, refused,
+# read) from later_rows, and their effect programs laid into the
+# variant, native files read where they are (copy_resource_closure). Returns (effects, refused,
 # copied resource records).
 # ================
-def import_effects(later_rows, avatars, native, output, archives, native_particles):
+def import_effects(later_rows, avatars, variant, archives, native_particles):
 	particle_index = archives["Particles"][1]
 	effects, refused = avatar_effects(
 		later_rows, avatars, lambda path: path in particle_index or path in native_particles,
 	)
 	programs = {("Particles", effect["effectPath"]) for rows in effects.values() for effect in rows}
-	return effects, refused, shared.copy_resource_closure(programs, native, output, archives)
+	return effects, refused, shared.copy_resource_closure(programs, variant, archives)

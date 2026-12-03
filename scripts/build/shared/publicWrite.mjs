@@ -30,6 +30,7 @@ cannot answer is compared byte for byte, and its digests are remembered.
 */
 import { readFileSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicFile } from "./publicationLedger.mjs";
@@ -124,6 +125,31 @@ export async function copyIntoPublicTree( source, target, options = {} ) {
 		}
 	}
 	await publishLinked( source, target );
+}
+
+/*
+================
+publishGameFile
+
+Publishes a game file (gamePath as "Media/...") to target: an overlay
+file is linked as copyIntoPublicTree links it, an archive entry's bytes
+are written once, and a target that already holds them is left alone.
+================
+*/
+export async function publishGameFile( gamePath, target ) {
+	const tree = buildGameTree();
+	const laid = tree.laidFile( gamePath );
+	if ( laid ) {
+		await copyIntoPublicTree( laid, target );
+		return;
+	}
+	const bytes = tree.read( gamePath );
+	const held = await readFile( target ).catch( () => null );
+	if ( held && held.equals( bytes ) ) {
+		claimPublicFile( target, held );
+		return;
+	}
+	await publishBytesAtomically( target, bytes );
 }
 
 /*

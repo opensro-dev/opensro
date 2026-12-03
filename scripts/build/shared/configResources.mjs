@@ -1,25 +1,31 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): config cluster -
-// option.txt settings, cameradata.txt and the raw command.txt copy.
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+/*
+===========================================================================
+
+configResources.mjs - the config cluster: option.txt settings,
+cameradata.txt and the raw command.txt copy, read from the game tree
+
+===========================================================================
+*/
+import { publishGameFile } from "./publicWrite.mjs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import {
 	formatHexRegionId,
-	mediaRoot,
+	MEDIA_FOLDER,
 	normalizeAssetPath,
 	publicRoot,
-	readText,
-	toGameRelative,
+	readGameText,
 	writeJson
 } from "./resourceIo.mjs";
 import { iterateTextDataLines } from "./textDataIo.mjs";
 import { deriveTitleAreaFromIntroName, listBuiltTitleIntroNames, titleSceneLabel } from "./titleResources.mjs";
 import { resolveMusicPublicPath } from "./audioResources.mjs";
 
-const optionPath = path.join( mediaRoot, "config", "option.txt" );
-const cameraDataPath = path.join( mediaRoot, "config", "cameradata.txt" );
-const commandConfigPath = path.join( mediaRoot, "config", "command.txt" );
+// The client's config files, as game paths.
+const optionPath = `${MEDIA_FOLDER}/config/option.txt`;
+const cameraDataPath = `${MEDIA_FOLDER}/config/cameradata.txt`;
+const commandConfigPath = `${MEDIA_FOLDER}/config/command.txt`;
 export async function buildConfigResources() {
 	const optionConfig = await buildClientOptionConfig();
 	const missionCameraData = await buildMissionCameraDataConfig();
@@ -31,7 +37,7 @@ export async function buildConfigResources() {
 	// public asset. Copied raw (the WIP twin performs the native token-stream
 	// parse itself, comments and all).
 	const commandConfigTarget = path.join( publicRoot, "assets", "config", "command.txt" );
-	await copyIntoPublicTree( commandConfigPath, commandConfigTarget );
+	await publishGameFile( commandConfigPath, commandConfigTarget );
 
 	return {
 		optionConfig,
@@ -57,7 +63,7 @@ async function buildClientOptionConfig() {
 	);
 
 	return {
-		sourcePath: toGameRelative( optionPath ),
+		sourcePath: optionPath,
 		settings,
 		startProcess: settings.StartProcess,
 		startCharacter: settings.StartCharacter,
@@ -74,7 +80,7 @@ async function buildClientOptionConfig() {
 	};
 }
 async function buildMissionCameraDataConfig() {
-	const raw = await readText( cameraDataPath );
+	const raw = await readGameText( cameraDataPath );
 	const rows = [];
 	const sentinelRows = [];
 
@@ -109,7 +115,7 @@ async function buildMissionCameraDataConfig() {
 	return {
 		format: "sro-mission-camera-data",
 		version: 1,
-		sourcePath: toGameRelative( cameraDataPath ),
+		sourcePath: cameraDataPath,
 		reconstructionSources: [
 			"sub_7789a0_CPSMission_LoadCameraDataForRegion",
 			"sub_878e20_RegionAwareDistance3D"
@@ -120,7 +126,7 @@ async function buildMissionCameraDataConfig() {
 }
 
 async function readClientOptionSettings() {
-	const raw = await readText( optionPath );
+	const raw = await readGameText( optionPath );
 	const settings = {};
 
 	for ( const line of iterateTextDataLines( raw, { trim: true } ) ) {

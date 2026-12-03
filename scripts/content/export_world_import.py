@@ -12,9 +12,9 @@ world is unchanged, which is the state every checkout sits in until
 a real pack is pinned (#3263, #3317).
 
 On, every area the pinned archive packs merges into the variant:
-its sector files land in Map_extracted at the export's own layout,
-its navmesh in Data_extracted/navmesh, its map tiles in
-Media_extracted, its sectors' availability bits are set, and its
+its sector files land in the Map archive at the export's own layout,
+its navmesh in Data/navmesh, its map tiles in the Media archive, its
+sectors' availability bits are set, and its
 region rows join the tree's regioninfo.txt under a section of its
 own. The marker enrols every file and row, so a switch off restores
 the tree exactly (the variant root is reused across builds; see
@@ -34,12 +34,13 @@ for their own slices.
 ===========================================================================
 """
 import json
-from pathlib import Path
 
 from variant import content_archive
 from core.atomic_write import write_atomically
 from core import build_env
 from content import later_world_import
+from content import variant_tables
+from variant import variant_files
 from core.sro_paths import SCRIPTS_DATA
 from vsro import import_vsro_alexandria as tables
 
@@ -47,10 +48,20 @@ FLAG = "SRO_EXPORT_WORLD"
 ZIP_ENV = "SRO_CONTENT_ZIP"
 PIN_FILE = SCRIPTS_DATA / content_archive.PIN_FILE
 MARKER = ".opensro-export-world.json"
-MAP_DIR = "Map_extracted"
-DATA_DIR = "Data_extracted"
-MEDIA_DIR = "Media_extracted"
-REGIONINFO = Path(MEDIA_DIR) / "textdata" / "regioninfo.txt"
+# The archives an area's entries land in, by game path: sector files
+# under Map, navmesh under Data, map tiles under Media.
+MAP = "Map"
+DATA = "Data"
+MEDIA = "Media"
+NAVMESH_PREFIX = "navmesh/"
+TILE_PREFIXES = ("map/", "minimap/")
+SECTOR_FILES = (".t", ".m", ".o", ".o2")
+REQUIRED_SECTOR_FILES = (".m", ".o")
+MAPINFO = "Data/navmesh/mapinfo.mfo"
+# The server reads both beside the character tables.
+REGIONINFO = variant_tables.text_path("regioninfo.txt")
+ADMISSION_INDEX = variant_tables.text_path("export-world.json")
+SHARED_REGIONINFO = "tables/regioninfo.txt"
 # The reserved identity band's shard (250000, see the banner). No area
 # import stages it yet; naming it here puts the band in
 # test_later_shard_bands, so no other layer can take it unseen.
@@ -90,13 +101,13 @@ def open_pinned_archive(env=None):
 # importer does not understand, refused by name.
 # ================
 def destination(relative):
-	if relative.startswith("navmesh/"):
-		return Path(DATA_DIR) / relative
-	if relative.startswith(("map/", "minimap/")):
-		return Path(MEDIA_DIR) / relative
+	if relative.startswith(NAVMESH_PREFIX):
+		return f"{DATA}/{relative}"
+	if relative.startswith(TILE_PREFIXES):
+		return f"{MEDIA}/{relative}"
 	head, _, _ = relative.partition("/")
 	if head.isdigit():
-		return Path(MAP_DIR) / relative
+		return f"{MAP}/{relative}"
 	raise SystemExit(f"the content archive carries an entry this importer cannot place: {relative!r}")
 
 
@@ -178,8 +189,8 @@ def regioninfo_without(raw, enrolled_lines):
 # ================
 # read_marker
 # ================
-def read_marker(out):
-	marker = out / MARKER
+def read_marker(variant):
+	marker = variant.root / MARKER
 	if not marker.exists():
 		return {}
 	return json.loads(marker.read_text(encoding="utf-8"))
@@ -188,48 +199,24 @@ def read_marker(out):
 # ================
 # reap
 #
-# A switch off (or an archive gone): the enrolled files are
-# unlinked (the next build's link stage re-links anything the
-# native tree owns at those paths), the availability bits this
-# import set are cleared unless the native tree sets them too, and
-# the regioninfo lines it added are removed. The marker goes last.
-# No archive is read.
+# A switch off (or an archive gone): the enrolled files leave (a path
+# the native tree holds takes the native bytes back), the availability
+# bits this import set are cleared unless the native tree sets them
+# too, and the regioninfo lines it added are removed. The marker goes
+# last. No archive is read.
 # ================
-def reap(native, out, prior):
-	from variant import variant_files as variant
-
+def reap(variant, prior):
 	if not prior:
 		return {"enabled": False}
-	for relative in prior.get("files", []):
-		# The marker enrols folded paths while the tree holds the
-		# authored case (Map_extracted/...), so the enrolled spelling
-		# resolves against the disk before anything is unlinked.
-		target = later_world_import.on_disk_path(out, relative).resolve()
-		# The marker is the build's own file, but a path it names is
-		# still checked: a reap never deletes outside the overlay.
-		if out.resolve() not in target.parents:
-			raise ValueError(f"export-world enrolled file {relative!r} is outside the overlay")
-		target.unlink(missing_ok=True)
+	for game_path in prior.get("files", []):
+		variant.drop(game_path)
 	sectors = [tuple(sector) for sector in prior.get("sectors", [])]
-	if sectors:
-		mapinfo = out / DATA_DIR / "navmesh" / "mapinfo.mfo"
-		if mapinfo.exists():
-			native_mapinfo = native / DATA_DIR / "navmesh" / "mapinfo.mfo"
-			native_bits = later_world_import.availability(variant, native_mapinfo)
-			data = bytearray(later_world_import.availability(variant, mapinfo))
-			for sector_x, sector_y in sectors:
-				rid = tables.region_id(sector_x, sector_y)
-				at, bit = variant.MFO_HEADER_BYTES + (rid >> 3), 0x80 >> (rid & 7)
-				if native_bits and at < len(native_bits) and native_bits[at] & bit:
-					continue
-				data[at] &= ~bit
-			write_atomically(mapinfo, bytes(data))
+	if sectors and variant.laid_file(MAPINFO) is not None:
+		later_world_import.clear_availability(variant, sectors)
 	enrolled_lines = prior.get("regioninfoLines", [])
-	if enrolled_lines:
-		path = out / REGIONINFO
-		if path.exists():
-			write_atomically(path, regioninfo_without(path.read_bytes(), enrolled_lines))
-	(out / MARKER).unlink(missing_ok=True)
+	if enrolled_lines and variant.laid_file(REGIONINFO) is not None:
+		variant.write(REGIONINFO, regioninfo_without(variant.read(REGIONINFO), enrolled_lines))
+	(variant.root / MARKER).unlink(missing_ok=True)
 	return {"enabled": False}
 
 
@@ -242,21 +229,24 @@ def add_export_world(native, out, env=None):
 	variant (or, off, reap a previous on build). Port-only, not
 	native; off is byte-for-byte the tree the other layers left.
 	"""
-	from variant import variant_files as variant
+	with later_world_import.open_variant("export-world", native, out) as variant:
+		return stage_export_world(variant, env)
 
-	native, out = Path(native).resolve(), Path(out).resolve()
-	if native == out or native in out.parents or out in native.parents:
-		raise ValueError("export-world overlay must be separate from native extraction")
-	prior = read_marker(out)
+
+# ================
+# stage_export_world
+# ================
+def stage_export_world(variant, env):
+	prior = read_marker(variant)
 	if not flag_enabled(env):
-		return reap(native, out, prior)
+		return reap(variant, prior)
 	archive = open_pinned_archive(env)
 	if archive is None:
-		summary = reap(native, out, prior)
+		summary = reap(variant, prior)
 		summary["note"] = "SRO_EXPORT_WORLD is on but no pinned content archive is available; nothing imported"
 		return summary
 	try:
-		return merge_archive(archive, variant, native, out, prior)
+		return merge_archive(archive, variant, prior)
 	finally:
 		archive.close()
 
@@ -270,51 +260,18 @@ def add_export_world(native, out, env=None):
 # merged half. The marker is written last, complete, or the merge
 # has raised and the next build reaps by the old marker.
 # ================
-def merge_archive(archive, variant, native, out, prior):
-	written = {relative for relative in prior.get("files", [])}
-	sectors = {tuple(sector) for sector in prior.get("sectors", [])}
-	enrolled_lines = list(prior.get("regioninfoLines", []))
-	regioninfo_path = out / REGIONINFO
-	if not regioninfo_path.exists():
-		raise SystemExit(f"{regioninfo_path} is absent; the variant stage builds it before this layer runs")
-	regioninfo = regioninfo_path.read_bytes()
-	shared = archive.read("tables/regioninfo.txt")
-	areas = {}
-	for area in archive.areas():
-		keys = archive.regions(area)
-		names = archive.names(area)
-		prefix = f"areas/{area}/"
-		files, navmesh, tiles = 0, 0, 0
-		sector_files = {f"{y}/{x}{ext}" for x, y in keys for ext in (".t", ".m", ".o", ".o2")}
-		nav_files = {tables.navmesh_path(x, y) for x, y in keys}
-		for name in names:
-			relative = name[len(prefix):]
-			if relative in sector_files or relative in nav_files or relative.startswith(("map/", "minimap/")):
-				continue
-			raise SystemExit(f"the content archive's area {area!r} carries an unplaced entry {relative!r}")
-		required = {f"{y}/{x}{ext}" for x, y in keys for ext in (".m", ".o")} | nav_files
-		missing = sorted(relative for relative in required if prefix + relative not in names)
-		if missing:
-			raise SystemExit(f"the content archive's area {area!r} lacks {missing[0]}; the packer packs areas whole")
-		for name in names:
-			relative = name[len(prefix):]
-			target = out / destination(relative)
-			variant.replace_file(target, archive.read(name))
-			written.add(target.relative_to(out).as_posix().lower())
-			files += 1
-			navmesh += relative.startswith("navmesh/")
-			tiles += relative.startswith(("map/", "minimap/"))
-		rows = regioninfo_rows(shared, keys)
-		if len(rows) != len(keys):
-			raise SystemExit(f"the content archive's regioninfo names {len(rows)} of area {area!r}'s {len(keys)} regions")
-		regioninfo, added = regioninfo_with(regioninfo, area, rows)
-		enrolled_lines += [line for line in added if line not in enrolled_lines]
-		sectors |= {tuple(key) for key in keys}
-		areas[area] = {"regions": len(keys), "files": files, "navmesh": navmesh, "tiles": tiles, "regionRows": len(added)}
+def merge_archive(archive, variant, prior):
+	merge = {
+		"written": set(prior.get("files", [])),
+		"sectors": {tuple(sector) for sector in prior.get("sectors", [])},
+		"lines": list(prior.get("regioninfoLines", [])),
+		"regioninfo": variant.read(REGIONINFO),
+		"shared": archive.read(SHARED_REGIONINFO),
+	}
+	areas = {area: merge_area(archive, variant, area, merge) for area in archive.areas()}
 	if areas:
-		write_atomically(regioninfo_path, regioninfo)
-		mapinfo = out / DATA_DIR / "navmesh" / "mapinfo.mfo"
-		variant.replace_file(mapinfo, variant.enable_regions(mapinfo.read_bytes(), sorted(sectors)))
+		variant.write(REGIONINFO, merge["regioninfo"])
+		variant.write(MAPINFO, variant_files.enable_regions(variant.read(MAPINFO), sorted(merge["sectors"])))
 		# The server's admission index (internal/game/world/exportworld):
 		# which regions and character kinds each area admits while
 		# SRO_EXPORT_WORLD is on. Kinds start empty - an area's own
@@ -326,18 +283,64 @@ def merge_archive(archive, variant, native, out, prior):
 				"kinds": [],
 			} for area in sorted(areas)
 		}}
-		manifest_path = out / MEDIA_DIR / "textdata" / "export-world.json"
-		write_atomically(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode())
-		written.add(manifest_path.relative_to(out).as_posix().lower())
+		variant.write(ADMISSION_INDEX, (json.dumps(manifest, indent=2) + "\n").encode())
+		merge["written"].add(ADMISSION_INDEX)
 	summary = {
 		"enabled": True,
 		"areas": areas,
-		"files": sorted(written),
-		"sectors": sorted(sectors),
-		"regioninfoLines": enrolled_lines,
+		"files": sorted(merge["written"]),
+		"sectors": sorted(merge["sectors"]),
+		"regioninfoLines": merge["lines"],
 	}
-	write_atomically(out / MARKER, (json.dumps(summary, indent=2) + "\n").encode())
+	write_atomically(variant.root / MARKER, (json.dumps(summary, indent=2) + "\n").encode())
 	return {"enabled": True, "areas": areas}
+
+
+# ================
+# merge_area
+#
+# One packed area into the tree and into the merge's running record
+# (written files, sectors, regioninfo and its enrolled lines). Returns
+# the area's counts.
+# ================
+def merge_area(archive, variant, area, merge):
+	keys = archive.regions(area)
+	names = archive.names(area)
+	prefix = f"areas/{area}/"
+	relatives = [name[len(prefix):] for name in names]
+	refuse_unplaced(area, keys, relatives)
+	required = {f"{y}/{x}{ext}" for x, y in keys for ext in REQUIRED_SECTOR_FILES} | {tables.navmesh_path(x, y) for x, y in keys}
+	missing = sorted(relative for relative in required if prefix + relative not in names)
+	if missing:
+		raise SystemExit(f"the content archive's area {area!r} lacks {missing[0]}; the packer packs areas whole")
+	for name, relative in zip(names, relatives):
+		game_path = destination(relative)
+		variant.write(game_path, archive.read(name))
+		merge["written"].add(game_path)
+	rows = regioninfo_rows(merge["shared"], keys)
+	if len(rows) != len(keys):
+		raise SystemExit(f"the content archive's regioninfo names {len(rows)} of area {area!r}'s {len(keys)} regions")
+	merge["regioninfo"], added = regioninfo_with(merge["regioninfo"], area, rows)
+	merge["lines"] += [line for line in added if line not in merge["lines"]]
+	merge["sectors"] |= {tuple(key) for key in keys}
+	return {"regions": len(keys), "files": len(names),
+		"navmesh": sum(relative.startswith(NAVMESH_PREFIX) for relative in relatives),
+		"tiles": sum(relative.startswith(TILE_PREFIXES) for relative in relatives), "regionRows": len(added)}
+
+
+# ================
+# refuse_unplaced
+#
+# Every entry of an area is one of its sectors' files, its navmesh or
+# a map tile; anything else is refused by name.
+# ================
+def refuse_unplaced(area, keys, relatives):
+	sector_files = {f"{y}/{x}{ext}" for x, y in keys for ext in SECTOR_FILES}
+	nav_files = {tables.navmesh_path(x, y) for x, y in keys}
+	unplaced = [relative for relative in relatives
+		if not (relative in sector_files or relative in nav_files or relative.startswith(TILE_PREFIXES))]
+	if unplaced:
+		raise SystemExit(f"the content archive's area {area!r} carries an unplaced entry {unplaced[0]!r}")
 
 
 # ================

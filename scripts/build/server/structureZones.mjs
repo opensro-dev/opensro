@@ -12,8 +12,10 @@ the server joins the two to place each fortress structure.
 
 ===========================================================================
 */
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards } from "../shared/textDataIo.mjs";
 
 const HEADER = "JMXVOBJI1000";
 const FORMAT = "sro-server-structure-zones";
@@ -84,16 +86,9 @@ on. A missing folder lists none.
 */
 const PORT_ONLY_OBJECT_STRING = /^objectstring\.(?:[a-z0-9_]+\.)?portonly\.ifo$/;
 
-export async function portOnlyObjectStringFiles( navmeshRoot ) {
-	let names;
-	try {
-		names = await readdir( navmeshRoot );
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) return [];
-		throw error;
-	}
-	return names.filter( name => PORT_ONLY_OBJECT_STRING.test( name ) ).sort().map( name =>
-		path.join( navmeshRoot, name )
+export async function portOnlyObjectStringFiles( navmeshFolder ) {
+	return listGameTextDataShards( navmeshFolder, PORT_ONLY_OBJECT_STRING ).sort().map( name =>
+		`${navmeshFolder}/${name}`
 	);
 }
 
@@ -111,16 +106,12 @@ projection is exactly the native one.
 ================
 */
 export async function buildStructureZoneProjection( bundleRoot, objectStringFile, portOnlyStringFiles ) {
-	const zones = parseObjectStringIfo( await readFile( objectStringFile, "latin1" ) );
+	const tree = buildGameTree();
+	const zones = parseObjectStringIfo( tree.read( objectStringFile ).toString( "latin1" ) );
 	const placed = new Map( zones.map( zone => [ zone.name, zone ] ) );
 	for ( const file of [].concat( portOnlyStringFiles ?? [] ) ) {
-		let extra = null;
-		try {
-			extra = await readFile( file, "latin1" );
-		} catch ( error ) {
-			if ( error.code !== "ENOENT" ) throw error;
-		}
-		if ( extra === null ) continue;
+		if ( !tree.exists( file ) ) continue;
+		const extra = tree.read( file ).toString( "latin1" );
 		for ( const zone of parseObjectStringIfo( extra ) ) {
 			const existing = placed.get( zone.name );
 			if ( existing ) {

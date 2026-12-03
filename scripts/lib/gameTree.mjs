@@ -177,7 +177,9 @@ createGameTree
 The game's files: overlays (first wins), then the archives under
 archiveRoot (<name>.pk2 for each of GAME_ARCHIVES), each opened the first
 time a path asks for it, or none at all when archiveRoot is null (a
-test's tree of overlay files only). close() releases the archives.
+test's tree of overlay files only). laidFile names the overlay file that
+holds a path (null for an archive entry), for a publisher that links
+rather than writes. close() releases the archives.
 ================
 */
 /**
@@ -190,6 +192,7 @@ export function createGameTree( { archiveRoot = gameArchiveRoot, overlays = [] }
 		read: gamePath => noted( canonicalGamePath( gamePath ), () => treeRead( tree, gamePath ) ),
 		files: folder =>
 			noted( LISTED + canonicalGamePath( folder, { folder: true } ), () => treeFiles( tree, folder ) ),
+		laidFile: gamePath => noted( canonicalGamePath( gamePath ), () => overlayFile( tree, gamePath ) ),
 		digest: ( gamePath, hashFile = hashFileNow ) => treeDigest( tree, gamePath, hashFile ),
 		// The layers' homes: the archive root (null when the tree has
 		// none) and each overlay's root, in read order. A caller that

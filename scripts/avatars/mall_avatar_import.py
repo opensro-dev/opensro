@@ -59,7 +59,9 @@ from content.mall_tables import (  # noqa: F401  (re-exported: the tests and cal
 	MALL_PRICE_AMOUNT, MALL_SLOTS, MALL_TABLES, NATIVE_SOURCE, PACKAGE_FLAG_COLUMN, SILK_CURRENCY,
 	LaterPackage, copy_later_package, in_packages, strip_mall, without_packages,
 )
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
 from core import build_env
 
@@ -88,7 +90,8 @@ AVATARS_SOURCE = {"name": "avatars", "shard": "itemdata_100002.txt", "report": "
 SOURCES = (VSRO_SOURCE, V1696_SOURCE, AVATARS_SOURCE)
 PIN_FORMAT = "opensro-vsro-archive-pins-v1"
 FOLDERS = shared.FOLDERS
-TEXT_ROOT = shared.TEXT_ROOT
+ITEM_MANIFEST = "itemdata.txt"
+UI_TABLE = "textuisystem.txt"
 CODE_PREFIX = "ITEM_MALL_AVATAR_"
 EXCLUDED_WORDS = ("_TEST",)
 AVATAR_TYPES = ["3", "1", "13"]
@@ -354,16 +357,14 @@ def attach_tab_row(current, later):
 #
 # Drops the refshoptab rows a previous run added, by tab code.
 # ================
-def strip_tabs(output, codes):
-	if not codes:
+def strip_tabs(variant, codes):
+	game_path = variant_tables.text_path(SHOP_TAB_TABLE)
+	if not codes or variant.laid_file(game_path) is None:
 		return
-	path = safe_target(output / TEXT_ROOT, SHOP_TAB_TABLE)
-	if not path.exists():
-		return
-	lines = tables.records(tables.decode_table(path.read_bytes()))
+	lines = tables.records(tables.decode_table(variant.read(game_path)))
 	kept = [line for line in lines if not (len(line.split("\t")) > SHOP_TAB_CODE and line.split("\t")[SHOP_TAB_CODE] in codes)]
 	if len(kept) != len(lines):
-		write_atomically(path, b"\xff\xfe" + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+		variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
 
 
 # ================
@@ -520,23 +521,15 @@ def board_label_rows(boards):
 
 
 # ================
-# strip_text_rows
+# strip_listing
 #
-# Drops the textuisystem records a previous run added, by key, and keeps
-# every other byte (text_tables.without_rows). A line split rejoined with
-# CRLF cut the table's multi-line messages into stale rows on every
-# rerun that had labels to drop (#4362).
+# The mall rows, shop tabs and tab labels a previous build listed (its
+# marker's "mall" record).
 # ================
-def strip_text_rows(output, keys):
-	if not keys:
-		return
-	path = safe_target(output / TEXT_ROOT, "textuisystem.txt")
-	if not path.exists():
-		return
-	raw = path.read_bytes()
-	kept = text_tables.without_rows(raw, keys)
-	if kept != raw:
-		write_atomically(path, kept)
+def strip_listing(variant, mall):
+	strip_mall(variant, set(mall.get("packages", [])))
+	strip_tabs(variant, set(mall.get("tabs", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(mall.get("tabLabels", [])))
 
 
 # ================
@@ -545,21 +538,11 @@ def strip_text_rows(output, keys):
 # Off (or a rebuild) drops the shard, its manifest line and its mall rows,
 # so a reused variant cannot keep a previous on build.
 # ================
-def remove_import(output, marker, shard, manifest):
+def remove_import(variant, marker, shard):
 	if marker.exists():
-		mall = json.loads(marker.read_text(encoding="utf-8")).get("mall", {})
-		strip_mall(output, set(mall.get("packages", [])))
-		strip_tabs(output, set(mall.get("tabs", [])))
-		strip_text_rows(output, set(mall.get("tabLabels", [])))
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != shard.name]
-		if len(kept) != len(names):
-			write_atomically(manifest, b"\xff\xfe" + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
-	if marker.exists():
-		marker.unlink()
+		strip_listing(variant, json.loads(marker.read_text(encoding="utf-8")).get("mall", {}))
+	variant_tables.remove_shard(variant, ITEM_MANIFEST, shard)
+	marker.unlink(missing_ok=True)
 
 
 # ================
@@ -631,9 +614,8 @@ def vsro_text_row(row):
 # ================
 # add_avatars
 #
-# A successful marker owns exactly one generated shard. The manifest is read
-# from the output when the cap-110 import already wrote it, else from the
-# native tree, and gains one line.
+# A successful marker owns exactly one generated shard. The manifest is the
+# variant's (the cap-110 import's, when it ran) and gains one line.
 # ================
 def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 	native, output = native.resolve(), output.resolve()
@@ -641,66 +623,87 @@ def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 		raise ValueError("avatar output must be separate from the native extraction")
 	marker = output / source["report"]
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(output / TEXT_ROOT, source["shard"])
-	manifest = safe_target(output / TEXT_ROOT, "itemdata.txt")
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked avatar import shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior["shardSha256"]:
-			raise ValueError("refusing to replace a locally changed imported shard")
-	if not enabled():
-		remove_import(output, marker, shard, manifest)
-		return {"enabled": False, "added": 0}
-	if not source_present(vsro_root, source):
-		remove_import(output, marker, shard, manifest)
-		return {"enabled": False, "added": 0, "skipped": "no later client found"}
+	with game_tree.variant_tree(native, output) as variant:
+		variant_tables.refuse_changed_shard(variant, source["shard"], marker, prior.get("shardSha256"))
+		if not enabled():
+			remove_import(variant, marker, source["shard"])
+			return {"enabled": False, "added": 0}
+		if not source_present(vsro_root, source):
+			remove_import(variant, marker, source["shard"])
+			return {"enabled": False, "added": 0, "skipped": "no later client found"}
+		return import_avatars(variant, vsro_root, source, marker, prior)
+
+
+# ================
+# earlier_imports
+#
+# The rows an earlier source's shard holds, in source order: those
+# avatars are already in the game, so this source skips their codenames
+# as it skips native ones and keeps clear of their identities.
+# ================
+def earlier_imports(variant, source):
+	rows = []
+	for earlier in SOURCES[:source_index(source)]:
+		game_path = variant_tables.text_path(earlier["shard"])
+		if variant.exists(game_path):
+			rows += tables.table_rows(variant.read(game_path))
+	return rows
+
+
+# ================
+# reserved_identities
+#
+# The identities this source keeps clear of: every character row of the
+# variant, the cap-110 shard's (above every later row and below
+# FRESH_ID_BASE, reserved anyway so a clash cannot happen) and an earlier
+# source's.
+# ================
+def reserved_identities(variant, imported_before):
+	reserved = {
+		int(row[1]) for name, row in published_ids.object_rows(published_ids.tree_tables(variant))
+		if name.startswith("characterdata_")
+	}
+	other_shard = variant_tables.text_path(items.OUTPUT_SHARD)
+	if variant.exists(other_shard):
+		reserved |= {int(row[items.IDENTITY]) for row in tables.table_rows(variant.read(other_shard))}
+	return reserved | {int(row[items.IDENTITY]) for row in imported_before}
+
+
+# ================
+# native_resource_paths
+#
+# The native archives' files, per archive, as the resource check names
+# them (the normalized path inside the archive).
+# ================
+def native_resource_paths(variant):
+	return {
+		name: {shared.normalized_path(path.partition("/")[2]) for path in variant.native.files(name)}
+		for name in FOLDERS
+	}
+
+
+# ================
+# import_avatars
+#
+# The on path: the source's avatars under marker-kept identities, their
+# texts, resources and auras, their mall listing, the shard and its
+# manifest line.
+# ================
+def import_avatars(variant, vsro_root, source, marker, prior):
 	with ExitStack() as stack:
 		archives, identities = open_archives(stack, vsro_root, source)
 		media, index = archives["Media"]
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
-		base = native / TEXT_ROOT
-		base_paths = {sro_pk2.fold_ascii(path.name): path for path in base.iterdir() if path.is_file()}
-		# ================
-		# read_native
-		# ================
-		def read_native(name):
-			return base_paths[name].read_bytes()
-		native_rows = shared.read_item_tables(later_tables.Archive.tree(base))
+		imported_before = earlier_imports(variant, source)
+		native_rows = shared.read_item_tables(later_tables.Archive.game(variant.native)) + imported_before
 		later_rows = shared.read_item_tables(read_later)
-		reserved = {
-			int(row[1]) for name, row in published_ids.object_rows(output / TEXT_ROOT) if name.startswith("characterdata_")
-		}
-		# The cap-110 shard's identities sit above every later row and below
-		# FRESH_ID_BASE; they are reserved anyway so a clash cannot happen.
-		other_shard = output / TEXT_ROOT / items.OUTPUT_SHARD
-		if other_shard.exists():
-			reserved |= {int(row[items.IDENTITY]) for row in tables.table_rows(other_shard.read_bytes())}
-		# An earlier source's avatars are already in the game: this source
-		# skips their codenames as it skips native ones, and keeps clear of
-		# their identities.
-		imported_before = []
-		for earlier in SOURCES[:source_index(source)]:
-			earlier_shard = output / TEXT_ROOT / earlier["shard"]
-			if earlier_shard.exists():
-				earlier_rows = tables.table_rows(earlier_shard.read_bytes())
-				native_rows = native_rows + earlier_rows
-				imported_before += earlier_rows
-				reserved |= {int(row[items.IDENTITY]) for row in earlier_rows}
-		native_paths = {
-			name: {
-				shared.normalized_path(path.relative_to(native / folder).as_posix())
-				for path in (native / folder).rglob("*") if path.is_file()
-			} for name, folder in FOLDERS.items()
-		}
+		reserved = reserved_identities(variant, imported_before)
+		native_paths = native_resource_paths(variant)
 		later_texts = [
 			row for name in ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
 			for row in later_text_rows(read_later, name)
 		]
-		text_path = safe_target(output / TEXT_ROOT, "textdataname.txt")
-		base_text = text_path.read_bytes() if text_path.exists() else read_native("textdataname.txt")
+		base_text = variant.read(variant_tables.text_path("textdataname.txt"))
 		known_text = {row[1] for row in tables.table_rows(base_text) if len(row) > 1} | {row[1] for row in later_texts if len(row) > 1}
 		avatars, summary = select_avatars(
 			native_rows, later_rows, reserved, previous_targets(prior),
@@ -708,88 +711,133 @@ def add_avatars(vsro_root, native, output, source=VSRO_SOURCE):
 			any_prefix=bool(source.get("boards")), pinned=published_ids.published(published_ids.OBJECTS),
 		)
 		merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, avatars)
-		assets = shared.copy_asset_closure(avatars, native, output, archives)
+		assets = shared.copy_asset_closure(avatars, variant, archives)
 		# An earlier source's avatars take this client's auras too; native ones never do.
 		effects, refused_effects, effect_assets = avatar_effects.import_effects(
 			read_later.rows(avatar_effects.EFFECT_TABLE, optional=True), imported_before + avatars,
-			native, output, archives, native_paths["Particles"],
+			variant, archives, native_paths["Particles"],
 		)
 		assets += effect_assets
-		strip_mall(output, set(prior.get("mall", {}).get("packages", [])))
-		strip_tabs(output, set(prior.get("mall", {}).get("tabs", [])))
-		strip_text_rows(output, set(prior.get("mall", {}).get("tabLabels", [])))
-		mall_files = {name: safe_target(output / TEXT_ROOT, name) for name, _ in MALL_TABLES}
-		mall_summary = {"packages": [], "listed": 0, "unlisted": [], "note": "no mall tables in the later client or native tree"}
-		if source.get("boards"):
-			current = {
-				name: tables.table_rows(mall_files[name].read_bytes() if mall_files[name].exists() else read_native(name))
-				for name, _ in MALL_TABLES
-			}
-			mall, mall_summary, pages = board_rows(
-				avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
-			)
-			for name, _ in MALL_TABLES:
-				raw = mall_files[name].read_bytes() if mall_files[name].exists() else read_native(name)
-				write_atomically(mall_files[name], text_tables.append_rows(raw, mall[name]))
-			tab_path = safe_target(output / TEXT_ROOT, SHOP_TAB_TABLE)
-			raw_tabs = tab_path.read_bytes() if tab_path.exists() else read_native(SHOP_TAB_TABLE)
-			write_atomically(tab_path, text_tables.append_rows(raw_tabs, board_tab_rows(tables.table_rows(raw_tabs), pages)))
-			boards = sorted({board for board, _ in pages})
-			mall_summary["tabLabels"] = [BOARD_LABELS[board] for board in boards]
-			ui_path = safe_target(output / TEXT_ROOT, "textuisystem.txt")
-			raw_ui = ui_path.read_bytes() if ui_path.exists() else read_native("textuisystem.txt")
-			write_atomically(ui_path, text_tables.append_rows(raw_ui, board_label_rows(boards)))
-		elif all(sro_pk2.fold_ascii(name) in base_paths and read_later.has(name) for name, _ in MALL_TABLES):
-			current = {
-				name: tables.table_rows(mall_files[name].read_bytes() if mall_files[name].exists() else read_native(name))
-				for name, _ in MALL_TABLES
-			}
-			later_mall = {name: read_later.rows(name) for name, _ in MALL_TABLES}
-			# Goods a later source listed in a previous build are stale:
-			# that source strips and re-lists them after this pass. They
-			# leave the tables this pass reads, so neither the slots nor the
-			# authored identities walk upward a rebuild at a time.
-			stale_packages = set()
-			for later_source in SOURCES[source_index(source) + 1:]:
-				later_marker = output / later_source["report"]
-				if later_marker.exists():
-					stale_packages |= set(json.loads(later_marker.read_text(encoding="utf-8")).get("mall", {}).get("packages", []))
-			current = without_packages(current, stale_packages)
-			mall, mall_summary = mall_rows(
-				later_mall, avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
-				list_all_enabled(),
-			)
-			for name, _ in MALL_TABLES:
-				raw = mall_files[name].read_bytes() if mall_files[name].exists() else read_native(name)
-				write_atomically(mall_files[name], text_tables.append_rows(raw, mall[name]))
-			if any(row[2] == ATTACH_TAB for row in mall["refshopgoods.txt"]):
-				tab_path = safe_target(output / TEXT_ROOT, SHOP_TAB_TABLE)
-				raw = tab_path.read_bytes() if tab_path.exists() else read_native(SHOP_TAB_TABLE)
-				row = attach_tab_row(tables.table_rows(raw), read_later.rows(SHOP_TAB_TABLE, optional=True))
-				if row is not None:
-					write_atomically(tab_path, text_tables.append_rows(raw, [row]))
-					mall_summary["tabs"] = [ATTACH_TAB]
-		raw_shard = b"\xff\xfe" + text_tables.table_text(avatars).encode("utf-16-le")
-		current = manifest.read_bytes() if manifest.exists() else read_native("itemdata.txt")
-		names = [row[0] for row in tables.table_rows(current) if row]
-		names = [name for name in names if sro_pk2.fold_ascii(name) != shard.name]
-		write_atomically(shard, raw_shard)
-		write_atomically(text_path, merged_text)
-		write_atomically(manifest, b"\xff\xfe" + ("\r\n".join(names + [shard.name]) + "\r\n").encode("utf-16-le"))
-		summary.update({
-			"enabled": True, "format": "opensro-mall-avatars-v1", "portOnly": True, "source": source["name"],
-			"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
-			"absentAuthoredDescriptions": missing_descriptions,
-			"assets": assets, "mall": mall_summary,
-			"effects": effects, "refusedEffects": refused_effects,
-			"limits": [
-				"Listed in the Item Mall only where the later client's mall sold them; the rest are granted by GM. No drop or event reward is added.",
-				"Event copies and rows with absent resources (the Nasrun mounts) are not imported.",
-				"Rendered appearance in each slot requires playtesting."
-			]
-		})
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
-		return summary
+		strip_listing(variant, prior.get("mall", {}))
+		mall_summary = list_avatars(variant, source, read_later, avatars)
+	raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(avatars).encode("utf-16-le")
+	variant.write(variant_tables.text_path(source["shard"]), raw_shard)
+	variant.write(variant_tables.text_path("textdataname.txt"), merged_text)
+	variant_tables.list_shard_last(variant, ITEM_MANIFEST, source["shard"])
+	summary.update({
+		"enabled": True, "format": "opensro-mall-avatars-v1", "portOnly": True, "source": source["name"],
+		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
+		"absentAuthoredDescriptions": missing_descriptions,
+		"assets": assets, "mall": mall_summary,
+		"effects": effects, "refusedEffects": refused_effects,
+		"limits": [
+			"Listed in the Item Mall only where the later client's mall sold them; the rest are granted by GM. No drop or event reward is added.",
+			"Event copies and rows with absent resources (the Nasrun mounts) are not imported.",
+			"Rendered appearance in each slot requires playtesting."
+		]
+	})
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	return summary
+
+
+# ================
+# mall_tables_of
+#
+# The variant's four mall tables, as rows.
+# ================
+def mall_tables_of(variant):
+	return {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name, _ in MALL_TABLES}
+
+
+# ================
+# append_table
+#
+# Appends rows to one of the variant's tables, keeping every byte before.
+# ================
+def append_table(variant, name, rows):
+	game_path = variant_tables.text_path(name)
+	variant.write(game_path, text_tables.append_rows(variant.read(game_path), rows))
+
+
+# ================
+# list_avatars
+#
+# Lists the source's avatars in the Item Mall: on the source's own boards,
+# or (the later client's mall tables, when it and the native tree ship
+# all four) where the later client's mall sold them. Returns the mall
+# summary.
+# ================
+def list_avatars(variant, source, read_later, avatars):
+	if source.get("boards"):
+		return list_on_boards(variant, avatars)
+	if all(variant.native.exists(variant_tables.text_path(name)) and read_later.has(name) for name, _ in MALL_TABLES):
+		return list_as_sold(variant, source, read_later, avatars)
+	return {"packages": [], "listed": 0, "unlisted": [], "note": "no mall tables in the later client or native tree"}
+
+
+# ================
+# list_on_boards
+#
+# The source's boards: its packages, a shop tab per board page and the
+# boards' tab labels.
+# ================
+def list_on_boards(variant, avatars):
+	current = mall_tables_of(variant)
+	mall, mall_summary, pages = board_rows(
+		avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
+	)
+	for name, _ in MALL_TABLES:
+		append_table(variant, name, mall[name])
+	tabs = tables.table_rows(variant.read(variant_tables.text_path(SHOP_TAB_TABLE)))
+	append_table(variant, SHOP_TAB_TABLE, board_tab_rows(tabs, pages))
+	boards = sorted({board for board, _ in pages})
+	mall_summary["tabLabels"] = [BOARD_LABELS[board] for board in boards]
+	append_table(variant, "textuisystem.txt", board_label_rows(boards))
+	return mall_summary
+
+
+# ================
+# list_as_sold
+#
+# The later client's own listing of the avatars, carried into the
+# variant's mall tables, and the attachment tab when a goods row needs it.
+# ================
+def list_as_sold(variant, source, read_later, avatars):
+	# Goods a later source listed in a previous build are stale: that
+	# source strips and re-lists them after this pass. They leave the
+	# tables this pass reads, so neither the slots nor the authored
+	# identities walk upward a rebuild at a time.
+	current = without_packages(mall_tables_of(variant), later_source_packages(variant, source))
+	later_mall = {name: read_later.rows(name) for name, _ in MALL_TABLES}
+	mall, mall_summary = mall_rows(
+		later_mall, avatars, current, {int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2},
+		list_all_enabled(),
+	)
+	for name, _ in MALL_TABLES:
+		append_table(variant, name, mall[name])
+	if not any(row[2] == ATTACH_TAB for row in mall["refshopgoods.txt"]):
+		return mall_summary
+	tabs = tables.table_rows(variant.read(variant_tables.text_path(SHOP_TAB_TABLE)))
+	row = attach_tab_row(tabs, read_later.rows(SHOP_TAB_TABLE, optional=True))
+	if row is not None:
+		append_table(variant, SHOP_TAB_TABLE, [row])
+		mall_summary["tabs"] = [ATTACH_TAB]
+	return mall_summary
+
+
+# ================
+# later_source_packages
+#
+# The packages every source after this one listed in its last build (its
+# marker, in the variant's folder).
+# ================
+def later_source_packages(variant, source):
+	packages = set()
+	for later_source in SOURCES[source_index(source) + 1:]:
+		later_marker = variant.root / later_source["report"]
+		if later_marker.exists():
+			packages |= set(json.loads(later_marker.read_text(encoding="utf-8")).get("mall", {}).get("packages", []))
+	return packages
 
 
 # ================

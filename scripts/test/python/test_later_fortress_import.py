@@ -17,6 +17,7 @@ leaves them again.
 """
 
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from content import later_tables
 import dataclasses
 import later_fixtures
@@ -35,6 +36,7 @@ from content import hotan_fortress_import as hotan
 from content import later_fortress_import as fortress
 from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
+from core import game_tree
 
 SPECS = (constantinople.SPEC, bandit.SPEC, hotan.SPEC)
 
@@ -151,44 +153,46 @@ class EngineTest(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, "missing"):
 			fortress.staff_standings(spec, npcpos, {}, {"NPC_KT_FORTRESS_OFFICIAL": "22456"})
 
-	def test_restore_puts_native_bytes_back_and_drops_the_rest(self):
-		with tempfile.TemporaryDirectory() as tmp:
-			native, output = Path(tmp) / "native", Path(tmp) / "out"
-			(native / "Map_extracted" / "67").mkdir(parents=True)
-			(output / "Map_extracted" / "67").mkdir(parents=True)
-			(native / "Map_extracted" / "67" / "77.m").write_bytes(b"native sector")
-			(output / "Map_extracted" / "67" / "77.m").write_bytes(b"bandit sector")
-			(output / "Map_extracted" / "67" / "77.o2").write_bytes(b"bandit only")
-			fortress.restore_or_unlink(native, output, "Map_extracted/67/77.m")
-			fortress.restore_or_unlink(native, output, "Map_extracted/67/77.o2")
-			self.assertEqual((output / "Map_extracted" / "67" / "77.m").read_bytes(), b"native sector")
-			self.assertFalse((output / "Map_extracted" / "67" / "77.o2").exists())
-
 	def test_the_off_path_reaps_the_official_and_the_fortress(self):
-		with tempfile.TemporaryDirectory() as tmp:
-			native, output = Path(tmp) / "native", Path(tmp) / "out"
-			native.mkdir()
-			text_root = output / fortress.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			kept = ["1", "100", "1.0", "2.0", "3.0"]
-			staged = ["22456", "24199", "154.38", "151.53", "811.03998"]
-			(text_root / "npcpos.txt").write_bytes(monsters.encode_rows([kept, staged]))
-			(text_root / "siegefortress.txt").write_bytes(monsters.encode_rows(
+		kept = ["1", "100", "1.0", "2.0", "3.0"]
+		staged = ["22456", "24199", "154.38", "151.53", "811.03998"]
+		placement = fortress.placement_path(hotan.SPEC)
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			variant.write(text("npcpos.txt"), monsters.encode_rows([kept, staged]))
+			variant.write(text("siegefortress.txt"), monsters.encode_rows(
 				[["1", "1", "FORTRESS_JANGAN"], ["1", "3", "FORTRESS_HOTAN"]]))
-			(text_root / hotan.CHARACTER_SHARD).write_bytes(b"rows")
-			(text_root / "characterdata.txt").write_bytes(monsters.encode_rows([["characterdata_5000.txt"], [hotan.CHARACTER_SHARD]]))
-			navmesh = output / "Data_extracted" / "navmesh"
-			navmesh.mkdir(parents=True)
-			(navmesh / hotan.PORTONLY_IFO).write_bytes(b"JMXVOBJI1000\n0\n")
+			variant.write(text(hotan.CHARACTER_SHARD), b"rows")
+			variant.write(text("characterdata.txt"), monsters.encode_rows([["characterdata_5000.txt"], [hotan.CHARACTER_SHARD]]))
+			variant.write(placement, b"JMXVOBJI1000\n0\n")
 			prior = {"fortressRow": True, "npcStandings": [staged], "files": []}
-			self.assertEqual(fortress.remove_owned(hotan.SPEC, native, output, prior), {"enabled": False})
-			self.assertEqual(tables.table_rows((text_root / "npcpos.txt").read_bytes()), [kept])
-			self.assertEqual([row[2] for row in tables.table_rows((text_root / "siegefortress.txt").read_bytes())],
+			self.assertEqual(fortress.remove_owned(hotan.SPEC, variant, prior), {"enabled": False})
+			self.assertEqual(tables.table_rows(variant.read(text("npcpos.txt"))), [kept])
+			self.assertEqual([row[2] for row in tables.table_rows(variant.read(text("siegefortress.txt")))],
 				["FORTRESS_JANGAN"])
-			self.assertFalse((text_root / hotan.CHARACTER_SHARD).exists())
+			self.assertFalse(variant.exists(text(hotan.CHARACTER_SHARD)))
 			# The index line goes with the shard: a listed but missing shard stops every read.
-			self.assertEqual(tables.table_rows((text_root / "characterdata.txt").read_bytes()), [["characterdata_5000.txt"]])
-			self.assertFalse((navmesh / hotan.PORTONLY_IFO).exists())
+			self.assertEqual(tables.table_rows(variant.read(text("characterdata.txt"))), [["characterdata_5000.txt"]])
+			self.assertFalse(variant.exists(placement))
+
+
+# ================
+# text
+#
+# The game path of one textdata table.
+# ================
+def text(name):
+	return pk2_fixture.text_path(name)
+
+
+# ================
+# scratch_variant
+#
+# A variant over a native client of files ({game path: bytes}) under
+# folder; closed by its with block.
+# ================
+def scratch_variant(folder, files=None):
+	native = pk2_fixture.native_client(Path(folder) / "client" / "native", files or {})
+	return game_tree.variant_tree(native, Path(folder) / "out")
 
 
 def vsro_mapinfo_row(page, image, world):
@@ -261,21 +265,13 @@ class MapPageTest(unittest.TestCase):
 			"interface/worldmap/map/map_fort_bijuckdan.ddj"])
 
 	def test_the_off_path_reaps_the_page_and_its_icons(self):
-		with tempfile.TemporaryDirectory() as tmp:
-			native, output = Path(tmp) / "native", Path(tmp) / "out"
-			native.mkdir()
-			text_root = output / fortress.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			(text_root / "worldmap_mapinfo.txt").write_bytes(monsters.encode_rows(
-				[["1001", "1"], ["1002", "1"]]))
-			(text_root / "worldmap_localinfo.txt").write_bytes(monsters.encode_rows(
-				[["91006", "2"], ["91009", "2"]]))
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			variant.write(text("worldmap_mapinfo.txt"), monsters.encode_rows([["1001", "1"], ["1002", "1"]]))
+			variant.write(text("worldmap_localinfo.txt"), monsters.encode_rows([["91006", "2"], ["91009", "2"]]))
 			prior = {"mapPageIds": [1002], "localInfoIds": [91009], "files": []}
-			fortress.remove_owned(hotan.SPEC, native, output, prior)
-			self.assertEqual([row[0] for row in tables.table_rows(
-				(text_root / "worldmap_mapinfo.txt").read_bytes())], ["1001"])
-			self.assertEqual([row[0] for row in tables.table_rows(
-				(text_root / "worldmap_localinfo.txt").read_bytes())], ["91006"])
+			fortress.remove_owned(hotan.SPEC, variant, prior)
+			self.assertEqual([row[0] for row in tables.table_rows(variant.read(text("worldmap_mapinfo.txt")))], ["1001"])
+			self.assertEqual([row[0] for row in tables.table_rows(variant.read(text("worldmap_localinfo.txt")))], ["91006"])
 
 
 class ShippedClosureTest(unittest.TestCase):
@@ -289,15 +285,12 @@ class ShippedClosureTest(unittest.TestCase):
 	"""
 
 	def run_closure(self, result, native_files=(), output_files=()):
-		with tempfile.TemporaryDirectory() as tmp:
-			native, output = Path(tmp) / "native", Path(tmp) / "out"
-			for root, names in ((native, native_files), (output, output_files)):
-				for name in names:
-					path = root / "Data_extracted" / name
-					path.parent.mkdir(parents=True, exist_ok=True)
-					path.write_bytes(b"x")
+		native = {"Data/" + name: b"x" for name in native_files}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant:
+			for name in output_files:
+				variant.write("Data/" + name, b"x")
 			with mock.patch.object(fortress.sky, "copy_resource_closure", return_value=result) as walk:
-				out = fortress.shipped_closure([], {}, native, output)
+				out = fortress.shipped_closure([], {}, variant)
 			self.assertTrue(walk.call_args.kwargs["tolerate_gaps"])
 			return out
 
@@ -311,38 +304,9 @@ class ShippedClosureTest(unittest.TestCase):
 			output_files=["res/tree/palm.bsr"]), result)
 
 	def test_an_unparsable_file_this_walk_brought_stops(self):
-		result = {"files": ["Data_extracted/res/new.bsr"], "missingFiles": [], "unparsedFiles": ["res/new.bsr"]}
+		result = {"files": ["Data/res/new.bsr"], "missingFiles": [], "unparsedFiles": ["res/new.bsr"]}
 		with self.assertRaisesRegex(ValueError, "cannot parse: res/new.bsr"):
 			self.run_closure(result, output_files=["res/new.bsr"])
-
-
-# ================
-# pk2_bytes
-#
-# A scratch PK2 of {archive path: bytes}; hunting2's archive_bytes
-# only builds the textdata tree, the map and data archives need their
-# own folders.
-# ================
-def pk2_bytes(files):
-	from test_client_preparation import ArchiveBuilder
-	builder = ArchiveBuilder()
-	root = builder.folder([])
-	blocks, entries = {"": root}, {"": []}
-	for path in files:
-		parts = path.split("/")
-		for depth in range(1, len(parts)):
-			key = "/".join(parts[:depth])
-			if key not in blocks:
-				blocks[key] = builder.folder([])
-				entries[key] = []
-				entries["/".join(parts[:depth - 1])].append(
-					(1, parts[depth - 1].encode("ascii"), blocks[key], 0))
-	for path, raw in files.items():
-		parts = path.split("/")
-		entries["/".join(parts[:-1])].append((2, parts[-1].encode("ascii"), *builder.add_payload(raw)))
-	for key, block in blocks.items():
-		builder.blocks[block] = entries[key]
-	return builder.build()
 
 
 class AddFortressTest(unittest.TestCase):
@@ -376,11 +340,9 @@ class AddFortressTest(unittest.TestCase):
 		native_row = ["0"] * 120
 		native_row[0], native_row[1], native_row[2] = "1", "100", "MOB_NATIVE"
 		native_row[5] = "SN_MOB_NATIVE"
-		text = fortress.TEXT_ROOT
 		with tempfile.TemporaryDirectory() as folder:
 			base = Path(folder)
-			native, output, source = base / "native", base / "out", base / "src"
-			native.mkdir()
+			native, output, source = base / "client" / "native", base / "out", base / "src"
 			source.mkdir()
 			media = later_fixtures.sharded("characterdata.txt",
 				{"characterdata_6000.txt": [structure]})
@@ -398,44 +360,36 @@ class AddFortressTest(unittest.TestCase):
 			media.update(later_fixtures.sharded("textzonename.txt", {"textzonename_6000.txt": [
 				["1", "99", "4660"] + ["0"] * 14]}))
 			(source / "Media.pk2").write_bytes(archive_bytes(media))
-			(source / "Map.pk2").write_bytes(pk2_bytes({
+			(source / "Map.pk2").write_bytes(pk2_fixture.archive_bytes({
 				"18/52.m": tables.MAPM_SIGNATURE + bytes(tables.MAP_BLOCKS * tables.MAPM_BLOCK_BYTES),
 				"18/52.o": b"o", "18/52.o2": b"JMXVMAPO1001" + bytes(36 * 4 * 2), "18/52.t": b"t",
 				"tile2d.ifo": 'sig\n1\n00000 0 "nature" "tex.ddj"\n'.encode("cp949"),
 				"object.ifo": "sig\n0\n".encode("cp949"),
 				"tile2d/tex.ddj": b"texture"}))
-			(source / "Data.pk2").write_bytes(pk2_bytes({
+			(source / "Data.pk2").write_bytes(pk2_fixture.archive_bytes({
 				"navmesh/nv_1234.nvm": region_navmesh(),
 				"navmesh/objectstring.ifo": (
 					'JMXVOBJI1000\n1\n0x00000000 0x00000000 52 18 0x00000000 '
 					'0x00000000 0x00000000 0x00000000 "ZONE_TEST"\n').encode("latin1")}))
-			(source / "Particles.pk2").write_bytes(pk2_bytes({}))
-			text_root = output / text
-			text_root.mkdir(parents=True)
-			later_fixtures.write_sharded(text_root, "characterdata.txt",
-				{"characterdata_5000.txt": [native_row]})
-			for name, rows in (
-					("eventzonedata.txt", []), ("siegefortress.txt", []), ("regioncode.txt", []),
-					("textzonename.txt", []), ("npcpos.txt", [])):
-				(text_root / name).write_bytes(later_fixtures.utf16(rows))
-			(text_root / "textdataname.txt").write_bytes(later_fixtures.utf16(
-				[["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""]]))
-			(output / "Map_extracted").mkdir(parents=True)
-			(output / "Map_extracted" / "tile2d.ifo").write_bytes(
-				'sig\n1\n00000 0 "nature" "tex.ddj"\n'.encode("cp949"))
-			(output / "Map_extracted" / "object.ifo").write_bytes(
-				'sig\n1\n00777 0 "res\\native\\other.bsr"\n'.encode("cp949"))
-			(output / "Data_extracted" / "navmesh").mkdir(parents=True)
-			(output / "Data_extracted" / "navmesh" / "mapinfo.mfo").write_bytes(
-				b"JMXVMFO 1000" + bytes(4108))
-			closure = lambda seeds, archives, native_root, out: {
-				"files": [], "missingSounds": [], "missingEffects": []}
+			(source / "Particles.pk2").write_bytes(pk2_fixture.archive_bytes({}))
+			tables_of_native = later_fixtures.sharded("characterdata.txt", {"characterdata_5000.txt": [native_row]})
+			for name in ("eventzonedata.txt", "siegefortress.txt", "regioncode.txt", "textzonename.txt", "npcpos.txt"):
+				tables_of_native[name] = later_fixtures.utf16([])
+			tables_of_native["textdataname.txt"] = later_fixtures.utf16(
+				[["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""]])
+			pk2_fixture.native_client(native, {
+				**pk2_fixture.text_files(tables_of_native),
+				"Map/tile2d.ifo": 'sig\n1\n00000 0 "nature" "tex.ddj"\n'.encode("cp949"),
+				"Map/object.ifo": 'sig\n1\n00777 0 "res\\native\\other.bsr"\n'.encode("cp949"),
+				"Data/navmesh/mapinfo.mfo": b"JMXVMFO 1000" + bytes(4108),
+			})
+			closure = lambda seeds, archives, variant: {"files": [], "missingSounds": [], "missingEffects": []}
 			summary = fortress.add_fortress(spec, native, output, source=source, closure=closure)
 			self.assertTrue(summary["enabled"])
-			names = [row[0].lower() for row in tables.table_rows(
-				(text_root / "characterdata.txt").read_bytes()) if row]
+			index = pk2_fixture.read_variant(native, output, text("characterdata.txt"))
+			names = [row[0].lower() for row in tables.table_rows(index) if row]
 			self.assertEqual(names, ["characterdata_5000.txt", "characterdata_320000.txt"])
-			shard = tables.table_rows((text_root / "characterdata_320000.txt").read_bytes())
+			shard = tables.table_rows(pk2_fixture.read_variant(native, output, text("characterdata_320000.txt")))
 			self.assertEqual([row[2] for row in shard], ["BLDG_TEST_GATE"])
 
 

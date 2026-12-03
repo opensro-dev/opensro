@@ -15,7 +15,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { buildTitleSectorObjectResources } from "../objects/buildTitleSectorObjectResources.mjs";
-import { extractedRoot, gameRoot, normalizeAssetPath, publicRoot } from "../paths.mjs";
+import { extractedRoot, normalizeAssetPath, publicRoot } from "../paths.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./copyWaterImages.mjs";
 import { blockObjectDefinitions, blockObjectPlacements } from "./dungeonBlockObjects.mjs";
 
@@ -62,7 +62,6 @@ export async function buildDungeonWorlds( manifest, options = {} ) {
 			}) ).concat( blockObjectDefinitions( blocks ).definitions );
 			objects = await buildTitleSectorObjectResources( {
 				extractedRoot,
-				gameRoot,
 				area: "dungeon",
 				objectDefinitions: definitions,
 				publishTextures: publishFiles

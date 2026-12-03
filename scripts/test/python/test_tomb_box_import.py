@@ -10,6 +10,7 @@ name stays. On without the VSRO client refuses before any read.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import tempfile
@@ -52,10 +53,10 @@ class TombBoxImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, overrides=None, kinds=None):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / tomb.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		(native / tomb.TEXT_ROOT).mkdir(parents=True)
+		native_files = {}
 		native_char = ["0"] * 104
 		native_char[1], native_char[2], native_char[5] = "100", NATIVE_CODE, NATIVE_SYMBOL
 		later_fixtures.write_sharded(text_root, "characterdata.txt", {"characterdata_5000.txt": [native_char]})
@@ -81,6 +82,7 @@ class TombBoxImportTest(unittest.TestCase):
 				+ [[code] + ["0"] * 12 for code in tomb.KINDS] + [["#section", "skillaniset"]]),
 		}
 		(vsro / "Media.pk2").write_bytes(archive_bytes(media))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return vsro, native, output, text_root
 
 	# ================

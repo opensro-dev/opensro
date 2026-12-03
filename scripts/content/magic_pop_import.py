@@ -76,12 +76,10 @@ from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
-from core.atomic_write import safe_target, write_atomically
-from core.sro_paths import trees_overlap
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core import pin_file
-from content import later_items_import
 
 FLAG = "SRO_MAGIC_POP_V1696"
 MARKER = ".opensro-magic-pop.json"
@@ -95,7 +93,10 @@ CHARACTER_SHARD = "characterdata_190004.txt"
 SKILL_SHARD = "skilldata_190004.txt"
 NAME_TABLE = "textdataname.txt"
 UI_TABLE = "textuisystem.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
+# The indexes the shards are listed in.
+ITEM_INDEX = "itemdata.txt"
+CHARACTER_INDEX = "characterdata.txt"
+SKILL_INDEX = "skilldata.txt"
 
 # The v1.696 source tables (Media.pk2 server_dep/silkroad/textdata).
 SOURCE_POOL = "gachaitemset.txt"
@@ -345,29 +346,15 @@ def check_machine(read, npc_rows):
 # The off path: the shard, its manifest line, the three gacha tables, the
 # later files and the marker. The texts went before this runs.
 # ================
-def remove_import(output, prior, marker, text_root):
-	if (text_root / effects.SKILL_EFFECT_TABLE).exists():
-		effects.reap_later_effects(text_root, prior)
-	owned_names = set(prior.get("nameSymbols", []))
-	if owned_names:
-		name_path = safe_target(text_root, NAME_TABLE)
-		if name_path.exists():
-			write_atomically(name_path, cap110.encode_rows(
-				cap110.drop_symboled_rows(characters.translation_rows(name_path.read_bytes()), owned_names)))
-	safe_target(text_root, ITEM_SHARD).unlink(missing_ok=True)
-	for name in (CHARACTER_SHARD, SKILL_SHARD):
-		safe_target(text_root, name).unlink(missing_ok=True)
-	cap110.unlist_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
-	cap110.unlist_shard(text_root, "skilldata.txt", SKILL_SHARD)
-	manifest = safe_target(text_root, "itemdata.txt")
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
+def remove_import(variant, prior, marker):
+	effects.reap_later_effects(variant, prior)
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	variant_tables.remove_shard(variant, CHARACTER_INDEX, CHARACTER_SHARD)
+	variant_tables.remove_shard(variant, SKILL_INDEX, SKILL_SHARD)
 	for name in GACHA_TABLES:
-		safe_target(text_root, name).unlink(missing_ok=True)
-	later_items_import.remove_assets(output, prior.get("assets", []))
+		variant_tables.remove_file(variant, name)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -386,11 +373,6 @@ def ui_labels(ui_raw, tree_rows, source):
 		[symbol for symbol in wanted if symbol not in found]
 
 
-# ================
-# add_magic_pop
-#
-# The variant step (variant_later_layers): stage the pool, its tables and
-# its missing prize items, or reap a previous import.
 # ================
 # convert_carried
 #
@@ -449,10 +431,10 @@ def flower_rows(read):
 # programs and sound tracks are later_presentation's pass in the builder.
 # Returns the stage summary and the asset records its marker owns.
 # ================
-def stage_flowers(native, output, read, text_root, prior, archives):
+def stage_flowers(variant, read, prior, archives):
 	refs = flower_rows(read)
 	staged = later_world_import.stage_kinds(
-		"Magic POP flowers", read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		"Magic POP flowers", read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 		lambda code: code.startswith(FLOWER_KIND_PREFIX),
 		# The death base is an animation/effect base alone: v1.696
 		# skilldata has no row for it, so it is not a staged skill.
@@ -462,32 +444,41 @@ def stage_flowers(native, output, read, text_root, prior, archives):
 	# names them without it, so the seed carries the prefix.
 	models = {("Data", "res/" + shared.normalized_path(row[characters.MODEL_COLUMN]))
 		for row in refs.values() if row[characters.MODEL_COLUMN].lower() not in ("", "xxx")}
-	assets = shared.copy_resource_closure(models, native, output,
+	assets = shared.copy_resource_closure(models, variant,
 		{"Data": archives["Data"], "Particles": archives["Particles"]}, posture=shared.WALK_EVERYTHING)
 	return staged, assets
 
 
 # ================
+# add_magic_pop
+#
+# The variant step (variant_later_layers): stage the pool, its tables and
+# its missing prize items, or reap a previous import.
+# ================
 def add_magic_pop(native, output, v1696_root=None, env=None):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("Magic POP overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant("Magic POP", native, output) as variant:
+		return stage_magic_pop(variant, v1696_root, env)
+
+
+# ================
+# stage_magic_pop
+# ================
+def stage_magic_pop(variant, v1696_root, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	name_path = safe_target(text_root, NAME_TABLE)
+	name_path = variant_tables.text_path(NAME_TABLE)
 	# A rebuild, and the off path, start from the tables without this
 	# import's own text rows.
-	nasrun.strip_texts(name_path, set(prior.get("texts", [])))
-	avatars.strip_text_rows(output, set(prior.get("uiTexts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not flag_enabled(env) or not named:
-		remove_import(output, prior, marker, text_root)
+		remove_import(variant, prior, marker)
 		reason = f"{FLAG} is off" if not flag_enabled(env) else f"{build_env.V1696_ROOT_ENV} is not set"
 		return {"enabled": False, "reason": reason}
 	root = Path(named)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
-	read = goods.tree_reader(native, output)
+	read = later_tables.Archive.game(variant)
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
 		media, index = archives["Media"]
@@ -516,11 +507,11 @@ def add_magic_pop(native, output, v1696_root=None, env=None):
 		if any(len(row) != TREE_COLUMNS for row in tree_rows):
 			raise ValueError(f"refgachatreeforclientuidata rows must have {TREE_COLUMNS} columns")
 		check_machine(read, npc_rows)
-		flowers, flower_assets = stage_flowers(native, output, read_later, text_root, prior, archives)
+		flowers, flower_assets = stage_flowers(variant, read_later, prior, archives)
 
 		present = tree_item_ids(read)
 		missing = sorted({code for _, code in pool if code not in present})
-		occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, missing, prior.get("items", {}))
 		lose_codes = {code for row, code in pool if row[POOL_SET] == LOSE_SET}
 		carried_codes = {code for code in missing if code in lose_codes and gear_degree(later_by_code[code]) == 0}
@@ -530,23 +521,21 @@ def add_magic_pop(native, output, v1696_root=None, env=None):
 		staged = gear + carried
 
 		later_texts = [row for name in nasrun.LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
+		base_names = variant.read(name_path)
 		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged,
 			extra=sorted(FLOWER_SKILL_TEXTS))
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
 		absent_skill_texts = sorted(set(FLOWER_SKILL_TEXTS) - set(added_texts) - known)
-		ui_path = safe_target(text_root, UI_TABLE)
+		ui_path = variant_tables.text_path(UI_TABLE)
 		ui_raw = read.file(UI_TABLE, missing=b"")
 		labels, absent_labels = ui_labels(ui_raw, tree_rows, read_later)
 		# Carried prizes have an icon and a drop model but no worn mesh.
-		assets = shared.copy_asset_closure(gear, native, output, archives, worn=True) if gear else []
+		assets = shared.copy_asset_closure(gear, variant, archives, worn=True) if gear else []
 		if carried:
-			assets += shared.copy_asset_closure(carried, native, output, archives, worn=False)
+			assets += shared.copy_asset_closure(carried, variant, archives, worn=False)
 		assets += flower_assets
-	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	later_items_import.remove_assets(output, [record for record in prior.get("assets", [])
-		if (record["archive"], record["path"]) not in kept_paths])
+	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 
 	ids = {**present, **{code: allocated[code] for code in missing}}
 	pool_out = []
@@ -560,24 +549,17 @@ def add_magic_pop(native, output, v1696_root=None, env=None):
 			cells[POOL_CHANCE] = str(tier_chance(int(cells[POOL_CHANCE]), tier))
 		pool_out.append(cells)
 	staged.sort(key=lambda row: int(row[items.IDENTITY]))
-	manifest = safe_target(text_root, "itemdata.txt")
-	# The manifest itself is an index, which the tree reader refuses to
-	# hand back raw: read the file this layer rewrites, or the native one.
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	names = [row[0] for row in tables.table_rows(current or b"") if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
 	if staged:
-		write_atomically(safe_target(text_root, ITEM_SHARD), cap110.encode_rows(staged))
-		names.append(ITEM_SHARD)
+		variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(staged))
+		variant_tables.list_shard_last(variant, ITEM_INDEX, ITEM_SHARD)
 	else:
-		safe_target(text_root, ITEM_SHARD).unlink(missing_ok=True)
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
-	write_atomically(name_path, merged_names)
+		variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	variant.write(name_path, merged_names)
 	if labels:
-		write_atomically(ui_path, text_tables.append_rows(ui_raw, labels))
-	write_atomically(safe_target(text_root, POOL_TABLE), cap110.encode_rows(pool_out))
-	write_atomically(safe_target(text_root, NPC_MAP_TABLE), cap110.encode_rows(npc_rows))
-	write_atomically(safe_target(text_root, TREE_TABLE), cap110.encode_rows(tree_rows))
+		variant.write(ui_path, text_tables.append_rows(ui_raw, labels))
+	variant.write(variant_tables.text_path(POOL_TABLE), cap110.encode_rows(pool_out))
+	variant.write(variant_tables.text_path(NPC_MAP_TABLE), cap110.encode_rows(npc_rows))
+	variant.write(variant_tables.text_path(TREE_TABLE), cap110.encode_rows(tree_rows))
 	per_set = {set_id: sum(1 for row in pool_out if row[POOL_SET] == set_id) for set_id in NORMAL_SETS}
 	summary = {
 		"enabled": True, "format": FORMAT, "source": "v1696",

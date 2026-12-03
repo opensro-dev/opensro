@@ -26,7 +26,6 @@ archive.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from content import later_world_import
 from core import build_env
@@ -90,5 +89,6 @@ def add_colosseum(native, out, v1696_root=None):
 	variant. Port-only, not native; off, exactly what the marker records
 	is reaped and no archive is read.
 	"""
-	return later_world_import.add_map_world(SPEC, native, out, v1696_root,
-		lambda rows_of: colosseum_regions(rows_of("teleportdata.txt")))
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return later_world_import.add_map_world(SPEC, variant, v1696_root,
+			lambda rows_of: colosseum_regions(rows_of("teleportdata.txt")))

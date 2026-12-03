@@ -43,6 +43,8 @@ from content import later_tables
 from core import prepare_client_resources as prepare
 from core import sro_pk2
 from core.atomic_write import write_atomically
+from content import variant_tables
+from core import game_tree
 
 # regioninfo.txt: the area header kinds and the row coverage words.
 AREA_KINDS = ("#TOWN", "#FIELD")
@@ -51,6 +53,13 @@ COVERAGE_RECT = "RECT"
 # A dungeon's regioninfo rows name it as (dungeon id, DUNGEON_SECTOR_Y): the
 # region id 0x8000 | id read as sector y (high byte) and x (low byte).
 DUNGEON_SECTOR_Y = 128
+# The tables the step merges, the terrain files that name a variant's
+# regions (Map/<y>/<x>.m) and the dungeon table that names its dungeons.
+MUSIC_TABLES = ("regioninfo.txt", "effectenvsnd.txt")
+MAP = "Map"
+TERRAIN_EXTENSION = ".m"
+TERRAIN_DEPTH = 3
+DUNGEON_INFO = "Data/dungeon/dungeoninfo.txt"
 # The v1.696 Data regioninfo.txt row: kind, area, x, y, coverage or the
 # dungeon's page name, then the four RECT numbers.
 LATER_REGION_COLUMNS = 9
@@ -196,22 +205,30 @@ def later_music_rows(region_lines, later_regions, later_sounds, regions, sound_c
 # ================
 # variant_regions
 # ================
-def variant_regions(out, dungeon_ids):
+def variant_regions(tree, dungeon_ids):
 	"""
-	The regions a variant tree holds, as regioninfo names them: (x, y) of every
-	Map_extracted/<y>/<x>.m terrain file, and (id, DUNGEON_SECTOR_Y) of every
+	The regions a game tree holds, as regioninfo names them: (x, y) of every
+	Map/<y>/<x>.m terrain file, and (id, DUNGEON_SECTOR_Y) of every
 	dungeon id.
 	"""
-	regions = set()
-	map_root = Path(out) / "Map_extracted"
-	for folder in map_root.iterdir():
-		if not (folder.is_dir() and folder.name.isdigit()):
-			continue
-		for terrain in folder.glob("*.m"):
-			if terrain.stem.isdigit():
-				regions.add((int(terrain.stem), int(folder.name)))
-	regions |= {(dungeon_id, DUNGEON_SECTOR_Y) for dungeon_id in dungeon_ids}
-	return regions
+	regions = {terrain_region(game_path) for game_path in tree.files(MAP)}
+	regions.discard(None)
+	return regions | {(dungeon_id, DUNGEON_SECTOR_Y) for dungeon_id in dungeon_ids}
+
+
+# ================
+# terrain_region
+#
+# (x, y) of one Map/<y>/<x>.m terrain file, or None for any other file.
+# ================
+def terrain_region(game_path):
+	parts = game_path.split("/")
+	if len(parts) != TERRAIN_DEPTH or not parts[-1].lower().endswith(TERRAIN_EXTENSION):
+		return None
+	stem = parts[-1][:-len(TERRAIN_EXTENSION)]
+	if not (stem.isdigit() and parts[1].isdigit()):
+		return None
+	return int(stem), int(parts[1])
 
 
 # ================
@@ -365,15 +382,19 @@ def add_music(vsro_root, native, out, later_root=None):
 	files they name from the VSRO Music.pk2 to MP3, exactly as
 	prepare_client_resources does for the native tracks. Returns a summary.
 	"""
-	from variant import variant_files as variant
-	textdata = Path("Media_extracted") / stage1.TEXTDATA
-	names = ("regioninfo.txt", "effectenvsnd.txt")
-	tables = {name: (native / textdata / name).read_bytes() for name in names}
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_music(vsro_root, variant, later_root)
+
+
+# ================
+# stage_music
+# ================
+def stage_music(vsro_root, variant, later_root):
+	tables = {name: variant.native.read(variant_tables.text_path(name)) for name in MUSIC_TABLES}
 	with later_tables.Archive.open(vsro_root) as source:
-		vsro = {name: source.file(name) for name in names}
-	dungeons = dungeon_ids((out / "Data_extracted" / "dungeon" / "dungeoninfo.txt").read_bytes())
-	regions = variant_regions(out, dungeons)
-	native_regions = variant_regions(native, ())
+		vsro = {name: source.file(name) for name in MUSIC_TABLES}
+	regions = variant_regions(variant, dungeon_ids(variant.read(DUNGEON_INFO)))
+	native_regions = variant_regions(variant.native, ())
 	known = area_regions(table_lines(tables["regioninfo.txt"]))
 	sounded = set(area_names(table_lines(vsro["effectenvsnd.txt"]), "<1>"))
 	areas = [
@@ -386,7 +407,8 @@ def add_music(vsro_root, native, out, later_root=None):
 		merged, later_tracks, later_areas = add_later_music(later_root, merged, regions)
 		tracks = sorted(set(tracks) | set(later_tracks))
 	for name, content in merged.items():
-		variant.replace_file(out / textdata / name, content)
+		variant.write(variant_tables.text_path(name), content)
+	out = variant.root
 	silent = silent_regions(table_lines(merged["regioninfo.txt"]), regions - native_regions)
 	converted, absent = convert_tracks(vsro_root, tracks, out)
 	later_converted, absent = source_later_tracks(absent, later_tracks, out, later_root)

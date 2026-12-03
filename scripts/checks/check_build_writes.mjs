@@ -80,8 +80,7 @@ const EXCEPTIONS = {
 	"scripts/build/laterV1696Imports.mjs": { writeFile: SCRATCH },
 	"scripts/build/server/aiNavProjection.mjs": { writeFile: FRESH },
 	"scripts/build/server/buildServerGameDataBundle.mjs": {
-		writeFile: "the projection's temp root, renamed over the published one whole",
-		copyFile: "the projection's temp root, renamed over the published one whole"
+		writeFile: "the projection's temp root, renamed over the published one whole"
 	},
 	"scripts/build/server/projectionFiles.mjs": { writeFile: FRESH },
 	"scripts/build/server/serverGameDataArchive.mjs": { createWriteStream: STAGED },

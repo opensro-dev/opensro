@@ -13,14 +13,12 @@ effect is published as native-unavailable.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { isOwnedModel } from "../../build/char/ownedModels.mjs";
 import { CROW_EGG_BSR } from "../../build/char/crowEgg.mjs";
 import { PORT_PET_DROP_MODEL } from "../../build/shared/portItemRows.mjs";
 import { skillScopedAnimationSets } from "../../build/char/npcResourceBake.mjs";
 import { isEmptyArchiveEffect } from "../../build/effects/buildEffectPrograms.mjs";
+import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 /*
 ================
@@ -65,30 +63,28 @@ test("a compound keeps the default set whole and skill-selected states of the ot
 empty archive effects
 ================
 */
-test("only an effect whose every archive file is zero-length is empty", () => {
-	const dir = fs.mkdtempSync( path.join( os.tmpdir(), "empty-efp-" ) );
-	try {
-		const file = ( name, bytes ) => {
-			const at = path.join( dir, name.replaceAll( "/", "_" ) );
-			fs.writeFileSync( at, Buffer.alloc( bytes ) );
-			return [ name, at ];
-		};
-		const index = new Map( [
-			file( "dun/empty.efp", 0 ),
-			file( "dun/full.efp", 16 ),
-			file( "a/twin.efp", 0 ),
-			file( "b/twin.efp", 0 ),
-			file( "a/mixed.efp", 0 ),
-			file( "b/mixed.efp", 4 )
-		] );
-		assert.equal( isEmptyArchiveEffect( "dun/empty.efp", index ), true );
-		assert.equal( isEmptyArchiveEffect( "dun/full.efp", index ), false );
-		// Absent is the certificate's case, not this one.
-		assert.equal( isEmptyArchiveEffect( "dun/absent.efp", index ), false );
-		// A bare name resolves to every basename match; all must be empty.
-		assert.equal( isEmptyArchiveEffect( "twin.efp", index ), true );
-		assert.equal( isEmptyArchiveEffect( "mixed.efp", index ), false );
-	} finally {
-		fs.rmSync( dir, { recursive: true, force: true } );
-	}
+test("only an effect whose every archive file is zero-length is empty", t => {
+	const sizes = {
+		"dun/empty.efp": 0,
+		"dun/full.efp": 16,
+		"a/twin.efp": 0,
+		"b/twin.efp": 0,
+		"a/mixed.efp": 0,
+		"b/mixed.efp": 4
+	};
+	const gamePath = name => `Particles/${name}`;
+	useGameFiles(
+		t,
+		Object.fromEntries(
+			Object.entries( sizes ).map( ( [name, bytes] ) => [ gamePath( name ), Buffer.alloc( bytes ) ] )
+		)
+	);
+	const index = new Map( Object.keys( sizes ).map( name => [ name, gamePath( name ) ] ) );
+	assert.equal( isEmptyArchiveEffect( "dun/empty.efp", index ), true );
+	assert.equal( isEmptyArchiveEffect( "dun/full.efp", index ), false );
+	// Absent is the certificate's case, not this one.
+	assert.equal( isEmptyArchiveEffect( "dun/absent.efp", index ), false );
+	// A bare name resolves to every basename match; all must be empty.
+	assert.equal( isEmptyArchiveEffect( "twin.efp", index ), true );
+	assert.equal( isEmptyArchiveEffect( "mixed.efp", index ), false );
 });

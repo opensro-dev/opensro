@@ -37,7 +37,6 @@ the two population files and the family summary.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from content import later_world_import
 from content import later_world_population
@@ -56,7 +55,6 @@ SKILL_SHARD = "skilldata_170000.txt"
 FIELD_FILE = "jupiter-field.txt"
 TEMPLE_FILE = "jupiter-temple.txt"
 POPULATION_NAME = "jupiter-population.json"
-TEXT_ROOT = later_world_import.TEXT_ROOT
 
 PIN_FILE = V1696_ARCHIVE_PINS
 # The later server's shard backup the population export was extracted
@@ -232,7 +230,8 @@ def add_monsters(v1696_root, native, output, source_root=None):
 	field, temple = flag_enabled(), temple_enabled()
 	if temple and not field:
 		raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, field, temple)
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return later_world_import.add_monsters(SPEC, v1696_root, variant, source_root, field, temple)
 
 
 # ================
@@ -257,12 +256,13 @@ def add_jupiter(native, out, v1696_root=None, source_root=None):
 	region-merge outputs a previous build enrolled are reaped and no
 	archive is read.
 	"""
-	if not flag_enabled():
-		if temple_enabled():
-			raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
-		later_world_import.reap_world(SPEC, native, out)
-		return {"enabled": False}
-	return later_world_import.add_world(SPEC, native, out, v1696_root, source_root, temple_enabled())
+	if not flag_enabled() and temple_enabled():
+		raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		if not flag_enabled():
+			later_world_import.reap_world(SPEC, variant)
+			return {"enabled": False}
+		return later_world_import.add_world(SPEC, variant, v1696_root, source_root, temple_enabled())
 
 
 # ================

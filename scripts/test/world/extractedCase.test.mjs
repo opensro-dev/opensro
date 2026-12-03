@@ -22,6 +22,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { buildDungeonResourceManifest } from "../../build/world/assets/buildDungeonResources.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 import { emptyArchive } from "../pipeline/pk2Fixture.mjs";
 import {
 	notedExists,
@@ -299,32 +300,23 @@ console.log( "READERS-OK" );
 	assert.match( run.stdout, /READERS-OK/ );
 });
 
-test("the dungeon manifest reads a DOF the table names with authored case", async ( t ) => {
-	const root = await makeExtractedTree( t );
-	const dungeonDir = path.join( root, "Data_extracted", "dungeon" );
-	await writeFile(
-		path.join( dungeonDir, "dungeoninfo.txt" ),
-		'1\t"Dungeon\\wchina\\Dunhwang_Cv.dof"\r\n'
-	);
-	await writeFile( path.join( dungeonDir, "wchina", "dunhwang_cv.dof" ), minimalDof() );
-	const targetPath = path.join( root, "dungeon-resources.json" );
+test("the dungeon manifest reads a DOF the table names with authored case", async () => {
+	await withGameFiles( {
+		"Data/dungeon/dungeoninfo.txt": '1\t"Dungeon\\wchina\\Dunhwang_Cv.dof"\r\n',
+		"Data/dungeon/wchina/dunhwang_cv.dof": minimalDof()
+	}, async ( { root } ) => {
+		const targetPath = path.join( root, "dungeon-resources.json" );
+		const summary = await buildDungeonResourceManifest( { targetPath } );
+		const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 
-	const summary = await buildDungeonResourceManifest( {
-		extractedRoot: root,
-		targetPath
+		assert.equal( summary.dungeonCount, 1 );
+		assert.equal( summary.resourceCount, 1 );
+		// The table's row keeps its authored spelling; the manifest records
+		// the game path it read, folded as the archive folds it.
+		assert.equal( manifest.entries[0].dofName, "Dungeon\\wchina\\Dunhwang_Cv.dof" );
+		assert.equal( manifest.resources[0].normalizedName, "dungeon/wchina/dunhwang_cv.dof" );
+		assert.equal( manifest.resources[0].sourcePath, "Data/dungeon/wchina/dunhwang_cv.dof" );
 	} );
-	const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
-
-	assert.equal( summary.dungeonCount, 1 );
-	assert.equal( summary.resourceCount, 1 );
-	// The table's row keeps its authored spelling; the manifest records
-	// the path it actually read, which is the folded on-disk spelling.
-	assert.equal( manifest.entries[0].dofName, "Dungeon\\wchina\\Dunhwang_Cv.dof" );
-	assert.equal( manifest.resources[0].normalizedName, "dungeon/wchina/dunhwang_cv.dof" );
-	assert.equal(
-		manifest.resources[0].sourcePath,
-		"Data_extracted/dungeon/wchina/dunhwang_cv.dof"
-	);
 });
 
 test("a path under a trusted root is resolved from that root, never above it", async ( t ) => {

@@ -10,12 +10,12 @@ deleting native map art.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import tempfile
+import pk2_fixture
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from content import arabia_map_tiles as arabia
+from core import sro_pk2
 
 # Region 0x5a50: x 0x50 = 80, y 0x5a = 90; 0x8001 is a dungeon id.
 OUTDOOR, DUNGEON = (90 << 8) | 80, 0x8001
@@ -23,28 +23,51 @@ BOX = (78, 92, 81, 89)
 TILE = "interface/worldmap/map/map_world_78x92.ddj"
 
 
-class MapTiles(unittest.TestCase):
+# ================
+# later_media
+#
+# A later Media archive holding files ({path: bytes}) and its index by
+# archive path, as the import reads it.
+# ================
+def later_media(files):
+	media = pk2_fixture.archive_bytes(files)
+	return media, {entry.path.replace("\\", "/").lower(): entry for entry in sro_pk2.read_directory(media)}
 
+
+class MapTiles(unittest.TestCase):
 	def test_paths_cover_outdoor_regions_only(self):
 		paths = arabia.map_tile_paths({OUTDOOR: "a", DUNGEON: "b"}, BOX)
 		self.assertEqual(paths, ["minimap/80x90.ddj", TILE])
 
 	def test_owned_replaced_and_restored(self):
-		with tempfile.TemporaryDirectory() as temp:
-			output = Path(temp)
-			native = output / "Media_extracted" / TILE
-			native.parent.mkdir(parents=True)
-			native.write_bytes(b"native")
-			index = {"minimap/80x90.ddj": b"mini", TILE: b"later"}
-			with mock.patch.object(arabia.sro_pk2, "payload", lambda media, entry: entry):
-				owned, replaced = arabia.import_map_tiles(None, index, output, list(index))
-				# A second on run keeps the first native copy, not the later art.
-				arabia.import_map_tiles(None, index, output, list(index))
-			self.assertEqual(owned, ["Media_extracted/minimap/80x90.ddj"])
-			self.assertEqual(replaced, ["Media_extracted/" + TILE])
-			self.assertEqual(native.read_bytes(), b"later")
-			arabia.restore_map_tiles(output, {"replacedTiles": replaced})
-			self.assertEqual(native.read_bytes(), b"native")
+		variant = pk2_fixture.scratch_variant(self, {"Media/" + TILE: b"native"})
+		media, index = later_media({"minimap/80x90.ddj": b"mini", TILE: b"later"})
+		owned, replaced = arabia.import_map_tiles(media, index, variant, list(index))
+		# A second on run changes nothing.
+		arabia.import_map_tiles(media, index, variant, list(index))
+		self.assertEqual(owned, ["Media/minimap/80x90.ddj"])
+		self.assertEqual(replaced, ["Media/" + TILE])
+		self.assertEqual(variant.read("Media/" + TILE), b"later")
+		arabia.restore_map_tiles(variant, {"replacedTiles": replaced})
+		self.assertEqual(variant.read("Media/" + TILE), b"native")
+		self.assertIsNone(variant.laid_file("Media/" + TILE))
+
+	# ================
+	# test_an_earlier_layers_tile_comes_back
+	#
+	# A tile an earlier layer laid is kept once before Arabia's replaces
+	# it, so a rerun keeps the earlier bytes, not the later art, and the
+	# off path lays them back.
+	# ================
+	def test_an_earlier_layers_tile_comes_back(self):
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write("Media/" + TILE, b"alexandria")
+		media, index = later_media({TILE: b"later"})
+		_, replaced = arabia.import_map_tiles(media, index, variant, list(index))
+		arabia.import_map_tiles(media, index, variant, list(index))
+		self.assertEqual(variant.read("Media/" + TILE), b"later")
+		arabia.restore_map_tiles(variant, {"replacedTiles": replaced})
+		self.assertEqual(variant.read("Media/" + TILE), b"alexandria")
 
 	def test_label_rows_keep_arabia_overview_rows(self):
 		def later(key, kind, destination, page, x, y):
@@ -93,29 +116,29 @@ class MapTiles(unittest.TestCase):
 		source = ("\t".join(npc) + "\r\n").encode("utf-16-le")
 		native_pin = ["11001", "1", "SN_ZONE_11001"] + ["0"] * 17
 		stale_pin = ["99644", "2", r"interface\worldmap\map\xy_npc.ddj"] + ["0"] * 17
-		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			(root / arabia.LOCALINFO).write_bytes(table([native_pin, stale_pin]))
-			(root / arabia.TEXT_NAMES).write_bytes(table([["1", "SN_ZONE_11001"] + [""] * 9]))
-			(root / arabia.MAPINFO).write_bytes(table([["0", "0", "world"]]))
-			archive = arabia.later_tables.Archive.of({arabia.LOCALINFO: source})
-			with mock.patch.object(arabia.later_tables.Archive, "media", return_value=archive), \
-					mock.patch.object(arabia, "label_texts", return_value=[]):
-				pins, _texts, _images, _pages = arabia.import_map_labels(
-					None, {}, root, {OUTDOOR: "a"}, {"99644"})
-			rows = arabia.table_rows((root / arabia.LOCALINFO).read_bytes())
+		variant = pk2_fixture.scratch_variant(self)
+		pk2_fixture.lay_tables(variant, {
+			arabia.LOCALINFO: table([native_pin, stale_pin]),
+			arabia.TEXT_NAMES: table([["1", "SN_ZONE_11001"] + [""] * 9]),
+			arabia.MAPINFO: table([["0", "0", "world"]]),
+		})
+		archive = arabia.later_tables.Archive.of({arabia.LOCALINFO: source})
+		with mock.patch.object(arabia.later_tables.Archive, "media", return_value=archive), \
+				mock.patch.object(arabia, "label_texts", return_value=[]):
+			pins, _texts, _images, _pages = arabia.import_map_labels(
+				None, {}, variant, {OUTDOOR: "a"}, {"99644"})
+		rows = arabia.table_rows(variant.read(pk2_fixture.text_path(arabia.LOCALINFO)))
 		self.assertEqual(pins, [])
 		self.assertEqual([row[0] for row in rows], ["11001"])
 
 	def test_remove_drops_an_added_page(self):
 		native = "0\t0\tworld\r\n"
-		with tempfile.TemporaryDirectory() as temp:
-			path = Path(temp) / arabia.MAPINFO
-			path.write_bytes(b"\xff\xfe" + native.encode("utf-16-le"))
-			raw = path.read_bytes()
-			path.write_bytes(arabia.append_rows(raw, [["18", "1", "Baghdad"]]))
-			arabia.remove_map_labels(Path(temp), {"mapPages": ["18"]})
-			self.assertEqual(path.read_bytes(), raw)
+		raw = b"\xff\xfe" + native.encode("utf-16-le")
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({arabia.MAPINFO: raw}))
+		game_path = pk2_fixture.text_path(arabia.MAPINFO)
+		variant.write(game_path, arabia.append_rows(raw, [["18", "1", "Baghdad"]]))
+		arabia.remove_map_labels(variant, {"mapPages": ["18"]})
+		self.assertEqual(variant.read(game_path), raw)
 
 	def test_later_text_reads_utf16_without_bom(self):
 		line = ["1", "9669", "SN_ZONE_26000_15", "K", "0", "0", "0", "0", "0", "Expeditionary Force Outpost"]
@@ -128,15 +151,13 @@ class MapTiles(unittest.TestCase):
 		# removing the map texts must leave that row's bytes as they were.
 		native = "﻿1\tSN_ITEM\tK\t\tline one\nline two\t\t\t\tItem\t\t\r\n"
 		raw = native.encode("utf-16-le")
-		with tempfile.TemporaryDirectory() as temp:
-			path = Path(temp) / arabia.TEXT_NAMES
-			path.write_bytes(raw)
-			row = ["1", "SN_ZONE_22010"] + ["Arabia"] * 9
-			path.write_bytes(arabia.append_rows(path.read_bytes(), [row]))
-			self.assertTrue(path.read_bytes().startswith(raw))
-			arabia.remove_map_labels(Path(temp), {"mapTexts": ["SN_ZONE_22010"]})
-			self.assertEqual(path.read_bytes(), raw)
-
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({arabia.TEXT_NAMES: raw}))
+		game_path = pk2_fixture.text_path(arabia.TEXT_NAMES)
+		row = ["1", "SN_ZONE_22010"] + ["Arabia"] * 9
+		variant.write(game_path, arabia.append_rows(variant.read(game_path), [row]))
+		self.assertTrue(variant.read(game_path).startswith(raw))
+		arabia.remove_map_labels(variant, {"mapTexts": ["SN_ZONE_22010"]})
+		self.assertEqual(variant.read(game_path), raw)
 
 if __name__ == "__main__":
 	unittest.main()

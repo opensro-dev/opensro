@@ -9,6 +9,7 @@ They follow the quest switch and the level cap.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import os
 from pathlib import Path
@@ -132,7 +133,7 @@ class QuestMonstersTest(unittest.TestCase):
 			base = Path(folder)
 			vsro, native, output = base / "vsro", base / "native", base / "out"
 			vsro.mkdir()
-			native.mkdir()
+			pk2_fixture.native_client(native, {})
 			(vsro / "Media.pk2").write_bytes(archive_bytes(media))
 			text_root = output / "Media_extracted" / tables.TEXTDATA
 			text_root.mkdir(parents=True)

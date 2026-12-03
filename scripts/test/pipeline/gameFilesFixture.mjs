@@ -80,3 +80,23 @@ export function useGameFiles( t, files = {} ) {
 	} );
 	return { root, textdata };
 }
+
+/*
+================
+withGameRoot
+
+Runs run with the build's tree made fresh over root, a folder of game
+files laid as <Archive>/<path> that the test changes between runs (the
+tree indexes a folder once).
+================
+*/
+export async function withGameRoot( root, run ) {
+	const tree = createGameTree( { archiveRoot: null, overlays: [ root ] } );
+	const previous = useBuildGameTree( tree );
+	try {
+		return await run();
+	} finally {
+		useBuildGameTree( previous );
+		tree.close();
+	}
+}

@@ -24,10 +24,9 @@ there.
 import copy
 import json
 import re
-from pathlib import Path
 
 from content import later_tables
-from core.atomic_write import write_atomically
+from core import game_tree
 
 from build.generate_loot_catalog import NEGLIGIBLE, compile_catalogs, live_generations, read_source
 
@@ -182,13 +181,13 @@ def has_assignments(source_root):
 # ================
 # stage_field_equipment
 # ================
-def stage_field_equipment(text_root, source_root):
+def stage_field_equipment(variant, source_root):
 	# ================
 	# read
 	# ================
 	def read(name):
 		return json.loads((source_root / (name + ".json")).read_text(encoding="utf-8"))
-	items = later_tables.Archive.tree(text_root).rows("itemdata.txt")
+	items = later_tables.Archive.game(variant).rows("itemdata.txt")
 	if source_root is None:
 		# Client-only (#3246, #3405): the committed vSRO backup supplies the
 		# expansion gear and the native classes, mirrored above 101.
@@ -211,5 +210,5 @@ def stage_field_equipment(text_root, source_root):
 	else:
 		compiled = compile_field_equipment(compile_catalogs(), items, read(ASSIGNMENTS_NAME),
 			read("vsro-outdoor-drop-classes"), read("vsro-outdoor-rare-classes"))
-	write_atomically(text_root / EQUIPMENT_FILE, (json.dumps(compiled, separators=(",", ":")) + "\n").encode())
+	variant.write(f"{game_tree.TEXTDATA_FOLDER}/{EQUIPMENT_FILE}", (json.dumps(compiled, separators=(",", ":")) + "\n").encode())
 	return len(compiled["Equipment"]["items"])

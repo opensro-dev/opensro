@@ -28,24 +28,22 @@ rebuild never moves an item. Nothing here adds a drop, a shop or a quest.
 import argparse
 from contextlib import ExitStack
 import json
-import mmap
 from pathlib import Path
 
 from content import alexandria_npcs as characters
 from variant import variant_gates
 from cap110 import cap110_item_import as item_import
 from cap110 import cap110_items as items
-from cap110 import cap110_monsters as monsters
 from cap110 import cap110_rewards as rewards
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
-from core import build_env
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 
 MARKER = ".opensro-cap110-quest-items.json"
 OUTPUT_SHARD = "itemdata_110002.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-cap110-quest-items-v1"
 # The codename prefixes this tool imports, and the one item kind they share.
 ITEM_PREFIXES = ("ITEM_QNO_SD_HW_",)
@@ -92,14 +90,9 @@ def select_quest_items(later, native):
 # ================
 # remove_owned
 # ================
-def remove_owned(text_root, prior):
-	(text_root / OUTPUT_SHARD).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-	text_path = text_root / "textdataname.txt"
-	owned = set(prior.get("nameSymbols", []))
-	if owned and text_path.exists():
-		kept = [row for row in characters.translation_rows(text_path.read_bytes()) if len(row) < 2 or row[1] not in owned]
-		write_atomically(text_path, monsters.encode_rows(kept))
+def remove_owned(variant, prior):
+	variant_tables.remove_shard(variant, rewards.ITEM_INDEX, OUTPUT_SHARD)
+	variant_tables.strip_records(variant, rewards.NAME_TABLE, set(prior.get("nameSymbols", [])))
 
 
 # ================
@@ -109,60 +102,49 @@ def add_quest_items(vsro_root, native, output):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("quest item overlay must be separate from native extraction")
-	text_root, marker = output / TEXT_ROOT, output / MARKER
+	marker = output / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(text_root, OUTPUT_SHARD)
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked quest item shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior["shardSha256"]:
-			raise ValueError("refusing to replace a locally changed quest item shard")
-	if not enabled():
-		if marker.exists():
-			remove_owned(text_root, prior)
-			marker.unlink()
-		return {"enabled": False}
-	with ExitStack() as stack:
-		archives, identities = {}, {}
-		for name in item_import.FOLDERS:
-			handle = stack.enter_context(open(Path(vsro_root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-			identities[name] = tables.sha256_of(data)
-		media, index = archives["Media"]
+	with game_tree.variant_tree(native, output) as variant:
+		variant_tables.refuse_changed_shard(variant, OUTPUT_SHARD, marker, prior.get("shardSha256"))
+		if not enabled():
+			if marker.exists():
+				remove_owned(variant, prior)
+				marker.unlink()
+			return {"enabled": False}
+		return stage_quest_items(variant, vsro_root, marker, prior)
 
-		# ================
-		# read_later
-		# ================
+
+# ================
+# stage_quest_items
+#
+# The on path; see add_quest_items.
+# ================
+def stage_quest_items(variant, vsro_root, marker, prior):
+	with ExitStack() as stack:
+		archives, identities = rewards.open_later_archives(stack, vsro_root)
+		media, index = archives["Media"]
 		read_later = later_tables.Archive.media(media, index)
 		later_rows = item_import.read_item_tables(read_later)
 		later = items.index_items(later_rows)
-		base = native / TEXT_ROOT
-		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.tree(base)))
+		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.game(variant.native)))
 		selected = select_quest_items(later, native_items)
-		converted = rewards.convert_rows(selected, rewards.occupied_identities(text_root, later_rows, OUTPUT_SHARD),
+		converted = rewards.convert_rows(selected, rewards.occupied_identities(variant, later_rows, OUTPUT_SHARD),
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
-		text_path = safe_target(text_root, "textdataname.txt")
-		later_texts = [row for name in ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
-			for row in read_later.rows(name)]
-		base_text = text_path.read_bytes()
-		merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, converted)
-		known = {row[1] for row in characters.translation_rows(base_text) if len(row) > 1}
-		added_names = sorted({row[1] for row in characters.translation_rows(merged_text) if len(row) > 1} - known)
-		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
-		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		write_atomically(shard, raw_shard)
-		write_atomically(text_path, merged_text)
-		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-		summary = {"enabled": True, "format": FORMAT, "portOnly": True,
-			"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
-			"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
-				"target": int(row[items.IDENTITY])} for row in converted},
-			"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
-			"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
-			"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
-		return summary
+		merged_text, missing_descriptions, added_names = rewards.merged_names(variant, read_later, converted)
+		assets = item_import.copy_asset_closure(converted, variant, archives, worn=False)
+	raw_shard = variant_tables.UTF16_MARK + characters.table_text(converted).encode("utf-16-le")
+	variant.write(variant_tables.text_path(OUTPUT_SHARD), raw_shard)
+	variant.write(variant_tables.text_path(rewards.NAME_TABLE), merged_text)
+	variant_tables.list_shard(variant, rewards.ITEM_INDEX, OUTPUT_SHARD)
+	summary = {"enabled": True, "format": FORMAT, "portOnly": True,
+		"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
+		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
+			"target": int(row[items.IDENTITY])} for row in converted},
+		"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
+		"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
+		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	return summary
 
 
 # ================

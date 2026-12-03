@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { extractedRoot } from "../../paths.mjs";
+import { buildGameTree } from "../../../../lib/gameTree.mjs";
 import { decodeJmxText } from "../../../shared/jmxBinaryReader.mjs";
 import {
   ENV_TIME_CYCLE,
@@ -14,7 +12,8 @@ import {
 // without re-RE.
 //   loader SEnvironment_ReadIfo @ 0x008a7870, samplers EnvironmentVectorTrack_SampleAtTime (vec3) / EnvironmentScalarTrack_SampleAtTime (scalar).
 
-const ENVIRONMENT_IFO_PATH = path.join(extractedRoot, "Map_extracted", "environment.ifo");
+// The table, as a game path.
+const ENVIRONMENT_IFO_PATH = "Map/environment.ifo";
 
 export { ENV_TIME_CYCLE };
 
@@ -122,8 +121,8 @@ function isPrintableName(raw) {
   return true;
 }
 
-export function readEnvironmentIfo(filePath = ENVIRONMENT_IFO_PATH) {
-  const buffer = readFileSync(filePath);
+export function readEnvironmentIfo(gamePath = ENVIRONMENT_IFO_PATH) {
+  const buffer = buildGameTree().read(gamePath);
   const signature = buffer.toString("latin1", 0, 8);
   if (signature !== "JMXVENVI") {
     throw new Error(`environment.ifo: unexpected signature ${JSON.stringify(signature)}`);
@@ -212,8 +211,8 @@ function toSkyEnvironment(entry, version) {
 }
 
 // Extract the sky-relevant day/night environment for a given env key.
-export function resolveSkyEnvironment(envKey = 0, filePath = ENVIRONMENT_IFO_PATH) {
-  const { version, entries } = readEnvironmentIfo(filePath);
+export function resolveSkyEnvironment(envKey = 0, gamePath = ENVIRONMENT_IFO_PATH) {
+  const { version, entries } = readEnvironmentIfo(gamePath);
   const entry = entries.find((candidate) => candidate.key === envKey) ?? entries[0];
   if (!entry) {
     return null;
@@ -222,8 +221,8 @@ export function resolveSkyEnvironment(envKey = 0, filePath = ENVIRONMENT_IFO_PAT
 }
 
 // Resolve the env key bound to a region/zone name via the environment.ifo tree.
-export function resolveEnvKeyForRegion(regionName, filePath = ENVIRONMENT_IFO_PATH) {
-  const { regionTree } = readEnvironmentIfo(filePath);
+export function resolveEnvKeyForRegion(regionName, gamePath = ENVIRONMENT_IFO_PATH) {
+  const { regionTree } = readEnvironmentIfo(gamePath);
   const matches = regionTree.filter((node) => node.name === regionName);
   const leaf = matches.find((node) => node.envKey !== 0) ?? matches[0];
   return leaf ? leaf.envKey : 0;
@@ -231,8 +230,8 @@ export function resolveEnvKeyForRegion(regionName, filePath = ENVIRONMENT_IFO_PA
 
 // Resolve the login/title screen environment (Constantinople E.Europe town), derived from the
 // tree rather than hardcoding a magic number.
-export function resolveLoginSkyEnvironment(filePath = ENVIRONMENT_IFO_PATH) {
-  const { version, entries, regionTree } = readEnvironmentIfo(filePath);
+export function resolveLoginSkyEnvironment(gamePath = ENVIRONMENT_IFO_PATH) {
+  const { version, entries, regionTree } = readEnvironmentIfo(gamePath);
   const loginNode = resolveLoginRegionNode(regionTree);
   const envKey = loginNode ? loginNode.envKey : 0;
   const entry = entries.find((candidate) => candidate.key === envKey) ?? entries[0];
@@ -244,8 +243,8 @@ export function resolveLoginSkyEnvironment(filePath = ENVIRONMENT_IFO_PATH) {
 
 // Build the full shared sky-environment catalog: every env entry's full track set keyed by
 // env key, plus the region->env-key map, the canonical track table, and the day/night cycle.
-export function buildSkyEnvironmentCatalog(filePath = ENVIRONMENT_IFO_PATH) {
-  const { version, entries, regionTree } = readEnvironmentIfo(filePath);
+export function buildSkyEnvironmentCatalog(gamePath = ENVIRONMENT_IFO_PATH) {
+  const { version, entries, regionTree } = readEnvironmentIfo(gamePath);
   const environments = {};
   for (const entry of entries) {
     environments[entry.key] = toSkyEnvironment(entry, version);

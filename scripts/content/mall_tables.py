@@ -12,14 +12,12 @@ copy_later_package, so the layout conversion lives in one place.
 
 ===========================================================================
 """
-from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import shop_layout
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
 
-TEXT_ROOT = shared.TEXT_ROOT
 # Package, scrap, price and goods tables with the column holding the package code.
 MALL_TABLES = (
 	("refpackageitem.txt", 3), ("refscrapofpackageitem.txt", 2),
@@ -52,17 +50,18 @@ def in_packages(fields, column, packages):
 # Drops the rows a previous run added to the four mall tables, by package
 # code, leaving every other line (including comments) untouched.
 # ================
-def strip_mall(output, packages):
+def strip_mall(variant, packages):
 	if not packages:
 		return
 	for name, column in MALL_TABLES:
-		path = safe_target(output / TEXT_ROOT, name)
-		if not path.exists():
+		game_path = variant_tables.text_path(name)
+		# A table the variant never wrote is the native one: it holds no import's rows.
+		if variant.laid_file(game_path) is None:
 			continue
-		lines = tables.decode_table(path.read_bytes()).splitlines()
-		kept = [line for line in lines if not in_packages(line.split("\t"), column, packages)]
+		lines = tables.decode_table(variant.read(game_path)).splitlines()
+		kept = [line for line in lines if not in_packages(line.split(variant_tables.CELL), column, packages)]
 		if len(kept) != len(lines):
-			write_atomically(path, b"\xff\xfe" + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+			variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
 
 
 # ================

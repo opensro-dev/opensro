@@ -4,6 +4,7 @@ test_cap110_monsters.py - reference identity and optional equipment boundaries.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from content import later_tables
 import later_fixtures
 import copy
@@ -404,10 +405,10 @@ class Cap110MonstersTest(unittest.TestCase):
 	# ================
 	def family_trees(self, base, species):
 		vsro, native, output, source = base / "vsro", base / "native", base / "output", base / "source"
-		text_root = output / monsters.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		source.mkdir()
 
 		def later_monster(code, symbol, level):
@@ -634,16 +635,13 @@ class Cap110MonstersTest(unittest.TestCase):
 			"items": [{"codename": "ITEM_NATIVE", "group": 1}]},
 			"properties.json": {"items": {"ITEM_NATIVE": {"codename": "ITEM_NATIVE", "type": [3, 1, 6, 2],
 				"country": 0, "rarity": 0, "class": 2, "maxMagic": 4, "extra": 1}}, "magic": [], "assignments": []}}
-		with tempfile.TemporaryDirectory() as temporary:
-			text_root, source = Path(temporary) / "text", Path(temporary) / "source"
-			text_root.mkdir()
-			source.mkdir()
-			# A tree whose item index lists no shard.
-			(text_root / "itemdata.txt").write_bytes(utf16([]))
-			self.assertFalse(loot.has_assignments(source))
+		# A tree whose item index lists no shard.
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({"itemdata.txt": utf16([])}))
+		with tempfile.TemporaryDirectory() as source:
+			self.assertFalse(loot.has_assignments(Path(source)))
 			with mock.patch.object(loot, "compile_catalogs", return_value=copy.deepcopy(base)):
-				self.assertEqual(loot.stage_field_equipment(text_root, source), 1)
-			staged = json.loads((text_root / loot.EQUIPMENT_FILE).read_text(encoding="utf-8"))
+				self.assertEqual(loot.stage_field_equipment(variant, Path(source)), 1)
+		staged = json.loads(variant.read(pk2_fixture.text_path(loot.EQUIPMENT_FILE)))
 		self.assertEqual(staged["Equipment"], base["equipment.json"])
 		self.assertNotIn("extra", staged["Properties"]["items"]["ITEM_NATIVE"])
 
@@ -821,11 +819,10 @@ class Cap110MonstersTest(unittest.TestCase):
 	# ================
 	def build_fixture(self, base):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / monsters.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		native.mkdir()
-
+		pk2_fixture.native_client(native, {})
 		def later_monster(code, identity, symbol, level):
 			row = self.later_row(code, 0, level)
 			row[1], row[5] = str(identity), symbol
@@ -885,7 +882,7 @@ class Cap110MonstersTest(unittest.TestCase):
 			self.assertEqual(summary["source"], "client")
 			self.assertEqual(summary["equipmentLoot"], "native")
 			self.assertNotIn("sourceBackupSha256", summary)
-			text_root = output / monsters.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			population = json.loads((text_root / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
 			self.assertEqual([(r["Codename"], r["RegionID"], r["X"], r["Z"]) for r in population["Rows"]],
 				[("MOB_SD_FIELD", 19001, 10.5, 20.25), ("MOB_SD_FIELD", 19001, 11.5, 21.25)])
@@ -942,7 +939,7 @@ class Cap110MonstersTest(unittest.TestCase):
 					summary = monsters.add_monsters(vsro, native, output, source)
 			self.assertEqual(summary["sourceBackupSha256"], monsters.SOURCE_BACKUP_SHA256)
 			self.assertNotIn("source", summary)
-			population = json.loads((output / monsters.TEXT_ROOT / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
+			population = json.loads((pk2_fixture.variant_text(output) / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
 			self.assertEqual([(r["NestID"], r["RegionID"], r["Radius"]) for r in population["Rows"]], [(9, 100, 400)])
 
 	# ================

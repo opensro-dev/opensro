@@ -37,9 +37,8 @@ import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { convertedTexturePath, readDataAssetSync } from "./jmxAssetIO.mjs";
-import { dataRoot } from "./resourceIo.mjs";
 import { noteRead } from "../graph/reads.mjs";
-import { characterTextureRoot } from "../world/paths.mjs";
+import { characterTextureRoot, dataExtractedRoot } from "../world/paths.mjs";
 import { listFiles } from "../../lib/fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
@@ -526,7 +525,9 @@ export async function buildNativeCharacterTextures( options = {} ) {
 	try {
 		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot };
 		const counts = Object.fromEntries( SWEEP_OUTCOMES.map( outcome => [ outcome, 0 ] ) );
-		const sources = (await listFiles( dataRoot, { extensions: [ ".ddj" ] } )).filter( source =>
+		// The mip generators open each DDJ on disk: the extracted Data tree
+		// until native images read the archive (#5301).
+		const sources = (await listFiles( dataExtractedRoot, { extensions: [ ".ddj" ] } )).filter( source =>
 			source.toLowerCase().endsWith( ".ddj" )
 		);
 		for ( const source of sources ) counts[await sweepSource( source, sweep )]++;
