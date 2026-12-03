@@ -29,7 +29,7 @@ import {
 } from "./itemAttachments.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
-import { noteRead, trackReads } from "../graph/reads.mjs";
+import { replayReads, trackReads } from "../graph/reads.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
@@ -101,7 +101,7 @@ export function itemSetAction( set, donorWithReads ) {
 		discoverRoots: ITEM_SET_READ_ROOTS,
 		run: async ( { outputRoot } ) => {
 			const { donor: found, reads } = await donorWithReads( set.donor );
-			for ( const file of reads ) noteRead( file );
+			replayReads( reads );
 			const entry = await buildItemSetGlb( {
 				tag: "equipment",
 				key: set.key,
