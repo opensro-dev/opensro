@@ -37,3 +37,18 @@ func (rt *Runtime) fortressDefender(division string, record fortress.Record, gui
 	}
 	return guildID == record.Holder() || rt.alliedWithFortress(division, record, guildID)
 }
+
+/*
+================
+sameGuildOrUnion
+
+Two guilds on one side of a fortress rule: the same guild, or two
+guilds of one union. A zero guild stands with nobody, not even itself.
+================
+*/
+func (rt *Runtime) sameGuildOrUnion(division string, a, b int64) bool {
+	if a == 0 || b == 0 {
+		return false
+	}
+	return a == b || rt.Unions != nil && rt.Unions.Allied(division, a, b)
+}

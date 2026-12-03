@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -94,6 +95,12 @@ func (rt *Runtime) areaCandidates(q areaQuery) []areaCandidate {
 			// not damage is no candidate at all, so it never costs a target
 			// slot in any area selector.
 			if q.caster != nil && uniqueVariantRefused(q.caster, m) {
+				continue
+			}
+			// A flag takes only the basic attack struck at it, never an
+			// area's splash - not even an imbued basic attack's
+			// (siege_object_attack.go): it costs no target slot.
+			if q.caster != nil && monster.SiegeFlag(m.Ref) {
 				continue
 			}
 			mover, ok := rt.Monsters.Mover(q.division, m.Gid)
