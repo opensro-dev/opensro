@@ -24,8 +24,17 @@ vouched (publicationLedger.mjs), and the run passes no force of its own
 ===========================================================================
 */
 
+import { fileURLToPath } from "node:url";
+
 // The publication ledger's name for what this build writes.
 export const OUTDOOR_LEDGER_OWNER = "outdoor-world";
+// The pass's lane in the lane memo, and the code its key covers: what the
+// builder reaches (codeStamp.mjs exportsCodeHash).
+const PASS_LANE = "outdoor-world";
+const PASS_SEEDS = Object.freeze( [ {
+	file: fileURLToPath( new URL( "./buildOutdoorWorldRegionResources.mjs", import.meta.url ) ),
+	names: [ "buildOutdoorWorldRegionResources" ]
+} ] );
 // The switches that take no value, and the option each sets.
 const FLAGS = Object.freeze( {
 	"--plan": { planOnly: true },
@@ -82,20 +91,73 @@ runOutdoorBuild
 
 One run. steps: build
 (buildOutdoorWorldRegionResources), beginPublication and
-commitPublication (the ledger). Returns the builder's result.
+commitPublication (the ledger), and createMemo( { force } ), the pass
+memo (a lane memo, or null when SRO_LANE_MEMO=0). Returns the builder's
+result, or the summary a replayed pass recorded.
 
 A plan reads and reports: it opens no publication.
 A --region run claims only its regions and merges into the full record.
 The options reach the builder as given: an unfinished earlier run adds
 no force (the header).
+
+A full run is one lane of the lane memo (laneMemo.mjs). With every region
+kept, the pass still took 75 s to learn that nothing moved (2026-12-04
+release: shared stores 38.0 s, regions 14.6 s, routing 22.4 s): every
+sector's .o2 parsed, every store input and output proven, the routing
+proven again (#5204 item 4). A pass that kept every region started no
+worker, so its read scope saw everything it read: its record replays
+while those reads, its code and its claimed outputs stand. A pass that
+generated a region read inside its workers too, so it is not recorded
+(readsOnly), and the next unchanged pass records.
 ================
 */
 export async function runOutdoorBuild( options, steps ) {
 	if ( options.planOnly ) return steps.build( options );
 	steps.beginPublication( OUTDOOR_LEDGER_OWNER, { complete: options.regionIds.length === 0, vouched: true } );
-	const result = await steps.build( options );
+	const memo = passMemo( options, steps );
+	const result = memo ?
+		await memo.lane( PASS_LANE, { seeds: PASS_SEEDS }, async () => passSummary( await steps.build( options ) ) ) :
+		await steps.build( options );
 	await steps.commitPublication();
+	await memo?.commit();
 	return result;
+}
+
+/*
+================
+passMemo
+
+The pass memo for a full run, or null: a --region run is not the pass
+the record describes, and a caller with no memo step (a test) runs as
+before. --force and --force-shared run the pass and record it.
+================
+*/
+function passMemo( options, steps ) {
+	if ( !steps.createMemo || options.regionIds.length > 0 ) return null;
+	return steps.createMemo( { force: options.force || options.forceShared } );
+}
+
+/*
+================
+passSummary
+
+What the report reads of a pass (outdoorBuildReport), as plain data the
+memo can record. The phase times are left out: a replay did not take them.
+================
+*/
+function passSummary( result ) {
+	return {
+		planOnly: false,
+		built: result.built,
+		reused: result.reused,
+		sectorCount: result.sectorCount,
+		sharedObjectIndex: {
+			bsrCount: result.sharedObjectIndex.bsrCount,
+			meshCount: result.sharedObjectIndex.meshCount
+		},
+		published: result.published,
+		missingBundlePaths: [ ...(result.missingBundlePaths ?? []) ]
+	};
 }
 
 /*

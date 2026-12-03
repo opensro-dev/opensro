@@ -39,7 +39,8 @@ A record written before reads were recorded holds those two as well, and
 replays by them until the lane next runs.
 A replay also requires every file the lane claimed to still have the size
 and mtime it had when recorded, so an output edited or deleted since is
-rebuilt. The replay re-claims those files for the publication and returns
+rebuilt. The replay re-claims those files for the publication, as kept
+outputs whose committed digests stand (no file is hashed again), and returns
 the recorded result. A lane that runs says which part changed.
 
 A lane whose result is not plain data (Map, Set, bytes and plain objects
@@ -66,7 +67,7 @@ import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { exportsCodeHash, exportsReach } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
-import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
+import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { hashRoots } from "./resourceBuildFingerprint.mjs";
 import { settingsDigest } from "../../lib/buildSettings.mjs";
@@ -299,6 +300,12 @@ createLaneMemo
 options: upstream ({ data, startup } hashes of everything before the
 lanes), force (run every lane), log, and for tests publicRoot and
 memoRoot. The memo's state is one plain object the functions below take.
+
+readsOnly: a run whose reads are no complete account (it started a
+worker or a process) is not recorded, and the lane's record is removed,
+instead of keying it on the upstream roots. A caller with no upstream
+roots to key on (the outdoor pass, whose region workers read where the
+scope cannot see) records only the runs its scope saw whole.
 ================
 */
 export function createLaneMemo( {
@@ -306,7 +313,8 @@ export function createLaneMemo( {
 	force = false,
 	log = console.log,
 	publicRoot = CLIENT_PUBLIC_ROOT,
-	memoRoot = MEMO_ROOT
+	memoRoot = MEMO_ROOT,
+	readsOnly = false
 } ) {
 	const memo = {
 		upstream,
@@ -314,6 +322,7 @@ export function createLaneMemo( {
 		log,
 		publicRoot,
 		memoRoot,
+		readsOnly,
 		settings: settingsDigest(),
 		// The records of the lanes that ran, until commit writes them again.
 		pending: new Map(),
@@ -412,7 +421,7 @@ async function replay( memo, name, { parts }, interrupted ) {
 	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
 	await learnKeys( memo, name, { record, recorded, parts } );
-	claimPublicPaths( claims );
+	claimKeptPublicPaths( claims );
 	return decodeResult( record.result );
 }
 
@@ -505,6 +514,11 @@ async function recordLane( memo, name, ran ) {
 	const encoded = encodeResult( ran.result );
 	if ( encoded === undefined ) {
 		memo.log( `[resource-build] lane ${name}: result is not plain data; not recorded` );
+		return;
+	}
+	if ( ran.opaque && memo.readsOnly ) {
+		memo.log( `[resource-build] lane ${name}: not recorded (it started a ${ran.opaque}); the next run records` );
+		await rm( path.join( memo.memoRoot, `${name}.json` ), { force: true } );
 		return;
 	}
 	if ( ran.opaque ) memo.log( `[resource-build] lane ${name}: keyed on the data roots (it started a ${ran.opaque})` );
