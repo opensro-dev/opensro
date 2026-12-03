@@ -4,10 +4,12 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -95,5 +97,70 @@ func TestAnOpenGateCannotBeStruck(t *testing.T) {
 	gate.StructureState = 0
 	if code := rt.structureAttackRefusal(testDivision, c, gate, basic.ID, 0); code != 0 {
 		t.Fatalf("a shut gate answered %#x", code)
+	}
+}
+
+// structureTestTidWord packs TID1=1, TID2=2, TID3=5: the CICATStruct band
+// the monster loader keeps as a structure.
+const structureTestTidWord uint16 = 0x02c6
+
+/*
+================
+TestBasicAttackReachesABodilessStructure
+
+A structure's record body radius is zero (its body is its model's
+collision), and the reference server's attack range adds that zero as it
+is. A player's basic attack on one must reach the structure branch: the
+war refusal outside the war, an admitted swing during it (#5386).
+================
+*/
+func TestBasicAttackReachesABodilessStructure(t *testing.T) {
+	rt, _, c, gate := newCombatTestRuntimeMonsterTuned(t, 100000, 1, structureKindGate, func(ref *monster.MonsterRef) {
+		ref.Structure, ref.TidWord = true, structureTestTidWord
+		ref.BodyRadius = 0
+	})
+	rt.Fortresses = fortress.New([]fortress.Catalog{{ID: 1}})
+	engage := wire.BasicAttackEngage{TargetGid: gate.Gid}.Encode()
+	out := rt.HandleTargetInteract(testDivision, c, engage)
+	refusal, ok := findFrame(out.Frames, wire.OpSkillCastResult)
+	if !ok || len(refusal.Payload) != 2 || refusal.Payload[0] != 2 || uint16(refusal.Payload[1]) != structureRefusedOutsideWar&0xff {
+		t.Fatalf("outside the war: %+v (%s), want the 0x3041 refusal", out.Frames, out.DiagnosticRefusal)
+	}
+	rt.ClearCombatIntent(testDivision, c.Name)
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	out = rt.HandleTargetInteract(testDivision, c, engage)
+	admitted, ok := findFrame(out.Frames, wire.OpSkillCastResult)
+	if !ok || len(admitted.Payload) == 0 || admitted.Payload[0] != 1 {
+		t.Fatalf("during the war: %+v (%s), want an admitted swing", out.Frames, out.DiagnosticRefusal)
+	}
+}
+
+/*
+================
+TestShippedStructuresHaveACombatSpacing
+
+The shipped structure rows carry a zero body radius (Jangan's gate among
+them), and every structure the loader keeps must still give a player's
+attack a valid combat spacing (#5386).
+================
+*/
+func TestShippedStructuresHaveACombatSpacing(t *testing.T) {
+	template := monster.LoadTemplate(gamedatatest.TextdataDir(t))
+	structures := 0
+	for _, ref := range template.Refs {
+		if !ref.Structure {
+			continue
+		}
+		structures++
+		if ref.Codename == "STRUCTURE_BIG_GATE_JA_01" && ref.BodyRadius != 0 {
+			t.Errorf("%s body radius %v, want the shipped 0", ref.Codename, ref.BodyRadius)
+		}
+		spacing := simulation.CombatSpacing{ActorBodyRadius: 5, TargetBodyRadius: simulation.BodyRadius(ref.BodyRadius), ActionReach: 6}
+		if !spacing.Valid() {
+			t.Errorf("%s (body radius %v) gives no combat spacing", ref.Codename, ref.BodyRadius)
+		}
+	}
+	if structures == 0 {
+		t.Fatal("no structure rows loaded")
 	}
 }
