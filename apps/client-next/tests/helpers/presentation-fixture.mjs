@@ -235,17 +235,17 @@ export function presentationRig( spec ) {
 			released++;
 		}
 	} );
-	const presentation = createCharacterPresentation(
-		spec.assets,
+	const presentation = createCharacterPresentation( {
+		assets: spec.assets,
 		renderer,
-		"http://localhost",
-		spec.play,
-		spec.random,
-		spec.surface,
-		spec.health,
-		spec.soundEnabled,
-		spec.due
-	);
+		origin: "http://localhost",
+		play: spec.play,
+		random: spec.random,
+		soundSurface: spec.surface,
+		health: spec.health,
+		soundEnabled: spec.soundEnabled,
+		due: spec.due
+	} );
 	return {
 		characters,
 		presentation,

@@ -154,9 +154,9 @@ function presenter( stages = [], sounds = [] ) {
 		}
 	};
 	// The stub loader and renderer cover only what the presenter calls here.
-	const p = createCharacterPresentation(
-		/** @type {any} */ (assets),
-		/** @type {any} */ ({
+	const p = createCharacterPresentation( {
+		assets: /** @type {any} */ (assets),
+		renderer: /** @type {any} */ ({
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
@@ -164,10 +164,10 @@ function presenter( stages = [], sounds = [] ) {
 				actors = value;
 			}
 		}),
-		"http://localhost",
-		event => sounds.push( event ),
-		createPresentationRandom( 1 )
-	);
+		origin: "http://localhost",
+		play: event => sounds.push( event ),
+		random: createPresentationRandom( 1 )
+	} );
 	/** @type {any} */
 	const entity = { gid: 1, refObjId: 1, regionId: 257, x: 0, y: 0, z: 0, heading: 0 };
 	/** @type {any} */

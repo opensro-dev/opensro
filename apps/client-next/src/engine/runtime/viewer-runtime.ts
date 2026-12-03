@@ -59,21 +59,14 @@ export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanv
 	// texture features once, so a native texture read never waits on an
 	// answer this page would never give (texture-variants.ts, #2772).
 	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
-	const characters = createCharacterPresentation(
+	const characters = createCharacterPresentation( {
 		assets,
 		renderer,
-		new URL( "/", import.meta.url ).href,
-		() => {},
+		origin: new URL( "/", import.meta.url ).href,
+		play: () => {},
 		random,
-		// Sound surface, health, sound gate and due rules keep their
-		// defaults; the subject's catalogue demand is the one port the
-		// viewer sets (#5237).
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		viewerDemand( search )
-	);
+		catalogueDemand: viewerDemand( search )
+	} );
 	let scheduled = false, disposed = false;
 	/*
 	================
