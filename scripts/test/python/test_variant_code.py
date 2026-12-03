@@ -103,12 +103,12 @@ class CodeKeys(unittest.TestCase):
 		variant_code.load_content_digests(record)
 		self.assertTrue(variant_code.CONTENT_DIGESTS)
 		parsed = []
-		content = variant_code.code_content
+		content = variant_code.code_facts
 
 		def counted(*args):
 			parsed.append(args[0].name)
 			return content(*args)
-		with mock.patch.object(variant_code, "code_content", counted):
+		with mock.patch.object(variant_code, "code_facts", counted):
 			self.assertEqual(self.keys({SWITCH: "on"}), on)
 			self.assertNotEqual(self.keys({SWITCH: "off"})[0], on[0])
 		# A warm memo answers without parsing anything again.

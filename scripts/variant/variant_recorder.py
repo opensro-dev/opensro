@@ -61,6 +61,11 @@ _last_run: dict = {"writes": None}
 # The recorders of the run in progress, each None between runs.
 _recording: dict = {"reads": None, "tree": None, "writes": None, "store": None}
 _hook: dict = {"installed": False}
+# How deep the recorders' own code is running inside a step (plumbing):
+# a function that starts there is theirs, never the step's.
+_plumbing: dict = {"depth": 0}
+# is_runner_code's answer, by a code object's file name.
+_runner_files: dict[str, bool] = {}
 
 
 # ================
@@ -74,12 +79,28 @@ def last_run() -> dict:
 # ================
 # audit_hook
 #
-# sys.addaudithook's events, while a step runs: the tree recorder and
-# the write log take every event, and every path opened for reading is
-# the step's to answer for. Writes are the effect's business (the tree
-# diff sees them however they were made).
+# sys.addaudithook's events, while a step runs, handed to the recorders
+# as their own code (plumbing): what they call to judge an event, such as
+# build_env.answering on every open, is no code of the step. Counted as
+# the step's, it put build_env.py in all 55 steps' code keys.
 # ================
 def audit_hook(event, args):
+	_plumbing["depth"] += 1
+	try:
+		audit_recorders(event, args)
+	finally:
+		_plumbing["depth"] -= 1
+
+
+# ================
+# audit_recorders
+#
+# One event to each recorder: the tree recorder and the write log take
+# every event, and every path opened for reading is the step's to answer
+# for. Writes are the effect's business (the tree diff sees them however
+# they were made).
+# ================
+def audit_recorders(event, args):
 	tree, writes, reads = _recording["tree"], _recording["writes"], _recording["reads"]
 	if tree is not None:
 		tree.audit(event, args)
@@ -128,6 +149,8 @@ class CodeLog:
 	# function_started
 	# ================
 	def function_started(self, code, offset):
+		if _plumbing["depth"]:
+			return plumbing_start(code)
 		self.ran.add(code.co_filename)
 		self.started.setdefault(code.co_filename, set()).add(code.co_qualname)
 		return sys.monitoring.DISABLE
@@ -185,6 +208,30 @@ class CodeLog:
 
 
 # ================
+# plumbing_start
+#
+# A function the recorders started (audit_hook): never the step's. The
+# runner's own code is switched off for good, as a step's is once seen;
+# a shared module's (build_env.answering) stays live, so a call the step
+# itself makes to it later is still seen.
+# ================
+def plumbing_start(code):
+	return sys.monitoring.DISABLE if is_runner_code(code.co_filename) else None
+
+
+# ================
+# is_runner_code
+# ================
+def is_runner_code(filename: str) -> bool:
+	"""Whether a code object's file is one of the runner's modules (RUNNER_CODE), asked once a file."""
+	known = _runner_files.get(filename)
+	if known is None:
+		known = str(Path(filename).resolve()) in RUNNER_CODE
+		_runner_files[filename] = known
+	return known
+
+
+# ================
 # own_code
 # ================
 def own_code(paths) -> set[str]:
@@ -228,15 +275,17 @@ def lay_from_store(variant_root: Path, content: str, target, data) -> tuple[bool
 # ================
 # start_recording
 #
-# The recorders on, in the order they must come: the code log, then the
-# read, tree and write logs the audit hook feeds, then the import
-# function, the tree recorder's path tests and the pin's questions.
+# The recorders on: the read, tree and write logs the audit hook feeds,
+# the import function, the tree recorder's path tests, the pin's
+# questions and the settings hearing, then the code log last, so none of
+# their own code is logged as the step's. Started first, it logged
+# build_env.start_hearing and published_ids.start_recording as code
+# every step ran (2026-12-04).
 # ================
 def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
 	if not _hook["installed"]:
 		sys.addaudithook(audit_hook)
 		_hook["installed"] = True
-	log.start()
 	content = None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT
 	_recording.update({"reads": reads, "tree": tree, "writes": variant_snapshot.WriteLog(content)})
 	_recording["store"] = atomic_write.use_content_store(content_store(variant_root))
@@ -245,18 +294,21 @@ def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
 		tree.start()
 	published_ids.start_recording()
 	build_env.start_hearing()
+	log.start()
 
 
 # ================
 # stop_recording
 #
-# The recorders off, and what the run left in _last_run: the switches it
+# The recorders off, the code log first (start_recording), and what the
+# run left in _last_run: the switches it
 # read (build_env.hear, StepKeys.classify_flags), what the step asked of
 # the published-identity pin, keyed by its answers rather than the pin's
 # bytes (StepKeys.classify_pin), and its write log, closed now its
 # managed writers' blocks have ended.
 # ================
 def stop_recording(log: CodeLog, tree) -> None:
+	log.stop()
 	_last_run["flags"] = build_env.stop_hearing()
 	_last_run["pin"] = published_ids.stop_recording()
 	if tree is not None:
@@ -266,7 +318,6 @@ def stop_recording(log: CodeLog, tree) -> None:
 	_last_run["writes"] = _recording["writes"]
 	_recording.update({"reads": None, "tree": None, "writes": None, "store": None})
 	_last_run["writes"].close()
-	log.stop()
 
 
 # ================

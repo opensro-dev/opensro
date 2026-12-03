@@ -107,7 +107,10 @@ def append_lines(path, lines: list[str]) -> None:
 	"""Lines added to a log file; a log that cannot be written never stops a build."""
 	try:
 		path.parent.mkdir(parents=True, exist_ok=True)
-		path.open("a", encoding="utf-8").write("".join(line + "\n" for line in lines))
+		# Closed at once: a handle left to the collector held the log open
+		# on Windows, where another build's append then failed.
+		with path.open("a", encoding="utf-8") as log:
+			log.write("".join(line + "\n" for line in lines))
 	except OSError:
 		pass
 
