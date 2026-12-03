@@ -196,6 +196,20 @@ type SiegeObjectExit struct {
 
 /*
 ================
+SiegeGuardKind
+
+Whether a siege reference is in the guard band (TID 1/2/4/1 or 1/2/4/4).
+Flags share that band, so a caller that must tell a guard from a flag
+tests monster.SiegeFlag first (action.siegeObjectIsGuard, the war-end
+settlement).
+================
+*/
+func SiegeGuardKind(ref monster.MonsterRef) bool {
+	return ref.TypeID4 == siegeGuardTypeID4 || ref.TypeID4 == siegeGuard2TypeID4
+}
+
+/*
+================
 TakeSiegeObjectExits
 
 The siege objects removed since the last call, for the stored rows'

@@ -549,3 +549,88 @@ test("an armed retry reads the wire HP, as 70C550, never a hit-predicted one", (
 	assert.ok( sent.length > 1, "the server's own HP below the threshold still drinks" );
 	g.dispose();
 });
+
+for (
+	const scroll of [
+		{
+			label: "return scroll",
+			mode: 1,
+			fastDenReturn: false,
+			fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 },
+			durationMs: 30000
+		},
+		{
+			label: "Bandit Den return scroll",
+			mode: 2,
+			fastDenReturn: false,
+			fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 },
+			durationMs: 300000
+		},
+		{
+			label: "halved Bandit Den return scroll",
+			mode: 2,
+			fastDenReturn: true,
+			fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 },
+			durationMs: 150000
+		}
+	]
+) {
+	test(`automatic potions keep drinking through a ${scroll.label} cast without an interaction refusal`, () => {
+		const sent = [],
+			g = createGameplay( f => sent.push( f ) ),
+			local = {
+				gid: 1,
+				countryByte9c: 0,
+				regionId: 257,
+				x: 0,
+				y: 0,
+				z: 0,
+				heading: 0,
+				appearanceState: [ 1, 0, 0 ]
+			};
+		g.bootstrap( {
+			...(scroll.fastDenReturn ? { fastDenReturn: true } : {}),
+			character: {
+				hp: 40,
+				mp: 100,
+				maxHp: 100,
+				maxMp: 100,
+				autoPotion: { hp: 0xb211, mp: 0x3212, cure: 0x13, timing: 0x8f },
+				quickSlots: [ { slot: 1, kind: 0x46, payload: 0 } ]
+			},
+			refItemSnapshot: [
+				{ refObjId: 1, typeFlags: 0x8ec, nativeFields: { useCooldownDuration528: 1000 } },
+				{ refObjId: 61, typeFlags: 0x9ec, name: scroll.label, nativeFields: scroll.fields }
+			],
+			equipItems: [
+				{ slot: 13, refObjId: 1, body: [ 1, 0, 0, 0, 10, 0 ] },
+				{ slot: 14, refObjId: 61, body: [ 61, 0, 0, 0, 1, 0 ] }
+			]
+		} );
+		g.worldReady();
+		g.seed( local );
+		g.command( { kind: "item-use", slot: 14 }, 0 );
+		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, scroll.mode ) }, 0 );
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
+		assert.equal( g.take().returnScroll?.durationMs, scroll.durationMs );
+
+		const potionUses = () => sent.filter( frame => frame.opcode === 0x75bd && frame.payload[0] === 13 );
+		g.receive( vitals( 40 ), 10 );
+		const during = g.take();
+		assert.equal( potionUses().length, 1, "drinks on vitals arrival during the scroll cast" );
+		assert.equal(
+			during.notices.some( n => n.key === "UIIT_MSG_STRGERR_CANT_USEITEM_WHILE_INTERACT" ),
+			false,
+			"no interaction refusal notice is raised"
+		);
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 9, 0, 0xec, 8 ) }, 11 );
+		g.step( 1510, local );
+		assert.equal( potionUses().length, 2, "armed retry keeps drinking during the scroll cast" );
+		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, 8, 0, 0xec, 8 ) }, 1511 );
+		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 2000 );
+		assert.equal( g.take().returnScroll, undefined );
+		g.step( 3010, local );
+		assert.equal( potionUses().length, 3, "armed retry continues after the scroll cast clears" );
+		g.dispose();
+	});
+}

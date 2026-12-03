@@ -469,6 +469,51 @@ func (a *Authority) GuildInWar(divisionID string, guildID int64) bool {
 
 /*
 ================
+GuildInFortressWar
+
+The disband test's wider set, at any time (the reference server's
+out-of-war scan): the guild has a request standing on a fortress or
+owns one. A temporary holder rides its request row, as natively.
+================
+*/
+func (a *Authority) GuildInFortressWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, record := range a.divisionLocked(divisionID).records {
+		if _, applied := record.Applicants[guildID]; applied || record.GuildID == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+GuildHoldsFortress
+
+The guild holds a fortress, as its owner or its temporary holder, at
+any time (the reference server's disband holder test).
+================
+*/
+func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, record := range a.divisionLocked(divisionID).records {
+		if record.GuildID == guildID || record.TempGuildID == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 WarActive
 ================
 */

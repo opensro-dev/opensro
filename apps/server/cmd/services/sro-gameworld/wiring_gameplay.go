@@ -605,6 +605,7 @@ func newGameplayPlane(
 	items.CanPickupOwnedDrop = parties.Registry().CanPickupOwnedDrop
 	guildInvites := guild.NewInviteRuntime(deps, presence)
 	guildInvites.Unions = unions
+	guildInvites.Wars = items.Fortresses
 	mentorInvites := mentor.NewInviteRuntime(deps, presence)
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
