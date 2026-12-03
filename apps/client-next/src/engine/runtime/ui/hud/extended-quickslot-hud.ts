@@ -106,6 +106,7 @@ export interface ExtendedQuickslotHudDeps {
 	v1696: { hud(): V1696HudData | null; };
 	loadV1696Quickslots(): unknown;
 	saveV1696Quickslots( value: unknown ): void;
+	claimAltDigits( on: boolean ): void;
 }
 
 /*
@@ -445,6 +446,9 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		localRows: () => later?.localRows() ?? EMPTY_LOCAL_ROWS,
 		localBinding: ( slot: number, game: GameplayState ) => later?.localBinding( slot, game ) ?? null,
 		setLocal: ( binding: QuickSlot ) => later?.setLocal( binding ),
+		// Port-only, not native (v1.696 interface, #5118): expose second-bar shortcuts without allocating off.
+		altSlot: ( key: number ) => later?.altSlot( key ) ?? null,
+		skinChanged: () => later?.syncClaim(),
 		extPage: () => later?.extPage() ?? 0,
 		skinSlotCount: () => later?.skinSlotCount() ?? 51,
 		event: ( event: UiEvent ) => later?.event( event ) ?? false,

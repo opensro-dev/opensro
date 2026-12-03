@@ -659,6 +659,7 @@ export function startRuntime(
 						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" ),
 						value
 					),
+				claimAltDigits: on => platform.claimAltDigits( on ), // Port-only, not native (v1.696 interface, #5118): second-bar keys.
 				extensions: {
 					bugReport,
 					setRenderMode: ( mode, enabled ) => renderer.setWorldRenderMode( mode, enabled ),

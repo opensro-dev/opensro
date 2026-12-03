@@ -223,6 +223,8 @@ export interface Platform extends Disposable {
 	// Port-only, not native (v1.696 interface, #5118): per-character browser quickslots.
 	v1696Quickslots( scope: string ): unknown;
 	saveV1696Quickslots( scope: string, value: unknown ): void;
+	// Port-only, not native (v1.696 interface, #5118): reserve the second bar's Alt shortcuts.
+	claimAltDigits( on: boolean ): void;
 	saveInputOptions( value: import("@/engine/foundation/ui/input-options").InputOptions ): void;
 	saveSightMode( value: import("@/engine/foundation/rendering/camera-options").SightMode ): void;
 	saveAudioOptions( value: import("@/engine/foundation/audio/options").AudioOptions ): void;

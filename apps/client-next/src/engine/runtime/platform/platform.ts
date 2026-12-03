@@ -752,7 +752,10 @@ export function createPlatform(
 		onInput( { kind: "release", timeMs: timeMs() } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();
+	let altDigitsClaimed = false; // Port-only, not native (v1.696 interface, #5118): second-bar shortcuts.
 	window.addEventListener( "keydown", event => {
+		// Port-only, not native (v1.696 interface, #5118): suppress browser shortcuts while the second bar owns them.
+		if ( altDigitsClaimed && event.altKey && /^Digit[0-9]$/.test( event.code ) ) event.preventDefault();
 		if (
 			/^F([1-9]|1[0-2])$/.test( event.code ) && event.code !== "F5" && event.code !== "F11" &&
 			event.code !== "F12"
@@ -776,7 +779,8 @@ export function createPlatform(
 				code,
 				shift: event.shiftKey,
 				ctrl: event.ctrlKey,
-				space: layoutKeys.held( "Space" )
+				space: layoutKeys.held( "Space" ),
+				...(event.altKey ? { alt: true } : {}) // Port-only, not native (v1.696 interface, #5118): second-bar modifier.
 			} );
 		}
 		if ( !event.repeat ) {
@@ -838,6 +842,15 @@ export function createPlatform(
 	return {
 		displayScale,
 		saveExperimentalOptions,
+		/*
+		================
+		claimAltDigits
+		================
+		*/
+		claimAltDigits( on: boolean ) {
+			// Port-only, not native (v1.696 interface, #5118): reserve Alt digits only while owned.
+			altDigitsClaimed = on;
+		},
 		// Port-only (#3531): the Unique Status window's notify book.
 		uniqueNotifyBook: () => uniqueNotify,
 		/*

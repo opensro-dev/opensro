@@ -1498,6 +1498,7 @@ export interface UiPorts {
 	// Port-only, not native (v1.696 interface, #5118): lazy browser quickslot storage.
 	loadV1696Quickslots?: () => unknown;
 	saveV1696Quickslots?: ( value: unknown ) => void;
+	claimAltDigits?: ( on: boolean ) => void;
 	extensions?: UiExtensions;
 }
 
@@ -1528,6 +1529,7 @@ export function defaultUiPorts(): Required<
 		saveQuickslots: () => {},
 		loadV1696Quickslots: () => null,
 		saveV1696Quickslots: () => {},
+		claimAltDigits: () => {},
 		extensions: {}
 	};
 }
@@ -2689,7 +2691,8 @@ export function createUi( ports: UiPorts ) {
 		skin,
 		v1696: v1696Resources,
 		loadV1696Quickslots: ports.loadV1696Quickslots ?? defaults.loadV1696Quickslots,
-		saveV1696Quickslots: ports.saveV1696Quickslots ?? defaults.saveV1696Quickslots
+		saveV1696Quickslots: ports.saveV1696Quickslots ?? defaults.saveV1696Quickslots,
+		claimAltDigits: ports.claimAltDigits ?? defaults.claimAltDigits
 	} );
 	/*
 	================
@@ -4505,6 +4508,7 @@ export function createUi( ports: UiPorts ) {
 			else if ( id === "experimental-default" ) experimental.reset();
 			else if ( id === "experimental-confirm" ) {
 				extensions.saveExperimental?.( experimental.confirm() );
+				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
 				setPanel( "" );
 			} else if ( id === "experimental-cancel" ) setPanel( "" );
 			dirty = true;
@@ -9481,6 +9485,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "experimental-preferences" ) {
 				experimental.restore( event.value );
+				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
 				dirty = true;
 				return;
 			}
@@ -11290,6 +11295,9 @@ export function createUi( ports: UiPorts ) {
 					// F1-F4 page; a bare digit stays on the page.
 					if ( /^Digit[0-9]$/.test( event.code ) ) {
 						const key = Number( event.code.slice( 5 ) ) || 10;
+						// Port-only, not native (v1.696 interface, #5118): Alt digits address the second bar.
+						const altSlot = event.alt ? extendedQuickslotHud.altSlot( key ) : null;
+						if ( altSlot !== null ) { activate( "hotbar:" + altSlot ); return; }
 						activate(
 							"hotbar:" +
 								(event.space ?
@@ -11795,6 +11803,7 @@ export function createUi( ports: UiPorts ) {
 				layoutResourcesRevision++;
 			}
 			const guideNeeded = next.session?.phase === "world";
+			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
 			// The skin under its own name: the skin window's state shadows
@@ -31698,6 +31707,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 		================
 		*/
 		dispose() {
+			extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release claimed keys.
 			if ( !disposed ) persistWindowPositions();
 			itemMall.reset();
 			skillTraining.reset();

@@ -61,6 +61,12 @@ const ALPHA = 110 / 255; // CIFExtQuickSlot 0x548700
 const COLOR_BLUE_INDEX = 2; // RGBA quad component
 const COLOR_ALPHA_INDEX = 3; // RGBA quad component
 const EMPTY_ROWS: readonly V1696QuickslotRow[] = Object.freeze( [] );
+const LABEL_WIDTH = 29; // Port-only, not native (v1.696 interface, #5118): first bar's slot caption width.
+const LABEL_HEIGHT = 12; // ifextquickslot Type1..4 slot labels
+// Port-only, not native (v1.696 interface, #5118): second-bar captions, Alt+1 ... Alt+0.
+const ALT_CAPTIONS: readonly string[] = Object.freeze(
+	Array.from( { length: SLOT_COUNT }, ( _, i ) => "Alt+" + (i + 1) % SLOT_COUNT )
+);
 
 /*
 ================
@@ -84,6 +90,9 @@ createExtendedQuickslotV1696
 export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, state: LaterBarState ) {
 	let record: V1696QuickslotRecord | null = null, character = "", game: GameplayState | null = null;
 	let page = 0, secondPage = 0, active = false;
+	let altClaimed = false;
+	let labelLayout: AuthoredLayout | null = null, labelFirst: AuthoredLayout | null = null;
+	const labelCache: (AuthoredControl | null)[] = [];
 	let lastSecondOrigin: readonly [number, number] = [ 0, 0 ];
 	/*
 	================
@@ -118,6 +127,21 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 	}
 	/*
 	================
+	syncClaim
+	================
+	*/
+	function syncClaim() {
+		// Port-only, not native (v1.696 interface, #5118): reserve Alt digits only on ownership transitions.
+		const second = record?.second;
+		const wanted = active && deps.skin.v1696() && !!second?.enabled && !!deps.v1696.hud()?.extendedSecond[
+			Number( second.vertical ) * ORIENTATION_LAYOUTS + Number( second.double )
+		];
+		if ( wanted === altClaimed ) return;
+		altClaimed = wanted;
+		deps.claimAltDigits( wanted );
+	}
+	/*
+	================
 	save
 	================
 	*/
@@ -132,6 +156,7 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 	function setSecond( next: V1696QuickslotRecord["second"] ) {
 		if ( !record ) return;
 		record = { ...record, second: next };
+		syncClaim();
 		save();
 	}
 	/*
@@ -197,6 +222,7 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 		second: boolean
 	) {
 		const first = second ? SECOND_SLOT : FIRST_SLOT, open = second ? record!.second.open : state.extOpen;
+		if ( second && node.id >= FIRST_LABEL && node.id < FIRST_LABEL + SLOT_COUNT ) return;
 		const slot = node.id - first, index = second ? secondPage : page;
 		if ( slot >= 0 && slot < SLOT_COUNT ) {
 			if ( open ) {
@@ -274,6 +300,60 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 	}
 	/*
 	================
+	secondLabel
+	================
+	*/
+	function secondLabel(
+		layout: AuthoredLayout,
+		first: AuthoredLayout,
+		node: AuthoredControl,
+		index: number
+	): AuthoredControl | null {
+		const own = Object.values( layout ).find( entry => entry.id === FIRST_LABEL + index );
+		const source = Object.values( first ).find( entry => entry.id === FIRST_LABEL + index );
+		const sourceSlot = Object.values( first ).find( entry => entry.id === FIRST_SLOT + index );
+		if ( !own && (!source || !sourceSlot) ) return null;
+		// Port-only, not native (v1.696 interface, #5118): Alt captions replace the untranslatable native NUM labels (0xa4d341).
+		return own ??
+			{
+				...source!,
+				rect: [
+					node.rect[0] + source!.rect[0] - sourceSlot!.rect[0],
+					node.rect[1] + source!.rect[1] - sourceSlot!.rect[1],
+					source!.rect[2] || LABEL_WIDTH,
+					source!.rect[3] || LABEL_HEIGHT
+				] as const
+			};
+	}
+	/*
+	================
+	drawSecondLabel
+	================
+	*/
+	function drawSecondLabel(
+		frame: UiAuthoredFrame,
+		layout: AuthoredLayout,
+		node: AuthoredControl,
+		origin: readonly [number, number]
+	) {
+		const index = node.id - SECOND_SLOT;
+		if ( index < 0 || index >= SLOT_COUNT || !record?.second.open ) return;
+		const first = deps.v1696.hud()!
+			.extended[Number( record.second.vertical ) * ORIENTATION_LAYOUTS + Number( record.second.double )];
+		if ( !first ) return;
+		// Port-only, not native (v1.696 interface, #5118): rebuild the label rects only when either layout changes.
+		if ( layout !== labelLayout || first !== labelFirst ) {
+			labelLayout = layout;
+			labelFirst = first;
+			labelCache.length = 0;
+		}
+		if ( labelCache[index] === undefined ) labelCache[index] = secondLabel( layout, first, node, index );
+		const label = labelCache[index];
+		if ( !label ) return;
+		deps.draw.authoredText( frame, label, ...origin, ALT_CAPTIONS[index]! );
+	}
+	/*
+	================
 	drawBar
 	================
 	*/
@@ -294,7 +374,10 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 			draggable: !state.extPositionLock
 		} );
 		const firstQuad = frame.quads.length;
-		for ( const node of authoredPaintOrder( layout ) ) drawNode( frame, view, node, origin, second );
+		for ( const node of authoredPaintOrder( layout ) ) {
+			drawNode( frame, view, node, origin, second );
+			if ( second ) drawSecondLabel( frame, layout, node, origin );
+		}
 		// Port-only, not native (v1.696 interface, #5118): apply the existing bar transparency to its quads.
 		if ( !state.extTransparent ) return;
 		for ( let i = firstQuad; i < frame.quads.length; i++ ) {
@@ -317,13 +400,24 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ) {
 		active = ready( !!view.compact );
-		if ( !active ) return false;
+		if ( !active ) {
+			syncClaim();
+			return false;
+		}
 		load( view );
-		if ( !record ) return false;
+		if ( !record ) {
+			syncClaim();
+			return false;
+		}
 		const data = deps.v1696.hud()!,
 			layout = data.extended[Number( state.extVertical ) * ORIENTATION_LAYOUTS + Number( state.extDouble )];
 		const header = layout && Object.values( layout ).find( node => node.id === FIRST_HEADER );
-		if ( !layout || !header ) return false;
+		if ( !layout || !header ) {
+			active = false;
+			syncClaim();
+			return false;
+		}
+		syncClaim();
 		const origin = deps.extendedOrigin( frame.w, frame.h, header, false );
 		view.localQuickslots = localRows();
 		drawBar( frame, view, layout, origin, false );
@@ -399,6 +493,20 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 	*/
 	function dismiss() {
 		active = false;
+		syncClaim();
+	}
+	/*
+	================
+	altSlot
+	================
+	*/
+	function altSlot( key: number ): number | null {
+		// Port-only, not native (v1.696 interface, #5118): owner-selected Alt+1..0 shortcuts.
+		if (
+			!altClaimed || !active || !deps.skin.v1696() || !record?.second.enabled || !Number.isInteger( key ) ||
+			key < 1 || key > SLOT_COUNT
+		) return null;
+		return extPageSlot( 2, secondPage, key - 1 );
 	}
 	/*
 	================
@@ -422,6 +530,8 @@ export function createExtendedQuickslotV1696( deps: ExtendedQuickslotHudDeps, st
 		activate,
 		event,
 		dismiss,
+		altSlot,
+		syncClaim,
 		enabled,
 		setEnabled,
 		extPage,

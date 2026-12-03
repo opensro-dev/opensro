@@ -25,10 +25,14 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 	for ( const on of [ false, true ] ) {
 		test(`extended bars at ${width}x${height} with later skin ${on}`, () => {
 			let loads = 0, saves = 0;
+			/** @type {import('../../src/engine/contracts/session.ts').SessionCommand[]} */
+			const commands = [];
+			/** @type {boolean[]} */
+			const claims = [];
 			/** @type {unknown} */
 			let lastSaved = null;
 			const f = uiFixture(
-				undefined,
+				command => commands.push( command ),
 				undefined,
 				undefined,
 				undefined,
@@ -40,21 +44,38 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				{
 					loadV1696Quickslots: () => {
 						loads++;
-						return null;
+						return {
+							rows: [ { slot: 81, kind: 0x4a, payload: 4002 }, { slot: 90, kind: 0x4a, payload: 4004 }, {
+								slot: 91,
+								kind: 0x4a,
+								payload: 4003
+							} ],
+							second: { enabled: false, open: true, vertical: false, double: false, position: null }
+						};
 					},
 					saveV1696Quickslots: value => {
 						saves++;
 						lastSaved = value;
-					}
+					},
+					claimAltDigits: value => claims.push( value )
 				}
 			);
 			try {
 				f.state.width = width;
 				f.state.height = height;
+				/** @type {any} */ (f.state.gameplay).quickSlots = [ { slot: 1, kind: 0x4a, payload: 4001 } ];
 				f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: on } }) );
 				let scene = settle( f, 1000 );
 				assert.ok( scene?.controls.some( c => c.id === "hotbar:41" ) );
 				if ( !on ) {
+					commands.length = 0;
+					f.ui.event( { kind: "key", code: "Digit1" } );
+					const bare = commands.at( -1 );
+					assert.ok( bare );
+					commands.length = 0;
+					f.ui.event( { kind: "key", code: "Digit1", alt: true } );
+					assert.deepEqual( commands.at( -1 ), bare );
+					assert.deepEqual( claims, [] );
 					assert.equal(
 						scene?.controls.some( c => c.id.startsWith( "ext2-" ) || c.id.startsWith( "ext-page-" ) ),
 						false
@@ -68,6 +89,15 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 					assert.equal( saves, 0 );
 					return;
 				}
+				commands.length = 0;
+				f.ui.event( { kind: "key", code: "Digit1", alt: true } );
+				assert.ok(
+					commands.some( command =>
+						command.kind === "gameplay" && command.command.kind === "action-command" &&
+						command.command.id === 4001
+					)
+				);
+				assert.deepEqual( claims, [] );
 				f.ui.event( { kind: "activate", id: "ext-page-next" } );
 				scene = settle( f, 7000 );
 				assert.ok( scene?.controls.some( c => c.id === "hotbar:51" ) );
@@ -80,6 +110,34 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				scene = settle( f, 19000 );
 				assert.ok( scene?.controls.some( c => c.id === "ext2-drag" ) );
 				assert.ok( scene?.controls.some( c => c.id === "hotbar:81" ) );
+				assert.deepEqual( claims, [ true ] );
+				assert.ok( f.hasText( "Alt+1", "1" ) );
+				assert.ok( f.hasText( "Alt+0", "1" ) );
+				commands.length = 0;
+				f.ui.event( { kind: "key", code: "Digit1", alt: true } );
+				assert.ok(
+					commands.some( command =>
+						command.kind === "gameplay" && command.command.kind === "action-command" &&
+						command.command.id === 4002
+					)
+				);
+				commands.length = 0;
+				f.ui.event( { kind: "key", code: "Digit0", alt: true } );
+				assert.ok(
+					commands.some( command =>
+						command.kind === "gameplay" && command.command.kind === "action-command" &&
+						command.command.id === 4004
+					)
+				);
+				f.ui.event( { kind: "activate", id: "ext2-page-next" } );
+				commands.length = 0;
+				f.ui.event( { kind: "key", code: "Digit1", alt: true } );
+				assert.ok(
+					commands.some( command =>
+						command.kind === "gameplay" && command.command.kind === "action-command" &&
+						command.command.id === 4003
+					)
+				);
 				const origin = scene?.controls.find( c => c.id === "ext2-drag" )?.rect;
 				assert.ok( origin );
 				const beforeDrag = saves;
@@ -100,6 +158,10 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 					scene?.controls.some( c => c.id.startsWith( "ext-page-" ) || c.id.startsWith( "ext2-page-" ) ),
 					false
 				);
+				f.ui.event(
+					/** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: false } })
+				);
+				assert.deepEqual( claims, [ true, false ] );
 			} finally {
 				f.dispose();
 			}
@@ -139,4 +201,35 @@ test("same character on another division reloads the local bar", () => {
 	} finally {
 		f.dispose();
 	}
+});
+
+test("disposing the active second bar releases Alt digits", () => {
+	/** @type {boolean[]} */
+	const claims = [];
+	const f = uiFixture(
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			loadV1696Quickslots: () => ({
+				rows: [],
+				second: { enabled: true, open: true, vertical: false, double: false, position: null }
+			}),
+			claimAltDigits: on => claims.push( on )
+		}
+	);
+	try {
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: true } }) );
+		settle( f, 1000 );
+		assert.deepEqual( claims, [ true ] );
+	} finally {
+		f.dispose();
+	}
+	assert.deepEqual( claims, [ true, false ] );
 });
