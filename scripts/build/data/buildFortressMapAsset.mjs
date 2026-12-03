@@ -32,7 +32,6 @@ structures }.
 */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { parseObjectStringIfo } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
@@ -249,7 +248,6 @@ export async function buildFortressMapAsset( options = {} ) {
 		outputFileName: "fortressMap.json",
 		value: { format: FORMAT, version: VERSION, pages, zones, structures }
 	} );
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log(
 		`[fortress-map] wrote ${pages.length} page(s), ${zones.length} zone(s), ` +
 			`${Object.keys( structures ).length} structure reference(s)`

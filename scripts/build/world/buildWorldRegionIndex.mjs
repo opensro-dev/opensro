@@ -1,5 +1,4 @@
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { REGION_SIZE } from "./constants.mjs";
 import { writeJson } from "./io.mjs";
 import { publicRoot, regionIdFromSectorCoordinates } from "./paths.mjs";
@@ -53,7 +52,6 @@ export async function buildWorldRegionIndex( bundle, seedBundlePublicPath ) {
 	const fileName = `world-regions-${seedHexDigits}.json`;
 	const targetPath = path.join( publicRoot, "assets", "world", descriptor.area, fileName );
 	await writeJson( targetPath, descriptor );
-	await refreshPrecompressedSidecars( [ targetPath ], { onlyWhenStale: true } );
 	return {
 		publicPath: `/assets/world/${descriptor.area}/${fileName}`,
 		outputPath: targetPath,

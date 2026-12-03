@@ -263,7 +263,7 @@ export const CHECK_TASKS = [
 	} ),
 	commandTask( {
 		name: "check:precompressed",
-		description: "Validate freshness of precompressed assets",
+		description: "Validate the precompressed sidecar retirement (no loose sidecar beside its asset)",
 		kind: "check",
 		ci: false,
 		requires: [ "generated-assets" ],

@@ -35,6 +35,7 @@ import {
 	V1696_INTERFACE_GROUP
 } from "./assetPackOwnership.mjs";
 import { rebuildRoot } from "./world/paths.mjs";
+import { isGzipPrimaryJson } from "./world/constants.mjs";
 
 export { IMAGE_ASSET_EXTENSIONS, isImageAsset } from "./assetPackOwnership.mjs";
 
@@ -73,11 +74,31 @@ function isOutdoorWorldAsset( publicPath ) {
 
 /*
 ================
+keptGzipMemberFiles
+
+The .json.gz files that are still member sources: the gzip-primary ones
+(world/constants.mjs isGzipPrimaryJson), whose builder writes the .gz as
+the only loose form. A .json.gz beside its raw .json is a retired sidecar
+- the pack derives the member from the raw file (assetPacks.mjs
+packedJsonMember) - so it is not collected, and the full build's sidecar
+retirement archives it.
+================
+*/
+function keptGzipMemberFiles( gzipFiles, rawJsonPaths ) {
+	return gzipFiles.filter( ( publicPath ) => {
+		const sourcePath = publicPath.slice( 0, -GZIP_SUFFIX.length );
+		return !rawJsonPaths.has( sourcePath ) || isGzipPrimaryJson( sourcePath );
+	} );
+}
+
+/*
+================
 collectOutdoorWorldFiles
 
-The outdoor-world group's members: each .json.gz, a raw .json only when no
-.json.gz stands for it, and every image under /assets/world/outdoor. The
-full build and the outdoor pack refresh both list the group through this.
+The outdoor-world group's members: each gzip-primary .json.gz, every raw
+.json (the pack derives its gzip member from it), and every image under
+/assets/world/outdoor. The full build and the outdoor pack refresh both
+list the group through this.
 ================
 */
 export async function collectOutdoorWorldFiles( publicRoot ) {
@@ -86,7 +107,11 @@ export async function collectOutdoorWorldFiles( publicRoot ) {
 		roots: [ "/assets/world/outdoor" ],
 		extensions: [ ".json", GZIP_SUFFIX, ...IMAGE_ASSET_EXTENSIONS ]
 	} );
-	const compressedJson = files.filter( ( publicPath ) => publicPath.endsWith( ".json.gz" ) );
+	const rawJsonPaths = new Set( files.filter( ( publicPath ) => publicPath.endsWith( ".json" ) ) );
+	const compressedJson = keptGzipMemberFiles(
+		files.filter( ( publicPath ) => publicPath.endsWith( ".json.gz" ) ),
+		rawJsonPaths
+	);
 	const compressedSources = new Set(
 		compressedJson.map( ( publicPath ) => publicPath.slice( 0, -GZIP_SUFFIX.length ) )
 	);
@@ -178,13 +203,23 @@ export async function collectAssetPackGroups( {
 		] )
 	];
 
-	const allCompressedJson = (
-		await listPublicAssetFiles( {
-			publicRoot,
-			roots: [ "/assets" ],
-			extensions: [ GZIP_SUFFIX ]
-		} )
-	).filter( publicPath => publicPath.endsWith( ".json.gz" ) && !isGeneratedWebAssetManifestSidecar( publicPath ) );
+	const allRawJson = await listPublicAssetFiles( {
+		publicRoot,
+		roots: [ "/assets" ],
+		extensions: [ ".json" ]
+	} );
+	const allCompressedJson = keptGzipMemberFiles(
+		(
+			await listPublicAssetFiles( {
+				publicRoot,
+				roots: [ "/assets" ],
+				extensions: [ GZIP_SUFFIX ]
+			} )
+		).filter( publicPath =>
+			publicPath.endsWith( ".json.gz" ) && !isGeneratedWebAssetManifestSidecar( publicPath )
+		),
+		new Set( allRawJson )
+	);
 	const compressedJson = allCompressedJson.filter(
 		( publicPath ) =>
 			!publicPath.toLowerCase().startsWith( TITLE_CROWD_VAT_PREFIX ) &&
@@ -197,11 +232,6 @@ export async function collectAssetPackGroups( {
 		compressedJson.map( ( publicPath ) => publicPath.slice( 0, -GZIP_SUFFIX.length ) )
 	);
 
-	const allRawJson = await listPublicAssetFiles( {
-		publicRoot,
-		roots: [ "/assets" ],
-		extensions: [ ".json" ]
-	} );
 	const rawJson = allRawJson.filter(
 		( publicPath ) =>
 			!compressedJsonSourcePaths.has( publicPath ) &&
@@ -210,13 +240,17 @@ export async function collectAssetPackGroups( {
 			!isOutdoorWorldAsset( publicPath ) &&
 			!isV1696InterfaceAsset( publicPath ) &&
 			publicPath.toLowerCase() !== DEVELOPER_LAB_ANIMATION_CATALOG &&
+			// The pack index itself: an output, never an input (its retired
+			// .json.gz sidecar used to keep it out of this sweep).
+			!publicPath.toLowerCase().startsWith( "/assets/packs/" ) &&
 			// The web asset manifest regenerates with a fresh timestamp every build and must be
 			// fetched loose anyway (it is how clients discover the packs); packing it forced one
 			// game-data pack to rebuild + re-compress on every run.
 			publicPath.toLowerCase() !== "/assets/manifest.json"
 	);
 	// The v1.696 interface option's JSON (#5148), taken as the sweeps take
-	// it: a .json.gz stands in for its .json source.
+	// it: a gzip-primary .json.gz stands in for its source; every other
+	// .json packs from its raw file and derives its gzip member.
 	const v1696InterfaceGzip = allCompressedJson.filter( isV1696InterfaceAsset );
 	const v1696GzipSources = new Set(
 		v1696InterfaceGzip.map( publicPath => publicPath.slice( 0, -GZIP_SUFFIX.length ) )
@@ -242,9 +276,9 @@ export async function collectAssetPackGroups( {
 		await listPublicAssetFiles( {
 			publicRoot,
 			roots: [ "/assets/npc" ],
-			extensions: [ GZIP_SUFFIX ]
+			extensions: [ ".json" ]
 		} )
-	).filter( ( publicPath ) => publicPath.toLowerCase() === DEVELOPER_LAB_ANIMATION_CATALOG_GZIP );
+	).filter( ( publicPath ) => publicPath.toLowerCase() === DEVELOPER_LAB_ANIMATION_CATALOG );
 
 	const allModels = await listPublicAssetFiles( {
 		publicRoot,

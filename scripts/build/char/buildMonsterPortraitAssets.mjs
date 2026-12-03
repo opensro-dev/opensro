@@ -38,7 +38,6 @@ import { containedPublicFile } from "../shared/assetPaths.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-metadata.mjs";
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -812,8 +811,7 @@ export async function buildMonsterPortraitAssets() {
 			rows,
 			missing
 		} );
-		await refreshPrecompressedSidecars( [ manifest ], { onlyWhenStale: true } );
-		files.push( PREFIX + "manifest.json.gz" );
+		files.push( PREFIX + "manifest.json" );
 		await prunePortraitCache(
 			new Set( references.map( row => monsterPortraitCacheKey( fingerprint, row.refObjId ) + ".png" ) )
 		);

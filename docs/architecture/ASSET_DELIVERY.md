@@ -153,7 +153,7 @@ of each file and republishes only those groups through
 focused publisher shares: rebuild the touched groups from their loose files,
 merge them into the index (refused across asset schemas), check every file
 landed in its group, publish the index, soft-archive the packs those groups
-no longer use, and refresh the web manifest and its sidecars. Unrelated pack
+no longer use, and refresh the web manifest. Unrelated pack
 members are never touched. The native-font, title-crowd, outdoor and
 world-map refreshes use the same sequence.
 
@@ -164,9 +164,9 @@ reach those files. Never add a new `refresh_*` script for a family.
 
 Shared helpers in the family module: `publishImages` (converted images for a
 list of DDJ references), `buttonStates` (a CIFButton's state DDJs),
-`registerSprites` (keeps code-selected art in the CIF sprite catalog and
-refreshes its sidecars) and `packedJson` (refreshes stale JSON sidecars and
-returns the `.json.gz` members).
+`registerSprites` (keeps code-selected art in the CIF sprite catalog) and
+`packedJson` (names loose JSON records; the packs derive their `.json.gz`
+members from the raw files).
 
 ## The publication ledger
 
@@ -209,9 +209,11 @@ and shipped in a data release next to their replacements.
   region with `--region=`) merges into it.
 - `publishLooseFamily` records its family's files itself, so every focused
   family and standalone publisher is covered without code in each.
-- Precompressed sidecars (`.gz`, `.br`, `.zst`) belong to whoever claimed
-  their base, and a base belongs to whoever claimed its packed `.json.gz`:
-  the JSON compressor derives one from the other.
+- A packed `.json.gz` member is derived from the raw `.json` at pack
+  time, so the claim names the raw file; a gzip-primary `.json.gz` (the
+  world region bundles) belongs to the builder that writes it. Loose
+  precompressed sidecars (`.gz`, `.br`, `.zst` beside a base file) are
+  claimed by nobody and are retired by the full build.
 - Files under `assets/packs/` and `assets/manifest.json` belong to the pack
   tail and are never claimed.
 
@@ -297,7 +299,6 @@ capped at the jobs that fit in half the memory free when the build starts
 | --- | --- | --- |
 | Packs built at once (each holds its buffer, about 100 MiB) | 3 | `SRO_BUILD_JOBS` |
 | libuv thread pool (runs the gzip compression the packer awaits) | 4 | `SRO_BUILD_JOBS` (at least 4) |
-| JSON sidecar compression workers | `min(cores - 2, 4)` | `SRO_BUILD_JOBS` (at most the core count) |
 | Outdoor region builders (`--jobs=N` still overrides) | 2 | `SRO_BUILD_JOBS` |
 | Resource-build lanes running side by side | 2 | `SRO_BUILD_JOBS` |
 | Image conversion (`convert_images.py`) | 1 process | a pool of `SRO_BUILD_JOBS` processes |
@@ -318,11 +319,15 @@ parallel.
 ### Compression the build does and does not do
 
 The build writes packs whose members are gzip-stored when that saves at
-least a tenth (`shared/memberCompression.mjs`), and a `.gz` sidecar for each
-published JSON manifest (`PUBLISHED_SIDECAR_SUFFIXES` in
-`shared/compressionUtils.mjs`). It writes no Brotli or zstd copies of
-anything: packs are served as they are, and the full build archives any
-older `.br` or `.zst` file it finds.
+least a tenth (`shared/memberCompression.mjs`), and derives each published
+JSON's `.json.gz` pack member from the minified raw file
+(`shared/jsonMemberGzip.mjs`). It writes no loose precompressed copies of
+anything — no `.gz` sidecars, no Brotli or zstd: the dev middleware gzips
+loose files on the fly, and the full build archives any sidecar it finds
+(`precompressedSidecars.mjs`). The world region bundles stay the
+exception: their builders publish `.json.gz` as the only loose form
+(gzip-primary, `world/constants.mjs`), which the packer takes as the
+member source as written.
 
 ### Reuse is keyed by code
 

@@ -314,8 +314,7 @@ test("the dungeon manifest reads a DOF the table names with authored case", asyn
 
 	const summary = await buildDungeonResourceManifest( {
 		extractedRoot: root,
-		targetPath,
-		refreshSidecars: false
+		targetPath
 	} );
 	const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 

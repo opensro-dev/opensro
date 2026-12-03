@@ -14,7 +14,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { normalizeAssetPath } from "../shared/assetPaths.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
 
 /*
@@ -163,7 +162,6 @@ export async function finalizeResourceGlbManifest( {
 } ) {
 	fs.mkdirSync( path.dirname( manifestPath ), { recursive: true } );
 	writeJsonIfChangedSync( manifestPath, manifest );
-	await refreshPrecompressedSidecars( [ manifestPath ], { onlyWhenStale: true } );
 	return removeSupersededResourceOutputs( {
 		previousPublicPaths,
 		currentPublicPaths,

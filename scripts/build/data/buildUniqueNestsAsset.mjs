@@ -21,7 +21,6 @@ Output: /assets/data/uniqueNests.json, { format, version, nests }, each nest
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { publicRoot, rebuildRoot, retailTextdataRoot } from "../world/paths.mjs";
 
@@ -97,7 +96,6 @@ export async function buildUniqueNestsAsset( options = {} ) {
 		outputFileName: UNIQUE_NESTS_FILE,
 		value: table
 	} );
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[unique-nests] wrote ${table.nests.length} nest(s)` );
 	return { outPath, nests: table.nests.length };
 }

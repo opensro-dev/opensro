@@ -10,7 +10,6 @@ bundle, region index and the authored-area catalog the client lists.
 ===========================================================================
 */
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { writeGzipPrimaryJson, writeJson } from "./io.mjs";
 import { publicRoot, normalizeRegionId } from "./paths.mjs";
 import { buildWorldRegionIndex } from "./buildWorldRegionIndex.mjs";
@@ -285,10 +284,6 @@ export async function buildAuthoredWorldRegionResources() {
 		AUTHORED_WORLD_AREA_CATALOG_PUBLIC_PATH.replace( /^\/+/, "" )
 	);
 	await writeJson( catalogOutputPath, catalog );
-	await refreshPrecompressedSidecars(
-		[ regionIndex.outputPath, catalogOutputPath ],
-		{ onlyWhenStale: true }
-	);
 
 	return {
 		outputPath: bundleOutputPath,
