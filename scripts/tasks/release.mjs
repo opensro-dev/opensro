@@ -79,7 +79,7 @@ export const RELEASE_MANIFEST = Object.freeze( {
 	} )
 } );
 
-// sro_paths is the one owner of the native extraction's location; a
+// sro_paths is the one owner of the game root's overlay location; a
 // warning it raises goes to stderr, so stdout carries the path alone.
 const EXTRACTED_ROOT_QUERY = "from core.sro_paths import EXTRACTED_ROOT; print(EXTRACTED_ROOT)";
 
@@ -96,7 +96,7 @@ export const RELEASE_TASKS = [
 	} ),
 	commandTask( {
 		name: "release:extracted-root",
-		description: "Print the native extraction's folder (sro_paths EXTRACTED_ROOT) as one line",
+		description: "Print the game root's overlay folder, extracted/ (sro_paths EXTRACTED_ROOT), as one line",
 		kind: "release",
 		ci: false,
 		requires: [],

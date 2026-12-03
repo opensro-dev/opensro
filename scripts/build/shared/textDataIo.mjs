@@ -11,15 +11,24 @@ yet moved (#5204 lanes C-G) and go with the last of them.
 
 ===========================================================================
 */
-import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { readdir } from "node:fs/promises";
 
-import { buildGameTree, canonicalGamePath } from "../../lib/gameTree.mjs";
+import { buildGameTree, canonicalGamePath, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 
 const BYTE_ORDER_MARK = /^\ufeff/;
 // A localized record ends at CR (797240 framing; readLocalizedTextDataRowsSync).
 const LOCALIZED_RECORD_END = /\r\n?/;
 const GAME_SEPARATOR = "/";
+// The client's retail textdata folder, and its laid copy for the Go tools
+// (state-layout.json retail-textdata; clientdata.go textdataCacheEntry).
+const TEXTDATA_CACHE_ENTRY = "retail-textdata";
+const TEXTDATA_KEY_CHARS = 16;
+const STAGING_SUFFIX = ".laying-";
+let laidTextdataDir = null;
 
 /**
  * Iterate decoded textdata framing without imposing a cell policy. Whole-line
@@ -158,4 +167,49 @@ export function listGameTextDataShards( folder, pattern ) {
 	return buildGameTree().files( folder ).map( gamePath => gamePath.split( GAME_SEPARATOR ) ).filter( parts =>
 		parts.length === depth
 	).map( parts => parts[parts.length - 1] ).filter( name => matches( pattern, name ) );
+}
+
+/*
+================
+retailTextdataDir
+
+The build tree's retail textdata as a folder on disk, for the Go tools
+that take -textdata-dir (clientdata.RetailTextdataDir is the test twin).
+It is laid once per content (the sha256 over every file's name and
+bytes, overlay included) in the build state's retail-textdata cache:
+a staging folder renamed into place, so a reader never sees half of
+one. A concurrent laying that loses the rename leaves the same bytes.
+================
+*/
+export function retailTextdataDir() {
+	if ( laidTextdataDir ) return laidTextdataDir;
+	const tree = buildGameTree();
+	const files = tree.files( TEXTDATA_FOLDER ).filter( gamePath =>
+		!gamePath.slice( TEXTDATA_FOLDER.length + 1 ).includes( GAME_SEPARATOR )
+	);
+	const hash = createHash( "sha256" );
+	for ( const gamePath of files ) hash.update( gamePath ).update( tree.read( gamePath ) );
+	const dir = buildStatePath( TEXTDATA_CACHE_ENTRY, hash.digest( "hex" ).slice( 0, TEXTDATA_KEY_CHARS ) );
+	if ( !existsSync( dir ) ) layTextdata( tree, files, dir );
+	laidTextdataDir = dir;
+	return dir;
+}
+
+/*
+================
+layTextdata
+================
+*/
+function layTextdata( tree, files, dir ) {
+	const staging = `${dir}${STAGING_SUFFIX}${process.pid}`;
+	mkdirSync( staging, { recursive: true } );
+	for ( const gamePath of files ) {
+		writeFileSync( path.join( staging, gamePath.slice( TEXTDATA_FOLDER.length + 1 ) ), tree.read( gamePath ) );
+	}
+	try {
+		renameSync( staging, dir );
+	} catch ( error ) {
+		rmSync( staging, { recursive: true, force: true } );
+		if ( !existsSync( dir ) ) throw error;
+	}
 }

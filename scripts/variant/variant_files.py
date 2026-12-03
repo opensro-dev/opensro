@@ -15,7 +15,6 @@ whole build, into every step's code key.
 
 ===========================================================================
 """
-import collections
 import contextlib
 import itertools
 import os
@@ -26,8 +25,7 @@ from pathlib import Path
 
 from vsro import import_vsro_alexandria as stage1
 from core import sro_pk2
-from variant import variant_reuse
-from core.prepare_client_resources import log
+from core.build_env import log
 from core.atomic_write import write_atomically
 from core import game_tree
 
@@ -57,11 +55,6 @@ CATALOG_ENCODING = "cp949"
 # Tile ids are five digits in tile2d.ifo.
 TILE_ID_FORMAT = "{:05d}"
 
-# What lay_file did with one file of a linked tree.
-PRESENT = "present"
-REUSED = "reused"
-LINKED = "linked"
-COPIED = "copied"
 
 
 #============================================================================
@@ -194,65 +187,6 @@ def enable_regions(mapinfo, regions):
 #============================================================================
 # Files
 #============================================================================
-
-
-# ================
-# link_tree
-# ================
-def link_tree(source, target, reuse=None):
-	"""
-	Hard-link every file of source under target (copy if links are refused);
-	returns how many were laid down. A tree on another volume than its
-	source cannot link at all: the r204 staging on D: copied all of the
-	native H: tree's ~48k files (2.6 GB), every fresh build (#4251), so the
-	copies are reported rather than taken silently. reuse is the folder
-	that holds the copies the last build laid here (variant_reuse.py): a
-	file whose source is unchanged since is renamed back, not copied
-	again (#4337).
-	"""
-	folders, files = tree_layout(source)
-	for relative in folders:
-		(target / relative).mkdir(parents=True, exist_ok=True)
-	outcomes = collections.Counter()
-	for relative in files:
-		kept = None if reuse is None else reuse / relative
-		outcomes[lay_file(source / relative, target / relative, kept)] += 1
-	count = outcomes[REUSED] + outcomes[LINKED] + outcomes[COPIED]
-	if outcomes[REUSED]:
-		log(f"{target.name}: {outcomes[REUSED]} of {count} files kept from the last build (source unchanged)")
-	if outcomes[COPIED]:
-		log(f"{target.name}: {outcomes[COPIED]} of {count} files copied, not linked (links refused, as across volumes)")
-	return count
-
-
-# ================
-# tree_layout
-#
-# A tree's folders and its files, each relative to its root, in walk
-# order: every folder is made before any file is laid into it, an empty
-# one included.
-# ================
-def tree_layout(root):
-	walked = [(Path(folder).relative_to(root), names) for folder, _, names in os.walk(root)]
-	folders = [relative for relative, _ in walked]
-	files = [relative / name for relative, names in walked for name in names]
-	return folders, files
-
-
-# ================
-# lay_file
-#
-# One file of a linked tree laid at link: left alone when it is there,
-# renamed back from the reuse folder when the copy kept there is still
-# the source's (variant_reuse.take), else linked, else copied. Returns
-# which.
-# ================
-def lay_file(origin, link, kept):
-	if link.exists():
-		return PRESENT
-	if kept is not None and variant_reuse.take(kept, origin.stat(), link):
-		return REUSED
-	return LINKED if link_file(origin, link) else COPIED
 
 
 # ================

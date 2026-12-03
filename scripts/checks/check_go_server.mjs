@@ -74,11 +74,12 @@ makes the race step independent of how the gate was launched.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { retailTextdataRoot, serverGameDataRoot } from "../build/world/paths.mjs";
+import { serverGameDataRoot } from "../build/world/paths.mjs";
+import { retailTextdataDir } from "../build/shared/textDataIo.mjs";
 import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { packManifestFile } from "../lib/publishedAsset.mjs";
 import { sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
@@ -933,10 +934,8 @@ contributes its absence, so building it later changes the identity.
 function gameDataIdentity() {
 	const hash = createHash( "sha256" );
 	try {
-		for ( const name of readdirSync( retailTextdataRoot ).sort() ) {
-			const info = statSync( path.join( retailTextdataRoot, name ) );
-			hash.update( `${name}|${info.size}|${info.mtimeMs}\n` );
-		}
+		// The laid folder is named by its content's digest.
+		hash.update( `textdata|${path.basename( retailTextdataDir() )}\n` );
 	} catch ( error ) {
 		hash.update( `textdata ${error.code ?? error}\n` );
 	}

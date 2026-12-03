@@ -23,10 +23,10 @@ with what the tree now holds, so files that left the tree leave it too.
 The ledger lives in the build state beside the tree (<root>/.state), never
 in the checkout, so every worktree that rebuilds the variant shares it.
 
-settle only re-times files the variant owns. The variant build hard-links
-the native extraction's folders (variant_files.link_tree), and
-a time set on a link is set on the native file too, so a file with more
-than one link keeps whatever time it has: settle records it as it stands.
+settle only re-times files the variant owns. A file with more than one
+link (a blob the journal lays back, variant_blobs.lay_blob) shares its
+time with every name, so it keeps whatever time it has: settle records
+it as it stands.
 
 The asset build writes a few imports of its own beside the extraction
 (ASSET_BUILD_FOLDERS). They are not variant content: a full variant build

@@ -51,9 +51,10 @@ from pathlib import Path
 from core import sro_pk2
 from core import pin_file
 from core import state_document
-from core.prepare_client_resources import log
+from core.build_env import log
 from core.atomic_write import safe_target, write_atomically
-from core.sro_paths import EXTRACTED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
+from core import game_tree
+from core.sro_paths import EXTRACTED_ROOT, GAME_ARCHIVE_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
 from core import build_env
 
 FLAG_ENV = "SRO_ALEXANDRIA"
@@ -116,7 +117,9 @@ REGION_SECTOR_MASK = 0xFF
 # A region's navmesh in Data.pk2, by its region id.
 NAVMESH_PATH = "navmesh/nv_{:04x}.nvm"
 # The native v1.150 copy of MFO_PATH, under an extracted root.
-NATIVE_MAPINFO = Path("Data_extracted") / "navmesh" / "mapinfo.mfo"
+NATIVE_MAPINFO = "Data/navmesh/mapinfo.mfo"
+# The native catalogs catalog_report compares, by game path.
+NATIVE_MAP_ARCHIVE = "Map"
 PLACEHOLDER_TILE = re.compile(r"^x+\.ddj$", re.IGNORECASE)
 TILE_ROW = re.compile(r'^(\d+)\s+(0x[0-9a-fA-F]+|\d+)\s+"([^"]*)"\s+"([^"]*)"')
 OBJECT_ROW = re.compile(r'^(\d+)\s+(0x[0-9a-fA-F]+|\d+)\s+"([^"]*)"')
@@ -534,14 +537,12 @@ def table_json(raw, keep, key_column):
 #============================================================================
 
 
-def vsro_only_regions(data, index, native_path):
+def vsro_only_regions(data, index, native_mapinfo):
 	"""The regions the VSRO client enables and the native v1.150 mapinfo.mfo does not."""
-	if not native_path.is_file():
-		raise SystemExit(f"{native_path} is missing; run pnpm assets prepare for the v1.150 client first")
 	entry = index.get(MFO_PATH)
 	if entry is None:
 		raise SystemExit(f"Data.pk2 has no {MFO_PATH}")
-	return mfo_regions(sro_pk2.payload(data, entry)) - mfo_regions(native_path.read_bytes())
+	return mfo_regions(sro_pk2.payload(data, entry)) - mfo_regions(native_mapinfo)
 
 
 # Output files go through a pool: on Windows each one costs a create, a
@@ -606,14 +607,15 @@ def require_pins_with_cache(vsro_root, names, cache, pins=None):
 # import_alexandria
 #
 # Writes the stage 1 import into output. native_mapinfo is the v1.150
-# mapinfo.mfo, an input: by default the one under this game root's
-# extraction. The release road passes the native tree's file, because its
-# isolated stage 1 root holds no native extraction.
+# mapinfo.mfo, an input: by default the one in this game root's Data.pk2.
+# The release road passes the native client's file, because its isolated
+# stage 1 root is no game root.
 # ================
 def import_alexandria(vsro_root, output, native_mapinfo=None):
 	"""Run the import; returns the manifest dict it also writes."""
+	native_mapinfo = native_file(NATIVE_MAPINFO) if native_mapinfo is None else Path(native_mapinfo).read_bytes()
 	if native_mapinfo is None:
-		native_mapinfo = EXTRACTED_ROOT / NATIVE_MAPINFO
+		raise SystemExit(f"the v1.150 client in {GAME_ARCHIVE_ROOT} has no {NATIVE_MAPINFO}")
 	cache = shared_cache_path(CACHE_NAME)
 	require_pins_with_cache(vsro_root, STAGE1_ARCHIVES, cache)
 	# Every archive matched its pin just now, so the pin is its sha256.
@@ -681,7 +683,7 @@ def import_alexandria(vsro_root, output, native_mapinfo=None):
 			writes.put(output / "Map" / "tile2d", name, sro_pk2.payload(map_data, entry))
 			copied.append("Map/tile2d/" + name)
 
-		catalogs = catalog_report(EXTRACTED_ROOT, catalog_raw, tile_ids)
+		catalogs = catalog_report(catalog_raw, tile_ids)
 		tables = write_tables(output, media_data, media_index, regions)
 		# Every entry is on disk before the manifest says the import is whole.
 		writes.close()
@@ -711,27 +713,37 @@ def import_alexandria(vsro_root, output, native_mapinfo=None):
 			handle.close()
 
 
-def catalog_report(extracted, catalog_raw, tile_ids):
+def catalog_report(catalog_raw, tile_ids):
 	"""
-	Compare the VSRO catalogs with the native ones, when those are extracted.
+	Compare the VSRO catalogs with the native ones in the v1.150 Map.pk2.
 	tile2d.ifo also reports usedConflicts: tile ids Alexandria paints that the
 	native catalog defines as a different texture, which the world merge must
 	remap rather than share.
 	"""
-	native_root = extracted / "Map_extracted"
 	report = {}
 	for name, parse, placeholder in (
 		("tile2d.ifo", tile_catalog, tile_placeholder),
 		("object.ifo", object_catalog, object_placeholder)
 	):
-		native_path = native_root / name
-		if not native_path.is_file():
-			report[name] = {"native": "not extracted; run pnpm assets prepare to compare"}
+		native = native_file(f"{NATIVE_MAP_ARCHIVE}/{name}")
+		if native is None:
+			report[name] = {"native": f"not in the v1.150 {NATIVE_MAP_ARCHIVE}.pk2"}
 			continue
-		report[name] = compare_catalogs(parse(native_path.read_bytes()), parse(catalog_raw[name]), placeholder)
+		report[name] = compare_catalogs(parse(native), parse(catalog_raw[name]), placeholder)
 	if "conflicts" in report["tile2d.ifo"]:
 		report["tile2d.ifo"]["usedConflicts"] = sorted(set(report["tile2d.ifo"]["conflicts"]) & tile_ids)
 	return report
+
+
+# ================
+# native_file
+#
+# One file of the native v1.150 client, read from its archives alone (no
+# overlay can stand in for it), or None when they lack it.
+# ================
+def native_file(game_path):
+	with game_tree.GameTree(GAME_ARCHIVE_ROOT) as native:
+		return native.read(game_path) if native.exists(game_path) else None
 
 
 def write_tables(output, media, index, regions):
@@ -779,7 +791,7 @@ def main():
 	parser = argparse.ArgumentParser(description="Import Alexandria's map from a VSRO client (port-only, not native).")
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help=f"VSRO client folder (else {build_env.VSRO_ROOT_ENV})")
 	parser.add_argument("--native-mapinfo", type=Path,
-		help="the native v1.150 mapinfo.mfo (default: the one under this game root's extraction)")
+		help="the native v1.150 mapinfo.mfo (default: the one in this game root's Data.pk2)")
 	add_output_root_argument(parser, OUTPUT_FOLDER)
 	args = parser.parse_args()
 	if not flag_enabled():

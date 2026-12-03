@@ -378,7 +378,7 @@ func missingGameData() ([]string, error) {
 	}
 	required := []string{
 		projection,
-		filepath.Join(gameRoot, "extracted", "Media_extracted"),
+		filepath.Join(gameRoot, textdataArchive),
 		filepath.Join(publicRoot, "assets", "packs", "manifest.json"),
 	}
 	return missingPaths(required, os.Stat)

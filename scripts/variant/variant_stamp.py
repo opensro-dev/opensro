@@ -66,6 +66,7 @@ from core.atomic_write import file_digest
 from core.sro_paths import REPO_ROOT, tree_state_root, trees_overlap
 from core.named_variables import is_named_variable
 from core import build_env
+from core import game_tree
 
 STAMP_FORMAT = "sro-variant-stamp"
 STAMP_VERSION = 1
@@ -434,10 +435,28 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 			"vsro": portable_path(vsro_root, variant),
 			"variant": portable_path(variant, variant)
 		},
-		"sources": sources
+		"sources": sources,
+		"archives": native_archive_keys(native, cache)
 	}
 	cache.save()
 	return inputs
+
+
+# ================
+# native_archive_keys
+#
+# The native client's archives by content: the variant reads its native
+# files there in place (game_tree.variant_tree), so an archive that
+# changes rebuilds it. The digest cache answers an unchanged archive
+# without reading it again.
+# ================
+def native_archive_keys(native: Path, cache) -> dict:
+	archive_root = Path(native).parent
+	keys = {}
+	for name in game_tree.GAME_ARCHIVES:
+		archive = archive_root / f"{name}{game_tree.ARCHIVE_SUFFIX}"
+		keys[name] = file_key(archive, True, cache=cache) if archive.is_file() else None
+	return keys
 
 
 # ================

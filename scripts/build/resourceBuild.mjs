@@ -345,7 +345,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// WIP skill-effect data plane (f0902c effect-record table -> effectRecords.json,
 	// read by the bridge's loadWipSkillEffectRecords at mission init): must run
 	// BEFORE JSON optimization + asset packs so the JSON gets compression sidecars
-	// and sweeps into the game-data pack. Skips itself when Media_extracted is absent.
+	// and sweeps into the game-data pack. Skips itself when the game tree has no Media archive.
 	const skillEffectRecords = await timed( "skillEffectRecords", () => steps.buildSkillEffectRecordsAsset() );
 	// Every BSR referenced by the folded skilleffectset data plane. This is one
 	// generic compiler pass (player and monster projectiles), not a weapon list.

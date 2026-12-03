@@ -12,7 +12,7 @@ the variant runner records the file without reading it back (#5087).
 safe_target refuses an archive path that would leave its root, and
 file_digest names a file's bytes.
 
-These lived in prepare_client_resources.py, the extraction tool, which
+These lived in the retired extraction tool, which
 every importer imported for the writer alone; the extraction is being
 retired (#5204), and the writer is not part of it.
 

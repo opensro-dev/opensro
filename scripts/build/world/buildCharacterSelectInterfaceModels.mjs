@@ -1,7 +1,7 @@
 import path from "node:path";
 import { CHARACTER_SELECT_INTERFACE_MODELS } from "./constants.mjs";
 import { writeJson } from "./io.mjs";
-import { extractedRoot, publicRoot } from "./paths.mjs";
+import { publicRoot } from "./paths.mjs";
 import { buildTitleSectorObjectResources } from "./objects/buildTitleSectorObjectResources.mjs";
 
 // CPSCharacterSelect::OnCreate loads box.bsr + the 3 race idols as CInterfaceModel
@@ -29,7 +29,6 @@ export async function buildCharacterSelectInterfaceModels() {
 
 	const resources = await buildTitleSectorObjectResources( {
 		area: INTERFACE_MODEL_AREA,
-		extractedRoot,
 		objectDefinitions,
 		placements
 	} );

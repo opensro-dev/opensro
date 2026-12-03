@@ -643,14 +643,14 @@ export function splitEffectClosureGaps(
 ================
 effectClosureRerunHint
 
-What a contributor reruns when the extracted tree lacks a file an archive
-ships: the native extraction, or the variant root (whose later effects
-come from the VSRO and v1.696 clients).
+What a contributor fixes when the game tree lacks a file an archive
+ships: the game root (it must hold the retail v1.150 archives), or the
+variant root (whose later effects come from the VSRO and v1.696 clients).
 ================
 */
 export function effectClosureRerunHint( expanded, root ) {
 	if ( !expanded ) {
-		return "Rerun `pnpm assets prepare` against the retail v1.150 client, then this build.";
+		return "Point SRO_GAME_ROOT at the retail v1.150 client (its .pk2 archives), then rerun this build.";
 	}
 	return "Rebuild the variant root with both later clients set, then this build:\n" +
 		`  SRO_ALEXANDRIA=1 SRO_VSRO_ROOT=<VSRO 1.188 client> SRO_V1696_ROOT=<v1.696 client> ` +

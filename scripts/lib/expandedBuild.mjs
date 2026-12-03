@@ -23,7 +23,6 @@ Go data tests read (#4992).
 import fs from "node:fs";
 import path from "node:path";
 import { extractedRoot, gameRoot } from "../build/world/paths.mjs";
-import { PREPARATION_MANIFEST } from "../build/shared/clientInputs.mjs";
 import { compareText } from "../build/shared/textOrder.mjs";
 
 export const VARIANT_MANIFEST = ".opensro-alexandria-variant.json";
@@ -36,13 +35,10 @@ const CONTENT_IMPORT_MARKER = /^\.opensro-(.+)\.json$/;
 contentImportName
 
 The content import a file name marks, or undefined: an .opensro-<name>.json
-marker. The preparation record shares the prefix but is not an import.
+marker.
 ================
 */
 export function contentImportName( fileName ) {
-	if ( fileName === path.basename( PREPARATION_MANIFEST ) ) {
-		return undefined;
-	}
 	return CONTENT_IMPORT_MARKER.exec( fileName )?.[1];
 }
 

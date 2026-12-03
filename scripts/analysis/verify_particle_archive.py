@@ -1,12 +1,13 @@
 """
 ===========================================================================
 
-verify_particle_archive.py - certify Particles.pk2 against the extraction
+verify_particle_archive.py - certify Particles.pk2 and the effects it lacks
 
-Read-only v1.150 PK2 directory and extracted-EFP verification. No basename
-guessing: a complete chained directory walk with range, cycle and duplicate
-guards (scripts/core/sro_pk2.py), archive and entry hashes, and a byte
-comparison with every extracted EFP. It never executes the original client
+Read-only v1.150 PK2 directory verification. No basename guessing: a
+complete chained directory walk with range, cycle and duplicate guards
+(scripts/core/sro_pk2.py), and archive and entry hashes. The build reads
+the EFPs from the archive in place, so there is no copy to compare. It
+never executes the original client
 or modifies its PK2. Paths come from scripts/core/sro_paths.py.
 
 The certificate, scripts/build/reference/particle-archive.json, holds two
@@ -29,13 +30,11 @@ listed ones still missing from the archive.
 """
 import argparse
 import json
-from pathlib import Path
 
 from core import sro_pk2
-from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT
+from core.sro_paths import GAME_ROOT, PUBLIC_ROOT, REPO_ROOT as ROOT
 
 ARCHIVE_NAME = 'Particles.pk2'
-EXTRACTED_DIR = 'Particles_extracted'
 EFFECT_SUFFIX = '.efp'
 CERTIFICATE_FORMAT = 'sro-particle-archive-v1'
 CERTIFICATE_PATH = 'scripts/build/reference/particle-archive.json'
@@ -54,23 +53,6 @@ def inventory(data):
 	files = {sro_pk2.fold_ascii(e.path): {'offset': e.offset, 'size': e.size,
 		'sha256': sro_pk2.digest(sro_pk2.payload(data, e))} for e in entries}
 	return files, blocks
-
-# ================
-# check_extraction
-#
-# Every archived EFP must equal its extracted copy.
-# ================
-def check_extraction(files):
-	extracted = EXTRACTED_ROOT/EXTRACTED_DIR
-	mismatches = []
-	for name, row in files.items():
-		if not name.endswith(EFFECT_SUFFIX):
-			continue
-		target = extracted/name
-		if not target.exists() or sro_pk2.digest(target.read_bytes()) != row['sha256']:
-			mismatches.append(name)
-	if mismatches:
-		raise ValueError('Extraction differs from archive: '+repr(mismatches))
 
 # ================
 # referenced_absent
@@ -121,7 +103,6 @@ def main():
 	archive = GAME_ROOT/ARCHIVE_NAME
 	data = archive.read_bytes()
 	files, blocks = inventory(data)
-	check_extraction(files)
 	absent = referenced_absent(files)
 	current = identity(archive, data, files, blocks)
 	target = ROOT/CERTIFICATE_PATH

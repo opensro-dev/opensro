@@ -34,7 +34,6 @@ import {
 	normalizeRegionId,
 	publicRoot,
 	rebuildRoot,
-	retailTextdataRoot,
 	serverGameDataRoot
 } from "../world/paths.mjs";
 import { buildStructureZoneProjection, portOnlyObjectStringFiles } from "./structureZones.mjs";
@@ -886,7 +885,6 @@ function assertSafeOutputRoot( outputRoot ) {
 		path.parse( outputRoot ).root,
 		rebuildRoot,
 		publicRoot,
-		retailTextdataRoot,
 		WORLD_PUBLIC_ROOT
 	].map( ( value ) => path.resolve( value ).toLowerCase() );
 	if ( forbidden.includes( outputRoot.toLowerCase() ) ) {

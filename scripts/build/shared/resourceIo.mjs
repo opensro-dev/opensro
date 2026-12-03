@@ -21,7 +21,6 @@ import { listFiles, pathExists } from "../../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "./jsonOut.mjs";
 import { stripFullLineComment } from "./textDataIo.mjs";
 import {
-	extractedRoot,
 	gameRoot,
 	imagePublicRoot,
 	normalizeAssetPath,
@@ -42,9 +41,6 @@ const UTF16BE_MARK = [ 0xfe, 0xff ];
 const UTF8_MARK = [ 0xef, 0xbb, 0xbf ];
 const LEGACY_TEXT_ENCODING = "euc-kr";
 
-// The converted music on disk: extraction turns the archive's OGG into
-// MP3 (the open music question on #5300).
-const musicSourceRoot = path.join( extractedRoot, "Music_mp3" );
 const fontPublicRoot = path.join( publicRoot, "assets", "fonts" );
 const audioPublicRoot = path.join( publicRoot, "assets", "audio" );
 /*
@@ -160,7 +156,6 @@ export {
 	RESINFO_FOLDER,
 	TEXTDATA_FOLDER,
 	fontPublicRoot,
-	musicSourceRoot,
 	audioPublicRoot,
 	readText,
 	readGameText,

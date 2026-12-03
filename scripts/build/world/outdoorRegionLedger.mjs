@@ -66,7 +66,6 @@ import { publishedFile } from "./io.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE_GAME_PATH } from "./maploader/worldLayers.mjs";
 import { generatedRoot, publicRoot, rebuildRoot } from "./paths.mjs";
-import { preparationRecordPath } from "../shared/clientInputs.mjs";
 import { variantStampPath } from "../shared/treeIdentity.mjs";
 import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 
@@ -308,9 +307,8 @@ function canonicalRootName( root ) {
 producerGeneration
 
 What the producers of the game tree's overlays say they last wrote:
-each overlay's client extraction record (extracted/.opensro-
-preparation.json) and, for a variant, the variant build's stamp
-(<variant>/.state/variant-stamp.json). A producer that rewrote an
+for a variant, the variant build's stamp (<variant>/.state/variant-
+stamp.json). A producer that rewrote an
 overlay rewrote these, so identities established before it ran no
 longer bind.
 ================
@@ -323,17 +321,13 @@ function producerGeneration( overlayRoots ) {
 ================
 overlayProducerGeneration
 
-One overlay's producer generation: the digests of its extraction
-record and its variant stamp, "+"-joined ("absent" for one not
-written). overlayProducerGeneration owns the record list,
-producerRecordDigest one record's digest-or-absence.
+One overlay's producer generation: the digest of its variant stamp
+("absent" for one not written). overlayProducerGeneration owns the
+record list, producerRecordDigest one record's digest-or-absence.
 ================
 */
 function overlayProducerGeneration( root ) {
-	const records = [
-		preparationRecordPath( root ),
-		variantStampPath( path.dirname( root ) )
-	];
+	const records = [ variantStampPath( path.dirname( root ) ) ];
 	return records.map( producerRecordDigest ).join( "+" );
 }
 
@@ -342,7 +336,7 @@ function overlayProducerGeneration( root ) {
 producerRecordDigest
 
 One producer record's digest, or "absent": a producer that never
-wrote the record (a plain extraction has no variant stamp) binds by
+wrote the record (a game root's own overlay has no variant stamp) binds by
 its absence, so writing it later moves the generation.
 ================
 */

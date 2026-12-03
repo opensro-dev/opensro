@@ -69,7 +69,6 @@ from core import state_document
 from core import build_progress
 from variant import variant_settle
 from variant import variant_stamp
-from variant import variant_reuse
 from variant import variant_tree_reads
 from variant import variant_blobs
 from variant import variant_codec
@@ -966,8 +965,6 @@ class Runner:
 	# begin_action
 	# ================
 	def begin_action(self, force: bool = False):
-		# What an earlier build kept and never took back is stale now.
-		variant_reuse.clear(self.variant)
 		self.fresh = force or self.journal is None
 		if self.fresh:
 			self.first = 0
@@ -1109,12 +1106,8 @@ class Runner:
 		for relative in [relative for relative in touched if relative in before_first]:
 			variant_blobs.lay_blob(self.variant, before_first[relative], self.variant / relative)
 		removed = {relative for relative in touched if relative not in before_first}
-		# Kept, not deleted: a rerun step that lays the same file again
-		# takes it back (variant_reuse.py, #4337).
-		for relative in variant_reuse.stash_folders(self.variant, removed, variant_settle.CONTENT_ROOT):
-			variant_reuse.stash_tree(self.variant, relative)
 		for relative in removed:
-			variant_reuse.stash(self.variant, relative)
+			(self.variant / relative).unlink(missing_ok=True)
 		# Directories the undone steps leave empty go with them.
 		remove_empty_folders(self.variant / variant_settle.CONTENT_ROOT)
 		return first
@@ -1461,7 +1454,6 @@ class Runner:
 		# whole tree, any other only the folders it wrote (the build's own
 		# settle in main() afterwards finds nothing left to do).
 		variant_settle.settle(self.variant, changed=None if self.fresh else self.touched)
-		variant_reuse.clear(self.variant)
 		lap(clock, seconds, "settle")
 		# The journal now names every blob a later build can lay; the rest
 		# are unreachable (variant_blobs.prune_unnamed).

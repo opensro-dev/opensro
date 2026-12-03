@@ -40,7 +40,7 @@ from pathlib import Path
 from core import child_outputs
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
-from core import prepare_client_resources as prepare
+from core import prepare_client_music as prepare
 from core import sro_pk2
 from core.atomic_write import write_atomically
 from content import variant_tables
@@ -380,7 +380,7 @@ def add_music(vsro_root, native, out, later_root=None):
 	variant holds (see the header): the VSRO areas verbatim, then, with the
 	v1.696 archives, the later areas the VSRO tables lack. Convert the music
 	files they name from the VSRO Music.pk2 to MP3, exactly as
-	prepare_client_resources does for the native tracks. Returns a summary.
+	prepare_client_music does for the native tracks. Returns a summary.
 	"""
 	with game_tree.variant_tree(native, out) as variant:
 		return stage_music(vsro_root, variant, later_root)

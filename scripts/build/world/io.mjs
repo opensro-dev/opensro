@@ -21,8 +21,8 @@ import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { GENERATED_ROOT } from "../../lib/generatedRoot.mjs";
-import { EXTRACTED_FOLDERS } from "../shared/clientInputs.mjs";
-import { extractedRoot, gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
+import { EXTRACTED_LAYOUT, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
+import { extractedRoot, gameRoot, MUSIC_FOLDER, publicRoot, rebuildRoot } from "./paths.mjs";
 import { isGzipPrimaryJson } from "./constants.mjs";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
@@ -165,9 +165,9 @@ async function walkSpellings( directory, segments ) {
 // asset tests that record those listings as inputs reran on every build
 // (r204n: 9 files, 22 s) because the release writes beside the variant.
 //
-// The extraction's own folders are such roots too (extracted and the
-// archive folders the build itself names, clientInputs.mjs
-// EXTRACTED_FOLDERS). Starting at the game root listed the game root
+// The overlay's own folders are such roots too (extracted, its
+// <Archive>_extracted folders, gameTree.mjs EXTRACTED_LAYOUT, and the
+// music). Starting at the game root listed the game root
 // and extracted/ for every data file a lane opened, and the lane memo
 // recorded both listings as the lane's inputs. The game root is where
 // the outdoor lock database lives: while any lane holds that lock
@@ -180,7 +180,7 @@ async function walkSpellings( directory, segments ) {
 const TRUSTED_ROOTS = walkRoots( [
 	gameRoot,
 	extractedRoot,
-	...EXTRACTED_FOLDERS.map( folder => path.join( extractedRoot, folder ) ),
+	...[ ...GAME_ARCHIVES.map( EXTRACTED_LAYOUT ), MUSIC_FOLDER ].map( folder => path.join( extractedRoot, folder ) ),
 	GENERATED_ROOT,
 	rebuildRoot
 ] );

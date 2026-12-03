@@ -1,21 +1,22 @@
 # Asset pipeline
 
-Turns an extracted Silkroad Online v1.150 client into the data the
-browser client and server load. Nothing it produces is committed.
+Turns a Silkroad Online v1.150 client — its PK2 archives read in place —
+into the data the browser client and server load. Nothing it produces is committed.
 
 ## Inputs and outputs
 
 Inputs, in the game root (`SRO_GAME_ROOT`, else the folder containing the
-checkout): `SRO_Client.exe`, `Particles.pk2` and `extracted/` (`Media_extracted`,
-`Data_extracted`, `Map_extracted`, `Particles_extracted`, `Music_mp3`).
-`pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) produces
-`extracted/` from the client's own PK2 archives, byte for byte, and converts
-the ASCII-named `Music.pk2` tracks with `ffmpeg -codec:a libmp3lame -q:a 0`.
+checkout): `SRO_Client.exe` and the `.pk2` archives, which the build reads
+in place; nothing is extracted. `extracted/` in the game root holds only
+overlay content layered over the archives: the stage 1 import, content
+imports, the variant's own files and `Music_mp3`.
+`pnpm assets prepare` (`scripts/core/prepare_client_music.py`) produces
+only `extracted/Music_mp3`, converting the ASCII-named `Music.pk2` tracks with `ffmpeg -codec:a libmp3lame -q:a 0`.
 The CP949-named tracks are referenced only by the legacy `resinfo` sound table
 the port does not read. `pnpm assets doctor` checks every input and tool; the
 builds refuse to start while an input is missing
 (`scripts/build/shared/clientInputs.mjs`). Python 3.12 with
-`scripts/config/requirements-build.txt` is used for extraction, image and font conversion.
+`scripts/config/requirements-build.txt` is used for reading the archives (pycryptodome decodes their directories), image and font conversion.
 
 Lens mip resources are generated automatically before image conversion, and
 by standalone world builds before copying sky assets. This uses Windows'
@@ -23,7 +24,7 @@ built-in 32-bit PowerShell/.NET and the 32-bit `d3dx9_39.dll` from
 [Microsoft's DirectX End-User Runtime](https://www.microsoft.com/en-us/download/details.aspx?id=35).
 No C++ compiler or DirectX SDK is needed. The fixed runtime and process bitness
 preserve the existing compressed mip bytes. Missing-runtime errors include the
-installation link. Outputs are rebuilt from `Map_extracted/sun/lens1..8.ddj`
+installation link. Outputs are rebuilt from the game tree's `Map/sun/lens1..8.ddj`
 into `.generated/intermediate/images/Map_extracted/sun/`.
 
 Character base materials, environment reflections and equipment glows share
@@ -63,7 +64,7 @@ release.
 
 | Command | Use |
 | --- | --- |
-| `pnpm assets prepare` | Extract the client archives into `extracted/` and convert the music; reruns repair |
+| `pnpm assets prepare` | Convert the client's music into `extracted/Music_mp3`; reruns repair |
 | `pnpm assets doctor` | Read-only report of every input and tool, with the fix for each problem |
 | `pnpm assets build full` | Full build: every outdoor region, then the browser projection and every focused family (about 6 minutes on 16 cores; `SRO_BUILD_JOBS` sets the parallelism) |
 | `pnpm assets build` | The browser projection, reusing the outdoor world of the last full build |
@@ -102,7 +103,7 @@ v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/vsro/import_vsro_alexa
 ground tiles they paint), the VSRO tile and object catalogs and the city's
 table rows into `extracted/Alexandria_extracted/`, with a manifest that
 reports where the VSRO catalogs conflict with the native ones. It never
-touches the v1.150 extraction.
+touches the v1.150 game root.
 
 `SRO_ALEXANDRIA=1 py -3 scripts/variant/build_alexandria_variant.py --variant-root <folder>`
 then makes a second game root: the native files hard-linked, plus the city's

@@ -75,20 +75,12 @@ export const gameRoot = resolveGameRoot();
 export const gameRootSource = process.env.SRO_GAME_ROOT?.trim() ? "SRO_GAME_ROOT" : "beside the main checkout";
 export const extractedRoot = path.join( gameRoot, "extracted" );
 export const gameArchiveRoot = resolveGameArchiveRoot( gameRoot );
-export const dataExtractedRoot = path.join( extractedRoot, "Data_extracted" );
-export const mapExtractedRoot = path.join( extractedRoot, "Map_extracted" );
-export const mediaExtractedRoot = path.join( extractedRoot, "Media_extracted" );
-
-// Native client-owned table root loaded through `%stextdata\\...` format
-// strings. Keep this distinct from `Media_extracted/resinfo`: resinfo may
-// contain older UI-facing mirrors and is not a substitute for retail table
-// ownership.
-export const retailTextdataRoot = path.join( mediaExtractedRoot, "server_dep", "silkroad", "textdata" );
-
-// The supplied v1.150 client archive's matching skilleffect mirror. It is
-// corroborating evidence for newer server rows, not a replacement for the
-// complete server textdata corpus.
-export const clientV150ResinfoRoot = path.join( mediaExtractedRoot, "resinfo" );
+// The client's music as MP3 (prepare_client_music.py), the one client
+// input the build does not read from an archive: the native client's
+// tracks, and a variant's own laid over them (area_music.py).
+export const MUSIC_FOLDER = "Music_mp3";
+export const nativeMusicRoot = path.join( gameArchiveRoot, "extracted", MUSIC_FOLDER );
+export const musicSourceRoots = [ ...new Set( [ path.join( extractedRoot, MUSIC_FOLDER ), nativeMusicRoot ] ) ];
 
 // The generated tree has one owner (scripts/lib/generatedRoot.mjs), which
 // honours SRO_GENERATED_ROOT.
