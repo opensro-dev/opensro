@@ -17,7 +17,7 @@ from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import shop_layout
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 
 TEXT_ROOT = shared.TEXT_ROOT
 # Package, scrap, price and goods tables with the column holding the package code.

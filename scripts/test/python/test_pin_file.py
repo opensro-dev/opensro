@@ -18,7 +18,7 @@ from pathlib import Path
 
 
 from core import pin_file
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 
 FORMAT = pin_file.ARCHIVE_PIN_FORMAT
 

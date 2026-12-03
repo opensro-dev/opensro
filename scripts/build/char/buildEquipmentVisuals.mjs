@@ -13,7 +13,7 @@ creation, and codenames from the reference appearance and the title crowd
 */
 import { buildDefaultWear } from "./buildDefaultWear.mjs";
 import { defaultWearLanguage } from "./defaultWearPolicy.mjs";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../world/paths.mjs";
@@ -46,6 +46,7 @@ import { MOONLIT_MESHES, moonlitGlb, moonlitModelPath } from "./moonlitThiefSuit
 import { sha256Hex } from "../shared/hash.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { removeIdleEntries } from "../shared/cacheRetention.mjs";
+import { replaceFileSync } from "../shared/atomicPublish.mjs";
 
 // The equipment slots equipmentGlowModelIds reads glows for.
 const GLOW_SLOT_WEAPON = 6;
@@ -140,7 +141,7 @@ function glowedSetAction( fileName, ids, glows ) {
 		discoverRoots: ITEM_SET_READ_ROOTS,
 		run: async ( { outputRoot } ) => {
 			const plain = readFileSync( path.join( PLAIN_ITEM_SET_ROOT, fileName ) );
-			writeFileSync(
+			replaceFileSync(
 				path.join( outputRoot, fileName ),
 				glowIds.length ? equipmentGlowGlb( plain, glowIds, glows ) : plain
 			);
@@ -157,7 +158,7 @@ it); the store hashes the file once the run returns.
 ================
 */
 function writePlainItemSet( file, bytes ) {
-	writeFileSync( file, bytes );
+	replaceFileSync( file, bytes );
 }
 
 /*

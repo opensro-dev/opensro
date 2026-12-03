@@ -63,7 +63,7 @@ from content.later_world_staging import allocation_codes, fill_layer_english, la
 from core import sro_pk2
 from content import later_tables
 from core import pin_file
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 

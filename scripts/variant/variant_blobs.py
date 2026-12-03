@@ -18,7 +18,7 @@ time, and no cache downstream sees a change (share_stored_bytes).
 What keeps a link safe is not a copy but the write log: a write into the
 bytes of a content file that shares them is refused before it runs
 (variant_snapshot.WriteLog.in_place), and every writer of this tree
-replaces a file by rename (prepare_client_resources.write_atomically;
+replaces a file by rename (atomic_write.write_atomically;
 check_variant_writes.mjs holds the importers to it). An outsider who
 edits a tree file in place, between builds, edits its blob with it: the
 tree check finds the file changed, blob_intact finds the blob no longer
@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 
 from core import state_document
-from core.prepare_client_resources import file_digest, write_atomically
+from core.atomic_write import file_digest, write_atomically
 from core.sro_paths import tree_state_root
 
 BLOB_ROOT = "variant-blobs"
@@ -165,7 +165,7 @@ def share_stored_bytes(source: Path, stat: os.stat_result, blob: Path) -> bool:
 # ================
 # lay_stored
 #
-# The writer's question before it writes (prepare_client_resources.
+# The writer's question before it writes (atomic_write.
 # use_content_store): target laid as a link to the blob of these bytes
 # when the store holds them, by rename, so nothing is written. Returns
 # (whether it was laid, the bytes' sha256). A step that runs again and

@@ -38,7 +38,7 @@ import json
 from pathlib import Path
 
 from vsro import import_vsro_alexandria as tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import SCRIPTS_DATA
 
 SOURCE = SCRIPTS_DATA / "roc" / "rewards-source.json"

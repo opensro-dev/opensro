@@ -50,6 +50,7 @@ import {
 	runMipGenerator,
 	selectMipGenerator
 } from "./nativeMipGenerator.mjs";
+import { publishBytesAtomically } from "./atomicPublish.mjs";
 
 const DDJ_HEADER = 20;
 const DDS_HEADER = 128;
@@ -550,7 +551,7 @@ export async function buildNativeCharacterTextures( options = {} ) {
 		for ( const job of jobs ) {
 			const source = await fs.promises.readFile( job.source );
 			const output = preserveAuthoredMips( source, await fs.promises.readFile( job.target ) );
-			await fs.promises.writeFile( job.target, output );
+			await publishBytesAtomically( job.target, output, { skipIfUnchanged: false, claim: false } );
 		}
 		for ( const job of jobs ) await publishFileFromTemp( job.target, job.published );
 		console.log( "Native character textures: published " + jobs.length + " verified mip resources" );

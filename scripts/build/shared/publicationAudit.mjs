@@ -19,13 +19,14 @@ claims while a build runs; nothing here writes a claim.
 
 ===========================================================================
 */
-import { stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { listFiles } from "../../lib/fsUtils.mjs";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { archiveGeneratedArtifact } from "../artifacts/generatedArtifactArchive.mjs";
 import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { containedPublicFile } from "./assetPaths.mjs";
+import { publishBytesAtomically } from "./atomicPublish.mjs";
 import {
 	currentOwnerClaims,
 	expectedOwners,
@@ -165,7 +166,8 @@ export async function auditClaims( groups, options = {} ) {
 		folders: folderTotals( unclaimed ),
 		unclaimed
 	};
-	await writeFile( generatedPath( "unclaimed-assets.json" ), JSON.stringify( report, null, "\t" ) );
+	const reportBytes = Buffer.from( JSON.stringify( report, null, "\t" ) );
+	await publishBytesAtomically( generatedPath( "unclaimed-assets.json" ), reportBytes, { claim: false } );
 	if ( complete && missingClaimed.length > 0 ) {
 		throw new Error(
 			`${missingClaimed.length} file(s) are claimed by a build owner but are not on disk under the public tree, ` +

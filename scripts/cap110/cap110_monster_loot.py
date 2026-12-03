@@ -27,7 +27,7 @@ import re
 from pathlib import Path
 
 from content import later_tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 from build.generate_loot_catalog import NEGLIGIBLE, compile_catalogs, live_generations, read_source
 

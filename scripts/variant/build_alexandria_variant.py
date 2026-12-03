@@ -73,7 +73,7 @@ from core import build_progress
 from core import extraction_lock
 from variant import variant_reuse
 from core.build_parallelism import build_jobs
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT
 from variant.variant_files import link_file, log
 from core import build_env

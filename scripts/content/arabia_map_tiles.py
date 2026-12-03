@@ -23,7 +23,7 @@ from core import sro_pk2
 from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, overview_tiles
 from content.alexandria_npcs import append_rows
 from vsro.import_vsro_alexandria import decode_table, table_rows
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 
 # The native map art a tile import replaced, kept so the off path puts it
 # back: an overview tile is native or Alexandria art, never Arabia's own.

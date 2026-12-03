@@ -42,7 +42,7 @@ from cap110 import cap110_blue_berserk as blue
 from cap110 import cap110_quest_monsters as quest_monsters
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from content import arabia_quest_tables
 
 MARKER = ".opensro-cap110-quest-tables.json"

@@ -68,6 +68,7 @@ import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
+import { layLinkSync } from "../shared/fileLink.mjs";
 
 const particlesRoot = path.join( extractedRoot, "Particles_extracted" );
 const skillEffectPath = path.join(
@@ -662,7 +663,7 @@ function copyIfDifferent( source, target ) {
 		const b = fs.statSync( target );
 		if ( a.size === b.size && a.mtimeMs <= b.mtimeMs ) return false;
 	}
-	fs.copyFileSync( source, target );
+	layLinkSync( source, target );
 	return true;
 }
 

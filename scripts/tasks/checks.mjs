@@ -183,6 +183,17 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_variant_writes.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:build-writes",
+		description:
+			"Refuse build file writes in place outside the rename writers (a write in place goes through every hard link)",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_build_writes.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:world-space",
 		description: "Refuse open-coded * 1920 sector math and raw 0x8000 region-bit tests outside world-space.ts",
 		kind: "check",
@@ -415,6 +426,7 @@ const sourceTasks = [
 	"check:python-imports",
 	"check:later-table-reads",
 	"check:variant-writes",
+	"check:build-writes",
 	"check:world-space",
 	"check:plane-branches",
 	"check:server-citations",
@@ -469,6 +481,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "python-imports", task: "check:python-imports", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
 		{ id: "variant-writes", task: "check:variant-writes", after: [] },
+		{ id: "build-writes", task: "check:build-writes", after: [] },
 		{ id: "world-space", task: "check:world-space", after: [] },
 		{ id: "plane-branches", task: "check:plane-branches", after: [] },
 		{ id: "server-citations", task: "check:server-citations", after: [] },

@@ -40,7 +40,7 @@ import json
 from pathlib import Path
 
 from content import roc_rewards
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import SCRIPTS_DATA
 
 SOURCE = SCRIPTS_DATA / "god" / "rewards-source.json"

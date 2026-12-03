@@ -15,7 +15,7 @@ from pathlib import Path
 
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target
+from core.atomic_write import safe_target
 from variant.variant_files import TEXTDATA, lower_paths, replace_file
 from content.alexandria_npcs import append_rows, table_text
 

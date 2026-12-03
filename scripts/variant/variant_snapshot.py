@@ -21,7 +21,7 @@ from pathlib import Path
 
 from core import child_outputs
 from core import tree_scan
-from core.prepare_client_resources import WROTE_EVENT
+from core.atomic_write import WROTE_EVENT
 from variant import variant_settle
 from variant import variant_tree_reads
 
@@ -183,7 +183,7 @@ class WriteLog:
 	# variant): it would change every other name of those bytes. The audit
 	# event comes before the open, so raising here leaves the file as it
 	# was; a managed writer replaces a shared file instead
-	# (prepare_client_resources.write_atomically). Nothing is changed on
+	# (atomic_write.write_atomically). Nothing is changed on
 	# disk here.
 	# ================
 	def in_place(self, path):

@@ -10,7 +10,7 @@ from a trusted root), reads that a tracked step must answer for
 
 ===========================================================================
 */
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { noteRead } from "../graph/reads.mjs";
@@ -25,6 +25,7 @@ import { EXTRACTED_FOLDERS } from "../shared/clientInputs.mjs";
 import { extractedRoot, gameRoot, publicRoot, rebuildRoot } from "./paths.mjs";
 import { isGzipPrimaryJson } from "./constants.mjs";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
+import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 
 /**
  * Write minified JSON, skipping the write when the target already holds identical bytes.
@@ -37,9 +38,7 @@ export const writeJson = writeJsonIfChanged;
 
 export async function writePublicFile( publicPath, bytes ) {
 	const targetPath = path.join( publicRoot, publicPath.replace( /^\/+/, "" ) );
-	await mkdir( path.dirname( targetPath ), { recursive: true } );
-	await writeFile( targetPath, bytes );
-	claimPublicFile( targetPath );
+	await publishBytesAtomically( targetPath, bytes, { skipIfUnchanged: false } );
 }
 
 export const exists = pathExists;

@@ -36,7 +36,7 @@ from core import published_ids
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 
 # ================

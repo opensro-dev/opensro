@@ -62,7 +62,7 @@ from core import digest_cache
 from core import state_document
 from core import tree_scan
 from variant import variant_settle
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 from core.sro_paths import REPO_ROOT, tree_state_root, trees_overlap
 from core.named_variables import is_named_variable
 from core import build_env

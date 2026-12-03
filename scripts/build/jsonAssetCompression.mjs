@@ -17,10 +17,11 @@ resource build, so a file whose record matches is not re-read.
 ===========================================================================
 */
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
+import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { PRECOMPRESSED_ASSET_SUFFIXES } from "./shared/compressionUtils.mjs";
 import { fileHashCacheDisabled } from "./shared/fileHashCache.mjs";
 import { isMainScript, listFiles } from "../lib/fsUtils.mjs";
@@ -94,8 +95,7 @@ export async function optimizeJsonAssets( options ) {
 			const minified = minifyJsonBytes( before );
 			rawBeforeBytes = before.byteLength;
 			if ( !bufferEquals( before, minified ) ) {
-				await mkdir( path.dirname( filePath ), { recursive: true } );
-				await writeFile( filePath, minified );
+				await publishBytesAtomically( filePath, minified, { skipIfUnchanged: false, claim: false } );
 				minifiedWritten = true;
 				rawStat = await stat( filePath );
 			}

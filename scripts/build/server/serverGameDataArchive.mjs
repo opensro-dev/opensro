@@ -13,13 +13,14 @@ checks it in full, validate and extract are built on read.
 */
 
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
 import { finished } from "node:stream/promises";
 import { createGzip, gunzipSync } from "node:zlib";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 
 const ARCHIVE_MAGIC = Buffer.from( "SROGDB1\n", "ascii" );
 const MAX_ARCHIVE_FILES = 100_000;
@@ -169,8 +170,7 @@ export async function extractServerGameDataArchive( archivePath, outRoot, prefix
 	for ( const { relativePath, contents } of records.values() ) {
 		if ( !relativePath.startsWith( prefix ) ) continue;
 		const target = path.join( outRoot, ...relativePath.split( "/" ) );
-		await mkdir( path.dirname( target ), { recursive: true } );
-		await writeFile( target, contents );
+		await publishBytesAtomically( target, contents, { skipIfUnchanged: false, claim: false } );
 		written += 1;
 	}
 	return written;

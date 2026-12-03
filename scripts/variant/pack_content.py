@@ -32,7 +32,7 @@ from pathlib import Path
 from content import alexandria_npcs as text_tables
 from variant import content_archive
 from vsro import import_vsro_alexandria as tables
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 from core import pin_file
 
 AREAS_FORMAT = "opensro-content-areas-v1"

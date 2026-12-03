@@ -4,7 +4,7 @@
 variantWrites.test.mjs - the one-writer gate and what it refuses
 
 Each shape of a file write that goes around
-prepare_client_resources.write_atomically is refused in an importer
+atomic_write.write_atomically is refused in an importer
 module; the writer, reads and prose are not, and a stated exception
 lifts only the rule it names.
 

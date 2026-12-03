@@ -33,7 +33,7 @@ or another refresh in any worktree may be rewriting the same tree.
 */
 // First: it sizes libuv's thread pool before anything starts it.
 import "./shared/buildParallelism.mjs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isMainScript } from "../lib/fsUtils.mjs";

@@ -1,8 +1,7 @@
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { refreshAssetDelivery } from "./assetDelivery.mjs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isPrecompressedAssetPath } from "./jsonAssetCompression.mjs";
 import { isGzipPrimaryFile } from "./precompressedSidecars.mjs";
 import { toPublicPath } from "./shared/assetPaths.mjs";
@@ -12,9 +11,8 @@ import { listFiles } from "../lib/fsUtils.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { compareText } from "./shared/textOrder.mjs";
+import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", ".." );
 const publicRoot = CLIENT_PUBLIC_ROOT;
 const assetsRoot = path.join( publicRoot, "assets" );
 const launcherManifestPath = path.join( assetsRoot, "launcher", "manifest.json" );
@@ -101,8 +99,10 @@ export async function buildWebAssetManifest() {
 		files: manifestFiles
 	};
 
-	await mkdir( path.dirname( webManifestPath ), { recursive: true } );
-	await writeFile( webManifestPath, JSON.stringify( manifest ), "utf8" );
+	await publishBytesAtomically( webManifestPath, Buffer.from( JSON.stringify( manifest ), "utf8" ), {
+		skipIfUnchanged: false,
+		claim: false
+	} );
 	return manifest;
 }
 

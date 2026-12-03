@@ -12,19 +12,31 @@ the old inode) and destroy crash safety, so a held target is an error
 the caller retries as a whole action, never a partial write. Every
 publish claims its target (publicationLedger.mjs).
 
+Because nothing in the public tree is written in place, a published file
+may be a hard link to the file that already holds its bytes (a converted
+image, a stored bundle, a store object): publishLinked lays it so, and
+check:build-writes keeps every writer of the tree on these functions.
+
 ===========================================================================
 */
 import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 
 import { describeHeldFile } from "./pythonRun.mjs";
+import { placeObject, sameFile, temporaryBeside } from "./fileLink.mjs";
 import { claimPublicFile } from "./publicationLedger.mjs";
 
 // How long a rename waits out a reader-held destination before the
 // publish fails (options.renameWaitMs overrides per call).
 const DEFAULT_RENAME_WAIT_MS = 1000;
+// The pauses between rename retries: the first, doubling up to the last.
+const FIRST_RETRY_MS = 20;
+const LAST_RETRY_MS = 200;
+// The rename errors Windows gives while another process holds the target.
+const HELD_TARGET = new Set( [ "EPERM", "EACCES", "EBUSY" ] );
 
 /*
 ================
@@ -38,7 +50,9 @@ export async function publishFileFromTemp( temporaryPath, targetPath, options = 
 	if ( path.resolve( temporaryPath ) === path.resolve( targetPath ) ) {
 		throw new Error( "Temporary and target paths must differ" );
 	}
-	const bytes = await readFile( temporaryPath );
+	// options.bytes: the caller already holds them (a linked publish), so
+	// the temp file is not read back.
+	const bytes = options.bytes ?? await readFile( temporaryPath );
 	if ( options.skipIfUnchanged !== false && (await holdsBytes( targetPath, bytes )) ) {
 		await rm( temporaryPath, { force: true } );
 		claimPublished( targetPath, bytes, options );
@@ -53,22 +67,7 @@ export async function publishFileFromTemp( temporaryPath, targetPath, options = 
 	if ( !Number.isFinite( budget ) || budget < 0 ) {
 		throw new Error( "Invalid renameWaitMs" );
 	}
-	const deadline = performance.now() + budget;
-	let delay = 20;
-	for ( ;; ) {
-		try {
-			await rename( temporaryPath, targetPath );
-			break;
-		} catch ( error ) {
-			const remaining = deadline - performance.now();
-			if ( ![ "EPERM", "EACCES", "EBUSY" ].includes( error.code ) || remaining <= 0 ) {
-				await rm( temporaryPath, { force: true } ).catch( () => {} );
-				throw decorateHeldFileError( error, targetPath );
-			}
-			await new Promise( ( resolveDelay ) => setTimeout( resolveDelay, Math.min( delay, remaining ) ) );
-			delay = Math.min( 200, delay * 2 );
-		}
-	}
+	await renameWithin( temporaryPath, targetPath, performance.now() + budget );
 	// A ledger error after the rename is not a failed rename: claim once,
 	// outside the retry loop.
 	claimPublished( targetPath, bytes, options );
@@ -102,20 +101,106 @@ export async function publishBytesAtomically( targetPath, bytes, options = {} ) 
 	if ( path.resolve( temporaryPath ) === path.resolve( targetPath ) ) {
 		throw new Error( "Temporary and target paths must differ" );
 	}
+	// A failed write leaves our temp behind, and it is removed; a
+	// caller-supplied temp is the caller's to clean up.
+	const ownTemp = !options.temporaryPath;
 	try {
 		await writeFile( temporaryPath, bytes, { flag: "wx" } );
 		return await publishFileFromTemp( temporaryPath, targetPath, { ...options, skipIfUnchanged: false } );
-	} catch ( error ) {
-		// A partial write failure leaves our temp behind: remove it. A
-		// caller-supplied temp is the caller's to clean up.
-		if ( !options.temporaryPath ) {
-			await rm( temporaryPath, { force: true } ).catch( () => {} );
-		}
-		throw error;
 	} finally {
-		if ( !options.temporaryPath ) {
-			await rm( temporaryPath, { force: true } ).catch( () => {} );
+		if ( ownTemp ) await removeQuietly( temporaryPath );
+	}
+}
+
+/*
+================
+removeQuietly
+
+Removes a temp file this module made; a removal that fails leaves a
+stray .tmp for the disk pass, never a failed publish.
+================
+*/
+async function removeQuietly( file ) {
+	await rm( file, { force: true } ).catch( ignoreError );
+}
+
+/*
+================
+ignoreError
+================
+*/
+function ignoreError() {}
+
+/*
+================
+renameWithin
+
+Renames temporaryPath over targetPath, retrying while Windows holds the
+target (EPERM, EACCES, EBUSY) until deadline, with a doubling pause.
+Any other error, or the deadline, removes the temp and throws.
+================
+*/
+async function renameWithin( temporaryPath, targetPath, deadline ) {
+	let delay = FIRST_RETRY_MS;
+	for ( ;; ) {
+		const failure = await rename( temporaryPath, targetPath ).then( () => null, error => error );
+		if ( !failure ) return;
+		const remaining = deadline - performance.now();
+		if ( !HELD_TARGET.has( failure.code ) || remaining <= 0 ) {
+			await removeQuietly( temporaryPath );
+			throw decorateHeldFileError( failure, targetPath );
 		}
+		await new Promise( resolveDelay => setTimeout( resolveDelay, Math.min( delay, remaining ) ) );
+		delay = Math.min( LAST_RETRY_MS, delay * 2 );
+	}
+}
+
+/*
+================
+replaceFileSync
+
+publishBytesAtomically for a synchronous writer: bytes to a temp name
+beside target, renamed over it, so a file another name links to is never
+written through. Writes even when target holds the bytes; claims nothing
+(the caller's ledger does).
+================
+*/
+export function replaceFileSync( targetPath, bytes ) {
+	mkdirSync( path.dirname( targetPath ), { recursive: true } );
+	const temporaryPath = temporaryBeside( targetPath );
+	try {
+		writeFileSync( temporaryPath, bytes, { flag: "wx" } );
+		renameSync( temporaryPath, targetPath );
+	} finally {
+		rmSync( temporaryPath, { force: true } );
+	}
+}
+
+/*
+================
+publishLinked
+
+Publishes at target the bytes source already holds, as a hard link to
+source (a copy where the volume refuses one), laid under a temp name and
+renamed over target. A target that already is source is only claimed.
+source must be a file nothing writes in place: a store blob, a converted
+image, another published file. options are publishFileFromTemp's;
+options.bytes, when the caller holds them, saves reading them back for
+the claim. Returns whether target changed.
+================
+*/
+export async function publishLinked( sourcePath, targetPath, options = {} ) {
+	if ( await sameFile( sourcePath, targetPath ) ) {
+		claimPublished( targetPath, options.bytes, options );
+		return false;
+	}
+	await mkdir( path.dirname( targetPath ), { recursive: true } );
+	const temporaryPath = temporaryBeside( targetPath );
+	try {
+		await placeObject( sourcePath, temporaryPath, true );
+		return await publishFileFromTemp( temporaryPath, targetPath, { ...options, skipIfUnchanged: false } );
+	} finally {
+		await rm( temporaryPath, { force: true } ).catch( () => {} );
 	}
 }
 

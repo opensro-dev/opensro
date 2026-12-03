@@ -35,8 +35,8 @@ trusted: the record is dropped and the action runs again.
 
 ===========================================================================
 */
-import { constants } from "node:fs";
-import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
+import { linkRefused, placeObject, replaceWithLink, sameFile } from "../shared/fileLink.mjs";
+import { link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
@@ -92,14 +92,7 @@ export async function openStore( options = {} ) {
 	const codeHashes = new Map(), codeFiles = new Map();
 	const store = {
 		root,
-		async hashFile( absolutePath ) {
-			try {
-				return await hashCache.hashFile( absolutePath );
-			} catch ( error ) {
-				if ( error?.code === "ENOENT" ) return undefined;
-				throw error;
-			}
-		},
+		hashFile: absolutePath => hashCache.hashFile( absolutePath ).catch( missingAsUndefined ),
 		codeHash( entry ) {
 			// One closure walk per entry per build, however many actions share it.
 			if ( !codeHashes.has( entry ) ) {
@@ -459,7 +452,7 @@ async function putObject( store, file, sha256, wantLink ) {
 			// A rerun (a miss whose bytes the store already holds) wrote a
 			// new file: a linking action's output becomes the object, or the
 			// tree keeps a second copy for good (628 MB after one full rerun).
-			if ( wantLink && !(await sameFile( file, target )) ) await replaceWithLink( target, file );
+			await relinkWhenCopy( wantLink, target, file );
 			return existing;
 		}
 		await rm( target, { force: true } );
@@ -494,10 +487,47 @@ async function publishExclusive( temporary, target ) {
 		return;
 	} catch ( error ) {
 		if ( error?.code === "EEXIST" ) return;
-		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
+		if ( !linkRefused( error ) ) throw error;
 	}
 	if ( await statOrUndefined( target ) ) return;
 	await rename( temporary, target );
+}
+
+/*
+================
+missingAsUndefined
+
+A missing file hashes to undefined; any other fault is thrown on.
+================
+*/
+function missingAsUndefined( error ) {
+	if ( error?.code === "ENOENT" ) return undefined;
+	throw error;
+}
+
+/*
+================
+relinkWhenCopy
+
+A tree file that holds an object's bytes as its own copy becomes a link
+to the object, when the action links.
+================
+*/
+async function relinkWhenCopy( wantLink, object, file ) {
+	if ( wantLink && !(await sameFile( file, object )) ) await replaceWithLink( object, file );
+}
+
+/*
+================
+standsAsLaid
+
+Whether a target already is what materialize would lay: the recorded
+bytes, and, for a linking action, the store's object itself.
+================
+*/
+async function standsAsLaid( store, action, target, sha256 ) {
+	if ( (await store.hashFile( target )) !== sha256 ) return false;
+	return !action.link || sameFile( target, objectPath( store, sha256 ) );
 }
 
 /*
@@ -517,9 +547,7 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		// A target holding the bytes stays, unless the action links and the
 		// target is a copy: it is then replaced by the link, so a tree laid
 		// down before the action linked stops holding a second copy.
-		if ( (await store.hashFile( target )) === output.sha256 ) {
-			if ( !action.link || (await sameFile( target, objectPath( store, output.sha256 ) )) ) continue;
-		}
+		if ( await standsAsLaid( store, action, target, output.sha256 ) ) continue;
 		await mkdir( path.dirname( target ), { recursive: true } );
 		const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
 		try {
@@ -532,66 +560,6 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		placed += 1;
 	}
 	return placed;
-}
-
-/*
-================
-replaceWithLink
-
-Puts a hard link to object at file, by a temp name renamed over it, so a
-reader of file never sees it missing or torn. The object is only linked,
-never opened for writing, so its mtime (readRecord's trust check) stays.
-A volume that refuses the link leaves file as it was.
-================
-*/
-async function replaceWithLink( object, file ) {
-	const temporary = `${file}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
-	try {
-		await link( object, temporary );
-		await rename( temporary, file );
-	} catch ( error ) {
-		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK", "EACCES", "EBUSY" ].includes( error?.code ) ) throw error;
-	} finally {
-		await rm( temporary, { force: true } );
-	}
-}
-
-/*
-================
-sameFile
-
-Whether two paths name one file (a hard link), by volume and file id.
-BigInt stats: an NTFS file id does not fit a double.
-================
-*/
-async function sameFile( one, other ) {
-	const [a, b] = await Promise.all( [
-		stat( one, { bigint: true } ).catch( () => null ),
-		stat( other, { bigint: true } ).catch( () => null )
-	] );
-	return Boolean( a && b && a.dev === b.dev && a.ino === b.ino );
-}
-
-/*
-================
-placeObject
-
-A hard link when the caller asked for one and the volume allows it, else
-a copy (a clone where the filesystem supports one). The target must not
-exist; callers place under a temp name and rename it over the real one,
-so no writer ever changes a linked file in place.
-================
-*/
-export async function placeObject( object, target, wantLink ) {
-	if ( wantLink ) {
-		try {
-			await link( object, target );
-			return;
-		} catch ( error ) {
-			if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
-		}
-	}
-	await copyFile( object, target, constants.COPYFILE_FICLONE );
 }
 
 /*

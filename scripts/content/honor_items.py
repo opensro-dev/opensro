@@ -59,7 +59,7 @@ from core import published_ids
 from vsro import import_vsro_alexandria as tables
 from content import nasrun_import as nasrun
 from core import sro_pk2
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core import build_env
 
 FLAG = "SRO_HONOR_GOODS"

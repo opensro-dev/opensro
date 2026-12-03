@@ -85,7 +85,7 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as tables
 from avatars import mall_avatar_import as avatars
 from content import mall_tables as mall
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from content import alexandria_npcs as text_tables
 from cap110 import cap110_items as items
