@@ -56,6 +56,12 @@ export function startRegionWorkers( context, count, log = console.log ) {
 
 	function settle( worker, message ) {
 		const task = pending.get( message.id );
+		if ( !task ) {
+			// failAll already settled every task (a sibling worker errored);
+			// this late result has no waiter left.
+			release( worker );
+			return;
+		}
 		pending.delete( message.id );
 		release( worker );
 		if ( message.error ) task.reject( new Error( message.error ) );

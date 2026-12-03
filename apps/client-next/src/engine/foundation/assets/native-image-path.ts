@@ -6,11 +6,12 @@ native-image-path.ts - the one owner of archive image URLs
 Every image the client requests out of a game archive (a texture in
 Media.pk2, a weather texture in Map.pk2, ...) is spelled here: the
 caller names the game file and this module alone knows the published
-URL root and extension. Today the build publishes each archive image as
-/assets/images/<Archive>_extracted/<inner>.png; the later .texture flip
-(#5302) changes only this file. Images the build draws itself (cursors,
-crests, portraits, stitched dungeon pages, world-map masks) are not
-archive images and stay with their owners.
+URL root and extension. The build publishes each archive image as
+/assets/images/<Archive>_extracted/<inner>.texture (the native NTX
+container, asset schema 6; the #5302 flip changed only this file).
+Images the build draws itself (cursors, crests, portraits, stitched
+dungeon pages, world-map masks) are not archive images and stay with
+their owners.
 
 ===========================================================================
 */
@@ -81,7 +82,7 @@ function imageStem( gamePath: string ): string {
 nativeImage
 
 nativeImage( "Media/interface/frame/foo.ddj" ) is
-"/assets/images/Media_extracted/interface/frame/foo.png".
+"/assets/images/Media_extracted/interface/frame/foo.texture".
 ================
 */
 export function nativeImage( gamePath: string ): string {
