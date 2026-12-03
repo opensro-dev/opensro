@@ -52,7 +52,6 @@ as the targeted attack owner. No selection is inferred from a stale UI target.
 ================
 */
 func (rt *Runtime) acceptUntargetedTaunt(c tauntCast, cast wire.SkillAction) OpResult {
-	c.now = rt.Now().UnixMilli()
 	if cast.HasTarget || cast.HasGroundTarget || !c.skill.Threat.Only || c.skill.TargetRequired ||
 		!enterworld.CharacterAlive(c.snapshot) || !enterworld.SkillUsable(c.snapshot, c.skill) || rt.Monsters == nil {
 		return offensiveRefusal(0x3011)

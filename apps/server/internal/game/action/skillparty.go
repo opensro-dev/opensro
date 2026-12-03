@@ -137,8 +137,7 @@ the area. Members are chosen by the update, never here. The caster's new
 stats ride its own burst only; observers see the cast and the instance.
 ==================
 */
-func (rt *Runtime) acceptPartyBuff(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow) OpResult {
-	now := rt.Now().UnixMilli()
+func (rt *Runtime) acceptPartyBuff(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64) OpResult {
 
 	payload := skill.BuffModifiers.Present() || skill.Aura.Eshp
 	if !skill.Aura.Present || !payload || cast.HasGroundTarget {
