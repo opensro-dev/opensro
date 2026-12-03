@@ -49,7 +49,10 @@ test("every shipped world-map dependency exists and is startup-resident in the c
 	);
 	assert.ok( startupGroups.has( "native-ui" ) );
 	assert.ok( startupGroups.has( "game-images" ) );
-	const assets = new Map( manifest.assets.map( ( asset ) => [ asset.path.toLowerCase(), asset ] ) );
+	// An image with another's bytes is packed as an alias of it, in its own group.
+	const assets = new Map(
+		[ ...manifest.assets, ...(manifest.aliases ?? []) ].map( ( asset ) => [ asset.path.toLowerCase(), asset ] )
+	);
 	for ( const ddjPath of closure.references ) {
 		const publicPath = imagePublicPath( ddjPath );
 		const asset = assets.get( publicPath.toLowerCase() );

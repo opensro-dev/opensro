@@ -15,6 +15,10 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
+
+// The holder hired its aide, smith and trainer (staffFlags bits 1, 2, 4;
+// #5355: staff serve only once hired).
+const STAFF_HIRED = 7;
 const production = await import( "../../src/engine/foundation/gameplay/fortress-production.ts" );
 
 const SMITH = 31;
@@ -78,6 +82,7 @@ function smithFixture( t, holder, member = { grade: 2, role: 1 } ) {
 				} ]
 			} ),
 			worldId: 7,
+			staffFlags: STAFF_HIRED,
 			wars: [ { id: 1, name: holder, flags: 0 } ],
 			serviceSequence: 0
 		},
@@ -157,13 +162,12 @@ test("the commander or the exact staff role may operate the window", () => {
 	assert.equal( production.fortressProductionMayOperate( undefined, "smith" ), false );
 });
 
-test("the smith's row refuses a guild that does not hold the fortress", t => {
-	const { f, sent, step } = smithFixture( t, "Strangers" );
-	assert.ok( control( step(), "npc-fortress-production:smith" ) );
-	f.ui.event( { kind: "activate", id: "npc-fortress-production:smith" } );
-	step();
+test("the smith's row is not offered to a guild that does not hold the fortress", t => {
+	// #5355: staff serve only the holding guild that hired them, so a
+	// stranger's talk lists no production row and sends nothing.
+	const { sent, step } = smithFixture( t, "Strangers" );
+	assert.equal( control( step(), "npc-fortress-production:smith" ), undefined );
 	assert.equal( sent.length, 0 );
-	assert.ok( f.hasText( "You are not authorized." ), "notice 0x10/0x1E" );
 });
 
 test("the query answer opens the window, and make, cancel and collect follow the order", t => {
