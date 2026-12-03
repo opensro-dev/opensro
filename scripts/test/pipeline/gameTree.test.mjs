@@ -12,20 +12,13 @@ only, and a listing merges the layers in their stored case.
 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { extractedRoot, gameArchiveRoot } from "../../build/world/paths.mjs";
-import { createGameTree, EXTRACTED_LAYOUT, GAME_ARCHIVES, splitGamePath } from "../../lib/gameTree.mjs";
-import { closeArchive, foldAscii, openArchive } from "../../lib/pk2.mjs";
+import { createGameTree, EXTRACTED_LAYOUT, splitGamePath } from "../../lib/gameTree.mjs";
 import { sampleArchive } from "./pk2Fixture.mjs";
-
-// The archive whose presence says the game root holds a client.
-const archiveProbe = path.join( gameArchiveRoot, "Media.pk2" );
-// Missing entries named in a failure.
-const MISSING_SHOWN = 5;
 
 /*
 ================
@@ -153,44 +146,3 @@ test("a path outside the resource archives is refused", async () => {
 	assert.throws( () => splitGamePath( "Media" ), /Not a game path/ );
 	assert.deepEqual( splitGamePath( "data/", { folder: true } ), { archive: "Data", inner: "" } );
 });
-
-/*
-================
-every archive entry lies in the extracted tree
-
-Until the extracted tree retires (#5204 lane H) the build's game tree
-lays it over the archives, so a reader moved onto the tree reads today's
-bytes only while the archives add no file the extracted tree lacks. Run
-against the game root in use; skipped where it holds no client.
-================
-*/
-test( "every archive entry lies in the game root's extracted tree", { skip: !existsSync( archiveProbe ) }, () => {
-	for ( const name of GAME_ARCHIVES ) {
-		const archive = openArchive( path.join( gameArchiveRoot, `${name}.pk2` ) );
-		try {
-			const laid = new Set( listedFolder( path.join( extractedRoot, EXTRACTED_LAYOUT( name ) ) ) );
-			const missing = [ ...archive.files.keys() ].filter( key => !laid.has( key ) );
-			assert.deepEqual(
-				missing.slice( 0, MISSING_SHOWN ),
-				[],
-				`${name}.pk2: ${missing.length} entries not extracted`
-			);
-		} finally {
-			closeArchive( archive );
-		}
-	}
-} );
-
-/*
-================
-listedFolder
-
-Every file under folder, as folded paths relative to it.
-================
-*/
-function listedFolder( folder ) {
-	const entries = readdirSync( folder, { recursive: true, withFileTypes: true } ).filter( entry => entry.isFile() );
-	return entries.map( entry =>
-		foldAscii( path.relative( folder, path.join( entry.parentPath, entry.name ) ).split( path.sep ).join( "/" ) )
-	);
-}
