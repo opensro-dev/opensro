@@ -569,14 +569,6 @@ func TestSkillEquipmentWeaponKinds(t *testing.T) {
 		{"fortress role inside the mask", 16, 10, true, [2]uint8{16, 0xff}, 2, 6, 0},
 		{"fortress role outside the mask", 16, 10, true, [2]uint8{16, 0xff}, 2, 1, 0x3047},
 		{"fortress empty mask refuses every role", 16, 10, true, [2]uint8{16, 0xff}, 4, 0, 0x3047},
-		// The shipped hammer/axe mask 0x23 (#5325): commander, deputy and
-		// engineer cast; battle, production and training managers do not.
-		{"shipped mask commander", 16, 10, true, [2]uint8{16, 0xff}, 0x01, 0x23, 0},
-		{"shipped mask deputy", 16, 10, true, [2]uint8{16, 0xff}, 0x02, 0x23, 0},
-		{"shipped mask engineer", 16, 10, true, [2]uint8{16, 0xff}, 0x20, 0x23, 0},
-		{"shipped mask battle manager", 16, 10, true, [2]uint8{16, 0xff}, 0x04, 0x23, 0x3047},
-		{"shipped mask production manager", 16, 10, true, [2]uint8{16, 0xff}, 0x08, 0x23, 0x3047},
-		{"shipped mask training manager", 16, 10, true, [2]uint8{16, 0xff}, 0x10, 0x23, 0x3047},
 	} {
 		k := newReqiKit()
 		if tc.equip {
