@@ -47,6 +47,9 @@ import { closeArchive, foldAscii, openArchive, readPayload } from "./pk2.mjs";
 // The resource archives, by the name a game path starts with
 // (game_tree.GAME_ARCHIVES).
 export const GAME_ARCHIVES = Object.freeze( [ "Media", "Data", "Map", "Particles" ] );
+// The server's tables and the client's resource lists, as game folders.
+export const TEXTDATA_FOLDER = "Media/server_dep/silkroad/textdata";
+export const RESINFO_FOLDER = "Media/resinfo";
 const ARCHIVE_SUFFIX = ".pk2";
 const SEPARATOR = "/";
 const ARCHIVE_BY_FOLDED = new Map( GAME_ARCHIVES.map( name => [ foldAscii( name ), name ] ) );
@@ -173,13 +176,14 @@ createGameTree
 
 The game's files: overlays (first wins), then the archives under
 archiveRoot (<name>.pk2 for each of GAME_ARCHIVES), each opened the first
-time a path asks for it. close() releases the archives.
+time a path asks for it, or none at all when archiveRoot is null (a
+test's tree of overlay files only). close() releases the archives.
 ================
 */
 /**
  * @param {{ archiveRoot?: string | null, overlays?: Array<string | { root: string, folderOf: ( archive: string ) => string }> }} [options]
  */
-export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} ) {
+export function createGameTree( { archiveRoot = gameArchiveRoot, overlays = [] } = {} ) {
 	const tree = { archiveRoot, overlays: overlays.map( overlayOf ), archives: new Map(), digests: new Map() };
 	return {
 		exists: gamePath => noted( canonicalGamePath( gamePath ), () => treeExists( tree, gamePath ) ),
@@ -310,10 +314,13 @@ const NO_ARCHIVE = Object.freeze( { path: "<no archive root>", files: new Map() 
 function treeArchive( tree, name ) {
 	if ( !tree.archiveRoot ) return NO_ARCHIVE;
 	let archive = tree.archives.get( name );
-	if ( !archive ) {
-		archive = untracked( () => openArchive( path.join( tree.archiveRoot, `${name}${ARCHIVE_SUFFIX}` ) ) );
-		tree.archives.set( name, archive );
+	if ( archive ) {
+		return archive;
 	}
+	archive = tree.archiveRoot === null ?
+		{ path: `${name}${ARCHIVE_SUFFIX}`, files: new Map(), fd: null } :
+		untracked( () => openArchive( path.join( tree.archiveRoot, `${name}${ARCHIVE_SUFFIX}` ) ) );
+	tree.archives.set( name, archive );
 	return archive;
 }
 
@@ -412,6 +419,6 @@ closeTree
 ================
 */
 function closeTree( tree ) {
-	tree.archives.forEach( closeArchive );
+	[ ...tree.archives.values() ].filter( archive => archive.fd !== null ).forEach( closeArchive );
 	tree.archives.clear();
 }

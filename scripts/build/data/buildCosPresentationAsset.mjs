@@ -39,11 +39,11 @@ rows that can be sold have their SellPrice in a refObjId -> price sale map.
 
 ===========================================================================
 */
-import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
 const COLUMN_SERVICE = 0;
 const COLUMN_ID = 1;
@@ -72,10 +72,10 @@ buildCosPresentationAsset
 ================
 */
 export async function buildCosPresentationAsset( options = {} ) {
-	const textdataRoot = options.textdataRoot ?? retailTextdataRoot;
+	const textdataFolder = options.textdataFolder ?? TEXTDATA_FOLDER;
 	const rows = {}, speed2 = {}, sale = {};
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^characterdata.*\.txt$/i ) ) {
-		for ( const cols of readTextDataRowsSync( path.join( textdataRoot, shard ) ) ) {
+	for ( const shard of listGameTextDataShards( textdataFolder, /^characterdata.*\.txt$/i ) ) {
+		for ( const cols of readGameTextDataRows( `${textdataFolder}/${shard}` ) ) {
 			const band = Number( cols[COLUMN_TYPE_ID4] );
 			if (
 				cols[COLUMN_SERVICE]?.trim() !== "1" || cols[COLUMN_TYPE_ID1]?.trim() !== "1" ||

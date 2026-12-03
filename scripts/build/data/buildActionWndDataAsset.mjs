@@ -24,21 +24,14 @@ CPSMission at scene mount, before the mission packet owner installs.
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { readTextDataLinesSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataLines } from "../shared/textDataIo.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const actionWndDataPath = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata",
-	"actionwnddata.txt"
-);
+const actionWndDataPath = `${TEXTDATA_FOLDER}/actionwnddata.txt`;
 
 /*
 ================
@@ -49,15 +42,15 @@ pnpm task assets:step -- buildActionWndDataAsset
 ================
 */
 export function buildActionWndDataAsset() {
-	if ( !fs.existsSync( actionWndDataPath ) ) {
+	if ( !gameTextDataExists( actionWndDataPath ) ) {
 		console.warn( `[actionwnddata] source missing (${actionWndDataPath}) - skipping` );
 		return { written: false, records: 0 };
 	}
 
-	const rows = readTextDataLinesSync( actionWndDataPath );
+	const rows = readGameTextDataLines( actionWndDataPath );
 
 	const catalog = {
-		sourcePath: path.relative( gameRoot, actionWndDataPath ).replaceAll( "\\", "/" ),
+		sourcePath: actionWndDataPath,
 		format: "sro-actionwnddata",
 		version: 1,
 		rows

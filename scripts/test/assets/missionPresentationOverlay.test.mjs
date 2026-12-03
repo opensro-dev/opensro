@@ -11,11 +11,10 @@ shards, so the Qin-Shi overlay monsters the flag-on server spawns had none:
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { readCharacterRows } from "../../build/data/buildMissionPresentationAsset.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 const COL_RECOVERY = 88;
 const ROW_WIDTH = 100;
@@ -40,17 +39,15 @@ function characterRow( service, id, codename, recovery ) {
 ================
 textdataWith
 
-A scratch textdata folder holding one characterdata shard, encoded as
-the retail files are.
+The build's game tree over one characterdata shard, encoded as the
+retail files are; returns the textdata game folder.
 ================
 */
 function textdataWith( t, rows ) {
-	const dir = fs.mkdtempSync( path.join( os.tmpdir(), "mission-presentation-" ) );
-	t.after( () => fs.rmSync( dir, { recursive: true, force: true } ) );
 	// Retail textdata is UTF-16LE with a BOM and CRLF records.
 	const text = "\ufeff" + rows.map( r => r.join( "\t" ) + "\r\n" ).join( "" );
-	fs.writeFileSync( path.join( dir, "characterdata_100.txt" ), Buffer.from( text, "utf16le" ) );
-	return dir;
+	useGameFiles( t, { [`${TEXTDATA_FOLDER}/characterdata_100.txt`]: Buffer.from( text, "utf16le" ) } );
+	return TEXTDATA_FOLDER;
 }
 
 test("an overlay monster's recovery period is published beside the retail rows", t => {

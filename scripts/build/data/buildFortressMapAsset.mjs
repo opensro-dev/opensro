@@ -30,16 +30,17 @@ structures }.
 
 ===========================================================================
 */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { parseObjectStringIfo } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
-import { mapExtractedRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
 const FORMAT = "sro-fortress-map";
 const VERSION = 1;
+// The world's object placements (structureZones.mjs parseObjectStringIfo).
+const OBJECT_STRING_PATH = "Map/ObjectString.ifo";
 
 // worldmap_mapinfo.txt: ids 1000 and up are fortress and arena pages.
 const MAP_PAGE_FIRST = 1000;
@@ -220,17 +221,17 @@ export function fortressMapImageReferences( structures ) {
 readFortressMapSources
 ================
 */
-export function readFortressMapSources( textdataRoot = retailTextdataRoot ) {
+export function readFortressMapSources() {
 	const characterRows = [];
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^characterdata.*\.txt$/i ) ) {
-		characterRows.push( ...readTextDataRowsSync( path.join( textdataRoot, shard ) ) );
+	for ( const shard of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
+		characterRows.push( ...readGameTextDataRows( `${TEXTDATA_FOLDER}/${shard}` ) );
 	}
 	return {
-		mapRows: readTextDataRowsSync( path.join( textdataRoot, "worldmap_mapinfo.txt" ) ),
-		zoneRows: readTextDataRowsSync( path.join( textdataRoot, "eventzonedata.txt" ) ),
-		upgradeRows: readTextDataRowsSync( path.join( textdataRoot, "siegestructupgradedata.txt" ) ),
+		mapRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/worldmap_mapinfo.txt` ),
+		zoneRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/eventzonedata.txt` ),
+		upgradeRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/siegestructupgradedata.txt` ),
 		characterRows,
-		placements: parseObjectStringIfo( readFileSync( path.join( mapExtractedRoot, "ObjectString.ifo" ), "latin1" ) )
+		placements: parseObjectStringIfo( buildGameTree().read( OBJECT_STRING_PATH ).toString( "latin1" ) )
 	};
 }
 

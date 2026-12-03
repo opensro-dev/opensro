@@ -12,7 +12,6 @@ substitutes a runtime gid for a media-table key.
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { crossCityTeleportEnabled, loadCrossCityTeleportLinkRows } from "../shared/crossCityTeleport.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
@@ -20,19 +19,13 @@ import { janganTombTeleportEnabled, loadJanganTombTeleportLinkRows } from "../sh
 import { loadMuhanTeleportDataRows, loadMuhanTeleportLinkRows, muhanEnabled } from "../shared/muhan.mjs";
 import { loadQinShiTombTeleportLinkRows, qinshiTombEnabled } from "../shared/qinshiTomb.mjs";
 import { closedSkytempleIds, skytempleEnabled } from "../shared/skytemple.mjs";
-import { readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const textDataRoot = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata"
-);
-const teleportDataPath = path.join( textDataRoot, "teleportdata.txt" );
-const teleportLinkPath = path.join( textDataRoot, "teleportlink.txt" );
-const teleportBuildingPath = path.join( textDataRoot, "teleportbuilding.txt" );
+const teleportDataPath = `${TEXTDATA_FOLDER}/teleportdata.txt`;
+const teleportLinkPath = `${TEXTDATA_FOLDER}/teleportlink.txt`;
+const teleportBuildingPath = `${TEXTDATA_FOLDER}/teleportbuilding.txt`;
 
 /*
 ================
@@ -40,7 +33,7 @@ readRows
 ================
 */
 function readRows( filePath ) {
-	return readTextDataLinesSync( filePath ).map( ( line ) => splitTextDataRow( line.trim() ) );
+	return readGameTextDataLines( filePath ).map( ( line ) => splitTextDataRow( line.trim() ) );
 }
 
 /*
@@ -74,9 +67,9 @@ buildTeleportDataAsset
 */
 export function buildTeleportDataAsset() {
 	if (
-		!fs.existsSync( teleportDataPath ) ||
-		!fs.existsSync( teleportLinkPath ) ||
-		!fs.existsSync( teleportBuildingPath )
+		!gameTextDataExists( teleportDataPath ) ||
+		!gameTextDataExists( teleportLinkPath ) ||
+		!gameTextDataExists( teleportBuildingPath )
 	) {
 		console.warn( "[teleportdata] source table missing - skipping" );
 		return { written: false, teleportRows: 0, linkRows: 0 };
@@ -157,9 +150,9 @@ export function buildTeleportDataAsset() {
 		}) );
 	const catalog = {
 		sourcePaths: [
-			path.relative( gameRoot, teleportDataPath ).replaceAll( "\\", "/" ),
-			path.relative( gameRoot, teleportLinkPath ).replaceAll( "\\", "/" ),
-			path.relative( gameRoot, teleportBuildingPath ).replaceAll( "\\", "/" )
+			teleportDataPath,
+			teleportLinkPath,
+			teleportBuildingPath
 		],
 		format: "sro-teleportdata",
 		version: 1,
