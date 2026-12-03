@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-stampReads.test.mjs - a lane keys what it took from the variant stamp, not the stamp
+stampReads.test.mjs - a lane keys what it took from the variant's records, not the files
 
 The variant stamp holds the variant code digest and every setting's
 answer beside the arguments the build ran with. Three readers loaded it
@@ -14,9 +14,10 @@ Now:
   trees stayed as they were, and a code move in the stamp does not;
 - the archive root is resolved untracked: game reads are keyed by entry
   bytes through the build's tree, so a different root already misses;
-- the overlay's producer generation is its content index, falling back
-  to the stamp only while there is none, and moving once, never latching,
-  when the first finished index appears.
+- the overlay's producer generation is its content index's root (no
+  directory times), falling back to the stamp only while there is none,
+  and moving once, never latching, when the first finished index
+  appears; a re-settle of the same bytes keeps it.
 
 ===========================================================================
 */
@@ -26,9 +27,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { discoveredName, namedRead, STAMP_ROOT } from "../../build/graph/action.mjs";
+import { discoveredName, namedRead, VARIANT_ROOT } from "../../build/graph/action.mjs";
 import { readDigest } from "../../build/graph/readDigests.mjs";
-import { STAMP_READ, trackReads } from "../../build/graph/reads.mjs";
+import { VARIANT_READ, trackReads } from "../../build/graph/reads.mjs";
 import { stampedVsroRoot } from "../../build/shared/laterClientRoot.mjs";
 import { createLaneMemo } from "../../build/shared/laneMemo.mjs";
 import { abandonPublication, beginPublication, claimPublicPaths } from "../../build/shared/publicationLedger.mjs";
@@ -48,6 +49,14 @@ const OUTPUT = "/assets/stamp-reads-test/out.json";
 const STATE = ".state";
 const STAMP = "variant-stamp.json";
 const LEDGER = "variant-content";
+// The producer's committed index (variant_settle.py, state_document).
+const INDEX_FORMAT = "sro-variant-content-index";
+const INDEX_VERSION = 2;
+// Two content roots, and two directory time sets one settle could record.
+const CONTENT_1 = "1".repeat( 64 );
+const CONTENT_2 = "2".repeat( 64 );
+const TIMES_EARLY = { "Media_extracted": "1000" };
+const TIMES_LATE = { "Media_extracted": "2000" };
 
 /*
 ================
@@ -73,7 +82,11 @@ async function variantFixture( t ) {
 			path.join( state, STAMP ),
 			JSON.stringify( { format: STAMP_FORMAT, version: 1, inputs: { code, arguments: { vsro, native } } } )
 		);
-	const index = text => writeFile( path.join( state, LEDGER, "index.json" ), text );
+	const index = ( root, directories = TIMES_EARLY ) =>
+		writeFile(
+			path.join( state, LEDGER, "index.json" ),
+			JSON.stringify( { format: INDEX_FORMAT, version: INDEX_VERSION, index: { root, directories, groups: {} } } )
+		);
 	beginPublication( "stamp-reads-test", { complete: false } );
 	t.after( async () => {
 		abandonPublication();
@@ -117,21 +130,24 @@ test("a lane reruns when the stamp names another later client, and not for a cod
 	await f.memo().lane( "world", { seeds: f.seeds }, laneReadingStamp( f.variant, counter ) );
 	assert.equal( counter.runs, 2, "naming another later client reruns the lane" );
 	assert.equal( counter.later, LATER_Y );
-	assert.match( f.logs.findLast( line => line.includes( ": runs (" ) ), /stamp:.*\|vsro changed/ );
+	assert.match( f.logs.findLast( line => line.includes( ": runs (" ) ), /variant:.*\|argument:vsro changed/ );
 });
 
 test("the stamp read names the variant and the argument; the stamp file is no read", async t => {
 	const f = await variantFixture( t );
 	await f.stamp();
 	const { reads, opaque } = await trackReads( async () => stampedVsroRoot( f.variant ), { complete: true } );
-	const read = `${STAMP_READ}${path.resolve( f.variant )}|vsro`;
+	const read = `${VARIANT_READ}${path.resolve( f.variant )}|argument:vsro`;
 	assert.deepEqual( [ ...reads ], [ read ] );
 	assert.equal( opaque, undefined );
 	const before = await readDigest( read );
 	await f.stamp( { vsro: LATER_Y } );
 	assert.notEqual( await readDigest( read ), before );
-	assert.deepEqual( discoveredName( { discoverRoots: {} }, read ), [ STAMP_ROOT, read.slice( STAMP_READ.length ) ] );
-	assert.equal( namedRead( STAMP_ROOT, read.slice( STAMP_READ.length ) ), read );
+	assert.deepEqual( discoveredName( { discoverRoots: {} }, read ), [
+		VARIANT_ROOT,
+		read.slice( VARIANT_READ.length )
+	] );
+	assert.equal( namedRead( VARIANT_ROOT, read.slice( VARIANT_READ.length ) ), read );
 });
 
 test("the archive root is resolved untracked: the stamp keys nothing", async t => {
@@ -151,14 +167,61 @@ test("the producer generation follows the content index, and the stamp only whil
 	await f.stamp( { code: CODE_B } );
 	assert.notEqual( variantContentGeneration( f.variant ), fromStamp, "without an index the stamp is the generation" );
 
-	await f.index( '{"groups":1}' );
+	await f.index( CONTENT_1 );
 	const fromIndex = variantContentGeneration( f.variant );
 	assert.notEqual( fromIndex, fromStamp, "the first finished index moves the generation once" );
 	await f.stamp( { code: CODE_A } );
 	assert.equal( variantContentGeneration( f.variant ), fromIndex, "a code move with the same content keeps it" );
-	await f.index( '{"groups":2}' );
+	await f.index( CONTENT_1, TIMES_LATE );
+	assert.equal(
+		variantContentGeneration( f.variant ),
+		fromIndex,
+		"a settle that moved only directory times keeps it"
+	);
+	await f.index( CONTENT_2 );
 	assert.notEqual( variantContentGeneration( f.variant ), fromIndex, "new content moves it" );
 
 	await writeFile( path.join( f.state, LEDGER, "pending.json" ), "{}" );
 	assert.match( variantContentGeneration( f.variant ), /^stamp:/, "an unfinished commit falls back to the stamp" );
+});
+
+/*
+================
+laneReadingGeneration
+
+A lane that binds to the overlay's producer generation, as the region
+ledger does, and claims its output.
+================
+*/
+function laneReadingGeneration( variant, counter ) {
+	return async () => {
+		counter.runs++;
+		const generation = variantContentGeneration( variant );
+		claimPublicPaths( [ OUTPUT ] );
+		return { generation };
+	};
+}
+
+test("a lane bound to the generation replays across a re-settle of the same bytes", async t => {
+	const f = await variantFixture( t );
+	const counter = { runs: 0 };
+	await f.stamp( { code: CODE_A } );
+	await f.index( CONTENT_1, TIMES_EARLY );
+	const first = f.memo();
+	await first.lane( "world", { seeds: f.seeds }, laneReadingGeneration( f.variant, counter ) );
+	await first.commit();
+
+	// The next release: new variant code, the steps rerun to the same bytes,
+	// the settle records new directory times.
+	await f.stamp( { code: CODE_B } );
+	await f.index( CONTENT_1, TIMES_LATE );
+	const settled = f.memo();
+	await settled.lane( "world", { seeds: f.seeds }, laneReadingGeneration( f.variant, counter ) );
+	await settled.commit();
+	assert.equal( counter.runs, 1 );
+
+	await f.index( CONTENT_2, TIMES_LATE );
+	await f.memo().lane( "world", { seeds: f.seeds }, laneReadingGeneration( f.variant, counter ) );
+	assert.equal( counter.runs, 2, "new content reruns it" );
+	assert.match( f.logs.findLast( line => line.includes( ": runs (" ) ), /variant:.*\|generation changed/ );
 });

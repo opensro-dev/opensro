@@ -33,7 +33,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { stateRootOf } from "../../lib/stateLayout.mjs";
-import { noteStampRead, untracked } from "../graph/reads.mjs";
+import { noteVariantRead, untracked } from "../graph/reads.mjs";
 
 const run = promisify( execFile );
 // The variant build's records in the state beside the tree it describes
@@ -47,13 +47,17 @@ const VARIANT_INDEX_FORMAT = "sro-variant-content-index";
 const VARIANT_LEDGER_VERSION = 2;
 const VARIANT_STAMP = "variant-stamp.json";
 export const VARIANT_STAMP_FORMAT = "sro-variant-stamp";
-// Between the variant and the argument name of a stamp read
-// (reads.mjs STAMP_READ): no Windows or POSIX path a build uses holds it.
-export const STAMP_ARGUMENT_SEPARATOR = "|";
+// Between the variant and the question of a variant record read
+// (reads.mjs VARIANT_READ): no Windows or POSIX path a build uses holds it.
+export const VARIANT_QUESTION_SEPARATOR = "|";
+// The questions a variant record read asks (variantAnswer): one argument
+// of the build ("argument:vsro"), or its content generation.
+const ARGUMENT_QUESTION = "argument:";
+const GENERATION_QUESTION = "generation";
 // The content generation of a tree no producer has finished.
 export const ABSENT_GENERATION = "absent";
 // What a generation was taken from: the producer's content index, or its
-// stamp while it has none (variantContentGeneration).
+// stamp while it has none (contentGeneration).
 const INDEX_GENERATION = "index:";
 const STAMP_GENERATION = "stamp:";
 const GIT_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -306,52 +310,112 @@ stampArgumentValue
 
 One argument the variant build was run with (variant_stamp.py
 inputs.arguments), trimmed; "" when there is no stamp or it names none.
-Notes no read: stampedArgument does, readDigests.mjs digests by this.
 ================
 */
-export function stampArgumentValue( variant, name ) {
+function stampArgumentValue( variant, name ) {
 	const value = readVariantStamp( variant )?.inputs?.arguments?.[name];
 	return typeof value === "string" ? value.trim() : "";
 }
 
 /*
 ================
+variantAnswer
+
+What the variant build at variant answers to one question: an argument
+it ran with ("argument:vsro"), or its content generation. Untracked and
+noting nothing: the reads that depend on it note the question
+(noteVariant), and readDigests.mjs digests the answer, never the files.
+================
+*/
+export function variantAnswer( variant, question ) {
+	if ( question === GENERATION_QUESTION ) return untracked( () => contentGeneration( variant ) );
+	if ( question.startsWith( ARGUMENT_QUESTION ) ) {
+		return stampArgumentValue( variant, question.slice( ARGUMENT_QUESTION.length ) );
+	}
+	throw Error( `no variant record answers ${question}` );
+}
+
+/*
+================
+noteVariant
+
+variantAnswer, as a read of every enclosing scope keyed by the answer.
+================
+*/
+function noteVariant( variant, question ) {
+	const answer = variantAnswer( variant, question );
+	noteVariantRead( `${path.resolve( variant )}${VARIANT_QUESTION_SEPARATOR}${question}` );
+	return answer;
+}
+
+/*
+================
 stampedArgument
 
-stampArgumentValue, as a read of every enclosing scope keyed by the
-value: a step that took the later client from the stamp reruns when the
-stamp names another, though neither tree moved.
+One argument of the variant build, keyed by its value: a step that took
+the later client from the stamp reruns when the stamp names another,
+though neither tree moved, and never for the rest of the stamp.
 ================
 */
 export function stampedArgument( variant, name ) {
-	const value = stampArgumentValue( variant, name );
-	noteStampRead( `${path.resolve( variant )}${STAMP_ARGUMENT_SEPARATOR}${name}` );
-	return value;
+	return noteVariant( variant, ARGUMENT_QUESTION + name );
 }
 
 /*
 ================
 variantContentGeneration
 
-What the variant build at variant last laid, as one string: the digest
-of the content index its producer committed (variant_settle.py, one
-digest per folder of every file's size and sha256), so it moves with
-what the tree holds and not with the producer's code or settings. A
-commit the producer did not finish (its pending marker) or a build with
-no index falls back to the stamp's digest, and no stamp is
-ABSENT_GENERATION. The kinds carry a prefix, so the first finished
-index after a fallback moves the generation once instead of latching.
-Its reads are tracked on purpose: they are the generation.
+What the variant build at variant last laid (contentGeneration), keyed
+by that answer: a settle that only moved directory times, or a variant
+code move that laid the same bytes, keeps it.
 ================
 */
 export function variantContentGeneration( variant ) {
+	return noteVariant( variant, GENERATION_QUESTION );
+}
+
+/*
+================
+contentGeneration
+
+The content digest the producer's committed index carries (its "root":
+variant_settle.py root_digest over each folder's file count and content
+digest, no times), so it moves with what the tree holds and not with the
+producer's code, its settings or a directory's time. A commit the
+producer did not finish (its pending marker), or an index without a
+root, falls back to the stamp's digest, and no stamp is
+ABSENT_GENERATION. The kinds carry a prefix, so the first finished index
+after a fallback moves the generation once instead of latching.
+================
+*/
+function contentGeneration( variant ) {
 	const ledger = path.join( stateRootOf( variant ), VARIANT_LEDGER_FOLDER );
-	const index = readOrNull( path.join( ledger, VARIANT_INDEX ) );
-	if ( index !== null && !existsSync( path.join( ledger, VARIANT_PENDING ) ) ) {
-		return INDEX_GENERATION + sha256Hex( index );
-	}
+	const root = indexRoot( path.join( ledger, VARIANT_INDEX ) );
+	if ( root && !existsSync( path.join( ledger, VARIANT_PENDING ) ) ) return INDEX_GENERATION + root;
 	const stamp = readOrNull( variantStampPath( variant ) );
 	return stamp === null ? ABSENT_GENERATION : STAMP_GENERATION + sha256Hex( stamp );
+}
+
+/*
+================
+indexRoot
+
+The content root of a committed index of this module's format, or ""
+for none, another format or an unreadable one.
+================
+*/
+function indexRoot( file ) {
+	const bytes = readOrNull( file );
+	if ( bytes === null ) return "";
+	let document;
+	try {
+		document = JSON.parse( bytes.toString( "utf8" ) );
+	} catch {
+		return "";
+	}
+	if ( document?.format !== VARIANT_INDEX_FORMAT || document.version !== VARIANT_LEDGER_VERSION ) return "";
+	const root = document.index?.root;
+	return typeof root === "string" ? root : "";
 }
 
 /*
@@ -516,6 +580,8 @@ export async function publishedTreeLines( root, { ledgerRoot, assetsRoot } ) {
 	};
 	await folder( root.label, root.absolutePath );
 	await folder( `${root.label}/assets`, assetsRoot );
+	// An absent assets folder lists nothing.
+	/** @type {import("node:fs").Dirent[]} */
 	const entries = await readdir( assetsRoot, { withFileTypes: true } ).catch( () => [] );
 	for ( const entry of entries.filter( e => e.isDirectory() ).sort( ( a, b ) => a.name < b.name ? -1 : 1 ) ) {
 		await folder( `${root.label}/assets/${entry.name}`, path.join( assetsRoot, entry.name ) );

@@ -22,8 +22,8 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { MISSING_DIGEST } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ, LISTED, SETTING_READ, STAMP_READ, TOOLCHAIN_READ } from "./reads.mjs";
-import { STAMP_ARGUMENT_SEPARATOR, stampArgumentValue } from "../shared/treeIdentity.mjs";
+import { GAME_READ, LISTED, SETTING_READ, VARIANT_READ, TOOLCHAIN_READ } from "./reads.mjs";
+import { VARIANT_QUESTION_SEPARATOR, variantAnswer } from "../shared/treeIdentity.mjs";
 import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { readAnswer } from "../../lib/buildSettings.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
@@ -43,13 +43,13 @@ The digest of one recorded read: a listing's sorted names, a file's
 sha256 (through hashCache, fileHashCache.mjs), DIRECTORY_DIGEST for a
 directory probed, MISSING_DIGEST for an absent path, for a game read
 what the build's game tree holds under its name, and for the other named
-reads (a setting, the toolchain, a stamp argument) what they answer now.
+reads (a setting, the toolchain, a variant record) what they answer now.
 ================
 */
 export async function readDigest( entry, hashCache ) {
 	if ( entry.startsWith( SETTING_READ ) ) return settingReadDigest( entry.slice( SETTING_READ.length ) );
 	if ( entry.startsWith( TOOLCHAIN_READ ) ) return toolchainReadDigest( entry.slice( TOOLCHAIN_READ.length ) );
-	if ( entry.startsWith( STAMP_READ ) ) return stampReadDigest( entry.slice( STAMP_READ.length ) );
+	if ( entry.startsWith( VARIANT_READ ) ) return variantReadDigest( entry.slice( VARIANT_READ.length ) );
 	if ( entry.startsWith( GAME_READ ) ) {
 		return gameReadDigest(
 			entry.slice( GAME_READ.length ),
@@ -87,16 +87,17 @@ export async function toolchainReadDigest( modules, probe = pythonToolchain ) {
 
 /*
 ================
-stampReadDigest
+variantReadDigest
 
-What a stamp read ("<variant>|vsro") keys by: that argument's value in
-the variant's stamp now, "" for a stamp that is gone or names none, so
-naming another tree misses while both trees stay as they were.
+What a variant record read ("<variant>|argument:vsro") keys by: the
+answer the variant's records give now (treeIdentity.mjs variantAnswer),
+so a stamp naming another client misses while both trees stay as they
+were, and a settle that only moved directory times does not.
 ================
 */
-export function stampReadDigest( read ) {
-	const cut = read.lastIndexOf( STAMP_ARGUMENT_SEPARATOR );
-	const value = stampArgumentValue( read.slice( 0, cut ), read.slice( cut + 1 ) );
+export function variantReadDigest( read ) {
+	const cut = read.lastIndexOf( VARIANT_QUESTION_SEPARATOR );
+	const value = variantAnswer( read.slice( 0, cut ), read.slice( cut + 1 ) );
 	return createHash( "sha256" ).update( value ).digest( "hex" );
 }
 
