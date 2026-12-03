@@ -853,6 +853,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window": {
+					"reads": 1,
+					"writes": 0
+				},
 				"step": {
 					"reads": 39,
 					"writes": 52
@@ -1833,6 +1837,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window#anon3": {
+					"reads": 1,
+					"writes": 0
+				},
 				"stallNetworkWindow": {
 					"reads": 2,
 					"writes": 0
@@ -2098,7 +2106,7 @@
 					"writes": 1
 				},
 				"panel:COS inventory": {
-					"reads": 13,
+					"reads": 14,
 					"writes": 3
 				},
 				"panel:Shop": {
@@ -6835,6 +6843,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window": {
+					"reads": 0,
+					"writes": 1
+				},
 				"stallNetworkWindow": {
 					"reads": 0,
 					"writes": 1
@@ -7001,6 +7013,10 @@
 				},
 				"stall": {
 					"reads": 2,
+					"writes": 0
+				},
+				"stallNetworkV1696Window": {
+					"reads": 1,
 					"writes": 0
 				},
 				"stallNetworkWindow": {

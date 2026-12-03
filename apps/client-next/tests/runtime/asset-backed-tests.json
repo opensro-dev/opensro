@@ -239,6 +239,7 @@
 		"v1696-player-gauge.test.mjs",
 		"v1696-target-window.test.mjs",
 		"v1696-under-menu-bar-ui.test.mjs",
+		"v1696-windows-ui.test.mjs",
 		"weapon-switch-ui.test.mjs",
 		"weather-publication.test.mjs",
 		"window-fit.test.mjs",

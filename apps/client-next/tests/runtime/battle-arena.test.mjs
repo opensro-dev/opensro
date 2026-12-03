@@ -605,11 +605,22 @@ test("the score HUD: digits beside the team marks under the minimap; the rank li
 	const colon = ops.find( op => op.kind === "image" && op.path.endsWith( "gil_small_count.png" ) );
 	assert.deepEqual( colon.rect, [ 1024 - 262 + 119, 258 - 2, 12, 24 ] );
 	assert.ok( images( ops ).includes( "gil_list_frame.png" ) );
+	const later = battleArenaHudOps( { screenWidth: 1024, state: hud.state(), v1696: true } );
+	const strip = later.find( op =>
+		op.kind === "image" && op.path.endsWith( "gil_list_frame.png" ) && op.rect[1] === 288 + 145
+	);
+	assert.deepEqual( strip?.rect, [ 1024 - 262, 288 + 145, 252, 32 ] );
+	assert.deepEqual( later.filter( op => op !== strip ), ops );
 	// Team 1 draws the red dragon in its rank row (58308B).
 	assert.deepEqual( images( ops ).slice( -2 ), [ "gil_red_dregon.png", "gil_blue_tiger.png" ] );
 	hud.reconcile( feed( arena.ARENA_RULE_FLAG ) );
 	assert.ok(
 		!images( battleArenaHudOps( { screenWidth: 1024, state: hud.state() } ) ).includes( "gil_list_frame.png" )
+	);
+	assert.ok(
+		!images( battleArenaHudOps( { screenWidth: 1024, state: hud.state(), v1696: true } ) ).includes(
+			"gil_list_frame.png"
+		)
 	);
 	hud.reconcile( null );
 	assert.deepEqual( battleArenaHudOps( { screenWidth: 1024, state: hud.state() } ), [] );

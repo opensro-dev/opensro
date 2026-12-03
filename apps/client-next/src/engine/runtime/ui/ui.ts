@@ -285,6 +285,8 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
+import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/stall-network-v1696";
+import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
@@ -530,6 +532,8 @@ import { createExchangeHud } from "./hud/exchange-hud";
 import {
 	createStallHud,
 	stallNetworkOrder,
+	stallListingLevel,
+	stallNetworkCombos,
 	stallPriceDigits,
 	stallPriceLimit,
 	stallPromptCommand,
@@ -537,10 +541,7 @@ import {
 	STALL_CELL_INSET,
 	STALL_CELL_PITCH_X,
 	STALL_CELL_PITCH_Y,
-	STALL_COMBO_DEGREE,
-	STALL_COMBO_LARGE,
 	STALL_COMBO_ROWS,
-	STALL_COMBO_MEDIUM,
 	STALL_CHAT_LIMIT,
 	STALL_PROMPT_SIZE,
 	STALL_TEXT_LIMIT,
@@ -551,7 +552,14 @@ import {
 	type StallPrompt
 } from "./hud/stall-hud";
 import { createStallNetworkCategories } from "./hud/stall-network-categories";
-import { STALL_CHAT_CHANNEL, STALL_SLOTS, type StallListing } from "@/engine/foundation/gameplay/stall";
+import {
+	STALL_CHAT_CHANNEL,
+	STALL_NETWORK_PAGE_ROWS,
+	STALL_SLOTS,
+	type StallListing,
+	type StallOffer,
+	type StallState
+} from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
@@ -2048,6 +2056,7 @@ export function createUi( ports: UiPorts ) {
 		stallCategories = createStallNetworkCategories( assets, base );
 	// Port-only, not native (v1.696 interface, #5118): one skin owner.
 	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } ), interfaceSkin = skin;
+	const stallNetworkV1696 = createStallNetworkV1696Views();
 	// Port-only, not native (v1.696 interface, #5118): the later party summon
 	// window's view owner; nothing is built while its layout is away.
 	const partySummonV1696 = createPartySummonV1696Views();
@@ -11900,7 +11909,8 @@ export function createUi( ports: UiPorts ) {
 			// The skin under its own name: the skin window's state shadows
 			// `skin` inside the step's frame scope.
 			const interfaceSkin = skin;
-			if ( v1696Resources.step( interfaceSkin.v1696() ) ) dirty = true;
+			const v1696Ui = interfaceSkin.v1696();
+			if ( v1696Resources.step( v1696Ui ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -14684,7 +14694,12 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3910): the score window, and the rank window
 				// unless the rule is Flag, while an arena match stands.
 				if ( hudData && phase === "world" ) {
-					paintArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+					// Port-only, not native (v1.696 interface, #5118): the later rank includes one empty strip.
+					paintArenaOps( battleArenaHudOps( {
+						screenWidth: w,
+						state: battleArena.state(),
+						v1696: v1696Ui
+					} ) );
 				}
 				if ( panel === "Collection Book" && hudData ) {
 					const admission = beginWindow();
@@ -20786,8 +20801,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					const ox = px + 12,
 						oy = py + 66,
-						page = hudData
-							.windows[
+						// Port-only, not native (v1.696 interface, #5118): restyle the info tab alone.
+						page = (cosTab === 0 ? v1696Resources.window( "ifcosinfo" ) : null) ??
+							hudData.windows[
 								cosTab === 1 && !training ? "ifcosinventory" : cosTab !== 0 ? "ifcossetup" : "ifcosinfo"
 							]!;
 					// CIFCOSInfo_SetCompanion (6A69F0) shows each block by record
@@ -21563,7 +21579,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const boxes = gachaSelectNow();
 					if ( !boxes || !game ) return;
 					const root = gachaSelectRoot(),
-						layout = gachaSelectLayout(),
+						// Port-only, not native (v1.696 interface, #5118): use the later select layout when available.
+						layout = v1696Resources.window( "ifghachaselectwnd" ) ?? gachaSelectLayout(),
 						select = gachaHud.selectState(),
 						admission = beginWindow(),
 						[px, py] = windowOrigin( "Magic Pang", [
@@ -22168,6 +22185,89 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				stallWindow();
 				/*
 				================
+				stallNetworkV1696Window
+
+				Port-only, not native (v1.696 interface, #5118): draw the later network layout.
+				================
+				*/
+				function stallNetworkV1696Window( state: StallState, later: ResLayout ) {
+					const network = state.network, draft = stallHud.network(), roots = stallCategories.roots();
+					const large = roots?.[draft.large], medium = large?.children[draft.medium];
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
+					const rows = order.slice( 0, STALL_NETWORK_PAGE_ROWS ).map( index => {
+						const row = network.rows[index]!, price = moneyPresentation( String( row.price ) );
+						return {
+							index,
+							number: String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 ),
+							level: String( stallListingLevel( row ) || "" ),
+							name: row.item.name ?? "",
+							quantity: String( row.quantity ),
+							price: price.text,
+							color: price.color,
+							selected: draft.row === index
+						};
+					} );
+					// The window's size is its CNIFMainFrame root (stallnetwork.2dt 150, 662x561).
+					const admission = beginWindow(), [, , width, height] = later.root.rect;
+					const [px, py] = windowOrigin( "Stall network", [
+						Math.max( 0, (w - width) / 2 ),
+						Math.max( 0, (h - height) / 2 ),
+						width,
+						height
+					] );
+					blocks.push( [ px, py, width, height ] );
+					const places = stallNetworkV1696.view( later ).draw( drawFrame, {
+						x: px,
+						y: py,
+						copy: hudCopy,
+						rows,
+						pages: network.pages,
+						gold: moneyPresentation( String( game?.progression?.gold ?? 0 ) ).text,
+						searchDisabled: !medium || !stallHud.searchReady( uiNow ),
+						buyDisabled: draft.row < 0 || network.buying !== null
+					} );
+					closeButton( px + width - 19, py + 2, "stall-net-close" );
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
+					combos.forEach( ( combo, i ) => {
+						comboBox(
+							places.combos[i]!,
+							"stall-net-combo:" + combo.id,
+							hudCopy( STALL_V1696_COMBO_LABELS[i]! ),
+							combo.value,
+							combo.disabled
+						);
+					} );
+					rows.forEach( ( row, i ) => {
+						const item = network.rows[row.index]!.item, r = places.icons[i]!, icon = iconPath( item.icon );
+						if ( icon ) {
+							image( r, icon );
+							itemEffects( "stall-net-item:" + row.index, item, r );
+							itemCount( item, r );
+						}
+						controls.push( {
+							id: "stall-net-item:" + row.index,
+							label: item.name ?? "",
+							rect: r,
+							kind: "button"
+						} );
+					} );
+					if ( network.pages > 0 ) {
+						pageManager( places.page, 0, 0, network.page, network.pages, "stall-net-page:" );
+					}
+					const open = combos.findIndex( combo => combo.id === draft.combo && !combo.disabled );
+					if ( open >= 0 ) {
+						stallComboRange = comboPopupList( {
+							anchor: places.combos[open]!,
+							entries: combos[open]!.entries,
+							rows: STALL_COMBO_ROWS,
+							first: draft.comboFirst,
+							prefix: "stall-net"
+						} );
+					}
+					endWindow( admission, "service:Stall network" );
+				}
+				/*
+				================
 				stallNetworkWindow
 
 				CIFStallNetwork (ginterface GDR_STALL_NETWORK, resinfo\ifstallnetwork
@@ -22183,6 +22283,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page = hudData?.windows.ifstallnetwork,
 						cell = hudData?.windows.ifstallnetworkslot;
 					if ( !state?.network.open || !root || !page || !cell ) return;
+					// Port-only, not native (v1.696 interface, #5118): draw the later stall network when loaded.
+					const later = v1696Resources.resUiWindow( "stallnetwork" );
+					if ( later ) {
+						stallNetworkV1696Window( state, later );
+						return;
+					}
 					const network = state.network,
 						draft = stallHud.network(),
 						roots = stallCategories.roots(),
@@ -22196,13 +22302,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							root.rect[3]
 						] ),
 						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!,
-						level = ( row: StallListing ) => {
-							const fields = row.item.tooltip?.fields;
-							return fields?.reqLevelType1 === 1 ? fields.requiredLevel ?? 0 : 0;
-						};
+						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!;
 					nativeFrame( root, px, py, hudCopy( root.text ), "stall-net-close" );
-					const rowIds = Array.from( { length: 15 }, ( _, i ) => 100 + i );
+					const rowIds = Array.from( { length: STALL_NETWORK_PAGE_ROWS }, ( _, i ) => 100 + i );
 					nativePage( page, px, py, [
 						41,
 						42,
@@ -22228,30 +22330,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( const id of [ 44, 45, 46, 47, 52, 53 ] ) {
 						authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
 					}
-					const choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" );
-					const combos = [
-						{
-							id: STALL_COMBO_LARGE,
-							entries: (roots ?? []).map( row => hudCopy( row.label ) ),
-							value: large ? hudCopy( large.label ) : choose,
-							disabled: !roots
-						},
-						{
-							id: STALL_COMBO_MEDIUM,
-							entries: (large?.children ?? []).map( row => hudCopy( row.label ) ),
-							value: medium ? hudCopy( medium.label ) : choose,
-							disabled: !large
-						},
-						{
-							id: STALL_COMBO_DEGREE,
-							entries: [
-								hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-								...Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) )
-							],
-							value: draft.degree ? String( draft.degree ) : hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-							disabled: !medium?.degrees
-						}
-					];
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
 					for ( const combo of combos ) {
 						comboBox(
 							authoredRect( at( combo.id ), px, py ),
@@ -22284,7 +22363,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// StallSearchResult section, after the Create section's result
 					// tile (BG_01), so it paints over that tile like the buttons.
 					nativePage( { [at( 65 ).name]: at( 65 ) }, px, py );
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( level ) );
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
 					for ( let i = 0; i < rowIds.length; i++ ) {
 						const index = order[i], row = index === undefined ? undefined : network.rows[index];
 						const [ox, oy] = authoredRect( at( rowIds[i]! ), px, py );
@@ -22296,10 +22375,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							itemEffects( "stall-net-item:" + index, row.item, r );
 							itemCount( row.item, r );
 						}
-						authoredText( part( 11 ), ox, oy, String( network.page * 15 + index + 1 ) );
+						authoredText(
+							part( 11 ),
+							ox,
+							oy,
+							String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 )
+						);
 						authoredText( part( 13 ), ox, oy, row.item.name ?? "" );
 						authoredText( part( 14 ), ox, oy, String( row.quantity ) );
-						authoredText( part( 15 ), ox, oy, String( level( row ) || "" ) );
+						authoredText( part( 15 ), ox, oy, String( stallListingLevel( row ) || "" ) );
 						// 5AF9B0: the price grouped by thousands in UI_GetMoneyAmountColor's tier.
 						const price = moneyPresentation( String( row.price ) );
 						authoredText( { ...part( 16 ), color: price.color }, ox, oy, price.text );
@@ -26171,7 +26255,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						authoredText( node, mx, my, hudCopy( node.text ) );
 					}
 				} else {
-					const row = hud.data()!.windows.ifitemmallconfirmslot!;
+					// Port-only, not native (v1.696 interface, #5118): use the later price row.
+					const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
+						hud.data()!.windows.ifitemmallconfirmslot!;
 					// 6BD2FD supplies L"%d" to the currency-row editor. Inventory's grouped,
 					// threshold-colored money control is a different native presentation.
 					// One row per price (merchantPriceRows): "Price" heads the first.
@@ -28549,6 +28635,38 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					76
 				);
 			}
+			/*
+			================
+			stallNetworkBuyV1696Box
+
+			Port-only, not native (v1.696 interface, #5118): draw the later purchase box.
+			================
+			*/
+			function stallNetworkBuyV1696Box(
+				later: ResLayout,
+				offer: StallOffer | StallListing | undefined,
+				buyDisabled: boolean
+			) {
+				// Centred at its root's size (nifstallnetworkmsgbox.2dt 300, 454x192).
+				const [, , width, height] = later.root.rect;
+				const x = Math.floor( (w - width) / 2 ), y = Math.floor( (h - height) / 2 );
+				const price = moneyPresentation( String( offer?.price ?? 0 ) );
+				const r = stallNetworkV1696.buy( later ).draw( drawFrame, {
+					x,
+					y,
+					copy: hudCopy,
+					buyDisabled,
+					name: offer?.item.name ?? "",
+					quantity: String( offer?.quantity ?? 0 ),
+					price: price.text,
+					priceColor: price.color
+				} );
+				const icon = offer && iconPath( offer.item.icon );
+				if ( !icon || !offer ) return;
+				image( r, icon );
+				itemEffects( "stall-prompt-item", offer.item, r );
+				itemCount( offer.item, r );
+			}
 			const stallBox = stallHud.prompt(), stallPages = hud.data();
 			if (
 				worldVisible && game?.stall &&
@@ -28562,24 +28680,32 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						undefined;
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
-				// purchase question uses that same native construction by inference.
-				simpleMessageBox( {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: stallBox.kind === "register" ?
-						[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
-						[
-							hudCopy( "UIIT_MSG_WARENETWORK_BUY_CONFIRM" ).replace( "%s", offer?.item.name ?? "" )
-								.replace(
-									"%d",
-									String( offer?.quantity ?? 0 )
-								),
-							String( offer?.price ?? "" )
-						],
-					yes: "stall-prompt-ok",
-					no: "stall-prompt-cancel",
-					yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
-				} );
+				// Port-only, not native (v1.696 interface, #5118): use the later network purchase box.
+				const laterBuy = stallBox.kind === "network-buy" ?
+					v1696Resources.resUiWindow( "nifstallnetworkmsgbox" ) :
+					null;
+				if ( laterBuy ) {
+					stallNetworkBuyV1696Box( laterBuy, offer, stall.network.buying !== null );
+				} else {
+					// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
+					// purchase question uses that same native construction by inference.
+					simpleMessageBox( {
+						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+						lines: stallBox.kind === "register" ?
+							[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
+							[
+								hudCopy( "UIIT_MSG_WARENETWORK_BUY_CONFIRM" ).replace( "%s", offer?.item.name ?? "" )
+									.replace(
+										"%d",
+										String( offer?.quantity ?? 0 )
+									),
+								String( offer?.price ?? "" )
+							],
+						yes: "stall-prompt-ok",
+						no: "stall-prompt-cancel",
+						yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
+					} );
+				}
 			} else if (
 				worldVisible && game?.stall && stallPages &&
 				(stallBox?.kind === "title" || stallBox?.kind === "greeting" || stallBox?.kind === "price")
@@ -30595,7 +30721,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( state.selected && game.itemMall ) {
 						const page = data.windows.ifitemmallconfirmbuy!;
-						const row = data.windows.ifitemmallconfirmslot!;
+						// Port-only, not native (v1.696 interface, #5118): use the later price row.
+						const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
+							data.windows.ifitemmallconfirmslot!;
 						const currencyLayout = mallCurrencyRows( state.selected, state.quantity, state.points );
 						const currencies = currencyLayout.rows;
 						const dialogWidth = 327, height = currencyLayout.height;
@@ -30878,7 +31006,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( state.pointDialog && game.itemMall ) {
 						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-						const pointPage = data.windows.ifitemmallusepoint!;
+						// Port-only, not native (v1.696 interface, #5118): use the later point dialog.
+						const pointPage = v1696Resources.window( "ifitemmallusepoint" ) ??
+							data.windows.ifitemmallusepoint!;
 						const pointWidth = 233, pointHeight = 177;
 						const px = Math.floor( (w - pointWidth) / 2 ), py = Math.floor( (h - pointHeight) / 2 );
 						controls = drawFrame.controls = [];
