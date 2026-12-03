@@ -51,11 +51,15 @@ import (
 ================
 WarStatus
 
-Which guilds fight a running fortress war (fortress.Authority).
+Which guilds fight a running fortress war, and the disband test's
+wider any-time sets (fortress.Authority): in the war (a request or a
+fortress owned) and holding (owner or temporary holder).
 ================
 */
 type WarStatus interface {
 	GuildInWar(divisionID string, guildID int64) bool
+	GuildInFortressWar(divisionID string, guildID int64) bool
+	GuildHoldsFortress(divisionID string, guildID int64) bool
 }
 
 /*
@@ -180,6 +184,45 @@ func (r *UnionRuntime) inWar(divisionID string, guildIDs ...int64) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+GuildInWar
+
+The runtime as the membership lanes' WarStatus: a nil runtime or an
+unwired provider fights nothing.
+================
+*/
+func (r *UnionRuntime) GuildInWar(divisionID string, guildID int64) bool {
+	if r == nil {
+		return false
+	}
+	return r.inWar(divisionID, guildID)
+}
+
+/*
+================
+GuildInFortressWar
+================
+*/
+func (r *UnionRuntime) GuildInFortressWar(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildInFortressWar(divisionID, guildID)
+}
+
+/*
+================
+GuildHoldsFortress
+================
+*/
+func (r *UnionRuntime) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	if r == nil || r.wars == nil {
+		return false
+	}
+	return r.wars.GuildHoldsFortress(divisionID, guildID)
 }
 
 /*

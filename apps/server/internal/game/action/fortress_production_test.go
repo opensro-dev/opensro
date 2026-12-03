@@ -46,6 +46,9 @@ func fortressForgeFixture(t *testing.T) (*doorRuntime, int64) {
 	if err := rt.Fortresses.Restore(testDivision, d.authority.Fortresses()); err != nil {
 		t.Fatal(err)
 	}
+	// The smith and the trainer stand hired for the holder: the
+	// visible-service filter refuses their services otherwise (#5316).
+	seedFortressStaff(t, d, fortressStaffSmithBit|fortressStaffTrainerBit)
 	items := rt.deps.ItemReferences().(staticItemSource)
 	for _, row := range []struct {
 		ref      uint32

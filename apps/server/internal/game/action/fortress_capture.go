@@ -8,10 +8,12 @@ it stood with its destroyed state, and the fortress world hears it
 (the native structure state broadcast, 0x3887 subtype 0x0B). The
 last guard tower's fall starts the stone's countdown (0x0A); the fort
 stone's fall hands the fortress to the guild that dealt it the most
-damage, reinstalls every structure for that guild, sends the attackers in
+damage, drops every structure one level for that guild, sends the attackers in
 the fortress back to its gate and tells the shard (subtype 8). A war's end
-settles the holder as the occupying guild and reinstalls the structures
-again. The capture rules live in the fortress authority (capture.go).
+settles the holder as the occupying guild and settles the structures by the
+capture's outcome (kept as they stand, or at base level under a new owner).
+The settlement rules live in fortress_settle.go; the capture rules live in
+the fortress authority (capture.go).
 
 INFERENCE: the stone's damage per guild is the native _SiegeFortressStoneState
 row (AccumulateDamage); this server reads it from the stone's damage
@@ -138,6 +140,10 @@ func (rt *Runtime) settleStructureDeath(death structureDeath, nowMs int64) []sim
 		}
 	case structureKindFortStone:
 		return rt.captureFortress(death.division, record, world, rt.topStoneGuild(death.division, contributions), nowMs)
+	case structureKindBarricade:
+		rt.settleDestroyedBarricade(death.division, record, world, row, nowMs)
+	case structureKindHeadquarters:
+		rt.settleDestroyedCamp(death.division, record, world, row, nowMs)
 	}
 	return nil
 }
@@ -182,7 +188,8 @@ func (rt *Runtime) topStoneGuild(division string, contributions []simulation.Mon
 captureFortress
 
 The native fort-stone break, through the temporary owner's
-result: the guild holds the fortress, its structures stand again for it,
+result: the guild holds the fortress, its structures drop one level
+for it, its barricades, camps and siege objects are swept,
 the shard hears the conquest, and the fortress world resets: the new
 holder's side stays where it stands and hears the new fortress list,
 while every attacker (the old owner included) is sent back to the
@@ -193,7 +200,11 @@ func (rt *Runtime) captureFortress(division string, record fortress.Record, worl
 	if guild == 0 || !rt.Fortresses.Capture(division, record.ID, guild, nowMs) {
 		return nil
 	}
-	rt.Monsters.ReinstallStructures(division, world, nowMs)
+	settle := structureSettle{division: division, fortressID: record.ID, world: world, holder: guild, nowMs: nowMs}
+	rt.removeFortressBarricades(settle)
+	rt.clearFortressCamps(division, record.ID, world, nowMs)
+	rt.settleFortressStructures(settle)
+	rt.sweepFortressSiegeObjects(division, record.ID, world, true)
 	rt.forceFortressSave(division)
 	rt.pushStructureRoster(division, record.ID, world)
 	fresh, _ := rt.Fortresses.Get(division, record.ID)
@@ -201,9 +212,7 @@ func (rt *Runtime) captureFortress(division string, record fortress.Record, worl
 	for _, c := range rt.worldResidents(division, world) {
 		switch rt.captureSide(division, record, fresh, c) {
 		case captureSideDefender:
-			if rt.FortressList != nil && rt.PushCharacterFrames != nil {
-				rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(guild)}})
-			}
+			rt.pushFortressState(division, c.Name, fresh, guild)
 		case captureSideAttacker:
 			if haveGate {
 				rt.relocateCharacter(division, c, "fortress-capture-reset", func() (travelPoint, bool) { return gate, true })
@@ -297,7 +306,7 @@ func (rt *Runtime) beginFortressWar(division string) {
 finishFortressWar
 
 The native occupation restore for every fortress: the holder
-occupies it, its structures are reinstalled, and a change of hands is
+occupies it, its structures are settled, and a change of hands is
 announced. An unoccupied fortress after its war is not announced: the
 v1.150 notice names a guild.
 ================
@@ -321,15 +330,25 @@ func (rt *Runtime) finishFortressWar(division string, nowMs int64) []simulation.
 ================
 settleFortressWar
 
-One fortress's war end: the holder occupies it, the attackers' camps
-go, its structures are reinstalled, and a change of hands is announced.
+One fortress's war end, the native _SiegeFortressFinished: the
+holder occupies it, the barricades and the attackers' camps go, a
+fortress that stayed with its holder keeps its structures as they
+stand while one that changed hands starts again at base level, and a
+change of hands is announced.
 ================
 */
 func (rt *Runtime) settleFortressWar(division string, definition instance.Definition, fortressID uint32, nowMs int64) []simulation.DivisionFrames {
 	owner, changed := rt.Fortresses.FinishWar(division, fortressID)
 	world := instance.Pack(definition.ID, portalWorldLayer)
+	settle := structureSettle{division: division, fortressID: fortressID, world: world, holder: owner, nowMs: nowMs, base: true}
+	rt.removeFortressBarricades(settle)
 	rt.clearFortressCamps(division, fortressID, world, nowMs)
-	rt.Monsters.ReinstallStructures(division, world, nowMs)
+	if changed {
+		rt.settleFortressStructures(settle)
+		rt.sweepFortressSiegeObjects(division, fortressID, world, true)
+	} else {
+		rt.sweepFortressSiegeObjects(division, fortressID, world, false)
+	}
 	rt.forceFortressSave(division)
 	if changed && owner != 0 {
 		return rt.conquestFrames(division, fortressID, owner)

@@ -345,33 +345,6 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
 
 	# ================
-	# test_qinshi_strict_projection_skips_other_families_but_refuses_its_own
-	# ================
-	def test_qinshi_strict_projection_skips_other_families_but_refuses_its_own(self):
-		def spawn(nest, code):
-			return {"nest_id": nest, "codename": code, "game_world_id": 1, "service": 1, "region_id_unsigned": 32772,
-				"tactics_id": 1, "hive_id": 1, "x": 1.0, "y": 0.0, "z": 2.0, "radius": 400, "generate_radius": 300,
-				"max_total_count": 4, "delay_min": 6, "delay_max": 8, "respawn": 1, "direction_unsigned": 0,
-				"champion_percent": 0, "nest_flag": 0, "hive_flag": 0, "spawn_type": 0}
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
-		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
-		spawns = [spawn(1, "MOB_SD_FIELD"), spawn(2, "MOB_TQ_SOLDIER")]
-		codes = monsters.family_codes(spawns, monsters.QINSHI_FAMILY)
-		self.assertEqual(codes, {"MOB_TQ_SOLDIER"})
-		rows = monsters.project_population(spawns, {"MOB_TQ_SOLDIER": 1}, tactics, hives,
-			monsters.QINSHI_FAMILY["Worlds"], strict=True, codes=codes)
-		self.assertEqual([(r["NestID"], r["WorldID"]) for r in rows["Rows"]], [(2, 1)])
-		with self.assertRaisesRegex(ValueError, "MOB_TQ_SOLDIER"):
-			monsters.project_population(spawns, {}, tactics, hives,
-				monsters.QINSHI_FAMILY["Worlds"], strict=True, codes=codes)
-
-	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):

@@ -28,7 +28,6 @@ kicked at mission scene mount - the consoleCommandBridge prefetch pattern).
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { extractResinfoSection } from "../shared/resinfoParser.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 
 import { buildGameTree, RESINFO_FOLDER } from "../../lib/gameTree.mjs";
 import { publicRoot } from "../world/paths.mjs";
@@ -456,7 +455,6 @@ export async function buildGInterfaceSectionsAsset() {
 	// for the gzip member from the game-data pack before it falls back to loose
 	// JSON, while Vite serves Brotli directly when available. Publishing only
 	// the new raw JSON therefore leaves two older authorities able to hide it.
-	await refreshPrecompressedSidecars( [ outPath ] );
 
 	console.log(
 		`[ginterface-sections] wrote ${Object.keys( sections ).length} raw sections + ` +

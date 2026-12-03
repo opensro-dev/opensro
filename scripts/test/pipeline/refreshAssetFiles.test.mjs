@@ -1,12 +1,12 @@
 /*
 ===========================================================================
 
-refreshAssetFiles.test.mjs - the focused file repack names, places and derives
+refreshAssetFiles.test.mjs - the focused file repack names and places
 
 assets:refresh:files (scripts/build/assetCommands.mjs files) repacks a few
 published files without the full repack. These pin what it accepts, where
-a new file goes, and that a JSON the packs carry as its gzip twin ships
-its new content, not the stale twin.
+a new file goes, and that a JSON is named by either spelling - the raw
+file the packs derive its member from, or the member itself.
 
 ===========================================================================
 */
@@ -15,8 +15,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { gunzipSync } from "node:zlib";
-import { newFileGroup, publicFiles, refreshCompressedTwin } from "../../build/assetCommands.mjs";
+import { newFileGroup, publicFiles } from "../../build/assetCommands.mjs";
 
 /*
 ================
@@ -36,17 +35,21 @@ async function publicTree( t, files ) {
 	return root;
 }
 
-test("named files resolve to the members the packs hold", async ( t ) => {
+test("named files resolve to their loose sources", async ( t ) => {
 	const root = await publicTree( t, {
 		"assets/data/teleportData.json": "{}",
 		"assets/data/teleportData.json.gz": "x",
 		"assets/images/a.png": "png"
 	} );
 	const members = new Set( [ "/assets/data/teleportdata.json.gz", "/assets/images/a.png" ] );
-	// A leading slash is optional; a JSON packed as its twin resolves to it.
+	// A leading slash is optional; a JSON named by its member spelling
+	// resolves to the raw file the packs derive the member from.
 	assert.deepEqual( await publicFiles( [ "assets/data/teleportData.json", "/assets/images/a.png" ], members, root ), [
-		"/assets/data/teleportData.json.gz",
+		"/assets/data/teleportData.json",
 		"/assets/images/a.png"
+	] );
+	assert.deepEqual( await publicFiles( [ "/assets/data/teleportData.json.gz" ], members, root ), [
+		"/assets/data/teleportData.json"
 	] );
 });
 
@@ -65,17 +68,4 @@ test("a new image takes its image group, a new model its dedicated group or game
 	assert.equal( newFileGroup( "/assets/npc/cos/P_Fox.glb", dedicated ), "mission-cos-models" );
 	assert.equal( newFileGroup( "/assets/npc/cos/p_fox.vat.bin" ), "game-models" );
 	assert.equal( newFileGroup( "/assets/data/new.json" ), undefined );
-});
-
-test("a JSON's gzip twin is derived again from its minified content", async ( t ) => {
-	const root = await publicTree( t, {
-		"assets/data/x.json": '{ "rows": [ 1, 2 ] }',
-		"assets/data/x.json.gz": "stale"
-	} );
-	const twin = path.join( root, "assets/data/x.json.gz" );
-	assert.equal( await refreshCompressedTwin( twin ), true );
-	assert.equal( gunzipSync( await readFile( twin ) ).toString(), '{"rows":[1,2]}' );
-	assert.equal( await readFile( path.join( root, "assets/data/x.json" ), "utf8" ), '{"rows":[1,2]}' );
-	// A twin already current is left alone.
-	assert.equal( await refreshCompressedTwin( twin ), false );
 });

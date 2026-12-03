@@ -9,9 +9,9 @@ import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { EntityState } from "@/engine/contracts/world";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
-import { authoredRect, authoredClientRect } from "@/engine/foundation/ui/authored-layout";
+import { authoredRect, authoredClientRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { petReference } from "@/engine/foundation/ui/pet-training";
-import { targetStatus, compactTargetStatus } from "@/engine/foundation/ui/target-status";
+import { targetStatus, compactTargetStatus, fortressTargetKind } from "@/engine/foundation/ui/target-status";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { targetPetBuffs } from "@/engine/foundation/ui/buff-board";
 import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
@@ -20,6 +20,7 @@ import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
+import type { V1696HudData } from "./v1696-resources";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -45,6 +46,25 @@ const PET_BUFF_GAP = 5;
 const BUFF_CELL_SIZE = 20;
 // Gap after target buffs before compact telemetry.
 const TELEMETRY_GAP = 8;
+// The later target family must be admitted together.
+const LATER_TARGET_LAYOUTS = [
+	"iftargetwindow",
+	"iftw_player",
+	"iftw_commonenemy",
+	"iftw_jobplayer",
+	"iftw_specialmob",
+	"iftw_jobplayer_trijob2"
+] as const;
+
+/*
+================
+hasLaterTargetLayouts
+================
+*/
+function hasLaterTargetLayouts( layouts: V1696HudData["layouts"] ): boolean {
+	for ( const name of LATER_TARGET_LAYOUTS ) if ( !layouts[name] ) return false;
+	return true;
+}
 
 /*
 ================
@@ -64,6 +84,8 @@ export interface TargetWindowHudDeps {
 	skillsOf: ( catalog: readonly SkillMetadata[] | undefined ) => SkillLookup;
 	structureRemoveAction: ( target: EntityState ) => number;
 	sendGameplay( command: GameplayCommand ): void;
+	skin: { v1696(): boolean; };
+	v1696: { hud(): V1696HudData | null; };
 }
 
 /*
@@ -75,6 +97,9 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 	const { authoredGauge, authoredImage, authoredText, authoredButton, rect, buffViewer } = deps.draw;
 	const { hudCopy, skillsOf, structureRemoveAction } = deps;
 	let targetGradeIcon = "";
+	let previousTargets: Readonly<Record<string, AuthoredLayout>> | null = null;
+	let previousLater: V1696HudData["layouts"] | null = null;
+	let mergedTargets: Readonly<Record<string, AuthoredLayout>> | null = null;
 	/*
 	================
 	drawShield
@@ -241,15 +266,26 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 		const shown = target.kind === "local-player" ? { ...target, kind: "player" as const } : target;
 		// CIFTargetNPC_SetTargetAndLayout (5823B0) shows the 168x4 gauge for
 		// every non-combat COS, grab pets included.
+		// Port-only, not native (v1.696 interface, #5118): use the later
+		// target layouts only when every required layout has loaded.
+		const later = !compact && deps.skin.v1696() ? deps.v1696.hud() : null;
+		const laterLayouts = later?.layouts;
+		const useLater = !!laterLayouts && !fortressTargetKind( shown ) && hasLaterTargetLayouts( laterLayouts );
+		if ( useLater && laterLayouts && (previousTargets !== hudData.targets || previousLater !== laterLayouts) ) {
+			previousTargets = hudData.targets;
+			previousLater = laterLayouts;
+			mergedTargets = { ...hudData.targets, ...laterLayouts };
+		}
 		const hp = game?.vitals.find( v => v.gid === target.gid )?.hp ?? record?.hp,
 			nativeOutput = targetStatus(
-				hudData.targets,
+				useLater ? mergedTargets! : hudData.targets,
 				maxHp === target.maxHp ? shown : { ...shown, maxHp },
 				game?.progression?.level ?? character?.level ?? 1,
 				hp,
 				hudCopy,
 				value => text.run( value ).width,
-				targetGradeIcon
+				targetGradeIcon,
+				useLater
 			);
 		const playerRect = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
 		const compactOutput = compact && nativeOutput ?

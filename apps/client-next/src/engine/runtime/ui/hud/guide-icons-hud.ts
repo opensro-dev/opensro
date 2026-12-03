@@ -16,10 +16,13 @@ import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
+import type { InterfaceSkin } from "./interface-skin";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 
+// Port-only, not native (v1.696 interface, #5118): CAlramGuideMgrWnd 0x681050 / 0x80ac6e.
+const STACK_RIGHT = 48, STACK_TOP = 180, STACK_STEP_X = 42, STACK_STEP_Y = 44, STACK_COLUMNS = 4;
 // Guild tab displaying the mailbox.
 const MAILBOX_GUILD_TAB = 5;
 // Guide icon distance from the right edge.
@@ -38,6 +41,7 @@ GuideIconsHudDeps
 */
 export interface GuideIconsHudDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	skin: InterfaceSkin;
 	ROOT: string;
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
 	experimental: { state(): { saved: { sroMacro: boolean; }; }; };
@@ -55,6 +59,67 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	// The LetterAlarmGuide's view report goes out once per lighting, when
 	// the mailbox window comes on screen (69D400 with 0).
 	let letterAlarmAcked = false;
+	const arrivals: { key: string; seen: number; }[] = [];
+	let frameNumber = 0, frameWidth = 0;
+
+	/*
+	================
+	beginFrame
+
+	Port-only, not native (v1.696 interface, #5118): retain last frame's arrivals in insertion order.
+	================
+	*/
+	function beginFrame( width: number ) {
+		frameWidth = width;
+		frameNumber++;
+		if ( !deps.skin.v1696() ) {
+			arrivals.length = 0;
+			return;
+		}
+	}
+
+	/*
+	================
+	endFrame
+
+	Remove unseen arrivals after drawing so the next layout closes any gaps.
+	================
+	*/
+	function endFrame(): boolean {
+		let removed = false;
+		for ( let i = arrivals.length - 1; i >= 0; i-- ) {
+			if ( arrivals[i]!.seen >= frameNumber ) continue;
+			arrivals.splice( i, 1 );
+			removed = true;
+		}
+		return removed;
+	}
+
+	/*
+	================
+	slot
+	================
+	*/
+	function slot( key: string, nativeRect: UiRect, _view: HudView ): UiRect {
+		if ( !deps.skin.v1696() ) return nativeRect;
+		let index = -1;
+		for ( let i = 0; i < arrivals.length; i++ ) {
+			if ( arrivals[i]!.key !== key ) continue;
+			index = i;
+			break;
+		}
+		if ( index < 0 ) {
+			index = arrivals.length;
+			arrivals.push( { key, seen: frameNumber } );
+		}
+		arrivals[index]!.seen = frameNumber;
+		return [
+			frameWidth - STACK_RIGHT - (index % STACK_COLUMNS) * STACK_STEP_X,
+			STACK_TOP + Math.floor( index / STACK_COLUMNS ) * STACK_STEP_Y,
+			GUIDE_ICON_SIZE,
+			GUIDE_ICON_SIZE
+		];
+	}
 
 	/*
 	================
@@ -87,7 +152,22 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			letterAlarmAcked = false;
 		}
 		if ( letterAlarm && !mailboxViewed && hudData?.root.GDR_LETTER_ALARM_GUIDE ) {
-			authoredImage( drawFrame, hudData.root.GDR_LETTER_ALARM_GUIDE, w - GUIDE_RIGHT_INSET, h - GUIDE_ICON_SIZE );
+			if ( !deps.skin.v1696() ) {
+				authoredImage(
+					drawFrame,
+					hudData.root.GDR_LETTER_ALARM_GUIDE,
+					w - GUIDE_RIGHT_INSET,
+					h - GUIDE_ICON_SIZE
+				);
+				return;
+			}
+			const placed = slot( "letter", [
+				w - GUIDE_RIGHT_INSET,
+				h - GUIDE_ICON_SIZE,
+				GUIDE_ICON_SIZE,
+				GUIDE_ICON_SIZE
+			], view );
+			authoredImage( drawFrame, hudData.root.GDR_LETTER_ALARM_GUIDE, placed[0], placed[1] );
 		}
 	}
 
@@ -101,7 +181,12 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		const { w, controls, blocks } = drawFrame;
 		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
 			const path = ROOT + "icon/etc/eventguide_1.png",
-				r: UiRect = [ Math.max( 0, w - GUIDE_RIGHT_INSET ), EVENT_GUIDE_Y, GUIDE_ICON_SIZE, GUIDE_ICON_SIZE ];
+				r = slot( "event", [
+					Math.max( 0, w - GUIDE_RIGHT_INSET ),
+					EVENT_GUIDE_Y,
+					GUIDE_ICON_SIZE,
+					GUIDE_ICON_SIZE
+				], view );
 			image( drawFrame, r, path );
 			controls.push( { id: "guide-indicator", label: "Open Event Guide", kind: "button", rect: r } );
 			blocks.push( r );
@@ -125,11 +210,12 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 				// Under the Server Mission gauge's slot, shown or not, so the
 				// two never overlap (owner, 2026-11-28).
 				const gaugeSlot = hudCorner ? serverEventLayout( w, hudCorner ).snow : undefined;
-				const macroIconRect = macroGuideIconRect(
+				const nativeRect = macroGuideIconRect(
 					w,
 					macroIconSize,
 					gaugeSlot && gaugeSlot[1] + gaugeSlot[RECT_HEIGHT]
 				);
+				const macroIconRect = slot( "macro", nativeRect, view );
 				rect( drawFrame, macroIconRect, white, MACRO_GUIDE_ICON_PATH );
 				controls.push( {
 					id: "sro-macro-icon",
@@ -148,5 +234,5 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function activate( _id: string ): HudActivation {
 		return ACTIVATION_NONE;
 	}
-	return { drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm, activate };
+	return { beginFrame, endFrame, slot, drawLetterAlarm, drawEventGuide, drawMacroGuide, resetLetterAlarm, activate };
 }

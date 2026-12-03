@@ -5,8 +5,6 @@ buildMapLoaderRegionBundle.mjs - native asset compilation
 
 ===========================================================================
 */
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import {
 	MAPM_TILES_PER_AXIS,
 	MAPM_VERTICES_PER_AXIS,
@@ -15,12 +13,14 @@ import {
 	MAPT_NATIVE_LIGHT_BYTES,
 	WATER_NORMAL_FRAME_DURATION_MS
 } from "../constants.mjs";
-import { extractedRoot, gameRoot, toGameRelative, toHex16 } from "../paths.mjs";
+import { gameRoot, toHex16 } from "../paths.mjs";
+import { buildGameTree, extractedGamePath } from "../../../lib/gameTree.mjs";
+import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import {
+	parseJmxMapObjectInfo,
 	parseJmxMapObjectPlacementO2,
 	parseJmxMapTerrain,
-	readJmxMapObjectInfo,
-	readJmxMapTileCatalog
+	parseJmxMapTileCatalog
 } from "../jmx/index.mjs";
 import { deriveTitleTerrainSectorCoverage } from "../sworld/deriveTitleTerrainSectorCoverage.mjs";
 import { readJmxMapTerrainTextureSector } from "../sworld/prepareCellTerrainTexture.mjs";
@@ -29,7 +29,6 @@ import { copyReferencedSkyImages, resolveSkyTextures } from "../assets/copySkyIm
 import { copyReferencedWaterImages, resolveWaterTextures } from "../assets/copyWaterImages.mjs";
 import { buildTitleSectorObjectResources } from "../objects/buildTitleSectorObjectResources.mjs";
 import { buildRegionNavmeshData } from "../navmesh/buildRegionNavmeshData.mjs";
-import { exists } from "../io.mjs";
 import { placementLayer, readWorldLayerTable } from "./worldLayers.mjs";
 
 /*
@@ -59,15 +58,14 @@ export async function buildJmxWorldRegionBundle( options ) {
 	const sectorY = options.sectorY;
 	const sectorId = options.sectorId ?? ((sectorY << 8) | sectorX);
 	const area = options.area ?? `sector-${sectorId.toString( 16 ).padStart( 4, "0" )}`;
-	const sourceExtractedRoot = options.extractedRoot ?? extractedRoot;
-	const sourceGameRoot = options.gameRoot ?? gameRoot;
+	const tree = buildGameTree();
 
-	const mapBase = path.join( sourceExtractedRoot, "Map_extracted", String( sectorY ), String( sectorX ) );
-	const terrainPath = `${mapBase}.m`;
-	const terrainTexturePath = `${mapBase}.t`;
-	const objects2Path = `${mapBase}.o2`;
-	const objectInfoPath = path.join( sourceExtractedRoot, "Map_extracted", "object.ifo" );
-	const tileCatalogPath = path.join( sourceExtractedRoot, "Map_extracted", "tile2d.ifo" );
+	const mapBase = `Map/${sectorY}/${sectorX}`;
+	const terrainGamePath = `${mapBase}.m`;
+	const terrainTextureGamePath = `${mapBase}.t`;
+	const objects2GamePath = `${mapBase}.o2`;
+	const objectInfoGamePath = "Map/object.ifo";
+	const tileCatalogGamePath = "Map/tile2d.ifo";
 	const terrainCoverage = await filterExistingMapCoverage(
 		deriveTitleTerrainSectorCoverage( options.titleManifest, {
 			sectorX,
@@ -77,7 +75,6 @@ export async function buildJmxWorldRegionBundle( options ) {
 		{
 			sectorX,
 			sectorY,
-			sourceExtractedRoot,
 			area
 		}
 	);
@@ -87,9 +84,7 @@ export async function buildJmxWorldRegionBundle( options ) {
 			terrainCoverage.sectors.map( ( terrainSector ) =>
 				readJmxMapTerrainSector(
 					terrainSector.sectorX,
-					terrainSector.sectorY,
-					sourceExtractedRoot,
-					sourceGameRoot
+					terrainSector.sectorY
 				)
 			)
 		),
@@ -98,8 +93,6 @@ export async function buildJmxWorldRegionBundle( options ) {
 				readJmxMapTerrainTextureSector(
 					terrainSector.sectorX,
 					terrainSector.sectorY,
-					sourceExtractedRoot,
-					sourceGameRoot,
 					area
 				)
 			)
@@ -108,14 +101,14 @@ export async function buildJmxWorldRegionBundle( options ) {
 			terrainCoverage.sectors.map( ( objectSector ) =>
 				readJmxMapObjectPlacementSector(
 					objectSector.sectorX,
-					objectSector.sectorY,
-					sourceExtractedRoot,
-					sourceGameRoot
+					objectSector.sectorY
 				)
 			)
 		),
-		options.objectInfo ?? readJmxMapObjectInfo( objectInfoPath ),
-		options.tileCatalog ?? readJmxMapTileCatalog( tileCatalogPath )
+		options.objectInfo ??
+			parseJmxMapObjectInfo( decodeJmxText( tree.read( objectInfoGamePath ) ), objectInfoGamePath ),
+		options.tileCatalog ??
+			parseJmxMapTileCatalog( decodeJmxText( tree.read( tileCatalogGamePath ) ), tileCatalogGamePath )
 	] );
 
 	const seedTerrainSector = terrainSectors.find(
@@ -160,13 +153,11 @@ export async function buildJmxWorldRegionBundle( options ) {
 	} );
 	const referencedTerrainTiles = await resolveReferencedTerrainTiles(
 		collectTerrainTextureIds( terrainSectors ),
-		tileCatalog,
-		sourceExtractedRoot,
-		sourceGameRoot
+		tileCatalog
 	);
 	const skyTextures = options.skyResources ?? resolveSkyTextures();
 	const waterTextures = options.waterResources ?? resolveWaterTextures();
-	await copyReferencedTerrainTileImages( referencedTerrainTiles, sourceExtractedRoot );
+	await copyReferencedTerrainTileImages( referencedTerrainTiles );
 	if ( !options.sharedRenderResourcesPublicPath ) {
 		await copyReferencedSkyImages( skyTextures );
 		await copyReferencedWaterImages( waterTextures );
@@ -174,8 +165,11 @@ export async function buildJmxWorldRegionBundle( options ) {
 	const objectResources = options.objectResources ??
 		(await buildTitleSectorObjectResources( {
 			area,
-			extractedRoot: sourceExtractedRoot,
-			gameRoot: sourceGameRoot,
+			// The unmoved object builder still reads a root (its own
+			// lane moves it): the tree's first overlay is that root,
+			// the extracted tree of the build's game root.
+			extractedRoot: tree.roots().overlayRoots[0],
+			gameRoot,
 			objectDefinitions,
 			placements: objects.placements
 		} ));
@@ -185,7 +179,6 @@ export async function buildJmxWorldRegionBundle( options ) {
 	// intro crowd uses this for spawn placement and obstacle-aware patrol (so NPCs walk
 	// around the fountain/statues/buildings exactly like the native navmesh-driven crowd).
 	const navmesh = await buildRegionNavmeshData( {
-		extractedRoot: sourceExtractedRoot,
 		sourceSectorX: sectorX,
 		sourceSectorY: sectorY,
 		coverageSectors: terrainCoverage.sectors,
@@ -200,11 +193,11 @@ export async function buildJmxWorldRegionBundle( options ) {
 			sectorId: toHex16( sectorId ),
 			sectorX,
 			sectorY,
-			terrain: toGameRelative( terrainPath, sourceGameRoot ),
-			terrainTexture: toGameRelative( terrainTexturePath, sourceGameRoot ),
-			terrainTileCatalog: toGameRelative( tileCatalogPath, sourceGameRoot ),
-			objects2: toGameRelative( objects2Path, sourceGameRoot ),
-			objectInfo: toGameRelative( objectInfoPath, sourceGameRoot ),
+			terrain: extractedGamePath( terrainGamePath ),
+			terrainTexture: extractedGamePath( terrainTextureGamePath ),
+			terrainTileCatalog: extractedGamePath( tileCatalogGamePath ),
+			objects2: extractedGamePath( objects2GamePath ),
+			objectInfo: extractedGamePath( objectInfoGamePath ),
 			reconstructionSources: [
 				"SWorld_vFunc0_PreloadWorldNeighborhood",
 				"sub_440460_MapLoader_LoadRegionTerrainAndO2Placements",
@@ -251,7 +244,7 @@ export async function buildJmxWorldRegionBundle( options ) {
 			...sectorList( terrainTextureSectors ),
 			tileCatalog: {
 				signature: tileCatalog.signature,
-				sourcePath: toGameRelative( tileCatalogPath, sourceGameRoot ),
+				sourcePath: extractedGamePath( tileCatalogGamePath ),
 				declaredCount: tileCatalog.declaredCount,
 				parsedCount: tileCatalog.entries.length,
 				referencedTileCount: referencedTerrainTiles.length,
@@ -308,7 +301,7 @@ export async function buildJmxWorldRegionBundle( options ) {
 		},
 		objectInfo: {
 			signature: objectInfo.signature,
-			sourcePath: toGameRelative( objectInfoPath, sourceGameRoot ),
+			sourcePath: extractedGamePath( objectInfoGamePath ),
 			declaredCount: objectInfo.declaredCount,
 			parsedCount: objectInfo.entries.length,
 			referencedDefinitions: objectDefinitions
@@ -323,12 +316,12 @@ filterExistingMapCoverage
 ================
 */
 async function filterExistingMapCoverage( terrainCoverage, options ) {
-	const { sectorX: seedSectorX, sectorY: seedSectorY, sourceExtractedRoot, area } = options;
+	const { sectorX: seedSectorX, sectorY: seedSectorY, area } = options;
 	const sectors = [];
 	const missing = [];
 
 	for ( const sector of terrainCoverage.sectors ) {
-		if ( await hasRequiredMapSectorFiles( sector.sectorX, sector.sectorY, sourceExtractedRoot ) ) {
+		if ( await hasRequiredMapSectorFiles( sector.sectorX, sector.sectorY ) ) {
 			sectors.push( sector );
 		} else if ( sector.sectorX === seedSectorX && sector.sectorY === seedSectorY ) {
 			throw new Error(
@@ -358,10 +351,11 @@ async function filterExistingMapCoverage( terrainCoverage, options ) {
 hasRequiredMapSectorFiles
 ================
 */
-async function hasRequiredMapSectorFiles( sectorX, sectorY, sourceExtractedRoot ) {
-	const mapBase = path.join( sourceExtractedRoot, "Map_extracted", String( sectorY ), String( sectorX ) );
+async function hasRequiredMapSectorFiles( sectorX, sectorY ) {
+	const tree = buildGameTree();
+	const mapBase = `Map/${sectorY}/${sectorX}`;
 	const requiredPaths = [ `${mapBase}.m`, `${mapBase}.t`, `${mapBase}.o2` ];
-	const results = await Promise.all( requiredPaths.map( ( sourcePath ) => exists( sourcePath ) ) );
+	const results = await Promise.all( requiredPaths.map( ( gamePath ) => tree.exists( gamePath ) ) );
 
 	return results.every( Boolean );
 }
@@ -405,18 +399,16 @@ function rebuildSectorGrid( sectors, previousGrid ) {
 readJmxMapObjectPlacementSector
 ================
 */
-export async function readJmxMapObjectPlacementSector( sectorX, sectorY, sourceExtractedRoot, sourceGameRoot ) {
-	const objects2Path = path.join( sourceExtractedRoot, "Map_extracted", String( sectorY ), `${sectorX}.o2` );
-	const [objects, layers] = await Promise.all( [
-		readFile( objects2Path ).then( buffer => parseJmxMapObjectPlacementO2( buffer, objects2Path ) ),
-		readWorldLayerTable( sourceExtractedRoot )
-	] );
+export async function readJmxMapObjectPlacementSector( sectorX, sectorY ) {
+	const objects2GamePath = `Map/${sectorY}/${sectorX}.o2`;
+	const objects = parseJmxMapObjectPlacementO2( buildGameTree().read( objects2GamePath ), objects2GamePath );
+	const layers = await readWorldLayerTable();
 
 	return {
 		sectorId: toHex16( (sectorY << 8) | sectorX ),
 		sectorX,
 		sectorY,
-		sourcePath: toGameRelative( objects2Path, sourceGameRoot ),
+		sourcePath: extractedGamePath( objects2GamePath ),
 		signature: objects.signature,
 		byteLength: objects.byteLength,
 		consumedBytes: objects.consumedBytes,
@@ -498,15 +490,15 @@ function mergeJmxMapObjectPlacementSectors( objectSectors ) {
 readJmxMapTerrainSector
 ================
 */
-export async function readJmxMapTerrainSector( sectorX, sectorY, sourceExtractedRoot, sourceGameRoot ) {
-	const terrainPath = path.join( sourceExtractedRoot, "Map_extracted", String( sectorY ), `${sectorX}.m` );
-	const terrain = parseJmxMapTerrain( await readFile( terrainPath ), terrainPath );
+export async function readJmxMapTerrainSector( sectorX, sectorY ) {
+	const terrainGamePath = `Map/${sectorY}/${sectorX}.m`;
+	const terrain = parseJmxMapTerrain( buildGameTree().read( terrainGamePath ), terrainGamePath );
 
 	return {
 		sectorId: toHex16( (sectorY << 8) | sectorX ),
 		sectorX,
 		sectorY,
-		sourcePath: toGameRelative( terrainPath, sourceGameRoot ),
+		sourcePath: extractedGamePath( terrainGamePath ),
 		signature: terrain.signature,
 		byteLength: terrain.byteLength,
 		consumedBytes: terrain.consumedBytes,

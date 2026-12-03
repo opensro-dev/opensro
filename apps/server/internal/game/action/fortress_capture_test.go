@@ -223,6 +223,7 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 		}
 	}
 	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(fortress.Record) []byte { return []byte{0x10} }
 	rt.RevivalRoll = func() (uint32, error) { return 0, nil }
 
 	killStructure(t, rt, c, structureKindGuardTower, now)
@@ -250,6 +251,14 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 		}
 		return false
 	}
+	heardRegistry := func(name string) bool {
+		for _, subtype := range heard[name] {
+			if subtype == 0x10 {
+				return true
+			}
+		}
+		return false
+	}
 	if !inside(c) || resets[c.Name] != 0 || !heardList(c.Name) {
 		t.Fatalf("the breaker: inside=%v resets=%d list=%v", inside(c), resets[c.Name], heardList(c.Name))
 	}
@@ -267,6 +276,16 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 	}
 	if !inside(quiet) || resets[quiet.Name] != 0 || heardList(quiet.Name) {
 		t.Fatalf("the unapplied ally: inside=%v resets=%d list=%v", inside(quiet), resets[quiet.Name], heardList(quiet.Name))
+	}
+	// The registry of the new defending side rides with the list at the
+	// capture: the holder's side hears it, nobody else does.
+	if !heardRegistry(c.Name) || !heardRegistry(ally.Name) {
+		t.Fatalf("the new holder's side missed the registry: breaker=%v ally=%v", heardRegistry(c.Name), heardRegistry(ally.Name))
+	}
+	for _, other := range []*enterworld.Character{old, oldAlly, by, quiet} {
+		if heardRegistry(other.Name) {
+			t.Fatalf("%s heard the registry and stands outside the new side", other.Name)
+		}
 	}
 }
 

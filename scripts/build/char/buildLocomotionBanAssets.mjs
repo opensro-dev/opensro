@@ -48,7 +48,6 @@ import {
 	LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME,
 	SKILL_EFFECT_ANIMATION_NAME_ID_ROWS
 } from "./native/skillEffectAnimationRegistry.ts";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
@@ -469,7 +468,6 @@ export async function buildLocomotionBanAssets() {
 	// The packs hold the manifest's .json.gz, so a sidecar left behind here would
 	// pack the PREVIOUS manifest while the fresh bytes sit on disk. That is how
 	// the motion-0x26 pick entries once stayed invisible for sixteen days.
-	await refreshPrecompressedSidecars( [ manifestPath ] );
 
 	console.log(
 		`[anim] published ${publishedByPath.size} raw .ban file(s) (${clipCount} model-clip link(s)) for ${

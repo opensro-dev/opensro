@@ -55,6 +55,8 @@ TAB_ON = "_on"  # Selected tab suffix.
 UNDER_MENU_BAR_ART = ("interface/underbar/*.ddj",)  # Under-menu bar art.
 MINIMAP_ART = ("interface/minimap/*.ddj",)  # Minimap chrome.
 TARGET_WINDOW_ART = ("interface/ifcommon/window_all.ddj",)  # Target window background.
+# Job emblems placed by player mini-info code (0xb39af0).
+JOB_MARK_ART = ("interface/ifcommon/com_job_hunter_icon.ddj", "interface/ifcommon/com_job_teaf_icon.ddj")
 QUICK_SLOT_ART = ("interface/quick_slot/*.ddj",)  # Quick-slot art.
 # Icons placed by guide and HUD code.
 GUIDE_ICON_ART = (
@@ -72,7 +74,7 @@ MACRO_ART = ("interface/macro/*.ddj",)  # Macro window art.
 ATTENDANCE_ART = ("interface/event/summer_*.ddj",)  # Attendance digits and months (exe-formatted).
 # All curated code-placed patterns.
 CODE_PLACED_ART = (
-	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
+	UNDER_MENU_BAR_ART + MINIMAP_ART + TARGET_WINDOW_ART + JOB_MARK_ART + QUICK_SLOT_ART + GUIDE_ICON_ART + BUFF_ICON_ART
 	+ PET_ART + TITLE_ART + MACRO_ART + ATTENDANCE_ART
 )
 LAYOUT_ROOT = "assets/data/res-ui-v1696"  # Public .2dt layout root.
@@ -84,6 +86,10 @@ RES_UI_ROOT = "res_ui"  # Archive layout folder.
 LAYOUT_SUFFIX = ".2dt"  # Archive layout suffix.
 JSON_SUFFIX = ".json"  # Published layout suffix.
 INDEX_FILE = "index.json"  # Publication index.
+# The client resolves a layout stem through v1.150's tree only below
+# interface/ (res-layout.ts resLayoutImages refuses any other shared stem and
+# rejects the whole index), so twins elsewhere stay published under v1.696.
+SHARED_STEM_PREFIX = "interface/"
 
 
 # ================
@@ -182,6 +188,17 @@ def read_layouts(archive):
 
 
 # ================
+# interface_twin
+#
+# A twin the index may name: v1.150 holds the same bytes and the stem lies
+# below interface/. party_tooltip_ptinfo.2dt names icon/skillmastery art
+# v1.150 also ships; listing it would make the client refuse the index.
+# ================
+def interface_twin(entry, data):
+	return entry.lower().startswith(SHARED_STEM_PREFIX) and art.is_twin(entry, data)
+
+
+# ================
 # publish_layouts
 #
 # Write each layout and the index: the layouts, what this step published,
@@ -219,7 +236,7 @@ def main(argv=None):
 		textures.update(named)
 		frames.update(framed)
 	entries, missing = art_entries(archive.index, textures, frames)
-	decode, shared = art.split_twins(archive.read, entries, art.frame_groups(entries, frames))
+	decode, shared = art.split_twins(archive.read, entries, art.frame_groups(entries, frames), interface_twin)
 	cache = art.load_cache()
 	images, decoded = art.publish_art(archive.read, decode, cache)
 	art.save_cache(cache)

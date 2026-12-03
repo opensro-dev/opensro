@@ -246,6 +246,11 @@ func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Ch
 	if monsterBodyProtected(target) {
 		return 0x3020
 	}
+	// A siege object answers with its own check, war or peace
+	// (siege_object_attack.go), before the job bandit test.
+	if code := rt.siegeObjectRefusal(division, attacker, target, now); code != 0 {
+		return code
+	}
 	job, _ := rt.playerRelationEquipment(attacker)
 	if job == 0 {
 		job = enterworld.NoJobClass
@@ -328,6 +333,14 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 	}
 	if rt.sharePartyObject(division, caster, target) {
 		return 0x3022
+	}
+	// The fortress war's ally refusal (siege_object_attack.go) precedes
+	// every admitting relation; an area spares an ally silently instead,
+	// through the neutral answers below.
+	if flags&playerAttackIndirect == 0 {
+		if code := rt.fortressAllyRefusal(division, caster, target); code != 0 {
+			return code
+		}
 	}
 	var aggressionWeight uint32
 	for _, weight := range target.Aggressions {
