@@ -138,6 +138,11 @@ test("the member card draws one row per member under the clicked listing and clo
 	assert.ok( masteries.every( q => q.rect[2] === 24 && q.rect[3] === 24 ) );
 	assert.ok( f.hasText( "Lv 102" ) || f.hasText( "Lv 102", "1" ) );
 	assert.ok( f.hasText( "Lv 40" ) || f.hasText( "Lv 40", "1" ) );
+	// The port's name column (not in v1.696): each member's name, and the card
+	// widened to hold it.
+	assert.ok( f.hasText( "M1" ) || f.hasText( "M1", "1" ) );
+	assert.ok( f.hasText( "M2" ) || f.hasText( "M2", "1" ) );
+	assert.equal( bars[0].rect[2], 141 + 90 );
 	sent.length = 0;
 	f.ui.event( { kind: "activate", id: "party-match-row:7" } );
 	assert.ok( sent.some( c => c.kind === "gameplay" && c.command.kind === "party-match-card-close" ) );

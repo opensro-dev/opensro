@@ -6,7 +6,10 @@ v1696-party-match-card.ts - the later client's party match member card
 Port-only, not native (v1.696 interface, SRO_V1696_SOCIAL). Right-clicking
 a party matching listing in the v1.696 client opens CNIFPartyToolTip
 (party_tooltip_ptinfo.2dt): one CNIFPartySlot per member with the race
-mark, "Lv N" and the two main mastery icons. The worker owns the reply
+mark, "Lv N" and the two main mastery icons. The port adds each member's
+name after the race mark (owner request, 2026-12-04; not in v1.696): the
+card widens by NAME_WIDTH and the level and masteries move right. The
+worker owns the reply
 (party-matching.ts partyMatchCard*); this module only draws it.
 
 ===========================================================================
@@ -29,6 +32,9 @@ const RACE_EUROPE = "europe", RACE_CHINA = "china", COUNTRY_CHINA = 0, COUNTRY_E
 // card opens under the clicked row, inset from its left edge, and stays
 // on screen.
 const ANCHOR_INSET = 40, ANCHOR_GAP = 2;
+// The port's name column: twelve characters (the name limit) of font 0.
+const NAME_WIDTH = 90;
+const NAME_COLOR = [ 1, 1, 1, 1 ] as const;
 
 /*
 ================
@@ -64,7 +70,9 @@ export function createPartyMatchCardV1696( deps: { draw: ReturnType<typeof creat
 	*/
 	function draw( frame: UiAuthoredFrame, input: PartyMatchCardInput ): UiRect {
 		const { layout } = input, root = layout.root, rows = Math.min( input.members.length, SLOT_KEYS.length );
-		const cut = (SLOT_KEYS.length - rows) * SLOT_PITCH, width = root.rect[2], height = root.rect[3] - cut;
+		const cut = (SLOT_KEYS.length - rows) * SLOT_PITCH,
+			width = root.rect[2] + NAME_WIDTH,
+			height = root.rect[3] - cut;
 		const x = Math.max( 0, Math.min( frame.w - width, input.anchor[0] + ANCHOR_INSET ) ),
 			below = input.anchor[1] + input.anchor[3] + ANCHOR_GAP,
 			y = Math.max( 0, below + height <= frame.h ? below : input.anchor[1] - ANCHOR_GAP - height );
@@ -73,7 +81,11 @@ export function createPartyMatchCardV1696( deps: { draw: ReturnType<typeof creat
 		frame.blocks.push( card );
 		const shrink = ( key: string, type: string ) => {
 			const control = layout.controls[key]!, r = control.rect;
-			const node = partyNode( { ...control, rect: [ r[0], r[1], r[2], r[3] - cut ] }, layout.images, type );
+			const node = partyNode(
+				{ ...control, rect: [ r[0], r[1], r[2] + NAME_WIDTH, r[3] - cut ] },
+				layout.images,
+				type
+			);
 			authoredChrome( frame, node, ox, oy );
 		};
 		shrink( root.key, "CIFFrame" );
@@ -96,7 +108,25 @@ export function createPartyMatchCardV1696( deps: { draw: ReturnType<typeof creat
 		oy: number
 	) {
 		const { layout } = input, node = ( child: string ) => partyNode( layout.controls[child]!, layout.images );
-		authoredImage( frame, node( key ), ox, oy );
+		// Everything right of the race mark moves over by the name column.
+		const moved = ( child: string, texture?: string ) => {
+			const control = layout.controls[child]!, r = control.rect;
+			return partyNode(
+				{
+					...control,
+					rect: [ r[0] + NAME_WIDTH, r[1], r[2], r[3] ],
+					...(texture === undefined ? {} : { texture })
+				},
+				layout.images
+			);
+		};
+		const bar = layout.controls[key]!, br = bar.rect;
+		authoredImage(
+			frame,
+			partyNode( { ...bar, rect: [ br[0], br[1], br[2] + NAME_WIDTH, br[3] ] }, layout.images ),
+			ox,
+			oy
+		);
 		const race = layout.controls[key + "/" + RACE]!;
 		if ( member.country === COUNTRY_CHINA || member.country === COUNTRY_EUROPE ) {
 			const stem = race.texture.replace( /\.ddj$/i, "" )
@@ -104,7 +134,12 @@ export function createPartyMatchCardV1696( deps: { draw: ReturnType<typeof creat
 			// v1.150 art: the later index lists only the europe mark a layout names.
 			authoredImage( frame, node( key + "/" + RACE ), ox, oy, resLayoutImagePath( stem ) );
 		}
-		authoredText( frame, node( key + "/" + LEVEL ), ox, oy, input.levelPrefix + " " + member.level );
+		// The name takes the level cell's place and font, NAME_WIDTH wide.
+		const level = layout.controls[key + "/" + LEVEL]!,
+			lr = level.rect,
+			name = partyNode( { ...level, rect: [ lr[0], lr[1], NAME_WIDTH, lr[3] ] }, layout.images );
+		authoredText( frame, { ...name, color: [ ...NAME_COLOR ] }, ox, oy, member.name, true );
+		authoredText( frame, moved( key + "/" + LEVEL ), ox, oy, input.levelPrefix + " " + member.level );
 		// The designer's sample icons sit outside the interface tree, so the
 		// mastery cells take only their rects from the layout.
 		for (
@@ -112,7 +147,7 @@ export function createPartyMatchCardV1696( deps: { draw: ReturnType<typeof creat
 		) {
 			const icon = id ? input.masteryIcon( id ) : null;
 			if ( !icon ) continue;
-			const cell = partyNode( { ...layout.controls[key + "/" + child]!, texture: "" }, layout.images );
+			const cell = moved( key + "/" + child, "" );
 			authoredImage( frame, cell, ox, oy, icon );
 		}
 	}
