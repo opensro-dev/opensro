@@ -155,7 +155,8 @@ export const rules = {
 	createPanner: [ runtime + "audio/audio.ts" ],
 	createBufferSource: [ runtime + "audio/audio.ts" ],
 	createGain: [ runtime + "audio/audio.ts" ],
-	requestAnimationFrame: [ runtime + "runtime.ts" ],
+	// The viewer page drives its own frames (viewer-runtime.ts, docs/guides/VIEWER.md).
+	requestAnimationFrame: [ runtime + "runtime.ts", runtime + "viewer-runtime.ts" ],
 	cancelAnimationFrame: [ runtime + "runtime.ts" ],
 	// The asset loader owns progress/retry timers; persistent storage owns bounded
 	// optional-cache deadlines, cleared on settlement or owner timeout. The
