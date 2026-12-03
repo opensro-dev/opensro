@@ -194,7 +194,8 @@ test("flare publication retains native mip resources and the shared original sun
 	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1].replace( /\.texture$/, ".png" ) );
 });
 
-import { extractedRoot, imageSourceRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
+import { extractedRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
+import { gameImageSource } from "../../../../scripts/build/textures/gameImages.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
@@ -471,7 +472,6 @@ test(
 		assert.ok( uniqueEfps.includes( "map/404_sunbeams.efp" ) );
 
 		const particlesRoot = join( extractedRoot, "Particles_extracted" );
-		const particleImageRoot = join( imageSourceRoot, "Particles_extracted" );
 		const effects = {};
 		const meshes = {};
 		const textures = {};
@@ -505,7 +505,9 @@ test(
 			for ( const tex of collectJmxEffectTexturePaths( parsed ) ) {
 				const png = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".png" );
 				textures[png] = `/assets/images/Particles_extracted/${png}`;
-				assert.ok( fs.existsSync( join( particleImageRoot, ...png.split( "/" ) ) ), png );
+				// The publisher converts the archive image behind the name
+				// (textures/gameImages.mjs): it must resolve in the tree.
+				assert.ok( await gameImageSource( `Particles_extracted/${png}` ), png );
 			}
 		}
 		const catalogBytes = new TextEncoder().encode(
