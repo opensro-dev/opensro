@@ -300,7 +300,7 @@ func HandlePositionGrant(deps Dependencies, divisionID string, actor *enterworld
 	}
 	warLocked, holdsFortress := false, false
 	if wars != nil {
-		warLocked = wars.GuildInWar(divisionID, characterGuild(actor))
+		warLocked = wars.GuildHoldsOrRequestsInWar(divisionID, characterGuild(actor))
 		holdsFortress = wars.GuildHoldsFortress(divisionID, characterGuild(actor))
 	}
 

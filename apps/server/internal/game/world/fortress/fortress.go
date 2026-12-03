@@ -492,10 +492,40 @@ func (a *Authority) GuildInFortressWar(divisionID string, guildID int64) bool {
 
 /*
 ================
+GuildHoldsOrRequestsInWar
+
+The position grant's war lock (the reference server's holder-or-request
+test): a war runs and the guild holds a fortress (Record.Holder) or has
+a request standing on one. Unlike GuildInWar, an owner displaced by a
+temporary holder does not count unless it applied (#5396).
+================
+*/
+func (a *Authority) GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	state := a.divisionLocked(divisionID)
+	if !state.warActive {
+		return false
+	}
+	for _, record := range state.records {
+		if _, applied := record.Applicants[guildID]; applied || record.Holder() == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 GuildHoldsFortress
 
-The guild holds a fortress, as its owner or its temporary holder, at
-any time (the reference server's disband holder test).
+The guild holds a fortress at any time (the reference server's holder
+test, used by disband and the position grant): the temporary holder
+while one exists, else the owner, so a displaced owner does not hold
+until the war's end settles the fortress (#5396).
 ================
 */
 func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
@@ -505,7 +535,7 @@ func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, record := range a.divisionLocked(divisionID).records {
-		if record.GuildID == guildID || record.TempGuildID == guildID {
+		if record.Holder() == guildID {
 			return true
 		}
 	}

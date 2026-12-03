@@ -391,6 +391,9 @@ func TestHandlePositionGrantNativeRefusals(t *testing.T) {
 		{name: "deputy limit 4", position: 2, extras: []uint8{2, 2, 2, 2}, want: 0x59},
 		{name: "engineer limit 10", position: 0x20, extras: []uint8{0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20}, want: 0x59},
 		{name: "battle manager limit 1", position: 4, stake: stakeFortressOwner, extras: []uint8{4}, want: 0x59},
+		{name: "battle manager for a displaced owner in war", position: 4, stake: stakeFortressDisplacedOwner, war: true, want: 0x5B},
+		{name: "production manager for a displaced owner in war", position: 8, stake: stakeFortressDisplacedOwner, war: true, want: 0x5B},
+		{name: "training manager for a displaced owner in war", position: 0x10, stake: stakeFortressDisplacedOwner, war: true, want: 0x5B},
 	}
 	for _, tc := range cases {
 		deps, authority, alfa, berk, guildID := newTwoMemberGuildFixture(t)
@@ -430,9 +433,13 @@ func TestHandlePositionGrantWithinNativeRules(t *testing.T) {
 		position uint8
 		berkRole uint8
 		stake    func(*fortress.Authority, int64)
+		war      bool
 		extras   []uint8
 	}{
 		{name: "deputy without a fortress", position: 2},
+		{name: "deputy in war without a holding or a request", position: 2, war: true},
+		{name: "deputy for a displaced owner in war", position: 2, stake: stakeFortressDisplacedOwner, war: true},
+		{name: "engineer for a displaced owner in war", position: 0x20, stake: stakeFortressDisplacedOwner, war: true},
 		{name: "engineer without a fortress", position: 0x20},
 		{name: "the fourth deputy", position: 2, extras: []uint8{2, 2, 2}},
 		{name: "battle manager for a holder", position: 4, stake: stakeFortressOwner},
@@ -445,6 +452,7 @@ func TestHandlePositionGrantWithinNativeRules(t *testing.T) {
 		if tc.stake != nil {
 			tc.stake(wars, guildID)
 		}
+		wars.SetPeriod(mutatorDivision, fortress.PeriodWar, tc.war)
 		setMemberRoleForTest(deps, alfa.ID, berk.ID, tc.berkRole)
 		for i, role := range tc.extras {
 			positionGrantMember(t, authority, deps, guildID, alfa.ID, i, role)
