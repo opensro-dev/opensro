@@ -176,7 +176,7 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 			if rt.NpcQuests.Options != nil {
 				options = rt.NpcQuests.Options(divisionID, character, npc.Codename)
 			}
-			options = append(options, rt.sookTalkOptions(npc.Codename)...)
+			options = append(options, rt.sookTalkOptions(npc.Codename, character.GMPrivilege)...)
 			// Port-only (#3648): the Styria Clash arena manager's
 			// application rows, while its switch is on.
 			options = append(options, rt.styriaTalkOptions(divisionID, character, npc.Codename)...)

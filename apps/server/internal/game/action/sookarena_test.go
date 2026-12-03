@@ -630,7 +630,7 @@ func TestSookFlagOffKeepsNativePaths(t *testing.T) {
 	c := instanceWorldTestCharacter(11, "Native")
 	rt, _ := newInstanceWorldRuntime(t, c)
 	rt.ConfigureSookArena("off")
-	if rt.sookArena != nil || len(rt.sookTalkOptions(sookarena.NPC)) != 0 || rt.sookRun(testDivision, c) != nil {
+	if rt.sookArena != nil || len(rt.sookTalkOptions(sookarena.NPC, true)) != 0 || rt.sookRun(testDivision, c) != nil {
 		t.Fatal("flag-off changed native routing")
 	}
 	formula := combat.Result{Damage: 123}

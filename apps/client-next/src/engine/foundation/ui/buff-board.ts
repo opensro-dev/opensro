@@ -140,7 +140,9 @@ export function buffBoard(
 			);
 			primary.push( {
 				helpText: job.reference.description ?
-					`${job.reference.name}\n${job.reference.description}\n${left}s remaining` :
+					`${job.reference.name}\n${job.reference.description}${
+						job.reference.arenaLifetime ? "" : `\n${left}s remaining`
+					}` :
 					paramJobHelpText(
 						job.reference.name ?? "",
 						job.reference.durationSec,
@@ -150,7 +152,7 @@ export function buffBoard(
 				id: "param-job:" + job.itemRefObjId,
 				path,
 				label: job.reference.name ?? "",
-				fraction: paramJobFraction( job, job.reference, timeMs )
+				fraction: job.reference.arenaLifetime ? 1 : paramJobFraction( job, job.reference, timeMs )
 			} );
 		}
 	}

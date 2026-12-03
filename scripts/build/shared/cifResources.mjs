@@ -143,6 +143,7 @@ export async function buildSurvivalBuffIcons() {
 	const files = [];
 	for (
 		const name of [
+			"arena-ward",
 			"damage-surge",
 			"unstoppable",
 			"unkillable",

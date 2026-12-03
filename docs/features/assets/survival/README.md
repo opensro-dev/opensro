@@ -1,6 +1,6 @@
 # Survival Arena buff artwork
 
-Eight original flat glyphs, exported at 64×64 for the native-sized buff board.
+Nine original flat glyphs, exported at 64×64 for the native-sized buff board.
 Large silhouettes replace the earlier detailed artwork for readability at
 24px. These nonempty PNG files are the authored source of truth, not generated
 build output. Edit the source artwork directly; there is no second generator
@@ -8,6 +8,7 @@ to overwrite it. No retail skill icon or PK2 was replaced.
 
 | File | Meaning |
 | --- | --- |
+| arena-ward.png | Ivory shield with a teal downward chevron for reduced incoming damage |
 | damage-surge.png | Red lightning bolt: random 2×–10× outgoing damage |
 | unstoppable.png | Gold boot: abnormal-state/knockback immunity |
 | unkillable.png | Green shield: incoming damage cannot take the last HP |
@@ -21,5 +22,5 @@ The full CIF publisher calls `buildSurvivalBuffIcons` in
 `scripts/build/shared/cifResources.mjs`. It copies these into the projected
 `icon/port/survival` tree. The virtual parameter-job rows use those icons
 with the existing timed board, tooltips and expiration bars. Re-publish the
-eight paths with the ordinary owner-preserving pack publisher after changing
+nine paths with the ordinary owner-preserving pack publisher after changing
 the art; never edit the generated pack manifest manually.

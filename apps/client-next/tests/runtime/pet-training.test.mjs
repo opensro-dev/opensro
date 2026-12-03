@@ -88,6 +88,19 @@ if ( !wolf || !affix ) throw new Error( "Missing implemented pet fixtures" );
 const blue = (7n << 32n) | BigInt( PET_AFFIX_PARAM_BASE + affix.code );
 const collar = PET_DESIGN.gear[0].items[0].id;
 
+test("a stored pet profile from an older arena server preserves the summoned pet’s skills", () => {
+	const training = createPetTraining( () => null );
+	const active = statePayload( [
+		{ id: wolf.id, level: 1, effective: 1, next: 21, flags: 3, value: 114, nextValue: 118 }
+	], [] );
+	training.receive( { opcode: OP_PET_TRAINING_STATE, payload: active }, 0 );
+	const learned = defined( training.state() );
+	const stored = statePayload( [], [] );
+	stored.fill( 0, 0, 4 );
+	assert.equal( training.receive( { opcode: OP_PET_TRAINING_STATE, payload: stored }, 1000 ), true );
+	assert.equal( training.state(), learned );
+});
+
 test("Guardian revival cooldown decodes, counts down and expires on its passive row", () => {
 	const owner = createPetTraining( () => null ), base = statePayload( [], [] );
 	const tail = new Uint8Array( 60 ), v = new DataView( tail.buffer );

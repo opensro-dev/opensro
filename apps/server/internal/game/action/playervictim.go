@@ -178,6 +178,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 	hit := abnormal.HitContext{Attack: s.skill.ReplacementPinned && s.skill.Replacement.MatchesExecutionSelector}
 	_, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
 	remaining := initialHP
+	run := rt.sookRun(s.division, c)
 	redirect := rt.effects.DamageToMPPercent(s.division, c.Name)
 	for _, formula := range s.formulas {
 		hit.Magical = hit.Magical || formula.MagicalDamage != 0
@@ -185,6 +186,9 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		// take their shares off the hit first.
 		if !s.linkedShare && !formula.Slain {
 			formula = rt.shareLinkedDamageInDoor(s, formula, &out)
+		}
+		if run != nil && !formula.Slain {
+			formula.Damage = sookIncomingDamage(c, formula.Damage)
 		}
 		// Port-only absorption protects mana as well as HP on a fully warded hit.
 		if !formula.Slain && s.killer.monster != nil && rt.petShieldRecipientAllowed(s.division, c) {
@@ -215,7 +219,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 			debit = min(debit, max(int64(0), remaining-1))
 			formula.Damage, formula.Slain = uint32(debit), false
 		}
-		if run := rt.sookRun(s.division, c); run != nil && run.program.PausedAt != 0 {
+		if run != nil && run.program.PausedAt != 0 {
 			debit, formula.Damage, formula.Slain = 0, 0, false
 		}
 		before := remaining

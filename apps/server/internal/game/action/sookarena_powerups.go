@@ -341,6 +341,9 @@ sookPowerEnds - retire only this run's virtual HUD rows on expiry or exit.
 */
 func sookPowerEnds(run *sookArenaRun, now int64, all bool) []wire.Frame {
 	var frames []wire.Frame
+	if all {
+		frames = run.setHandicap(0)
+	}
 	for _, row := range []struct {
 		kind  uint8
 		until *int64
@@ -481,6 +484,44 @@ func (rt *Runtime) sookDamageBoost(division, name string, result combat.Result, 
 		result.MagicalDamage = uint32(min(uint64(math.MaxUint32), uint64(result.MagicalDamage)*factor))
 	}
 	return result
+}
+
+/*
+================
+sookIncomingDamage
+================
+*/
+func sookIncomingDamage(c *enterworld.Character, damage uint32) uint32 {
+	percent := [...]uint64{100, 80, 80, 64}[sookHandicap(c)]
+	return uint32(uint64(damage) * percent / 100)
+}
+
+func sookHandicap(c *enterworld.Character) uint8 {
+	var mask uint8
+	if domain.ResolveCharacterRaceIndex(c) == domain.RaceEurope {
+		mask |= 1
+	}
+	if domain.CharacterIntellect(c) > domain.CharacterStrength(c) {
+		mask |= 2
+	}
+	return mask
+}
+
+func (run *sookArenaRun) setHandicap(mask uint8) []wire.Frame {
+	if mask == run.handicap {
+		return nil
+	}
+	ref := uint32(sookPowerRefBase | 0x10)
+	gid := simulation.PlayerObjectID(run.ownerID)
+	var frames []wire.Frame
+	if run.handicap != 0 {
+		frames = append(frames, wire.Frame{Opcode: wire.OpParamJobEnd, Payload: wire.EncodeParamJobEnd(gid, ref|uint32(run.handicap))})
+	}
+	if mask != 0 {
+		frames = append(frames, wire.Frame{Opcode: wire.OpParamJobStart, Payload: wire.EncodeParamJobRow(gid, math.MaxUint32, ref|uint32(mask))})
+	}
+	run.handicap = mask
+	return frames
 }
 
 /*
