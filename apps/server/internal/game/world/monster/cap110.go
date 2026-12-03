@@ -37,6 +37,10 @@ const cap110PopulationFile = "cap110-monsters.txt"
 const cap110PopulationVersion = 2
 const cap110FieldWorldID = 1
 
+// The keep-count kind a row's density policy may name: the one the
+// native hive sampler acts on (HiveDensityPolicy, sampleHiveDensity).
+const cap110HiveDensityKind = 1
+
 // Port-only, not native: the optional expansion's monster level window.
 const (
 	cap110FirstLevel = 100
@@ -94,6 +98,9 @@ type cap110Nest struct {
 	Champion                                         *TacticsControls
 	HiveKey                                          string
 	HiveMaxCount                                     int
+	// A keep-count hive's player-density policy, from the source hive
+	// (btKeepMonsterCountType, fMonsterCountPerPC and the two rates).
+	HiveDensity *HiveDensityPolicy
 }
 
 /*
@@ -141,6 +148,43 @@ The row is still validated like every other; only its joining waits.
 */
 func skipCap110Level100(ref MonsterRef, _ string) bool {
 	return ref.Level == cap110FirstLevel && !Cap110Level100Enabled()
+}
+
+/*
+================
+validCap110Hive
+
+A row's hive columns agree: no key means no cap and no density policy;
+a key names an overwrite hive (a positive cap), a density hive (the
+policy, cap 0, the native ordinary hive the sampler paces), or both.
+================
+*/
+func validCap110Hive(row cap110Nest) bool {
+	if row.HiveMaxCount < 0 {
+		return false
+	}
+	if row.HiveKey == "" {
+		return row.HiveMaxCount == 0 && row.HiveDensity == nil
+	}
+	if row.HiveDensity == nil {
+		return row.HiveMaxCount > 0
+	}
+	perPC := float64(row.HiveDensity.MonstersPerPC)
+	return row.HiveDensity.Kind == cap110HiveDensityKind && !math.IsNaN(perPC) && !math.IsInf(perPC, 0) && perPC > 0
+}
+
+/*
+================
+cap110HiveDensity
+
+The row's density policy, or the zero policy (no sampling) without one.
+================
+*/
+func cap110HiveDensity(row cap110Nest) HiveDensityPolicy {
+	if row.HiveDensity == nil {
+		return HiveDensityPolicy{}
+	}
+	return *row.HiveDensity
 }
 
 /*
@@ -258,7 +302,7 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 			(row.Champion != nil) != (row.Controls.ChampionID != 0) {
 			return Template{}, fmt.Errorf("%s has inconsistent tactics %d", rules.Label, row.NestID)
 		}
-		if row.HiveMaxCount < 0 || (row.HiveKey == "") != (row.HiveMaxCount == 0) {
+		if !validCap110Hive(row) {
 			return Template{}, fmt.Errorf("%s has inconsistent hive %d", rules.Label, row.NestID)
 		}
 		seen[row.NestID] = true
@@ -289,7 +333,8 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 			RespawnDelayMinSec: row.RespawnDelayMinSec, RespawnDelayMaxSec: row.RespawnDelayMaxSec,
 			Respawn: row.Respawn, InitialDir: row.InitialDir, SpawnType: row.SpawnType, ChampionGenPercentage: row.ChampionGenPercentage,
 			HiveKey: row.HiveKey, HiveMaxCount: row.HiveMaxCount,
-			Controls: row.Controls, HasControls: true, Aggressive: SightAggressive(row.Controls, nil),
+			HiveDensity: cap110HiveDensity(row),
+			Controls:    row.Controls, HasControls: true, Aggressive: SightAggressive(row.Controls, nil),
 			SightRange: float64(row.Controls.SightRange), TargetPolicy: row.Controls.ChangeTarget,
 			NativeTacticsFlags: row.Controls.Flags,
 		}
