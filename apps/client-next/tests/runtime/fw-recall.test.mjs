@@ -29,6 +29,8 @@ const { createPartyRecallHud } = await import( "../../src/engine/runtime/ui/hud/
 
 const LEADER_ID = 22;
 const SELF_ID = 11;
+// The ShardManager request serial a 0x751A prompt carries and 0x751C echoes.
+const SERIAL = 0x10203;
 
 const u16 = n => [ n & 255, n >>> 8 & 255 ];
 const u32 = n => {
@@ -161,25 +163,25 @@ test("the GOD refusal router maps every code the later client prints", () => {
 test("the member's prompt and its 0x751C answer", () => {
 	const after = socialPacket(
 		emptySocial( "Me" ),
-		frame( 0x751a, [ ...u32( LEADER_ID ), ...u32( 63 ), ...u32( 0 ), ...str( "Leader" ) ] ),
+		frame( 0x751a, [ ...u32( SERIAL ), ...u32( LEADER_ID ), ...u32( 5 ), ...str( "Leader" ) ] ),
 		{ now: 1000 }
 	);
 	assert.deepEqual( after?.partyRecallPrompt, {
-		gid: LEADER_ID,
+		serial: SERIAL,
 		name: "Leader",
 		expiresAt: 1000 + RECALL_PROMPT_MS
 	} );
-	const yes = recallAnswerRequest( LEADER_ID, SELF_ID, true );
+	const yes = recallAnswerRequest( SERIAL, SELF_ID, true );
 	assert.equal( yes.opcode, 0x751c );
-	assert.deepEqual( [ ...yes.payload ], [ ...u32( LEADER_ID ), ...u32( SELF_ID ), 1 ] );
-	const no = recallAnswerRequest( LEADER_ID, SELF_ID, false );
-	assert.deepEqual( [ ...no.payload ], [ ...u32( LEADER_ID ), ...u32( SELF_ID ), 0 ] );
+	assert.deepEqual( [ ...yes.payload ], [ ...u32( SERIAL ), ...u32( SELF_ID ), 1 ] );
+	const no = recallAnswerRequest( SERIAL, SELF_ID, false );
+	assert.deepEqual( [ ...no.payload ], [ ...u32( SERIAL ), ...u32( SELF_ID ), 0 ] );
 });
 
 test("the answer result closes the prompt and prints its refusal", () => {
 	const open = {
 		...emptySocial( "Me" ),
-		partyRecallPrompt: { gid: LEADER_ID, name: "Leader", expiresAt: 99_999 }
+		partyRecallPrompt: { serial: SERIAL, name: "Leader", expiresAt: 99_999 }
 	};
 	const closed = socialPacket( open, frame( 0xb51c, [ 1 ] ) );
 	assert.ok( closed );
