@@ -8,12 +8,13 @@ import {
 	avatarAnimationRequirements
 } from "../../../../scripts/build/char/avatarVisualOverrides.mjs";
 import { loadEquipmentRecords } from "../../../../scripts/build/char/equipmentVisualRecords.mjs";
-import { retailTextdataRoot, clientV150ResinfoRoot, publicRoot } from "../../../../scripts/build/world/paths.mjs";
+import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
+import { RESINFO_FOLDER } from "../../../../scripts/lib/gameTree.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 test("all four retail angel/devil rows retain separate wing resource, animation and priority", () => {
-	const rows = loadEquipmentRecords( retailTextdataRoot ),
-		overrides = loadAvatarVisualOverrides( path.join( clientV150ResinfoRoot, "avataritemdata.txt" ), rows );
+	const rows = loadEquipmentRecords(),
+		overrides = loadAvatarVisualOverrides( `${RESINFO_FOLDER}/avataritemdata.txt`, rows );
 	const roster = JSON.parse( fs.readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
 	assert.equal( Object.keys( overrides ).length, 4 );
 	// The four retail rows publish exactly; a later row beside them (the

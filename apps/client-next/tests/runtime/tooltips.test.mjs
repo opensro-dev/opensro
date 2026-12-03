@@ -16,8 +16,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
-import { retailTextdataRoot, serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../../../scripts/lib/gameTree.mjs";
 import { PORT_ITEMS } from "../../../../scripts/build/shared/portItemRows.mjs";
 import {
 	ITEM_TEXT_COMPLETIONS,
@@ -402,7 +403,7 @@ test("consumable tooltip keeps flat and ratio recovery separate; equipment enhan
 test("retail empty item text preserves quantity without invented names or foreign fallback", async () => {
 	const { itemTooltip } = await load( "src/engine/foundation/ui/item-tooltip.ts" );
 	const raw = Object.fromEntries(
-		readLocalizedTextDataRowsSync( path.join( retailTextdataRoot, "textdataname.txt" ) ).map(
+		readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/textdataname.txt` ).map(
 			row => [ row[1], row[8] ]
 		)
 	);
@@ -548,7 +549,7 @@ const { createInventory } = await load(
 	"src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts"
 );
 test( "item localization is shared by published descriptions and server inventory references", NATIVE_ONLY, () => {
-	const source = readFileSync( path.join( retailTextdataRoot, "textdataname.txt" ) );
+	const source = buildGameTree().read( `${TEXTDATA_FOLDER}/textdataname.txt` );
 	const projected = completeItemTextProjection( source ), again = completeItemTextProjection( projected );
 	// The server bundle applies the item names first, then the authored English
 	// completions for every other untranslated row (buildServerGameDataBundle).
