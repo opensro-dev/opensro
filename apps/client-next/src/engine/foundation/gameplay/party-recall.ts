@@ -39,6 +39,15 @@ export const FW_INSTANCE_EXIT_CODENAME = "NPC_INS_EXIT_TELEPORT";
 export const RECALL_IN_LAYER = 1;
 export const RECALL_POSSIBLE = 2;
 export const RECALL_IMPOSSIBLE = 3;
+// The row renderer's status colours (6087A0), ARGB words.
+const RECALL_ARGB_IN_LAYER = 0xff80da11;
+const RECALL_ARGB_POSSIBLE = 0xff02da11;
+const RECALL_ARGB_IMPOSSIBLE = 0xffd40000;
+const ARGB_CHANNEL_MAX = 255;
+const ARGB_ALPHA_SHIFT = 24;
+const ARGB_RED_SHIFT = 16;
+const ARGB_GREEN_SHIFT = 8;
+const ARGB_BLUE_SHIFT = 0;
 
 // The member's answer box lives 20 seconds (finding claim 3.4).
 export const RECALL_PROMPT_MS = 20_000;
@@ -154,25 +163,65 @@ export function godRecallRefusalKey( code: number ): string | null {
 ================
 godRecallStatusLabel
 
-One roster row's status cell: the native row text, with the remaining
-keeper minutes appended through "%d %s" and UIIT_STT_MINUTE when the
-server sent any (finding claim 3.1). The native tooltip appends it to the
-Impossible row; drawing it in the cell keeps the same information.
+One roster row's status cell, the native row text (the row renderer
+6087A0, finding claim 3.1).
 ================
 */
-export function godRecallStatusLabel(
-	status: number,
-	cooldownMinutes: number,
-	copy: ( symbol: string ) => string
-): string {
-	const key = status === RECALL_IN_LAYER ?
-		"UIIT_STT_FORT_SMITH_COMPLETE" :
+export function godRecallStatusLabel( status: number, copy: ( symbol: string ) => string ): string {
+	return copy(
+		status === RECALL_IN_LAYER ?
+			"UIIT_STT_FORT_SMITH_COMPLETE" :
+			status === RECALL_POSSIBLE ?
+			"UIIT_CTL_PARTY_SUMMON_POSSILBE" :
+			"UIIT_CTL_PARTY_SUMMON_IMPOSSILBE"
+	);
+}
+
+/*
+================
+godRecallStatusColor
+
+The status cell's colour (6087A0): 0xFF80DA11 for a member already in the
+layer, 0xFF02DA11 for possible, 0xFFD40000 for impossible.
+================
+*/
+export function godRecallStatusColor( status: number ): readonly [number, number, number, number] {
+	const word = status === RECALL_IN_LAYER ?
+		RECALL_ARGB_IN_LAYER :
 		status === RECALL_POSSIBLE ?
-		"UIIT_CTL_PARTY_SUMMON_POSSILBE" :
-		"UIIT_CTL_PARTY_SUMMON_IMPOSSILBE";
-	const label = copy( key );
-	if ( cooldownMinutes <= 0 ) return label;
-	return label + " " + cooldownMinutes + " " + copy( "UIIT_STT_MINUTE" );
+		RECALL_ARGB_POSSIBLE :
+		RECALL_ARGB_IMPOSSIBLE;
+	const channel = ( shift: number ) => (word >>> shift & ARGB_CHANNEL_MAX) / ARGB_CHANNEL_MAX;
+	return [
+		channel( ARGB_RED_SHIFT ),
+		channel( ARGB_GREEN_SHIFT ),
+		channel( ARGB_BLUE_SHIFT ),
+		channel( ARGB_ALPHA_SHIFT )
+	];
+}
+
+/*
+================
+godRecallStatusHelp
+
+The status cell's tooltip: UIIT_STT_PARTY_SUMMON_IMPOSSILBE on an
+impossible row only (6087A0), else empty.
+================
+*/
+export function godRecallStatusHelp( status: number, copy: ( symbol: string ) => string ): string {
+	return status === RECALL_IMPOSSIBLE ? copy( "UIIT_STT_PARTY_SUMMON_IMPOSSILBE" ) : "";
+}
+
+/*
+================
+godRecallWaitLabel
+
+The time cell, every row: the remaining keeper minutes through "%d %s"
+and UIIT_STT_MINUTE (6087A0 writes it after all three status branches).
+================
+*/
+export function godRecallWaitLabel( cooldownMinutes: number, copy: ( symbol: string ) => string ): string {
+	return cooldownMinutes + " " + copy( "UIIT_STT_MINUTE" );
 }
 
 /*

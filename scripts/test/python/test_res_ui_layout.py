@@ -270,6 +270,10 @@ class ArtEntriesTest(unittest.TestCase):
 		):
 			self.assertIn(path, importer.SWAPPED_ART)
 
+	def test_the_recall_roster_window_and_its_selected_row_art_are_listed(self):
+		self.assertIn("nifsummonpartyuserwnd", importer.LAYOUTS)
+		self.assertIn("interface/ifcommon/com_bar01select_", importer.SWAPPED_FRAMES)
+
 
 if __name__ == "__main__":
 	unittest.main()

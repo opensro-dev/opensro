@@ -781,6 +781,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawPartyRecall": {
+					"reads": 1,
+					"writes": 0
+				},
 				"eventInterfaceWindow": {
 					"reads": 1,
 					"writes": 0
@@ -1629,6 +1633,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawPartyRecall": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 20,
 					"writes": 0
@@ -1862,7 +1870,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 77,
+					"reads": 75,
 					"writes": 65
 				},
 				"step#anon120": {
@@ -1885,19 +1893,19 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon393": {
+				"step#anon391": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon396": {
+				"step#anon394": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon397": {
+				"step#anon395": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon439": {
+				"step#anon437": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2349,7 +2357,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 87
+					"writes": 88
 				},
 				"executeAction": {
 					"reads": 0,
@@ -2629,7 +2637,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 100
+					"writes": 101
 				},
 				"structure": {
 					"reads": 0,
@@ -3907,7 +3915,7 @@
 					"reads": 15,
 					"writes": 2
 				},
-				"step#anon424": {
+				"step#anon422": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5286,7 +5294,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 100,
+					"reads": 99,
 					"writes": 2
 				},
 				"step#anon120": {
@@ -7047,6 +7055,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawPartyRecall": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -7063,6 +7075,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"party": {
+					"reads": 1,
+					"writes": 0
+				},
 				"stall": {
 					"reads": 2,
 					"writes": 0
@@ -7076,7 +7092,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 1
 				}
 			},
@@ -11337,12 +11353,6 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
-			"pattern": "party-recall-pick:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
 			"pattern": "party-setting:"
 		},
 		{
@@ -12975,7 +12985,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 286,
-		"routes": 874,
+		"routes": 873,
 		"sharedFields": 231
 	}
 }
