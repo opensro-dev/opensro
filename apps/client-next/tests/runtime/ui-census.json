@@ -679,6 +679,10 @@
 					"reads": 2,
 					"writes": 4
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"panel:Blocking": {
 					"reads": 4,
 					"writes": 2
@@ -701,6 +705,10 @@
 					"reads": 2,
 					"writes": 2
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"panel:Blocking": {
 					"reads": 6,
 					"writes": 1
@@ -722,6 +730,10 @@
 				"blocking": {
 					"reads": 4,
 					"writes": 1
+				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
 				},
 				"panel:Blocking": {
 					"reads": 10,
@@ -2465,7 +2477,7 @@
 				},
 				"panel:Auto Potion": {
 					"reads": 0,
-					"writes": 2
+					"writes": 1
 				},
 				"panel:Battle Arena": {
 					"reads": 0,
@@ -2617,7 +2629,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 99
+					"writes": 100
 				},
 				"structure": {
 					"reads": 0,
@@ -3151,6 +3163,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -3199,6 +3215,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"friend": {
 					"reads": 2,
 					"writes": 4
@@ -3221,6 +3241,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"friend": {
 					"reads": 4,
 					"writes": 1
@@ -3651,6 +3675,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3691,6 +3719,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"guild": {
 					"reads": 2,
 					"writes": 5
@@ -3713,6 +3745,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3727,6 +3763,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3741,8 +3781,12 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
-					"reads": 2,
+					"reads": 3,
 					"writes": 0
 				},
 				"guild": {
@@ -3750,7 +3794,7 @@
 					"writes": 1
 				},
 				"panel:Guild": {
-					"reads": 17,
+					"reads": 18,
 					"writes": 0
 				},
 				"step": {
@@ -3762,7 +3806,7 @@
 					"writes": 0
 				},
 				"war": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				}
 			},
@@ -4259,6 +4303,10 @@
 					"reads": 5,
 					"writes": 0
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 0,
 					"writes": 1
@@ -4606,7 +4654,7 @@
 					"writes": 0
 				},
 				"panel:Auto Potion": {
-					"reads": 4,
+					"reads": 2,
 					"writes": 0
 				},
 				"panel:Battle Arena": {
@@ -4614,7 +4662,7 @@
 					"writes": 0
 				},
 				"panel:Blocking": {
-					"reads": 4,
+					"reads": 6,
 					"writes": 0
 				},
 				"panel:COS inventory": {
@@ -4742,7 +4790,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 41,
+					"reads": 45,
 					"writes": 0
 				},
 				"submit": {
@@ -6653,6 +6701,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 5,
 					"writes": 1

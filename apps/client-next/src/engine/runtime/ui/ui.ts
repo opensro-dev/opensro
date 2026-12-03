@@ -35,6 +35,11 @@ const SPEECH_BOARD_WIDTH = 200;
 // the one multiline letter control.
 const LETTER_VISIBLE_ROWS = 11;
 const LETTER_BODY_EDIT = "letter-body";
+// Port-only, not native (v1.696 interface, #5118): the community window's
+// block tab draws inside the guild shell; the note tab keeps the v1.150
+// letter page (the v1.696 mailbox needs wire 0x70de, BACKLOG).
+const V1696_BLOCK_TAB = 4;
+const V1696_NOTE_TAB = 5;
 // The read and write windows (ifletter.txt ids 55 and 51): 439 x 271
 // popups framed by LETTER_CHILD_FRAME.
 const LETTER_CHILD_WIDTH = 439;
@@ -294,6 +299,19 @@ import { createCompanionPotions } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
+import {
+	drawV1696Guild,
+	V1696_GRANT_VISIBLE_ROWS,
+	V1696_GUILD_SCROLL_TRACK,
+	V1696_GUILD_VISIBLE_ROWS
+} from "./hud/v1696-guild-window";
+import { v1696WarScroll } from "./hud/v1696-guild-relations";
+import {
+	V1696_BLOCK_SCROLL_TRACK,
+	V1696_BLOCK_VISIBLE_ROWS,
+	V1696_FRIEND_SCROLL_TRACK,
+	V1696_FRIEND_VISIBLE_ROWS
+} from "./hud/v1696-community-window";
 import { createCosHud } from "./hud/cos-hud";
 import { createMallUseHud } from "./hud/mall-use-hud";
 import { isMallUseConfirmItem } from "@/engine/foundation/gameplay/mall-use";
@@ -5970,11 +5988,20 @@ export function createUi( ports: UiPorts ) {
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
+				// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
+				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
 				guildWarHud.scroll(
 					target,
 					id.endsWith( "up" ) ? -1 : 1,
 					count,
-					target === "combo" ? state.combo === 23 ? 8 : 7 : target === "members" ? 3 : guildTab === 2 ? 6 : 9
+					later?.visible ??
+						(target === "combo" ?
+							state.combo === 23 ? 8 : 7 :
+							target === "members" ?
+							3 :
+							guildTab === 2 ?
+							6 :
+							9)
 				);
 			} else {
 				if ( id === "war-confirm" && state.mode === "input" && social ) {
@@ -7386,6 +7413,9 @@ export function createUi( ports: UiPorts ) {
 			bindCosDraft( view.gameplay?.cosRecords?.find( r => r.gid === cosGid ) );
 		} else if ( id.startsWith( "guild-tab:" ) ) {
 			const tab = Number( id.slice( 10 ) );
+			// Port-only, not native (v1.696 interface, #5118): the later block page
+			// shares the guild shell, so its other tabs return to the Guild panel.
+			if ( tab !== V1696_BLOCK_TAB && panel === "Blocking" && skin.v1696() ) setPanel( "Guild" );
 			if ( tab === 4 ) setPanel( "Blocking" );
 			else if ( tab !== guildTab ) {
 				guildNoticeHud.close();
@@ -9001,11 +9031,13 @@ export function createUi( ports: UiPorts ) {
 					const state = guildWarHud.state(), social = view?.gameplay?.social;
 					const memberControl = controls.find( c => c.id === "war-members-up" );
 					const members = !!memberControl && event.y >= memberControl.rect[1] - 16;
+					// Port-only, not native (v1.696 interface, #5118): the later lists' row counts.
+					const later = skin.v1696() ? v1696WarScroll( members ? "members" : "enemies", guildTab ) : null;
 					guildWarHud.scroll(
 						members ? "members" : "enemies",
 						Math.sign( event.delta ),
 						members ? social?.guild?.members.length ?? 0 : social?.wars?.length ?? 0,
-						members ? 3 : guildTab === 2 ? 6 : 9
+						later?.visible ?? (members ? 3 : guildTab === 2 ? 6 : 9)
 					);
 				} else if ( compactGuildShown ) socialPage = Math.max( 0, socialPage + Math.sign( event.delta ) );
 				else guildMemberOffset = Math.max( 0, guildMemberOffset + Math.sign( event.delta ) );
@@ -9209,18 +9241,31 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			if ( event.kind === "drag" && event.id === "guild-member-thumb" && panel === "Guild" ) {
-				const members = view?.gameplay?.social?.guild?.members.length ?? 0,
-					extra = Math.max( 0, members - GUILD_MEMBER_VISIBLE_ROWS );
+				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
+				const later = skin.v1696(),
+					members = view?.gameplay?.social?.guild?.members.length ?? 0,
+					extra = Math.max( 0, members - (later ? V1696_GUILD_VISIBLE_ROWS : GUILD_MEMBER_VISIBLE_ROWS) );
 				guildMemberOffset = Math.max(
 					0,
-					Math.min( extra, guildMemberOffset + event.dy * extra / GUILD_MEMBER_SCROLL_TRACK )
+					Math.min(
+						extra,
+						guildMemberOffset +
+							event.dy * extra / (later ? V1696_GUILD_SCROLL_TRACK : GUILD_MEMBER_SCROLL_TRACK)
+					)
 				);
 				dirty = true;
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "friend-thumb" && panel === "Guild" ) {
-				const extra = Math.max( 0, (view?.gameplay?.friends?.rows.length ?? 0) - FRIEND_VISIBLE_ROWS );
-				friendOffset = Math.max( 0, Math.min( extra, friendOffset + event.dy * extra / FRIEND_SCROLL_TRACK ) );
+				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
+				const later = skin.v1696(),
+					extra = Math.max(
+						0,
+						(view?.gameplay?.friends?.rows.length ?? 0) -
+							(later ? V1696_FRIEND_VISIBLE_ROWS : FRIEND_VISIBLE_ROWS)
+					),
+					track = later ? V1696_FRIEND_SCROLL_TRACK : FRIEND_SCROLL_TRACK;
+				friendOffset = Math.max( 0, Math.min( extra, friendOffset + event.dy * extra / track ) );
 				dirty = true;
 				return;
 			}
@@ -9233,12 +9278,16 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			if ( event.kind === "drag" && event.id === "blocking-thumb" && panel === "Blocking" ) {
-				const rows = blockTab === 0 ? view?.gameplay?.chat?.blocked ?? [] : localBlocks;
+				// Port-only, not native (v1.696 interface, #5118): the later list's rows and track.
+				const rows = blockTab === 0 ? view?.gameplay?.chat?.blocked ?? [] : localBlocks,
+					later = skin.v1696(),
+					visible = later ? V1696_BLOCK_VISIBLE_ROWS : 10,
+					track = later ? V1696_BLOCK_SCROLL_TRACK : 185;
 				blockOffset = Math.max(
 					0,
 					Math.min(
-						Math.max( 0, rows.length - 10 ),
-						blockOffset + event.dy * Math.max( 0, rows.length - 10 ) / 185
+						Math.max( 0, rows.length - visible ),
+						blockOffset + event.dy * Math.max( 0, rows.length - visible ) / track
 					)
 				);
 				dirty = true;
@@ -10360,20 +10409,22 @@ export function createUi( ports: UiPorts ) {
 					target === "members" ?
 					social?.guild?.members.length ?? 0 :
 					social?.wars?.length ?? 0;
-				const visible = target === "combo" ?
+				// Port-only, not native (v1.696 interface, #5118): the later lists' rows and tracks.
+				const later = skin.v1696() && target !== "combo" ? v1696WarScroll( target, guildTab ) : null;
+				const visible = later?.visible ?? (target === "combo" ?
 					(state.combo === 23 ? 8 : 7) :
 					target === "members" ?
 					3 :
 					guildTab === 2 ?
 					6 :
-					9;
-				const travel = target === "combo" ?
+					9);
+				const travel = later?.track ?? (target === "combo" ?
 					visible * 18 - 48 :
 					target === "members" ?
 					24 :
 					guildTab === 2 ?
 					93 :
-					159;
+					159);
 				guildWarHud.scroll( target, event.dy * Math.max( 0, count - visible ) / travel, count, visible );
 				dirty = true;
 				return;
@@ -12518,7 +12569,9 @@ export function createUi( ports: UiPorts ) {
 			// Port-only, not native (v1.696 interface, #5118): a skin switch closes the
 			// windows the skin redraws; they reopen in the other skin when opened again.
 			if ( v1696Windows.skinChanged() ) {
-				if ( (panel === "Auto Potion" || panel === "Attendance Calendar") && setPanel( "" ) ) dirty = true;
+				const skinPanel = panel === "Auto Potion" || panel === "Attendance Calendar" || panel === "Guild" ||
+					panel === "Blocking";
+				if ( skinPanel && setPanel( "" ) ) dirty = true;
 				if ( sroMacroHud.state().window !== "none" ) {
 					sroMacroHud.close();
 					dirty = true;
@@ -18592,7 +18645,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					endWindow( admission, "reverse-user" );
 				}
-				if ( panel === "Blocking" && hudData ) {
+				if ( panel === "Blocking" && hudData && !drawV1696GuildPanel( "Blocking" ) ) {
 					const admission = beginWindow(),
 						[px, py] = windowOrigin( "Blocking", [
 							Math.max( 0, Math.floor( (w - 477) / 2 ) ),
@@ -18735,6 +18788,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						kind: "button"
 					} );
 					endWindow( admission );
+				}
+				if ( panel === "Blocking" && hudData ) {
 					if ( blockDialog === "remove" ) {
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
@@ -22724,6 +22779,73 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				/*
 				================
+				drawV1696GuildPanel
+
+				Port-only, not native (v1.696 interface, #5118): the guild and
+				community pages under the later skin, over the v1.150 state and
+				click ids. False keeps the v1.150 window for this frame (the skin
+				is off, the layouts are still loading, or the note tab, whose
+				mailbox the server cannot drive).
+				================
+				*/
+				function drawV1696GuildPanel( name: "Guild" | "Blocking" ): boolean {
+					const tab = name === "Blocking" ? V1696_BLOCK_TAB : guildTab;
+					if ( !v1696Windows.enabled() || !hudData || tab === V1696_NOTE_TAB ) return false;
+					const social = game?.social, admission = beginWindow();
+					guildWarHud.reconcile( social );
+					const result = drawV1696Guild( drawFrame, {
+						windows: v1696Windows,
+						tab,
+						social,
+						socialMember,
+						guildMemberOffset,
+						guildSort,
+						guildDescending,
+						guildNameMode,
+						countries: hudData.countries,
+						grantOpen: grantPowerHud.isOpen(),
+						grantRows: grantPowerHud.visible( V1696_GRANT_VISIBLE_ROWS, V1696_GRANT_VISIBLE_ROWS ),
+						grantFirst: grantPowerHud.span().first,
+						grantTotal: grantPowerHud.span().total,
+						grantRights: GRANT_RIGHTS,
+						grantEditable: guildSelf( social )?.grade === 0,
+						grantCanPrevious: grantPowerHud.canScroll( -1 ),
+						grantCanNext: grantPowerHud.canScroll( 1 ),
+						noticeOpen: guildNoticeHud.isOpen(),
+						unionRows: unionHud.order( social?.alliances ?? [] ),
+						warRows: guildWarHud.order( social?.wars ?? [] ),
+						warMembers: guildWarHud.members( social?.guild?.members ?? [] ),
+						warState: guildWarHud.state(),
+						friends: game?.friends,
+						friendOffset,
+						friendSelected,
+						blockTab,
+						blockOffset,
+						blockSelected,
+						blockedWhisper: game?.chat?.blocked ?? [],
+						blockedAll: localBlocks,
+						blockPending: !!game?.chat?.blockPending,
+						blockError: game?.chat?.blockError ?? null,
+						copy: hudCopy
+					} );
+					if ( !result.drawn || !result.rect ) {
+						// Nothing drew: drop the admitted common paths before v1.150 admits its own.
+						drawFrame.paths.length = admission[3];
+						return false;
+					}
+					guildMemberOffset = result.guildMemberOffset;
+					friendOffset = result.friendOffset;
+					friendSelected = result.friendSelected;
+					blockOffset = result.blockOffset;
+					blockSelected = result.blockSelected;
+					const r = result.rect;
+					closeButton( r[0] + r[2] - 19, r[1] + 2, panelCloseId( name ) );
+					endWindow( admission );
+					if ( name === "Guild" && friendDialog ) friendDialogBox();
+					return true;
+				}
+				/*
+				================
 				letterPage
 
 				CIFLetter (ifletter.txt) and its CIFLetterSlot rows (ifletterslot.txt,
@@ -23940,7 +24062,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						endWindow( admission, "compact-guild" );
 						if ( friendDialog ) friendDialogBox();
 						if ( letterDeleting >= 0 ) letterDialogBox();
-					} else {
+					} else if ( !drawV1696GuildPanel( "Guild" ) ) {
 						const admission = beginWindow(),
 							root = hudData.root.GDR_COMMUNITY!,
 							[px, py] = windowOrigin( "Guild", [
