@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -536,6 +536,28 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 		}
 	} finally {
 		await rm( movedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+		await cleanup( fixture );
+	}
+});
+
+test("a rebuild that rewrites a published file the last build read does not count as a foreign change", async () => {
+	const fixture = await makeFixture();
+	try {
+		// The builder reads one of its own published files and rewrites
+		// it, as the resource builder reads the textures it publishes.
+		const ownOutput = path.join( fixture.publicRoot, "assets", "world", "outdoor", "own-output.txt" );
+		const build = fixture.options.buildObjectResources;
+		fixture.options.buildObjectResources = async ( options ) => {
+			await mkdir( path.dirname( ownOutput ), { recursive: true } );
+			await readFile( ownOutput ).catch( () => null );
+			await writeFile( ownOutput, `generation ${fixture.calls.count}` );
+			return build( options );
+		};
+		await buildOutdoorSharedObjectResources( fixture.options );
+		await writeFile( fixture.geometryPath, "geometry generation B" );
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2 );
+	} finally {
 		await cleanup( fixture );
 	}
 });
