@@ -41,8 +41,10 @@ import { readDungeonInfoRows } from "./dungeonInfo.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
 
-// The trees the build reads: the extracted game data (dungeoninfo, DOF,
-// BSR, BMS, BMT, block DDJ sources) and the converted images.
+// The disk trees the build reads besides the game tree: the block DDJ
+// texture sources in the extracted Data tree, which the encoder opens on
+// disk until native images (#5301), and the converted images. dungeoninfo,
+// DOF, BSR, BMS and BMT are game reads.
 const DUNGEON_READ_ROOTS = modelReadRoots( { data: extractedRoot } );
 
 /*
@@ -65,8 +67,8 @@ its outputs before it runs, so the region list is a parameter of its key,
 and the run refuses a manifest that admits any other set.
 ================
 */
-export async function dungeonSectors( root = extractedRoot ) {
-	const rows = await readDungeonInfoRows( path.join( root, "Data_extracted", "dungeon", "dungeoninfo.txt" ) );
+export async function dungeonSectors() {
+	const rows = await readDungeonInfoRows();
 	return [ ...new Set( rows.map( row => row.regionId | 0x8000 ) ) ].sort( ( a, b ) => a - b );
 }
 

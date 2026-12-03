@@ -49,6 +49,7 @@ import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAni
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { dataAssetExists, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
@@ -70,7 +71,8 @@ import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
 import { layLinkSync } from "../shared/fileLink.mjs";
 
-const particlesRoot = path.join( extractedRoot, "Particles_extracted" );
+// The archive the effect programs, their meshes and textures come from.
+const PARTICLES_ARCHIVE = "Particles";
 const skillEffectPath = path.join(
 	retailTextdataRoot,
 	"skilleffect.txt"
@@ -88,24 +90,36 @@ const publicParticleImageRoot = path.join(
 
 /*
 ================
-fileIndex
+convertedImageIndex
 
-Every file under root with the extension, keyed by normalized relative path.
+Every converted PNG under root, keyed by normalized relative path: the
+image lane's output, read on disk until native images (#5301).
 ================
 */
-function fileIndex( root, extension ) {
+function convertedImageIndex( root ) {
 	const out = new Map();
 	if ( !fs.existsSync( root ) ) return out;
-	const pending = [ root ];
-	while ( pending.length ) {
-		const dir = pending.pop();
-		for ( const entry of fs.readdirSync( dir, { withFileTypes: true } ) ) {
-			const absolute = path.join( dir, entry.name );
-			if ( entry.isDirectory() ) pending.push( absolute );
-			else if ( entry.isFile() && entry.name.toLowerCase().endsWith( extension ) ) {
-				out.set( normalizeAssetPath( path.relative( root, absolute ) ), absolute );
-			}
-		}
+	for ( const entry of fs.readdirSync( root, { recursive: true, withFileTypes: true } ) ) {
+		if ( !entry.isFile() || !entry.name.toLowerCase().endsWith( ".png" ) ) continue;
+		const absolute = path.join( entry.parentPath, entry.name );
+		out.set( normalizeAssetPath( path.relative( root, absolute ) ), absolute );
+	}
+	return out;
+}
+
+/*
+================
+particleIndex
+
+Every Particles game file with the extension, keyed by its normalized
+path inside the archive; the value is its game path.
+================
+*/
+function particleIndex( extension ) {
+	const out = new Map();
+	for ( const gamePath of buildGameTree().files( PARTICLES_ARCHIVE ) ) {
+		if ( !gamePath.toLowerCase().endsWith( extension ) ) continue;
+		out.set( normalizeAssetPath( gamePath.slice( PARTICLES_ARCHIVE.length + 1 ) ), gamePath );
 	}
 	return out;
 }
@@ -162,9 +176,9 @@ native-unavailable. v1.696 ships one (dun/petra_flame_yellow_glow.efp,
 its parse. The BSR parity audit asks the same question of the published list.
 ================
 */
-export function isEmptyArchiveEffect( resourceName, index = fileIndex( particlesRoot, ".efp" ) ) {
+export function isEmptyArchiveEffect( resourceName, index = particleIndex( ".efp" ) ) {
 	const resolved = resolveEffectFiles( index, resourceName );
-	return resolved.length > 0 && resolved.every( ( [, source] ) => fs.statSync( source ).size === 0 );
+	return resolved.length > 0 && resolved.every( ( [, source] ) => buildGameTree().read( source ).length === 0 );
 }
 
 /*
@@ -702,14 +716,14 @@ Build and publish the catalog; see the file banner.
 ================
 */
 export async function buildEffectProgramsAsset() {
-	if ( !fs.existsSync( particlesRoot ) || !fs.existsSync( skillEffectPath ) ) {
+	if ( !buildGameTree().files( PARTICLES_ARCHIVE ).length || !fs.existsSync( skillEffectPath ) ) {
 		console.warn( "[effect-programs] source missing - skipping" );
 		return { written: false, effects: 0, meshes: 0, textures: 0 };
 	}
 
-	const efpIndex = fileIndex( particlesRoot, ".efp" );
-	const bmsIndex = fileIndex( particlesRoot, ".bms" );
-	const pngIndex = fileIndex( particleImageRoot, ".png" );
+	const efpIndex = particleIndex( ".efp" );
+	const bmsIndex = particleIndex( ".bms" );
+	const pngIndex = convertedImageIndex( particleImageRoot );
 	const effects = {};
 	const ambiguousEffectAliases = {};
 	const missingEffects = [];
@@ -759,7 +773,7 @@ export async function buildEffectProgramsAsset() {
 				nativeUnavailableEffects.push( resolved.length === 1 ? effectName : resolvedName );
 				continue;
 			}
-			const bytes = fs.readFileSync( source );
+			const bytes = buildGameTree().read( source );
 			const parsed = parseJmxVisualEffect( bytes, source );
 			// A unique basename keeps its authored lookup key. Ambiguous basenames
 			// remain explicit full-path entries and are published in the alias
@@ -782,7 +796,7 @@ export async function buildEffectProgramsAsset() {
 		);
 	}
 
-	const ddjIndex = fileIndex( particlesRoot, ".ddj" );
+	const ddjIndex = particleIndex( ".ddj" );
 	// Committed with the checkout, like the archive evidence above.
 	const gapEvidence = JSON.parse(
 		fs.readFileSync( path.join( rebuildRoot, EFFECT_CLOSURE_GAP_EVIDENCE ), "utf8" )
@@ -801,7 +815,7 @@ export async function buildEffectProgramsAsset() {
 	} );
 	if ( fatal.length > 0 ) {
 		throw new Error(
-			`[effect-programs] runtime-reachable EFP mesh/texture closure is incomplete in ${particlesRoot}:\n` +
+			`[effect-programs] runtime-reachable EFP mesh/texture closure is incomplete in ${PARTICLES_ARCHIVE}:\n` +
 				fatal.map( ( line ) => `  - ${line}` ).join( "\n" ) + "\n" +
 				`Files no archive ships are listed in ${EFFECT_CLOSURE_GAP_EVIDENCE}; the rest come from the ` +
 				"game root's Particles.pk2 (VSRO 1.188 and v1.696 for a variant's added effects).\n" +
@@ -830,7 +844,7 @@ export async function buildEffectProgramsAsset() {
 		const source = resolveIndexedFile( bmsIndex, meshName, "BMS" );
 		if ( !source ) throw new Error( `[effect-programs] missing BMS ${meshName}` );
 		meshes[meshName] = compactMesh(
-			parseJmxBmsStaticMesh( fs.readFileSync( source ), source ),
+			parseJmxBmsStaticMesh( buildGameTree().read( source ), source ),
 			meshName
 		);
 	}

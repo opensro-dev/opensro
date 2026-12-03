@@ -98,7 +98,7 @@ function buildCharacterCreateWorldManifest( descriptor, bundle, regionBundlePubl
 				objects: objects2.replace( /\.o2$/i, ".o" ),
 				objects2
 			},
-			navmesh: `extracted/Data_extracted/navmesh/nv_${sectorIdHexDigits}.nvm`
+			navmesh: `Data/navmesh/nv_${sectorIdHexDigits}.nvm`
 		},
 		regionBundlePublicPath,
 		worldRegionsPublicPath,

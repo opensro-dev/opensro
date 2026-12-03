@@ -21,7 +21,8 @@ import path from "node:path";
 import { CPD_SIGNATURE, parseCompound } from "./compound.mjs";
 import { bindSceneryParticleBones, hasSceneryBoneEntries, loadScenerySkeleton } from "./sceneryBones.mjs";
 import { probeBlockTextureFile, publishBlockTextureFile } from "../assets/blockTextures.mjs";
-import { notedExists as exists, notedReadFile as readFile } from "../io.mjs";
+import { notedExists as exists } from "../io.mjs";
+import { dataAssetExists, dataGamePath, loadDataAsset } from "../../shared/jmxAssetIO.mjs";
 import { imageSourceRoot, normalizeAssetPath, publicRoot, toGameRelative, toImageSourceRelative } from "../paths.mjs";
 import {
 	BSR_SIGNATURE,
@@ -60,7 +61,6 @@ buildTitleSectorObjectResources
 */
 export async function buildTitleSectorObjectResources( options ) {
 	const sourceExtractedRoot = options.extractedRoot;
-	const sourceGameRoot = options.gameRoot;
 	const area = options.area;
 	const placementCounts = options.placementCountsByObjectId instanceof Map ?
 		options.placementCountsByObjectId :
@@ -80,12 +80,12 @@ export async function buildTitleSectorObjectResources( options ) {
 	================
 	*/
 	async function loadBranch( sourcePath, definition ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, sourcePath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( sourcePath );
+		if ( !dataAssetExists( gamePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			return null;
 		}
-		const buffer = await readFile( absolutePath );
+		const buffer = await loadDataAsset( gamePath );
 		if ( buffer.subarray( 0, BSR_SIGNATURE.length ).toString( "latin1" ) !== BSR_SIGNATURE ) {
 			missing.push( { type: "unsupported-object-resource", sourcePath } );
 			return null;
@@ -98,7 +98,7 @@ export async function buildTitleSectorObjectResources( options ) {
 			await loadScenerySkeleton(
 				buffer,
 				sourcePath,
-				name => readFile( dataAssetPath( sourceExtractedRoot, name ) )
+				name => loadDataAsset( name )
 			) :
 			null;
 		const modifiers = bindSceneryParticleBones( resource.modifiers, skeleton );
@@ -108,18 +108,18 @@ export async function buildTitleSectorObjectResources( options ) {
 			objectId: definition.objectId,
 			objectFlags: definition.flags,
 			placementCount: placementCounts.get( definition.objectId ) ?? 0,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot )
+			sourceGamePath: gamePath
 		};
 	}
 
 	for ( const definition of options.objectDefinitions ) {
 		const sourcePath = normalizeAssetPath( definition.sourcePath );
-		const absolutePath = dataAssetPath( sourceExtractedRoot, sourcePath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( sourcePath );
+		if ( !dataAssetExists( gamePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			continue;
 		}
-		const buffer = await readFile( absolutePath );
+		const buffer = await loadDataAsset( gamePath );
 		if ( buffer.subarray( 0, 12 ).toString( "latin1" ) === CPD_SIGNATURE ) {
 			const compound = parseCompound( buffer, sourcePath );
 			const branches = [];
@@ -138,7 +138,7 @@ export async function buildTitleSectorObjectResources( options ) {
 				objectFlags: definition.flags,
 				sourcePath,
 				placementCount: placementCounts.get( definition.objectId ) ?? 0,
-				sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+				sourceGamePath: gamePath,
 				primaryMeshPath: compoundNavMeshPath( compound, branches ),
 				branches,
 				materialPaths: [ ...new Set( branches.flatMap( branch => branch.materialPaths ) ) ],
@@ -181,13 +181,13 @@ export async function buildTitleSectorObjectResources( options ) {
 		return sourcePresent.get( textureSourcePath );
 	};
 	for ( const materialPath of [ ...materialPathSet ].sort() ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, materialPath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( materialPath );
+		if ( !dataAssetExists( gamePath ) ) {
 			missing.push( { type: "bmt", sourcePath: materialPath } );
 			continue;
 		}
 
-		const materialSet = parseJmxBmtMaterialSet( await readFile( absolutePath ), materialPath );
+		const materialSet = parseJmxBmtMaterialSet( await loadDataAsset( gamePath ), materialPath );
 		const materials = [];
 		for ( const material of materialSet.materials ) {
 			const textureSourcePath = resolveBmtTexturePath( materialPath, material.textureName );
@@ -207,7 +207,7 @@ export async function buildTitleSectorObjectResources( options ) {
 
 		materialSets.push( {
 			sourcePath: materialPath,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+			sourceGamePath: gamePath,
 			signature: materialSet.signature,
 			byteLength: materialSet.byteLength,
 			materialCount: materialSet.materialCount,
@@ -239,7 +239,7 @@ export async function buildTitleSectorObjectResources( options ) {
 	*/
 	async function meshLightmap( source ) {
 		if ( !source ) return null;
-		if ( !(await exists( dataAssetPath( sourceExtractedRoot, source.sourcePath ) )) ) {
+		if ( !dataAssetExists( source.sourcePath ) ) {
 			lightmapsMissing.push( source.sourcePath );
 			return null;
 		}
@@ -259,17 +259,17 @@ export async function buildTitleSectorObjectResources( options ) {
 
 	const meshes = [];
 	for ( const meshPath of [ ...meshPathSet ].sort() ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, meshPath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( meshPath );
+		if ( !dataAssetExists( gamePath ) ) {
 			missing.push( { type: "bms", sourcePath: meshPath } );
 			continue;
 		}
 
-		const mesh = parseJmxBmsStaticMesh( await readFile( absolutePath ), meshPath );
+		const mesh = parseJmxBmsStaticMesh( await loadDataAsset( gamePath ), meshPath );
 		const lightmap = await meshLightmap( mesh.lightmap );
 		meshes.push( {
 			sourcePath: meshPath,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+			sourceGamePath: gamePath,
 			signature: mesh.signature,
 			byteLength: mesh.byteLength,
 			headerOffsets: mesh.headerOffsets,
@@ -463,6 +463,9 @@ function objectTextureImageRelativePath( textureSourcePath, extension ) {
 /*
 ================
 dataAssetPath
+
+A DDJ texture's file in the extracted tree: the block texture encoder
+opens its source on disk until native images read the archive (#5301).
 ================
 */
 function dataAssetPath( sourceExtractedRoot, sourcePath ) {

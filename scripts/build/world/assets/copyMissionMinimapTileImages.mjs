@@ -23,10 +23,15 @@ import { mapWithConcurrency } from "../../shared/asyncUtils.mjs";
 import { listFiles } from "../../../lib/fsUtils.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
-import { readDungeonInfoRows } from "./dungeonInfo.mjs";
+import { DUNGEON_INFO_PATH, readDungeonInfoRows } from "./dungeonInfo.mjs";
 import { authoredBlockContainer, probeBlockTextureFile, writeAuthoredBlockContainer } from "./blockTextures.mjs";
 import { compareText } from "../../shared/textOrder.mjs";
-import { resolveOnDiskPath } from "../io.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
+
+// A dungeoninfo DOF name lies under Data and separates folders with
+// either slash.
+const DOF_FOLDER = "Data";
+const DOF_NAME_SEPARATORS = /[\\/]+/;
 
 const MISSION_MINIMAP_SOURCE_DIRECTORIES = [ "minimap", "minimap_d" ];
 const MISSION_DUNGEON_MINIMAP_MANIFEST_FORMAT = "sro-mission-dungeon-minimap-manifest";
@@ -225,28 +230,22 @@ buildMissionDungeonMinimapManifest
 
 The manifest: every dungeoninfo admission row with the sector the client
 asks by (0x8000 | the row's dungeon), the DOF's room labels, and the
-floor labels that have retail art. Each row's DOF is resolved to the
-file system's spelling first (see resolveOnDiskPath), so a mixed-case
-authored name still finds the folded staged file.
+floor labels that have retail art. Each row's DOF is read through the
+game tree, which folds a mixed-case authored name as the client does.
 ================
 */
 export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) {
 	const manifestPath = options.dungeonMinimapManifestPath ??
 		path.join( publicRoot, MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH.replace( /^\//, "" ) );
-	const dungeonInfoPath = options.dungeonInfoPath ??
-		path.join( extractedRoot, "Data_extracted", "dungeon", "dungeoninfo.txt" );
-	const dofRoot = options.dofRoot ?? path.join( extractedRoot, "Data_extracted" );
 	const artPrefixes = buildDungeonArtPrefixIndex( tiles );
-	const dungeonInfoRows = await readDungeonInfoRows( dungeonInfoPath );
+	const dungeonInfoRows = await readDungeonInfoRows();
 	const dungeons = [];
 
 	for ( const row of dungeonInfoRows ) {
 		// The table names the DOF with its authored case (`Dungeon\Property\
-		// flame\flame.dof`) while the extracted tree keeps the folded form, so
-		// probe the on-disk spelling: a case-sensitive file system otherwise
-		// reads nothing and the dungeon ships without its floor and room
-		// labels (#4890). The DOF parser itself tolerates a missing file.
-		const dofPath = await resolveOnDiskPath( resolveDofPath( dofRoot, row.dofName ) );
+		// flame\flame.dof`); the game tree folds it as the client does
+		// (#4890). The DOF parser itself tolerates a missing file.
+		const dofPath = dofGamePath( row.dofName );
 		const floorLabels = await readDofFloorLabels( dofPath );
 		const roomLabels = await readDofRoomLabels( dofPath );
 		const floors = floorLabels
@@ -284,7 +283,7 @@ export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) 
 		version: MISSION_DUNGEON_MINIMAP_MANIFEST_VERSION,
 		publicPath: MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH,
 		source: {
-			dungeonInfoPath: path.relative( extractedRoot, dungeonInfoPath ).replaceAll( "\\", "/" ),
+			dungeonInfoPath: DUNGEON_INFO_PATH,
 			minimapDirectory: "Media_extracted/minimap_d"
 		},
 		dungeons,
@@ -333,17 +332,16 @@ function buildDungeonArtPrefixIndex( tiles ) {
 	return output;
 }
 
-function resolveDofPath( root, dofName ) {
-	const normalized = dofName.replaceAll( "\\", path.sep ).replaceAll( "/", path.sep );
-	return path.join( root, normalized );
+export function dofGamePath( dofName ) {
+	return [ DOF_FOLDER, ...dofName.split( DOF_NAME_SEPARATORS ) ].join( "/" );
 }
 
-export async function readDofFloorLabels( filePath ) {
-	return (await readDofLabels( filePath )).floors;
+export async function readDofFloorLabels( gamePath ) {
+	return (await readDofLabels( gamePath )).floors;
 }
 
-export async function readDofRoomLabels( filePath ) {
-	return (await readDofLabels( filePath )).rooms;
+export async function readDofRoomLabels( gamePath ) {
+	return (await readDofLabels( gamePath )).rooms;
 }
 
 /*
@@ -356,16 +354,12 @@ CObj_GetDungeonRoomName (865690) and CObj_GetDungeonFloorName
 (8656E0) index on the dungeon object.
 ================
 */
-async function readDofLabels( filePath ) {
-	let bytes;
-	try {
-		bytes = await readFile( filePath );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) {
-			return { rooms: [], floors: [] };
-		}
-		throw error;
+async function readDofLabels( gamePath ) {
+	const tree = buildGameTree();
+	if ( !tree.exists( gamePath ) ) {
+		return { rooms: [], floors: [] };
 	}
+	const bytes = tree.read( gamePath );
 
 	if ( bytes.subarray( 0, 12 ).toString( "latin1" ) !== "JMXVDOF 0101" ) {
 		return { rooms: [], floors: [] };
