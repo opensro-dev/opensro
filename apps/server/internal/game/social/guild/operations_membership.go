@@ -272,6 +272,9 @@ order (#5330).
 ================
 */
 func fortressBreakRefusal(deps Dependencies, divisionID string, actor *enterworld.Character, wars WarStatus) (BreakOutcome, bool) {
+	if wars == nil {
+		return BreakOutcome{}, false
+	}
 	row, ok := actorMemberRow(deps, divisionID, actor)
 	if !ok || row.Grade != LeaderGrade {
 		return BreakOutcome{}, false
@@ -330,10 +333,8 @@ func HandleBreak(deps Dependencies, divisionID string, actor *enterworld.Charact
 	if err != nil {
 		return refusedBreak(err.Error())
 	}
-	if wars != nil {
-		if outcome, refused := fortressBreakRefusal(deps, divisionID, actor, wars); refused {
-			return outcome
-		}
+	if outcome, refused := fortressBreakRefusal(deps, divisionID, actor, wars); refused {
+		return outcome
 	}
 	dissolved, refusal := deps.GuildAuthority().DissolveGuildAs(divisionID, actor.ID, storageHolder != "")
 	if refusal == domain.GuildRefusalWarActive {
