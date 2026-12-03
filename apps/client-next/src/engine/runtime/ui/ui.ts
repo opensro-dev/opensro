@@ -58,6 +58,10 @@ const ACTION_STALL_NETWORK = 1013;
 // 5A2890: a title CStringCheck_IsTextAllowed refuses raises 0x0A/0x38.
 const STALL_TITLE_REFUSED = "UIIT_MSG_FLEAMARKET_ERR_NOT_ALLOWED_FMARKETNAME";
 const STALL_PROMPT_TEXT = "stall-prompt-text";
+// The one "Close" caption the shipped textuisystem holds (the letter
+// window's). The table has no generic UIIT_CTL_CLOSE row, so every
+// port-drawn Close button reads this key (#5281).
+const CLOSE_CAPTION = "UIIT_CTL_LETTER_WINDOWSCLOSE";
 // pk.DeathTeam, the 0x37CE mode that labels the death box "standing" (52FF33).
 const TEAM_DEATH_MODE = 2;
 // Port-only, not native (#2406): the widest band the small-viewport party
@@ -1137,9 +1141,22 @@ import {
 	PARTY_SUMMON_POSSIBLE
 } from "@/engine/foundation/ui/party-summon";
 import { createPartySummonHud } from "./hud/party-summon-hud";
-import { partyRecallWindowLayout } from "@/engine/foundation/ui/party-recall";
 import { createPartyRecallHud } from "./hud/party-recall-hud";
-import { attendantTalkRows, godRecallStatusLabel, RECALL_POSSIBLE } from "@/engine/foundation/gameplay/party-recall";
+import {
+	createPartyRecallViews,
+	PARTY_RECALL_LAYOUT,
+	PARTY_RECALL_ROW_ID,
+	PARTY_RECALL_SLOT_COUNT,
+	PARTY_RECALL_SUMMON_ID
+} from "./hud/party-recall-view";
+import {
+	attendantTalkRows,
+	godRecallStatusColor,
+	godRecallStatusHelp,
+	godRecallStatusLabel,
+	godRecallWaitLabel
+} from "@/engine/foundation/gameplay/party-recall";
+import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 import {
 	systemMenu,
@@ -2103,6 +2120,7 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (v1.696 interface, #5118): the later party summon
 	// window's view owner; nothing is built while its layout is away.
 	const partySummonV1696 = createPartySummonV1696Views();
+	const partyRecallViews = createPartyRecallViews();
 	// Port-only, not native (v1.696 interface, #5118): the later party move
 	// window's view owner; nothing is built while its layout is away.
 	const reversePartyV1696 = createReversePartyV1696Views();
@@ -5112,6 +5130,8 @@ export function createUi( ports: UiPorts ) {
 					sendGameplay( { kind: "temple-exit", gid: conversation.gid } );
 				} else {
 					partyRecallHud.request();
+					// The window's layout loads while the roster is on its way.
+					resLayoutResources.request( "res-ui", PARTY_RECALL_LAYOUT );
 					sendGameplay( { kind: "party-recall-roster", gid: conversation.gid } );
 				}
 				sendGameplay( { kind: "npc-close" } );
@@ -5754,8 +5774,12 @@ export function createUi( ports: UiPorts ) {
 			partySummonHud.close();
 		} else if ( id === "party-recall-accept" || id === "party-recall-refuse" ) {
 			sendGameplay( { kind: "party-recall-answer", accept: id === "party-recall-accept" } );
-		} else if ( id.startsWith( "party-recall-pick:" ) ) {
-			sendGameplay( { kind: "party-recall-pick", gid: Number( id.slice( 18 ) ) } );
+		} else if ( id.startsWith( PARTY_RECALL_ROW_ID ) ) {
+			partyRecallHud.select( Number( id.slice( PARTY_RECALL_ROW_ID.length ) ) );
+		} else if ( id === PARTY_RECALL_SUMMON_ID ) {
+			// 607C80: Summon sends the selected member, which then waits.
+			const gid = partyRecallHud.summon( uiNow );
+			if ( gid ) sendGameplay( { kind: "party-recall-pick", gid } );
 		} else if ( id === "party-recall-close" ) {
 			partyRecallHud.close();
 		} else if ( id === "party-invite" && view.gameplay?.target ) {
@@ -9551,6 +9575,12 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( event.kind === "key" && event.code === "Escape" && partyRecallHud.visible() ) {
+				// 607780: Escape (0x1B) hides the recall roster.
+				partyRecallHud.close();
+				dirty = true;
+				return;
+			}
 			if ( event.kind === "key" && event.code === "Escape" && compositeItemHud.packageId() !== null ) {
 				// 69F450: Escape closes the package window.
 				compositeItemHud.close();
@@ -12422,6 +12452,7 @@ export function createUi( ports: UiPorts ) {
 			if ( partyRecallHud.sync( phase === "world" || retainedWorld ? next.gameplay?.social : null ) ) {
 				dirty = true;
 			}
+			if ( partyRecallHud.tick( uiNow ) ) dirty = true;
 			if ( phase !== "disconnected" ) disconnectPosition = null;
 			const gachaVisible = phase === "world" && !!next.gameplay?.gacha?.visible;
 			if ( gachaVisible && !gachaWasVisible ) {
@@ -19542,7 +19573,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						px,
 						py,
 						panelCloseId( "Alchemy" ),
-						hudCopy( "UIIT_CTL_CLOSE" ),
+						hudCopy( CLOSE_CAPTION ),
 						busy
 					);
 					const pane = frame[
@@ -29556,7 +29587,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						layout.summon[1],
 						96
 					);
-					button( "party-summon-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
+					button( "party-summon-close", hudCopy( CLOSE_CAPTION ), layout.close[0], layout.close[1], 76 );
 				}
 			}
 			// The Forgotten World recall prompt (S->C 0x751A, #4896): the
@@ -29606,83 +29637,54 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				button( "party-recall-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
 				button( "party-recall-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
 			}
-			// The Forgotten World recall roster (0xB519, #4896): the later
-			// client's window drawn programmatically, one row per member
-			// with the native status cell. A status-2 row is the pick.
-			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
-				const recall = game.social.partyRecall,
-					layout = partyRecallWindowLayout( w, h, recall.rows.length, null );
-				paths.push( ...partyProposalAssets() );
+			/*
+			================
+			drawPartyRecall
+
+			The Forgotten World recall roster (0xB519, #4896): the v1.188
+			CNIFSummonPartyUserWnd over its own layout (party-recall-view.ts),
+			centred, with the title bar's close. The owner holds the selection
+			and whether Summon is enabled.
+			================
+			*/
+			function drawPartyRecall( social: SocialState, layout: ResLayout ) {
+				const view = partyRecallViews.view( layout ),
+					[width, height] = view.size(),
+					px = Math.round( (w - width) / 2 ),
+					py = Math.round( (h - height) / 2 ),
+					rect: UiRect = [ px, py, width, height ],
+					rows = (social.partyRecall?.rows ?? []).slice( 0, PARTY_RECALL_SLOT_COUNT ).map( row => ({
+						gid: row.gid,
+						name: social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
+						state: godRecallStatusLabel( row.status, hudCopy ),
+						stateColor: godRecallStatusColor( row.status ),
+						stateHelp: godRecallStatusHelp( row.status, hudCopy ),
+						level: String( row.level ),
+						limit: godRecallWaitLabel( row.cooldownMinutes, hudCopy )
+					}) );
 				controls.push( {
 					id: "party-recall-window-body",
 					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
 					kind: "region",
-					rect: layout.frame
+					rect
 				} );
-				quads.push(
-					...normalTile( layout.frame, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
-					...frameRing(
-						layout.frame,
-						frameParts().map( framePart( MESSAGE_FRAME ) ),
-						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} ),
-					...text.quads(
-						hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ),
-						layout.columns[0],
-						full,
-						white,
-						{ vAlign: 0 }
-					),
-					...text.quads( "", layout.columns[1], full, white, { vAlign: 0 } ),
-					...text.quads(
-						hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ),
-						layout.columns[2],
-						full,
-						white,
-						{ vAlign: 0 }
-					)
-				);
-				for ( let i = 0; i < recall.rows.length; i++ ) {
-					const row = recall.rows[i]!,
-						name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
-						possible = row.status === RECALL_POSSIBLE,
-						color: readonly [number, number, number, number] = row.status === 1 ?
-							[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
-							possible ?
-							[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
-							white,
-						cells = layout.rows[i]!;
-					quads.push(
-						...text.quads( name, cells.name, full, white, { vAlign: 0 } ),
-						...text.quads( String( row.level ), cells.level, full, white, { vAlign: 0 } ),
-						...text.quads(
-							godRecallStatusLabel( row.status, row.cooldownMinutes, hudCopy ),
-							cells.state,
-							full,
-							color,
-							{ vAlign: 0 }
-						)
-					);
-					if ( possible ) {
-						controls.push( {
-							id: "party-recall-pick:" + row.gid,
-							label: name,
-							kind: "button",
-							rect: [
-								cells.name[0],
-								cells.name[1],
-								cells.state[0] + cells.state[2] - cells.name[0],
-								cells.name[3]
-							]
-						} );
-					}
-				}
-				button( "party-recall-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
+				blocks.push( rect );
+				view.draw( drawFrame, {
+					x: px,
+					y: py,
+					copy: hudCopy,
+					rows,
+					selected: partyRecallHud.selected(),
+					summonEnabled: partyRecallHud.canSummon( uiNow )
+				} );
+				closeButton( px + width - 19, py + 2, "party-recall-close" );
+			}
+			// The window draws once its layout is decoded; a build whose VSRO
+			// import never ran has none and opens no window.
+			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
+				resLayoutResources.request( "res-ui", PARTY_RECALL_LAYOUT );
+				const layout = resLayoutResources.take( "res-ui", PARTY_RECALL_LAYOUT );
+				if ( layout ) drawPartyRecall( game.social, layout );
 			}
 			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
 				guideResources.error() ??
@@ -31475,7 +31477,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const item = cube.linkedStorage?.rows.find( row => row.slot === slot );
 						nativeItem( `magic-cube-slot:${slot}`, item, [ x, y, 32, 32 ], busy );
 					}
-					button( "magic-cube-close", hudCopy( "UIIT_CTL_CLOSE" ) || "Close", px + width - 74, py + 5, 62 );
+					button( "magic-cube-close", hudCopy( CLOSE_CAPTION ), px + width - 74, py + 5, 62 );
 					endWindow( admission, "magic-cube" );
 				}
 			}
