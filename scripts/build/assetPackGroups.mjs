@@ -193,6 +193,7 @@ export async function collectAssetPackGroups( {
 	const uiIconImages = allGameImages.filter( file => imagePackGroup( file ) === "ui-icons" );
 	const particleTextureImages = allGameImages.filter( file => imagePackGroup( file ) === "particle-textures" );
 	const astcTextureVariants = allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-astc" );
+	const bc7TextureVariants = allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-bc7" );
 	const v1696InterfaceImages = allGameImages.filter( file => imagePackGroup( file ) === V1696_INTERFACE_GROUP );
 	// The retail tile list, plus any tile another step published (the later
 	// client's tomb floors) that the path rule places with them.
@@ -316,6 +317,10 @@ export async function collectAssetPackGroups( {
 		// Read only by a device served the ASTC variants (client
 		// foundation/assets/texture-variants.ts); never installed or pinned.
 		{ name: "texture-variants-astc", load: "lazy", files: astcTextureVariants },
+		// Read only by a BC device served the BC7 variants behind their
+		// Experimental row (client foundation/assets/texture-variants.ts);
+		// never installed or pinned.
+		{ name: "texture-variants-bc7", load: "lazy", files: bc7TextureVariants },
 		// The off-by-default v1.696 interface option (#5148): read only after
 		// a player turns it on, so never pinned at startup.
 		{ name: V1696_INTERFACE_GROUP, load: "lazy", files: [ ...v1696InterfaceImages, ...v1696InterfaceData ] },

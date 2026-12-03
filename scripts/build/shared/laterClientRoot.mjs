@@ -20,13 +20,14 @@ later art.
 
 ===========================================================================
 */
-import { readFileSync } from "node:fs";
 
 import { gameRoot } from "../world/paths.mjs";
-import { VARIANT_STAMP_FORMAT, variantStampPath } from "./treeIdentity.mjs";
+import { stampedArgument } from "./treeIdentity.mjs";
 import { setting } from "../../lib/buildSettings.mjs";
 
 export const VSRO_ROOT_ENV = "SRO_VSRO_ROOT";
+// The stamp argument naming the later client (variant_build.py --vsro-root).
+const VSRO_ARGUMENT = "vsro";
 
 /*
 ================
@@ -35,22 +36,12 @@ stampedVsroRoot
 The VSRO root the variant at variantRoot was built from, or "" when the
 tree carries no variant stamp or the stamp names none. A stamp that is
 there but unreadable throws: guessing would bring the quiet skip back.
+A read keyed by the answer, not by the stamp (treeIdentity.mjs
+stampedArgument).
 ================
 */
 export function stampedVsroRoot( variantRoot = gameRoot ) {
-	let text;
-	try {
-		text = readFileSync( variantStampPath( variantRoot ), "utf8" );
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) return "";
-		throw error;
-	}
-	const stamp = JSON.parse( text );
-	if ( stamp?.format !== VARIANT_STAMP_FORMAT ) {
-		throw Error( `${variantStampPath( variantRoot )} is not a variant stamp` );
-	}
-	const vsro = stamp.inputs?.arguments?.vsro;
-	return typeof vsro === "string" ? vsro.trim() : "";
+	return stampedArgument( variantRoot, VSRO_ARGUMENT );
 }
 
 /*

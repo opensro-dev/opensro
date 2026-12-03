@@ -54,6 +54,7 @@ import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";
 import {
 	astcBlocks,
+	ddsBc7Level,
 	NTX_ASTC_4X4,
 	NTX_BC7,
 	ntxContainer,
@@ -72,11 +73,7 @@ import { replaceFileSync } from "../shared/atomicPublish.mjs";
 
 const run = promisify( execFile );
 
-// A DDS with the DX10 extension: 128 bytes of header, then the format.
-const DDS_HEADER_BYTES = 148;
-const DXGI_FORMAT_BC7_UNORM = 98;
 const BLOCK = 4;
-const BLOCK_BYTES = 16;
 // Client MAX_DIMENSION (native-texture.ts): a variant past it is refused.
 const MAX_DIMENSION = 8192;
 const SCALE = 2;
@@ -173,35 +170,6 @@ function downscaleLevel( rgba, width, height ) {
 		}
 	}
 	return out;
-}
-
-/*
-================
-bc7LevelBytes
-================
-*/
-function bc7LevelBytes( width, height ) {
-	return Math.ceil( width / BLOCK ) * Math.ceil( height / BLOCK ) * BLOCK_BYTES;
-}
-
-/*
-================
-ddsBc7Level
-
-The one BC7 level inside a texconv DDS: DX10 header, then exactly the
-level's blocks.
-================
-*/
-function ddsBc7Level( bytes, width, height ) {
-	const expected = DDS_HEADER_BYTES + bc7LevelBytes( width, height );
-	if (
-		bytes.length !== expected || bytes.subarray( 0, 4 ).toString( "latin1" ) !== "DDS " ||
-		bytes.subarray( 84, 88 ).toString( "latin1" ) !== "DX10" ||
-		bytes.readUInt32LE( 128 ) !== DXGI_FORMAT_BC7_UNORM
-	) {
-		throw new Error( `Unexpected texconv DDS (${bytes.length} bytes for ${width}x${height})` );
-	}
-	return bytes.subarray( DDS_HEADER_BYTES );
 }
 
 /*

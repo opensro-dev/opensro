@@ -54,6 +54,8 @@ export const OFF = Object.freeze( {
 	// Off by default (owner 2026-11-07, #2061): off fetches none of the
 	// HD set, not even its index.
 	hdTextures: false,
+	// Off by default (#2060): the BC7 set is served only on request.
+	bc7Textures: false,
 	// On by default (owner 2026-10-15): the shard's job-kill notices show.
 	jobKillNotices: true,
 	// On by default (owner 2026-10-15): the shard's drop and plus notices show.

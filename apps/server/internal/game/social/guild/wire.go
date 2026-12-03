@@ -44,7 +44,9 @@
 // Deliberately-absent frontiers:
 //   - the 0x3B29 subOp-0x16 BATCH member delta (the multi-jid twin of
 //     subOp 6, client arm pinned in CPSMission_OnGuildUpdate0x3B29)
-//     has NO emit site here:
+//     is emitted only for permissions and for a fortress's war-end
+//     role reset (EncodeMemberFortressRoleReset3B29); otherwise it has
+//     NO emit site here:
 //     the v1.188 batch emitters (0x38F5 -
 //     permission batches; and a grade+perm+role batch) fire
 //     from doors that mutate masked fields on SEVERAL members at once,
@@ -778,4 +780,23 @@ func EncodeMemberFortressRole3B29(jid uint32, role uint8) []byte {
 	writer.U8(0x40)
 	writer.U8(role)
 	return writer.Payload()
+}
+
+/*
+================
+EncodeMemberFortressRoleReset3B29
+
+The 0x3B29 subOp-0x16 batch of the role leg with every listed member at
+no role: {u8 0x16}{u8 count}{u8 0x40} then count x {u32 jid}{u8 0}. The
+v1.188 server's guild siege-authority reset sends this one frame to the
+guild for all the members it took a staff position from.
+================
+*/
+func EncodeMemberFortressRoleReset3B29(jids []uint32) []byte {
+	w := wire.NewWriter(3 + 5*len(jids))
+	w.U8(guildUpdateMemberBatch).U8(uint8(len(jids))).U8(memberDeltaFortressRole)
+	for _, jid := range jids {
+		w.U32(jid).U8(FortressRoleNone)
+	}
+	return w.Payload()
 }
