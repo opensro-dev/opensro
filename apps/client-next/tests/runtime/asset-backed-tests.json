@@ -231,6 +231,7 @@
 		"unique-status.test.mjs",
 		"v1696-attendance-window.test.mjs",
 		"v1696-auto-potion-window.test.mjs",
+		"v1696-chat-alarms-option.test.mjs",
 		"v1696-extended-quickslot-ui.test.mjs",
 		"v1696-macro-window.test.mjs",
 		"v1696-minimap.test.mjs",

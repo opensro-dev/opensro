@@ -287,6 +287,7 @@ import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
@@ -1186,6 +1187,8 @@ const VIDEO_BRIGHTNESS_SLOT = -2;
 const VIDEO_FRAME_LIMIT_SLOT = -3;
 const VIDEO_VISIBLE_ROWS = 6;
 const VIDEO_SCROLL_MAX = videoRows().length + 1 - VIDEO_VISIBLE_ROWS;
+// Port-only, not native (v1.696 interface, #5118): the later Input grid's row count.
+const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "/assets/images/Media_extracted/",
 	PREPARE_SHEET = "/assets/images/Media_extracted/interface/alchemy/alcm_effect_prepare.png",
 	BUTTON = ROOT + "interface/ifcommon/com_button.png";
@@ -2046,6 +2049,7 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (v1.696 interface, #5118): the later party move
 	// window's view owner; nothing is built while its layout is away.
 	const reversePartyV1696 = createReversePartyV1696Views();
+	const optionWindowV1696 = createOptionWindowV1696( skin );
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
@@ -2742,6 +2746,8 @@ export function createUi( ports: UiPorts ) {
 	}
 	const chatHud = createChatHud( {
 		draw: hudDraw,
+		skin,
+		v1696Resources,
 		text,
 		hudCopy,
 		experimental,
@@ -2759,6 +2765,7 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const guideIconsHud = createGuideIconsHud( {
 		draw: hudDraw,
+		skin,
 		ROOT,
 		sendGameplay,
 		experimental,
@@ -4436,7 +4443,9 @@ export function createUi( ports: UiPorts ) {
 			partyBoardHud.activate( id, game ) ||
 			targetWindowHud.activate( id ) || minimapHud.activate( id ) || targetMenuHud.activate( id ) ||
 			chatHud.activate( id, currentControls ) ||
-			guideIconsHud.activate( id ) || mainPopupHud.activate( id, currentPanel );
+			guideIconsHud.activate( id ) ||
+			(currentPanel === "Option" && skin.v1696() ? optionWindowV1696.activate( id ) : ACTIVATION_NONE) ||
+			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
 		let routed: HudActivation;
@@ -5448,7 +5457,10 @@ export function createUi( ports: UiPorts ) {
 			} else videoDraft = changeVideo( videoDraft, Number( slot ), Number( value ) );
 			videoCombo = VIDEO_COMBO_CLOSED;
 		} else if ( id === "option-video-up" || id === "option-video-down" ) {
-			videoScroll = Math.max( 0, Math.min( VIDEO_SCROLL_MAX, videoScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
+			const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+				videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+				VIDEO_SCROLL_MAX;
+			videoScroll = Math.max( 0, Math.min( max, videoScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
 			videoCombo = VIDEO_COMBO_CLOSED;
 		} else if ( id.startsWith( "option-bind:" ) ) {
 			const n = Number( id.slice( 12 ) );
@@ -5457,7 +5469,10 @@ export function createUi( ports: UiPorts ) {
 			const n = Number( id.slice( 13 ) );
 			if ( n === 0 || n === 1 ) bindingDraft = { ...bindingDraft, mouseMode: n };
 		} else if ( id === "option-input-up" || id === "option-input-down" ) {
-			bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
+			const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+				inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+				12;
+			bindingScroll = Math.max( 0, Math.min( max, bindingScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
 		} else if ( id.startsWith( "option-sight:" ) ) sightDraft = sightMode( Number( id.slice( 13 ) ) );
 		else if ( id === "option-beginner" ) beginnerDraft = !beginnerDraft;
 		else if ( id.startsWith( "option-mute:" ) ) {
@@ -5476,6 +5491,12 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "option-default" ) {
 			if ( optionTab === 0 ) {
 				videoDraft = resetVideoRecord( videoDraft );
+				// The later window has no Camera tab: Default also resets the sight.
+				if ( skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ) {
+					sightDraft = 0;
+					sight = 0;
+					saveSight( 0 );
+				}
 				videoCombo = VIDEO_COMBO_CLOSED;
 			} else if ( optionTab === 1 ) updateAudioDraft( defaultAudioOptions() );
 			else if ( optionTab === 2 ) {
@@ -10354,16 +10375,19 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			if ( event.kind === "drag" && event.id === "option-video-thumb" && panel === "Option" && optionTab === 0 ) {
-				videoScroll = Math.max(
-					0,
-					Math.min( VIDEO_SCROLL_MAX, videoScroll + event.dy * VIDEO_SCROLL_MAX / 129 )
-				);
+				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+					videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+					VIDEO_SCROLL_MAX;
+				videoScroll = Math.max( 0, Math.min( max, videoScroll + event.dy * max / 129 ) );
 				videoCombo = VIDEO_COMBO_CLOSED;
 				dirty = true;
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "option-input-thumb" && panel === "Option" && optionTab === 3 ) {
-				bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + event.dy * 12 / 101 ) );
+				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+					inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+					12;
+				bindingScroll = Math.max( 0, Math.min( max, bindingScroll + event.dy * max / 101 ) );
 				dirty = true;
 				return;
 			}
@@ -10676,12 +10700,17 @@ export function createUi( ports: UiPorts ) {
 					const x = optionOrigin()[0] + 11 + node.rect[0], y = optionOrigin()[1] + 62 + node.rect[1];
 					if ( event.x >= x && event.x < x + node.rect[2] && event.y >= y && event.y < y + node.rect[3] ) {
 						if ( optionTab === 0 ) {
-							videoScroll = Math.max(
-								0,
-								Math.min( VIDEO_SCROLL_MAX, videoScroll + Math.sign( event.delta ) )
-							);
+							const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+								videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+								VIDEO_SCROLL_MAX;
+							videoScroll = Math.max( 0, Math.min( max, videoScroll + Math.sign( event.delta ) ) );
 							videoCombo = VIDEO_COMBO_CLOSED;
-						} else bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + Math.sign( event.delta ) ) );
+						} else {
+							const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+								inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+								12;
+							bindingScroll = Math.max( 0, Math.min( max, bindingScroll + Math.sign( event.delta ) ) );
+						}
 						dirty = true;
 					}
 				}
@@ -14000,6 +14029,7 @@ export function createUi( ports: UiPorts ) {
 				rect( full, [ 0, 0, 0, 1 ] );
 			} else {
 				const character = roster.find( c => c.name === next.session?.character ), hudData = hud.data();
+				guideIconsHud.beginFrame( w );
 				hudView.hudData = hudData;
 				hudView.game = game;
 				hudView.compact = compact;
@@ -14087,8 +14117,8 @@ export function createUi( ports: UiPorts ) {
 				hudView.underbarHeight = underbarHeight;
 				hudView.regionReady = regionReady;
 				hudView.transientBanners = drawTransientBanners;
-				chatHud.draw( drawFrame, hudView );
 				hudView.target = target;
+				chatHud.draw( drawFrame, hudView );
 				hudView.targetBuffState = targetBuffState;
 				hudView.targetBottom = targetBottom;
 				hudView.compactTelemetryTop = compactTelemetryTop;
@@ -15626,7 +15656,66 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission );
 				}
-				if ( panel === "Option" && hudData ) {
+				// Port-only, not native (v1.696 interface, #5118): the later option
+				// window, admitted with the later HUD; without it v1.150 draws.
+				const optionLater = panel === "Option" && hudData && interfaceSkin.v1696() ?
+					v1696Resources.resUiWindow( "optionwnd" ) :
+					null;
+				if ( optionLater ) {
+					if ( optionTab === 2 ) optionTab = 0;
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( "Option", [
+						Math.max( 0, Math.floor( (w - 700) / 2 ) ),
+						Math.max( 0, Math.floor( (h - 500) / 2 ) ),
+						700,
+						500
+					] );
+					optionWindowV1696.draw( drawFrame, {
+						layout: optionLater,
+						x: px,
+						y: py,
+						tab: optionTab,
+						video: videoDraft,
+						videoCombo,
+						videoScroll,
+						videoRows: [ ...videoRows(), {
+							slot: VIDEO_FRAME_LIMIT_SLOT,
+							key: "Frame rate",
+							entries: frameLimits().map( fps => fps ? `${fps} FPS` : "Display refresh rate" ),
+							supported: true
+						} ],
+						resolutionEntries: displaySizes().map( ( [width, height] ) =>
+							width === 0 ? "Native" : width + " x " + height
+						),
+						resolutionIndex: displaySizeIndex( videoDraft.displaySize ),
+						brightnessEntries: brightnessStepKeys(),
+						frameIndex: frameLimits().indexOf( videoDraft.frameLimit ?? DEFAULT_FRAME_LIMIT ),
+						input: bindingDraft,
+						bindingLabels: inputLabels(),
+						bindingNames: bindingDraft.keys.map( bindingName ),
+						bindingSelected,
+						bindingScroll,
+						audio: audioDraft,
+						audioPositions: [
+							audioSliderPosition( audioDraft.bgm ),
+							audioSliderPosition( audioDraft.effects ),
+							audioSliderPosition( audioDraft.environment )
+						],
+						audioMax: AUDIO_SLIDER_MAX,
+						sight: sightDraft,
+						game: optionDraft,
+						gameRows: gameOptionRows(),
+						beginner: beginnerDraft,
+						beginnerDisabled:
+							(game?.progression?.maxLevel ?? game?.progression?.level ?? character?.level ?? 255) >
+								19,
+						copy: ( key: string ) =>
+							key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
+					} );
+					closeButton( px + 700 - 26, py + 10, panelCloseId( "Option" ) );
+					endWindow( admission );
+				}
+				if ( panel === "Option" && hudData && !optionLater ) {
 					const admission = beginWindow();
 					// CIFOption::OnTab 5C92A0 changes height, background and button positions.
 					const geometry = [
@@ -24811,7 +24900,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
 					const path = ROOT + "icon/etc/wintereventguide_1.png",
-						r: UiRect = [ Math.max( 0, w - 46 ), 249, 40, 40 ];
+						r: UiRect = guideIconsHud.slot( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
 					image( r, path );
 					controls.push( {
 						id: "academy-open",
@@ -31481,12 +31570,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( iconPath );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
-					const iconRect: UiRect = [
+					const iconRect: UiRect = guideIconsHud.slot( "quest", [
 						w - QUEST_INFO_ICON_X_INSET,
 						QUEST_INFO_ICON_Y,
 						iconSize[0],
 						iconSize[1]
-					];
+					], hudView );
 					rect( iconRect, white, iconPath );
 					controls.push( {
 						id: "quest-info-icon",
@@ -31499,6 +31588,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			hudView.hudCorner = hudCorner;
 			hudView.game = game;
 			guideIconsHud.drawMacroGuide( drawFrame, hudView );
+			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );
 			const preConsoleQuads = quads.length,
@@ -31739,6 +31829,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			Object.freeze( paths );
 			dirty = resources.step( paths, now );
 			if ( dirty ) layoutResourcesRevision++;
+			if ( guideIconsChanged ) dirty = true;
 			if ( windowWarm.active() ) {
 				// Keep the demand, publish nothing, and close the unseen window.
 				windowWarm.end( paths );
