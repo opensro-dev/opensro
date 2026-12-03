@@ -15,7 +15,7 @@ deployment tooling is not part of this repository.
 | Go | 1.27.1, the release `apps/server/go.mod` names; an older Go downloads it automatically |
 | Node.js | 24 LTS (CI runs it); 22.15 is the oldest supported |
 | pnpm | 12.6.0, the version `package.json` `packageManager` names; through Corepack (`npm install --global corepack` if missing) |
-| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: image and font conversion, cursor extraction |
+| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: reading the archives (pycryptodome), image and font conversion, cursor extraction |
 | ffmpeg | Any current build on `PATH`; `assets prepare` converts the client's OGG music to MP3 with it |
 | DirectX End-User Runtime | Install [Microsoft's runtime](https://www.microsoft.com/en-us/download/details.aspx?id=35); lens mip generation uses its 32-bit `d3dx9_39.dll`. Windows' built-in DirectX alone does not supply this library. Without it (no elevation, Remote Desktop), set `SRO_PORTABLE_MIPS=1` for a local build: the portable generator writes equivalent mips that are not byte-identical. |
 | Browser | Current Chrome or Edge with WebGPU |
