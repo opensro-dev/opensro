@@ -136,7 +136,7 @@
   "{\"disabled\":false,\"id\":\"doll-reset\",\"kind\":\"button\",\"label\":\"Reset rotation\",\"rect\":[1491,790,16,16]}",
   "{\"disabled\":false,\"id\":\"inventory-gold\",\"kind\":\"button\",\"label\":\"Gold\",\"rect\":[1237,795,20,20]}",
   "{\"draggable\":true,\"id\":\"window-drag:Alchemy\",\"kind\":\"region\",\"label\":\"Alchemy\",\"rect\":[830,422,355,42]}",
-  "{\"disabled\":false,\"id\":\"close-window:Alchemy\",\"kind\":\"button\",\"label\":\"\",\"rect\":[1170,437,16,16]}",
+  "{\"disabled\":false,\"id\":\"close-window:Alchemy\",\"kind\":\"button\",\"label\":\"Close\",\"rect\":[1170,437,16,16]}",
   "{\"disabled\":false,\"id\":\"alchemy-mode:compound\",\"kind\":\"button\",\"label\":\"Material processing\",\"rect\":[838,471,80,24],\"selected\":false}",
   "{\"disabled\":false,\"id\":\"alchemy-mode:reinforce\",\"kind\":\"button\",\"label\":\"Att.Enhance\",\"rect\":[924,471,80,24],\"selected\":true}",
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:0\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[878,646,32,32],\"rightActivate\":false,\"selected\":false}",

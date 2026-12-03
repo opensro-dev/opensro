@@ -107,6 +107,16 @@ createMinimapHud
 export function createMinimapHud( deps: MinimapHudDeps ) {
 	const { authoredImage, authoredText, authoredButton, rect } = deps.draw;
 	const { minimapResources, experimental, mapHud, ROOT } = deps;
+	// The published marker stem and the native character sign, spelled once:
+	// built per marker per frame, they were most of the HUD's garbage after
+	// the .texture flip (#5390, verify:allocations).
+	const laterMarkerPrefix = imageUrlStem( nativeImage( ROOT + "interface/minimap/mm_sign_a.ddj" ) ).slice(
+		0,
+		-"a".length
+	);
+	const nativeCharacterSign = nativeImage( ROOT + "interface/minimap/mm_sign_character.ddj" );
+	// laterMarker's answers for the current v1.696 image set; a new set clears them.
+	let laterMarkers = new Map<string, string>(), laterMarkerImages: ResLayoutImages | null = null;
 	// The last dungeon room name the area-name control showed; native
 	// keeps it when the current room has none (865690 returns null).
 	let minimapRoomName = "";
@@ -135,14 +145,32 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 	/*
 	================
 	laterMarker
+
+	The later skin's face for one native marker path, remembered per path
+	while the image set stands: a frame asks the same few paths again.
 	================
 	*/
 	function laterMarker( path: string, images: ResLayoutImages | null ): string {
-		// The published marker stem, cut from one marker's owner URL.
-		const sample = nativeImage( ROOT + "interface/minimap/mm_sign_a.ddj" );
-		const prefix = imageUrlStem( sample ).slice( 0, -"a".length );
-		if ( !path.startsWith( prefix ) || !isNativeImageUrl( path ) ) return path;
-		const name = imageUrlStem( path ).slice( prefix.length );
+		if ( images !== laterMarkerImages ) {
+			laterMarkers = new Map();
+			laterMarkerImages = images;
+		}
+		let face = laterMarkers.get( path );
+		if ( face === undefined ) {
+			face = laterMarkerFace( path, images );
+			laterMarkers.set( path, face );
+		}
+		return face;
+	}
+
+	/*
+	================
+	laterMarkerFace
+	================
+	*/
+	function laterMarkerFace( path: string, images: ResLayoutImages | null ): string {
+		if ( !path.startsWith( laterMarkerPrefix ) || !isNativeImageUrl( path ) ) return path;
+		const name = imageUrlStem( path ).slice( laterMarkerPrefix.length );
 		// The quest_b selection is not traced (0xc887a4); use quest_a for both quest signs.
 		if ( name === "questnpc" || name === "questarrow" ) {
 			return resLayoutImagePath( MINIMAP_MARKER_STEM + "quest_a", images );
@@ -281,9 +309,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		}
 		sprite(
 			[ cx - PLAYER_MARKER_OFFSET, cy - PLAYER_MARKER_OFFSET, PLAYER_MARKER_SIZE, PLAYER_MARKER_SIZE ],
-			later ?
-				resLayoutImagePath( MINIMAP_MARKER_STEM + "character", images ) :
-				nativeImage( ROOT + "interface/minimap/mm_sign_character.ddj" ),
+			later ? laterMarker( nativeCharacterSign, images ) : nativeCharacterSign,
 			minimapRotation( pose.angle )
 		);
 	}
