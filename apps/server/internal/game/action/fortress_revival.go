@@ -152,3 +152,37 @@ func (rt *Runtime) randomGate(gates []portalDestination) (travelPoint, bool) {
 	gate := unique[int(value)%len(unique)]
 	return travelPoint{spawn: gate.spawn, world: portalWorld(gate)}, true
 }
+
+/*
+================
+recoverSiegeWorldLogin
+
+A lobby login whose saved world is a siege world while its fortress war
+runs: the native enter-game step tests the saved world for a siege world
+and the war for running, then places the PC at the town-recall position,
+which in a siege world during the war is this file's revival answer by
+side (holder, ally, attacker, anyone else). The saved position adopts the
+point, as rebirth does. A resumed socket (already admitted) keeps its live
+scene. The caller holds the division door.
+================
+*/
+func (rt *Runtime) recoverSiegeWorldLogin(division string, c *enterworld.Character) {
+	if c == nil || c.World == nil {
+		return
+	}
+	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
+		return
+	}
+	point, ok := rt.fortressRevival(division, c)
+	if !ok {
+		return
+	}
+	rt.deps.Update(c, "siege-world-login", func() bool {
+		state := simulation.SeedWorldState(c)
+		state.Spawn, state.SpawnSet, state.MoveSegment = point.spawn, true, nil
+		writeBackWorld(c, state)
+		setCharacterWorld(c, point.world)
+		return true
+	})
+	rt.Worlds.Forget(simulation.WorldKey(division, c.Name))
+}
