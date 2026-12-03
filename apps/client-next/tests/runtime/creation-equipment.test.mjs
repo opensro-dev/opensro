@@ -36,6 +36,7 @@ cancel
 		cancel() {},
 		textureFeatures() {},
 		hdTextures() {},
+		wholeGameInstall() {},
 		/*
 ================
 install

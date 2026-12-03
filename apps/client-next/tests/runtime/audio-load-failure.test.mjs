@@ -192,6 +192,7 @@ function fixture( outcomes ) {
 		================
 		*/
 		hdTextures() {},
+		wholeGameInstall() {},
 		/*
 		================
 		cancel

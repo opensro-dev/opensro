@@ -353,6 +353,7 @@ test("whole game on from the start: every tier walks in list order, with status 
 
 test("turning the row off stops the rest after the file in flight; on resumes at the next file", async () => {
 	const source = fakeSource( wholeGameList() );
+	/** @type {( value?: unknown ) => void} */
 	let releaseD = () => {};
 	const gateD = new Promise( ( resolve ) => releaseD = resolve );
 	const install = source.install;

@@ -67,6 +67,7 @@ function createOwner() {
 		},
 		textureFeatures() {},
 		hdTextures() {},
+		wholeGameInstall() {},
 		cancel() {},
 		install() {},
 		dispose() {}

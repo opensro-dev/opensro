@@ -54,6 +54,7 @@ function fixture() {
 		install() {},
 		textureFeatures() {},
 		hdTextures() {},
+		wholeGameInstall() {},
 		dispose() {},
 		available: () => 4 - pending.size,
 		/*

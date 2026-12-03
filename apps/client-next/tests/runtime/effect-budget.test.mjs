@@ -39,6 +39,7 @@ function effectOwner() {
 			install() {},
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			dispose() {
 				jobs.clear();
 			},

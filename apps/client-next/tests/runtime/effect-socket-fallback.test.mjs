@@ -207,6 +207,7 @@ for ( const targetBone of [ null, "missing-target-marker" ] ) {
 				install: () => {},
 				textureFeatures() {},
 				hdTextures() {},
+				wholeGameInstall() {},
 				dispose: () => jobs.clear(),
 				/*
 				================

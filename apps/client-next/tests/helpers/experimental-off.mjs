@@ -57,9 +57,6 @@ export const OFF = Object.freeze( {
 	// Off by default (#3926): off, the background install stops after the
 	// essentials; on, it downloads the whole game.
 	wholeGameInstall: false,
-	// Off by default (#3926): off, the background install stops after the
-	// essentials; on, it downloads the whole game.
-	wholeGameInstall: false,
 	// On by default (owner 2026-10-15): the shard's job-kill notices show.
 	jobKillNotices: true,
 	// On by default (owner 2026-10-15): the shard's drop and plus notices show.

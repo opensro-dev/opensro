@@ -139,6 +139,7 @@ function makeEffects() {
 			install: () => {},
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			dispose: () => jobs.clear(),
 			/*
 			================

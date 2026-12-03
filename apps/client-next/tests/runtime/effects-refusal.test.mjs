@@ -54,6 +54,7 @@ function fixture() {
 			health: () => ({ phase: "running" }),
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			install() {},
 			dispose() {},
 			request( url, limit, decode ) {
@@ -164,6 +165,7 @@ function trapFixture( count ) {
 			health: () => ({ phase: "running" }),
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			install() {},
 			dispose() {},
 			request( url, limit, decode ) {
@@ -269,6 +271,7 @@ function spinFixture() {
 			health: () => ({ phase: "running" }),
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			install() {},
 			dispose() {},
 			request( url, limit, decode ) {
@@ -357,6 +360,7 @@ function staticFixture( stage ) {
 			health: () => ({ phase: "running" }),
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			install() {},
 			dispose() {},
 			request( url, limit, decode ) {
@@ -482,6 +486,7 @@ function attachedFixture( stage ) {
 			health: () => ({ phase: "running" }),
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			install() {},
 			dispose() {},
 			request( url, limit, decode ) {

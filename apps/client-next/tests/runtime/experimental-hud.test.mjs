@@ -284,6 +284,7 @@ test("gating drops the guide row without a world session, and no HD set drops HD
 });
 
 test("the whole-game row's status line: progress, pause reasons and storage (#3926)", () => {
+	/** @type {( overrides?: Partial<import("../../src/engine/contracts/assets").BackgroundInstallStatus> ) => import("../../src/engine/contracts/assets").BackgroundInstallStatus} */
 	const status = ( overrides = {} ) => ({
 		started: true,
 		done: false,
