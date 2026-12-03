@@ -9,10 +9,13 @@ They follow the item switch and the level cap, not the quest switch.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from pathlib import Path
+import tempfile
 import unittest
 
 from cap110 import cap110_blue_berserk as blue
 from cap110 import cap110_items as items
+from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
 
 
@@ -143,6 +146,23 @@ class BlueBerserkTest(unittest.TestCase):
 		self.assertEqual({len(row) for row in prices}, {13})
 		self.assertEqual([row[4] for row in prices], ["200000", "250000", "300000", "350000"])
 		self.assertEqual({row[1] for row in got["refpackageitem.txt"] + got["refscrapofpackageitem.txt"]}, {"11"})
+
+	# ================
+	# test_switch_off_drops_the_shard_and_its_index_line
+	#
+	# The index is read back: a listed but missing shard stops every
+	# later read of the tree, so the line must go with the file (#4848).
+	# ================
+	def test_switch_off_drops_the_shard_and_its_index_line(self):
+		with tempfile.TemporaryDirectory() as folder:
+			text_root = Path(folder)
+			(text_root / "itemdata.txt").write_bytes(
+				monsters.encode_rows([["itemdata_5000.txt"], [blue.OUTPUT_SHARD]]))
+			(text_root / blue.OUTPUT_SHARD).write_bytes(b"rows")
+			blue.remove_owned(text_root, {})
+			self.assertFalse((text_root / blue.OUTPUT_SHARD).exists())
+			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
+				[["itemdata_5000.txt"]])
 
 	# ================
 	# test_shop_rows_refuse_a_missing_tab_or_package

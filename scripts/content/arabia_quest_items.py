@@ -184,13 +184,9 @@ def add_quest_items(read, root, native, output):
 		added_names = sorted({row[1] for row in characters.translation_rows(merged_text) if len(row) > 1} - known)
 		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
 		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		manifest_path = safe_target(text_root, "itemdata.txt")
-		manifest_names = [row[0].strip() for row in tables.table_rows(manifest_path.read_bytes())]
-		if OUTPUT_SHARD not in map(sro_pk2.fold_ascii, manifest_names):
-			manifest_names.append(OUTPUT_SHARD)
 		write_atomically(shard, raw_shard)
 		write_atomically(text_path, merged_text)
-		write_atomically(manifest_path, b"\xff\xfe" + ("\r\n".join(manifest_names) + "\r\n").encode("utf-16-le"))
+		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
 		summary = {"enabled": True, "format": FORMAT, "portOnly": True,
 			"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
 			"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),

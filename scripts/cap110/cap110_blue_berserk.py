@@ -274,10 +274,6 @@ def add_blue_berserk(vsro_root, native, output):
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
 		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
 		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		manifest_path = safe_target(text_root, "itemdata.txt")
-		manifest_names = [row[0].strip() for row in tables.table_rows(manifest_path.read_bytes())]
-		if OUTPUT_SHARD not in map(sro_pk2.fold_ascii, manifest_names):
-			manifest_names.append(OUTPUT_SHARD)
 		# Texts: item symbols from textdata_object, interface symbols from textuisystem.
 		texts = {}
 		for name, source, symbols in TEXT_FILES:
@@ -291,7 +287,7 @@ def add_blue_berserk(vsro_root, native, output):
 		new_shop = shop_rows(later_shop, variant_shop)
 		level_table = read_later(LEVEL_TABLE)
 		write_atomically(shard, raw_shard)
-		write_atomically(manifest_path, b"\xff\xfe" + ("\r\n".join(manifest_names) + "\r\n").encode("utf-16-le"))
+		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
 		for name, record in texts.items():
 			write_atomically(safe_target(text_root, name), record.pop("raw"))
 		for name, rows in new_shop.items():

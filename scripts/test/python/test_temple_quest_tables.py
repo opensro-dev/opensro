@@ -1,17 +1,21 @@
 """
 ==========================================================================
-test_temple_quest_tables.py - the Collection Book theme-reward quests.
+test_temple_quest_tables.py - the Forgotten World quests' client rows.
 
 Native v1.188, behind SRO_CAP110_TEMPLE through the build. The import owns
-four quests (QNO_FW_RB1/BA1/GS1/RS1_001), and a quest whose giver or rewards
-the build does not carry is left out whole: RS1 needs SRO_ALEXANDRIA and the
-degree-10/11 rewards of GS1 and RS1 need SRO_CAP110_ITEMS.
+the four Collection Book quests (QNO_FW_RB1/BA1/GS1/RS1_001) and every quest
+of the server's compiled Forgotten World table, and a quest whose giver,
+rewards or items the build does not carry is left out whole: RS1 needs
+SRO_ALEXANDRIA, the degree-10/11 rewards of GS1 and RS1 need
+SRO_CAP110_ITEMS, and the compiled quests' items need
+SRO_FORGOTTEN_WORLD_ENTRY.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
 ==========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import json
 import os
 import tempfile
 import unittest
@@ -24,13 +28,17 @@ from cap110 import cap110_quest_items
 from cap110 import cap110_quest_layers as layers
 from cap110 import cap110_quest_monsters
 from vsro import import_vsro_alexandria as tables
+from build import generate_forgotten_world_quests as compiled
 from content import temple_quest_tables as quest_tables
 from test_nasrun_import import archive_bytes, utf16
 
-ALL = ("SRO_CAP110_TEMPLE", "SRO_ALEXANDRIA", "SRO_CAP110_ITEMS", "SRO_CAP110_QUESTS", "SRO_LEVEL_CAP")
+ALL = ("SRO_CAP110_TEMPLE", "SRO_ALEXANDRIA", "SRO_CAP110_ITEMS", "SRO_CAP110_QUESTS", "SRO_LEVEL_CAP",
+	"SRO_FORGOTTEN_WORLD_ENTRY")
 # The temple switch set: the Collection Book quests complete, with the city and
 # the degree-10/11 items their givers and rewards need.
 ON = {"SRO_CAP110_TEMPLE": "on", "SRO_ALEXANDRIA": "on", "SRO_CAP110_ITEMS": "on"}
+# With the Forgotten World entry: the compiled quests' items stand.
+ENTRY_ON = dict(ON, SRO_FORGOTTEN_WORLD_ENTRY="on")
 # The Blue Berserk table layer's own switches.
 QUESTS_ON = {"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "110"}
 # The opener both layers import, and the English the later client gives it.
@@ -39,7 +47,10 @@ OPENER_ENGLISH = "The governor of the Egyptian province greets you."
 # The fixture's one region header title, and its later English.
 HEAD_TITLE = "SRO_GGW_MENU_QSD_FW01_MSG"
 HEAD_ENGLISH = "The Phantom of the Crimson Blood"
-CODES = tuple(quest.code for quest in quest_tables.QUESTS)
+CODES = tuple(quest.code for quest in quest_tables.COLLECTION_QUESTS)
+# One compiled quest the fixtures carry (later id 726, a weapon reward), and
+# one the server's table audits (it pays skill points directly).
+COMPILED_CODE, COMPILED_ID, AUDITED_CODE = "QNO_FW_RB1_010", 726, "QNO_FW_RS1_002"
 # The Korean cell a replaced row keeps from the variant's own line.
 KOREAN_COLUMN = 2
 
@@ -127,7 +138,8 @@ def opener_fixture(base):
 	text_root.mkdir(parents=True)
 	vsro.mkdir()
 	native.mkdir()
-	identities = (("QNO_FW_RB1_001", 717), ("QNO_FW_BA1_001", 757), ("QNO_FW_GS1_001", 784), ("QNO_FW_RS1_001", 799))
+	identities = (("QNO_FW_RB1_001", 717), ("QNO_FW_BA1_001", 757), ("QNO_FW_GS1_001", 784), ("QNO_FW_RS1_001", 799),
+		(COMPILED_CODE, COMPILED_ID))
 	media = {
 		"questdata.txt": utf16([quest(code, identity) for code, identity in identities] + [quest("QNO_CH_HWAN_1_1", 346)]),
 		"questcontentsdata.txt": utf16([contents(code) for code, _ in identities] + [contents("QNO_CH_HWAN_1_1")]),
@@ -135,7 +147,7 @@ def opener_fixture(base):
 			+ [guide("QNO_CH_HWAN_1_1", 140050)]),
 		"texthelp.txt": utf16([text_row(HEAD_TITLE, HEAD_ENGLISH), text_row("SRO_GGW_MENU_QSD_FW05_MSG", "Elsewhere")]),
 		"textquest_queststring.txt": utf16([text_row("SN_TALK_QNO_FW_RB1_001_01", "A collection, you say?"),
-			text_row("SN_TALK_QNO_CH_HWAN_1_1_01", "The Army calls.")]),
+			text_row("SN_TALK_QNO_CH_HWAN_1_1_01", "The Army calls."), text_row("SN_TALK_QNO_FW_RB1_010_01", "Ten more.")]),
 		"textquest_speech&name.txt": utf16([text_row(SHARED_OPENER, OPENER_ENGLISH),
 			text_row("SN_QNO_FW_RB1_001", "Red blood collection")]),
 		"textquest_otherstring.txt": utf16([text_row("SN_NN_QNO_FW_RB1_001", "Merchant Associate Asaman")]),
@@ -167,6 +179,45 @@ class QuestTablesTest(unittest.TestCase):
 		without_city = dict(ON, SRO_ALEXANDRIA="")
 		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(without_city)),
 			("QNO_FW_RB1_001", "QNO_FW_BA1_001", "QNO_FW_GS1_001"))
+
+	# ================
+	# test_the_compiled_quests_follow_the_entry_switch
+	#
+	# The import owns the four and exactly the server table's quests, each
+	# once; the table's quests need the entry switch their items ride.
+	# ================
+	def test_the_compiled_quests_follow_the_entry_switch(self):
+		specs = json.loads((compiled.OUTPUT / compiled.SPECS_FILE).read_text(encoding="utf-8"))
+		table = tuple(spec["Codename"] for spec in specs)
+		owned = tuple(quest.code for quest in quest_tables.QUESTS)
+		self.assertEqual(owned, CODES + table)
+		self.assertEqual(len(set(owned)), len(owned))
+		self.assertTrue(all(quest_tables.QUEST_CODE.fullmatch(code) for code in owned))
+		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(ENTRY_ON)), owned)
+		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(ON)), CODES)
+		self.assertEqual(tuple(quest.code for quest in quest_tables.selected({"SRO_CAP110_TEMPLE": "on",
+			"SRO_FORGOTTEN_WORLD_ENTRY": "on"})), ("QNO_FW_RB1_001", "QNO_FW_BA1_001") + table)
+
+	# ================
+	# test_a_quest_the_server_cannot_run_gets_no_row
+	#
+	# The audit's quests stay out of the client (no NPC would offer them),
+	# but for the four talisman quests the Collection Book owns.
+	# ================
+	def test_a_quest_the_server_cannot_run_gets_no_row(self):
+		audit = json.loads((compiled.OUTPUT / compiled.AUDIT_FILE).read_text(encoding="utf-8"))
+		owned = {quest.code for quest in quest_tables.QUESTS}
+		self.assertIn(AUDITED_CODE, audit)
+		self.assertEqual(owned & set(audit), set(CODES))
+
+	# ================
+	# test_a_compiled_quest_brings_both_its_npcs_openers
+	# ================
+	def test_a_compiled_quest_brings_both_its_npcs_openers(self):
+		quest = next(quest for quest in quest_tables.QUESTS if len(quest.npcs) == 2)
+		later = [[text_row("SN_" + npc + "_QS", npc) for npc in quest.npcs] + [text_row("SN_" + quest.code, "name")]]
+		got = quest_tables.text_symbols(later, (quest.code,), quest.npcs)
+		self.assertEqual(got, tuple("SN_" + npc + "_QS" for npc in quest.npcs) + ("SN_" + quest.code,))
 
 	# ================
 	# test_only_the_four_quests_belong_to_the_import
@@ -360,6 +411,24 @@ class QuestTablesTest(unittest.TestCase):
 				self.assertEqual([row[characters.TEXT_ENGLISH_COLUMN] for row in titles], [HEAD_ENGLISH] if present else [],
 					f"title with {env}")
 				self.assertNotIn("SRO_GGW_MENU_QSD_FW05_MSG", (text_root / quest_tables.TEXT_FILE).read_bytes().decode("utf-16"))
+
+	# ================
+	# test_the_entry_switch_imports_and_reaps_a_compiled_quest
+	#
+	# With the entry switch the compiled quest's row, contents, guide article
+	# and lines join the four; without it, or with everything off, they leave.
+	# ================
+	def test_the_entry_switch_imports_and_reaps_a_compiled_quest(self):
+		with tempfile.TemporaryDirectory() as root:
+			vsro, native, output, text_root = opener_fixture(Path(root))
+			for env, present in ((ENTRY_ON, True), (ON, False), (ENTRY_ON, True), ({}, False)):
+				got = self.run_layers(vsro, native, output, env)
+				quests = [row[2] for row in tables.table_rows((text_root / "questdata.txt").read_bytes()) if len(row) > 2]
+				text = (text_root / quest_tables.TEXT_FILE).read_bytes().decode("utf-16")
+				self.assertEqual(COMPILED_CODE in quests, present, f"quest row with {env}")
+				self.assertEqual(quests.count(COMPILED_CODE), int(present))
+				self.assertEqual("SN_TALK_QNO_FW_RB1_010_01" in text, present, f"talk line with {env}")
+				self.assertEqual(COMPILED_CODE in got["templeQuests"].get("quests", []), present)
 
 	# ================
 	# run_layers

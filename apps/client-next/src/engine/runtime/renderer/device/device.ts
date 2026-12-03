@@ -36,6 +36,7 @@ import { createImages } from "./images";
 import { createGeometryResources } from "./geometry";
 import { ENVIRONMENT_STAGES_OFFSET, ENVIRONMENT_UNIFORM_BYTES, frameStages, packStages } from "./environment-block";
 import { isOutOfMemoryRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { DEVICE_START_STAGES, type DeviceStartStage } from "@/engine/foundation/rendering/device-start";
 import type { DeviceOwner, FrameCommands, SurfaceCommands } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { createRetirement } from "./retirement";
 import type { RuntimePhase } from "@/engine/contracts/runtime";
@@ -47,6 +48,13 @@ const DEFAULT_TEXTURE_DETAIL = 2;
 const FULLSCREEN_VERTEX_COUNT = 6;
 const OPTIONAL_PIPELINE_ERROR =
 	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain)\]/;
+// The compression formats a device may serve (texture-variants.ts): BC is
+// the native path; the variant formats let a device without BC be served.
+const COMPRESSION_FEATURES = [
+	"texture-compression-bc",
+	"texture-compression-etc2",
+	"texture-compression-astc"
+] as const;
 
 /*
 ================
@@ -75,6 +83,101 @@ function gpuFacts( adapter: GPUAdapter, device?: GPUDevice | null ): GpuFacts {
 		...(vendor ? { vendor } : {}),
 		...(architecture ? { architecture } : {})
 	};
+}
+
+/*
+================
+deviceRequiredFeatures
+
+The features one device start asks for: every compression format the
+adapter offers (COMPRESSION_FEATURES, in that order), then timestamp
+queries while timing is on.
+================
+*/
+function deviceRequiredFeatures( adapter: GPUAdapter, timingEnabled: boolean ): GPUFeatureName[] {
+	const features: GPUFeatureName[] = [];
+	for ( const name of COMPRESSION_FEATURES ) {
+		if ( adapter.features.has( name ) ) features.push( name );
+	}
+	if ( timingEnabled && adapter.features.has( "timestamp-query" ) ) features.push( "timestamp-query" );
+	return features;
+}
+
+/*
+================
+MipChain
+
+One bitmap upload's mip generation: the owning device's accessor and
+pipelines, the texture and its level/layer counts, and the queue-work
+counter the submit is noted on.
+================
+*/
+interface MipChain {
+	readonly current: () => GPUDevice;
+	readonly pipelines: ReturnType<typeof createPipelines>;
+	readonly texture: GPUTexture;
+	readonly levels: number;
+	readonly layers: number;
+	readonly work: ReturnType<typeof createGpuWork>;
+}
+
+/*
+================
+generateMipChain
+
+Generate every level of one bitmap upload, layer by layer; native
+resources already carry their complete mip chain.
+================
+*/
+function generateMipChain( chain: MipChain ): void {
+	const encoder = chain.current().createCommandEncoder( { label: "upload-texture-mips" } );
+	for ( let layer = 0; layer < chain.layers; layer++ ) {
+		for ( let level = 1; level < chain.levels; level++ ) {
+			generateMipLevel( chain, encoder, layer, level );
+		}
+	}
+	chain.current().queue.submit( [ encoder.finish() ] );
+	chain.work.noteSubmit();
+}
+
+/*
+================
+generateMipLevel
+
+One level of one layer: downsample the previous level into it.
+================
+*/
+function generateMipLevel( chain: MipChain, encoder: GPUCommandEncoder, layer: number, level: number ): void {
+	const binding = chain.current().createBindGroup( {
+		layout: chain.pipelines.mips().getBindGroupLayout( 0 ),
+		entries: [ { binding: 0, resource: chain.pipelines.worldSampler }, {
+			binding: 1,
+			resource: chain.texture.createView( {
+				dimension: "2d",
+				baseArrayLayer: layer,
+				arrayLayerCount: 1,
+				baseMipLevel: level - 1,
+				mipLevelCount: 1
+			} )
+		} ]
+	} );
+	const pass = encoder.beginRenderPass( {
+		colorAttachments: [ {
+			view: chain.texture.createView( {
+				dimension: "2d",
+				baseArrayLayer: layer,
+				arrayLayerCount: 1,
+				baseMipLevel: level,
+				mipLevelCount: 1
+			} ),
+			loadOp: "clear",
+			storeOp: "store"
+		} ]
+	} );
+	pass.setPipeline( chain.pipelines.mips() );
+	pass.setBindGroup( 0, binding );
+	pass.draw( FULLSCREEN_VERTEX_COUNT );
+	pass.end();
 }
 
 /*
@@ -179,6 +282,9 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 	};
 	// The adapter's features and limits for bug reports (gpuFacts above).
 	let facts: GpuFacts | null = null;
+	// The leg this start has reached (device-start.ts), for a stalled
+	// start's error and for bug reports.
+	let startStage: DeviceStartStage = DEVICE_START_STAGES[0];
 	// A rejected request for the device says the GPU is unavailable now, not
 	// that it never will be (#2337: requestDevice rejects after a GPU reset).
 	// Failures past that point are the device's own and stay permanent.
@@ -195,17 +301,8 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				throw new Error( "No WebGPU adapter" );
 			}
 			facts = gpuFacts( adapter );
-			const requiredFeatures: GPUFeatureName[] = [];
-			if ( adapter.features.has( "texture-compression-bc" ) ) requiredFeatures.push( "texture-compression-bc" );
-			// The port-only variant formats (texture-variants.ts) a device without
-			// BC may be served: asked for whenever offered, used only when served.
-			for ( const name of [ "texture-compression-etc2", "texture-compression-astc" ] as const ) {
-				if ( adapter.features.has( name ) ) requiredFeatures.push( name );
-			}
-			if ( timingEnabled && adapter.features.has( "timestamp-query" ) ) {
-				requiredFeatures.push( "timestamp-query" );
-			}
-			return adapter.requestDevice( { requiredFeatures } );
+			startStage = "device";
+			return adapter.requestDevice( { requiredFeatures: deviceRequiredFeatures( adapter, timingEnabled ) } );
 		} ).then( created => {
 			retryable = false;
 			if ( !created ) {
@@ -216,13 +313,12 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				return;
 			}
 			device = created;
+			startStage = "pipelines";
 			// Every allocation this device hands out joins the page's
 			// standing GPU totals (#4545).
 			instrumentGpuAllocations( created, allocations );
 			texturesKnown(
-				[ "texture-compression-bc", "texture-compression-etc2", "texture-compression-astc" ].filter( name =>
-					created.features?.has( name ) === true
-				)
+				COMPRESSION_FEATURES.filter( name => created.features?.has( name ) === true )
 			);
 			if ( timingEnabled && created.features.has( "timestamp-query" ) ) timing = createGpuTiming( created );
 			created.lost.then( info => {
@@ -445,43 +541,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 					if ( levels <= 1 ) {
 						return;
 					}
-					const encoder = current().createCommandEncoder( { label: "upload-texture-mips" } );
-					for ( let layer = 0; layer < layers; layer++ ) {
-						for ( let level = 1; level < levels; level++ ) {
-							const binding = current().createBindGroup( {
-								layout: pipelines.mips().getBindGroupLayout( 0 ),
-								entries: [ { binding: 0, resource: pipelines.worldSampler }, {
-									binding: 1,
-									resource: texture.createView( {
-										dimension: "2d",
-										baseArrayLayer: layer,
-										arrayLayerCount: 1,
-										baseMipLevel: level - 1,
-										mipLevelCount: 1
-									} )
-								} ]
-							} );
-							const pass = encoder.beginRenderPass( {
-								colorAttachments: [ {
-									view: texture.createView( {
-										dimension: "2d",
-										baseArrayLayer: layer,
-										arrayLayerCount: 1,
-										baseMipLevel: level,
-										mipLevelCount: 1
-									} ),
-									loadOp: "clear",
-									storeOp: "store"
-								} ]
-							} );
-							pass.setPipeline( pipelines.mips() );
-							pass.setBindGroup( 0, binding );
-							pass.draw( FULLSCREEN_VERTEX_COUNT );
-							pass.end();
-						}
-					}
-					current().queue.submit( [ encoder.finish() ] );
-					work.noteSubmit();
+					generateMipChain( { current, pipelines, texture, levels, layers, work } );
 				}
 			} );
 			environmentBuffer = created.createBuffer( {
@@ -893,6 +953,7 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 		================
 		*/
 		recoverable: () => phase === "failed" && recoverable,
+		startStage: () => startStage,
 		/*
 		================
 		phase

@@ -21,6 +21,19 @@
 			"@go,version",
 			"!apps/server/.generated/game-data/1.150/server/manifest.json",
 			"!.generated/client-public/assets/packs/manifest.json"
+		],
+		"data": [
+			"apps/client-next",
+			"apps/server",
+			"scripts",
+			"package.json",
+			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
+			"@node,--version",
+			"@go,version",
+			":(exclude,glob)**/*_test.go",
+			":(exclude,glob)**/*.test.mjs",
+			":(exclude,glob)scripts/test/python/test_*.py"
 		]
 	}
 }

@@ -11,7 +11,13 @@ falls back to v1.150. The .2dt layouts pass through res-layout-resources.
 import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { nativeWindowSections } from "@/engine/foundation/ui/native-window-sections";
-import type { ResLayout, ResLayoutSet } from "@/engine/foundation/ui/res-layout";
+import {
+	RES_LAYOUT_V1696_IMAGE_ROOT,
+	resLayoutImages,
+	type ResLayout,
+	type ResLayoutImages,
+	type ResLayoutSet
+} from "@/engine/foundation/ui/res-layout";
 
 // English UI text used by the later skin.
 export const V1696_TEXT_PATH = "/assets/data/v1696-text/textuisystem.json";
@@ -46,6 +52,24 @@ export const V1696_HUD_LAYOUTS = [
 ] as const;
 // Append-only: the H/W briefs append their res-ui layouts.
 export const V1696_HUD_RES_UI = [ "nifundermenubar_title", "minimap" ] as const;
+// Append-only: later windows are requested when first drawn.
+export const V1696_WINDOW_LAYOUTS = [
+	"ifitemmallusepoint",
+	"ifitemmallconfirmslot",
+	"ifghachaselectwnd",
+	"ifcosinfo",
+	// Port-only, not native (v1.696 interface, #5118): the later exchange window.
+	"ifexchange"
+] as const;
+export const V1696_WINDOW_RES_UI = [
+	"stallnetwork",
+	"nifstallnetworkmsgbox",
+	// Port-only, not native (v1.696 interface, #5118): summon party layout.
+	"nifsummonpartyuserwnd",
+	// Port-only, not native (v1.696 interface, #5118): the later party move window.
+	"ui_return"
+] as const;
+const FIRST_WINDOW_SLOT = FIRST_LAYOUT_SLOT + V1696_HUD_LAYOUTS.length;
 /*
 ================
 V1696HudData
@@ -80,12 +104,13 @@ interface V1696Loads {
 	readonly assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
 	readonly base: string;
 	readonly resLayouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, images?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	};
 	readonly paths: string[];
 	readonly states: Load[];
 	readonly layouts: Record<string, AuthoredLayout>;
+	readonly windowLayouts: Record<string, AuthoredLayout>;
 	readonly resUi: Record<string, ResLayout>;
 	lines: Map<string, string>;
 }
@@ -106,7 +131,9 @@ function decodeText( raw: unknown ): Map<string, string> {
 ================
 decodeIndex
 
-Admit only requested HUD .2dt layouts actually listed by the publisher.
+Admit only requested HUD .2dt layouts actually listed by the publisher,
+each resolving the stems the index shares with v1.150 to the v1.150 file
+(#5148). An index without the list (a build before it) shares none.
 ================
 */
 function decodeIndex( loads: V1696Loads, raw: unknown ) {
@@ -114,9 +141,11 @@ function decodeIndex( loads: V1696Loads, raw: unknown ) {
 		!raw || typeof raw !== "object" || !Array.isArray( (raw as { layouts?: unknown; }).layouts ) ||
 		!(raw as { layouts: unknown[]; }).layouts.every( name => typeof name === "string" )
 	) throw Error( "Invalid index" );
-	const names = (raw as { layouts: string[]; }).layouts;
+	const index = raw as { layouts: string[]; shared?: unknown; };
+	if ( index.shared !== undefined && !Array.isArray( index.shared ) ) throw Error( "Invalid index shared list" );
+	const images = resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, (index.shared ?? []) as string[] );
 	for ( const name of V1696_HUD_RES_UI ) {
-		if ( names.includes( name ) ) loads.resLayouts.request( "res-ui-v1696", name );
+		if ( index.layouts.includes( name ) ) loads.resLayouts.request( "res-ui-v1696", name, images );
 	}
 }
 /*
@@ -133,6 +162,12 @@ function decodeCompletion( loads: V1696Loads, i: number, raw: unknown ) {
 	}
 	if ( i === INDEX_SLOT ) {
 		decodeIndex( loads, raw );
+		return;
+	}
+	// Port-only, not native (v1.696 interface, #5118): keep on-demand windows separate from HUD publication.
+	if ( i >= FIRST_WINDOW_SLOT ) {
+		const name = V1696_WINDOW_LAYOUTS[i - FIRST_WINDOW_SLOT]!;
+		loads.windowLayouts[name] = decodeAuthoredLayout( raw, v1696WindowSections( name ) );
 		return;
 	}
 	const name = V1696_HUD_LAYOUTS[i - FIRST_LAYOUT_SLOT]!;
@@ -202,7 +237,11 @@ HUD publication waits until every directly owned file settled.
 ================
 */
 function settled( states: readonly Load[] ): boolean {
-	return states.every( state => state.kind === "ready" || state.kind === "failed" );
+	for ( let i = 0; i < FIRST_WINDOW_SLOT; i++ ) {
+		const state = states[i]!;
+		if ( state.kind !== "ready" && state.kind !== "failed" ) return false;
+	}
+	return true;
 }
 /*
 ================
@@ -213,19 +252,33 @@ export function createV1696Resources(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
 	base: string,
 	resLayouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, images?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	}
 ) {
 	const paths = [
 		V1696_TEXT_PATH,
 		V1696_RES_UI_INDEX_PATH,
-		...V1696_HUD_LAYOUTS.map( name => V1696_LAYOUT_DIRECTORY + name + ".json" )
+		...V1696_HUD_LAYOUTS.map( name => V1696_LAYOUT_DIRECTORY + name + ".json" ),
+		...V1696_WINDOW_LAYOUTS.map( name => V1696_LAYOUT_DIRECTORY + name + ".json" )
 	];
 	const states: Load[] = paths.map( () => ({ kind: "idle" }) );
 	const layouts: Record<string, AuthoredLayout> = {}, resUi: Record<string, ResLayout> = {};
+	const windowLayouts: Record<string, AuthoredLayout> = {};
+	const demanded = V1696_WINDOW_LAYOUTS.map( () => false );
+	let on = false;
 	let armed = false, data: V1696HudData | null = null;
-	const loads: V1696Loads = { assets, base, resLayouts, paths, states, layouts, resUi, lines: new Map() };
+	const loads: V1696Loads = {
+		assets,
+		base,
+		resLayouts,
+		paths,
+		states,
+		layouts,
+		windowLayouts,
+		resUi,
+		lines: new Map()
+	};
 	return {
 		/*
 ================
@@ -237,22 +290,50 @@ export function createV1696Resources(
 		*/
 		step( wanted: boolean ): boolean {
 			if ( states[TEXT_SLOT]?.kind === "disposed" ) return false;
+			on = wanted;
 			if ( wanted ) armed = true;
 			if ( !armed ) return false;
-			let changed = false;
+			let changed = false, hudChanged = false;
 			for ( let i = 0; i < states.length; i++ ) {
 				if ( states[i]!.kind === "loading" ) {
-					changed = collectV1696( loads, i ) || changed;
+					const collected = collectV1696( loads, i );
+					changed = collected || changed;
+					hudChanged = hudChanged || (i < FIRST_WINDOW_SLOT && collected);
 					continue;
 				}
-				admitV1696( loads, i );
+				if ( i < FIRST_WINDOW_SLOT || demanded[i - FIRST_WINDOW_SLOT] ) admitV1696( loads, i );
 			}
-			if ( refreshResUi( loads ) ) changed = true;
-			if ( settled( states ) && (!data || changed) ) {
+			if ( refreshResUi( loads ) ) {
+				changed = true;
+				hudChanged = true;
+			}
+			if ( settled( states ) && (!data || hudChanged) ) {
 				data = { layouts: { ...layouts }, resUi: { ...resUi } };
 				changed = true;
 			}
 			return changed;
+		},
+		/*
+================
+		window
+================
+		*/
+		window( name: typeof V1696_WINDOW_LAYOUTS[number] ): AuthoredLayout | null {
+			// Port-only, not native (v1.696 interface, #5118): request a window only when drawn.
+			if ( !on ) return null;
+			demanded[V1696_WINDOW_LAYOUTS.indexOf( name )] = true;
+			return windowLayouts[name] ?? null;
+		},
+		/*
+================
+		resUiWindow
+================
+		*/
+		resUiWindow( name: typeof V1696_WINDOW_RES_UI[number] ): ResLayout | null {
+			// Port-only, not native (v1.696 interface, #5118): defer .2dt windows until drawn.
+			if ( !on ) return null;
+			resLayouts.request( "res-ui-v1696", name );
+			return resLayouts.take( "res-ui-v1696", name );
 		},
 		/*
 ================
@@ -280,6 +361,7 @@ export function createV1696Resources(
 		dispose() {
 			for ( const state of states ) if ( state.kind === "loading" ) assets.cancel( state.id );
 			states.fill( { kind: "disposed" } );
+			on = false;
 		}
 	};
 }

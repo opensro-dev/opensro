@@ -172,6 +172,40 @@ func TestStructureRowFollowsCICATStructOrder(t *testing.T) {
 
 /*
 ================
+TestStructureRowKeepsDungeonDoorwayPosition
+
+A dungeon structure's row carries the signed dungeon-frame position the
+client reads verbatim (852F80; 853B20 adds no dungeon offset), so the
+Flame Mountain big gates decode at their doorways: the objectstring
+placements of POS_STRUCTURE_GOD_BIG_GATE_FLAME_1..2 (v1.696
+navmesh/objectstring.ifo; the room meshes name their doorway cells
+pos_structure_god_big_gate_flame_N_r<yaw>). Both placements hold
+negative coordinates the outdoor unsigned clamp used to zero, drawing
+the gates at the region origin instead (#5257). Gate 1's placement
+stands under nine units from the point #5254's headless check stopped
+a walker at the shut gate (1508.8, -3926.1).
+================
+*/
+func TestStructureRowKeepsDungeonDoorwayPosition(t *testing.T) {
+	def := MonsterDef{RefObjID: 19560, Structure: true, CurrentHP: 2000, EventStructID: 1, TypeID4: 4, Name: "Gate", ScaleDenom: 100}
+	for _, gate := range []Spawn{
+		{RegionID: 0x8012, X: 1504.269, Y: 176.974, Z: -3918.575},
+		{RegionID: 0x8012, X: -4315.664, Y: 176.976, Z: -7939.396},
+	} {
+		row := BuildStructureCreateRow(def, 7, gate)
+		region := binary.LittleEndian.Uint16(row[18:20])
+		x := math.Float32frombits(binary.LittleEndian.Uint32(row[20:24]))
+		y := math.Float32frombits(binary.LittleEndian.Uint32(row[24:28]))
+		z := math.Float32frombits(binary.LittleEndian.Uint32(row[28:32]))
+		if region != gate.RegionID || x != float32(gate.X) || y != float32(gate.Y) || z != float32(gate.Z) {
+			t.Fatalf("decoded pose region %#x (%v, %v, %v), want the authored (%v, %v, %v) in %#x",
+				region, x, y, z, gate.X, gate.Y, gate.Z, gate.RegionID)
+		}
+	}
+}
+
+/*
+================
 TestTradeNpcRowEndsWithItsVariant
 
 The retail server's spawn writer appends the equipment variant after the

@@ -158,6 +158,10 @@ type QuestSpec struct {
 	// nor shown it as undone.
 	CompletedBy    []string
 	MaxCompletions uint32
+	// DailyReset marks a real-time quest (the script's LuaSetRealTime):
+	// MaxCompletions is per real calendar day, reset at the first offer
+	// on a new day (daily.go). Without it the limit is for good.
+	DailyReset bool
 	// MinLevel is the lowest level that may take the quest (condition
 	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.
@@ -306,6 +310,10 @@ type QuestSpec struct {
 	NotAchievedSymbol       string
 	CompletePromptSymbol    string
 	InventoryFullSymbol     string
+	// CountLimitSymbol is BASIC_MENUSTRING_COUNT_LIMIT: the line the
+	// start NPC answers with once a daily quest's completions for the
+	// day are spent (daily.go owns the reset it belongs to).
+	CountLimitSymbol string
 	// RewardFullSymbol, when set, answers a full bag at the reward instead
 	// of InventoryFullSymbol, which then speaks only for acceptance (the
 	// TRADE_*_SPECIAL talks hard-code _08 at the pay, word 0x136 elsewhere).

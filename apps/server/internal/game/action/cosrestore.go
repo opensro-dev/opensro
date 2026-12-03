@@ -118,6 +118,12 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		}
 		ref, found := refs.CharacterRefByCodename(pet.Codename)
 		if !found || ref == nil || ref.RefObjID != pet.RefObjID || !ref.CanRide || ref.TidWord&0x7fe != 0x1c6 || (ref.TidWord>>11 != 1 && ref.TidWord>>11 != 2) {
+			// No ride is restored beside the owner, so the record must
+			// not claim one: a mounted claim with no ride in the world
+			// refuses every on-foot ground command (#5167).
+			if forgetUnrestoredRide(pet) {
+				changed = true
+			}
 			return changed
 		}
 		// A transport summoned before summons kept the reference capacity
