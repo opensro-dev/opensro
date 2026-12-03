@@ -358,6 +358,9 @@ export type GameplayCommand =
 		readonly request: number;
 		readonly withdraw: boolean;
 	}
+	// The gate pulley's operate row (npc-talk.ts): 0x71E1 action 0x15
+	// with the state the clicked row carries (2 opens, 0 shuts).
+	| { readonly kind: "fortress-gate"; readonly gid: number; readonly fortress: number; readonly state: number; }
 	// The guild manager's warehouse row (storage-room.ts openGuild) and the
 	// declined war compensation quote (guild-manager-hud.ts).
 	| { readonly kind: "storage-open-guild"; readonly gid: number; }
@@ -1144,6 +1147,10 @@ export interface GameplayState extends MoverPublication {
 	// v1.188 server's 669DD0: 0x8000 registered, else open mode | rule
 	// mask); absent for every other NPC.
 	readonly targetArenaManager?: number;
+	// The selected gate pulley's requested-state latch: the select
+	// grant's tail seeds it and each pulley click overwrites it, so the
+	// talk row offers the opposite of the last request (targeting.ts).
+	readonly targetGateState?: number;
 	// The flag-war timer and carrier, owned by the gameplay worker.
 	readonly flagWar?: { readonly timerEndsAt: number; readonly carrierGid: number; };
 	readonly targetTaxRate?: number;

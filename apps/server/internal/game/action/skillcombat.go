@@ -319,6 +319,10 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 			return offensiveRefusal(code), skillCastRefused
 		}
 	}
+	// A flag takes only the weapon's basic attack (siege_object_attack.go).
+	if code := rt.siegeFlagSkillRefusal(divisionID, snapshot, target, skill.ID); code != 0 {
+		return offensiveRefusal(code), skillCastRefused
+	}
 	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
 	}

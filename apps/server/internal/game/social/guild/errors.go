@@ -56,6 +56,20 @@ const (
 	// storage right is refused whole; the v1.150 client names it
 	// UIIT_MSG_GUILD_WAREHOUSE_USE_ING.
 	GuildErrStorageRightHeld byte = 0x4C
+	// The fortress-war guild locks (#5330): the reference server
+	// refuses the disband of a guild in the war (a request or a
+	// fortress owned) with the low byte 0x74, of a guild holding a
+	// fortress (owner or temporary holder) with 0x70, and the member
+	// invite, the warehouse open and the kick of a guild fighting a
+	// running war with 0x71, 0x72 and 0x73; the v1.150 client answers
+	// the whole 0x70-0x77 band with the one not-allowed notice. The
+	// invite lane has no result frame to carry 0x71 (invite.go), so
+	// that refusal stays silent there.
+	GuildErrFortressDisbandHolder byte = 0x70
+	GuildErrFortressInviteWar     byte = 0x71
+	GuildErrFortressStorageWar    byte = 0x72
+	GuildErrFortressKickWar       byte = 0x73
+	GuildErrFortressDisbandWar    byte = 0x74
 )
 
 // The category is supplied by the client opcode handler, not on the wire.

@@ -294,6 +294,13 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
+	// A storage addition the buyer could not use is refused before any
+	// silk moves (#5291, expansion.go).
+	for _, content := range quote.Offer.Contents {
+		if rt.storageAdditionUnusable(snapshot, content.Ref, int64(quote.Quantity)) {
+			return failureResult(wire.ErrCodeStorageAdditionLimit)
+		}
+	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
 	var delivery []shopInventoryRow
 	var response []byte

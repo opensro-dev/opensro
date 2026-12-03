@@ -3,7 +3,7 @@
 
 worldLayers.test.mjs - placements answer to their seasonal layer
 
-The layer table world_layer_import.py writes is read once per game root,
+The layer table world_layer_import.py writes is read once per game tree,
 an absent table is no layers, and a placement's signed uid finds the
 row its 16 bits name. The resource closure follows a compound's branches.
 
@@ -11,9 +11,6 @@ row its 16 bits name. The resource closure follows a compound's branches.
 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -21,9 +18,9 @@ import {
 	parseWorldLayerTable,
 	placementLayer,
 	readWorldLayerTable,
-	WORLD_LAYER_FORMAT,
-	WORLD_LAYER_TABLE
+	WORLD_LAYER_FORMAT
 } from "../../build/world/maploader/worldLayers.mjs";
+import { withGameTree } from "./gameFiles.mjs";
 import { CPD_SIGNATURE } from "../../build/world/objects/compound.mjs";
 
 const JANGAN = 0x61a8;
@@ -54,18 +51,13 @@ test("a row naming a layer the table lacks is refused", () => {
 	assert.throws( () => parseWorldLayerTable( '{"format":"other"}' ), /not a/ );
 });
 
-test("a game root without the table has no layers", async () => {
-	const root = await mkdtemp( path.join( tmpdir(), "world-layers-" ) );
-	try {
-		const empty = await readWorldLayerTable( root );
-		assert.equal( empty.members.size, 0 );
-		const other = path.join( root, "with" );
-		await mkdir( path.join( other, "Map_extracted" ), { recursive: true } );
-		await writeFile( path.join( other, "Map_extracted", WORLD_LAYER_TABLE ), table( [ [ JANGAN, 7, 5 ] ] ) );
-		assert.equal( (await readWorldLayerTable( other )).members.size, 1 );
-	} finally {
-		await rm( root, { recursive: true, force: true } );
-	}
+test("a game tree without the table has no layers", async () => {
+	await withGameTree( {}, async () => {
+		assert.equal( (await readWorldLayerTable()).members.size, 0 );
+	} );
+	await withGameTree( { "Map/layerobject.json": table( [ [ JANGAN, 7, 5 ] ] ) }, async () => {
+		assert.equal( (await readWorldLayerTable()).members.size, 1 );
+	} );
 });
 
 test("the resource closure follows a compound's branches", () => {

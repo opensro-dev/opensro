@@ -82,6 +82,12 @@ SOURCE_BACKUP_SHA256 = "9b9179e598f303f3293df1771ed7a9339a5e9c9de0dd2401884db281
 TOMB_FLAG = "SRO_PHARAOH_TOMB"
 TOMB_FILE = "cap110-tomb.txt"
 FIELD_WORLD = 1
+# A source hive that caps its members' total or keeps a count per player
+# projects onto one server hive key (NestRow.HiveKey) per hive id.
+HIVE_KEY_PREFIX = "cap110-hive:"
+# btKeepMonsterCountType 1: the native density policy (HiveDensityPolicy
+# Kind 1, hive_density.go), the only keep kind the server samples.
+HIVE_DENSITY_KIND = 1
 # The three Pharaoh Tombs are database worlds of their own, but ordinary
 # outdoor regions: the port runs each as a persistent shared area.
 TOMB_WORLDS = (57, 58, 59)
@@ -296,7 +302,8 @@ def tactics_controls(row):
 # (another family's species sharing the world) are skipped, and the field
 # has always skipped. codes=None claims every in-world nest (the historical
 # tomb behaviour). A family that carries the spawn kind keeps it on the
-# row as SpawnType; the outdoor kinds refuse it.
+# row as SpawnType; the outdoor kinds refuse it. A nest of a capped or
+# keep-count hive carries the hive's columns (hive_fields).
 # ================
 def project_population(spawns, refs, tactics, hives, worlds=(FIELD_WORLD,), strict=False, codes=None,
 	carry_spawn_type=False):
@@ -314,9 +321,7 @@ def project_population(spawns, refs, tactics, hives, worlds=(FIELD_WORLD,), stri
 		if spawn["nest_flag"] or spawn["hive_flag"] or (spawn["spawn_type"] and not carry_spawn_type):
 			raise ValueError("unsupported field spawn flags: " + code)
 		policy = tactics[spawn["tactics_id"]]
-		hive = hives[spawn["hive_id"]]
-		if hive["dwOverwriteMaxTotalCount"] or hive["btKeepMonsterCountType"]:
-			raise ValueError("field hive requires shared-cap projection: " + code)
+		hive_columns = hive_fields(spawn["hive_id"], hives[spawn["hive_id"]], code)
 		champion_id = policy["dwChampionTacticsID"]
 		champion = tactics_controls(tactics[champion_id]) if champion_id else None
 		row = {
@@ -330,10 +335,38 @@ def project_population(spawns, refs, tactics, hives, worlds=(FIELD_WORLD,), stri
 		}
 		if carry_spawn_type and spawn["spawn_type"]:
 			row["SpawnType"] = spawn["spawn_type"]
+		row.update(hive_columns)
 		rows.append(row)
 	# Format 2: every row carries its source world, so the server's tomb
 	# population joins its own per-tomb world instead of the default one.
 	return {"Version": 2, "Rows": rows}
+
+
+# ================
+# hive_fields
+#
+# The hive columns of one projected nest. A hive that caps its members'
+# total (dwOverwriteMaxTotalCount) or keeps a count per player
+# (btKeepMonsterCountType) names one key for every member, its cap (0
+# for a density-only hive) and its density policy, the fields the
+# native hive evidence carries (project_hive_caps.py). The server groups
+# a key's nests in row order, which is nest-id order here and the native
+# hive order (GameServer 55E7C0), and caps or samples them as one. Any
+# other hive leaves the nest alone. A keep kind the server has no policy
+# for refuses the nest by name instead of spawning it uncapped.
+# ================
+def hive_fields(hive_id, hive, code):
+	cap = hive["dwOverwriteMaxTotalCount"]
+	keep = hive["btKeepMonsterCountType"]
+	if keep not in (0, HIVE_DENSITY_KIND):
+		raise ValueError(f"hive {hive_id} keeps count kind {keep}, which the server has no policy for: {code}")
+	if not cap and not keep:
+		return {}
+	fields = {"HiveKey": HIVE_KEY_PREFIX + str(hive_id), "HiveMaxCount": cap}
+	if keep:
+		fields["HiveDensity"] = {"Kind": keep, "MonstersPerPC": hive["fMonsterCountPerPC"],
+			"Step": hive["dwSpawnSpeedIncreaseRate"], "Maximum": hive["dwMaxIncreaseRate"]}
+	return fields
 
 
 # ================

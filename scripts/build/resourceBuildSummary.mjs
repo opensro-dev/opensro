@@ -170,7 +170,7 @@ export function formatResourceBuildSummary( results ) {
 				`skipped the name filter (no Media_extracted source), `) +
 			`indexed ${packGroups.titleCrowdVat.length} title-crowd VAT files for packs, ` +
 			`indexed ${packGroups.gameImages.length} non-UI game images for packs, ` +
-			`indexed ${packGroups.compressedJson.length} compressed JSON sidecars + ${packGroups.rawJson.length} small raw JSON files for packs, ` +
+			`indexed ${packGroups.compressedJson.length} gzip-primary JSON files + ${packGroups.rawJson.length} raw JSON files for packs, ` +
 			`indexed ${
 				packGroups.outdoorCompressedJson.length + packGroups.outdoorRawJson.length +
 				packGroups.outdoorImages.length
@@ -193,7 +193,7 @@ export function formatResourceBuildSummary( results ) {
 	if ( results.claimAudit ) {
 		const audit = results.claimAudit, mib = bytes => (bytes / 1048576).toFixed( 1 );
 		const verdict = audit.archived ?
-			"soft-archived to temp/archives and left out of the packs" :
+			"soft-archived to the build state's generated-artifacts-archive and left out of the packs" :
 			`kept: no publication record for ${audit.missingOwners.join( ", " )} ` +
 			"(run `pnpm assets build full`)";
 		out.push(
@@ -204,7 +204,7 @@ export function formatResourceBuildSummary( results ) {
 		);
 	}
 	out.push( formatOptimizationSummary( jsonOptimization ) );
-	if ( finalJsonOptimization.minifiedFiles > 0 || finalJsonOptimization.compressionJobs > 0 ) {
+	if ( finalJsonOptimization.minifiedFiles > 0 ) {
 		out.push( formatOptimizationSummary( finalJsonOptimization ) );
 	}
 	out.push(

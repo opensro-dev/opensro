@@ -77,6 +77,16 @@ are counted.
 
 Only an applied clip is authority: with the clip off or observing, walls
 do not stop walks either, so they do not stop skills.
+
+A blocked tile under either end does not block the line (#5306). The
+walk probes only the tiles it enters, never the tile it departs from,
+so a monster standing on a blocked slope tile steps and sees out
+toward open ground; the mirror case, a line whose only block
+is the goal's own tile (BlockedAtGoal), must be clear too, or that
+monster hits players who cannot hit it back. Inferred, not read from
+the original (its terrain move test does not decompile cleanly): an
+actor the original lets stand on a tile must be targetable there. A
+wall between two open tiles still blocks both ways.
 ==================
 */
 func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
@@ -97,7 +107,7 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 		} else {
 			report = clip.Validator.ClipMovementPath(from, to)
 		}
-		return report.Outcome != ClipBlocked
+		return report.Outcome != ClipBlocked || report.BlockedAtGoal
 	}
 	var report ClipReport
 	legFrom, legOwner := from, fromOwner
@@ -105,6 +115,9 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 		report = segments.ClipMovementSegmentFrom(legFrom, legOwner, to)
 		if report.NativeResult&monster.NavResultBlocked != 0 {
 			return false
+		}
+		if report.BlockedAtGoal {
+			return true
 		}
 		if !report.continuation {
 			return report.NativeResult&monster.NavResultClipped == 0

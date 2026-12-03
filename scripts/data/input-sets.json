@@ -31,7 +31,8 @@
 			"pnpm-workspace.yaml",
 			"@node,--version",
 			"@go,version",
-			":(exclude,glob)**/*_test.go",
+			"@node,scripts/build/shared/serverDataKey.mjs",
+			":(exclude,glob)apps/server/**/*.go",
 			":(exclude,glob)**/*.test.mjs",
 			":(exclude,glob)scripts/test/python/test_*.py"
 		]

@@ -40,7 +40,6 @@ import { containedPublicFile } from "../shared/assetPaths.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-metadata.mjs";
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -856,7 +855,6 @@ async function writePortraitManifest( rows, missing ) {
 		rows,
 		missing
 	} );
-	await refreshPrecompressedSidecars( [ manifest ], { onlyWhenStale: true } );
 }
 
 /*
@@ -901,7 +899,7 @@ async function publishPortraits( run ) {
 		files.push( output );
 	}
 	await writePortraitManifest( rows, collected.missing );
-	files.push( PREFIX + "manifest.json.gz" );
+	files.push( PREFIX + "manifest.json" );
 	// A key this build names stays; another branch's goes once idle.
 	await finishIndex(
 		run.index,

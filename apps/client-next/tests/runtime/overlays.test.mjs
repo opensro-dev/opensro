@@ -307,6 +307,9 @@ test("fortress marks cover every status/team and native XOR end arm", () => {
 	assert.equal( fortressStatus( base, 10, 10, [] ), 0xc9 );
 	assert.equal( fortressStatus( base, 10, 20, [] ), 0xcc );
 	assert.equal( fortressStatus( base, 20, 10, [] ), 0xca );
+	// The registered set names the defenders only (10): two attacking
+	// guilds, both outside it, rate each other attackable.
+	assert.equal( fortressStatus( base, 20, 30, [] ), 0xcc );
 	assert.equal( fortressStatus( { ...base, registered: [] }, 20, 20, [] ), 0xcb );
 	assert.equal( fortressStatus( { ...base, registered: [] }, 20, 30, [ 30 ] ), 0xcb );
 	assert.equal( fortressStatus( base, 0, 10, [] ), 0xc8 );

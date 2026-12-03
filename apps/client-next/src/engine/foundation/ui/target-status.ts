@@ -99,6 +99,28 @@ export function fortressTargetKind( entity: Pick<EntityState, "kind" | "tidWord"
 
 /*
 ================
+compactCosFrame
+================
+*/
+function compactCosFrame( frame: AuthoredControl, roots: AuthoredLayout, laterSkin: boolean ): AuthoredControl {
+	// Port-only, not native (v1.696 interface, #5118): the short later frame uses the player atlas region.
+	if ( laterSkin ) return roots.GDR_TW_PLAYERWND!;
+	return { ...frame, uv: [ .53027302, .644531012, .721678972 - .53027302, .714842975 - .644531012 ] };
+}
+
+/*
+================
+npcTargetFrame
+================
+*/
+function npcTargetFrame( frame: AuthoredControl, laterSkin: boolean ): AuthoredControl {
+	// Port-only, not native (v1.696 interface, #5118): keep the later frame's own UVs.
+	if ( laterSkin ) return frame;
+	return { ...frame, uv: [ .723632991, .220703006, .95410198 - .723632991, .320313007 - .220703006 ] };
+}
+
+/*
+================
 targetStatus
 ================
 */
@@ -109,12 +131,13 @@ export function targetStatus(
 	hp: number | undefined,
 	copy: ( key: string ) => string,
 	measure: ( value: string ) => number,
-	previousGradeIcon: string
+	previousGradeIcon: string,
+	laterSkin = false
 ) {
 	const images: { node: AuthoredControl; fraction?: number; }[] = [],
 		texts: { node: AuthoredControl; value: string; }[] = [];
 	const roots = layouts.iftargetwindow!;
-	let width = 196, height = 51, frame = roots.GDR_TW_COMMONENEMY!, gradeIcon = previousGradeIcon;
+	let frame = roots.GDR_TW_COMMONENEMY!, width = frame.rect[2], height = 51, gradeIcon = previousGradeIcon;
 	let remove: AuthoredControl | undefined;
 	/*
  ================
@@ -138,6 +161,7 @@ export function targetStatus(
 	if ( entity.kind === "monster" ) {
 		height = 78;
 		frame = roots.GDR_TW_SPECIALMOBWND!;
+		width = frame.rect[2];
 		const p = layouts.iftw_specialmob!,
 			grade = monsterGrade( entity.rarity ?? 0 ),
 			difficulty = targetDifficulty( entity.level ?? localLevel, localLevel );
@@ -157,7 +181,7 @@ export function targetStatus(
 		if ( entity.rarityAuxIcon === 1 ) title += copy( "UIIT_STT_PARTYMOB_TARGET" );
 		let icon = p.GDR_TWSM_ICON!, titleNode = p.GDR_TWSM_TEXT_LEV!;
 		if ( entity.rarityAuxIcon === 1 && (entity.rarity ?? 0) !== 0 ) {
-			const x = Math.trunc( (196 - measure( title )) / 2 ) + (gradeIcon ? 10 : 0);
+			const x = Math.trunc( (width - measure( title )) / 2 ) + (gradeIcon ? 10 : 0);
 			titleNode = change( titleNode, { rect: [ x, 56, 168, 12 ] } );
 			icon = change( icon, { rect: [ x - 20, 56, 16, 16 ] } );
 		}
@@ -173,6 +197,7 @@ export function targetStatus(
 			p = layouts[working ? "iftw_jobplayer_trijob2" : "iftw_player"]!;
 		height = working ? 58 : 36;
 		frame = roots[working ? "GDR_TW_JOB_PLAYERWND" : "GDR_TW_PLAYERWND"]!;
+		width = frame.rect[2];
 		const race = entity.countryByte9c, kindred = p[working ? "GDR_TWJP_KINDRED_MARK" : "GDR_TW_KINDRED_MARK"]!;
 		if ( race === 0 || race === 1 ) {
 			images.push( { node: texture( kindred, "ifcommon/com_kindred_" + (race === 0 ? "china" : "europe") ) } );
@@ -219,18 +244,18 @@ export function targetStatus(
 		const p = layouts.iftw_commonenemy!,
 			flags = entity.tidWord ?? 0,
 			compact = entity.kind === "cos" && (flags & 0x7fe) === 0x1c6 && [ 3, 4, 5 ].includes( flags >>> 11 );
-		let nameWidth = 137, gaugeWidth = 168;
+		let nameWidth = width === 196 ? 137 : p.GDR_TWCE_TEXT_ID!.rect[2], gaugeWidth = 168;
 		if ( entity.kind === "npc" ) {
 			width = 236;
 			nameWidth = 177;
 			gaugeWidth = 208;
-			frame = change( frame, {
-				uv: [ .723632991, .220703006, .95410198 - .723632991, .320313007 - .220703006 ]
-			} );
+			frame = npcTargetFrame( frame, laterSkin );
 		} else if ( compact ) {
-			height = 36;
-			nameWidth = 122;
-			frame = change( frame, { uv: [ .53027302, .644531012, .721678972 - .53027302, .714842975 - .644531012 ] } );
+			frame = compactCosFrame( frame, roots, laterSkin );
+			// Port-only, not native (v1.696 interface, #5118): retain the later short frame and name width.
+			height = laterSkin ? frame.rect[3] : 36;
+			width = laterSkin ? frame.rect[2] : width;
+			nameWidth = laterSkin ? p.GDR_TWCE_TEXT_ID!.rect[2] : 122;
 		}
 		images.push( {
 			node: texture(
@@ -250,7 +275,7 @@ export function targetStatus(
 	images.unshift( { node: change( frame, { rect: [ 0, 0, width, height ] } ) } );
 	const close = change( roots.GDR_TW_CLOSE!, {
 		rect: [ width - 20, 9, 16, 16 ],
-		texture: root + "ifcommon/com_windowclose.png",
+		texture: laterSkin ? roots.GDR_TW_CLOSE!.texture : root + "ifcommon/com_windowclose.png",
 		uv: [ 0, 0, 1, 1 ]
 	} );
 	return { width, height, images, texts, close, gradeIcon, ...(remove ? { remove } : {}) };

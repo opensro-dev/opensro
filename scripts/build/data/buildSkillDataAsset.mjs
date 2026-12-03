@@ -90,7 +90,6 @@ import { expandCharacterInfoCodenames, resolveCharacterInfoRows } from "../share
 // One 15 MB file used to be parsed by all three owners at login.
 
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import {
@@ -369,8 +368,6 @@ export async function buildSkillDataAsset() {
 		exportDataAsset( { publicRoot, outputFileName: "characterActionData.json", value: characterAction } ).outPath
 	];
 	const outPath = outPaths[0];
-
-	await refreshPrecompressedSidecars( outPaths, { onlyWhenStale: true } );
 
 	console.log(
 		`[skilldata] wrote ${rows.length} canonical skill rows, ${skillAudioRows.length} skill audio identities, ${characterActionEffectRows.length} client character action-effect rows and ${references.size} appearance references (${shardPaths.length} shards) -> ${

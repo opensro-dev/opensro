@@ -306,7 +306,7 @@ test("the dungeon manifest reads a DOF the table names with authored case", asyn
 		"Data/dungeon/wchina/dunhwang_cv.dof": minimalDof()
 	}, async ( { root } ) => {
 		const targetPath = path.join( root, "dungeon-resources.json" );
-		const summary = await buildDungeonResourceManifest( { targetPath, refreshSidecars: false } );
+		const summary = await buildDungeonResourceManifest( { targetPath } );
 		const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 
 		assert.equal( summary.dungeonCount, 1 );
