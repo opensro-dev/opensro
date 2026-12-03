@@ -46,7 +46,7 @@ import mmap
 from pathlib import Path
 
 from cap110 import cap110_item_import as shared
-from core import convert_images
+from core.native_texture import write_png
 from content import god_import
 from vsro import import_vsro_tomb_minimap as minimap
 from content import later_items_import
@@ -360,7 +360,7 @@ def publish_collection_book(v1696_root=None):
 				raise SystemExit(f"The pinned archive has no Collection Book image {path}.")
 			target = safe_target(PUBLIC_ROOT, public_image(path).lstrip("/"))
 			target.parent.mkdir(parents=True, exist_ok=True)
-			convert_images.save_image_payload(minimap.ddj_payload(sro_pk2.payload(data, entry)), target, target)
+			write_png(target, sro_pk2.payload(data, entry))
 			files.append(public_image(path))
 	marker = build_state_path(PUBLISH_MARKER)
 	write_atomically(marker, (json.dumps({"files": files}, indent="\t") + "\n").encode())

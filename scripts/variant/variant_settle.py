@@ -7,7 +7,7 @@ build_alexandria_variant.py rebuilds the expanded game root in place: it
 re-adds 13,633 VSRO files, restores native tables and re-imports every
 layer on each run. Most files end with the bytes they held before, but
 with a fresh mtime, and every cache downstream keys on (size, mtime): the
-image discovery and conversion (convert_images.py), the resource build
+the old image discovery and conversion, the resource build
 fingerprint, the lane memo, the file hash cache. One variant rebuild
 therefore reconverted all 25,629 images (release 55e35e3e3, 2026-11-16)
 and replayed no lane at all.

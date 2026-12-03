@@ -53,7 +53,6 @@ import { runGraph } from "../graph/graph.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { gameRoot, modelReadRoots, publicAssetsRoot } from "../world/paths.mjs";
@@ -388,9 +387,6 @@ buildRoster
 ================
 */
 export async function buildRoster( options = {} ) {
-	const { skipTextures = false } = options;
-	if ( !skipTextures ) await convertTextureTrees( "roster", [ "prim/mtrl" ] );
-
 	const manifestPath = path.join( publicAssets, "char", "roster.json" );
 	const { resolved, missing } = resolveRoster();
 	if ( missing.length ) throw new Error( `[roster] unresolved codenames: ${missing.join( ", " )}` );

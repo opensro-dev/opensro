@@ -23,7 +23,6 @@ import path from "node:path";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
 import { avatarToGlb } from "../char/exportGlb.mjs";
 import { parseBan } from "../char/formats.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { publicAssetsRoot } from "./paths.mjs";
 
@@ -47,9 +46,7 @@ const outPath = path.join(
 buildCharacterSelectLizard
 ================
 */
-export async function buildCharacterSelectLizard( { skipTextures = false } = {} ) {
-	if ( !skipTextures ) await convertTextureTrees( "lizard", [ "prim/mtrl/interface", "prim/mtrl/nature" ] );
-
+export async function buildCharacterSelectLizard() {
 	const avatar = await assembleAvatar( LIZARD_BSR );
 
 	// Replace the auto-picked (likely empty) clip set with the lizard's stand/move/run.

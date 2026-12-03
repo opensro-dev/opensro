@@ -23,9 +23,8 @@ import tempfile
 from pathlib import Path
 
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.native_texture import ddj_payload, write_png
 from vsro.import_vsro_alexandria import decode_table, verify_vsro_archive
-from vsro.import_vsro_tomb_minimap import ddj_payload
 from core.sro_paths import PUBLIC_ROOT
 
 CATALOG_FORMAT = "sro-event-interface-later"
@@ -172,7 +171,7 @@ def main():
 					continue
 				target = Path(scratch) / Path(_slash(name)).name
 				target = target.with_suffix(".png")
-				save_image_payload(ddj_payload(sro_pk2.payload(data, art)), target, target)
+				write_png(target, ddj_payload(sro_pk2.payload(data, art)))
 				destination = images_root / Path(
 					image_public_path(name)[len(IMAGE_PUBLIC_ROOT):]
 				)

@@ -23,7 +23,7 @@ scripts/tasks/assets.mjs names each command as a pnpm task.
 	world-map                 the world map's images and their packs
 	gc [--apply]              soft-archive pack outputs no index uses
 	ledger [--json]           packed assets no build owner claims (read-only)
-	step <name> [--skip-textures]
+	step <name>
 	                          one producer of the full build (RESOURCE_BUILD_STEPS)
 
 Every command but ledger runs under the generated-assets lock: a full build
@@ -53,7 +53,6 @@ import { normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { buildWorldMapImageResources, imagePublicPath } from "./shared/cifResources.mjs";
 import { compressGzipSync, DEFAULT_GZIP_LEVEL } from "./shared/compressionUtils.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildFontResources } from "./shared/fontResources.mjs";
 import { publishLooseFamily } from "./shared/looseFamilyPublication.mjs";
 import { refreshOwnedPackFiles } from "./shared/ownedPackRefresh.mjs";
@@ -454,17 +453,13 @@ async function refreshTitleCrowd() {
 ================
 refreshWorldMap
 
-Converts the images the world map's closure names, publishes them as the
-world-map ledger record and repacks them.
+Publishes the images the world map's closure names, straight from the
+archives, as the world-map ledger record and repacks them.
 ================
 */
 async function refreshWorldMap() {
 	const timed = timedStep( "world-map-refresh" );
 	const closure = await timed( "dependency closure", collectWorldMapImageReferences );
-	const conversion = await timed( "targeted image conversion", () => runConvertImages( closure.references ) );
-	if ( conversion.status !== 0 ) {
-		throw new Error( `World-map image conversion failed with exit status ${conversion.status}.` );
-	}
 	// The world map's images are this publisher's own ledger record.
 	beginPublication( "world-map" );
 	const published = await timed( "strict publication", () => buildWorldMapImageResources() );
@@ -685,7 +680,6 @@ async function reportLedger( args ) {
 
 // ============================================================================
 
-const SKIP_TEXTURES_FLAG = "--skip-textures";
 const STEP_RESULT_PRINT_CHARS = 600;
 
 /*
@@ -720,9 +714,8 @@ async function requireStep( args ) {
 	if ( step.length > 0 ) {
 		throw new UsageError( `Resource step "${name}" takes another step's output; run the full build (pnpm build).` );
 	}
-	const unknown = flags.filter( flag => flag !== SKIP_TEXTURES_FLAG );
-	if ( unknown.length > 0 ) {
-		throw new UsageError( `Unknown step option ${unknown.join( " " )}. Known: ${SKIP_TEXTURES_FLAG}` );
+	if ( flags.length > 0 ) {
+		throw new UsageError( `Unknown step option ${flags.join( " " )}; a step takes none.` );
 	}
 }
 
@@ -736,11 +729,9 @@ all, so one command runs any of them under the lock.
 ================
 */
 async function runResourceStep( args ) {
-	const [name, ...flags] = args;
+	const [name] = args;
 	const steps = await resourceSteps();
-	const result = flags.includes( SKIP_TEXTURES_FLAG ) ?
-		await steps[name]( { skipTextures: true } ) :
-		await steps[name]();
+	const result = await steps[name]();
 	const printed = JSON.stringify( result ) ?? "done";
 	console.log(
 		`[step] ${name}: ${

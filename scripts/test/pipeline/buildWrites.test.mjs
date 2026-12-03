@@ -52,7 +52,7 @@ test("the owners' calls, reads and prose pass", () => {
 });
 
 test("a stated exception lifts only the rule it names", () => {
-	const scratch = "scripts/build/images/imageActions.mjs";
+	const scratch = "scripts/build/laterV1696Imports.mjs";
 	assert.equal( refused( "\tawait writeFile( listFile, list );", scratch ), null );
 	assert.equal( refused( "\tawait copyFile( source, target );", scratch ), "copyFile" );
 });

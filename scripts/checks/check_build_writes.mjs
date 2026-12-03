@@ -76,7 +76,6 @@ const EXCEPTIONS = {
 	"scripts/build/char/portraitStillIndex.mjs": {
 		appendFile: "the still index, a state file this module alone writes and never links"
 	},
-	"scripts/build/images/imageActions.mjs": { writeFile: SCRATCH },
 	"scripts/build/laterV1696Imports.mjs": { writeFile: SCRATCH },
 	"scripts/build/server/aiNavProjection.mjs": { writeFile: FRESH },
 	"scripts/build/server/buildServerGameDataBundle.mjs": {

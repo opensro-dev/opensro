@@ -16,15 +16,18 @@ tile catalog. Coalesce concurrent publishes and never republish the same
 tile during one build process.
 ===========================================================================
 */
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { copyFile, mkdir, readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { gameImagePng } from "../../textures/gameImages.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { toPublicImagePath } from "../../shared/assetPaths.mjs";
-import { exists } from "../io.mjs";
-import { imagePublicRoot, imageSourceRoot, normalizeAssetPath, toGameRelative } from "../paths.mjs";
+import { imagePublicRoot, normalizeAssetPath, toGameRelative } from "../paths.mjs";
 import { probeBlockTextureFile, writeAuthoredBlockContainer } from "./blockTextures.mjs";
 
+// The terrain tiles' archive folder, and the non-DDJ kinds that can share a tile's stem.
+const TILE_GAME_FOLDER = "Map/tile2d";
+const SHARED_STEM_SOURCES = [ ".tga", ".dat", ".bmp" ];
 const terrainTilePublishJobs = new Map();
 
 /*
@@ -191,18 +194,10 @@ async function publishTerrainTile( ddjPath, target, sourcePath, block ) {
 		await writeAuthoredBlockContainer( await readFile( ddjPath ), sourcePath, target );
 		return;
 	}
-	const source = path.join(
-		imageSourceRoot,
-		"Map_extracted",
-		"tile2d",
-		terrainTileImageFileName( path.basename( ddjPath ) )
+	await writeIntoPublicTree(
+		target,
+		await gameImagePng( `${TILE_GAME_FOLDER}/${tileDdjFileName( path.basename( ddjPath ) )}` )
 	);
-	if ( !(await exists( source )) ) {
-		throw new Error(
-			`Missing converted terrain texture ${source} for ${sourcePath}; run the DDJ image conversion first.`
-		);
-	}
-	await copyIntoPublicTree( source, target );
 }
 
 /*
@@ -242,12 +237,10 @@ terrainTileImageFileName
 ================
 */
 export function terrainTileImageFileName( ddjFileName ) {
+	// A TGA/BMP sharing the stem took the plain name (gameImages' rule).
 	const normalizedName = tileDdjFileName( ddjFileName );
-	const primaryPng = normalizedName.replace( /\.[^.]+$/, ".png" );
-	const primaryPath = path.join( imageSourceRoot, "Map_extracted", "tile2d", primaryPng );
-	if ( existsSync( primaryPath ) ) {
-		return primaryPng;
-	}
-
-	return normalizedName.replace( /\.[^.]+$/, ".ddj.png" );
+	const stem = normalizedName.replace( /\.[^.]+$/, "" );
+	const tree = buildGameTree();
+	const shared = SHARED_STEM_SOURCES.some( extension => tree.exists( `${TILE_GAME_FOLDER}/${stem}${extension}` ) );
+	return stem + (shared ? ".ddj.png" : ".png");
 }

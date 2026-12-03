@@ -16,7 +16,6 @@ and only the pixel layouts WebGPU lacks are widened to BGRA.
 	A1R5G5B5 X1R5G5B5
 	R5G6B5 A4R4G4B4    BGRA, each channel widened by repeating its high
 	                   bits into its low bits, as the retail decoder does
-	                   (convert_images.decode_native_rgb16's rule)
 
 A DDJ is a 20-byte JMXVDDJ header around a DDS file. Anything else refuses
 by name: an image no rule here reads is a gap to read in the binary, not a

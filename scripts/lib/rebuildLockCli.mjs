@@ -186,7 +186,7 @@ async function findRelatedGeneratedAssetProcesses() {
 
 	const command = [
 		"$matches = Get-CimInstance Win32_Process |",
-		"Where-Object { $_.CommandLine -match 'build_sro_resources|assetCommands\\.mjs repack|jsonAssetCompression|convert_images\\.py' } |",
+		"Where-Object { $_.CommandLine -match 'build_sro_resources|assetCommands\\.mjs repack|jsonAssetCompression' } |",
 		"Select-Object ProcessId,ParentProcessId,CommandLine;",
 		"$matches | ConvertTo-Json -Compress"
 	].join( " " );

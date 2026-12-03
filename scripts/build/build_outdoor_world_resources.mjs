@@ -16,7 +16,6 @@ import {
 	OUTDOOR_WORLD_INDEX_PUBLIC_PATH,
 	buildOutdoorWorldRegionResources
 } from "./world/buildOutdoorWorldRegionResources.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { beginPublication, commitPublication, publicationInterrupted } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { assertClientInputs } from "./shared/clientInputs.mjs";
@@ -57,12 +56,6 @@ const runBuild = async () => {
 	// entry point self-sufficient just like build_sro_resources.mjs: a clean
 	// compact checkout plus the extracted PK2 inputs must be enough to rebuild
 	// the complete shippable outdoor plane.
-	if ( !options.planOnly ) {
-		const sourceImages = await runConvertImages( [] );
-		if ( sourceImages.status !== 0 ) {
-			throw new Error( `Source image conversion failed with exit status ${sourceImages.status}.` );
-		}
-	}
 	// A --region run claims only its regions and merges into the full record.
 	if ( !options.planOnly ) beginPublication( "outdoor-world", { complete: options.regionIds.length === 0 } );
 	// An unfinished earlier run may have overwritten outputs: every region

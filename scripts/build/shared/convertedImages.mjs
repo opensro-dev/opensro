@@ -1,67 +1,107 @@
 /*
 ===========================================================================
 
-convertedImages.mjs - publish images converted from the client extraction
+convertedImages.mjs - publish client images straight from the archives
 
-scripts/core/convert_images.py writes each extracted DDJ/TGA as a PNG under
-.generated/intermediate/images/<Extracted>/ (imageSourceRoot). A publisher
-copies the ones it needs into .generated/client-public/assets/images/.
-When a DDJ shares its stem with a sibling TGA, the converter names the DDJ's
-PNG <stem>.ddj.png; it is published under the plain .png name the client
-requests.
+A publisher names the public PNG the client requests, for example
+"/assets/images/Media_extracted/icon/buf_effect.png"; the image is read
+from its archive entry through the game tree and written as a PNG
+(textures/gameImages.mjs). There is no converted tree behind it any more:
+the name maps to its game path by gameImages' rule (a plain .png name
+prefers a TGA/BMP that shares the stem; "<stem>.ddj.png" names that DDJ).
 
 ===========================================================================
 */
-import { stat } from "node:fs/promises";
 import path from "node:path";
-import { imagePublicRoot, imageSourceRoot } from "../world/paths.mjs";
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { gameImagePng, gameImageSource } from "../textures/gameImages.mjs";
+import { imagePublicRoot } from "../world/paths.mjs";
+import { writeIntoPublicTree } from "./publicWrite.mjs";
 
 const IMAGE_PUBLIC_PREFIX = "/assets/images/";
-
-/*
-================
-exists
-================
-*/
-async function exists( file ) {
-	return stat( file ).then( () => true, () => false );
-}
+const PNG_SUFFIX = ".png";
+const IMAGE_SOURCES = /\.(ddj|dds|tga|dat|bmp)$/i;
 
 /*
 ================
 publishConvertedImage
 
-Copy one converted image to its public path, for example
-"/assets/images/Media_extracted/icon/buf_effect.png". A required image the
-conversion did not produce is an error: publishing without it would leave
-the client requesting a missing file.
+Write one client image to its public path. A required image no archive
+holds is an error: publishing without it would leave the client
+requesting a missing file.
 ================
 */
 export async function publishConvertedImage( publicPath ) {
-	if ( !publicPath.startsWith( IMAGE_PUBLIC_PREFIX ) || !publicPath.endsWith( ".png" ) ) {
-		throw new Error( `Not a converted image path: ${publicPath}` );
+	if ( !publicPath.startsWith( IMAGE_PUBLIC_PREFIX ) || !publicPath.endsWith( PNG_SUFFIX ) ) {
+		throw new Error( `Not a client image path: ${publicPath}` );
 	}
 	const relative = publicPath.slice( IMAGE_PUBLIC_PREFIX.length );
-	const plain = path.join( imageSourceRoot, relative );
-	const collision = path.join( imageSourceRoot, relative.replace( /\.png$/, ".ddj.png" ) );
-	const source = await exists( plain ) ? plain : await exists( collision ) ? collision : null;
-	if ( !source ) {
-		throw new Error( `Converted image missing: ${plain} (run the asset build first)` );
-	}
-	await copyIntoPublicTree( source, path.join( imagePublicRoot, relative ) );
+	const tree = buildGameTree();
+	const gamePath = await gameImageSource( relative, tree );
+	if ( !gamePath ) throw new Error( `No archive holds the image behind ${publicPath}` );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relative ), await gameImagePng( gamePath, tree ) );
 	return publicPath;
 }
 
 /*
 ================
-convertedImageFolder
+convertedImageNames
 
-The converted-image folder behind a public image folder, for publishers
-that publish every image in it.
+The PNG names, relative to a public image folder
+("/assets/images/<Archive>_extracted/<folder>/"), of the images its archive
+folder holds: direct children only unless recursive. A DDJ whose stem a
+TGA/BMP shares is named "<stem>.ddj.png", as gameImages reads that name.
 ================
 */
-export function convertedImageFolder( publicFolder ) {
+export async function convertedImageNames( publicFolder, { recursive = false } = {} ) {
 	if ( !publicFolder.startsWith( IMAGE_PUBLIC_PREFIX ) ) throw new Error( `Not an image folder: ${publicFolder}` );
-	return path.join( imageSourceRoot, publicFolder.slice( IMAGE_PUBLIC_PREFIX.length ) );
+	const relative = publicFolder.slice( IMAGE_PUBLIC_PREFIX.length ).replace( /\/$/, "" );
+	const gameFolder = relative.replace( /^(\w+)_extracted\//, "$1/" );
+	const inner = (await buildGameTree().files( gameFolder ))
+		.filter( file => IMAGE_SOURCES.test( file ) )
+		.map( file => file.slice( gameFolder.length + 1 ) )
+		.filter( name => recursive || !name.includes( "/" ) );
+	const stems = new Set( inner.filter( name => !/\.(ddj|dds)$/i.test( name ) ).map( stemOf ) );
+	return inner.map( name =>
+		/\.ddj$/i.test( name ) && stems.has( stemOf( name ) ) ?
+			stemOf( name ) + ".ddj.png" :
+			stemOf( name ) + PNG_SUFFIX
+	);
+}
+
+/*
+================
+stemOf
+================
+*/
+function stemOf( name ) {
+	return name.slice( 0, name.lastIndexOf( "." ) );
+}
+
+/*
+================
+convertedImageExists
+
+Whether an archive holds the image behind a converted-image name
+("<Archive>_extracted/<path>.png", relative to the image root).
+================
+*/
+export async function convertedImageExists( relative ) {
+	return (await gameImageSource( relative.replaceAll( "\\", "/" ) )) !== null;
+}
+
+/*
+================
+writeConvertedImage
+
+Write the PNG behind a converted-image name to target; false when no
+archive holds it.
+================
+*/
+export async function writeConvertedImage( relative, target ) {
+	const tree = buildGameTree();
+	const gamePath = await gameImageSource( relative.replaceAll( "\\", "/" ), tree );
+	if ( !gamePath ) return false;
+	await writeIntoPublicTree( target, await gameImagePng( gamePath, tree ) );
+	return true;
 }

@@ -95,18 +95,6 @@ const CODE_CLOSURE_CACHE_PATH = buildStatePath(
 	`${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
 );
 const CODE_CLOSURE_CACHE_VERSION = 1;
-// What the lanes read from .generated/intermediate: the image conversion,
-// named by its producer's manifests (convert_images.py MANIFEST_PATH,
-// DISCOVERY_CACHE_PATH and the failure list). The manifest names every
-// converted image with its source and size, and the converter rewrites it
-// on any conversion, so the 30,766 images below it are not walked. The
-// texture-variant, block-texture and terrain-tile caches there belong to
-// steps no lane memo covers, and each keys itself by its own digests.
-const IMAGE_CONVERSION_MANIFESTS = [
-	"image-manifest.csv",
-	"image-discovery.json",
-	"image-conversion-failures.txt"
-];
 
 /** Env vars that alter the build's outputs; a change must invalidate the skip. */
 export const ENV_KNOBS = [
@@ -204,8 +192,7 @@ export function buildKnobsHash() {
 // The entries whose source closure the fingerprint covers beyond scripts/build.
 const CODE_ENTRIES = [
 	path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "core", "convert_images.py" )
+	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" )
 ];
 
 const FINGERPRINT_ROOTS = [
@@ -256,11 +243,6 @@ const FINGERPRINT_ROOTS = [
 		label: "server-pet-design",
 		absolutePath: path.join( serverSourceRoot, "internal", "game", "companion", "petdesign.json" ),
 		source: true
-	},
-	{
-		label: "rebuild-assets",
-		absolutePath: path.join( generatedRoot, "intermediate" ),
-		parts: IMAGE_CONVERSION_MANIFESTS
 	},
 	{ label: "build-scripts", absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
 	{

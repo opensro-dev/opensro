@@ -22,6 +22,7 @@ water images, on a hit and a miss alike.
 
 ===========================================================================
 */
+import { writeConvertedImage } from "../../shared/convertedImages.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,10 +30,9 @@ import { compressGzipSync, GZIP_SUFFIX } from "../../shared/compressionUtils.mjs
 import { WORLD_GZIP_LEVEL } from "../constants.mjs";
 import { publishedFile, retireRawJson } from "../io.mjs";
 import { runGraph } from "../../graph/graph.mjs";
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { objectTextureSource } from "../objects/buildTitleSectorObjectResources.mjs";
-import { extractedRoot, imageSourceRoot, modelReadRoots, publicRoot } from "../paths.mjs";
+import { extractedRoot, modelReadRoots, publicRoot } from "../paths.mjs";
 import { publishBlockTextureFile } from "./blockTextures.mjs";
 import { buildDungeonResourceManifest, DUNGEON_RESOURCE_PUBLIC_PATH } from "./buildDungeonResources.mjs";
 import { buildDungeonWorlds } from "./buildDungeonWorlds.mjs";
@@ -141,7 +141,7 @@ publishTextureRecords
 
 The publish half of copyObjectMaterialTextures, from the records a run
 kept: a block source encodes to its NTX1 container, any other texture
-copies its converted PNG. Both skip a target that already holds the bytes.
+writes its archive image as PNG. Both skip a target that already holds the bytes.
 ================
 */
 async function publishTextureRecords( records, root ) {
@@ -151,12 +151,13 @@ async function publishTextureRecords( records, root ) {
 		const source = objectTextureSource( {
 			textureSourcePath: record.sourcePath,
 			blockFormat,
-			extractedRoot,
-			imageRoot: imageSourceRoot
+			extractedRoot
 		} );
 		const target = path.join( root, relativePublic( record.imagePublicPath ) );
 		if ( blockFormat ) encodes.push( publishBlockTextureFile( source, target ) );
-		else await copyIntoPublicTree( source, target );
+		else if ( !(await writeConvertedImage( source, target )) ) {
+			throw Error( `No archive holds the texture image ${record.sourcePath}` );
+		}
 	}
 	await Promise.all( encodes );
 }

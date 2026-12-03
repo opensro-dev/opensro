@@ -18,13 +18,12 @@ exportGlb.mjs - character model container and authored texture publication
 // adapter in the client. Keep native yaw state raw; do not add per-screen
 // 180-degree fixes.
 
-import fs from "node:fs";
 import { readCharacterTexture } from "../shared/nativeCharacterTextures.mjs";
-import { noteRead } from "../graph/reads.mjs";
 import { applyCharacterMaterialState } from "../shared/characterMaterialState.mjs";
 import { embedCharacterEnvironment } from "../shared/characterEnvironment.mjs";
 import { embedCharacterMultiTextures } from "../shared/characterMultiTexture.mjs";
 import path from "node:path";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
 import { assembleAvatar } from "./buildAvatar.mjs";
 import { compileBanTimeline } from "./compileBanTimeline.mjs";
 import { mulMat4, quatToMat4 } from "./mat4.mjs";
@@ -512,18 +511,17 @@ export function avatarToGlb( avatar ) {
 			metallicFactor: 0,
 			roughnessFactor: 1
 		};
-		// The check is a read: a cached step reruns if the file goes (graph/reads.mjs).
-		if ( texInfo.pngPath ) noteRead( texInfo.pngPath );
-		if ( texInfo.pngPath && !fs.existsSync( texInfo.pngPath ) ) {
-			throw new Error( `${avatar.name}:${matName}: converted texture is missing at ${texInfo.pngPath}` );
+		// The check is a game read: a cached step reruns if the entry goes.
+		if ( texInfo.texturePath && !dataAssetExists( texInfo.texturePath ) ) {
+			throw new Error( `${avatar.name}:${matName}: no archive holds the texture ${texInfo.texturePath}` );
 		}
-		if ( texInfo.pngPath || texInfo.pngBytes ) {
-			const imageKey = texInfo.pngPath ?? texInfo.pngBytes;
+		if ( texInfo.texturePath || texInfo.pngBytes ) {
+			const imageKey = texInfo.texturePath ?? texInfo.pngBytes;
 			let imageIndex = imageIndexBySourcePath.get( imageKey );
 			if ( imageIndex === undefined ) {
 				const texture = texInfo.pngBytes ?
 					{ bytes: texInfo.pngBytes, mime: "image/png" } :
-					readCharacterTexture( texInfo.texturePath, texInfo.pngPath );
+					readCharacterTexture( texInfo.texturePath );
 				const imgView = g.addView( texture.bytes );
 				g.json.images = g.json.images ?? [];
 				g.json.images.push( { bufferView: imgView, mimeType: texture.mime } );

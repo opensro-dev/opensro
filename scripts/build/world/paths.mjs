@@ -125,29 +125,24 @@ export function resolveServerGameDataRoot( env = process.env, mainCheckout = MAI
 export const serverGameDataRoot = resolveServerGameDataRoot();
 export const publicRoot = path.join( generatedRoot, "client-public" );
 export const publicAssetsRoot = path.join( publicRoot, "assets" );
-export const imageSourceRoot = intermediateImagePath();
 // The native character textures (nativeCharacterTextures.mjs): named by
 // the generator's hash and the source bytes, so trees may share them
-// under SRO_SHARED_CACHE_ROOT; else beside the image sources.
-export const characterTextureRoot = sharedCachePath(
-	"native-character",
-	path.join( imageSourceRoot, "native-character" )
-);
+// under SRO_SHARED_CACHE_ROOT; else in the generated intermediate tree.
+export const characterTextureRoot = sharedCachePath( "native-character", intermediateImagePath( "native-character" ) );
 
 /*
 ================
 modelReadRoots
 
-The discover roots of an action that reads model data and textures:
-its data root, the image sources, and the character texture cache. The
-cache comes last: unshared it lies inside images, which matches first,
-so a record names its reads as it always did; shared (opensro #3755) it
-lies outside, and without this root every read of it refused ("lies
-outside its discoverRoots", r203, 11-20).
+The discover roots of an action that reads model data and textures: its
+data root and the character texture cache (textures themselves are game
+reads). Shared (opensro #3755) the cache lies outside every other root,
+and without this one every read of it refused ("lies outside its
+discoverRoots", r203, 11-20).
 ================
 */
 export function modelReadRoots( extra = {} ) {
-	return { ...extra, images: imageSourceRoot, characterTextures: characterTextureRoot };
+	return { ...extra, characterTextures: characterTextureRoot };
 }
 export const imagePublicRoot = path.join( publicAssetsRoot, "images" );
 
@@ -176,20 +171,6 @@ toGameRelative
 */
 export function toGameRelative( value, sourceGameRoot = gameRoot ) {
 	return gameRelativePath( value, { checkout: rebuildRoot, mainCheckout: mainCheckoutRoot, game: sourceGameRoot } );
-}
-
-/*
-================
-toImageSourceRelative
-
-A converted image's path relative to the tree that holds it, with forward
-slashes. Published assets carry this, never a location: the build root's
-own name must not reach a published file, or two builds of the same
-sources into differently named roots differ byte for byte.
-================
-*/
-export function toImageSourceRelative( value, root = imageSourceRoot ) {
-	return path.relative( root, value ).replaceAll( "\\", "/" );
 }
 
 /*

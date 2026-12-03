@@ -55,20 +55,14 @@ import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
 import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
-import {
-	extractedRoot,
-	gameRoot,
-	imageSourceRoot,
-	normalizeAssetPath,
-	publicRoot,
-	rebuildRoot
-} from "../world/paths.mjs";
+import { extractedRoot, gameRoot, normalizeAssetPath, publicRoot, rebuildRoot } from "../world/paths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
-import { layLinkSync } from "../shared/fileLink.mjs";
+import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
+import { gameImagePngSync } from "../textures/gameImages.mjs";
 
 // The archive the effect programs, their meshes and textures come from.
 const PARTICLES_ARCHIVE = "Particles";
@@ -78,7 +72,8 @@ const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const clientBinaryPath = path.join( gameRoot, "SRO_Client.exe" );
 // The effect meshes and textures no client archive ships (splitEffectClosureGaps).
 export const EFFECT_CLOSURE_GAP_EVIDENCE = "scripts/build/reference/effect-closure-gaps.json";
-const particleImageRoot = path.join( imageSourceRoot, "Particles_extracted" );
+// The particle images an effect may name, as their published PNG names.
+const PARTICLE_IMAGE_SOURCES = /\.(ddj|dds|tga|dat|bmp)$/i;
 const publicParticleImageRoot = path.join(
 	publicRoot,
 	"assets",
@@ -94,13 +89,16 @@ Every converted PNG under root, keyed by normalized relative path: the
 image lane's output, read on disk until native images (#5301).
 ================
 */
-function convertedImageIndex( root ) {
+function convertedImageIndex() {
 	const out = new Map();
-	if ( !fs.existsSync( root ) ) return out;
-	for ( const entry of fs.readdirSync( root, { recursive: true, withFileTypes: true } ) ) {
-		if ( !entry.isFile() || !entry.name.toLowerCase().endsWith( ".png" ) ) continue;
-		const absolute = path.join( entry.parentPath, entry.name );
-		out.set( normalizeAssetPath( path.relative( root, absolute ) ), absolute );
+	for ( const gamePath of buildGameTree().files( PARTICLES_ARCHIVE ) ) {
+		if ( !PARTICLE_IMAGE_SOURCES.test( gamePath ) ) continue;
+		const name = normalizeAssetPath(
+			gamePath.slice( PARTICLES_ARCHIVE.length + 1 ).replace( PARTICLE_IMAGE_SOURCES, ".png" )
+		);
+		// A TGA/BMP keeps the plain name over a DDJ of the same stem.
+		if ( out.has( name ) && /\.(ddj|dds)$/i.test( gamePath ) ) continue;
+		out.set( name, gamePath );
 	}
 	return out;
 }
@@ -661,24 +659,6 @@ export function effectClosureRerunHint( expanded, root ) {
 
 /*
 ================
-copyIfDifferent
-
-Copy unless the target is already the same size and not older.
-================
-*/
-function copyIfDifferent( source, target ) {
-	fs.mkdirSync( path.dirname( target ), { recursive: true } );
-	if ( fs.existsSync( target ) ) {
-		const a = fs.statSync( source );
-		const b = fs.statSync( target );
-		if ( a.size === b.size && a.mtimeMs <= b.mtimeMs ) return false;
-	}
-	layLinkSync( source, target );
-	return true;
-}
-
-/*
-================
 compactMesh
 
 The published fields of one decoded mesh.
@@ -721,7 +701,7 @@ export async function buildEffectProgramsAsset() {
 
 	const efpIndex = particleIndex( ".efp" );
 	const bmsIndex = particleIndex( ".bms" );
-	const pngIndex = convertedImageIndex( particleImageRoot );
+	const pngIndex = convertedImageIndex();
 	const effects = {};
 	const ambiguousEffectAliases = {};
 	const missingEffects = [];
@@ -851,9 +831,13 @@ export async function buildEffectProgramsAsset() {
 	const textures = {};
 	for ( const textureName of [ ...textureNames ].sort() ) {
 		const source = pngIndex.get( textureName );
-		if ( !source ) throw new Error( `[effect-programs] missing converted texture ${textureName}` );
+		if ( !source ) throw new Error( `[effect-programs] no archive image for texture ${textureName}` );
 		const target = path.join( publicParticleImageRoot, ...textureName.split( "/" ) );
-		if ( copyIfDifferent( source, target ) ) copiedTextures += 1;
+		const png = gameImagePngSync( source );
+		if ( !fs.existsSync( target ) || !fs.readFileSync( target ).equals( png ) ) {
+			writeIntoPublicTreeSync( target, png );
+			copiedTextures += 1;
+		}
 		textures[textureName] = `/assets/images/Particles_extracted/${textureName}`;
 	}
 

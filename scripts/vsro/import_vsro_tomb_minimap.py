@@ -25,7 +25,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.native_texture import write_png
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
 
@@ -33,9 +33,6 @@ CATALOG_FORMAT = "sro-mission-dungeon-minimap-manifest"
 CATALOG_VERSION = 1
 CATALOG_NAME = "later-dungeon-minimap.json"
 TILE_PUBLIC_ROOT = "/assets/images/Media_extracted/minimap_d/"
-DDJ_HEADER_BYTES = 20
-DDJ_MAGIC = b"JMXVDDJ "
-DDS_MAGIC = b"DDS "
 DUNGEON_FLOOR_INDEX = 0
 # The later clients' dungeoninfo.txt binds index 18 to Dungeon/Property/flame/
 # flame.dof, whose embedded general region id is 0x8012 (the server's
@@ -120,17 +117,6 @@ def dungeon_catalog(tiles):
 	}
 
 
-def ddj_payload(data):
-	"""The DDS inside a DDJ file (convert_images.extract_ddj_payload, in memory)."""
-	if len(data) < DDJ_HEADER_BYTES or not data.startswith(DDJ_MAGIC):
-		raise ValueError("not a JMXVDDJ texture")
-	size = int.from_bytes(data[12:16], "little")
-	payload = data[DDJ_HEADER_BYTES:DDJ_HEADER_BYTES + size]
-	if not payload.startswith(DDS_MAGIC):
-		raise ValueError("DDJ payload is not DDS")
-	return payload
-
-
 def entry_name(entry):
 	"""An archive entry's path as text; names are CP949."""
 	name = getattr(entry, "path", None) or entry.name
@@ -159,7 +145,7 @@ def main():
 			images = image_root / tile_directory
 			images.mkdir(parents=True, exist_ok=True)
 			target = Path(scratch) / f"{prefix}_{key}.png"
-			save_image_payload(ddj_payload(sro_pk2.payload(data, entries[name])), target, target)
+			write_png(target, sro_pk2.payload(data, entries[name]))
 			shutil.move(str(target), images / target.name)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
