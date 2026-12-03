@@ -16,6 +16,7 @@ Alchemy luck scroll from the Hit Scroll.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from content import later_tables
 from content import alexandria_npcs as characters
 import tempfile
@@ -26,9 +27,14 @@ from pathlib import Path
 from cap110 import cap110_monsters as cap110
 from content import later_world_import
 from content import winter_event_import as winter
+from content import later_presentation
 from core import build_env
 
 
+
+# The sound table and its encoding, later_presentation's.
+SOUND_TABLE = later_presentation.SOUND_TABLE
+SOUND_ENCODING = later_presentation.SOUND_ENCODING
 # ================
 # utf16
 # ================
@@ -102,7 +108,7 @@ class WinterSwitchTest(unittest.TestCase):
 			with self.subTest(env=env), tempfile.TemporaryDirectory() as folder:
 				root = Path(folder)
 				native, out = root / "native", root / "out"
-				native.mkdir()
+				pk2_fixture.native_client(native, {})
 				out.mkdir()
 
 				# ================
@@ -118,7 +124,7 @@ class WinterSwitchTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			native, out = root / "native", root / "out"
-			native.mkdir()
+			pk2_fixture.native_client(native, {})
 			out.mkdir()
 			summary = winter.add_winter_monsters(native, out, {winter.FLAG: "on"})
 			self.assertEqual(summary, {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"})
@@ -147,45 +153,32 @@ class WinterPresentationTest(unittest.TestCase):
 	#
 	# The box names itself as its characterinfo base, so its own row
 	# joins the native section (not the first profile's). Its sound
-	# rules are later_presentation's now: the import joins none, and
-	# the rules an older build joined (its marker's soundObjects) leave.
+	# rules are later_presentation's: the import joins none.
 	# ================
-	def test_the_box_gets_its_profile_and_an_old_build_loses_its_sounds(self):
+	def test_the_box_gets_its_profile_and_no_sound_rule(self):
 		later = {
 			# v1.696 ships skilleffect.txt as a stub; the rows are in the shards.
 			"skilleffect.txt": utf16([["0"]]),
 			"Skillaniset.txt": utf16([]),
 			"Skilleffectset.txt": utf16([]),
 			"characterinfo.txt": utf16([info_row(winter.PANDORA_BOX), info_row("MOB_EV_SNOWMAN")]),
-			winter.SOUND_TABLE: "\r\n".join([sound_rule(winter.PANDORA_BOX, "SND_STAND", "obj_knock1.wav"),
+			SOUND_TABLE: "\r\n".join([sound_rule(winter.PANDORA_BOX, "SND_STAND", "obj_knock1.wav"),
 				sound_rule(winter.PANDORA_BOX, "VOC_SHOUT1", "obj_boxopen.wav"),
-				sound_rule("MOB_EV_SNOWMAN", "SND_STAND", "snow.wav")]).encode(winter.SOUND_ENCODING),
+				sound_rule("MOB_EV_SNOWMAN", "SND_STAND", "snow.wav")]).encode(SOUND_ENCODING),
 		}
-		with tempfile.TemporaryDirectory() as temp:
-			native, out = Path(temp) / "native", Path(temp) / "out"
-			(native / later_world_import.TEXT_ROOT).mkdir(parents=True)
-			(native / later_world_import.TEXT_ROOT / winter.SOUND_TABLE).write_bytes(NATIVE_SOUND.encode(winter.SOUND_ENCODING))
-			text_root = out / later_world_import.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			effect = "#section\tcharacterInfo\r\nMOB_CH_TIGER\tMOB_CH_TIGER\t2\r\n#section\tskill\r\nSKILL_ROW\r\n"
-			(text_root / "skilleffect.txt").write_bytes(b"\xff\xfe" + effect.encode("utf-16-le"))
+		effect = "#section\tcharacterInfo\r\nMOB_CH_TIGER\tMOB_CH_TIGER\t2\r\n#section\tskill\r\nSKILL_ROW\r\n"
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			"skilleffect.txt": b"\xff\xfe" + effect.encode("utf-16-le"),
+			SOUND_TABLE: NATIVE_SOUND.encode(SOUND_ENCODING),
+		}))
 
-			summary = winter.add_winter_presentation(out, later_tables.Archive.of(later), {winter.PANDORA_BOX})
+		summary = winter.add_winter_presentation(variant, later_tables.Archive.of(later), {winter.PANDORA_BOX})
 
-			self.assertIn(winter.PANDORA_BOX, summary["characterInfo"])
-			effect_text = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
-			self.assertIn(winter.PANDORA_BOX, winter.effects.characterinfo_codenames(effect_text))
-			self.assertLess(effect_text.index(winter.PANDORA_BOX), effect_text.index("#section\tskill"))
-			self.assertFalse((text_root / winter.SOUND_TABLE).exists())
-
-			# An older build joined the rule in the native layout (an empty first cell).
-			joined = sound_rule(winter.PANDORA_BOX, "VOC_SHOUT1", "obj_boxopen.wav").split("\t", 1)[1]
-			old = NATIVE_SOUND + "\t" + joined + "\r\n"
-			(text_root / winter.SOUND_TABLE).write_bytes(old.encode(winter.SOUND_ENCODING))
-			winter.reap_sounds(out, {"soundObjects": [winter.PANDORA_BOX]})
-			sounds = (text_root / winter.SOUND_TABLE).read_bytes().decode(winter.SOUND_ENCODING)
-			self.assertIn("MOB_CH_TIGER", sounds)
-			self.assertNotIn(winter.PANDORA_BOX, sounds)
+		self.assertIn(winter.PANDORA_BOX, summary["characterInfo"])
+		effect_text = variant.read(pk2_fixture.text_path("skilleffect.txt")).decode("utf-16")
+		self.assertIn(winter.PANDORA_BOX, winter.effects.characterinfo_codenames(effect_text))
+		self.assertLess(effect_text.index(winter.PANDORA_BOX), effect_text.index("#section\tskill"))
+		self.assertIsNone(variant.laid_file(pk2_fixture.text_path(SOUND_TABLE)))
 
 
 # ================

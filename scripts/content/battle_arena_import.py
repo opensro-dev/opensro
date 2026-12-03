@@ -42,7 +42,6 @@ archive.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from content import later_npc_kinds
 from content import later_world_import
@@ -156,7 +155,8 @@ def add_battle_arena(native, out, v1696_root=None):
 	Port-only, not native; off, exactly what the marker records is
 	reaped and no archive is read.
 	"""
-	return later_world_import.add_map_world(SPEC, native, out, v1696_root,
-		lambda rows_of: arena_regions(rows_of("regioncode.txt")),
-		build_kinds=lambda prior, root: later_npc_kinds.stage_npc_kinds(SPEC, out, root, NPC_KINDS, prior,
-			extra_skills=FLAG_SKILLS))
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return later_world_import.add_map_world(SPEC, variant, v1696_root,
+			lambda rows_of: arena_regions(rows_of("regioncode.txt")),
+			build_kinds=lambda prior, root: later_npc_kinds.stage_npc_kinds(SPEC, variant, root, NPC_KINDS, prior,
+				extra_skills=FLAG_SKILLS))

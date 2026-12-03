@@ -50,7 +50,6 @@ the one population file and the per-area summary.
 ===========================================================================
 """
 import json
-from pathlib import Path
 
 from cap110 import cap110_monsters as cap110
 from content import god_rewards
@@ -77,7 +76,6 @@ MARKER = ".opensro-god.json"
 CHARACTER_SHARD = "characterdata_190000.txt"
 SKILL_SHARD = "skilldata_190000.txt"
 POPULATION_NAME = "god-population.json"
-TEXT_ROOT = later_world_import.TEXT_ROOT
 
 PIN_FILE = V1696_ARCHIVE_PINS
 # The later server's shard backup the population export was extracted
@@ -311,7 +309,8 @@ def project_population(rows, worlds):
 # add_monsters
 # ================
 def add_monsters(v1696_root, native, output, source_root=None):
-	return later_world_import.add_monsters(SPEC, v1696_root, native, output, source_root, temple_enabled(), entry_enabled())
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return later_world_import.add_monsters(SPEC, v1696_root, variant, source_root, temple_enabled(), entry_enabled())
 
 
 # ================
@@ -337,13 +336,14 @@ def add_god(native, out, v1696_root=None, source_root=None):
 	reaped, the rewards file goes, and no archive is read. The pairing
 	refusal comes first, before any archive.
 	"""
-	if not temple_enabled():
-		god_rewards.remove_rewards(Path(out) / TEXT_ROOT)
-		later_world_import.reap_world(SPEC, native, out)
-		return {"enabled": False}
-	summary = later_world_import.add_world(SPEC, native, out, v1696_root, source_root, entry_enabled())
-	summary["rewards"] = god_rewards.add_rewards(Path(out) / TEXT_ROOT)
-	return summary
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		if not temple_enabled():
+			god_rewards.remove_rewards(variant)
+			later_world_import.reap_world(SPEC, variant)
+			return {"enabled": False}
+		summary = later_world_import.add_world(SPEC, variant, v1696_root, source_root, entry_enabled())
+		summary["rewards"] = god_rewards.add_rewards(variant)
+		return summary
 
 
 # ================

@@ -39,9 +39,7 @@ import re
 
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
-from pathlib import Path
-
-from variant.variant_files import TEXTDATA, replace_file
+from core import game_tree
 from core.sro_paths import LATER_ELEMENT_RESISTS
 
 # Characterdata columns. This module owns the layout: the columns
@@ -569,18 +567,24 @@ def add_npcs(vsro_root, native, out, regions):
 	positions, talk rows, shops on native stores, sizes and texts. Returns a
 	summary. The texts are added to the textdataname.txt the earlier steps left.
 	"""
-	textdata = Path("Media_extracted") / TEXTDATA
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_npcs(vsro_root, variant, regions)
+
+
+# ================
+# stage_npcs
+# ================
+def stage_npcs(vsro_root, variant, regions):
 	names = ("npcpos.txt", "npcchat.txt", "refshopgroup.txt", "refmappingshopgroup.txt", "refshop.txt", "skilleffect.txt")
-	tables = {name: (native / textdata / name).read_bytes() for name in names}
-	tables[CHARACTER_TARGET] = (native / textdata / CHARACTER_TARGET).read_bytes()
-	native_tree = later_tables.Archive.tree(native / textdata)
+	tables = {name: variant.native.read(f"{game_tree.TEXTDATA_FOLDER}/{name}") for name in names + (CHARACTER_TARGET,)}
+	native_tree = later_tables.Archive.game(variant.native)
 	tables["characters"] = [native_tree.file(shard) for shard in native_tree.files("characterdata.txt")]
 	with later_tables.Archive.open(vsro_root) as source:
 		vsro = {name: source.file(name) for name in tuple(n for n in names if n != "refshop.txt") + ("textdata_object.txt",)}
 		# The characterdata index names the shards, as the client reads them.
 		vsro["characters"] = [source.file(shard) for shard in source.files("characterdata.txt")]
-	base_text = (out / textdata / "textdataname.txt").read_bytes()
+	base_text = variant.read(f"{game_tree.TEXTDATA_FOLDER}/textdataname.txt")
 	merged, summary = merge_npc_tables(tables, vsro, regions, base_text)
 	for name, content in merged.items():
-		replace_file(out / textdata / name, content)
+		variant.write(f"{game_tree.TEXTDATA_FOLDER}/{name}", content)
 	return summary

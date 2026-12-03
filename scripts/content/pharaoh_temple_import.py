@@ -34,7 +34,6 @@ as the temple itself is.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from content import later_world_import
 from content import later_world_population
@@ -262,4 +261,5 @@ def add_pharaoh_temple_monsters(native, out, v1696_root=None, source_root=None):
 	enabled = flag_enabled()
 	if enabled:
 		v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
-	return later_world_import.add_monsters(SPEC, v1696_root, native, out, source_root, enabled, False)
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return later_world_import.add_monsters(SPEC, v1696_root, variant, source_root, enabled, False)

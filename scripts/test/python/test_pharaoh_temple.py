@@ -14,6 +14,7 @@ the gates' world column flattened.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import contextlib
 from unittest import mock
 from content import later_tables
@@ -26,6 +27,7 @@ from variant import variant_files as variant
 from variant import variant_gates
 from vsro import import_vsro_alexandria as stage1
 from content import pharaoh_temple as temple
+from core import game_tree
 from test_build_alexandria_variant import building, gate, link, table, text
 
 NATIVE_DUNGEON_INFO = (
@@ -276,19 +278,17 @@ class AddGatesTempleTests(unittest.TestCase):
 		variant.os.environ[variant_gates.LEVEL_CAP_FLAG] = "110"
 		variant.os.environ.pop("SRO_PHARAOH_TOMB", None)
 		with tempfile.TemporaryDirectory() as scratch:
-			native, out = Path(scratch) / "native", Path(scratch) / "out"
-			textdata = native / "Media_extracted" / variant.TEXTDATA
-			textdata.mkdir(parents=True)
-			for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt"):
-				(textdata / name).write_bytes(native_tables[name])
-			(textdata / "textdataname.txt").write_bytes(native_tables["text"])
+			native_files = {name: native_tables[name] for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")}
+			native_files["textdataname.txt"] = native_tables["text"]
+			native = pk2_fixture.native_client(Path(scratch) / "client" / "native", pk2_fixture.text_files(native_files))
+			out = Path(scratch) / "out"
 			opener = mock.patch.object(later_tables.Archive, "open", lambda root, archive="Media": contextlib.nullcontext(
 				later_tables.Archive.of({name[len(variant.TEXTDATA):]: raw for name, raw in vsro_files.items()})))
 			opener.start()
 			variant_gates.GATE_CODES = ()
 			try:
 				summary, merged = variant_gates.add_gates(Path(scratch) / "vsro", native, out)
-				written = (out / "Media_extracted" / variant.TEXTDATA / "teleportbuilding.txt").read_bytes()
+				written = pk2_fixture.read_variant(native, out, pk2_fixture.text_path("teleportbuilding.txt"))
 			finally:
 				opener.stop()
 				variant_gates.GATE_CODES = saved_codes
@@ -328,28 +328,22 @@ class AddTempleTests(unittest.TestCase):
 			later_tables.Archive.of({"eventzonedata.txt": VSRO_ZONES})))
 		opener.start()
 		with tempfile.TemporaryDirectory() as scratch:
-			native, out = Path(scratch) / "native", Path(scratch) / "out"
-			info = native / "Data_extracted" / "dungeon" / "dungeoninfo.txt"
-			zones = native / "Media_extracted" / variant.TEXTDATA / "eventzonedata.txt"
-			for path, content in ((info, NATIVE_DUNGEON_INFO), (zones, NATIVE_ZONES)):
-				path.parent.mkdir(parents=True)
-				path.write_bytes(content)
-			for dungeon in temple.DUNGEONS:
-				dof = out / "Data_extracted" / temple.dof_path(dungeon)
-				dof.parent.mkdir(parents=True, exist_ok=True)
-				dof.write_bytes(b"JMXVDOF 0101")
-			for relative in (Path("Data_extracted") / "dungeon" / "dungeoninfo.txt",
-					Path("Media_extracted") / variant.TEXTDATA / "eventzonedata.txt"):
-				(out / relative).parent.mkdir(parents=True, exist_ok=True)
-				(out / relative).write_bytes((native / relative).read_bytes())
+			native = pk2_fixture.native_client(Path(scratch) / "client" / "native", {
+				temple.DUNGEON_INFO: NATIVE_DUNGEON_INFO, temple.EVENT_ZONES: NATIVE_ZONES})
+			out = Path(scratch) / "out"
+			# The dungeons' DOF files an earlier step laid (stage 1's
+			# dungeon import).
+			with game_tree.variant_tree(native, out) as laid:
+				for dungeon in temple.DUNGEONS:
+					laid.write(f"{temple.DATA}/{temple.dof_path(dungeon)}", b"JMXVDOF 0101")
 			try:
 				if prior is not None:
 					variant.os.environ[temple.FLAG] = prior
 					temple.add_temple(Path(scratch) / "vsro", native, out)
 				variant.os.environ[temple.FLAG] = flag
 				summary = temple.add_temple(Path(scratch) / "vsro", native, out)
-				result = (summary, (out / "Data_extracted" / "dungeon" / "dungeoninfo.txt").read_bytes(),
-					(out / "Media_extracted" / variant.TEXTDATA / "eventzonedata.txt").read_bytes())
+				result = (summary, pk2_fixture.read_variant(native, out, temple.DUNGEON_INFO),
+					pk2_fixture.read_variant(native, out, temple.EVENT_ZONES))
 			finally:
 				opener.stop()
 				if original_flag is None:

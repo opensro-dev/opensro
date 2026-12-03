@@ -61,7 +61,6 @@ import collections
 import json
 import mmap
 from pathlib import Path
-import re
 
 from content import alexandria_npcs as characters
 from avatars import avatar_archive
@@ -78,7 +77,9 @@ from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
 from core import pin_file
-from core.atomic_write import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core import sro_pk2
 from content import later_tables
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path
@@ -93,9 +94,19 @@ FLAG_DEFAULT = "on"
 AVATARS_PIN_FILE = AVATARS_ARCHIVE_PINS
 V1696_PIN_FILE = V1696_ARCHIVE_PINS
 FOLDERS = shared.FOLDERS
-TEXT_ROOT = shared.TEXT_ROOT
-# Where a row's icon column points (Media icon/, under the staging tree).
-ICON_ROOT = Path("Media_extracted") / "icon"
+# Where a row's icon column points (Media icon/).
+ICON_FOLDER = "Media/icon"
+# Where a character row's model column points (Data res/), and the
+# model files' extension.
+MODEL_FOLDER = "Data/res"
+MODEL_SUFFIX = ".bsr"
+# The archives an archive source's resources join the variant from.
+RESOURCE_ARCHIVES = ("Data", "Particles")
+# The indexes the shards are listed in, and the name table.
+CHARACTER_INDEX = "characterdata.txt"
+ITEM_INDEX = "itemdata.txt"
+SKILL_INDEX = "skilldata.txt"
+NAME_TABLE = "textdataname.txt"
 
 # Character row columns (the layout scripts/cap110/cap110_monsters.py reads):
 # Item row column 119 is the associated character codename (the server's
@@ -342,14 +353,16 @@ def later_tables_from_pk2(root):
 		return later_tables_from_media(media, tables.archive_index(media))
 
 
-def native_tables(native, exclude_shards=()):
-	# exclude_shards drops this source's own overlay when native and
-	# output share a tree, so a rebuild still sees its kinds as fresh
-	# and can restage their skills (later_world_import's tree_characters
-	# rule).
-	tree = later_tables.Archive.tree(Path(native) / TEXT_ROOT)
-	return (tree.rows("characterdata.txt", excluding=exclude_shards),
-		tree.rows("itemdata.txt", excluding=exclude_shards))
+# ================
+# native_tables
+#
+# The character and item rows of a tree's indexes (the native client's,
+# for selection), less exclude_shards.
+# ================
+def native_tables(tree, exclude_shards=()):
+	read = later_tables.Archive.game(tree)
+	return (read.rows("characterdata.txt", excluding=exclude_shards),
+		read.rows("itemdata.txt", excluding=exclude_shards))
 
 
 # ================
@@ -364,16 +377,15 @@ def native_tables(native, exclude_shards=()):
 # rows (skilldata_enc.client_skill_rows), read once by the caller.
 # Returns (char_rows, skill code->id map).
 # ================
-def stage_pet_skills(client_skills, text_root, skill_shard, char_rows, previous_skills=None):
-	text_root = Path(text_root)
+def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_skills=None):
 	needed = {
 		int(value) for row in char_rows for value in row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END]
 		if len(row) >= characters.NATIVE_DEFAULT_SKILL_END and value.isdigit() and int(value)
 	}
 	if not needed:
-		_drop_skill_shard(text_root, skill_shard)
+		variant_tables.remove_shard(variant, SKILL_INDEX, skill_shard)
 		return char_rows, {}
-	native_skills = cap110_monsters.tree_skills(text_root, skill_shard)
+	native_skills = cap110_monsters.tree_skills(variant, skill_shard)
 	client_skills = [row for row in client_skills if len(row) > 3 and row[1].isdigit()]
 	added, skill_map = cap110_monsters.merge_skills(native_skills, client_skills, needed, previous_skills or {})
 	for row in char_rows:
@@ -381,17 +393,9 @@ def stage_pet_skills(client_skills, text_root, skill_shard, char_rows, previous_
 			str(skill_map[int(value)]) if value.isdigit() and int(value) else "0"
 			for value in row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END]
 		]
-	write_atomically(text_root / skill_shard, cap110_monsters.encode_rows(added))
-	manifest = tables.table_rows((text_root / "skilldata.txt").read_bytes()) if (text_root / "skilldata.txt").exists() else []
-	manifest = [row for row in manifest if row and row[0].lower() != skill_shard.lower()] + [[skill_shard]]
-	write_atomically(text_root / "skilldata.txt", cap110_monsters.encode_rows(manifest))
+	variant.write(variant_tables.text_path(skill_shard), cap110_monsters.encode_rows(added))
+	variant_tables.list_shard_last(variant, SKILL_INDEX, skill_shard)
 	return char_rows, {row[3]: int(row[1]) for row in added}
-
-
-def _drop_skill_shard(text_root, skill_shard):
-	text_root = Path(text_root)
-	cap110_monsters.unlist_shard(text_root, "skilldata.txt", skill_shard)
-	(text_root / skill_shard).unlink(missing_ok=True)
 
 
 def read_marker(output, source):
@@ -411,18 +415,26 @@ def _encode(rows):
 # ================
 # remove_import
 #
-# A source's off path: its shards leave the manifests and the tree, and
+# A source's off path: its shards leave the indexes and the variant, and
 # its marker goes, leaving every other source's rows untouched.
 # ================
-def remove_import(output, source):
-	text_root = Path(output) / TEXT_ROOT
-	mall.strip_mall(Path(output), set(read_marker(output, source).get("mall", {}).get("packages", [])))
-	for manifest_name, shard in (("characterdata.txt", source["char_shard"]), ("itemdata.txt", source["item_shard"])):
-		cap110_monsters.unlist_shard(text_root, manifest_name, shard)
-		(text_root / shard).unlink(missing_ok=True)
-	_drop_skill_shard(text_root, source["skill_shard"])
-	_remove_icons(output, read_marker(output, source))
-	(Path(output) / source["report"]).unlink(missing_ok=True)
+def remove_import(variant, source):
+	marker = read_marker(variant.root, source)
+	mall.strip_mall(variant, set(marker.get("mall", {}).get("packages", [])))
+	variant_tables.remove_shard(variant, CHARACTER_INDEX, source["char_shard"])
+	variant_tables.remove_shard(variant, ITEM_INDEX, source["item_shard"])
+	variant_tables.remove_shard(variant, SKILL_INDEX, source["skill_shard"])
+	_remove_icons(variant, marker)
+	(variant.root / source["report"]).unlink(missing_ok=True)
+
+
+# ================
+# icon_path
+#
+# The game path of a row's icon (column 54, relative to Media icon/).
+# ================
+def icon_path(name):
+	return f"{ICON_FOLDER}/{name}"
 
 
 # ================
@@ -431,9 +443,10 @@ def remove_import(output, source):
 # The icons a previous pass copied (its marker's "icons"), gone with it.
 # Only files this importer wrote are named there; native icons never are.
 # ================
-def _remove_icons(output, marker):
+def _remove_icons(variant, marker):
 	for name in marker.get("icons", []):
-		safe_target(Path(output) / ICON_ROOT, name).unlink(missing_ok=True)
+		if variant.laid_file(icon_path(name)) is not None:
+			variant.remove(icon_path(name))
 
 
 # ================
@@ -446,7 +459,7 @@ def _remove_icons(output, marker):
 # "no image"). An icon the native tree has is never copied; one neither
 # holds is reported. A rebuild first removes what the last pass copied.
 # ================
-def _copy_icons(root, native, output, rows, report):
+def _copy_icons(root, variant, rows, report):
 	with open(Path(root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)
 
@@ -454,7 +467,7 @@ def _copy_icons(root, native, output, rows, report):
 			entry = index.get("icon/" + name)
 			return None if entry is None else sro_pk2.payload(media, entry)
 
-		copy_icon_files(native, output, rows, report, later_icon)
+		copy_icon_files(variant, rows, report, later_icon)
 
 
 # ================
@@ -465,25 +478,21 @@ def _copy_icons(root, native, output, rows, report):
 # marker, whose copies go first; report gains "icons" (what was copied)
 # and, when some icon exists nowhere, "missingIcons".
 # ================
-def copy_icon_files(native, output, rows, report, later_icon):
-	_remove_icons(output, report.pop("_prior", {}))
-	icon_root = Path(native) / ICON_ROOT
-	native_icons = {
-		path.relative_to(icon_root).as_posix().lower() for path in icon_root.rglob("*") if path.is_file()
-	} if icon_root.exists() else set()
+def copy_icon_files(variant, rows, report, later_icon):
+	_remove_icons(variant, report.pop("_prior", {}))
 	wanted = sorted({
 		shared.normalized_path(row[items.ICON]) for row in rows
 		if len(row) > items.ICON and row[items.ICON] not in ("", items.UNUSED)
 	})
 	copied, absent = [], []
 	for name in wanted:
-		if name in native_icons:
+		if variant.native.exists(icon_path(name)):
 			continue
 		raw = later_icon(name)
 		if raw is None:
 			absent.append(name)
 			continue
-		write_atomically(safe_target(Path(output) / ICON_ROOT, name), raw)
+		variant.write(icon_path(name), raw)
 		copied.append(name)
 	report["icons"] = copied
 	if absent:
@@ -494,8 +503,8 @@ def copy_icon_files(native, output, rows, report, later_icon):
 # _merge_name_text
 #
 # Name text for the imported kinds: rows the later object table carries
-# under the kinds' name keys, appended to the staging name table where
-# the native one lacks them. The scrolls' description keys merge in the
+# under the kinds' name keys, appended to the variant's name table where
+# it lacks them. The scrolls' description keys merge in the
 # same pass (#4859): a tooltip names its scroll through the name row
 # and describes it through the _TT_DESC row, and asking only for the
 # name left every imported scroll's description empty. A key
@@ -507,9 +516,9 @@ def copy_icon_files(native, output, rows, report, later_icon):
 # so a missing one is reported apart (missingDescText), never with the
 # names and never fatal.
 # ================
-def _merge_name_text(output, char_rows, item_rows, later_text, report):
-	name_path = safe_target(Path(output) / TEXT_ROOT, "textdataname.txt")
-	base = name_path.read_bytes() if name_path.exists() else b""
+def _merge_name_text(variant, char_rows, item_rows, later_text, report):
+	name_path = variant_tables.text_path(NAME_TABLE)
+	base = variant.read(name_path)
 	known = {row[1] for row in characters.translation_rows(base) if len(row) > 1}
 	wanted = ({row[characters.NAME_KEY_COLUMN] for row in char_rows if len(row) > characters.NAME_KEY_COLUMN}
 		| {row[items.NAME_KEY] for row in item_rows if len(row) > items.NAME_KEY}
@@ -527,7 +536,7 @@ def _merge_name_text(output, char_rows, item_rows, later_text, report):
 		if NAME_KEY_TYPOS.get(key) in later}
 	texts += [[later[single][0], key, *later[single][2:]] for key, single in typos.items()]
 	if texts:
-		write_atomically(name_path, characters.append_rows(base, texts))
+		variant.write(name_path, characters.append_rows(base, texts))
 	if typos:
 		report["nameTextTypos"] = typos
 	missing = wanted - {row[1] for row in texts}
@@ -553,6 +562,17 @@ def tab_price(current, tab):
 
 
 # ================
+# mall_table
+#
+# One mall table's bytes as the variant reads it, or None when the tree
+# has none.
+# ================
+def mall_table(variant, name):
+	game_path = variant_tables.text_path(name)
+	return variant.read(game_path) if variant.exists(game_path) else None
+
+
+# ================
 # _list_in_mall
 #
 # The imported summon scrolls in the Item Mall: one authored package per
@@ -561,28 +581,20 @@ def tab_price(current, tab):
 # (its marker's mall packages). A scroll some package already sells, an
 # event copy, a full tab or a tab without a price is reported unlisted.
 # ================
-def _list_in_mall(output, native, item_rows, report, prior, source, native_goods=()):
-	output = Path(output)
-	mall.strip_mall(output, set(prior.get("mall", {}).get("packages", [])))
-	files = {name: safe_target(output / TEXT_ROOT, name) for name, _ in mall.MALL_TABLES}
-
-	def raw(name):
-		if files[name].exists():
-			return files[name].read_bytes()
-		path = Path(native) / TEXT_ROOT / name
-		return path.read_bytes() if path.exists() else None
-
-	if any(raw(name) is None for name, _ in mall.MALL_TABLES):
+def _list_in_mall(variant, item_rows, report, prior, source, native_goods=()):
+	mall.strip_mall(variant, set(prior.get("mall", {}).get("packages", [])))
+	raw = {name: mall_table(variant, name) for name, _ in mall.MALL_TABLES}
+	if any(raw[name] is None for name, _ in mall.MALL_TABLES):
 		report["mall"] = {"packages": [], "listed": 0, "unlisted": [], "note": "no mall tables in the tree"}
 		return
-	current = {name: tables.table_rows(raw(name)) for name, _ in mall.MALL_TABLES}
+	current = {name: tables.table_rows(raw[name]) for name, _ in mall.MALL_TABLES}
 	# A later source's listings from the previous build are stale: it strips
 	# and re-lists them after this pass. They leave the tables this pass
 	# counts, so neither the slots nor the authored ids walk upward a
 	# rebuild at a time (mall_avatar_import.py does the same for avatars).
 	stale = set()
 	for later in SOURCES[SOURCES.index(source) + 1:]:
-		stale |= set(read_marker(output, later).get("mall", {}).get("packages", []))
+		stale |= set(read_marker(variant.root, later).get("mall", {}).get("packages", []))
 	current = mall.without_packages(current, stale)
 	kind_of_scroll = {code: added["kind"] for added in report.get("added", []) for code in added.get("scrolls", [])}
 	kind_of_scroll.update({row[items.CODENAME]: kind for row, kind, _ in native_goods})
@@ -626,7 +638,7 @@ def _list_in_mall(output, native, item_rows, report, prior, source, native_goods
 			packages.append(package)
 	for name, _ in mall.MALL_TABLES:
 		if rows[name]:
-			write_atomically(files[name], characters.append_rows(raw(name), rows[name]))
+			variant.write(variant_tables.text_path(name), characters.append_rows(raw[name], rows[name]))
 	report["mall"] = {"packages": packages, "listed": len(packages), "unlisted": unlisted}
 
 
@@ -668,42 +680,77 @@ def native_scrolls(native_chars, native_items):
 # neither the native tree nor this client's Media holds takes the
 # template's.
 # ================
-def inferred_tables(later_chars, later_items, later_text, native, media_index):
-	icon_root = Path(native) / ICON_ROOT
-
+def inferred_tables(later_chars, later_items, later_text, native_tree, media_index):
 	def has_icon(name):
-		return (icon_root / name).is_file() or ("icon/" + name) in media_index
+		return native_tree.exists(icon_path(name)) or ("icon/" + name) in media_index
 
 	texts = {row[1]: row for row in characters.translation_rows(later_text) if len(row) > 1}
 	chars, scrolls, text_rows = pet_inference.infer_kinds(later_chars, later_items, texts, has_icon)
 	return chars, scrolls, _encode(text_rows)
 
 
-def _write_pass(output, source, char_rows, item_rows, report):
-	text_root = Path(output) / TEXT_ROOT
-	if char_rows:
-		write_atomically(safe_target(text_root, source["char_shard"]), _encode(sorted(char_rows, key=lambda row: int(row[characters.ID_COLUMN]))))
-		cap110_monsters.list_shard(text_root, "characterdata.txt", source["char_shard"])
-	else:
-		# No shard file, so no manifest line either: a listed but
-		# missing shard fails the table assembly that reads it.
-		cap110_monsters.unlist_shard(text_root, "characterdata.txt", source["char_shard"])
-		(text_root / source["char_shard"]).unlink(missing_ok=True)
-		_drop_skill_shard(text_root, source["skill_shard"])
-	if item_rows:
-		write_atomically(safe_target(text_root, source["item_shard"]), _encode(sorted(item_rows, key=lambda row: int(row[items.IDENTITY]))))
-		cap110_monsters.list_shard(text_root, "itemdata.txt", source["item_shard"])
-	else:
-		cap110_monsters.unlist_shard(text_root, "itemdata.txt", source["item_shard"])
-		(text_root / source["item_shard"]).unlink(missing_ok=True)
+# ================
+# lay_shard
+#
+# One source's shard of index_name: written and listed when rows stand,
+# else removed with its index line (a listed but missing shard fails the
+# table assembly that reads it).
+# ================
+def lay_shard(variant, index_name, shard, rows):
+	if not rows:
+		variant_tables.remove_shard(variant, index_name, shard)
+		return
+	variant.write(variant_tables.text_path(shard), _encode(rows))
+	variant_tables.list_shard(variant, index_name, shard)
+
+
+def _write_pass(variant, source, char_rows, item_rows, report):
+	lay_shard(variant, CHARACTER_INDEX, source["char_shard"], sorted(char_rows, key=lambda row: int(row[characters.ID_COLUMN])))
+	if not char_rows:
+		variant_tables.remove_shard(variant, SKILL_INDEX, source["skill_shard"])
+	lay_shard(variant, ITEM_INDEX, source["item_shard"], sorted(item_rows, key=lambda row: int(row[items.IDENTITY])))
 	report["enabled"] = True
 	report["source"] = source["name"]
-	write_atomically(Path(output) / source["report"], (json.dumps(report, indent=2) + "\n").encode("utf-8"))
+	write_atomically(variant.root / source["report"], (json.dumps(report, indent=2) + "\n").encode("utf-8"))
 	return report
 
 
 def _disabled(source, note):
 	return {"enabled": False, "added": [], "existing": [], "deferred": [], "skipped": [], "source": source["name"], "note": note}
+
+
+# ================
+# model_missing
+#
+# A family's selection fault when a row names no model, or one has_model
+# cannot find in the native tree or the source's Data archive.
+# ================
+def model_missing(rows, has_model):
+	for row in rows:
+		model = row[characters.MODEL_COLUMN].replace("\\", "/").lower() if len(row) > characters.MODEL_COLUMN else ""
+		if not model or not has_model(model):
+			return ["model"]
+	return []
+
+
+# ================
+# native_models
+#
+# The file names of every model (.bsr) under the native client's Data
+# res/, lower case.
+# ================
+def native_models(native_tree):
+	return {path.rsplit("/", 1)[-1].lower() for path in native_tree.files(MODEL_FOLDER) if path.lower().endswith(MODEL_SUFFIX)}
+
+
+# ================
+# reserved_objects
+#
+# The object identities a source's selection must not take: every object
+# row of the variant but the source's own shards.
+# ================
+def reserved_objects(variant, source):
+	return published_ids.occupied_objects(variant, (source["char_shard"], source["item_shard"]))
 
 
 # ================
@@ -715,60 +762,48 @@ def _disabled(source, note):
 # against the pins file; without the pins file in the tree the pass
 # refuses (the supply chain is pinned, never guessed).
 # ================
-def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=None):
-	output = Path(output)
+def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 	if root is None or not enabled(env) or not all((Path(root) / f"{name}.pk2").is_file() for name in FOLDERS):
-		remove_import(output, source)
+		remove_import(variant, source)
 		return _disabled(source, "no later client found")
 	if source["pins"] is not None:
 		if not Path(source["pins"]).is_file():
-			remove_import(output, source)
+			remove_import(variant, source)
 			return _disabled(source, "archive pins not in tree")
 		tables.require_vsro_pin(root, tuple(FOLDERS), pin_file.archive_pins(source["pins"]))
 	own_shards = (source["char_shard"], source["item_shard"], source["skill_shard"])
-	native_chars, native_items = native_tables(native, exclude_shards=own_shards)
+	native_chars, native_items = native_tables(variant.native, exclude_shards=own_shards)
 	later_chars, later_items, later_text = later_tables_from_pk2(root)
-	res_root = Path(native) / "Data_extracted" / "res"
-	native_models = {path.name.lower() for path in res_root.rglob("*.bsr")} if res_root.exists() else set()
+	models = native_models(variant.native)
+	prior = read_marker(variant.root, source)
 	with open(Path(root) / "Media.pk2", "rb") as media_handle, mmap.mmap(media_handle.fileno(), 0, access=mmap.ACCESS_READ) as media, \
 			open(Path(root) / "Data.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
 		media_index = tables.archive_index(media)
 		data_index = tables.archive_index(data)
 		if source.get("infer"):
-			later_chars, later_items, later_text = inferred_tables(later_chars, later_items, later_text, native, media_index)
-
-		def missing(family, rows):
-			for row in rows:
-				model = row[characters.MODEL_COLUMN].replace("\\", "/").lower() if len(row) > characters.MODEL_COLUMN else ""
-				if not model or (model.rsplit("/", 1)[-1] not in native_models and f"res/{model}" not in data_index):
-					return ["model"]
-			return []
-
+			later_chars, later_items, later_text = inferred_tables(later_chars, later_items, later_text, variant.native, media_index)
 		read = later_tables.Archive.media(media, media_index)
 		# The v1.696 Fellows become level rows before selection, so they
 		# are chosen, identified and staged like every growth pet.
 		client_skills = skill_tables.client_skill_rows(read) if source.get("fellows") else None
 		if client_skills is not None:
 			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills)
-
-		prior = read_marker(output, source)
+		has_model = lambda model: model.rsplit("/", 1)[-1] in models or f"res/{model}" in data_index
 		char_rows, item_rows, report = select_pets(
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
-			previous=mall_authoring.previous_targets(prior), missing=missing,
-			reserved_ids=published_ids.occupied_objects(Path(output) / TEXT_ROOT, (source["char_shard"], source["item_shard"])), pinned=published_ids.published(published_ids.OBJECTS))
+			previous=mall_authoring.previous_targets(prior), missing=lambda family, rows: model_missing(rows, has_model),
+			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS))
 		if char_rows:
-			if client_skills is None:
-				client_skills = skill_tables.client_skill_rows(read)
-			char_rows, skills = stage_pet_skills(
-				client_skills, Path(output) / TEXT_ROOT, source["skill_shard"], char_rows, prior.get("skills", {}))
+			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
+			char_rows, skills = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
 			report["skills"] = skills
 	if char_rows:
-		_merge_name_text(output, char_rows, item_rows, later_text, report)
+		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior
-	_copy_icons(root, native, output, char_rows + item_rows, report)
+	_copy_icons(root, variant, char_rows + item_rows, report)
 	native_goods = native_scrolls(native_chars, native_items) if source is VSRO_SOURCE else ()
-	_list_in_mall(output, native, item_rows, report, prior, source, native_goods)
-	return _write_pass(output, source, char_rows, item_rows, report)
+	_list_in_mall(variant, item_rows, report, prior, source, native_goods)
+	return _write_pass(variant, source, char_rows, item_rows, report)
 
 
 # ================
@@ -782,77 +817,85 @@ def add_pets(root, native, output, source=VSRO_SOURCE, earlier_codes=(), env=Non
 # pet tables or the master flag off removes the pass's previous import.
 # The archive is read, never the export folder.
 # ================
-def add_archive_pets(native, output, earlier_codes=(), env=None):
-	output = Path(output)
+def add_archive_pets(variant, earlier_codes=(), env=None):
 	zip_path = build_env.setting(build_env.AVATARS_ZIP_ENV, env)
 	if not zip_path or not enabled(env) or not Path(zip_path).is_file():
-		remove_import(output, ARCHIVE_SOURCE)
+		remove_import(variant, ARCHIVE_SOURCE)
 		return _disabled(ARCHIVE_SOURCE, "no pets archive")
 	archives, _identities = avatar_archive.open_archive(zip_path, AVATARS_PIN_FILE)
 	media, media_index = archives["Media"]
-	data, data_index = archives["Data"]
+	_data, data_index = archives["Data"]
 	read = later_tables.Archive.media(media, media_index)
 	if not read.has("characterdata.txt") or not read.has("itemdata.txt"):
-		remove_import(output, ARCHIVE_SOURCE)
+		remove_import(variant, ARCHIVE_SOURCE)
 		return _disabled(ARCHIVE_SOURCE, "archive carries no pet tables")
 	own_shards = (ARCHIVE_SOURCE["char_shard"], ARCHIVE_SOURCE["item_shard"], ARCHIVE_SOURCE["skill_shard"])
-	native_chars, native_items = native_tables(native, exclude_shards=own_shards)
+	native_chars, native_items = native_tables(variant.native, exclude_shards=own_shards)
 	later_chars, later_items, later_text = later_tables_from_media(media, media_index, object_text_required=False)
-
-	def missing(family, rows):
-		for row in rows:
-			model = row[characters.MODEL_COLUMN].replace("\\", "/").lower() if len(row) > characters.MODEL_COLUMN else ""
-			native_hit = bool(model) and (Path(native) / "Data_extracted" / "res" / model).exists()
-			if not model or (not native_hit and f"res/{model}" not in data_index):
-				return ["model"]
-		return []
-
-	prior = read_marker(output, ARCHIVE_SOURCE)
+	has_model = lambda model: variant.native.exists(f"{MODEL_FOLDER}/{model}") or f"res/{model}" in data_index
+	prior = read_marker(variant.root, ARCHIVE_SOURCE)
 	char_rows, item_rows, report = select_pets(
 		native_chars, native_items, set(earlier_codes), later_chars, later_items,
-		previous=mall_authoring.previous_targets(prior), missing=missing,
-		reserved_ids=published_ids.occupied_objects(Path(output) / TEXT_ROOT, (ARCHIVE_SOURCE["char_shard"], ARCHIVE_SOURCE["item_shard"])), pinned=published_ids.published(published_ids.OBJECTS))
+		previous=mall_authoring.previous_targets(prior), missing=lambda family, rows: model_missing(rows, has_model),
+		reserved_ids=reserved_objects(variant, ARCHIVE_SOURCE), pinned=published_ids.published(published_ids.OBJECTS))
 	if char_rows:
-		# An archive that ships no skilldata cannot feed fighters; merge
-		# refuses a missing dependency. Pickup/vehicle kinds name no
-		# DefaultSkillIDs and stage an empty skill map.
-		if any(read.has(name) for name in ("skilldata.txt", "skilldataenc.txt")):
-			char_rows, skills = stage_pet_skills(
-				skill_tables.client_skill_rows(read), Path(output) / TEXT_ROOT, ARCHIVE_SOURCE["skill_shard"], char_rows,
-				prior.get("skills", {}))
-			report["skills"] = skills
-		_merge_name_text(output, char_rows, item_rows, later_text, report)
-		lay_archive_resources(output, archives)
-	_list_in_mall(output, native, item_rows, report, prior, ARCHIVE_SOURCE)
-	return _write_pass(output, ARCHIVE_SOURCE, char_rows, item_rows, report)
+		stage_archive_kinds(variant, read, archives, (char_rows, item_rows, later_text), report, prior)
+	_list_in_mall(variant, item_rows, report, prior, ARCHIVE_SOURCE)
+	return _write_pass(variant, ARCHIVE_SOURCE, char_rows, item_rows, report)
+
+
+# ================
+# stage_archive_kinds
+#
+# The archive's chosen kinds staged: their skills (an archive that ships
+# no skilldata cannot feed fighters; merge refuses a missing dependency,
+# and pickup/vehicle kinds name no DefaultSkillIDs and stage an empty
+# skill map), their name texts and the archive's resources. selected is
+# (char_rows, item_rows, later_text); char_rows is remapped in place.
+# ================
+def stage_archive_kinds(variant, read, archives, selected, report, prior):
+	char_rows, item_rows, later_text = selected
+	if any(read.has(name) for name in ("skilldata.txt", "skilldataenc.txt")):
+		staged, skills = stage_pet_skills(
+			skill_tables.client_skill_rows(read), variant, ARCHIVE_SOURCE["skill_shard"], char_rows, prior.get("skills", {}))
+		char_rows[:] = staged
+		report["skills"] = skills
+	_merge_name_text(variant, char_rows, item_rows, later_text, report)
+	lay_archive_resources(variant, archives)
 
 
 # ================
 # lay_archive_resources
 #
-# The archive's Data and Particles join the staging tree at their pk2
-# paths, so the model builder reads one tree for every source. Particles
-# too: a pet's BSR names its own effect programs (the Circus Bear's
-# stand1, the summer ghost's pick), and the asset build refuses a model
-# whose runtime-reachable EFP closure is incomplete. A file the tree
-# already holds is kept.
+# The archive's Data and Particles join the variant at their pk2 paths,
+# so the model builder reads one tree for every source. Particles too: a
+# pet's BSR names its own effect programs (the Circus Bear's stand1, the
+# summer ghost's pick), and the asset build refuses a model whose
+# runtime-reachable EFP closure is incomplete. A file the tree already
+# holds is kept.
 # ================
-def lay_archive_resources(output, archives):
-	for kind, folder in (("Data", "Data_extracted"), ("Particles", "Particles_extracted")):
+def lay_archive_resources(variant, archives):
+	for kind in RESOURCE_ARCHIVES:
 		if kind not in archives:
 			continue
 		blob, index = archives[kind]
 		for key in sorted(index):
-			target = safe_target(Path(output) / folder, index[key].path)
-			if not target.exists():
-				write_atomically(target, sro_pk2.payload(blob, index[key]))
+			lay_archive_file(variant, f"{kind}/{index[key].path}", blob, index[key])
+
+
+# ================
+# lay_archive_file
+# ================
+def lay_archive_file(variant, game_path, blob, entry):
+	if not variant.exists(game_path):
+		variant.write(game_path, sro_pk2.payload(blob, entry))
 
 
 # ================
 # v1696_root / add_all_sources
 #
-# The four passes in order over the variant staging tree, each seeing
-# the row codenames the earlier ones imported.
+# The four passes in order over the variant, each seeing the row
+# codenames the earlier ones imported.
 # ================
 def v1696_root(env=None):
 	value = build_env.setting(build_env.V1696_ROOT_ENV, env)
@@ -860,13 +903,14 @@ def v1696_root(env=None):
 
 
 def add_all_sources(vsro_root, native, output, env=None):
-	vsro = add_pets(vsro_root, native, output, VSRO_SOURCE, env=env)
-	codes = set(read_marker(output, VSRO_SOURCE).get("idMap", {}))
-	v1696 = add_pets(v1696_root(env), native, output, V1696_SOURCE, earlier_codes=codes, env=env)
-	codes |= set(read_marker(output, V1696_SOURCE).get("idMap", {}))
-	archive = add_archive_pets(native, output, earlier_codes=codes, env=env)
-	codes |= set(read_marker(output, ARCHIVE_SOURCE).get("idMap", {}))
-	inferred = add_pets(vsro_root, native, output, INFERRED_SOURCE, earlier_codes=codes, env=env)
+	with game_tree.variant_tree(native, output) as variant:
+		vsro = add_pets(vsro_root, variant, VSRO_SOURCE, env=env)
+		codes = set(read_marker(output, VSRO_SOURCE).get("idMap", {}))
+		v1696 = add_pets(v1696_root(env), variant, V1696_SOURCE, earlier_codes=codes, env=env)
+		codes |= set(read_marker(output, V1696_SOURCE).get("idMap", {}))
+		archive = add_archive_pets(variant, earlier_codes=codes, env=env)
+		codes |= set(read_marker(output, ARCHIVE_SOURCE).get("idMap", {}))
+		inferred = add_pets(vsro_root, variant, INFERRED_SOURCE, earlier_codes=codes, env=env)
 	return {"pets": vsro, "petsV1696": v1696, "petsArchive": archive, "petsInferred": inferred}
 
 

@@ -18,6 +18,8 @@ removes both.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
+import contextlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +33,7 @@ from content import later_npc_kinds
 from content import later_tables
 from content import later_world_import
 from content import styria_import as styria
+from core import game_tree
 from test_hunting2_import import archive_bytes, utf16
 
 # The carrier buff's v1.696 skilldata row (31201) and the native event
@@ -55,17 +58,19 @@ def later_row(code, row_id):
 
 
 # ================
-# write_chat
+# text
+#
+# The game path of one textdata table.
 # ================
-def write_chat(path, rows):
-	path.write_bytes(cap110.encode_rows(rows))
+def text(name):
+	return pk2_fixture.text_path(name)
 
 
 # ================
 # read_chat
 # ================
-def read_chat(path):
-	return [row[1] for row in tables.table_rows(path.read_bytes()) if len(row) > 1]
+def read_chat(variant):
+	return [row[1] for row in tables.table_rows(variant.read(text("npcchat.txt"))) if len(row) > 1]
 
 
 # ================
@@ -125,11 +130,11 @@ def later_effect_set(service, serial, base):
 # ================
 # section_rows
 #
-# The data rows of one skilleffect.txt section.
+# The data rows of one skilleffect.txt section (raw, the table's bytes).
 # ================
-def section_rows(path, name):
+def section_rows(raw, name):
 	rows, section = [], None
-	for line in tables.decode_table(path.read_bytes()).splitlines():
+	for line in tables.decode_table(raw).splitlines():
 		cells = line.split("\t")
 		if cells[0] == "#section":
 			section = cells[1].lower()
@@ -163,25 +168,31 @@ class LaterNpcKindsTest(unittest.TestCase):
 		self.assertEqual(refs, {})
 
 	def test_the_layer_owns_only_the_chat_rows_it_added(self):
+		chat = cap110.encode_rows([["1", "NPC_BATTLE_ARENA_MANAGER", "SN_VSRO_BS", "xxx"], ["1", "NPC_CH_SMITH", "SN_A", "xxx"]])
 		with tempfile.TemporaryDirectory() as temp:
-			root = Path(temp)
-			path = root / "npcchat.txt"
-			write_chat(path, [["1", "NPC_BATTLE_ARENA_MANAGER", "SN_VSRO_BS", "xxx"], ["1", "NPC_CH_SMITH", "SN_A", "xxx"]])
-			later = later_tables.Archive.of({"npcchat.txt": cap110.encode_rows([
-				["1", "NPC_BATTLE_ARENA_MANAGER", "SN_NPC_SD_ARENA_MANAGER_BS", "SN_NPC_SD_ARENA_MANAGER_PS"],
-				["1", "NPC_BATTLE_ARENA_EXCHANGER", "SN_NPC_SD_ARENA_CHANGER_BS", "SN_NPC_SD_ARENA_CHANGER_PS"],
-				["1", "NPC_UNRELATED", "SN_X", "SN_Y"]])})
-			owned = later_world_import.merge_layer_chat(later, root,
-				{"NPC_BATTLE_ARENA_MANAGER", "NPC_BATTLE_ARENA_EXCHANGER"}, [])
-			# The manager the tree already talks for keeps its own row.
-			self.assertEqual(owned, ["NPC_BATTLE_ARENA_EXCHANGER"])
-			self.assertEqual(read_chat(path), ["NPC_BATTLE_ARENA_MANAGER", "NPC_CH_SMITH", "NPC_BATTLE_ARENA_EXCHANGER"])
-			# A rebuild with the same prior adds the row once.
-			owned = later_world_import.merge_layer_chat(later, root, {"NPC_BATTLE_ARENA_EXCHANGER"}, owned)
-			self.assertEqual(read_chat(path).count("NPC_BATTLE_ARENA_EXCHANGER"), 1)
-			# The off reap removes exactly the owned rows.
-			later_world_import.reap_layer_chat(root, owned)
-			self.assertEqual(read_chat(path), ["NPC_BATTLE_ARENA_MANAGER", "NPC_CH_SMITH"])
+			native = pk2_fixture.native_client(Path(temp) / "client" / "native", {text("npcchat.txt"): chat})
+			with game_tree.variant_tree(native, Path(temp) / "out") as variant:
+				self.check_owned_chat(variant)
+
+	# ================
+	# check_owned_chat
+	# ================
+	def check_owned_chat(self, variant):
+		later = later_tables.Archive.of({"npcchat.txt": cap110.encode_rows([
+			["1", "NPC_BATTLE_ARENA_MANAGER", "SN_NPC_SD_ARENA_MANAGER_BS", "SN_NPC_SD_ARENA_MANAGER_PS"],
+			["1", "NPC_BATTLE_ARENA_EXCHANGER", "SN_NPC_SD_ARENA_CHANGER_BS", "SN_NPC_SD_ARENA_CHANGER_PS"],
+			["1", "NPC_UNRELATED", "SN_X", "SN_Y"]])})
+		owned = later_world_import.merge_layer_chat(later, variant,
+			{"NPC_BATTLE_ARENA_MANAGER", "NPC_BATTLE_ARENA_EXCHANGER"}, [])
+		# The manager the tree already talks for keeps its own row.
+		self.assertEqual(owned, ["NPC_BATTLE_ARENA_EXCHANGER"])
+		self.assertEqual(read_chat(variant), ["NPC_BATTLE_ARENA_MANAGER", "NPC_CH_SMITH", "NPC_BATTLE_ARENA_EXCHANGER"])
+		# A rebuild with the same prior adds the row once.
+		owned = later_world_import.merge_layer_chat(later, variant, {"NPC_BATTLE_ARENA_EXCHANGER"}, owned)
+		self.assertEqual(read_chat(variant).count("NPC_BATTLE_ARENA_EXCHANGER"), 1)
+		# The off reap removes exactly the owned rows.
+		later_world_import.reap_layer_chat(variant, owned)
+		self.assertEqual(read_chat(variant), ["NPC_BATTLE_ARENA_MANAGER", "NPC_CH_SMITH"])
 
 	def test_each_layer_hands_its_kinds_to_the_map_pass(self):
 		for module, add, kinds, skills in (
@@ -189,14 +200,15 @@ class LaterNpcKindsTest(unittest.TestCase):
 			(styria, styria.add_styria, styria.NPC_KINDS, ()),
 		):
 			with self.subTest(layer=module.__name__), \
+				mock.patch.object(later_world_import, "open_variant", lambda *args: contextlib.nullcontext("variant")), \
 				mock.patch.object(later_world_import, "add_map_world", return_value={"enabled": True}) as add_world, \
 				mock.patch.object(later_npc_kinds, "stage_npc_kinds", return_value={"characters": {}}) as stage:
 				add("n", "o", v1696_root="r")
 				build_kinds = add_world.call_args.kwargs["build_kinds"]
 				build_kinds({"prior": True}, "resolved-root")
-				spec, out, root, codes, prior = stage.call_args.args
+				spec, variant, root, codes, prior = stage.call_args.args
 				self.assertIs(spec, module.SPEC)
-				self.assertEqual((out, root, prior), ("o", "resolved-root", {"prior": True}))
+				self.assertEqual((variant, root, prior), ("variant", "resolved-root", {"prior": True}))
 				self.assertEqual(codes, kinds)
 				self.assertEqual(stage.call_args.kwargs.get("extra_skills", ()), skills)
 
@@ -220,26 +232,31 @@ class LayerSkillTest(unittest.TestCase):
 	# ================
 	# fixture
 	#
-	# A scratch tree holding the native event buff (its row, its name, its
-	# effect rows) and a fake v1.696 root whose skilldata carries the
-	# carrier buff and a decoy, with the effect rows in the split tables
-	# (a disabled copy of each among them) and skilleffect.txt a lone "0".
+	# A native client holding the native event buff (its row, its name,
+	# its effect rows), a variant over it, and a fake v1.696 root whose
+	# skilldata carries the carrier buff and a decoy, with the effect rows
+	# in the split tables (a disabled copy of each among them) and
+	# skilleffect.txt a lone "0". The variant closes with the test, before
+	# its scratch folder goes.
 	# ================
-	def fixture(self, base):
-		v1696, output = base / "v1696", base / "output"
-		text_root = output / later_world_import.TEXT_ROOT
-		text_root.mkdir(parents=True)
+	def fixture(self):
+		base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		v1696 = base / "v1696"
 		v1696.mkdir()
-		(text_root / "characterdata.txt").write_bytes(utf16([["characterdata_5000.txt"]]))
-		(text_root / "characterdata_5000.txt").write_bytes(utf16([]))
-		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_35000.txt"]]))
-		(text_root / "skilldata_35000.txt").write_bytes(utf16([skill_row(30611, "SKILL_EVENT_FLAG_GET_01", EVENT_BUFF_BASE)]))
-		(text_root / "textdataname.txt").write_bytes(utf16([["1", "SN_SKILL_EVENT_FLAG_BUFF", "flag"]]))
-		(text_root / "npcchat.txt").write_bytes(utf16([]))
-		(text_root / "skilleffect.txt").write_bytes(utf16([
-			["#section", "characterInfo"],
-			["#section", "skillaniset2"], ["1", "flag", EVENT_BUFF_BASE] + aniset_cells() + [""],
-			["#section", "skilleffectset"], ["flag", EVENT_BUFF_BASE] + effect_set_cells() + [""]]))
+		native = pk2_fixture.native_client(base / "client" / "native", pk2_fixture.text_files({
+			"characterdata.txt": utf16([["characterdata_5000.txt"]]),
+			"characterdata_5000.txt": utf16([]),
+			"skilldata.txt": utf16([["skilldata_35000.txt"]]),
+			"skilldata_35000.txt": utf16([skill_row(30611, "SKILL_EVENT_FLAG_GET_01", EVENT_BUFF_BASE)]),
+			"textdataname.txt": utf16([["1", "SN_SKILL_EVENT_FLAG_BUFF", "flag"]]),
+			"npcchat.txt": utf16([]),
+			"skilleffect.txt": utf16([
+				["#section", "characterInfo"],
+				["#section", "skillaniset2"], ["1", "flag", EVENT_BUFF_BASE] + aniset_cells() + [""],
+				["#section", "skilleffectset"], ["flag", EVENT_BUFF_BASE] + effect_set_cells() + [""]]),
+		}))
+		variant = game_tree.variant_tree(native, base / "output")
+		self.addCleanup(variant.close)
 		media = {
 			"characterdata.txt": utf16([]),
 			"characterinfo.txt": utf16([]),
@@ -258,64 +275,63 @@ class LayerSkillTest(unittest.TestCase):
 				later_effect_set("1", 5129, "SKILL_DECOY")]),
 		}
 		(v1696 / "Media.pk2").write_bytes(archive_bytes(media))
-		return v1696, output, text_root
+		return v1696, variant
 
 	# ================
 	# stage
 	# ================
-	def stage(self, v1696, output, prior):
-		return later_npc_kinds.stage_npc_kinds(arena.SPEC, output, v1696, (), prior, extra_skills=arena.FLAG_SKILLS)
+	def stage(self, v1696, variant, prior):
+		return later_npc_kinds.stage_npc_kinds(arena.SPEC, variant, v1696, (), prior, extra_skills=arena.FLAG_SKILLS)
 
 	def test_the_arena_stages_its_carrier_buff_and_its_effect_rows(self):
-		with tempfile.TemporaryDirectory() as temp:
-			v1696, output, text_root = self.fixture(Path(temp))
-			staged = self.stage(v1696, output, {})
-			shard = tables.table_rows((text_root / arena.SKILL_SHARD).read_bytes())
-			self.assertEqual([row[3] for row in shard], [FLAG_BUFF])
-			# The later row as authored, on an id of the tree's own.
-			expected = skill_row(31201, FLAG_BUFF, FLAG_BUFF_BASE)
-			self.assertEqual(shard[0][:1] + shard[0][2:], expected[:1] + expected[2:])
-			self.assertNotEqual(shard[0][1], "30611")
-			self.assertEqual(staged["skills"], {FLAG_BUFF: int(shard[0][1])})
-			manifest = [row[0] for row in tables.table_rows((text_root / "skilldata.txt").read_bytes())]
-			self.assertEqual(manifest, ["skilldata_35000.txt", arena.SKILL_SHARD])
-			# Both effect halves in the v1.150 layout, under the buff's basic
-			# code, beside the native rows (the later rows keep their own
-			# cells, without the native rows' trailing one); the disabled
-			# copies and the decoy stay out.
-			effect = text_root / "skilleffect.txt"
-			self.assertEqual(section_rows(effect, "skillaniset2"), [
-				["1", "flag", EVENT_BUFF_BASE] + aniset_cells() + [""],
-				["1", "flag", FLAG_BUFF_BASE] + aniset_cells()])
-			self.assertEqual(section_rows(effect, "skilleffectset"), [
-				["flag", EVENT_BUFF_BASE] + effect_set_cells() + [""],
-				["flag", FLAG_BUFF_BASE] + effect_set_cells()])
-			self.assertEqual(staged["effectBases"], [FLAG_BUFF_BASE])
-			# A rebuild over its own marker writes each row once, on its id.
-			again = self.stage(v1696, output, staged)
-			self.assertEqual(again["skills"], staged["skills"])
-			self.assertEqual(len(section_rows(effect, "skillaniset2")), 2)
-			self.assertEqual(len(section_rows(effect, "skilleffectset")), 2)
+		v1696, variant = self.fixture()
+		staged = self.stage(v1696, variant, {})
+		shard = tables.table_rows(variant.read(text(arena.SKILL_SHARD)))
+		self.assertEqual([row[3] for row in shard], [FLAG_BUFF])
+		# The later row as authored, on an id of the tree's own.
+		expected = skill_row(31201, FLAG_BUFF, FLAG_BUFF_BASE)
+		self.assertEqual(shard[0][:1] + shard[0][2:], expected[:1] + expected[2:])
+		self.assertNotEqual(shard[0][1], "30611")
+		self.assertEqual(staged["skills"], {FLAG_BUFF: int(shard[0][1])})
+		manifest = [row[0] for row in tables.table_rows(variant.read(text("skilldata.txt")))]
+		self.assertEqual(manifest, ["skilldata_35000.txt", arena.SKILL_SHARD])
+		# Both effect halves in the v1.150 layout, under the buff's basic
+		# code, beside the native rows (the later rows keep their own
+		# cells, without the native rows' trailing one); the disabled
+		# copies and the decoy stay out.
+		effect = variant.read(text("skilleffect.txt"))
+		self.assertEqual(section_rows(effect, "skillaniset2"), [
+			["1", "flag", EVENT_BUFF_BASE] + aniset_cells() + [""],
+			["1", "flag", FLAG_BUFF_BASE] + aniset_cells()])
+		self.assertEqual(section_rows(effect, "skilleffectset"), [
+			["flag", EVENT_BUFF_BASE] + effect_set_cells() + [""],
+			["flag", FLAG_BUFF_BASE] + effect_set_cells()])
+		self.assertEqual(staged["effectBases"], [FLAG_BUFF_BASE])
+		# A rebuild over its own marker writes each row once, on its id.
+		again = self.stage(v1696, variant, staged)
+		self.assertEqual(again["skills"], staged["skills"])
+		effect = variant.read(text("skilleffect.txt"))
+		self.assertEqual(len(section_rows(effect, "skillaniset2")), 2)
+		self.assertEqual(len(section_rows(effect, "skilleffectset")), 2)
 
 	def test_the_off_reap_removes_the_carrier_buff_and_its_effect_rows(self):
-		with tempfile.TemporaryDirectory() as temp:
-			v1696, output, text_root = self.fixture(Path(temp))
-			effect = text_root / "skilleffect.txt"
-			native = {name: section_rows(effect, name) for name in ("skillaniset2", "skilleffectset")}
-			staged = self.stage(v1696, output, {})
-			later_world_import.reap_monsters(arena.SPEC, output, staged)
-			self.assertFalse((text_root / arena.SKILL_SHARD).exists())
-			manifest = [row[0] for row in tables.table_rows((text_root / "skilldata.txt").read_bytes())]
-			self.assertEqual(manifest, ["skilldata_35000.txt"])
-			for name, rows in native.items():
-				self.assertEqual(section_rows(effect, name), rows)
+		v1696, variant = self.fixture()
+		effect = variant.read(text("skilleffect.txt"))
+		native = {name: section_rows(effect, name) for name in ("skillaniset2", "skilleffectset")}
+		staged = self.stage(v1696, variant, {})
+		later_world_import.reap_monsters(arena.SPEC, variant, staged)
+		self.assertFalse(variant.exists(text(arena.SKILL_SHARD)))
+		manifest = [row[0] for row in tables.table_rows(variant.read(text("skilldata.txt")))]
+		self.assertEqual(manifest, ["skilldata_35000.txt"])
+		effect = variant.read(text("skilleffect.txt"))
+		for name, rows in native.items():
+			self.assertEqual(section_rows(effect, name), rows)
 
 	def test_a_later_client_without_the_buff_refuses_by_name(self):
-		with tempfile.TemporaryDirectory() as temp:
-			v1696, output, _ = self.fixture(Path(temp))
-			with self.assertRaisesRegex(ValueError, "SKILL_BATTLE_ARENA_MISSING_01"):
-				later_npc_kinds.stage_npc_kinds(arena.SPEC, output, v1696, (), {},
-					extra_skills=("SKILL_BATTLE_ARENA_MISSING_01",))
+		v1696, variant = self.fixture()
+		with self.assertRaisesRegex(ValueError, "SKILL_BATTLE_ARENA_MISSING_01"):
+			later_npc_kinds.stage_npc_kinds(arena.SPEC, variant, v1696, (), {},
+				extra_skills=("SKILL_BATTLE_ARENA_MISSING_01",))
 
 
 if __name__ == "__main__":

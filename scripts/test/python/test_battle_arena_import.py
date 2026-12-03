@@ -12,6 +12,7 @@ enrolled and reads no archive.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 import os
 import tempfile
@@ -83,7 +84,7 @@ class BattleArenaImportTest(unittest.TestCase):
 	def test_off_reaps_what_the_marker_enrolled_and_reads_no_archive(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
+			pk2_fixture.native_client(native, {})
 			out.mkdir()
 			record = {"files": [], "sectors": [], "regions": every_region(), "prefixes": []}
 			(out / arena.MARKER).write_text(json.dumps({"enabled": True, "regionMerge": record}))
@@ -95,18 +96,20 @@ class BattleArenaImportTest(unittest.TestCase):
 				mock.patch.object(later_world_import, "merge_world") as merge:
 				self.assertEqual(arena.add_battle_arena(native, out, v1696_root=None), {"enabled": False})
 			reap.assert_called_once()
-			self.assertIs(reap.call_args.args[0], arena.SPEC)
-			self.assertEqual(reap.call_args.args[3], record)
+			self.assertEqual(reap.call_args.args[1], record)
 			reap_kinds.assert_called_once()
 			self.assertIs(reap_kinds.call_args.args[0], arena.SPEC)
 			merge.assert_not_called()
 
 	def test_the_map_path_reads_the_arena_regions_from_regioncode(self):
-		with mock.patch.object(later_world_import, "add_map_world", return_value={"enabled": True}) as add:
+		with mock.patch.object(later_world_import, "open_variant") as opened, \
+				mock.patch.object(later_world_import, "add_map_world", return_value={"enabled": True}) as add:
 			self.assertEqual(arena.add_battle_arena("n", "o", v1696_root="r"), {"enabled": True})
-		spec, native, out, root, rule = add.call_args.args
+		opened.assert_called_once_with(arena.SPEC.label, "n", "o")
+		spec, variant, root, rule = add.call_args.args
 		self.assertIs(spec, arena.SPEC)
-		self.assertEqual((native, out, root), ("n", "o", "r"))
+		self.assertIs(variant, opened.return_value.__enter__.return_value)
+		self.assertEqual(root, "r")
 		tables = {"regioncode.txt": authored_rows()}
 		self.assertEqual(rule(tables.__getitem__), every_region())
 

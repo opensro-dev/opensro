@@ -14,6 +14,7 @@ added. A miscast row refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import os
 import tempfile
 import unittest
@@ -81,10 +82,10 @@ class BattleArenaItemsImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, kind=None, missing_kind=None, captions=None):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / later_items_import.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		coin = later_row(COIN, 27465, kind or arena_items.COIN_TYPE, "honor_medals.ddj")
 		decoy = later_row("ITEM_ETC_SD_TOKEN_01", 27400, arena_items.COIN_TYPE, "token.ddj")
 		carried = later_row(CARRIED, 5766, ["3", "1", "5", "3"], "ring_09.ddj")
@@ -121,7 +122,7 @@ class BattleArenaItemsImportTest(unittest.TestCase):
 		def open_archives(stack, root, source):
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			return []
 
 		with mock.patch.dict(os.environ, env), \

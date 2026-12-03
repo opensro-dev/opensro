@@ -62,7 +62,8 @@ from content import later_world_import
 from core.atomic_write import write_atomically
 from core import shard_switch
 from content import later_tables
-from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
+from content import variant_tables
+from core.sro_paths import V1696_ARCHIVE_PINS
 from core import build_env
 
 FLAG = "SRO_HUNTING2"
@@ -71,7 +72,6 @@ CHARACTER_SHARD = "characterdata_180000.txt"
 SKILL_SHARD = "skilldata_180000.txt"
 FIELD_FILE = "hunting2-field.txt"
 REGION_CODE = "RN_NEW_HUNTING_SECOND_FIELD"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 PIN_FILE = V1696_ARCHIVE_PINS
 
 # The family's recorded window: the levels and grades the placed
@@ -146,8 +146,8 @@ def hunting_placements(npcpos_raw, later, regions):
 # admits them. A kind standing here is placed on its row, never staged
 # again: one codename, one row (the bake's roster refuses a duplicate).
 # ================
-def standing_characters(text_root, env=None):
-	rows = cap110.tree_characters(text_root, CHARACTER_SHARD) + shard_switch.server_characters(env)
+def standing_characters(variant, env=None):
+	rows = cap110.tree_characters(variant, CHARACTER_SHARD) + shard_switch.server_characters(env)
 	return {row[2]: row for row in rows if len(row) > 2}
 
 
@@ -216,68 +216,75 @@ SPEC = later_world_import.WorldImport(
 # add_monsters
 # ================
 def add_monsters(v1696_root, native, output):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("hunting2 overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant(SPEC.label, native, output) as variant:
+		return stage_monsters(v1696_root, variant)
+
+
+# ================
+# stage_monsters
+#
+# The monster pass over the variant: off, the enrolled outputs are
+# reaped and no archive is read.
+# ================
+def stage_monsters(v1696_root, variant):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
 	if not flag_enabled():
-		later_world_import.reap_monsters(SPEC, output, prior)
+		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False}
 	if not v1696_root:
 		raise SystemExit(f"Pass the v1.696 client folder or set {build_env.V1696_ROOT_ENV}.")
 	later_world_import.require_pin(SPEC, v1696_root, ("Media",))
 	with open(Path(v1696_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-
+		read = later_tables.Archive.media(media, tables.archive_index(media))
 		regions = hunting_regions(tables.table_rows(read("regioncode.txt")))
 		if not regions:
 			raise ValueError(f"the v1.696 client has no {REGION_CODE} regions")
-		later = later_tables.characters(read)
-		placements = hunting_placements(read("npcpos.txt"), later, set(regions))
-		codes = sorted({code for code, region, x, y, z in placements})
-		# 49 of the 71 placed kinds already stand in the tree (native
-		# Donwhang and Karakoram kinds, the cap-110, Arabia and Jupiter
-		# layers'): one codename stands in one row, so those are placed
-		# on their own row, under the same window the server admits them
-		# by (monster/hunting2.go admitHunting2), and only the rest are
-		# staged. Staging them again collided with their published ids (r203),
-		# and the Qin-Shi overlay's five with the bake's roster (r203g).
-		tree = standing_characters(text_root)
-		refs = {}
-		placed = set()
-		for code in codes:
-			if code in tree:
-				if family_admits(code, tree[code]):
-					placed.add(code)
-				continue
-			if code not in later:
-				raise ValueError("placed monster has no v1.696 character row: " + code)
-			if family_admits(code, later[code]):
-				refs[code] = characters.convert_character(later[code])
-				placed.add(code)
-		missing = sorted(set(codes) - placed)
-		if missing:
-			raise ValueError(f"hunting ground placements name unadmitted monsters: {missing}")
-		staged = later_world_import.stage_kinds("hunting ground", read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		placements = hunting_placements(read("npcpos.txt"), later_tables.characters(read), set(regions))
+		refs, placed = hunting_refs(sorted({code for code, region, x, y, z in placements}),
+			standing_characters(variant), later_tables.characters(read))
+		staged = later_world_import.stage_kinds("hunting ground", read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 			lambda code: code in refs)
-		population = synthesize_population(placements, placed)
-		write_atomically(text_root / FIELD_FILE, (json.dumps(population) + "\n").encode())
-		summary = {"enabled": True,
-			"characters": staged["characters"], "skills": staged["skills"],
-			"families": {"field": {"nests": len(population["Rows"]),
-				"regions": sorted({r["RegionID"] for r in population["Rows"]})}},
-			"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
-			"sourceRegions": regions}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
-		return summary
+	population = synthesize_population(placements, placed)
+	variant.write(variant_tables.text_path(FIELD_FILE), (json.dumps(population) + "\n").encode())
+	summary = {"enabled": True,
+		"characters": staged["characters"], "skills": staged["skills"],
+		"families": {"field": {"nests": len(population["Rows"]),
+			"regions": sorted({r["RegionID"] for r in population["Rows"]})}},
+		"animationBases": staged["animationBases"], "effectBases": staged["effectBases"], "characterInfo": staged["characterInfo"], "nameSymbols": staged["nameSymbols"],
+		"sourceRegions": regions}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
+	return summary
+
+
+# ================
+# hunting_refs
+#
+# 49 of the 71 placed kinds already stand in the tree (native Donwhang
+# and Karakoram kinds, the cap-110, Arabia and Jupiter layers'): one
+# codename stands in one row, so those are placed on their own row,
+# under the same window the server admits them by (monster/hunting2.go
+# admitHunting2), and only the rest are staged. Staging them again
+# collided with their published ids (r203), and the Qin-Shi overlay's
+# five with the bake's roster (r203g). Returns (the kinds to stage,
+# converted, by codename; every placed codename). A placed kind the
+# family does not admit refuses.
+# ================
+def hunting_refs(codes, tree, later):
+	refs, placed = {}, set()
+	for code in codes:
+		if code in tree:
+			placed |= {code} if family_admits(code, tree[code]) else set()
+			continue
+		if code not in later:
+			raise ValueError("placed monster has no v1.696 character row: " + code)
+		if family_admits(code, later[code]):
+			refs[code] = characters.convert_character(later[code])
+			placed.add(code)
+	missing = sorted(set(codes) - placed)
+	if missing:
+		raise ValueError(f"hunting ground placements name unadmitted monsters: {missing}")
+	return refs, placed
 
 #============================================================================
 # The variant-side merge is later_world_import's (merge_world, on the
@@ -298,8 +305,16 @@ def add_hunting2(native, out, v1696_root=None):
 	exactly what the marker records is reaped - monster and region
 	merge alike - and no archive is read.
 	"""
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return merge_hunting2(variant, v1696_root)
+
+
+# ================
+# merge_hunting2
+# ================
+def merge_hunting2(variant, v1696_root):
 	if not flag_enabled():
-		later_world_import.reap_world(SPEC, native, out)
+		later_world_import.reap_world(SPEC, variant)
 		return {"enabled": False}
 	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	later_world_import.require_pin(SPEC, v1696_root, later_world_import.MERGE_ARCHIVES)
@@ -307,8 +322,8 @@ def add_hunting2(native, out, v1696_root=None):
 		regions = hunting_regions(later_tables.Archive.media(media, tables.archive_index(media)).rows("regioncode.txt"))
 	if not regions:
 		raise ValueError(f"the v1.696 client has no {REGION_CODE} regions")
-	return later_world_import.merge_world(SPEC, native, out, v1696_root, regions,
-		lambda: add_monsters(v1696_root, native, out))
+	return later_world_import.merge_world(SPEC, variant, v1696_root, regions,
+		lambda: stage_monsters(v1696_root, variant))
 
 
 # ================

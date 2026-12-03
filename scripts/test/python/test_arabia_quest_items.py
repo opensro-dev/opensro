@@ -9,8 +9,8 @@ They follow the continent's switch, inside its layer.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from pathlib import Path
-import tempfile
+import pk2_fixture
+from cap110 import cap110_monsters as monsters
 import unittest
 
 from content import alexandria_npcs as characters
@@ -106,18 +106,17 @@ class ArabiaQuestItemsTest(unittest.TestCase):
 	# test_held_rows_read_the_shards_in_their_disk_case
 	#
 	# itemdata.txt spells the authored case (ItemData_...) while the
-	# folded extraction holds another; the held rows still read (on a
-	# case-sensitive file system the as-spelled open misses them).
+	# archive stores another; the held rows still read, the tree folding
+	# the case as the client does.
 	# ================
-	def test_held_rows_read_the_shards_in_their_disk_case(self):
-		with tempfile.TemporaryDirectory() as folder:
-			text_root = Path(folder)
-			write = lambda path, rows: path.write_bytes(
-				b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le"))
-			write(text_root / "itemdata.txt", [[quest_items.OUTPUT_SHARD.upper()], ["ItemData_90000.txt"]])
-			shard = text_root / "itemdata_90000.txt"
-			write(shard, [["ITEM_QNO_AR_006_01"]])
-			self.assertEqual(quest_items.held_item_rows(text_root), tables.table_rows(shard.read_bytes()))
+	def test_held_rows_read_the_shards_in_their_stored_case(self):
+		encode = lambda rows: b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le")
+		shard = encode([["ITEM_QNO_AR_006_01"]])
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			"itemdata.txt": encode([[quest_items.OUTPUT_SHARD.upper()], ["ItemData_90000.txt"]]),
+			"itemdata_90000.txt": shard,
+		}))
+		self.assertEqual(quest_items.held_item_rows(variant), tables.table_rows(shard))
 
 	# ================
 	# test_switch_off_drops_the_shard_and_its_index_line
@@ -126,16 +125,14 @@ class ArabiaQuestItemsTest(unittest.TestCase):
 	# later read of the tree, so the line must go with the file (#4848).
 	# ================
 	def test_switch_off_drops_the_shard_and_its_index_line(self):
-		with tempfile.TemporaryDirectory() as folder:
-			text_root = Path(folder)
-			write = lambda path, rows: path.write_bytes(
-				b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le"))
-			write(text_root / "itemdata.txt", [["itemdata_5000.txt"], [quest_items.OUTPUT_SHARD]])
-			(text_root / quest_items.OUTPUT_SHARD).write_bytes(b"rows")
-			quest_items.remove_owned(text_root, {})
-			self.assertFalse((text_root / quest_items.OUTPUT_SHARD).exists())
-			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
-				[["itemdata_5000.txt"]])
+		variant = pk2_fixture.scratch_variant(self)
+		variant.write(pk2_fixture.text_path("itemdata.txt"),
+			monsters.encode_rows([["itemdata_5000.txt"], [quest_items.OUTPUT_SHARD]]))
+		variant.write(pk2_fixture.text_path(quest_items.OUTPUT_SHARD), b"rows")
+		quest_items.remove_owned(variant, {})
+		self.assertFalse(variant.exists(pk2_fixture.text_path(quest_items.OUTPUT_SHARD)))
+		self.assertEqual(tables.table_rows(variant.read(pk2_fixture.text_path("itemdata.txt"))),
+			[["itemdata_5000.txt"]])
 
 	# ================
 	# test_the_shard_is_its_own

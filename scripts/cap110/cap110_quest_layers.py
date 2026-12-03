@@ -41,7 +41,7 @@ def add_quest_layers(vsro_root, native, out):
 	from content.temple_quest_tables import add_temple_quest_tables, remove_temple_quest_tables
 
 	# Before the tables below, never after: see this file's banner.
-	remove_temple_quest_tables(out)
+	remove_temple_quest_tables(native, out)
 	return {
 		"questItems": add_quest_items(vsro_root, native, out),
 		"blueBerserk": add_blue_berserk(vsro_root, native, out),

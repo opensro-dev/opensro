@@ -19,10 +19,15 @@ from unittest.mock import patch
 
 from cap110 import cap110_items as items
 from cap110 import cap110_item_import as importer
-from test_client_preparation import ArchiveBuilder
+from core import game_tree
+import pk2_fixture
 
 
 # The Roc's set armour, admitted only with SRO_ROC (#3399 step 5c).
+# The variant's own textdata and resinfo folders (its overlay, laid in
+# the extracted layout until #5299).
+TEXT_FOLDER = Path("Media_extracted") / "server_dep" / "silkroad" / "textdata"
+GLOW_FOLDER = Path("Media_extracted") / "resinfo"
 ROC_PIECE = "ITEM_ROC_CH_M_CLOTHES_AA_SET"
 
 
@@ -54,24 +59,31 @@ def utf16(rows):
 # archive_bytes
 # ================
 def archive_bytes(files):
-	builder = ArchiveBuilder()
-	root = builder.folder([])
-	server = builder.folder([])
-	silkroad = builder.folder([])
-	textdata = builder.folder([])
-	resinfo = builder.folder([])
-	builder.blocks[root] = [(1, b"server_dep", server, 0), (1, b"resinfo", resinfo, 0)]
-	builder.blocks[server] = [(1, b"silkroad", silkroad, 0)]
-	builder.blocks[silkroad] = [(1, b"textdata", textdata, 0)]
-	# A name under resinfo/ is a Media root file of the resinfo folder; the rest are textdata tables.
-	builder.blocks[textdata] = [
-		(2, name.encode("ascii"), *builder.add_payload(raw)) for name, raw in files.items() if not name.startswith("resinfo/")
-	]
-	builder.blocks[resinfo] = [
-		(2, name.split("/", 1)[1].encode("ascii"), *builder.add_payload(raw))
-		for name, raw in files.items() if name.startswith("resinfo/")
-	]
-	return builder.build()
+	"""A later Media.pk2: a name under resinfo/ is a resinfo table, the rest are textdata tables."""
+	return pk2_fixture.archive_bytes({
+		name if name.startswith("resinfo/") else f"server_dep/silkroad/textdata/{name}": raw for name, raw in files.items()
+	})
+
+
+# ================
+# read_native
+#
+# A native file of the client under root, as the archive holds it.
+# ================
+def read_native(root, game_path):
+	with game_tree.GameTree(root) as tree:
+		return tree.read(game_path)
+
+
+# ================
+# variant_over
+#
+# A variant folder (root/out) over a native client (root/client) holding
+# native ({game path: bytes}).
+# ================
+def variant_over(root, native):
+	pk2_fixture.write_archives(root / "client", native)
+	return game_tree.VariantTree(root / "out", root / "client")
 
 
 # ================
@@ -420,17 +432,13 @@ class ImportTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			files = {
-				"Data_extracted/res/item/weapon.bsr": b"model",
-				"Data_extracted/res/item/drop.bsr": b"drop",
-				"Media_extracted/icon/item/weapon.ddj": b"icon",
-				"Particles_extracted/system/shoulder.efp": b"effect",
-				"Particles_extracted/geometry/orb.bms": b"mesh",
-				"Particles_extracted/textures/orb.ddj": b"texture",
+				"Data/res/item/weapon.bsr": b"model",
+				"Data/res/item/drop.bsr": b"drop",
+				"Media/icon/item/weapon.ddj": b"icon",
+				"Particles/system/shoulder.efp": b"effect",
+				"Particles/geometry/orb.bms": b"mesh",
+				"Particles/textures/orb.ddj": b"texture",
 			}
-			for name, raw in files.items():
-				path = root / "native" / name
-				path.parent.mkdir(parents=True, exist_ok=True)
-				path.write_bytes(raw)
 			# ================
 			# dependencies
 			# ================
@@ -447,11 +455,13 @@ class ImportTests(unittest.TestCase):
 						result.append([])
 				return result
 			archives = {name: (None, {}) for name in importer.FOLDERS}
-			with patch.object(importer, "resource_dependencies", side_effect=dependencies):
-				assets = importer.copy_asset_closure([row], root / "native", root / "out", archives)
+			with variant_over(root, files) as variant, \
+				patch.object(importer, "resource_dependencies", side_effect=dependencies):
+				assets = importer.copy_asset_closure([row], variant, archives)
+			# Every file is the native archive's: read where it is, none laid again.
 			self.assertEqual(len(assets), len(files))
-			for name, raw in files.items():
-				self.assertEqual((root / "out" / name).read_bytes(), raw)
+			self.assertEqual({record["source"] for record in assets}, {"native"})
+			self.assertFalse((root / "out").exists())
 	# ================
 	# test_set_armour_comma_models_keep_the_plain_path
 	#
@@ -468,20 +478,12 @@ class ImportTests(unittest.TestCase):
 		self.assertEqual(items.plain_worn_models([row]), 0)
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
-			native_only = {"Data_extracted/res/item/set_a_fullset.bsr": b"fullset"}
+			native_only = {"Data/res/item/set_a_fullset.bsr": b"fullset"}
 			files = {
-				"Data_extracted/res/item/set_a.bsr": b"normal",
-				"Data_extracted/res/item/drop.bsr": b"drop",
-				"Media_extracted/icon/item/weapon.ddj": b"icon",
+				"Data/res/item/set_a.bsr": b"normal",
+				"Data/res/item/drop.bsr": b"drop",
+				"Media/icon/item/weapon.ddj": b"icon",
 			}
-			for name, raw in native_only.items():
-				path = root / "native" / name
-				path.parent.mkdir(parents=True, exist_ok=True)
-				path.write_bytes(raw)
-			for name, raw in files.items():
-				path = root / "native" / name
-				path.parent.mkdir(parents=True, exist_ok=True)
-				path.write_bytes(raw)
 			seen = []
 
 			def dependencies(requests):
@@ -489,16 +491,14 @@ class ImportTests(unittest.TestCase):
 				return [[request["weapon"]["resolvedModel"]] if "weapon" in request else [] for request in requests]
 
 			archives = {name: (None, {}) for name in importer.FOLDERS}
-			with patch.object(importer, "resource_dependencies", side_effect=dependencies):
-				assets = importer.copy_asset_closure([row], root / "native", root / "out", archives)
+			with variant_over(root, {**native_only, **files}) as variant, \
+				patch.object(importer, "resource_dependencies", side_effect=dependencies):
+				assets = importer.copy_asset_closure([row], variant, archives)
 			self.assertEqual(
 				{request["weapon"]["resolvedModel"] for request in seen if "weapon" in request},
 				{"res/item/set_a.bsr"},
 			)
-			self.assertEqual(len(assets), len(files))
-			for name, raw in files.items():
-				self.assertEqual((root / "out" / name).read_bytes(), raw)
-			self.assertFalse((root / "out" / "Data_extracted/res/item/set_a_fullset.bsr").exists())
+			self.assertEqual({f"{record['archive']}/{record['path']}" for record in assets}, set(files))
 
 	# ================
 	# test_accessories_have_drop_and_icon_assets_without_a_worn_model
@@ -508,13 +508,10 @@ class ImportTests(unittest.TestCase):
 		row[11], row[52] = "5", "xxx"
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
-			for name, resource in (("Data_extracted", row[53]), ("Media_extracted", row[54])):
-				prefix = "res/" if name == "Data_extracted" else "icon/"
-				path = root / "native" / name / (prefix + resource)
-				path.parent.mkdir(parents=True, exist_ok=True)
-				path.write_bytes(b"native fixture")
-			with patch.object(importer, "resource_dependencies", side_effect=lambda requests: [[] for _ in requests]):
-				assets = importer.copy_asset_closure([row], root / "native", root / "out", {"Data": (None, {}), "Media": (None, {})})
+			native = {f"Data/res/{row[53]}": b"native fixture", f"Media/icon/{row[54]}": b"native fixture"}
+			with variant_over(root, native) as variant, \
+				patch.object(importer, "resource_dependencies", side_effect=lambda requests: [[] for _ in requests]):
+				assets = importer.copy_asset_closure([row], variant, {"Data": (None, {}), "Media": (None, {})})
 			self.assertEqual(len(assets), 2)
 	# ================
 	# test_split_weapons_and_both_harp_models_use_the_shared_resolver
@@ -529,34 +526,28 @@ class ImportTests(unittest.TestCase):
 		self.assertEqual(paths[3], ["res/weapon.bsr"])
 
 	# ================
-	# test_off_on_off_keeps_native_hardlinks_unchanged
+	# test_off_on_off_leaves_the_native_tables_and_restores_the_variants
 	# ================
-	def test_off_on_off_keeps_native_hardlinks_unchanged(self):
+	def test_off_on_off_leaves_the_native_tables_and_restores_the_variants(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			native, output, later = root / "native", root / "variant", root / "later"
-			base, target = native / importer.TEXT_ROOT, output / importer.TEXT_ROOT
-			base.mkdir(parents=True)
-			target.mkdir(parents=True)
+			target, glow_target = output / TEXT_FOLDER, output / GLOW_FOLDER
 			later.mkdir()
 			original_manifest = later_fixtures.index("itemdata_5000.txt")
-			(base / "itemdata.txt").write_bytes(original_manifest)
-			(base / "itemdata_5000.txt").write_bytes(utf16([weapon()]))
-			(base / "textdataname.txt").write_bytes(utf16([]))
 			native_ui = utf16([["1", "PARAM_REINFORCE", "ko", "", "tw", "cn", "de", "ja", "enhancement", "vi"]])
-			(base / "textuisystem.txt").write_bytes(native_ui)
-			for name in ("itemdata.txt", "textdataname.txt", "textuisystem.txt"):
-				os.link(base / name, target / name)
-			glow_native, glow_target = native / importer.GLOW_ROOT, output / importer.GLOW_ROOT
-			glow_native.mkdir(parents=True)
-			glow_target.mkdir(parents=True)
-			(glow_native / importer.GLOW_TIERS).write_bytes(b"1\t3\t0,0\ta.ddj\t4\t7\t1,1,1\t1,1,1\t1000\t0\r\n")
 			native_glow = b"ITEM_CH_SWORD_10_A\t1\r\n"
-			(glow_native / importer.GLOW_TABLE).write_bytes(native_glow)
-			os.link(glow_native / importer.GLOW_TABLE, glow_target / importer.GLOW_TABLE)
 			native_rare = b"ITEM_EU_SWORD_11_B_RARE\tsystem\\system_raretype_a_step2.efp\t175\tai_end\tnone\r\n"
-			(glow_native / importer.RARE_TABLE).write_bytes(native_rare)
-			os.link(glow_native / importer.RARE_TABLE, glow_target / importer.RARE_TABLE)
+			# The native client: its archives beside the extraction the step is named by.
+			pk2_fixture.write_archives(root, {
+				importer.text_path("itemdata.txt"): original_manifest,
+				importer.text_path("itemdata_5000.txt"): utf16([weapon()]),
+				importer.text_path("textdataname.txt"): utf16([]),
+				importer.text_path("textuisystem.txt"): native_ui,
+				importer.glow_path(importer.GLOW_TIERS): b"1\t3\t0,0\ta.ddj\t4\t7\t1,1,1\t1,1,1\t1000\t0\r\n",
+				importer.glow_path(importer.GLOW_TABLE): native_glow,
+				importer.glow_path(importer.RARE_TABLE): native_rare,
+			})
 			with patch.dict(os.environ, {importer.FLAG: "off"}):
 				self.assertFalse(importer.add_items(later, native, output)["enabled"])
 			new = weapon("ITEM_EU_SWORD_11_A", 11, "1", 31)
@@ -590,7 +581,7 @@ class ImportTests(unittest.TestCase):
 			self.assertEqual(first["glowRowsAdded"], ["ITEM_EU_SWORD_11_A"])
 			self.assertEqual(
 				(glow_target / importer.GLOW_TABLE).read_bytes(), native_glow + b"ITEM_EU_SWORD_11_A\t1\r\n")
-			self.assertEqual((glow_native / importer.GLOW_TABLE).read_bytes(), native_glow)
+			self.assertEqual(read_native(root, importer.glow_path(importer.GLOW_TABLE)), native_glow)
 			# Only the set symbols the table lacks are added; a symbol it has keeps its row.
 			self.assertEqual(first["setUiTexts"], ["PARAM_RARE_FIRST2", "PARAM_REINFORCE_ITEM_SET"])
 			ui_rows = {r[1]: r[8] for r in importer.tables.table_rows((target / "textuisystem.txt").read_bytes())}
@@ -617,8 +608,8 @@ class ImportTests(unittest.TestCase):
 			self.assertEqual(without["idMap"], first["idMap"])
 			self.assertEqual(first["setCatalogue"], {"groups": 1, "magicGroups": 3, "optionIds": [389], "setItems": 0})
 			self.assertEqual(importer.tables.table_rows((target / items.SET_GROUP_TABLE).read_bytes()), [set_group(13)])
-			self.assertEqual((base / "itemdata.txt").read_bytes(), original_manifest)
-			self.assertEqual((base / "textdataname.txt").read_bytes(), utf16([]))
+			self.assertEqual(read_native(root, importer.text_path("itemdata.txt")), original_manifest)
+			self.assertEqual(read_native(root, importer.text_path("textdataname.txt")), utf16([]))
 			with patch.dict(os.environ, {importer.FLAG: "off"}):
 				self.assertFalse(importer.add_items(later, native, output)["enabled"])
 			self.assertFalse((target / items.OUTPUT_SHARD).exists())
@@ -675,14 +666,13 @@ class ImportTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			native, output, later = root / "native", root / "variant", root / "later"
-			base, target = native / importer.TEXT_ROOT, output / importer.TEXT_ROOT
-			base.mkdir(parents=True)
-			target.mkdir(parents=True)
 			later.mkdir()
 			manifest = later_fixtures.index("itemdata_5000.txt")
-			(base / "itemdata.txt").write_bytes(manifest)
-			(base / "itemdata_5000.txt").write_bytes(utf16([weapon()]))
-			(base / "textdataname.txt").write_bytes(utf16([]))
+			pk2_fixture.write_archives(root, {
+				importer.text_path("itemdata.txt"): manifest,
+				importer.text_path("itemdata_5000.txt"): utf16([weapon()]),
+				importer.text_path("textdataname.txt"): utf16([]),
+			})
 			piece = weapon("ITEM_CH_M_HEAVY_11_SET_A", 11, item_class=31)
 			piece[11], piece[62] = "3", "13"
 			files = {
@@ -721,8 +711,8 @@ class ImportTests(unittest.TestCase):
 	def test_unknown_asset_refuses_certificate(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
-			with self.assertRaisesRegex(ValueError, "missing .* resource"):
-				importer.copy_asset_closure([weapon()], root / "native", root / "output", {"Data": (None, {}), "Media": (None, {})})
+			with variant_over(root, {}) as variant, self.assertRaisesRegex(ValueError, "missing .* resource"):
+				importer.copy_asset_closure([weapon()], variant, {"Data": (None, {}), "Media": (None, {})})
 
 
 if __name__ == "__main__":

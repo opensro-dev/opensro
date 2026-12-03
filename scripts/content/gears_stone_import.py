@@ -35,7 +35,6 @@ is reported in the marker.
 """
 import json
 import mmap
-from pathlib import Path
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
@@ -46,8 +45,8 @@ from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
 from content import later_tables
-from core.atomic_write import safe_target, write_atomically
-from core.sro_paths import trees_overlap
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core import pin_file
 
@@ -55,7 +54,8 @@ FLAG = "SRO_MALL_CATEGORIES"
 MARKER = ".opensro-gears-stones.json"
 ITEM_SHARD = "itemdata_190000.txt"
 NAME_TABLE = "textdataname.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
+# The item index the shard is listed in.
+ITEM_INDEX = "itemdata.txt"
 
 # KINDS and DEGREES own the imported rows' option kinds and degree
 # span; the alchemy path serves them even though the mall no longer lists them.
@@ -141,63 +141,45 @@ def select_stones(later_rows):
 # import. The variant-side entry the Alexandria builder calls.
 # ================
 def add_stones(native, output, v1696_root=None):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("gears stone overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant("gears stone", native, output) as variant:
+		return stage_stones(variant, v1696_root)
+
+
+# ================
+# stage_stones
+# ================
+def stage_stones(variant, v1696_root):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(output / TEXT_ROOT, ITEM_SHARD)
-	manifest = safe_target(output / TEXT_ROOT, "itemdata.txt")
-	name_path = safe_target(text_root, NAME_TABLE)
 	# A rebuild, and the off path, start from the table without this
 	# import's own name rows.
-	nasrun.strip_texts(name_path, set(prior.get("texts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
 	if not flag_enabled():
-		if shard.exists():
-			shard.unlink()
-		if manifest.exists():
-			names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-			kept = [name for name in names if name.lower() != ITEM_SHARD]
-			if len(kept) != len(names):
-				write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
+		variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
 		marker.unlink(missing_ok=True)
 		return {"enabled": False}
 	v1696_root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, v1696_root, ("Media",))
 	with open(v1696_root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-		later_rows = read.rows("itemdata.txt")
+		read = later_tables.Archive.media(media, tables.archive_index(media))
+		later_rows = read.rows(ITEM_INDEX)
 		later_texts = [row for name in nasrun.LATER_TEXT_TABLES for row in avatars.later_text_rows(read, name)]
 	stones = select_stones(later_rows)
 	stone_codes = {stone[2] for stone in stones}
-	shared.refuse_standing_items(text_root, ITEM_SHARD, stone_codes, "gears stone")
+	shared.refuse_standing_items(variant, ITEM_SHARD, stone_codes, "gears stone")
 	# Identities stand above every object row of the tree, items and
 	# characters alike: the stones once took the fox pets' ids (#3994).
-	occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, [stone[2] for stone in stones], prior.get("items", {}))
-	rows = []
-	for stone in stones:
-		row = list(stone)
-		row[1] = str(allocated[stone[2]])
-		rows.append(row)
-	rows.sort(key=lambda row: int(row[1]))
-	base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
+	rows = sorted(([stone[0], str(allocated[stone[2]]), *stone[2:]] for stone in stones), key=lambda row: int(row[1]))
+	name_path = variant_tables.text_path(NAME_TABLE)
+	base_names = variant.read(name_path)
 	merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, rows)
 	known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 	added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
-	write_atomically(shard, cap110.encode_rows(rows))
-	write_atomically(name_path, merged_names)
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	manifest_names = [row[0] for row in tables.table_rows(current) if row]
-	manifest_names = [name for name in manifest_names if name.lower() != ITEM_SHARD] + [ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in manifest_names]))
+	variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(rows))
+	variant.write(name_path, merged_names)
+	variant_tables.list_shard_last(variant, ITEM_INDEX, ITEM_SHARD)
 	summary = {"enabled": True, "format": "opensro-gears-stones-v1", "portOnly": True,
 		"items": {row[2]: int(row[1]) for row in rows}, "degrees": list(DEGREES),
 		"kinds": list(KINDS), "source": "v1696",

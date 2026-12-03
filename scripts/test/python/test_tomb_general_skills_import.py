@@ -9,6 +9,7 @@ client a previous import is reaped and nothing is read.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -55,16 +56,17 @@ class TombGeneralSkillsImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, sets=None):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / tomb.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		(native / tomb.TEXT_ROOT).mkdir(parents=True)
+		native_files = {}
 		(text_root / "skilleffect.txt").write_bytes(utf16([
 			["#section", "skillaniset2"], animation_set(NATIVE_SET, service="0"), ["#section", "skilleffectset"]]))
 		later = [animation_set(base) for base in (tomb.SKILLS if sets is None else sets)]
 		media = {"skilleffect.txt": utf16([["#section", "skillaniset2"]] + later + [animation_set(OTHER_LATER_SET)] +
 			[["#section", "skilleffectset"]])}
 		(vsro / "Media.pk2").write_bytes(archive_bytes(media))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return vsro, native, output, text_root
 
 	# ================
