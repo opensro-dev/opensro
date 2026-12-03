@@ -43,6 +43,11 @@ export const LATER_HIDDEN = new Set( [
 ] );
 // The retail login box: its size and its offset below the screen centre.
 const RETAIL_LOGIN_WIDTH = 288, RETAIL_LOGIN_HEIGHT = 140, LOGIN_TOP_OFFSET = 6;
+// The later box art (login_window_2016_id.ddj) has a third input row, between
+// PW and Server, that no port feature fills (GDR_STATIC4 carries no text): the
+// art rows it spans, one input pitch, are left out and the rows below move up.
+// Rows 78-111 repeat 28 rows lower, so the two parts meet without a seam.
+const LOGIN_UNUSED_ROW_TOP = 86, LOGIN_ROW_PITCH = 28;
 // The retail server list: its size and its offset above the screen centre.
 const RETAIL_SERVER_WIDTH = 240, RETAIL_SERVER_HEIGHT = 340, SERVER_TOP_OFFSET = 175;
 // The character create phases keep the retail layout.
@@ -153,8 +158,45 @@ authored size; the retail box keeps the title's size.
 */
 export function loginBox( later: TitleLater | undefined, node: TitleNode, cx: number, cy: number ): UiRect {
 	const width = later ? node.rect.width : RETAIL_LOGIN_WIDTH,
-		height = later ? node.rect.height : RETAIL_LOGIN_HEIGHT;
+		height = later ? node.rect.height - LOGIN_ROW_PITCH : RETAIL_LOGIN_HEIGHT;
 	return [ cx - width / 2, cy + LOGIN_TOP_OFFSET, width, height ];
+}
+
+/*
+================
+loginArt
+
+The login box art as { rect, uv } parts: the whole image for the retail
+box; for the later box, the image above the unused row and the image
+below it, joined (uv is [u0, v0, u1, v1]).
+================
+*/
+export function loginArt(
+	later: TitleLater | undefined,
+	box: UiRect
+): readonly { readonly rect: UiRect; readonly uv: UiRect }[] {
+	if ( !later ) return [ { rect: box, uv: [ 0, 0, 1, 1 ] } ];
+	const full = box[3] + LOGIN_ROW_PITCH, below = LOGIN_UNUSED_ROW_TOP + LOGIN_ROW_PITCH;
+	return [ {
+		rect: [ box[0], box[1], box[2], LOGIN_UNUSED_ROW_TOP ],
+		uv: [ 0, 0, 1, LOGIN_UNUSED_ROW_TOP / full ]
+	}, {
+		rect: [ box[0], box[1] + LOGIN_UNUSED_ROW_TOP, box[2], full - below ],
+		uv: [ 0, below / full, 1, 1 ]
+	} ];
+}
+
+/*
+================
+loginRow
+
+A login control's screen rect: in the later box, a control below the
+unused row moves up with the art beneath it.
+================
+*/
+export function loginRow( later: TitleLater | undefined, node: TitleNode, rect: UiRect ): UiRect {
+	if ( !later || node.rect.y < LOGIN_UNUSED_ROW_TOP ) return rect;
+	return [ rect[0], rect[1] - LOGIN_ROW_PITCH, rect[2], rect[3] ];
 }
 
 /*

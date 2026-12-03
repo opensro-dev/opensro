@@ -772,10 +772,17 @@ export function createTitleUi(
 						], mainAlpha );
 						// Port-only, not native (v1.696 interface, #5118): the later box uses its authored size.
 						const login = v1696Title.loginBox( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, cx, cy );
-						picture( "GDR_STA_LOGINWINDOW", login, mainAlpha );
+						const loginLocal = ( name: string ) =>
+							v1696Title.loginRow( selectedLater, nodes![name]!, local( name, login ) );
+						const loginArt = nodes!.GDR_STA_LOGINWINDOW!.ddj;
+						if ( loginArt ) {
+							for ( const part of v1696Title.loginArt( selectedLater, login ) ) {
+								image( loginArt.publicPath, part.rect, mainAlpha, part.uv );
+							}
+						}
 						for ( const name of [ "GDR_STATIC1", "GDR_STATIC2", "GDR_STATIC3" ] ) {
 							const n = nodes![name]!;
-							authoredText( n, data.text[n.text!] ?? "", local( name, login ), mainAlpha );
+							authoredText( n, data.text[n.text!] ?? "", loginLocal( name ), mainAlpha );
 						}
 						for (
 							const [name, id, value, caption, kind] of [ [
@@ -787,7 +794,7 @@ export function createTitleUi(
 							], [ "GDR_EDIT_PASS", "password", password, "Password", "password" ] ] as const
 						) {
 							const n = nodes![name]!,
-								r = local( name, login ),
+								r = loginLocal( name ),
 								c = n.clientRect,
 								display = kind === "password" ? "*".repeat( Math.min( value.length, 24 ) ) : value;
 							const area: UiRect = c ?
@@ -852,7 +859,7 @@ export function createTitleUi(
 						button(
 							"GDR_BTN_SERVER",
 							"native:servers",
-							local( "GDR_BTN_SERVER", login ),
+							loginLocal( "GDR_BTN_SERVER" ),
 							mainAlpha,
 							interactive,
 							input.credentialsLocked === true
@@ -860,7 +867,7 @@ export function createTitleUi(
 						authoredText(
 							nodes!.GDR_STA_SERVER!,
 							servers.find( s => s.id === selected )?.name ?? "",
-							local( "GDR_STA_SERVER", login ),
+							loginLocal( "GDR_STA_SERVER" ),
 							mainAlpha
 						);
 						for (
