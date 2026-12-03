@@ -254,7 +254,8 @@ test("all EXP gauges start empty", () => {
 	const { frame } = fixtureFrame();
 	createResLayoutWindow( layout ).draw( frame, 112, 700 );
 	assert.equal(
-		frame.quads.filter( q => q.texture === "/assets/images/v1696/interface/underbar/ub_new_exp_bar.texture" ).length,
+		frame.quads.filter( q => q.texture === "/assets/images/v1696/interface/underbar/ub_new_exp_bar.texture" )
+			.length,
 		0
 	);
 });
@@ -301,7 +302,10 @@ test("v1 layouts use the legacy image root", () => {
 });
 
 test("a stem the v1.696 set shares with v1.150 reads the v1.150 file", () => {
-	assert.equal( model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ), V1150_ROOT + "interface/same.texture" );
+	assert.equal(
+		model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ),
+		V1150_ROOT + "interface/same.texture"
+	);
 	assert.equal(
 		model.resLayoutImagePath( "interface/changed.ddj", SHARED_IMAGES ),
 		"/assets/images/v1696/interface/changed.texture"

@@ -64,7 +64,9 @@ function assertStallBackgrounds( quads, origin ) {
 	const backgrounds = quads.flatMap( quad => {
 		if ( !quad.color.every( channel => channel === 1 ) ) return [];
 		if ( quad.texture === CHAT_BACKGROUND ) return [ quad ];
-		if ( quad.texture !== ICON_ROOT + "stl_slot_02.texture" && quad.texture !== ICON_ROOT + "stl_slot_05.texture" ) {
+		if (
+			quad.texture !== ICON_ROOT + "stl_slot_02.texture" && quad.texture !== ICON_ROOT + "stl_slot_05.texture"
+		) {
 			return [];
 		}
 		assert.deepEqual( quad.rect.slice( 2 ), SLOT_IMAGE_SIZE, "slot artwork retains its native extent" );

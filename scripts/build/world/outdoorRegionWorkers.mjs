@@ -45,6 +45,7 @@ export function startRegionWorkers( context, count, log = console.log ) {
 		return null;
 	}
 	const idle = [ ...workers ];
+	/** @type {Array<( worker: Worker ) => void>} */
 	const waiting = [];
 	const pending = new Map();
 	let nextId = 0;
@@ -73,6 +74,7 @@ export function startRegionWorkers( context, count, log = console.log ) {
 	}
 
 	async function generate( sector ) {
+		/** @type {Worker} */
 		const worker = idle.pop() ?? await new Promise( resolve => waiting.push( resolve ) );
 		const id = nextId++;
 		return new Promise( ( resolve, reject ) => {

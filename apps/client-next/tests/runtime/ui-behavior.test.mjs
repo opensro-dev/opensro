@@ -339,7 +339,10 @@ test("an absent slot icon draws icon_default and an absent image settles blank",
 	f.resources.step( paths, 1 );
 	assert.equal( f.resources.error(), null, "absence never blocks the interface" );
 	assert.deepEqual( f.resources.stats().failed, [] );
-	assert.equal( f.requests.at( -1 ), "https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.texture" );
+	assert.equal(
+		f.requests.at( -1 ),
+		"https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.texture"
+	);
 	assert.equal( f.requests.length, 3, "the blank image is never requested again" );
 	const image = { width: 32, height: 32 };
 	f.results.set( 3, { kind: "image", image } );
@@ -1221,7 +1224,9 @@ test("inactive UI textures evict by residency pressure and rehydrate after evict
 	}
 	assert.equal( f.resources.has( "/0.texture" ), false );
 	assert.equal( f.resources.has( "/1.texture" ), true );
-	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [ "/0.texture" ] );
+	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [
+		"/0.texture"
+	] );
 	f.resources.step( [ "/0.texture" ], 10 );
 	assert.equal( f.requests.length, 5 );
 	f.resources.dispose();
@@ -1321,7 +1326,8 @@ test("Academy Matching registers, modifies and deletes its own entry", () => {
 
 test("the player panel selects the local character and frames itself while selected", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
-	const framed = () => f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.texture" ) );
+	const framed = () =>
+		f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.texture" ) );
 	try {
 		let semantics;
 		for ( let t = 0; t < 1200; t += 100 ) semantics = f.ui.step( f.state, t ) ?? semantics;
@@ -3245,7 +3251,8 @@ test("COS bag blocks the cells past its capacity under pt_block", () => {
 		f.ui.event( { kind: "activate", id: "cos-bag" } );
 		let output = f.ui.step( state, ++now );
 		const blocked = () =>
-			f.scenes.at( -1 ).quads.filter( q => String( q.texture ).endsWith( "/interface/pet/pt_block.texture" ) ).length;
+			f.scenes.at( -1 ).quads.filter( q => String( q.texture ).endsWith( "/interface/pet/pt_block.texture" ) )
+				.length;
 		const slot = id => output.controls.find( c => c.id === id );
 		// A full first page: no cell is blocked.
 		assert.equal( slot( "cos-slot:27" )?.disabled, false );
@@ -3514,7 +3521,9 @@ test("Character and Party use native main-popup art and share drag placement wit
 		f.ui.event( { kind: "activate", id: "party-setting:1:0" } );
 		f.ui.event( { kind: "activate", id: "party-settings-cancel" } );
 		f.ui.step( f.state, 3600 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.texture" ) ) );
+		assert.ok(
+			!f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.texture" ) )
+		);
 	} finally {
 		f.dispose();
 	}
@@ -5559,7 +5568,10 @@ test("mini HP/MP and target HP animate without new packets, retain through resiz
 			"numbers reflect the packet immediately"
 		);
 		f.rawStep( { ...f.state }, 3016 );
-		assert.ok( bars( "pmi_hp.texture" )[1].rect[2] > before, "retained-world earlyout must not stop interpolation" );
+		assert.ok(
+			bars( "pmi_hp.texture" )[1].rect[2] > before,
+			"retained-world earlyout must not stop interpolation"
+		);
 		const advancing = bars( "pmi_hp.texture" )[1].rect[2];
 		f.state.width += 100;
 		f.rawStep( { ...f.state }, 3032 );

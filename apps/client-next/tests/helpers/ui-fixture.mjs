@@ -143,7 +143,9 @@ export function uiFixture(
 					// A file the tree lacks answers as the asset owner does for
 					// a path the manifest lacks: absent, never pending (#3407).
 					if ( path.endsWith( ".json" ) ) pending.set( id, { absent: true } );
-					else if ( path.endsWith( ".png" ) || path.endsWith( ".texture" ) ) pending.set( id, { path, absent: true } );
+					else if ( path.endsWith( ".png" ) || path.endsWith( ".texture" ) ) {
+						pending.set( id, { path, absent: true } );
+					}
 				}
 				return id;
 			},

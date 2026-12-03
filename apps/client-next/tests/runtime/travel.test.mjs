@@ -416,7 +416,9 @@ test("loading completion restores destination mode after initial entry, rebirth 
 		core.receive( reset, 0 );
 		const travel = drain( core ).events.find( e => e.kind === "travel" ).travel;
 		assert.equal( travel.mode, 2 );
-		assert.ok( travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.texture" ) );
+		assert.ok(
+			travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.texture" )
+		);
 		core.dispose();
 	}
 });

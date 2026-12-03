@@ -614,7 +614,8 @@ test("the LetterAlarmGuide reports the mailbox view once per lighting", () => {
 		assert.equal( fixture.ui.stats().error, null );
 	};
 	const views = () => sent.filter( c => c.kind === "gameplay" && c.command.kind === "letter-view" ).length;
-	const alarmed = () => (fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.texture" ) );
+	const alarmed = () =>
+		(fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.texture" ) );
 	const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 	try {
 		Object.assign(

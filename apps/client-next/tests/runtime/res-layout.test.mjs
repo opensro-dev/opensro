@@ -108,7 +108,11 @@ test("frame prefix: the ring's parts are the stem's own files", () => {
 	const textures = new Set( frame.quads.map( q => q.texture ) );
 	assert.ok( textures.has( IMAGES + "interface/frame/mframe_wnd_left_up.texture" ) );
 	assert.ok( textures.has( IMAGES + "interface/equipment/equip_window_mid_down.texture" ) );
-	assert.ok( ![ ...textures ].some( t => t.includes( ".texture" ) && t.indexOf( ".texture" ) !== t.length - ".texture".length ) );
+	assert.ok(
+		![ ...textures ].some( t =>
+			t.includes( ".texture" ) && t.indexOf( ".texture" ) !== t.length - ".texture".length
+		)
+	);
 });
 
 test("body: the root window lays a flat body under its ring, children do not", () => {

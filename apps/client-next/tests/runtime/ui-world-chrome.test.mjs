@@ -177,10 +177,11 @@ test("normal-tile projection covers its interior exactly without scaling source 
 });
 
 test("party popup uses native runtime positions and natural option artwork with client insets", () => {
-	const png = readPublishedAssetBytesSync(
+	const texture = readPublishedAssetBytesSync(
 		"/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.texture"
 	);
-	const size = [ png.readUInt32BE( 16 ), png.readUInt32BE( 20 ) ], p = partyProposalLayout( 1200, 900, size );
+	// The NTX header: magic, then little-endian width and height.
+	const size = [ texture.readUInt32LE( 4 ), texture.readUInt32LE( 8 ) ], p = partyProposalLayout( 1200, 900, size );
 	assert.deepEqual( p.frame, [ 450, 362, 300, 176 ] );
 	assert.deepEqual( p.background, [ 466, 402, 268, 120 ] );
 	assert.deepEqual( p.accept, [ 522, 501, 76, 24 ] );
@@ -229,7 +230,12 @@ test("frame remainders preserve native texel scale and leave the interior undraw
 		{ seed: 1506740, numRuns: 150 }
 	);
 	assert.deepEqual(
-		frameRing( [ 0, 0, 380, 420 ], frameParts().map( part => prefix + part + ".texture" ), [], [ 0, 0, 1200, 900 ] ),
+		frameRing( [ 0, 0, 380, 420 ], frameParts().map( part => prefix + part + ".texture" ), [], [
+			0,
+			0,
+			1200,
+			900
+		] ),
 		[]
 	);
 	assert.throws(

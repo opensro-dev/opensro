@@ -139,7 +139,9 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 			const atlas = await (await fetch( "/assets/fonts/native-ui-font-atlas.json" )).json(),
 				font = atlas.fonts["0"];
 			const { expandTextRuns } = await import( "/src/engine/foundation/rendering/text-run.ts" );
-			const quantity = inventoryFixture.scene.quads.find( q => q.texture.endsWith( "msgbox_quantity.texture" ) ).rect;
+			const quantity = inventoryFixture.scene.quads.find( q =>
+				q.texture.endsWith( "msgbox_quantity.texture" )
+			).rect;
 			const x = quantity[0] - 223, y = quantity[1] - 102;
 			return [ 34, 153 ].map( offset => {
 				const left = x + offset, right = left + 64;

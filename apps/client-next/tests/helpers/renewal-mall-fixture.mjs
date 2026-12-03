@@ -115,7 +115,12 @@ export function catalogueFile() {
 					"CIFButton"
 				),
 				control( "GDR_RENEWAL_ITEM_MALL_RIGHT", 111, [ 567, 46, 215, 332 ] ),
-				control( "GDR_RENEWAL_ITEM_MALL_RIGHT_BG", 112, [ 564, 42, 224, 372 ], art + "mall_charac_frame.texture" ),
+				control(
+					"GDR_RENEWAL_ITEM_MALL_RIGHT_BG",
+					112,
+					[ 564, 42, 224, 372 ],
+					art + "mall_charac_frame.texture"
+				),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_BG_WND",
 					130,
@@ -190,7 +195,12 @@ export function catalogueFile() {
 					"",
 					"UIIT_STT_SILKMALL_P_POINT"
 				),
-				control( "GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK", 204, [ 201, 68, 14, 14 ], art + "mall_silk_icon.texture" ),
+				control(
+					"GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK",
+					204,
+					[ 201, 68, 14, 14 ],
+					art + "mall_silk_icon.texture"
+				),
 				control( "GDR_ITEM_MALL_MYINFO_STA_SILK", 205, [ 201, 27, 14, 14 ], art + "mall_silk_icon.texture" ),
 				control( "GDR_ITEM_MALL_MYINFO_POINT", 206, [ 115, 50, 82, 15 ] ),
 				control( "GDR_ITEM_MALL_MYINFO_GIFT_SILK", 207, [ 115, 69, 82, 15 ] ),
@@ -218,7 +228,12 @@ export function catalogueFile() {
 			itemSlot: [
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_NAME", 801, [ 60, 9, 130, 26 ], "", "", "CIFTextBox" ),
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_SILK", 805, [ 124, 42, 51, 12 ] ),
-				control( "GDR_RENEWAL_ITEM_MALL_ITEM_SILK_STR", 806, [ 179, 40, 14, 14 ], art + "mall_silk_icon.texture" ),
+				control(
+					"GDR_RENEWAL_ITEM_MALL_ITEM_SILK_STR",
+					806,
+					[ 179, 40, 14, 14 ],
+					art + "mall_silk_icon.texture"
+				),
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_COUT", 807, [ 107, 63, 83, 12 ] ),
 				control( "GDR_RENEWAL_SHOP_SLOT_ICON", 900, [ 8, 8, 45, 45 ], "", "", "CIFSlotWithHelpForPackage" )
 			],

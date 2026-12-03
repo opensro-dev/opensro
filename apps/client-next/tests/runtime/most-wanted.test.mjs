@@ -131,7 +131,10 @@ test("the row shows the level, its effects, the bounty and the kills into the ne
 		[ 0, 0, 1, 2, 2, 3 ],
 		"the damage table mirrors the server's"
 	);
-	assert.equal( mostWantedJobIcon( 1 ), "/assets/images/Media_extracted/interface/ifcommon/com_job_merchant.texture" );
+	assert.equal(
+		mostWantedJobIcon( 1 ),
+		"/assets/images/Media_extracted/interface/ifcommon/com_job_merchant.texture"
+	);
 	assert.equal( mostWantedJobIcon( 3 ), "/assets/images/Media_extracted/interface/ifcommon/com_job_hunter.texture" );
 	assert.equal( mostWantedJobIcon( 0 ), null );
 });

@@ -776,7 +776,8 @@ test("the arena buttons show their focus face under the cursor and their press f
 	const apply = ops.find( op => op.kind === "button" && op.id === "battle-arena-apply" );
 	const base = apply.texture;
 	assert.match( base, /com_mid_button02\.texture$/ );
-	const focus = base.replace( /\.texture$/, "_focus.texture" ), press = base.replace( /\.texture$/, "_press.texture" );
+	const focus = base.replace( /\.texture$/, "_focus.texture" ),
+		press = base.replace( /\.texture$/, "_press.texture" );
 	assert.equal( battleArenaButtonTexture( apply, null, null ), base );
 	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", null ), focus );
 	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", "battle-arena-apply" ), press );
