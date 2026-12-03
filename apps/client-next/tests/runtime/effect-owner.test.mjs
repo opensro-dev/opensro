@@ -23,6 +23,14 @@ const {
 const { createExperimentalHud } = await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
 
 const PARTY = new Set( [ "Alice", "Bob" ] );
+// Every mark a visual can carry (EffectMark in effect-owner.ts).
+const MARKS = /** @type {import("../../src/engine/foundation/animation/effect-owner.ts").EffectMark[]} */ (
+	[ "hit", "buff", "trail", "particle" ]
+);
+// The owner classes another player's cast can fall in (EffectOwnerClass).
+const OTHER_OWNERS = /** @type {import("../../src/engine/foundation/animation/effect-owner.ts").EffectOwnerClass[]} */ (
+	[ "party", "other" ]
+);
 const player = name => ({ kind: "player", name });
 
 test("the local gid is self, roster names are party, other players are other", () => {
@@ -56,7 +64,7 @@ test("a visual's mark: attached is buff, flying is trail, struck stages are hit"
 
 test("every step draws the player's own and monsters' effects", () => {
 	for ( const tier of OTHER_PLAYER_EFFECTS_STEPS ) {
-		for ( const mark of [ "hit", "buff", "trail", "particle" ] ) {
+		for ( const mark of MARKS ) {
 			assert.equal( otherPlayerEffectDraws( tier, "self", mark ), true, `${tier}/self/${mark}` );
 			assert.equal( otherPlayerEffectDraws( tier, "monster", mark ), true, `${tier}/monster/${mark}` );
 		}
@@ -64,8 +72,8 @@ test("every step draws the player's own and monsters' effects", () => {
 });
 
 test("none drops party and stranger effects; simplified keeps only their marks", () => {
-	for ( const owner of [ "party", "other" ] ) {
-		for ( const mark of [ "hit", "buff", "trail", "particle" ] ) {
+	for ( const owner of OTHER_OWNERS ) {
+		for ( const mark of MARKS ) {
 			assert.equal( otherPlayerEffectDraws( "none", owner, mark ), false, `none/${owner}/${mark}` );
 			assert.equal( otherPlayerEffectDraws( "all", owner, mark ), true, `all/${owner}/${mark}` );
 		}

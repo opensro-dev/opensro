@@ -206,7 +206,7 @@ test("other players' effects follow the crowd step; own and monster casts never 
 			self: 0,
 			leader: 0,
 			options: 0,
-			members: [ { id: 1, name: "c1001" } ],
+			members: [ { id: 1, name: "c1001", model: 0, level: 0, status: 0, region: 0, x: 0, y: 0, z: 0, war: 0 } ],
 			guild: null,
 			invitation: null,
 			error: null
@@ -217,7 +217,12 @@ test("other players' effects follow the crowd step; own and monster casts never 
 	// the hit marks stay. none: only the local player's and the
 	// monster's casts draw.
 	const expected = { all: 6, simplified: 4, none: 2 };
-	for ( const [tier, count] of Object.entries( expected ) ) {
+	// The crowd steps under test (OtherPlayerEffects in effect-owner.ts).
+	const tiers = /** @type {import("../../src/engine/foundation/animation/effect-owner.ts").OtherPlayerEffects[]} */ (
+		[ "all", "simplified", "none" ]
+	);
+	for ( const tier of tiers ) {
+		const count = expected[tier];
 		const effect = effectOwner();
 		let drawn = [];
 		for ( const time of [ 0, 0.1, 0.2, 0.3 ] ) {
