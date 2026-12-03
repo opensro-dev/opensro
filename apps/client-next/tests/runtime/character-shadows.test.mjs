@@ -14,6 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 const { shadowProjection, characterShadowReceiver } = await import(
 	"../../src/engine/foundation/rendering/character-shadow.ts"
 );
@@ -95,7 +96,7 @@ test("visible character selection caps at ten, excludes effects, preserves attac
 		shadowSize: undefined,
 		attachment: { gid: 1, root: true, offset: [ 0, 0, 0 ] }
 	} );
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 		================
 		upload
@@ -112,17 +113,8 @@ test("visible character selection caps at ten, excludes effects, preserves attac
 		updateInstances( d, data ) {
 			d.instanceCount = data.length / 16;
 			return d;
-		},
-		/*
-		================
-		updateBones
-		================
-		*/
-		updateBones() {
-			return 0;
-		},
-		release() {}
-	};
+		}
+	} );
 	owner.actors( actors );
 	let draws = owner.prepare( gpu, {}, 257, undefined, false );
 	assert.equal( owner.shadowCandidates( draws, [ 0, 0, 0 ], 2 ).length, 10 );

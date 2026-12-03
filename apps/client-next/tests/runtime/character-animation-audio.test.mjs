@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -62,7 +63,7 @@ test("preview identity zero has no implicit parent and owns an isolated camera t
 	const c = createCharacters();
 	c.model( "preview", model(), [] );
 	const uploaded = [], transforms = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -74,33 +75,13 @@ upload
 		},
 		/*
 ================
-updateInstances
-================
-		*/
-		updateInstances( draw ) {
-			return draw;
-		},
-		/*
-================
-updateBones
-================
-		*/
-		updateBones() {},
-		/*
-================
 updateTransform
 ================
 		*/
 		updateTransform( draw, matrix ) {
 			transforms.push( matrix.slice() );
-		},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	c.actors( [ {
 		gid: 0,
 		model: "preview",
@@ -125,7 +106,7 @@ test("native effect rotation reaches GPU instances and invalidates an otherwise 
 	const c = createCharacters();
 	c.model( "effect", model(), [] );
 	const matrices = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -143,20 +124,8 @@ updateInstances
 		updateInstances( draw, data ) {
 			matrices.push( data.slice() );
 			return draw;
-		},
-		/*
-================
-updateBones
-================
-		*/
-		updateBones() {},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const actor = {
 		gid: -1,
 		model: "effect",
@@ -233,7 +202,7 @@ test("body volume changes radial skinning while height remains uniform and cache
 	const c = createCharacters();
 	c.model( "body", model( [ node( "Bip01 Spine" ) ] ), [] );
 	const matrices = [], bones = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -260,14 +229,8 @@ updateBones
 		*/
 		updateBones( draw, data ) {
 			bones.push( data.slice() );
-		},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const actor = {
 		gid: 1,
 		model: "body",
@@ -353,7 +316,7 @@ test("mounted rider follows animated saddle and unchanged poses issue no uploads
 	c.model( "rider", model(), [] );
 	let uploads = 0;
 	const matrices = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -381,14 +344,8 @@ updateBones
 		*/
 		updateBones() {
 			uploads++;
-		},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const actor = ( gid, model, x, mountedOn ) => ({
 		gid,
 		model,
@@ -1303,7 +1260,7 @@ test("camera alpha separates the local actor from peers, fades attachments and s
 		loop: true
 	});
 	const uploads = [], updates = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -1322,20 +1279,8 @@ updateInstances
 		updateInstances( draw, matrices, alpha ) {
 			updates.push( alpha ? [ ...alpha ] : null );
 			return draw;
-		},
-		/*
-================
-updateBones
-================
-		*/
-		updateBones() {},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	c.actors( [ actor( 1, .5 ), actor( 2, 1 ), {
 		...actor( 3, 1 ),
 		attachment: { gid: 1, bone: "root", offset: [ 0, 0, 0 ] }
@@ -1789,7 +1734,7 @@ test("production BSR emitter inherits holder alpha exactly once through the rend
 		} ]
 	} ] );
 	const c = createCharacters(), emission = createModelEmission( () => -1 ), updates = [];
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -1806,20 +1751,8 @@ updateInstances
 		updateInstances( draw, matrices, alpha ) {
 			updates.push( ...(alpha ?? []) );
 			return draw;
-		},
-		/*
-================
-updateBones
-================
-		*/
-		updateBones() {},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	c.model( "body", model(), [] );
 	for ( const alpha of [ 1, .75, .5, .25, 0 ] ) {
 		const parent = {
@@ -1888,7 +1821,7 @@ test("BSR rotation crosses the production emitter and detached renderer snapshot
 	c.actors( [ parent, child ] );
 	child.attachment.rotation[0] = 123;
 	const matrices = [],
-		gpu = {
+		gpu = geometryFake( {
 			/*
 ================
 upload
@@ -1897,21 +1830,8 @@ upload
 			upload( data ) {
 				matrices.push( data.instances.slice() );
 				return {};
-			},
-			updateInstances: d => d,
-			/*
-================
-updateBones
-================
-			*/
-			updateBones() {},
-			/*
-================
-release
-================
-			*/
-			release() {}
-		};
+			}
+		} );
 	c.prepare( gpu, {}, 257 );
 	const matrix = matrices[1];
 	assert.ok( Math.abs( matrix[0] - 1 ) < 1e-6, JSON.stringify( [ ...matrix ] ) );
@@ -1933,7 +1853,7 @@ test("renderer LOD retains the prior skeletal sample while world placement and a
 		} ] ),
 		[]
 	);
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 ================
 upload
@@ -1941,28 +1861,8 @@ upload
 		*/
 		upload() {
 			return {};
-		},
-		/*
-================
-updateInstances
-================
-		*/
-		updateInstances( draw ) {
-			return draw;
-		},
-		/*
-================
-updateBones
-================
-		*/
-		updateBones() {},
-		/*
-================
-release
-================
-		*/
-		release() {}
-	};
+		}
+	} );
 	const actor = {
 		gid: 1,
 		model: "body",

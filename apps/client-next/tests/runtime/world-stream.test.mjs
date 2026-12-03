@@ -11,6 +11,7 @@ modules the client ships, not a per-test bundle.
 */
 import "../helpers/native-source-loader.mjs";
 import { OBJECT_CULL_COMMANDS } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -203,7 +204,7 @@ function fixture( options = {} ) {
 	*/
 	function step( region, controls ) {
 		stream.step( { regionId: region, x: 0, y: 0, z: 0, angle: 0 }, controls );
-		world.prepare( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }), release() {} }, {
+		world.prepare( geometryFake( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }) } ), {
 			upload: () => ({}),
 			release() {}
 		}, 1 );
@@ -737,7 +738,7 @@ test("leaving for the dock pauses the retained scene's stream (#1975)", () => {
 	// every frame leaves it none until the whole queue drains (#1975).
 	for ( let i = 0; i < 4; i++ ) {
 		f.stream.step( null );
-		f.world.prepare( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }), release() {} }, {
+		f.world.prepare( geometryFake( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }) } ), {
 			upload: () => ({}),
 			release() {}
 		}, 1 );
