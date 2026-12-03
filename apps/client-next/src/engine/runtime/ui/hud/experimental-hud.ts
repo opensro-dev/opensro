@@ -356,6 +356,19 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 				]
 			},
 			{
+				title: "Players",
+				rows: [
+					{
+						// Port-only, not native (#3924): off is the
+						// native click, which only selects the player.
+						key: "playerMenuOnClick",
+						id: "experimental-player-menu-on-click",
+						label: "Player menu on click",
+						description: "Click a player: Whisper, Exchange, Party, Friend, Trace."
+					}
+				]
+			},
+			{
 				title: "Combat",
 				rows: [
 					{

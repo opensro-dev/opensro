@@ -7,11 +7,19 @@ The menu owns its pending selection and follows subsequent player targets.
 The UI lends its command and layout owners; the window requests its layout
 only when a player opens it.
 
+Port-only, not native (#3924): in the default interface the same menu
+opens on a stationary left click while the Experimental Player menu row
+is on, drawn from the frame's own primitives instead of the later
+client's layout, with each entry gated on the target
+(foundation/ui/player-action-menu.ts). The later interface's menu keeps
+its layout and its right click, and never reads the row.
+
 ===========================================================================
 */
 import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import {
 	resLayoutFramePrefix,
@@ -22,6 +30,15 @@ import {
 	type ResLayoutImages,
 	type ResLayoutSet
 } from "@/engine/foundation/ui/res-layout";
+import {
+	playerActionEntries,
+	playerActionMenuRect,
+	PLAYER_ACTION_MENU_HEADER_HEIGHT,
+	PLAYER_ACTION_MENU_PADDING,
+	PLAYER_ACTION_MENU_ROW_HEIGHT,
+	PLAYER_ACTION_MENU_WIDTH,
+	type PlayerActionEntry
+} from "@/engine/foundation/ui/player-action-menu";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView, HudActivation } from "./hud-view";
@@ -40,6 +57,21 @@ const BUTTONS = [
 ] as const;
 const COLOR_BYTE_MASK = 255, COLOR_BYTE_SCALE = 255;
 const COLOR_ALPHA_SHIFT = 24, COLOR_RED_SHIFT = 16, COLOR_GREEN_SHIFT = 8;
+// Every entry control's id prefix; the entry name follows it.
+const MENU_ID_PREFIX = "target-menu:";
+// The default-interface menu's plate (#3924): a dark translucent fill, as
+// the port-only windows draw their own plates (the native interface has
+// no plate for a menu it does not have).
+const PLATE_COLOR = [ 0.04, 0.04, 0.07, 0.92 ] as const;
+// The default-interface entry labels (#3924), in the foundation's entry
+// order; the later interface reads its own from its layout's text keys.
+const ON_CLICK_LABELS: Record<PlayerActionEntry, string> = {
+	whisper: "Whisper",
+	exchange: "Exchange",
+	party: "Party invite",
+	friend: "Add friend",
+	trace: "Trace"
+};
 
 /*
 ================
@@ -48,7 +80,15 @@ TargetMenuDeps
 */
 export interface TargetMenuDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	// The text owner, lent as chat-hud's is: the default-interface menu
+	// (#3924) prints its target's name through it.
+	text: {
+		quads( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
+	};
 	skin: { v1696(): boolean; text( key: string, fallback: string ): string; };
+	// Port-only, not native (#3924): the Experimental Player menu row's
+	// saved state, read per frame; the later interface never reads it.
+	onClick(): boolean;
 	layouts: {
 		request( set: ResLayoutSet, name: string, setImages?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
@@ -117,7 +157,10 @@ createTargetMenuHud
 */
 export function createTargetMenuHud( deps: TargetMenuDeps ) {
 	let state: MenuState | null = null;
-	const { authoredChrome, authoredImage, authoredText, rect } = deps.draw;
+	// The entries the default-interface draw last painted (#3924): its
+	// clicks may only send what it showed.
+	let drawn: readonly PlayerActionEntry[] = [];
+	const { authoredChrome, authoredImage, authoredText, rect, button } = deps.draw;
 
 	/*
 	================
@@ -126,6 +169,7 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 	*/
 	function open( gid: number, x: number, y: number, previousTarget: number, now: number ) {
 		state = { gid, x, y, previousTarget, pending: true, openedAt: now, name: "" };
+		drawn = [];
 	}
 
 	/*
@@ -203,16 +247,30 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 	/*
 	================
 	draw
+
+	The later interface paints its layout; the default interface, while
+	its Experimental row is on, paints the gated plate instead. Either
+	way the menu closes when neither interface offers it, when the
+	compact HUD owns the screen, or when its target stops following.
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ) {
 		if ( !state ) return;
 		// Port-only, not native (v1.696 interface, #5118): this menu does not exist in v1.150.
-		if ( !deps.skin.v1696() || view.compact || !view.worldVisible ) {
+		if ( view.compact || !view.worldVisible ) {
+			state = null;
+			return;
+		}
+		const later = deps.skin.v1696();
+		if ( !later && !deps.onClick() ) {
 			state = null;
 			return;
 		}
 		if ( !followTarget( view ) || !state ) return;
+		if ( !later ) {
+			drawOnClick( frame, view );
+			return;
+		}
 		const images = deps.images();
 		if ( !images ) return;
 		deps.layouts.request( "res-ui-v1696", "targetmenu", images );
@@ -237,11 +295,83 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 
 	/*
 	================
+	drawOnClick
+
+	The default interface's menu (#3924): the plate, the target's name and
+	one button per entry the pure gating shows for this target, and the
+	world blocked under the plate. Like the later draw, nothing is exposed
+	until the selected target has caught up with the click; a target the
+	gating refuses (it died between the click and this frame) closes it.
+	================
+	*/
+	function drawOnClick( frame: UiAuthoredFrame, view: HudView ) {
+		if ( state!.pending ) return;
+		const entity = view.next?.entities.find( row => row.gid === state!.gid );
+		if ( !entity || !view.game ) {
+			state = null;
+			return;
+		}
+		const pose = view.pose;
+		const entries = playerActionEntries( {
+			isPlayer: entity.kind === "player",
+			isSelf: entity.gid === view.game.localGid,
+			alive: entity.appearanceState?.[0] !== 2,
+			distance: pose ?
+				Math.hypot( entity.x - pose.x, entity.y - pose.y, entity.z - pose.z ) :
+				Number.POSITIVE_INFINITY,
+			inMyParty: (view.game.social?.members ?? []).some( member => member.id === entity.gid ),
+			isFriend: (view.game.friends?.rows ?? []).some( row => row.name === entity.name )
+		} );
+		if ( !entries.length ) {
+			state = null;
+			return;
+		}
+		drawn = entries;
+		const plate = playerActionMenuRect( state!.x, state!.y, entries.length, frame.w, frame.h );
+		frame.blocks.push( plate );
+		rect( frame, plate, PLATE_COLOR );
+		frame.quads.push(
+			...deps.text.quads(
+				state!.name,
+				[
+					plate[0] + PLAYER_ACTION_MENU_PADDING,
+					plate[1] + PLAYER_ACTION_MENU_PADDING,
+					PLAYER_ACTION_MENU_WIDTH - PLAYER_ACTION_MENU_PADDING * 2,
+					PLAYER_ACTION_MENU_HEADER_HEIGHT
+				],
+				plate,
+				frame.white,
+				{ hAlign: 1 }
+			)
+		);
+		entries.forEach( ( entry, i ) => {
+			button(
+				frame,
+				MENU_ID_PREFIX + entry,
+				ON_CLICK_LABELS[entry],
+				plate[0] + PLAYER_ACTION_MENU_PADDING,
+				plate[1] + PLAYER_ACTION_MENU_PADDING + PLAYER_ACTION_MENU_HEADER_HEIGHT +
+					i * PLAYER_ACTION_MENU_ROW_HEIGHT,
+				PLAYER_ACTION_MENU_WIDTH - PLAYER_ACTION_MENU_PADDING * 2
+			);
+		} );
+	}
+
+	/*
+	================
 	activate
 	================
 	*/
 	function activate( id: string ): HudActivation {
-		if ( !state || state.pending || !deps.skin.v1696() ) return ACTIVATION_NONE;
+		if ( !state || state.pending ) return ACTIVATION_NONE;
+		const later = deps.skin.v1696();
+		if ( !later && !deps.onClick() ) return ACTIVATION_NONE;
+		// The default-interface menu (#3924) sends only what its last draw
+		// showed: an entry gated out for this target has no click to send.
+		if (
+			!later && id.startsWith( MENU_ID_PREFIX ) &&
+			!drawn.includes( id.slice( MENU_ID_PREFIX.length ) as PlayerActionEntry )
+		) return ACTIVATION_NONE;
 		const name = state.name;
 		if ( id === "target-menu:whisper" ) deps.route( "whisper-name:" + name );
 		else if ( id === "target-menu:exchange" ) deps.runAction( deps.exchangeAction );

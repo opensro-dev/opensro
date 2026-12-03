@@ -3277,6 +3277,11 @@
 			"functions": [ "request", "take" ]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/target-menu-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [ "quads" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [ "has" ]
