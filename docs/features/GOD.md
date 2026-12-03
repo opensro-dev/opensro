@@ -263,7 +263,10 @@ the overlay adds only their authored assigned rules, so nothing doubles up.
 The server rolls each assigned rule once per kill: one chance for the whole batch, so a level-4 box
 drops four talismans at the rule's ratio or none. The beta drop rate's extra assigned rounds skip
 talisman rules, because extra rounds would multiply the Collection Book's rate (port-only, not
-native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01).
+native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01). Instead, while the beta
+drop rate is on, the kill's one talisman roll is three times as likely, capped at a sure drop
+(`progression.BetaTalismanFactor`, port-only, not native, beta balance): a Shipwreck 91-100 box rolls
+60% at one or two stars and always drops at three or four.
 
 ## Talismans (#4898)
 

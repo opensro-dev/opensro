@@ -672,13 +672,21 @@ func (rt *Runtime) planMonsterKillLoot(
 	prepared := rt.prepareUniqueDrops(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now})
 	uniqueRound := len(prepared)
 	unique := RollsUniqueDrops(monster.Rarity())
+	// Port-only, not native, beta balance: while the beta drop rate is on,
+	// a Forgotten World treasure box or boss rolls its talismans once at
+	// three times the authored chance; at rate 1 the roll is native.
+	talismanFactor := 1
+	if rate > 1 {
+		talismanFactor = progression.BetaTalismanFactor
+	}
 	for round := 0; round < familyRate("assigned") && len(prepared) < capacity; round++ {
 		// A build-locked copy keeps its base's assigned rows (SRO_STR_INT_UNIQUES):
 		// the native table is keyed by the shipped codename.
 		// Port-only, not native: the beta's extra rounds leave the Forgotten
-		// World's Collection Book talismans at the kill's one native roll
-		// (loot.AssignedRound).
-		for _, chosen := range loot.AssignedRound(monster.Ref.BaseCodename(), round, capacity-len(prepared), rt.DropRoll) {
+		// World's Collection Book talismans at the kill's one roll, which
+		// the beta makes talismanFactor times as likely (loot.AssignedRound).
+		pass := loot.AssignedPass{Monster: monster.Ref.BaseCodename(), Round: round, Limit: capacity - len(prepared), TalismanFactor: talismanFactor}
+		for _, chosen := range loot.AssignedRound(pass, rt.DropRoll) {
 			chosen.FromUnique = unique
 			if item, ok := rt.prepareSelectedDrop(chosen, at, snapshot.Name, now); ok {
 				prepared = append(prepared, item)

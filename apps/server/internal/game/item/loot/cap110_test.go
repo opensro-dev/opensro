@@ -102,7 +102,7 @@ func TestCap110RewardsJoinNewMonstersWithoutTouchingNative(t *testing.T) {
 	}
 	// Every roll succeeds: the boss gives its fixed material and two tokens.
 	always := func() (uint32, error) { return 0, nil }
-	got := joined.assigned("MOB_SD_TEST_BOSS", 60, false, always)
+	got := joined.assigned("MOB_SD_TEST_BOSS", 60, talismanPolicy{}, always)
 	var codes []string
 	for _, drop := range got {
 		codes = append(codes, drop.Codename)
@@ -110,7 +110,7 @@ func TestCap110RewardsJoinNewMonstersWithoutTouchingNative(t *testing.T) {
 	if len(got) != 3 || codes[0] != "ITEM_ETC_TEST_TOKEN" || codes[1] != "ITEM_ETC_TEST_TOKEN" || codes[2] != "ITEM_ETC_TEST_MATERIAL" {
 		t.Fatalf("rewards did not drop as authored: %v", codes)
 	}
-	if len(joined.assigned("MOB_SD_OTHER", 60, false, always)) != 0 {
+	if len(joined.assigned("MOB_SD_OTHER", 60, talismanPolicy{}, always)) != 0 {
 		t.Fatal("a monster without rules dropped a reward")
 	}
 }
