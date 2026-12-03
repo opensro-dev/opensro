@@ -223,6 +223,15 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						description: "Phones and tablets: less memory. After reload."
 					},
 					{
+						// Port-only, not native (#2060): read when the asset
+						// worker starts, like Compressed textures above, so
+						// the row applies from the next load.
+						key: "bc7Textures",
+						id: "experimental-bc7-textures",
+						label: "BC7 textures",
+						description: "Desktop GPUs: BC7 alpha textures. After reload."
+					},
+					{
 						// Port-only, not native (#2061): the row is live, no reload -
 						// switching it on fetches the set's own index and starts its
 						// download; off stops the download and the originals serve.

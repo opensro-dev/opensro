@@ -102,6 +102,10 @@ export function imagePackGroup( publicPath ) {
 	// Port-only re-encodings for devices without BC (textures/buildTextureVariants
 	// .mjs): their own lazy group, so a BC device never fetches them.
 	if ( lower.startsWith( "/assets/texture-variants/astc/" ) ) return "texture-variants-astc";
+	// Port-only BC7 re-encodings of the BC2 textures (#2060,
+	// textures/buildBc7TextureVariants.mjs): their own lazy group, so a
+	// device with the row off never fetches them.
+	if ( lower.startsWith( "/assets/texture-variants/bc7/" ) ) return "texture-variants-bc7";
 	if ( isV1696InterfaceAsset( lower ) ) return V1696_INTERFACE_GROUP;
 	if ( lower.startsWith( "/assets/world/outdoor/" ) ) return "outdoor-world";
 	if ( lower.startsWith( "/assets/world/" ) ) return "world-textures";

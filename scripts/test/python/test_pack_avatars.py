@@ -468,7 +468,10 @@ class PetPackTests(unittest.TestCase):
 				self.assertTrue(variant.exists("Data/res/cos/newpet.bsr"))
 				# The dog's default skill merged with its chain.
 				merged = cap110_monsters.tree_skills(variant, "")
+				# No own shard (the fortress import's call) reads the same rows.
+				unowned = cap110_monsters.tree_skills(variant, None)
 			self.assertTrue({"MSKILL_PET_DOG_BITE", "MSKILL_PET_BASE"} <= {row[3] for row in merged})
+			self.assertEqual(unowned, merged)
 
 
 if __name__ == "__main__":

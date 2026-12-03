@@ -45,7 +45,7 @@ provenance, so it cannot validate a region under any builder.
 */
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -66,7 +66,7 @@ import { publishedFile } from "./io.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE_GAME_PATH } from "./maploader/worldLayers.mjs";
 import { generatedRoot, publicRoot, rebuildRoot } from "./paths.mjs";
-import { variantStampPath } from "../shared/treeIdentity.mjs";
+import { variantContentGeneration } from "../shared/treeIdentity.mjs";
 import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 
 // The action store's home: the SQLite index, the set record inside it,
@@ -321,32 +321,16 @@ function producerGeneration( overlayRoots ) {
 ================
 overlayProducerGeneration
 
-One overlay's producer generation: the digest of its variant stamp
-("absent" for one not written). overlayProducerGeneration owns the
-record list, producerRecordDigest one record's digest-or-absence.
+One overlay's producer generation: what its variant build last laid
+(treeIdentity.mjs variantContentGeneration, the producer's content
+index), "absent" for an overlay no variant build wrote. It used to be
+the stamp's digest, which also moves with the variant code digest and
+every setting's answer: every release re-proved every region's
+identity, and the world lane keyed on the whole stamp.
 ================
 */
 function overlayProducerGeneration( root ) {
-	const records = [ variantStampPath( path.dirname( root ) ) ];
-	return records.map( producerRecordDigest ).join( "+" );
-}
-
-/*
-================
-producerRecordDigest
-
-One producer record's digest, or "absent": a producer that never
-wrote the record (a game root's own overlay has no variant stamp) binds by
-its absence, so writing it later moves the generation.
-================
-*/
-function producerRecordDigest( file ) {
-	try {
-		return sha256Hex( readFileSync( file ) );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) return "absent";
-		throw error;
-	}
+	return variantContentGeneration( path.dirname( root ) );
 }
 
 /*

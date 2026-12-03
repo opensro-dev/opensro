@@ -15,8 +15,9 @@ linked git worktree names in its .git file.
 ===========================================================================
 */
 import { GENERATED_ROOT, MAIN_CHECKOUT_ROOT, buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
-import { stateRootOf } from "../../lib/stateLayout.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { untracked } from "../graph/reads.mjs";
+import { readVariantStamp, variantStampPath } from "../shared/treeIdentity.mjs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +28,6 @@ const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 const PROBE_ARCHIVE = "Media.pk2";
 // The variant runner's record of what it was built from
 // (variant_stamp.py; its arguments.native is the native extracted tree).
-const VARIANT_STAMP = "variant-stamp.json";
 // A stamp path inside the variant's staging (variant_stamp.STAGING_PREFIX).
 const STAGING_PREFIX = "@staging/";
 
@@ -211,14 +211,29 @@ native client a variant was built from for a variant root, which holds
 only its extracted tree (variant_stamp.py records the native extracted
 tree; its parent is the client). A root with neither keeps gameRoot, and
 the first archive read names it.
+
+Untracked: what a step reads through the game tree is keyed by each
+entry's bytes in the build's tree (gameTree.mjs gameReadDigest), so a
+move to another archive root already misses wherever the bytes differ.
+Read whole, the stamp keyed every step on the variant code digest and
+every setting's answer.
 ================
 */
 export function resolveGameArchiveRoot( root ) {
-	const stamp = path.join( stateRootOf( root ), VARIANT_STAMP );
-	if ( existsSync( path.join( root, PROBE_ARCHIVE ) ) || !existsSync( stamp ) ) {
-		return root;
-	}
-	const native = JSON.parse( readFileSync( stamp, "utf8" ) ).inputs.arguments.native;
+	return untracked( () => stampedArchiveRoot( root ) );
+}
+
+/*
+================
+stampedArchiveRoot
+================
+*/
+function stampedArchiveRoot( root ) {
+	if ( existsSync( path.join( root, PROBE_ARCHIVE ) ) ) return root;
+	const stamp = readVariantStamp( root );
+	if ( stamp === null ) return root;
+	const native = stamp.inputs?.arguments?.native;
+	if ( typeof native !== "string" || !native ) throw Error( `${variantStampPath( root )} names no native client` );
 	const resolved = native.startsWith( STAGING_PREFIX ) ?
 		path.join( path.dirname( root ), native.slice( STAGING_PREFIX.length ) ) :
 		native;

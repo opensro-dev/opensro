@@ -68,8 +68,16 @@ export const SETTING_READ = "setting:";
 // child writes; graph actions key it in their code hash (store.mjs), and
 // a lane keys it here (#5431).
 export const TOOLCHAIN_READ = "toolchain:";
+// The prefix a variant build's record answer carries in every scope's
+// reads ("variant:<variant>|argument:vsro", "variant:<variant>|generation"),
+// keyed by the answer (treeIdentity.mjs variantAnswer). The records behind
+// it also hold what no reader asked: the stamp the variant code digest and
+// every setting's answer, the content index every directory's time. Read
+// whole, the stamp reran the world lane for every variant code or setting
+// move (the a7853bdfe rehearsal).
+export const VARIANT_READ = "variant:";
 // The kinds of read named by what they mean rather than by a path.
-const NAMED_READS = Object.freeze( [ GAME_READ, SETTING_READ, TOOLCHAIN_READ ] );
+const NAMED_READS = Object.freeze( [ GAME_READ, SETTING_READ, TOOLCHAIN_READ, VARIANT_READ ] );
 
 // The fs entry points that read or probe a path (first argument), and
 // those that list a directory. open is a read only when its flags are.
@@ -182,6 +190,18 @@ export function noteToolchainRead( modules ) {
 
 /*
 ================
+noteVariantRead
+
+Called by treeIdentity.mjs with one variant record question it answered
+("<variant>|argument:vsro"): a read of every enclosing scope.
+================
+*/
+export function noteVariantRead( read ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( VARIANT_READ + read );
+}
+
+/*
+================
 isNamedRead
 
 Whether a read names a meaning (a game entry, a setting, the toolchain)
@@ -209,6 +229,7 @@ export function replayReads( reads ) {
 		if ( read.startsWith( GAME_READ ) ) noteGameRead( read.slice( GAME_READ.length ) );
 		else if ( read.startsWith( SETTING_READ ) ) noteSettingRead( read.slice( SETTING_READ.length ) );
 		else if ( read.startsWith( TOOLCHAIN_READ ) ) noteToolchainRead( read.slice( TOOLCHAIN_READ.length ) );
+		else if ( read.startsWith( VARIANT_READ ) ) noteVariantRead( read.slice( VARIANT_READ.length ) );
 		else if ( read.startsWith( LISTED ) ) noteHooked( read );
 		else noteRead( read );
 	}

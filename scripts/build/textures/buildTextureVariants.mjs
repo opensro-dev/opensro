@@ -160,7 +160,7 @@ target, so a build killed mid-write leaves no torn record. A torn empty
 mask would read as an opaque source.
 ================
 */
-function writeCacheFile( target, bytes ) {
+export function writeCacheFile( target, bytes ) {
 	const temporary = `${target}.${process.pid}.tmp`;
 	writeFileSync( temporary, bytes );
 	renameSync( temporary, target );
@@ -170,7 +170,8 @@ function writeCacheFile( target, bytes ) {
 ================
 publishVariant
 
-Lays one variant into the output tree. A variant with no picking mask is
+Lays one variant into the output tree (shared with the BC7 pass,
+buildBc7TextureVariants.mjs). A variant with no picking mask is
 exactly its encoder cache file, so it becomes a hard link to that file
 (a copy where the volume refuses one) instead of a second 1 GB of the
 same bytes (#5065). Every placement goes through a temp name renamed over
@@ -178,7 +179,7 @@ the target: a linked file is never written in place, which would change
 the cache entry and the store object sharing its bytes.
 ================
 */
-async function publishVariant( target, bytes, sameBytesFile ) {
+export async function publishVariant( target, bytes, sameBytesFile ) {
 	const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
 	try {
 		if ( sameBytesFile ) await placeObject( sameBytesFile, temporary, true );

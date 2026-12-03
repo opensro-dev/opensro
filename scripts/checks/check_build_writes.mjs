@@ -93,6 +93,11 @@ const EXCEPTIONS = {
 	"scripts/build/shared/publicationLedger.mjs": {
 		writeFile: "the ledger's marker (wx) and its record by temp and rename"
 	},
+	// The BC7 encoder's TGA hand-off to texconv, in scratch (#2060).
+	"scripts/build/textures/bc7VariantEncode.mjs": { writeFile: SCRATCH },
+	"scripts/build/textures/buildBc7TextureVariants.mjs": {
+		writeFile: "--roundtrip's mirror in the folder the operator named"
+	},
 	"scripts/build/textures/buildHdTextureVariants.mjs": {
 		writeFile: "the encoder's TGA inputs in scratch, and cache entries named by their content's digest"
 	},

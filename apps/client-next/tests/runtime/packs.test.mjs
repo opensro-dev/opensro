@@ -889,7 +889,12 @@ function variantFixture() {
 test("a device served a texture variant reads the variant's bytes, and the original otherwise", async () => {
 	const signal = new AbortController().signal, url = new URL( "http://localhost/assets/world/t.texture" );
 	for (
-		const [decision, want] of [ [ "etc2", [ 7, 8, 9 ] ], [ null, [ 1, 2, 3 ] ], [ "astc", [ 1, 2, 3 ] ] ]
+		const [decision, want] of [
+			[ "etc2", [ 7, 8, 9 ] ],
+			[ null, [ 1, 2, 3 ] ],
+			[ "astc", [ 1, 2, 3 ] ],
+			[ "bc7", [ 1, 2, 3 ] ]
+		]
 	) {
 		const packs = variantFixture();
 		packs.textureVariant( Promise.resolve( decision ) );
