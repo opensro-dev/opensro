@@ -198,8 +198,7 @@ def add_temple_triggers(vsro_root, native, output, env=None):
 	if not enabled(env):
 		remove_owned(output, prior)
 		return {"enabled": False}
-	if not build_env.switch(god_import.TEMPLE_FLAG, env):
-		raise ValueError(f"{FLAG} requires {god_import.TEMPLE_FLAG}")
+	god_import.require_entry_pairing(env)
 	if not vsro_root:
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	v1696_root = later_world_import.client_root(None, build_env.V1696_ROOT_ENV, env)
