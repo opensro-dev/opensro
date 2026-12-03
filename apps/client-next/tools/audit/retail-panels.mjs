@@ -15,10 +15,8 @@ The client check runs it as verify:retail-panels.
 */
 
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { applyCifPreprocessor, loadCifDefines } from "../../../../scripts/build/shared/cifPreprocessor.mjs";
-import { clientV150ResinfoRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree, RESINFO_FOLDER } from "../../../../scripts/lib/gameTree.mjs";
 import { readPublishedAssetBytes } from "../../../../scripts/lib/publishedAsset.mjs";
 import { reportFolder, sha256, writeReport } from "./harness.mjs";
 
@@ -102,7 +100,7 @@ One retail resinfo file against its published layout.
 ================
 */
 async function auditPanel( name, defines, atlas ) {
-	const bytes = await readFile( path.join( clientV150ResinfoRoot, name ) );
+	const bytes = buildGameTree().read( `${RESINFO_FOLDER}/${name}` );
 	const text = applyCifPreprocessor( decodeResinfo( bytes ), defines );
 	const jsonBytes = await readPublishedAssetBytes( LAYOUTS + name.replace( /\.txt$/, ".json" ) );
 	const layout = JSON.parse( jsonBytes );
@@ -126,11 +124,13 @@ main
 ================
 */
 async function main() {
-	const names = (await readdir( clientV150ResinfoRoot )).filter( name => PANEL_FILES.test( name ) ).sort();
+	const names = buildGameTree().files( RESINFO_FOLDER )
+		.map( gamePath => gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 ) )
+		.filter( name => PANEL_FILES.test( name ) ).sort();
 	const fontBytes = await readPublishedAssetBytes( FONT_ATLAS );
 	const atlas = JSON.parse( fontBytes );
 	const defines = await loadCifDefines();
-	const defineBytes = await readFile( path.resolve( clientV150ResinfoRoot, "../config/define.txt" ) );
+	const defineBytes = buildGameTree().read( "Media/config/define.txt" );
 	const panels = [];
 	for ( const name of names ) panels.push( await auditPanel( name, defines, atlas ) );
 	assert.ok( panels.length > 0, "No retail panel resources discovered" );

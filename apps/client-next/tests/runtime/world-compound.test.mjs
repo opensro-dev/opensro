@@ -17,16 +17,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { parseCompound } from "../../../../scripts/build/world/objects/compound.mjs";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 
 const { createWorldDecoder } = await import(
 	sourceFileUrl( path.join( root, "src/engine/runtime/assets/worker/world/world.ts" ) ).href
 );
 
 test("installed waterfall CPD retains all five ordered BSR children and rejects damaged offsets", () => {
-	const bytes = fs.readFileSync(
-		path.join( dataExtractedRoot, "compound/particle/cj_waterfall01.cpd" )
-	);
+	const bytes = buildGameTree().read( "Data/compound/particle/cj_waterfall01.cpd" );
 	const parsed = parseCompound( bytes );
 	assert.equal( parsed.branches.length, 5 );
 	assert.equal( parsed.branches[0], "res/nature/particle/oa_ho_waterfall01_01-1.bsr" );
