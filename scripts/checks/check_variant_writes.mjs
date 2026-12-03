@@ -81,8 +81,6 @@ const EXCEPTIONS = {
 	"scripts/avatars/pack_avatars.py": { "Path.write_text": REPORT },
 	"scripts/variant/pack_content.py": { "Path.write_text": REPORT },
 	"scripts/content/area_music.py": { "Path.write_bytes": SCRATCH },
-	"scripts/vsro/import_v1696_centre_banner.py": { "Path.write_bytes": SCRATCH },
-	"scripts/vsro/import_v1696_macro_guide.py": { "Path.write_bytes": SCRATCH },
 	"scripts/vsro/import_v1696_worldmap_guide.py": { "Path.write_text": ASSET_IMPORT },
 	"scripts/vsro/import_vsro_arena_maps.py": {
 		"Path.write_text": ASSET_IMPORT,
