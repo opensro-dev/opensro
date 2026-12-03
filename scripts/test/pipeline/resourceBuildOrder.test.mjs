@@ -379,9 +379,10 @@ test("a failed early pack publication stops the families and final tree consumer
 Survival icons are authored PNG inputs, never empty placeholders.
 ================
 */
-test("the survival publisher has eight real 64px PNG source icons", () => {
+test("the survival publisher has nine real 64px PNG source icons", () => {
 	for (
 		const name of [
+			"arena-ward",
 			"damage-surge",
 			"unstoppable",
 			"unkillable",

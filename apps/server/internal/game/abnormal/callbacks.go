@@ -315,7 +315,7 @@ func damageOverTime(o Owner, slot *Slot, damage func() uint32, period uint32, le
 		return
 	}
 	slot.LastTickAt = now
-	value := slot.ScalePeriodicDamage(damage())
+	value := damage()
 	if value == 0 {
 		return
 	}
@@ -349,7 +349,7 @@ func stoneCurseTick(o Owner, slot *Slot) {
 		return
 	}
 	slot.LastTickAt = now
-	damage := slot.ScalePeriodicDamage(uint32(uint64(o.MaxHP()) * uint64(slot.Param38) / 100))
+	damage := uint32(uint64(o.MaxHP()) * uint64(slot.Param38) / 100)
 	if damage == 0 {
 		return
 	}

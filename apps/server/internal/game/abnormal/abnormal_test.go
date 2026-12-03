@@ -704,21 +704,3 @@ func TestCurseRollVectors(t *testing.T) {
 		}
 	}
 }
-
-/*
-================
-TestArenaBuildReductionOnBurnTicks
-================
-*/
-func TestArenaBuildReductionOnBurnTicks(t *testing.T) {
-	var b Block
-	o := &fakeOwner{alive: true, monster: true, block: &b, hp: 1000}
-	b.Apply(o, Record{Status: Burn, Level: 4, DurationMs: 5000, Rate24: 100, Scale20: 1, ArenaDamageReduction: 36}, 5000)
-	for _, now := range []int64{5000, 7001} {
-		o.now = now
-		b.Update(o, now)
-	}
-	if len(o.hits) != 2 || o.hits[0] != 64 || o.hits[1] != 64 {
-		t.Fatalf("EU INT burn ticks: %v", o.hits)
-	}
-}

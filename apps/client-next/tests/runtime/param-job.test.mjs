@@ -219,11 +219,11 @@ test("new arena buffs have distinct icons and correct help", () => {
 	assert.match( cells.find( c => c.label === "Fleetfoot" )?.helpText ?? "", /200%/ );
 });
 
-test("Solo Survival handicap explains each build penalty for the life of the run", () => {
+test("Solo Survival handicap explains each defensive bonus for the life of the run", () => {
 	for ( const { id, explanation } of [
 		{ id: 0x11, explanation: /European.*20%/ },
 		{ id: 0x12, explanation: /INT.*STR.*20%/ },
-		{ id: 0x13, explanation: /64% damage \(36% less\)/ }
+		{ id: 0x13, explanation: /take 36% less damage/ }
 	] ) {
 		const jobs = createParamJobs();
 		jobs.receive( frame( 0x3602, 1, 0xffffffff, 0x7f530000 | id ), 0 );

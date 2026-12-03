@@ -466,45 +466,34 @@ func (rt *Runtime) tickSookFirePit(run *sookArenaRun, c *enterworld.Character, n
 
 /*
 ================
-sookDamageBoost - apply build balance and Damage Surge before rounding and saturation.
+sookDamageBoost - saturate the wire's native damage field.
 ================
 */
 func (rt *Runtime) sookDamageBoost(division, name string, result combat.Result, now int64) combat.Result {
 	if rt.sookArena == nil {
 		return result
 	}
-	_, ok := rt.sookArena.runs.Load(simulation.WorldKey(division, name))
+	value, ok := rt.sookArena.runs.Load(simulation.WorldKey(division, name))
 	if !ok {
 		return result
 	}
-	c := rt.findCharacter(division, name)
-	run := rt.sookRun(division, c)
-	if run == nil {
-		return result
+	if run := value.(*sookArenaRun); now < run.program.DamageUntil && rt.sookRun(division, rt.findCharacter(division, name)) == run {
+		factor := uint64(max(uint32(2), min(uint32(10), run.program.DamageMultiplier)))
+		result.Damage = uint32(min(uint64(wire.MaxSkillActionDamage), uint64(result.Damage)*factor))
+		result.PhysicalDamage = uint32(min(uint64(math.MaxUint32), uint64(result.PhysicalDamage)*factor))
+		result.MagicalDamage = uint32(min(uint64(math.MaxUint32), uint64(result.MagicalDamage)*factor))
 	}
-	percent := uint64(100 - sookDamageReduction(c))
-	if now < run.program.DamageUntil {
-		percent *= uint64(max(uint32(2), min(uint32(10), run.program.DamageMultiplier)))
-	}
-	if percent == 100 {
-		return result
-	}
-	scale := func(damage, limit uint32) uint32 {
-		return uint32(min(uint64(limit), uint64(damage)*percent/100))
-	}
-	result.Damage = scale(result.Damage, wire.MaxSkillActionDamage)
-	result.PhysicalDamage = scale(result.PhysicalDamage, math.MaxUint32)
-	result.MagicalDamage = scale(result.MagicalDamage, math.MaxUint32)
 	return result
 }
 
 /*
 ================
-sookDamageReduction
+sookIncomingDamage
 ================
 */
-func sookDamageReduction(c *enterworld.Character) uint8 {
-	return [...]uint8{0, 20, 20, 36}[sookHandicap(c)]
+func sookIncomingDamage(c *enterworld.Character, damage uint32) uint32 {
+	percent := [...]uint64{100, 80, 80, 64}[sookHandicap(c)]
+	return uint32(uint64(damage) * percent / 100)
 }
 
 func sookHandicap(c *enterworld.Character) uint8 {

@@ -942,13 +942,26 @@ func TestSookBuildDamage(t *testing.T) {
 			t.Fatalf("outside arena: %+v", got)
 		}
 		rt.enterSookArena(testDivision, c)
+		hp := int64(100)
+		c.CurrentHP = &hp
+		owner := rt.newPlayerAbnormalOwner(testDivision, c, now)
+		impact := rt.strikePlayerInDoor(playerStrike{division: testDivision, victim: c, owner: owner, now: now, formulas: []combat.Result{{Damage: 100}}})
+		if impact.impacts[0].Damage != tc.want || *c.CurrentHP != 100-int64(tc.want) {
+			t.Fatalf("direct damage: want %d, got %+v HP %d", tc.want, impact.impacts, *c.CurrentHP)
+		}
+		hp = 100
+		c.CurrentHP = &hp
+		owner.Hit(999, false, 100, 0, abnormal.Poison)
+		if *c.CurrentHP != 100-int64(tc.want) {
+			t.Fatalf("periodic damage: want %d, HP %d", tc.want, *c.CurrentHP)
+		}
 		for _, surge := range []uint32{1, 2} {
 			if surge > 1 {
 				run := rt.sookRun(testDivision, c)
 				run.program.DamageUntil, run.program.DamageMultiplier = now+1000, surge
 			}
 			got := rt.sookDamageBoost(testDivision, c.Name, hit, now)
-			factor := tc.want * surge
+			factor := 100 * surge
 			if got.Damage != 101*factor/100 || got.PhysicalDamage != 50*factor/100 || got.MagicalDamage != 51*factor/100 {
 				t.Fatalf("%s INT %d surge %d: %+v", tc.model, tc.intellect, surge, got)
 			}

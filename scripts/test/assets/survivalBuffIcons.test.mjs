@@ -14,6 +14,7 @@ test("each survival buff has original 64px artwork", () => {
 	const hashes = new Set();
 	for (
 		const name of [
+			"arena-ward",
 			"damage-surge",
 			"unstoppable",
 			"unkillable",
@@ -31,5 +32,5 @@ test("each survival buff has original 64px artwork", () => {
 		assert.ok( bytes.length < 20000 );
 		hashes.add( createHash( "sha256" ).update( bytes ).digest( "hex" ) );
 	}
-	assert.equal( hashes.size, 8 );
+	assert.equal( hashes.size, 9 );
 });
