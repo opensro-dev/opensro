@@ -77,10 +77,12 @@ import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
 import { exists, publishedFile, retireRawJson, writeCompactJson, writeJson } from "./io.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
-import { readJmxMapObjectInfo, readJmxMapTileCatalog } from "./jmx/index.mjs";
+import { parseJmxMapObjectInfo, parseJmxMapTileCatalog } from "./jmx/index.mjs";
+import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildJmxWorldRegionBundle } from "./maploader/buildMapLoaderRegionBundle.mjs";
 import { holdKeptToItsCode, proveMade } from "./outdoorRegenerationProof.mjs";
-import { extractedRoot, gameRoot, normalizeRegionId, publicRoot, toHex16 } from "./paths.mjs";
+import { normalizeRegionId, publicRoot, toHex16 } from "./paths.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 
 export const OUTDOOR_WORLD_SOURCE_NAME = "mission-outdoor-global";
 export const OUTDOOR_WORLD_INDEX_PUBLIC_PATH = "/assets/world/outdoor/world-regions.json";
@@ -102,6 +104,13 @@ export { outdoorObjectIndexMatchesDefinitions } from "./outdoorSharedStores.mjs"
 // An outdoor bundle carries its own sector's terrain alone: neighbours
 // stream as their own bundles (a title scene bakes a margin in).
 const OUTDOOR_TERRAIN_SECTOR_MARGIN = 0;
+// The catalogues every region resolves through, as game paths in the
+// tree the build reads.
+const OBJECT_INFO_GAME_PATH = "Map/object.ifo";
+const TILE_CATALOG_GAME_PATH = "Map/tile2d.ifo";
+// The availability bitmap of the world's sectors, as a game path; its
+// format constants sit with parseMapInfoAvailability below.
+const MAP_INFO_GAME_PATH = "Data/navmesh/mapinfo.mfo";
 // How many kept regions a build regenerates to hold the byte code's seed
 // list to its claim (assertKeptRegionsRegenerate): spread over the map,
 // about a tenth of a second each.
@@ -160,8 +169,6 @@ export async function generateOutdoorRegionBundle( sector, context ) {
 		sectorX: sector.sectorX,
 		sectorY: sector.sectorY,
 		terrainSectorMargin: OUTDOOR_TERRAIN_SECTOR_MARGIN,
-		extractedRoot: context.extractedRoot,
-		gameRoot: context.gameRoot,
 		objectInfo: context.objectInfo,
 		tileCatalog: context.tileCatalog,
 		objectResources: context.collisionResources,
@@ -257,11 +264,11 @@ Publish and validate migrated dependencies before changing the persisted
 bundle. A failed texture publish leaves its previous references usable.
 ================
 */
-export async function refreshCachedTerrainTileBundle( outputPath, sourceExtractedRoot ) {
+export async function refreshCachedTerrainTileBundle( outputPath ) {
 	const bundle = JSON.parse( await readFile( outputPath, "utf8" ) );
-	const migrated = await migrateCachedTerrainTileReferences( bundle, sourceExtractedRoot );
+	const migrated = await migrateCachedTerrainTileReferences( bundle );
 	const tiles = bundleTerrainTiles( bundle );
-	await copyReferencedTerrainTileImages( tiles, sourceExtractedRoot );
+	await copyReferencedTerrainTileImages( tiles );
 	if ( migrated ) await writeCompactJson( outputPath, bundle );
 	return tiles;
 }
@@ -277,26 +284,25 @@ discoverOutdoorWorldSectors
  * and MapLoader_CanLoadTerrainNvmRegion (CMapLoader_TerrainNavMeshExists). Every enabled bit must
  * have the complete MAPM/MAPT/MAPO2/JMXVNVM data plane.
  */
-export async function discoverOutdoorWorldSectors( options = {} ) {
-	const sourceExtractedRoot = options.extractedRoot ?? extractedRoot;
-	const mapRoot = path.join( sourceExtractedRoot, "Map_extracted" );
-	const navmeshRoot = path.join( sourceExtractedRoot, "Data_extracted", "navmesh" );
-	const mapInfoPath = path.join( navmeshRoot, "mapinfo.mfo" );
-	const mapInfo = await readFile( mapInfoPath );
-	const availability = parseMapInfoAvailability( mapInfo, mapInfoPath );
+export async function discoverOutdoorWorldSectors() {
+	const tree = buildGameTree();
+	const mapInfo = tree.read( MAP_INFO_GAME_PATH );
+	const availability = parseMapInfoAvailability( mapInfo, MAP_INFO_GAME_PATH );
 	const sectors = [];
 
 	for ( const regionId of availability.regionIds ) {
 		const sectorX = regionId & 0xff;
 		const sectorY = (regionId >> 8) & 0xff;
-		const basePath = path.join( mapRoot, String( sectorY ), String( sectorX ) );
-		const nvmPath = path.join( navmeshRoot, `nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm` );
+		// A sector's files as game paths: the base every consumer
+		// extends (.m/.t/.o2), and its navmesh beside them.
+		const basePath = `Map/${sectorY}/${sectorX}`;
+		const nvmPath = `Data/navmesh/nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm`;
 		const requiredPaths = [ `${basePath}.m`, `${basePath}.t`, `${basePath}.o2`, nvmPath ];
-		const present = await Promise.all( requiredPaths.map( ( filePath ) => exists( filePath ) ) );
-		const missing = requiredPaths.filter( ( _filePath, index ) => !present[index] );
+		const present = await Promise.all( requiredPaths.map( ( gamePath ) => tree.exists( gamePath ) ) );
+		const missing = requiredPaths.filter( ( _gamePath, index ) => !present[index] );
 		if ( missing.length > 0 ) {
 			throw new Error(
-				`Native mapinfo enables ${toHex16( regionId )}, but its extracted data plane is incomplete: ` +
+				`Native mapinfo enables ${toHex16( regionId )}, but its game data plane is incomplete: ` +
 					missing.join( ", " )
 			);
 		}
@@ -396,7 +402,7 @@ export async function loadOutdoorWorldRegionResourceGroup( options = {} ) {
 	// shared stores and every region record are read as one consistent
 	// generation, never mid-build.
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		() => loadOutdoorWorldRegionResourceGroupUnlocked( options )
 	);
 }
@@ -429,10 +435,9 @@ async function loadOutdoorWorldRegionResourceGroupUnlocked( options ) {
 		);
 	}
 	if ( !options.allowDevOnDemand ) {
-		// extractedRoot and sectors default to the variant's; a test hands in
-		// its own fixture tree, as findStaleOutdoorRegions takes them.
-		const sectors = options.sectors ??
-			(await discoverOutdoorWorldSectors( { extractedRoot: options.extractedRoot } ));
+		// Sectors default to the game tree's; a test hands in its own
+		// set, as findStaleOutdoorRegions takes them.
+		const sectors = options.sectors ?? (await discoverOutdoorWorldSectors());
 		// The same gates the publisher applies: the index must describe
 		// exactly this sector set, and the shared stores it resolves
 		// through must be current under this builder.
@@ -442,11 +447,9 @@ async function loadOutdoorWorldRegionResourceGroupUnlocked( options ) {
 			jobs: normalizeJobs( options.jobs ),
 			publicRoot: options.publicRoot,
 			recordsRoot: options.recordsRoot,
-			extractedRoot: options.extractedRoot,
 			builderHash: options.builderHash
 		} );
 		const stale = await findStaleOutdoorRegions( {
-			extractedRoot: options.extractedRoot,
 			sectors,
 			jobs: normalizeJobs( options.jobs ),
 			publicRoot: options.publicRoot,
@@ -480,7 +483,7 @@ publishOutdoorWorldRegionRouting
  */
 export async function publishOutdoorWorldRegionRouting( options = {} ) {
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		() => publishOutdoorWorldRegionRoutingUnlocked( options )
 	);
 }
@@ -490,8 +493,7 @@ async function publishOutdoorWorldRegionRoutingUnlocked( options ) {
 	// The default index path follows the caller's public root: a custom
 	// root must not publish its routing into the default tree.
 	const indexPath = options.indexPath ?? publicPathToFile( OUTDOOR_WORLD_INDEX_PUBLIC_PATH, outputPublicRoot );
-	const sectors = options.sectors ??
-		(await discoverOutdoorWorldSectors( { extractedRoot: options.extractedRoot ?? extractedRoot } ));
+	const sectors = options.sectors ?? (await discoverOutdoorWorldSectors());
 	const descriptor = options.descriptor ?? buildOutdoorWorldRegionIndexDescriptor( sectors );
 	if ( !options.allowMissingBundles ) {
 		// Production publication is certified, not assumed: the
@@ -562,7 +564,7 @@ async function publishOutdoorWorldRegionRoutingUnlocked( options ) {
 // ============================================================================
 //
 // One region of a run. run is the build's shared state for its selected
-// sectors: { options, recordsRoot, builderHash, force, sourceExtractedRoot,
+// sectors: { options, recordsRoot, builderHash, force,
 // outputPublicRoot, sharedContext, regionContext, referenceDigestCache,
 // records, getRecord, runSignatures, currentSectors, keptSectors, counts,
 // total }. region is one sector's identity in it (regionIdentity).
@@ -662,7 +664,7 @@ in this run hashed while corrupt or missing.
 ================
 */
 async function refreshTileImages( tiles, run ) {
-	await copyReferencedTerrainTileImages( tiles, run.sourceExtractedRoot );
+	await copyReferencedTerrainTileImages( tiles );
 	invalidateReferencedDigests(
 		run.referenceDigestCache,
 		run.outputPublicRoot,
@@ -716,7 +718,7 @@ async function whyNotKept( region, run ) {
 	}
 	if ( record.inputDigest !== region.inputDigest ) return changedInput( record, region );
 	if ( !(await regionOutputStands( record, outputPath )) ) return "its bundle is missing or changed";
-	const tilesStand = record.tiles && (await terrainTileReferencesCurrent( record.tiles, run.sourceExtractedRoot ));
+	const tilesStand = record.tiles && (await terrainTileReferencesCurrent( record.tiles ));
 	if ( !tilesStand ) return "its terrain tiles changed";
 	if ( !(await regionReferencesStand( record, run.outputPublicRoot, run.referenceDigestCache )) ) {
 		return "a file it references is missing or changed";
@@ -781,7 +783,7 @@ async function restoreRegion( sector, region, run ) {
 		{ commit: false, signature: region.signature }
 	);
 	const tilesCurrent = restored && restored.tiles &&
-		(await terrainTileReferencesCurrent( restored.tiles, run.sourceExtractedRoot ));
+		(await terrainTileReferencesCurrent( restored.tiles ));
 	if ( !tilesCurrent ) return null;
 	await refreshTileImages( restored.tiles, run );
 	if ( !(await regionReferencesStand( restored, run.outputPublicRoot, run.referenceDigestCache )) ) return null;
@@ -877,12 +879,12 @@ buildOutdoorWorldRegionResources
 ================
 */
 export async function buildOutdoorWorldRegionResources( options = {} ) {
-	// The lock covers the extraction root the build reads: the
-	// input generation established from it (sector usage, shared
+	// The lock covers the game tree's overlays the build reads: the
+	// input generation established from them (sector usage, shared
 	// context) is immutable while this action owns it, which is
 	// what lets those identities flow to the publication gate.
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		async () => {
 			// The digest cache belongs to the default tree's build state; a
 			// custom records root (a test's temp tree) hashes every file.
@@ -897,10 +899,8 @@ export async function buildOutdoorWorldRegionResources( options = {} ) {
 }
 
 async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
-	const sourceExtractedRoot = options.extractedRoot ?? extractedRoot;
-	const sourceGameRoot = options.gameRoot ?? gameRoot;
 	const jobs = normalizeJobs( options.jobs );
-	const sectors = options.sectors ?? (await discoverOutdoorWorldSectors( { extractedRoot: sourceExtractedRoot } ));
+	const sectors = options.sectors ?? (await discoverOutdoorWorldSectors());
 	const descriptor = buildOutdoorWorldRegionIndexDescriptor( sectors );
 	const selectedSectors = selectRequestedSectors( sectors, options.regionIds );
 
@@ -923,7 +923,7 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	// different code threw away every region's reuse (#4337); the stamp
 	// now only vouches for the shared stores, and it is written after a
 	// successful build, never deleted before one.
-	const builderHash = await outdoorBuilderHash( sourceExtractedRoot );
+	const builderHash = await outdoorBuilderHash();
 	// No builder stamp survives here: the shared stores keep their own
 	// transactional records (builder + precise dependency digest +
 	// fingerprinted outputs), so an incompatible output replacement
@@ -934,26 +934,31 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
 
 	const outputPublicRoot = options.publicRoot ?? publicRoot;
-	const mapRoot = path.join( sourceExtractedRoot, "Map_extracted" );
+	const tree = buildGameTree();
+	// The two catalogues resolve first: a catalogue that does not
+	// parse fails before any store build starts.
+	const objectInfo = parseJmxMapObjectInfo(
+		decodeJmxText( tree.read( OBJECT_INFO_GAME_PATH ) ),
+		OBJECT_INFO_GAME_PATH
+	);
+	const tileCatalog = parseJmxMapTileCatalog(
+		decodeJmxText( tree.read( TILE_CATALOG_GAME_PATH ) ),
+		TILE_CATALOG_GAME_PATH
+	);
 	// settleAll, not Promise.all: on failure every started store build
 	// drains before the publication lock can be released - no writer
 	// continues unguarded after it.
 	const phases = phaseClock();
-	const [objectInfo, tileCatalog, sharedRender, sharedObjects] = await settleAll( [
-		readJmxMapObjectInfo( path.join( mapRoot, "object.ifo" ) ),
-		readJmxMapTileCatalog( path.join( mapRoot, "tile2d.ifo" ) ),
+	const [sharedRender, sharedObjects] = await settleAll( [
 		buildOutdoorSharedRenderResources( {
 			force: forceShared,
 			publicRoot: outputPublicRoot,
 			recordsRoot: options.recordsRoot,
 			builderHash,
-			programHash: options.programHash,
-			extractedRoot: sourceExtractedRoot
+			programHash: options.programHash
 		} ),
 		buildOutdoorSharedObjectResources( {
 			sectors,
-			extractedRoot: sourceExtractedRoot,
-			gameRoot: sourceGameRoot,
 			jobs,
 			recordsRoot: options.recordsRoot,
 			builderHash,
@@ -995,7 +1000,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	// in through o2HashById. No .o2 is read twice in one build.
 	const sharedContext = await prepareRegionSharedContext(
 		recordsRoot,
-		sourceExtractedRoot,
 		outputPublicRoot,
 		sectors,
 		builderHash,
@@ -1018,8 +1022,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 	// What every region of this run is generated from besides its own
 	// files, and the sectors whose bundles were kept instead of generated.
 	const regionContext = {
-		extractedRoot: sourceExtractedRoot,
-		gameRoot: sourceGameRoot,
 		objectInfo,
 		tileCatalog,
 		collisionResources: sharedObjects.collisionResources,
@@ -1032,7 +1034,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		recordsRoot,
 		builderHash,
 		force,
-		sourceExtractedRoot,
 		outputPublicRoot,
 		sharedContext,
 		regionContext,
@@ -1106,7 +1107,6 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 			indexPath: options.indexPath,
 			publicRoot: outputPublicRoot,
 			recordsRoot,
-			extractedRoot: sourceExtractedRoot,
 			builderHash,
 			updateCatalog: options.updateCatalog,
 			verifyRecords: { recordsRoot, builderHash },

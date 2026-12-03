@@ -20,7 +20,6 @@ import {
 	buildOutdoorWorldRegionResources
 } from "./world/buildOutdoorWorldRegionResources.mjs";
 import { outdoorBuildReport, parseOutdoorArguments, runOutdoorBuild } from "./world/outdoorBuildRun.mjs";
-import { runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { beginPublication, commitPublication } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { assertClientInputs } from "./shared/clientInputs.mjs";
@@ -45,7 +44,6 @@ Without --region, all valid MAPM+MAPT+MAPO2+JMXVNVM sectors are emitted. The
 global index is published only when every discovered bundle exists.`;
 // The run's steps as this process provides them.
 const STEPS = Object.freeze( {
-	convertImages: runConvertImages,
 	build: buildOutdoorWorldRegionResources,
 	beginPublication,
 	commitPublication

@@ -21,7 +21,7 @@ the source revision, and the archive. Every phase says what it cost.
 */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -29,7 +29,6 @@ import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { VARIANT_MANIFEST, contentImportsIn } from "../../lib/expandedBuild.mjs";
 import {
-	dataExtractedRoot,
 	extractedRoot,
 	gameRoot,
 	normalizeRegionId,
@@ -39,12 +38,13 @@ import {
 	serverGameDataRoot
 } from "../world/paths.mjs";
 import { buildStructureZoneProjection, portOnlyObjectStringFiles } from "./structureZones.mjs";
-import { buildAINavProjection } from "./aiNavProjection.mjs";
+import { buildAINavProjection, NAVMESH_FOLDER } from "./aiNavProjection.mjs";
 import { buildServerGameDataArchive } from "./serverGameDataArchive.mjs";
 import { completeItemTextProjection, completeItemReferenceProjection } from "../shared/itemTextCompletions.mjs";
 import { completeEnglishTextProjection, ENGLISH_COMPLETION_FILES } from "../shared/englishCompletions.mjs";
-import { assertItemNameCoverage } from "../shared/itemNameCoverage.mjs";
-import { readLocalizedTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { assertItemNameCoverage, folderItemDataRows } from "../shared/itemNameCoverage.mjs";
+import { listGameTextDataShards, readLocalizedTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { buildObjectNavProjection, hasObjectNavPayload } from "./objectNavProjection.mjs";
 import { readJson, worldAuthorityPath, writeJson } from "./projectionFiles.mjs";
@@ -65,13 +65,12 @@ const GAME_VERSION = "1.150";
 const PROJECTION = "server";
 const PROTOCOL_VERSION = 2;
 const WORLD_PUBLIC_ROOT = path.join( publicRoot, "assets", "world" );
-// CObjectStringIfo_Load (98C7F0) reads this Data.pk2 file.
-const OBJECT_STRING_FILE = path.join( dataExtractedRoot, "navmesh", "objectstring.ifo" );
-// Port-only, not native: the later fortresses' placements
-// (structureZones.portOnlyObjectStringFiles), merged when they exist.
-const OBJECT_STRING_ROOT = path.join( dataExtractedRoot, "navmesh" );
-// The dungeon route tables (aiNavProjection.mjs) sit beside objectstring.ifo.
-const AINAV_SOURCE_ROOT = path.join( dataExtractedRoot, "navmesh" );
+// CObjectStringIfo_Load (98C7F0) reads this Data.pk2 file. The port-only
+// fortress placements (structureZones.portOnlyObjectStringFiles, not native)
+// and the dungeon route tables (aiNavProjection.mjs) sit beside it.
+const OBJECT_STRING_FILE = `${NAVMESH_FOLDER}/objectstring.ifo`;
+// A textdata table the projection copies.
+const TEXTDATA_TABLE = /\.txt$/i;
 // Read by apps/server/internal/game/world/alexandria (OverlayFile).
 const ALEXANDRIA_OVERLAY_FILE = path.join( "textdata", "alexandria-overlay.json" );
 // Written by scripts/vsro/import_vsro_optional_teleport.py; read by
@@ -186,21 +185,16 @@ key (projectionMemo.mjs), so it reads nothing but its inputs.
 ================
 */
 export async function projectServerTree( bundleRoot, options, timed ) {
-	const textdataRoot = path.resolve( options.textdataRoot ?? retailTextdataRoot );
 	const worldPublicRoot = path.resolve( options.worldPublicRoot ?? WORLD_PUBLIC_ROOT );
-	await timed( "textdata", () => copyTextdataProjection( bundleRoot, textdataRoot ) );
-	await timed( "overlays", () => buildOverlayProjections( bundleRoot, textdataRoot, options ) );
-	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot, textdataRoot ) );
+	await timed( "textdata", () => copyTextdataProjection( bundleRoot ) );
+	await timed( "overlays", () => buildOverlayProjections( bundleRoot, options ) );
+	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot ) );
 	await timed( "areas", () => buildAreaProjection( bundleRoot, worldPublicRoot ) );
 	const regionsById = await timed( "movement", () => buildMovementProjection( bundleRoot, worldPublicRoot ) );
 	await timed( "populationCoherence", () => assertPopulationMovementCoherence( bundleRoot, regionsById ) );
-	const aiNavRoot = options.aiNavSourceRoot ?? AINAV_SOURCE_ROOT;
-	await timed( "aiNav", () => buildAINavProjection( bundleRoot, aiNavRoot ) );
-	const portOnly = options.objectStringPortOnlyFiles ?? await portOnlyObjectStringFiles( OBJECT_STRING_ROOT );
-	await timed(
-		"structureZones",
-		() => buildStructureZoneProjection( bundleRoot, options.objectStringFile ?? OBJECT_STRING_FILE, portOnly )
-	);
+	await timed( "aiNav", () => buildAINavProjection( bundleRoot ) );
+	const portOnly = await portOnlyObjectStringFiles( NAVMESH_FOLDER );
+	await timed( "structureZones", () => buildStructureZoneProjection( bundleRoot, OBJECT_STRING_FILE, portOnly ) );
 }
 
 /*
@@ -268,13 +262,13 @@ optional teleports and the Forgotten World's triggers. Each adds nothing
 on a native game root.
 ================
 */
-async function buildOverlayProjections( bundleRoot, textdataRoot, options ) {
+async function buildOverlayProjections( bundleRoot, options ) {
 	await buildAlexandriaOverlayProjection(
 		bundleRoot,
 		options.variantManifest ?? path.join( gameRoot, VARIANT_MANIFEST )
 	);
 	await buildOptionalTeleportProjection( bundleRoot, options.optionalTeleportSource ?? OPTIONAL_TELEPORT_SOURCE );
-	await buildTempleProjection( bundleRoot, textdataRoot );
+	await buildTempleProjection( bundleRoot );
 }
 
 /*
@@ -287,8 +281,8 @@ browser roster: GLB paths, dress meshes, and weapon meshes are client-owned
 presentation, while refObjId/codename identity is shared game authority.
 ================
 */
-export async function buildCharacterAuthorityProjection( bundleRoot, textdataRoot ) {
-	const rows = loadCharacterDataRows( textdataRoot, {
+export async function buildCharacterAuthorityProjection( bundleRoot ) {
+	const rows = loadCharacterDataRows( TEXTDATA_FOLDER, {
 		codenamePattern: /^CHAR_(?:CH|EU)_(?:MAN|WOMAN)_/
 	} );
 	const models = [];
@@ -340,23 +334,21 @@ export async function buildCharacterAuthorityProjection( bundleRoot, textdataRoo
 copyTextdataProjection
 ================
 */
-async function copyTextdataProjection( bundleRoot, sourceRoot ) {
-	const entries = await readdir( sourceRoot, { withFileTypes: true } );
-	const sourceFiles = entries
-		.filter( ( entry ) => entry.isFile() && entry.name.toLowerCase().endsWith( ".txt" ) )
-		.sort( ( left, right ) => compareText( left.name, right.name ) );
-	if ( sourceFiles.length === 0 ) {
-		throw new Error( `No textdata files found under ${sourceRoot}` );
+async function copyTextdataProjection( bundleRoot ) {
+	const tree = buildGameTree();
+	const sourceNames = listGameTextDataShards( TEXTDATA_FOLDER, TEXTDATA_TABLE ).sort( compareText );
+	if ( sourceNames.length === 0 ) {
+		throw new Error( `No textdata files found under ${TEXTDATA_FOLDER}` );
 	}
 	const targetRoot = path.join( bundleRoot, "textdata" );
 	await mkdir( targetRoot, { recursive: true } );
-	for ( const entry of sourceFiles ) {
-		const source = path.join( sourceRoot, entry.name ), target = path.join( targetRoot, entry.name.toLowerCase() );
-		const name = entry.name.toLowerCase();
+	for ( const sourceName of sourceNames ) {
+		const bytes = tree.read( `${TEXTDATA_FOLDER}/${sourceName}` );
+		const name = sourceName.toLowerCase();
+		const target = path.join( targetRoot, name );
 		if ( ENGLISH_COMPLETION_FILES.includes( name ) ) {
 			// Same English policy as the client catalogs: item names first, then the
 			// authored completions for every other untranslated row.
-			const bytes = await readFile( source );
 			await writeFile(
 				target,
 				completeEnglishTextProjection(
@@ -364,14 +356,14 @@ async function copyTextdataProjection( bundleRoot, sourceRoot ) {
 					name === "textdataname.txt" ? completeItemTextProjection( bytes ) : bytes
 				)
 			);
-		} else if ( /^itemdata.*\.txt$/i.test( entry.name ) ) {
-			await writeFile( target, completeItemReferenceProjection( await readFile( source ) ) );
+		} else if ( /^itemdata.*\.txt$/i.test( name ) ) {
+			await writeFile( target, completeItemReferenceProjection( bytes ) );
 		} else {
-			await copyFile( source, target );
+			await writeFile( target, bytes );
 		}
 	}
 	assertItemNameCoverage(
-		targetRoot,
+		folderItemDataRows( targetRoot ),
 		Object.fromEntries(
 			readLocalizedTextDataRowsSync( path.join( targetRoot, "textdataname.txt" ) ).map(
 				row => [ row[1], row[8] ]
@@ -445,26 +437,22 @@ a broken build and is refused. A game root without the import gains no
 file, so its manifest stays byte-identical.
 ================
 */
-export async function buildTempleProjection( bundleRoot, textdataRoot ) {
-	const present = [];
-	for ( const name of TEMPLE_STAGED_FILES ) {
-		if ( await isRegularFile( path.join( textdataRoot, name ) ) ) {
-			present.push( name );
-		}
-	}
+export async function buildTempleProjection( bundleRoot ) {
+	const tree = buildGameTree();
+	const present = TEMPLE_STAGED_FILES.filter( name => tree.exists( `${TEXTDATA_FOLDER}/${name}` ) );
 	if ( present.length === 0 ) {
 		return;
 	}
 	if ( present.length !== TEMPLE_STAGED_FILES.length ) {
 		throw new Error(
-			`Forgotten World textdata under ${textdataRoot} has ${present.join( ", " )} but not ` +
+			`Forgotten World textdata under ${TEXTDATA_FOLDER} has ${present.join( ", " )} but not ` +
 				TEMPLE_STAGED_FILES.filter( ( name ) => !present.includes( name ) ).join( ", " )
 		);
 	}
 	const targetRoot = path.join( bundleRoot, "textdata" );
 	await mkdir( targetRoot, { recursive: true } );
 	for ( const name of TEMPLE_STAGED_FILES ) {
-		await copyFile( path.join( textdataRoot, name ), path.join( targetRoot, name ) );
+		await writeFile( path.join( targetRoot, name ), tree.read( `${TEXTDATA_FOLDER}/${name}` ) );
 	}
 }
 
@@ -611,7 +599,7 @@ async function buildMovementProjection( bundleRoot, worldRoot ) {
 assertPopulationMovementCoherence
 
 The textdata and the movement authority reach this builder through
-independent roots (textdataRoot, worldPublicRoot), so a bundle can carry the
+independent sources (the game textdata, worldPublicRoot), so a bundle can carry the
 Alexandria population (cap110-monsters.txt) over a native-only region
 catalog. Every such nest then loads and is admitted, but its spawn region
 never resolves a surface: the server retries the spawn forever, silently,
@@ -937,7 +925,6 @@ function parseArgs( argv ) {
 		dataVersion,
 		sourceRevision,
 		archive: archive !== "off",
-		textdataRoot: path.resolve( values.get( "textdata-root" ) ?? retailTextdataRoot ),
 		worldPublicRoot: path.resolve( values.get( "world-public-root" ) ?? WORLD_PUBLIC_ROOT )
 	};
 }
@@ -978,7 +965,6 @@ function usage() {
 	return new Error(
 		"Usage: node scripts/build/server/buildServerGameDataBundle.mjs " +
 			"--output <directory> --data-version <version> [--source-revision <revision>] " +
-			"[--textdata-root <directory>] " +
 			"[--world-public-root <directory>] [--archive <on|off>]"
 	);
 }

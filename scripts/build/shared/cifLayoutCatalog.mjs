@@ -1,5 +1,9 @@
-import { readdir } from "node:fs/promises";
+import { RESINFO_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards } from "./textDataIo.mjs";
 import { compareText } from "./textOrder.mjs";
+
+// A resinfo layout file.
+const LAYOUT_FILE = /\.txt$/i;
 
 /**
  * Every shipped resinfo file is a runtime-addressable native resource. The
@@ -8,8 +12,7 @@ import { compareText } from "./textOrder.mjs";
  * directory instead, deterministically, so publication and catalog ownership
  * cannot drift apart.
  */
-export async function discoverCifLayouts( resinfoDir ) {
-	return (await readdir( resinfoDir ))
-		.filter( ( fileName ) => fileName.toLowerCase().endsWith( ".txt" ) )
+export async function discoverCifLayouts( folder = RESINFO_FOLDER ) {
+	return listGameTextDataShards( folder, LAYOUT_FILE )
 		.sort( ( left, right ) => compareText( left, right ) );
 }

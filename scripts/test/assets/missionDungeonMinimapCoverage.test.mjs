@@ -19,38 +19,26 @@ because the build dropped it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
 import {
 	buildMissionDungeonMinimapManifest,
+	dofGamePath,
 	readDofFloorLabels,
 	readDofRoomLabels
 } from "../../build/world/assets/copyMissionMinimapTileImages.mjs";
 import { readDungeonInfoRows } from "../../build/world/assets/dungeonInfo.mjs";
-import { dataExtractedRoot } from "../../build/world/paths.mjs";
 import { readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 // The Qin-Shi Tomb dungeon sectors (Jangan Cave), region ids 7..2.
 const QINSHI_TOMB_SECTOR_IDS = [ 0x8007, 0x8006, 0x8005, 0x8004, 0x8003, 0x8002 ];
 
-/*
-================
-dofPathForRow
-
-The DOF a dungeoninfo row names, resolved the way the manifest builder
-resolves it (either separator, under Data_extracted).
-================
-*/
-function dofPathForRow( dofName ) {
-	return path.join( dataExtractedRoot, dofName.replaceAll( "\\", path.sep ).replaceAll( "/", path.sep ) );
-}
-
 test("every dungeon row ships, and a floor resolves exactly when retail art exists for its label", async () => {
 	const manifest = readPublishedAssetJsonSync( "/assets/data/mission-dungeon-minimap.json" );
-	const rows = await readDungeonInfoRows( path.join( dataExtractedRoot, "dungeon", "dungeoninfo.txt" ) );
+	const rows = await readDungeonInfoRows();
 	assert.ok( rows.length > 0, "dungeoninfo admission rows were read" );
 	assert.equal( manifest.dungeons.length, rows.length, "the manifest carries every admission row" );
 
@@ -73,11 +61,11 @@ test("every dungeon row ships, and a floor resolves exactly when retail art exis
 		// minimap area-name readout (#2705).
 		assert.deepEqual(
 			dungeon.rooms,
-			await readDofRoomLabels( dofPathForRow( row.dofName ) ),
+			await readDofRoomLabels( dofGamePath( row.dofName ) ),
 			`${row.dofName} shipped room labels`
 		);
 
-		const labels = await readDofFloorLabels( dofPathForRow( row.dofName ) );
+		const labels = await readDofFloorLabels( dofGamePath( row.dofName ) );
 		const floorsByIndex = new Map( dungeon.floors.map( floor => [ floor.floorIndex, floor ] ) );
 		let resolved = 0;
 		for ( const [floorIndex, label] of labels.entries() ) {
@@ -145,35 +133,25 @@ function dofWithLabels( rooms, floors ) {
 	return Buffer.concat( [ header, countedStrings( rooms ), countedStrings( floors ) ] );
 }
 
-test("a mixed-case authored DOF name reads the lowercase staged tree", async ( t ) => {
-	const root = await mkdtemp( path.join( os.tmpdir(), "sro-minimap-case-" ) );
-	t.after( () => rm( root, { recursive: true, force: true } ) );
-	const dataRoot = path.join( root, "Data_extracted" );
-	const dungeonDir = path.join( dataRoot, "dungeon" );
-	// The staged tree keeps the archive's folded spelling while the later
-	// clients' dungeoninfo.txt names the DOF with authored case.
-	await mkdir( path.join( dungeonDir, "property", "flame" ), { recursive: true } );
-	await writeFile( path.join( dungeonDir, "property", "flame", "flame.dof" ), dofWithLabels( [ "flame_room" ], [] ) );
-	await writeFile(
-		path.join( dungeonDir, "dungeoninfo.txt" ),
-		'1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
-	);
-	const mediaRoot = path.join( root, "Media_extracted" );
-	await mkdir( path.join( mediaRoot, "minimap" ), { recursive: true } );
-	await mkdir( path.join( mediaRoot, "minimap_d" ), { recursive: true } );
-	await writeFile( path.join( mediaRoot, "minimap", "1x1.ddj" ), "" );
+test("a mixed-case authored DOF name reads the folded game file", async () => {
+	// The archive keeps the folded spelling while the later clients'
+	// dungeoninfo.txt names the DOF with authored case.
+	await withGameFiles( {
+		"Data/dungeon/property/flame/flame.dof": dofWithLabels( [ "flame_room" ], [] ),
+		"Data/dungeon/dungeoninfo.txt": '1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
+	}, async ( { root } ) => {
+		const mediaRoot = path.join( root, "Media_extracted" );
+		await mkdir( path.join( mediaRoot, "minimap" ), { recursive: true } );
+		await mkdir( path.join( mediaRoot, "minimap_d" ), { recursive: true } );
+		await writeFile( path.join( mediaRoot, "minimap", "1x1.ddj" ), "" );
 
-	const manifest = await buildMissionDungeonMinimapManifest(
-		[ { publicPath: "/assets/images/Media_extracted/minimap/1x1" } ],
-		{
-			dungeonInfoPath: path.join( dungeonDir, "dungeoninfo.txt" ),
-			dofRoot: dataRoot,
-			dungeonMinimapManifestPath: path.join( root, "manifest.json" ),
-			minimapSourceRoot: mediaRoot
-		}
-	);
-	assert.equal( manifest.dungeons.length, 1 );
-	assert.equal( manifest.dungeons[0].sectorId, 0x8012 );
-	assert.deepEqual( manifest.dungeons[0].rooms, [ "flame_room" ] );
-	assert.deepEqual( manifest.dungeons[0].floors, [] );
+		const manifest = await buildMissionDungeonMinimapManifest(
+			[ { publicPath: "/assets/images/Media_extracted/minimap/1x1" } ],
+			{ dungeonMinimapManifestPath: path.join( root, "manifest.json" ), minimapSourceRoot: mediaRoot }
+		);
+		assert.equal( manifest.dungeons.length, 1 );
+		assert.equal( manifest.dungeons[0].sectorId, 0x8012 );
+		assert.deepEqual( manifest.dungeons[0].rooms, [ "flame_room" ] );
+		assert.deepEqual( manifest.dungeons[0].floors, [] );
+	} );
 });

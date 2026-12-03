@@ -18,8 +18,6 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { buildSroResources, RESOURCE_BUILD_STEPS } from "../../build/resourceBuild.mjs";
 
-// Prerequisites that run before the source-image conversion.
-const PRE_CONVERSION = new Set( [ "buildNativeLensResources", "buildNativeCharacterTextures" ] );
 const STEP_DELAY_MS = 2;
 const EARLY_PASS = 0;
 const FINAL_PASS = 1;
@@ -32,7 +30,6 @@ const FAMILY_UI_IMAGE = "/assets/images/family.png";
 
 // The minimal results the orchestration itself reads; everything else is {}.
 const RESULTS = {
-	runConvertImages: () => ({ status: 0 }),
 	buildTitleResources: () => ({ primary: { area: "constantinople" }, manifests: [ { area: "constantinople" } ] }),
 	buildTitleWorldRegionResources: ( manifest ) => ({ area: manifest.area }),
 	buildTextResources: () => ({ textCatalog: {} }),
@@ -152,20 +149,14 @@ function coldStoreSteps() {
 }
 
 for ( const laneCount of [ 1, 8 ] ) {
-	test(`every producer runs, after source images and before the pack tail (${laneCount} lane(s))`, async () => {
+	// The PNG intermediate lane is retired (#5364): every image reader
+	// reads the archives, so no conversion step runs before the lanes.
+	test(`every producer runs before the pack tail (${laneCount} lane(s))`, async () => {
 		const { events, calls, steps } = recordingSteps();
 		await buildSroResources( steps, { laneCount, log: () => {} } );
 
 		for ( const name of Object.keys( RESOURCE_BUILD_STEPS ) ) {
 			assert.ok( calls[name], `${name} never ran` );
-		}
-		assert.deepEqual( calls.runConvertImages[0], [ [] ], "the full build owns the unfiltered conversion" );
-		const converted = position( events, "end:runConvertImages" );
-		for ( const [index, event] of events.entries() ) {
-			const name = event.slice( event.indexOf( ":" ) + 1 );
-			if ( event.startsWith( "start:" ) && name !== "runConvertImages" && !PRE_CONVERSION.has( name ) ) {
-				assert.ok( index > converted, `${name} started before the source images were converted` );
-			}
 		}
 		// The stub families start no viewer: the only pack pass is the tail.
 		const tail = position( events, "start:packTree" );
@@ -272,16 +263,6 @@ test("both pack passes get the caller's lists and only the final pass audits and
 		false,
 		"a build that skipped the HD set certifies nothing"
 	);
-});
-
-test("a failed source-image conversion stops the build before any lane", async () => {
-	const { calls, steps } = recordingSteps( { runConvertImages: () => ({ status: 1 }) } );
-	await assert.rejects(
-		buildSroResources( steps, { laneCount: 2, log: () => {} } ),
-		/Source image conversion failed/
-	);
-	assert.equal( calls.buildCifResources, undefined );
-	assert.equal( calls.packTree, undefined );
 });
 
 // Steps that consume the families' output, or run after the tree is complete.

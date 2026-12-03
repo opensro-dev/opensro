@@ -15,14 +15,15 @@ named roots differ byte for byte.
 
 ===========================================================================
 */
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { convertedImageExists, writeConvertedImage } from "../../shared/convertedImages.mjs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { CPD_SIGNATURE, parseCompound } from "./compound.mjs";
 import { bindSceneryParticleBones, hasSceneryBoneEntries, loadScenerySkeleton } from "./sceneryBones.mjs";
 import { probeBlockTextureFile, publishBlockTextureFile } from "../assets/blockTextures.mjs";
-import { notedExists as exists, notedReadFile as readFile } from "../io.mjs";
-import { imageSourceRoot, normalizeAssetPath, publicRoot, toGameRelative, toImageSourceRelative } from "../paths.mjs";
+import { notedExists as exists } from "../io.mjs";
+import { dataAssetExists, dataGamePath, loadDataAsset } from "../../shared/jmxAssetIO.mjs";
+import { normalizeAssetPath, publicRoot, toGameRelative } from "../paths.mjs";
 import {
 	BSR_SIGNATURE,
 	parseJmxBmsStaticMesh,
@@ -60,7 +61,6 @@ buildTitleSectorObjectResources
 */
 export async function buildTitleSectorObjectResources( options ) {
 	const sourceExtractedRoot = options.extractedRoot;
-	const sourceGameRoot = options.gameRoot;
 	const area = options.area;
 	const placementCounts = options.placementCountsByObjectId instanceof Map ?
 		options.placementCountsByObjectId :
@@ -80,12 +80,12 @@ export async function buildTitleSectorObjectResources( options ) {
 	================
 	*/
 	async function loadBranch( sourcePath, definition ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, sourcePath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( sourcePath );
+		if ( !dataAssetExists( sourcePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			return null;
 		}
-		const buffer = await readFile( absolutePath );
+		const buffer = await loadDataAsset( sourcePath );
 		if ( buffer.subarray( 0, BSR_SIGNATURE.length ).toString( "latin1" ) !== BSR_SIGNATURE ) {
 			missing.push( { type: "unsupported-object-resource", sourcePath } );
 			return null;
@@ -98,7 +98,7 @@ export async function buildTitleSectorObjectResources( options ) {
 			await loadScenerySkeleton(
 				buffer,
 				sourcePath,
-				name => readFile( dataAssetPath( sourceExtractedRoot, name ) )
+				name => loadDataAsset( name )
 			) :
 			null;
 		const modifiers = bindSceneryParticleBones( resource.modifiers, skeleton );
@@ -108,18 +108,18 @@ export async function buildTitleSectorObjectResources( options ) {
 			objectId: definition.objectId,
 			objectFlags: definition.flags,
 			placementCount: placementCounts.get( definition.objectId ) ?? 0,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot )
+			sourceGamePath: gamePath
 		};
 	}
 
 	for ( const definition of options.objectDefinitions ) {
 		const sourcePath = normalizeAssetPath( definition.sourcePath );
-		const absolutePath = dataAssetPath( sourceExtractedRoot, sourcePath );
-		if ( !(await exists( absolutePath )) ) {
+		const gamePath = dataGamePath( sourcePath );
+		if ( !dataAssetExists( sourcePath ) ) {
 			missing.push( { type: "bsr", sourcePath } );
 			continue;
 		}
-		const buffer = await readFile( absolutePath );
+		const buffer = await loadDataAsset( sourcePath );
 		if ( buffer.subarray( 0, 12 ).toString( "latin1" ) === CPD_SIGNATURE ) {
 			const compound = parseCompound( buffer, sourcePath );
 			const branches = [];
@@ -138,7 +138,7 @@ export async function buildTitleSectorObjectResources( options ) {
 				objectFlags: definition.flags,
 				sourcePath,
 				placementCount: placementCounts.get( definition.objectId ) ?? 0,
-				sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+				sourceGamePath: gamePath,
 				primaryMeshPath: compoundNavMeshPath( compound, branches ),
 				branches,
 				materialPaths: [ ...new Set( branches.flatMap( branch => branch.materialPaths ) ) ],
@@ -173,21 +173,22 @@ export async function buildTitleSectorObjectResources( options ) {
 			const source = objectTextureSource( {
 				textureSourcePath,
 				blockFormat,
-				extractedRoot: sourceExtractedRoot,
-				imageRoot: imageSourceRoot
+				extractedRoot: sourceExtractedRoot
 			} );
-			sourcePresent.set( textureSourcePath, await exists( source ) );
+			sourcePresent.set(
+				textureSourcePath,
+				blockFormat ? await exists( source ) : await convertedImageExists( source )
+			);
 		}
 		return sourcePresent.get( textureSourcePath );
 	};
 	for ( const materialPath of [ ...materialPathSet ].sort() ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, materialPath );
-		if ( !(await exists( absolutePath )) ) {
+		if ( !dataAssetExists( materialPath ) ) {
 			missing.push( { type: "bmt", sourcePath: materialPath } );
 			continue;
 		}
 
-		const materialSet = parseJmxBmtMaterialSet( await readFile( absolutePath ), materialPath );
+		const materialSet = parseJmxBmtMaterialSet( await loadDataAsset( materialPath ), materialPath );
 		const materials = [];
 		for ( const material of materialSet.materials ) {
 			const textureSourcePath = resolveBmtTexturePath( materialPath, material.textureName );
@@ -207,7 +208,7 @@ export async function buildTitleSectorObjectResources( options ) {
 
 		materialSets.push( {
 			sourcePath: materialPath,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+			sourceGamePath: dataGamePath( materialPath ),
 			signature: materialSet.signature,
 			byteLength: materialSet.byteLength,
 			materialCount: materialSet.materialCount,
@@ -239,7 +240,7 @@ export async function buildTitleSectorObjectResources( options ) {
 	*/
 	async function meshLightmap( source ) {
 		if ( !source ) return null;
-		if ( !(await exists( dataAssetPath( sourceExtractedRoot, source.sourcePath ) )) ) {
+		if ( !dataAssetExists( source.sourcePath ) ) {
 			lightmapsMissing.push( source.sourcePath );
 			return null;
 		}
@@ -259,17 +260,16 @@ export async function buildTitleSectorObjectResources( options ) {
 
 	const meshes = [];
 	for ( const meshPath of [ ...meshPathSet ].sort() ) {
-		const absolutePath = dataAssetPath( sourceExtractedRoot, meshPath );
-		if ( !(await exists( absolutePath )) ) {
+		if ( !dataAssetExists( meshPath ) ) {
 			missing.push( { type: "bms", sourcePath: meshPath } );
 			continue;
 		}
 
-		const mesh = parseJmxBmsStaticMesh( await readFile( absolutePath ), meshPath );
+		const mesh = parseJmxBmsStaticMesh( await loadDataAsset( meshPath ), meshPath );
 		const lightmap = await meshLightmap( mesh.lightmap );
 		meshes.push( {
 			sourcePath: meshPath,
-			sourceGamePath: toGameRelative( absolutePath, sourceGameRoot ),
+			sourceGamePath: dataGamePath( meshPath ),
 			signature: mesh.signature,
 			byteLength: mesh.byteLength,
 			headerOffsets: mesh.headerOffsets,
@@ -292,7 +292,6 @@ export async function buildTitleSectorObjectResources( options ) {
 		area,
 		blockFormats,
 		extractedRoot: sourceExtractedRoot,
-		imageRoot: imageSourceRoot,
 		missing,
 		publishTextures: options.publishTextures !== false,
 		texturePaths: [ ...texturePathSet ].sort()
@@ -327,15 +326,15 @@ export async function buildTitleSectorObjectResources( options ) {
 objectTextureSource
 
 The file a material texture's image comes from: the licensed block source
-for a DXT texture, the converted PNG for every other texture.
+for a DXT texture, else the archive image's converted name
+("Data_extracted/<path>.png", textures/gameImages.mjs).
 ================
 */
-export function objectTextureSource( { textureSourcePath, blockFormat, extractedRoot, imageRoot } ) {
+export function objectTextureSource( { textureSourcePath, blockFormat, extractedRoot } ) {
 	if ( blockFormat ) {
 		return dataAssetPath( extractedRoot, textureSourcePath );
 	}
-	const imageRelativePath = objectTextureImageRelativePath( textureSourcePath, ".png" );
-	return path.join( imageRoot, "Data_extracted", ...imageRelativePath.split( "/" ) );
+	return `Data_extracted/${objectTextureImageRelativePath( textureSourcePath, ".png" )}`;
 }
 
 /*
@@ -352,13 +351,11 @@ named under them.
 ================
 */
 export function objectTextureRecord( options ) {
-	const { area, blockFormat, imageRoot, textureSourcePath } = options;
+	const { area, blockFormat, textureSourcePath } = options;
 	const source = options.source ?? objectTextureSource( options );
 	return {
 		sourcePath: textureSourcePath,
-		imageSourcePath: blockFormat ?
-			toGameRelative( source ) :
-			toImageSourceRelative( source, imageRoot ),
+		imageSourcePath: blockFormat ? toGameRelative( source ) : source,
 		imagePublicPath: objectTexturePublicPath( area, textureSourcePath, blockFormat ? ".texture" : ".png" ),
 		...(blockFormat ? { blockFormat } : {})
 	};
@@ -375,7 +372,7 @@ the .texture is the only shipped artifact for it.
 ================
 */
 async function copyObjectMaterialTextures( options ) {
-	const { area, blockFormats, extractedRoot, imageRoot, missing, publishTextures, texturePaths } = options;
+	const { area, blockFormats, extractedRoot, missing, publishTextures, texturePaths } = options;
 	const copied = [];
 	const published = [];
 
@@ -384,20 +381,18 @@ async function copyObjectMaterialTextures( options ) {
 		const source = objectTextureSource( {
 			textureSourcePath,
 			blockFormat,
-			extractedRoot,
-			imageRoot
+			extractedRoot
 		} );
 		const record = objectTextureRecord( {
 			area,
 			textureSourcePath,
 			blockFormat,
-			source,
-			imageRoot
+			source
 		} );
 		const target = path.join( publicRoot, record.imagePublicPath.replace( /^\/+/, "" ) );
 
 		if ( !blockFormat ) {
-			if ( !(await exists( source )) ) {
+			if ( !(await convertedImageExists( source )) ) {
 				missing.push( {
 					type: "ddj-image",
 					sourcePath: textureSourcePath,
@@ -406,7 +401,7 @@ async function copyObjectMaterialTextures( options ) {
 				continue;
 			}
 			if ( publishTextures ) {
-				await copyIntoPublicTree( source, target );
+				await writeConvertedImage( source, target );
 			}
 		} else if ( publishTextures ) {
 			published.push( publishBlockTextureFile( source, target ) );
@@ -463,6 +458,9 @@ function objectTextureImageRelativePath( textureSourcePath, extension ) {
 /*
 ================
 dataAssetPath
+
+A DDJ texture's file in the extracted tree: the block texture encoder
+opens its source on disk until native images read the archive (#5301).
 ================
 */
 function dataAssetPath( sourceExtractedRoot, sourcePath ) {

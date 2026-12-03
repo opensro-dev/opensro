@@ -44,6 +44,7 @@ import tempfile
 from pathlib import Path
 
 from core import extraction_lock
+from core.atomic_write import file_digest, safe_target, write_atomically
 from core import sro_pk2
 from core.sro_paths import GAME_ROOT
 
@@ -59,22 +60,11 @@ RESOURCE_ARCHIVES = (
 MUSIC_ARCHIVE = "Music"
 MUSIC_FOLDER = "Music_mp3"
 MUSIC_ENCODER_ARGS = ["-codec:a", "libmp3lame", "-q:a", "0"]
-# Characters Windows refuses in a file name; ":" would open an alternate stream.
-INVALID_NAME_CHARACTERS = set('<>:"|?*') | {chr(n) for n in range(32)}
-HASH_CHUNK = 1 << 20
 PROGRESS_EVERY = 5000
 
 
 def log(message):
 	print(message, flush=True)
-
-
-def file_digest(path):
-	hasher = hashlib.sha256()
-	with open(path, "rb") as source:
-		for chunk in iter(lambda: source.read(HASH_CHUNK), b""):
-			hasher.update(chunk)
-	return hasher.hexdigest()
 
 
 #============================================================================
@@ -95,41 +85,6 @@ def write_manifest(extracted, manifest):
 	partial = path.with_name(path.name + ".partial")
 	partial.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 	os.replace(partial, path)
-
-
-def safe_target(root, archive_path):
-	"""The output path of one archive entry, refused if it could leave root."""
-	parts = archive_path.split("/")
-	for part in parts:
-		if part in ("", ".", "..") or any(c in INVALID_NAME_CHARACTERS for c in part):
-			raise ValueError(f"Archive path is not a safe file name: {archive_path!r}")
-	target = root.joinpath(*parts)
-	if root.resolve() not in target.resolve().parents:
-		raise ValueError(f"Archive path escapes the output folder: {archive_path!r}")
-	return target
-
-
-# ================
-# write_atomically
-#
-# Writes data to target through a rename, and keeps a target that already
-# holds exactly these bytes, mtime and all. Build caches key the extracted
-# tree by size and mtime (resourceBuildFingerprint.mjs dataRootsHash):
-# the asset build's own optional-teleport import rewrote one unchanged
-# file under extracted/ on every run, so every next run saw "data
-# extracted changed" and reran all three lanes (~450 s, r204l, #4337).
-# ================
-def write_atomically(target, data):
-	try:
-		if target.stat().st_size == len(data) and target.read_bytes() == data:
-			return
-	except OSError:
-		pass
-	target.parent.mkdir(parents=True, exist_ok=True)
-	partial = target.with_name(target.name + ".partial")
-	with open(partial, "wb") as out:
-		out.write(data)
-	os.replace(partial, target)
 
 
 #============================================================================

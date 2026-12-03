@@ -10,7 +10,7 @@ The format rules also serve CPU residency accounting and input validation.
 
 ===========================================================================
 */
-import type { NativeTexture } from "@/engine/contracts/texture";
+import type { NativeTexture } from "../../contracts/texture";
 import type { TextureFeature } from "./texture-variants";
 // Value imports here stay relative: the asset pipeline and script tests load
 // this file in Node, which does not resolve the "@/" alias (so no viewOf).
@@ -89,6 +89,24 @@ export function nativeTextureLevelBytes( format: NativeTexture["format"], width:
 
 /*
 ================
+admissibleExtent
+
+The sizes a container may hold. BGRA takes any rectangle: the client's
+own DDJ images are authored at sizes like 300x200, and WebGPU samples
+those as they are. A block format needs whole blocks (WebGPU's rule) or
+a power of two, which keeps the small 1x1 and 2x2 chains the character
+lane already ships; the UI upload decodes on the CPU any that are not
+whole blocks.
+================
+*/
+function admissibleExtent( format: NativeTexture["format"], width: number, height: number ): boolean {
+	if ( !nativeTextureBlockBytes( format ) ) return true;
+	const wholeBlocks = width % BLOCK_SIDE === 0 && height % BLOCK_SIDE === 0;
+	return wholeBlocks || ((width & (width - 1)) === 0 && (height & (height - 1)) === 0);
+}
+
+/*
+================
 validateNativeTexture
 
 Validate retained resources again at GPU admission: callers can construct
@@ -104,7 +122,7 @@ export function validateNativeTexture( texture: NativeTexture ): number {
 	// object lane still publishes full chains; its build validates that.
 	if (
 		!Number.isInteger( width ) || !Number.isInteger( height ) || width < 1 || height < 1 ||
-		width > MAX_DIMENSION || height > MAX_DIMENSION || (width & (width - 1)) || (height & (height - 1)) ||
+		width > MAX_DIMENSION || height > MAX_DIMENSION || !admissibleExtent( texture.format, width, height ) ||
 		levels.length < 1 || levels.length > 1 + Math.floor( Math.log2( Math.max( width, height ) ) )
 	) throw Error( "Invalid native texture dimensions or mip count" );
 	let bytes = 0;
@@ -185,7 +203,7 @@ export function decodeNativeTexture( bytes: Uint8Array ): NativeTexture {
 	const full = 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
 	if (
 		width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION ||
-		(width & (width - 1)) || (height & (height - 1)) || count < 1 || count > full
+		!admissibleExtent( format, width, height ) || count < 1 || count > full
 	) {
 		throw Error( "Invalid native texture dimensions or mip count" );
 	}

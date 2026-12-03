@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 from vsro import import_vsro_alexandria as tables
-from variant.content_imports import require_native_tree
+from content_imports import require_native_tree
 from content import later_tables
 from core import build_env
 

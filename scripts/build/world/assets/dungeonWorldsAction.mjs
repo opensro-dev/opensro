@@ -22,6 +22,7 @@ water images, on a hit and a miss alike.
 
 ===========================================================================
 */
+import { writeConvertedImage } from "../../shared/convertedImages.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,10 +30,9 @@ import { compressGzipSync, GZIP_SUFFIX } from "../../shared/compressionUtils.mjs
 import { WORLD_GZIP_LEVEL } from "../constants.mjs";
 import { publishedFile, retireRawJson } from "../io.mjs";
 import { runGraph } from "../../graph/graph.mjs";
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { objectTextureSource } from "../objects/buildTitleSectorObjectResources.mjs";
-import { extractedRoot, imageSourceRoot, modelReadRoots, publicRoot } from "../paths.mjs";
+import { extractedRoot, modelReadRoots, publicRoot } from "../paths.mjs";
 import { publishBlockTextureFile } from "./blockTextures.mjs";
 import { buildDungeonResourceManifest, DUNGEON_RESOURCE_PUBLIC_PATH } from "./buildDungeonResources.mjs";
 import { buildDungeonWorlds } from "./buildDungeonWorlds.mjs";
@@ -41,9 +41,11 @@ import { readDungeonInfoRows } from "./dungeonInfo.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
 
-// The trees the build reads: the extracted game data (dungeoninfo, DOF,
-// BSR, BMS, BMT, block DDJ sources) and the converted images.
-const DUNGEON_READ_ROOTS = modelReadRoots( extractedRoot );
+// The disk trees the build reads besides the game tree: the block DDJ
+// texture sources in the extracted Data tree, which the encoder opens on
+// disk until native images (#5301), and the converted images. dungeoninfo,
+// DOF, BSR, BMS and BMT are game reads.
+const DUNGEON_READ_ROOTS = modelReadRoots( { data: extractedRoot } );
 
 /*
 ================
@@ -65,8 +67,8 @@ its outputs before it runs, so the region list is a parameter of its key,
 and the run refuses a manifest that admits any other set.
 ================
 */
-export async function dungeonSectors( root = extractedRoot ) {
-	const rows = await readDungeonInfoRows( path.join( root, "Data_extracted", "dungeon", "dungeoninfo.txt" ) );
+export async function dungeonSectors() {
+	const rows = await readDungeonInfoRows();
 	return [ ...new Set( rows.map( row => row.regionId | 0x8000 ) ) ].sort( ( a, b ) => a - b );
 }
 
@@ -137,7 +139,7 @@ publishTextureRecords
 
 The publish half of copyObjectMaterialTextures, from the records a run
 kept: a block source encodes to its NTX1 container, any other texture
-copies its converted PNG. Both skip a target that already holds the bytes.
+writes its archive image as PNG. Both skip a target that already holds the bytes.
 ================
 */
 async function publishTextureRecords( records, root ) {
@@ -147,12 +149,13 @@ async function publishTextureRecords( records, root ) {
 		const source = objectTextureSource( {
 			textureSourcePath: record.sourcePath,
 			blockFormat,
-			extractedRoot,
-			imageRoot: imageSourceRoot
+			extractedRoot
 		} );
 		const target = path.join( root, relativePublic( record.imagePublicPath ) );
 		if ( blockFormat ) encodes.push( publishBlockTextureFile( source, target ) );
-		else await copyIntoPublicTree( source, target );
+		else if ( !(await writeConvertedImage( source, target )) ) {
+			throw Error( `No archive holds the texture image ${record.sourcePath}` );
+		}
 	}
 	await Promise.all( encodes );
 }

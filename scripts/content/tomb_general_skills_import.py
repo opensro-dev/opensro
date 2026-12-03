@@ -38,11 +38,10 @@ from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import later_world_import
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core import build_env
 
 MARKER = ".opensro-tomb-general-skills.json"
-TEXT_ROOT = later_world_import.TEXT_ROOT
 
 # The eight summons #2960 imported (qinshi_tomb_skilldata.tsv 10731..10738):
 # skilldata names no animation set (basic "xxx"), so the client's effect
@@ -57,9 +56,9 @@ SKILLS = tuple(
 #
 # The off path: the marker's sets leave the tree, then the marker.
 # ================
-def reap(text_root, marker, prior):
+def reap(variant, marker, prior):
 	if prior.get("animationBases") or prior.get("effectBases"):
-		effects.reap_later_effects(text_root, prior)
+		effects.reap_later_effects(variant, prior)
 	if marker.exists():
 		marker.unlink()
 
@@ -72,30 +71,30 @@ def reap(text_root, marker, prior):
 # output tree. A client that lacks one of the eight sets refuses by name.
 # ================
 def add_tomb_general_skills(vsro_root, native, out):
-	native, output = Path(native).resolve(), Path(out).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("tomb general skills overlay must be separate from native extraction")
-	text_root = output / TEXT_ROOT
-	marker = output / MARKER
+	with later_world_import.open_variant("tomb general skills", native, out) as variant:
+		return stage_tomb_general_skills(vsro_root, variant)
+
+
+# ================
+# stage_tomb_general_skills
+# ================
+def stage_tomb_general_skills(vsro_root, variant):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	if not vsro_root:
-		reap(text_root, marker, prior)
+		reap(variant, marker, prior)
 		return {"enabled": False, "reason": f"no VSRO client ({build_env.VSRO_ROOT_ENV})"}
 	vsro_root = Path(vsro_root)
 	tables.require_vsro_pin(vsro_root, ("Media",))
 	_, handle, media = tables.open_archive(vsro_root, "Media")
-	try:
-		read = later_tables.Archive.media(media, tables.archive_index(media))
-		later_text = effects.later_skill_effect_text(read)
-	finally:
-		media.close()
-		handle.close()
+	with handle, media:
+		later_text = effects.later_skill_effect_text(later_tables.Archive.media(media, tables.archive_index(media)))
 	authored = effects.native_bases(later_text)
 	missing = [skill for skill in SKILLS if skill not in authored]
 	if missing:
 		raise ValueError(f"the VSRO client authors no animation set for {', '.join(missing)}")
 	presentation = effects.stage_later_effects(effects.LaterEffects(
-		text_root, later_text, SKILLS, lambda _code: False, (), prior))
+		variant, later_text, SKILLS, lambda _code: False, (), prior))
 	summary = {"enabled": True, "format": "opensro-tomb-general-skills-v1", "source": "vsro", **presentation}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary

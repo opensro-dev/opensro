@@ -5,8 +5,7 @@ buildParallelism.mjs - how many jobs the asset build may run at once
 
 One setting, SRO_BUILD_JOBS, sizes every parallel stage of the asset build:
 the concurrent resource-build lanes, outdoor region builders, pack builds,
-JSON compression workers, texture encoders, image conversion processes
-(convert_images.py reads the same variable) and libuv's thread pool, which
+JSON compression workers, texture encoders and libuv's thread pool, which
 runs the gzip member compression the pack builder awaits.
 
 The default is the smaller of two limits: every core but one, and the jobs

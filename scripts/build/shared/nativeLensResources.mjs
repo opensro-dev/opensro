@@ -12,13 +12,15 @@ device; elsewhere native_texture_mips.py generates equivalent mips.
 
 ===========================================================================
 */
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { extractedRoot, imageSourceRoot } from "../world/paths.mjs";
-import { publishFileFromTemp } from "./atomicPublish.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
 const LENS_COUNT = 8;
+// The lenses' archive folder; the generator reads lens1..8.ddj from a copy of it.
+const LENS_GAME_FOLDER = "Map/sun";
 const NTX_MAGIC = 0x3158544e;
 const NTX_HEADER_BYTES = 20;
 const D3DFMT_A8R8G8B8 = 21;
@@ -75,27 +77,48 @@ export function validateLensResource( data ) {
 ================
 generateNativeLensResources
 
-Explicit paths and an injected compiler permit isolated tests.
+The eight validated containers by name (lens1..lens8), held in memory:
+the sky publisher writes the ones it ships. An explicit source folder and
+an injected compiler permit isolated tests.
 ================
 */
 export async function generateNativeLensResources( options = {} ) {
-	const sourceRoot = options.sourceRoot ?? path.join( extractedRoot, "Map_extracted", "sun" );
-	const outputRoot = options.outputRoot ?? path.join( imageSourceRoot, "Map_extracted", "sun" );
 	const compile = options.compile ?? compileLensResources;
-	await mkdir( outputRoot, { recursive: true } );
-	const stagingRoot = await mkdtemp( path.join( outputRoot, ".lens-build-" ) );
+	const stagingRoot = await mkdtemp( path.join( os.tmpdir(), "sro-lens-out-" ) );
+	const sourceRoot = options.sourceRoot ?? await layLensSources();
 	try {
 		await compile( sourceRoot, stagingRoot );
-		const names = Array.from( { length: LENS_COUNT }, ( _, index ) => `lens${index + 1}.texture` );
-		for ( const name of names ) {
-			validateLensResource( await readFile( path.join( stagingRoot, name ) ) );
+		const lenses = new Map();
+		for ( let index = 1; index <= LENS_COUNT; index++ ) {
+			const data = await readFile( path.join( stagingRoot, `lens${index}.texture` ) );
+			validateLensResource( data );
+			lenses.set( `lens${index}`, data );
 		}
-		for ( const name of names ) {
-			await publishFileFromTemp( path.join( stagingRoot, name ), path.join( outputRoot, name ) );
-		}
+		return lenses;
 	} finally {
 		await rm( stagingRoot, { recursive: true, force: true } );
+		if ( !options.sourceRoot ) await rm( sourceRoot, { recursive: true, force: true } );
 	}
+}
+
+/*
+================
+layLensSources
+
+The lens folder's archive files in a temporary folder for the generator,
+which reads a folder; the caller removes it.
+================
+*/
+async function layLensSources() {
+	const tree = buildGameTree();
+	const folder = await mkdtemp( path.join( os.tmpdir(), "sro-lens-" ) );
+	for ( const gamePath of await tree.files( LENS_GAME_FOLDER ) ) {
+		await writeFile(
+			path.join( folder, gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 ) ),
+			await tree.read( gamePath )
+		);
+	}
+	return folder;
 }
 
 /*

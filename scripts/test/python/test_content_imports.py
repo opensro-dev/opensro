@@ -15,7 +15,7 @@ from unittest import mock
 import os
 
 import script_paths  # noqa: F401
-from variant import content_imports
+import content_imports
 
 
 # ================

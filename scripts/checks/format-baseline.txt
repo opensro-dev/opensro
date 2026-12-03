@@ -234,7 +234,6 @@ apps/client-next/tests/runtime/snapshot-age.test.mjs
 apps/client-next/tests/runtime/ui-cleanup.test.mjs
 scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/char/compileBanTimeline.mjs
-scripts/build/char/defaultWearPolicy.mjs
 scripts/build/char/materialVariants.mjs
 scripts/build/char/native/scriptObjAnimationRegistry.ts
 scripts/build/char/weatherEvents.mjs
@@ -242,7 +241,6 @@ scripts/build/world/assets/dungeonWater.mjs
 scripts/build/world/assets/environment/environmentTracks.mjs
 scripts/build/world/assets/environment/readEnvironmentIfo.mjs
 scripts/build/world/assets/index.mjs
-scripts/build/world/buildCharacterSelectInterfaceModels.mjs
 scripts/build/world/index.mjs
 scripts/build/world/jmx/JMXV2DTI1001.mjs
 scripts/build/world/jmx/JMXVMAPM1000.mjs
@@ -263,16 +261,12 @@ scripts/tasks/define.mjs
 scripts/tasks/processCommand.mjs
 scripts/tasks/task.mjs
 scripts/tasks/tests.mjs
-scripts/test/assets/bsrParticleModifiers.test.mjs
 scripts/test/assets/cifSpriteCatalog.test.mjs
 scripts/test/assets/nativeUiTexture.test.mjs
 scripts/test/assets/optionalDataAsset.test.mjs
 scripts/test/assets/pythonRun.test.mjs
-scripts/test/assets/rebuildLockInterop.test.mjs
-scripts/test/assets/skillPaneImageReferences.test.mjs
 scripts/test/mission/minimapArtCoverage.test.mjs
 scripts/test/mission/missionMinimapBuild.test.mjs
 scripts/test/suites/index.mjs
 scripts/test/world/authoredWorldRegionResources.test.mjs
-scripts/test/world/worldMapImageReferences.test.mjs
 scripts/tools/setup_git_hooks.mjs

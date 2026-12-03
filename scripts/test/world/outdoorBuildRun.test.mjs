@@ -8,8 +8,10 @@ its steps handed in. What it must hold: a run after an unfinished one
 passes the builder no force of its own, so the regions a killed run
 finished are kept (the builder proves them, outdoorEndToEnd.test.mjs; the
 ledger records them, publicationLedger.test.mjs "a vouched owner keeps
-what its killed run finished"); a plan writes nothing; a failed image
-pass stops before any publication opens.
+what its killed run finished"); a plan writes nothing; a failed build
+commits no publication. Images convert inside the build now, one archive
+image at a time (shared/convertedImages.mjs), so the run has no image
+pass of its own.
 
 ===========================================================================
 */
@@ -34,10 +36,6 @@ overrides replaces any of them.
 */
 function recordedSteps( calls, overrides = {} ) {
 	return {
-		convertImages: async args => {
-			calls.push( [ "convertImages", args ] );
-			return { status: 0 };
-		},
 		beginPublication: ( owner, options ) => calls.push( [ "beginPublication", owner, options ] ),
 		build: async options => {
 			calls.push( [ "build", options ] );
@@ -48,41 +46,45 @@ function recordedSteps( calls, overrides = {} ) {
 	};
 }
 
-test("a run converts the images, opens a vouched publication, builds and commits, forcing nothing", async () => {
+test("a run opens a vouched publication, builds and commits, forcing nothing", async () => {
 	const calls = [];
 	const options = parseOutdoorArguments( [] );
 	const result = await runOutdoorBuild( options, recordedSteps( calls ) );
 	assert.deepEqual( result, { built: 0, reused: 3 } );
 	assert.deepEqual( calls, [
-		[ "convertImages", [] ],
 		[ "beginPublication", OUTDOOR_LEDGER_OWNER, { complete: true, vouched: true } ],
 		[ "build", options ],
 		[ "commitPublication" ]
 	] );
-	assert.equal( calls[2][1].force, false, "no force but the command line's, whatever the last run left" );
+	assert.equal( calls[1][1].force, false, "no force but the command line's, whatever the last run left" );
 });
 
 test("a --region run is a partial publication, and --force is the caller's alone", async () => {
 	const calls = [];
 	const options = parseOutdoorArguments( [ "--region=6a48, 6a49", "--force", "--jobs=2" ] );
 	await runOutdoorBuild( options, recordedSteps( calls ) );
-	assert.deepEqual( calls[1], [ "beginPublication", OUTDOOR_LEDGER_OWNER, { complete: false, vouched: true } ] );
-	assert.deepEqual( calls[2][1].regionIds, [ "6a48", "6a49" ] );
-	assert.equal( calls[2][1].force, true );
-	assert.equal( calls[2][1].jobs, 2 );
+	assert.deepEqual( calls[0], [ "beginPublication", OUTDOOR_LEDGER_OWNER, { complete: false, vouched: true } ] );
+	assert.deepEqual( calls[1][1].regionIds, [ "6a48", "6a49" ] );
+	assert.equal( calls[1][1].force, true );
+	assert.equal( calls[1][1].jobs, 2 );
 });
 
-test("a plan converts nothing and opens no publication", async () => {
+test("a plan builds nothing and opens no publication", async () => {
 	const calls = [];
 	await runOutdoorBuild( parseOutdoorArguments( [ "--plan" ] ), recordedSteps( calls ) );
 	assert.deepEqual( calls.map( call => call[0] ), [ "build" ] );
 });
 
-test("a failed image pass stops the run before any publication opens", async () => {
+test("a failed build commits no publication", async () => {
 	const calls = [];
-	const steps = recordedSteps( calls, { convertImages: async () => ({ status: 3 }) } );
+	const steps = recordedSteps( calls, {
+		build: async options => {
+			calls.push( [ "build", options ] );
+			throw new Error( "exit status 3" );
+		}
+	} );
 	await assert.rejects( runOutdoorBuild( parseOutdoorArguments( [] ), steps ), /exit status 3/ );
-	assert.deepEqual( calls, [] );
+	assert.deepEqual( calls.map( call => call[0] ), [ "beginPublication", "build" ] );
 });
 
 test("an unknown option is refused, and the switches set what they name", () => {

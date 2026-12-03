@@ -4,19 +4,18 @@
 alexandria_map_tables.py - source-authored Alexandria map table projection
 
 Owns native map rows, overview tile coverage and the shared UTF-16 text
-adapters used by the variant's gate and map imports. No files are written.
+adapters used by the variant's gate and map imports. The map step lays
+its tables and art through the variant tree.
 
 ===========================================================================
 """
-import re
 
 from vsro import import_vsro_alexandria as stage1
-from pathlib import Path
 
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target
-from variant.variant_files import TEXTDATA, lower_paths, replace_file
+from content import variant_tables
+from core import game_tree
 from content.alexandria_npcs import append_rows, table_text
 
 # World map and minimap (worldmap_mapinfo, worldmap_localinfo, regioncode).
@@ -39,6 +38,12 @@ OVERVIEW_BOX = (10, 11, 12, 13)
 OVERVIEW_TEXTURE = (4, 5)
 OVERVIEW_DRAW = (8, 9)
 OVERVIEW_TILE_REGIONS = 4
+# The map step's tables (the last is the gate step's name table) and the
+# archive its art comes from.
+MAP_TABLES = ("regioncode.txt", "textzonename.txt", "worldmap_mapinfo.txt", "worldmap_localinfo.txt", "textdataname.txt")
+NAME_TABLE = "textdataname.txt"
+OBJECT_TEXT_TABLE = "textdata_object.txt"
+MEDIA = "Media"
 MAP_TEXTURES = (
 	"interface/worldmap/map/map_alex.ddj",
 	"interface/worldmap/map/city_alexandria.ddj",
@@ -305,40 +310,40 @@ def add_map(vsro_root, native, out, regions, text_base):
 	Write the map tables, local-map art and minimap tiles; returns a summary.
 	text_base is textdataname.txt as the gate step left it.
 	"""
-	textdata = Path("Media_extracted") / TEXTDATA
-	names = (
-		"regioncode.txt", "textzonename.txt", "worldmap_mapinfo.txt", "worldmap_localinfo.txt", "textdataname.txt"
-	)
-	tables = {name: (native / textdata / name).read_bytes() for name in names}
-	tables["textdataname.txt"] = text_base
-	with later_tables.Archive.open(vsro_root) as source:
-		vsro = {name: source.file(name) for name in names[:4] + ("textdata_object.txt",)}
-	merged, summary = merge_map_tables(tables, vsro, regions)
-	for name, content in merged.items():
-		replace_file(out / textdata / name, content)
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_map(vsro_root, variant, regions, text_base)
 
-	present = lower_paths(native / "Media_extracted")
-	native_box = overview_box(tables["worldmap_mapinfo.txt"])
+
+# ================
+# stage_map
+# ================
+def stage_map(vsro_root, variant, regions, text_base):
+	current = {name: variant.native.read(variant_tables.text_path(name)) for name in MAP_TABLES}
+	current[NAME_TABLE] = text_base
+	with later_tables.Archive.open(vsro_root) as source:
+		vsro = {name: source.file(name) for name in MAP_TABLES[:4] + (OBJECT_TEXT_TABLE,)}
+	merged, summary = merge_map_tables(current, vsro, regions)
+	for name, content in merged.items():
+		variant.write(variant_tables.text_path(name), content)
+	native_box = overview_box(current["worldmap_mapinfo.txt"])
 	overrides = set(page_tiles(summary["overview"], native_box, regions))
 	icons = {row[2].replace("\\", "/").lower() for row in stage1.table_rows(merged["worldmap_localinfo.txt"])
 		if len(row) == LOCALINFO_COLUMNS and row[1] == "2" and row[2].lower().endswith(".ddj")}
-	path, handle, data = stage1.open_archive(vsro_root, "Media")
-	try:
+	paths = map_media_paths(regions, summary["overview"], native_box)
+	_path, handle, data = stage1.open_archive(vsro_root, MEDIA)
+	with handle, data:
 		index = stage1.archive_index(data)
 		added, absent = 0, []
-		paths = map_media_paths(regions, summary["overview"], native_box)
 		for archive_path in dict.fromkeys(paths + sorted(icons)):
 			entry = index.get(archive_path)
 			if entry is None:
 				absent.append(archive_path)
-			elif archive_path not in present or archive_path in overrides:
-				# The v1.150 overview tiles carry the old page's frame and its
-				# sea where these regions now exist (page_tiles), so the later
-				# art replaces them, unlinking the variant's hard link first.
-				replace_file(safe_target(out / "Media_extracted", entry.path), sro_pk2.payload(data, entry))
+				continue
+			# The v1.150 overview tiles carry the old page's frame and its
+			# sea where these regions now exist (page_tiles), so the later
+			# art replaces them.
+			if not variant.native.exists(f"{MEDIA}/{archive_path}") or archive_path in overrides:
+				variant.write(f"{MEDIA}/{entry.path}", sro_pk2.payload(data, entry))
 				added += 1
-	finally:
-		data.close()
-		handle.close()
 	summary.update({"mediaFilesAdded": added, "mediaFilesAbsent": absent, "pageTiles": len(overrides)})
 	return summary

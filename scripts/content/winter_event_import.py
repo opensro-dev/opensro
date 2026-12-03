@@ -84,7 +84,8 @@ from content import later_world_import
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core.sro_paths import V1696_ARCHIVE_PINS
 
@@ -160,8 +161,11 @@ ARCHIVES = ("Data", "Media", "Particles")
 # The winter kinds' sound profiles: their effectsound objects (the base
 # codenames their characterinfo rows name), cp949 like the native table.
 SOUND_OBJECTS = ("MOB_EV_SNOWMAN", "MOB_EV_WHITEKNIGHT", "MOB_EV_PRINCESS", PANDORA_BOX)
-SOUND_TABLE = "effectsound.txt"
-SOUND_ENCODING = "cp949"
+# The tables the import lays rows in, and the archive its icon lands in.
+ITEM_INDEX = "itemdata.txt"
+NAME_TABLE = "textdataname.txt"
+EVENT_TABLE = "textevent.txt"
+MEDIA = "Media"
 PIN_FILE = V1696_ARCHIVE_PINS
 # Character row columns (cap110_monsters.py's layout).
 
@@ -198,49 +202,51 @@ def admits(row):
 # it the rows are staged whatever the event switch says (#4925).
 # ================
 def add_winter_monsters(native, out, env=None):
-	native, output = Path(native).resolve(), Path(out).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("winter event overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return stage_winter(variant, env)
+
+
+# ================
+# stage_winter
+# ================
+def stage_winter(variant, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / later_world_import.TEXT_ROOT
 	root = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not root:
-		reap_items(output, prior)
-		reap_sounds(output, prior)
-		later_world_import.reap_monsters(SPEC, output, prior)
+		reap_items(variant, prior)
+		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
-	reap_sounds(output, prior)
 	later_world_import.require_pin(SPEC, root, ARCHIVES)
 	with ExitStack() as stack:
-		archives = {}
-		for name in ARCHIVES:
-			handle = stack.enter_context(open(Path(root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-		media = archives["Media"][0]
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-
+		archives = {name: item_archive(stack, root, name) for name in ARCHIVES}
+		read = later_tables.Archive.media(archives["Media"][0], tables.archive_index(archives["Media"][0]))
 		later = later_tables.characters(read)
 		refs = {code: characters.convert_character(row) for code, row in sorted(later.items()) if admits(row)}
 		if not refs:
 			raise ValueError(f"the v1.696 client carries no {PREFIX}* character rows")
-		later_items = {row[2]: row for row in read.rows("itemdata.txt", width=3) if len(row) > 2 and row[0] == "1"}
+		later_items = {row[2]: row for row in read.rows(ITEM_INDEX, width=3) if len(row) > 2 and row[0] == "1"}
 		luck_item, luck_skill, luck_texts = author_luck_potion(later_items, skill_tables.client_skill_rows(read))
-		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 			lambda code: code in refs, extra_skills=tuple(BALLOON_SKILLS.values()), authored_skills=(luck_skill,))
-		staged = add_winter_items(native, output, read, archives, prior, later_items, (luck_item,), luck_texts)
-		presentation = add_winter_presentation(output, read, set(refs))
+		staged = add_winter_items(variant, (read, archives), prior, later_items, ((luck_item,), luck_texts))
+		presentation = add_winter_presentation(variant, read, set(refs))
 	kinds["characterInfo"] = sorted(set(kinds["characterInfo"]) | set(presentation.pop("characterInfo")))
 	summary = {"enabled": True, **kinds, **staged, **presentation, "levels": {code: int(later[code][characters.LEVEL_COLUMN]) for code in refs}}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
+
+
+# ================
+# item_archive
+#
+# One v1.696 archive and its normalized index, open until stack closes:
+# an entry of the asset closure's archive map (rigid_import's too).
+# ================
+def item_archive(stack, root, name):
+	handle = stack.enter_context(open(Path(root) / f"{name}.pk2", "rb"))
+	data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
+	return data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)}
 
 
 # ================
@@ -381,15 +387,15 @@ def author_luck_potion(later_items, client_skills):
 # potion's own path, recorded as a later resource so the off path deletes
 # this copy alone. A missing source refuses.
 # ================
-def copy_luck_icon(output, archives):
+def copy_luck_icon(variant, archives):
 	data, index = archives["Media"]
 	entry = index.get(item_import.normalized_path(LUCK_ICON_SOURCE))
 	if entry is None:
 		raise ValueError(f"the v1.696 client has no icon {LUCK_ICON_SOURCE}")
 	raw = sro_pk2.payload(data, entry)
 	path = item_import.normalized_path("icon/" + LUCK_ICON.replace("\\", "/"))
-	write_atomically(safe_target(output / item_import.FOLDERS["Media"], path), raw)
-	return {"archive": "Media", "path": path, "source": "later", "sha256": sro_pk2.digest(raw)}
+	variant.write(f"{MEDIA}/{path}", raw)
+	return {"archive": MEDIA, "path": path, "source": "later", "sha256": sro_pk2.digest(raw)}
 
 
 # ================
@@ -410,52 +416,55 @@ def param_word(code):
 # name rows, and So-ok's talk rows. A missing row or text refuses: a
 # half import would hand out an item the client cannot name.
 # ================
-def add_winter_items(native, output, read, archives, prior, later_items, authored_items=(), authored_texts=()):
-	text_root = output / later_world_import.TEXT_ROOT
-	native_text = Path(native) / later_world_import.TEXT_ROOT
+def add_winter_items(variant, source, prior, later_items, authored=((), ())):
+	read, archives = source
+	authored_items, authored_texts = authored
 	rows = select_item_rows(later_items) + [list(row) for row in authored_items]
 	# Items and characters share one identity space (_RefObjCommon): the
 	# flake takes one no row of either table holds, this import's own
 	# monsters included.
-	occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, [row[2] for row in rows], prior.get("items", {}))
 	for row in rows:
 		row[1] = str(allocated[row[2]])
-	write_atomically(safe_target(text_root, ITEM_SHARD), cap110.encode_rows(rows))
-	manifest = text_root / "itemdata.txt"
-	current = manifest.read_bytes() if manifest.exists() else (native_text / "itemdata.txt").read_bytes()
-	names = [r[0] for r in tables.table_rows(current) if r and r[0].lower() != ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names + [ITEM_SHARD]]))
+	variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(rows))
+	variant_tables.list_shard_last(variant, ITEM_INDEX, ITEM_SHARD)
 	# An authored row's icon is no file of either client: its closure is
 	# its template's (native files), and its own icon is copied apart.
-	authored = {row[2] for row in authored_items}
-	closure_rows = [later_items[LUCK_TEMPLATE_ITEM] if row[2] in authored else row for row in rows]
-	resources = item_import.copy_asset_closure(closure_rows, Path(native), output, archives, worn=False)
-	if LUCK_POTION in authored:
-		resources.append(copy_luck_icon(output, archives))
+	authored_codes = {row[2] for row in authored_items}
+	closure_rows = [later_items[LUCK_TEMPLATE_ITEM] if row[2] in authored_codes else row for row in rows]
+	resources = item_import.copy_asset_closure(closure_rows, variant, archives, worn=False)
+	if LUCK_POTION in authored_codes:
+		resources.append(copy_luck_icon(variant, archives))
 	name_symbols = [symbol for row in rows for symbol in (row[5], row[6])]
 	later_names = {row[1]: row for row in later_text_table(read, "textdata_object.txt") if len(row) >= 10}
 	later_names.update({row[1]: row for row in authored_texts})
 	missing = [symbol for symbol in name_symbols if symbol not in later_names]
 	if missing:
 		raise ValueError(f"missing winter item texts: {missing}")
-	name_path = text_root / "textdataname.txt"
 	# A previous build's symbols leave too, so a renamed item leaves no row.
-	write_atomically(name_path, replace_text_rows(name_path.read_bytes(), name_symbols + prior.get("itemSymbols", []),
-		[native_text_layout(later_names[symbol]) for symbol in name_symbols]))
-	later_talk = {row[1]: row for row in later_text_table(read, "textevent.txt") if len(row) >= 10}
+	replace_table_rows(variant, NAME_TABLE, name_symbols + prior.get("itemSymbols", []),
+		[native_text_layout(later_names[symbol]) for symbol in name_symbols])
+	later_talk = {row[1]: row for row in later_text_table(read, EVENT_TABLE) if len(row) >= 10}
 	missing = [symbol for symbol in TALK_SYMBOLS if symbol not in later_talk]
 	if missing:
 		raise ValueError(f"missing winter talk texts: {missing}")
-	event_path = text_root / "textevent.txt"
-	event_raw = event_path.read_bytes() if event_path.exists() else (native_text / "textevent.txt").read_bytes()
-	write_atomically(event_path, replace_text_rows(event_raw, TALK_SYMBOLS,
-		[native_text_layout(later_talk[symbol]) for symbol in TALK_SYMBOLS]))
+	replace_table_rows(variant, EVENT_TABLE, TALK_SYMBOLS, [native_text_layout(later_talk[symbol]) for symbol in TALK_SYMBOLS])
 	return {
 		"items": {row[2]: int(row[1]) for row in rows},
 		"itemSymbols": name_symbols, "talkSymbols": list(TALK_SYMBOLS),
 		"itemResources": [record for record in resources if record["source"] == "later"],
 	}
+
+
+# ================
+# replace_table_rows
+#
+# One text table with symbols' rows replaced by rows (replace_text_rows).
+# ================
+def replace_table_rows(variant, name, symbols, rows):
+	game_path = variant_tables.text_path(name)
+	variant.write(game_path, replace_text_rows(variant.read(game_path), symbols, rows))
 
 
 # ================
@@ -465,24 +474,14 @@ def add_winter_items(native, output, read, archives, prior, later_items, authore
 # and talk rows and the resources a previous build copied from the later
 # archives leave; everything else stays.
 # ================
-def reap_items(output, prior):
-	text_root = output / later_world_import.TEXT_ROOT
-	(text_root / ITEM_SHARD).unlink(missing_ok=True)
-	manifest = text_root / "itemdata.txt"
-	if manifest.exists():
-		names = [r[0] for r in tables.table_rows(manifest.read_bytes()) if r]
-		kept = [name for name in names if name.lower() != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	for table, key in (("textdataname.txt", "itemSymbols"), ("textevent.txt", "talkSymbols")):
-		path = text_root / table
+def reap_items(variant, prior):
+	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	for table, key in ((NAME_TABLE, "itemSymbols"), (EVENT_TABLE, "talkSymbols")):
+		game_path = variant_tables.text_path(table)
 		symbols = set(prior.get(key, []))
-		if symbols and path.exists():
-			write_atomically(path, drop_text_rows(path.read_bytes(), symbols))
-	for record in prior.get("itemResources", []):
-		folder = item_import.FOLDERS.get(record.get("archive"))
-		if folder:
-			safe_target(output / folder, record["path"]).unlink(missing_ok=True)
+		if symbols and variant.laid_file(game_path) is not None:
+			variant.write(game_path, drop_text_rows(variant.read(game_path), symbols))
+	variant_tables.remove_later_assets(variant, prior.get("itemResources", []))
 
 
 # ================
@@ -496,41 +495,10 @@ def reap_items(output, prior):
 # name, are later_presentation's: the variant's last pass joins them for
 # every import's kinds.
 # ================
-def add_winter_presentation(output, read, codes):
+def add_winter_presentation(variant, read, codes):
 	later = effects.later_characterinfo(read)
 	# The Snow Slave has no row of its own: its characterdata base
 	# (MOB_EV_SNOWMAN) is its profile, as are the sound objects.
 	wanted = set(codes) | {later[code][1] for code in codes if code in later} | set(SOUND_OBJECTS)
-	effects.join_characterinfo(output / later_world_import.TEXT_ROOT / effects.SKILL_EFFECT_TABLE, later, wanted)
+	effects.join_characterinfo(variant, later, wanted)
 	return {"characterInfo": sorted(code for code in wanted if code in later)}
-
-
-# ================
-# drop_sound_rules
-#
-# The effectsound text without the objects' rules; every other line as it
-# was.
-# ================
-def drop_sound_rules(text, objects):
-	kept = []
-	for line in text.split("\r\n"):
-		cells = line.split("\t")
-		object_name = cells[1] if len(cells) > 1 and not cells[0] else cells[0]
-		if object_name not in objects:
-			kept.append(line)
-	return "\r\n".join(kept)
-
-
-# ================
-# reap_sounds
-#
-# The rules a build before later_presentation joined (its marker's
-# soundObjects) leave, on and off alike: the pass now owns every later
-# kind's rules. The characterinfo rows leave with the monsters' own reap
-# (the marker's characterInfo list).
-# ================
-def reap_sounds(output, prior):
-	path = output / later_world_import.TEXT_ROOT / SOUND_TABLE
-	objects = set(prior.get("soundObjects", []))
-	if objects and path.exists():
-		write_atomically(path, drop_sound_rules(path.read_bytes().decode(SOUND_ENCODING), objects).encode(SOUND_ENCODING))

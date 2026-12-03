@@ -16,9 +16,10 @@ skin pools.
 import fs from "node:fs";
 import path from "node:path";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
 import { PORT_ITEM_TEMPLATE, portItemColumns } from "../shared/portItemRows.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
@@ -93,7 +94,7 @@ allocation +4. Column 88 -> allocation +210 -> common base +20c, read by
 8E6720.
 ================
 */
-export function readCharacterRows( textdataRoot, overlayRows = [] ) {
+export function readCharacterRows( textdataFolder, overlayRows = [] ) {
 	const recoveryByCodename = {};
 	const charactersById = new Map();
 	const admit = columns => {
@@ -110,8 +111,8 @@ export function readCharacterRows( textdataRoot, overlayRows = [] ) {
 			tradeSkill: Number( columns[COL_TRADE_SKILL] )
 		} );
 	};
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^characterdata.*\.txt$/i ) ) {
-		for ( const columns of readTextDataRowsSync( path.join( textdataRoot, shard ) ) ) admit( columns );
+	for ( const shard of listGameTextDataShards( textdataFolder, /^characterdata.*\.txt$/i ) ) {
+		for ( const columns of readGameTextDataRows( `${textdataFolder}/${shard}` ) ) admit( columns );
 	}
 	for ( const columns of overlayRows ) admit( columns );
 	return { recoveryByCodename, charactersById };
@@ -123,7 +124,7 @@ buildMissionPresentationAsset
 ================
 */
 export function buildMissionPresentationAsset( options = {} ) {
-	const textdataRoot = options.textdataRoot ?? retailTextdataRoot;
+	const textdataFolder = options.textdataFolder ?? TEXTDATA_FOLDER;
 	const sourceNpcManifest = options.npcManifestPath ?? npcManifestPath;
 	const targetPath = options.outputPath ?? outputPath;
 	const npcManifest = JSON.parse( fs.readFileSync( sourceNpcManifest, "utf8" ) );
@@ -142,16 +143,16 @@ export function buildMissionPresentationAsset( options = {} ) {
 
 	const itemsByRefObjId = {};
 	const { recoveryByCodename, charactersById } = readCharacterRows(
-		textdataRoot,
+		textdataFolder,
 		options.characterOverlayRows ?? tombCharacterRows()
 	);
-	const shardNames = listTextDataShardNamesSync( textdataRoot, /^itemdata.*\.txt$/i ).sort( ( left, right ) =>
+	const shardNames = listGameTextDataShards( textdataFolder, /^itemdata.*\.txt$/i ).sort( ( left, right ) =>
 		compareText( left, right )
 	);
 	for ( const shardName of shardNames ) {
 		// The port-only rows (portItemRows.mjs) follow their template, as the
 		// server bundle projects them.
-		const rows = readTextDataRowsSync( path.join( textdataRoot, shardName ) ).flatMap( columns =>
+		const rows = readGameTextDataRows( `${textdataFolder}/${shardName}` ).flatMap( columns =>
 			columns[2]?.trim() === PORT_ITEM_TEMPLATE ? [ columns, ...portItemColumns( columns ) ] : [ columns ]
 		);
 		for ( const columns of rows ) {
@@ -184,8 +185,8 @@ export function buildMissionPresentationAsset( options = {} ) {
 		}
 	}
 
-	const tradeSkinPools = readTradeSkinPools( textdataRoot, charactersById );
-	const tradeBandits = readTradeBandits( textdataRoot, charactersById );
+	const tradeSkinPools = readTradeSkinPools( textdataFolder, charactersById );
+	const tradeBandits = readTradeBandits( textdataFolder, charactersById );
 	const value = {
 		format: "sro-mission-presentation",
 		version: 1,
@@ -223,9 +224,9 @@ follows the model's codename, as the server's player snapshot does
 (_WOMAN_ is 0, every other body 1).
 ================
 */
-function readTradeSkinPools( textdataRoot, charactersById ) {
+function readTradeSkinPools( textdataFolder, charactersById ) {
 	const pools = { china: [], europe: [] };
-	for ( const columns of readTextDataRowsSync( path.join( textdataRoot, "usableresobjiddata.txt" ) ) ) {
+	for ( const columns of readGameTextDataRows( `${textdataFolder}/usableresobjiddata.txt` ) ) {
 		if ( columns[0]?.trim() !== "1" ) continue;
 		const id = columns[1]?.trim(), character = charactersById.get( id );
 		if ( !character ) continue;
@@ -266,10 +267,10 @@ first key on a tie). The maps keep the first skill per key in id order
 (CGlobalData_IndexSkillGroupsMasteriesAndImbues 7E8C90). 0 is no imbue.
 ================
 */
-function readTradeBandits( textdataRoot, charactersById ) {
+function readTradeBandits( textdataFolder, charactersById ) {
 	const skills = new Map();
-	for ( const shard of listTextDataShardNamesSync( textdataRoot, /^skilldata.*\.txt$/i ) ) {
-		for ( const columns of readTextDataRowsSync( path.join( textdataRoot, shard ) ) ) {
+	for ( const shard of listGameTextDataShards( textdataFolder, /^skilldata.*\.txt$/i ) ) {
+		for ( const columns of readGameTextDataRows( `${textdataFolder}/${shard}` ) ) {
 			if ( columns[COL_SERVICE] !== "1" ) continue;
 			const id = Number( columns[COL_SKILL_ID] );
 			if ( !Number.isInteger( id ) || id <= 0 ) continue;

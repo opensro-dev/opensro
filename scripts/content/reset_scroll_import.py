@@ -38,25 +38,23 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
-from vsro import import_vsro_alexandria as tables
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
-from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 from core import pin_file
-from content import later_items_import
+from content import variant_tables
 
 MARKER = ".opensro-reset-scrolls.json"
 # The 300000 shard band: no other importer writes this file (one importer
 # owns one shard: a layer's off path unlinks its shard).
 ITEM_SHARD = "itemdata_300000.txt"
 NAME_TABLE = "textdataname.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
+ITEM_MANIFEST = "itemdata.txt"
 # The four typed requirement pairs, types at cells 32/34/36/38 and values
 # at 33/35/37/39 (server enterworld/itemrefs.go), and Param1
 # (itemParam1_29c). LEVEL_FREE is the stat scroll's own cells: no type.
@@ -100,15 +98,9 @@ def text_row(key, text):
 # The off path: the shard, its manifest line, the later icon files the
 # marker records and the marker.
 # ================
-def remove_import(output, prior, marker, shard, manifest):
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	later_items_import.remove_assets(output, prior.get("assets", []))
+def remove_import(variant, prior, marker):
+	variant_tables.remove_shard(variant, ITEM_MANIFEST, ITEM_SHARD)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -126,58 +118,49 @@ def add_reset_scrolls(native, output, v1696_root=None):
 		raise ValueError("reset scroll overlay must be separate from native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, ITEM_SHARD)
-	manifest = safe_target(text_root, "itemdata.txt")
-	name_path = safe_target(text_root, NAME_TABLE)
-	# A rebuild, and the off path, start from the table without this
-	# import's own text rows.
-	nasrun.strip_texts(name_path, set(prior.get("texts", [])))
-	scrolls = enabled_scrolls()
-	if not scrolls:
-		remove_import(output, prior, marker, shard, manifest)
-		return {"enabled": False}
+	with game_tree.variant_tree(native, output) as variant:
+		# A rebuild, and the off path, start from the table without this
+		# import's own text rows.
+		variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+		scrolls = enabled_scrolls()
+		if not scrolls:
+			remove_import(variant, prior, marker)
+			return {"enabled": False}
+		return stage_scrolls(variant, scrolls, marker, prior, v1696_root)
+
+
+# ================
+# stage_scrolls
+#
+# The on path: the enabled scrolls' rows from the v1.696 client, level
+# free, under marker-kept identities, with their icons, texts and
+# manifest line.
+# ================
+def stage_scrolls(variant, scrolls, marker, prior, v1696_root):
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	codes = [code for _, code, _, _ in scrolls]
-	shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "reset scroll")
+	shared.refuse_standing_items(variant, ITEM_SHARD, codes, "reset scroll")
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
 		media, index = archives["Media"]
-
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
-
 		later = {row[items.CODENAME]: row for row in shared.read_item_tables(read_later)
 			if len(row) == items.ITEM_COLUMNS and row[items.SERVICE] == "1"}
-		occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
-		rows = []
-		for code in codes:
-			if code not in later:
-				raise ValueError(f"the v1.696 client has no row {code}")
-			row = list(later[code])
-			row[items.IDENTITY] = str(allocated[code])
-			row[REQUIREMENTS] = LEVEL_FREE
-			rows.append(row)
-		assets = shared.copy_asset_closure(rows, native, output, archives, worn=False)
+		rows = [scroll_row(later, code, allocated[code]) for code in codes]
+		assets = shared.copy_asset_closure(rows, variant, archives, worn=False)
 	# A switch turned off since the last build leaves its later icons.
-	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	later_items_import.remove_assets(output, [record for record in prior.get("assets", [])
-		if (record["archive"], record["path"]) not in kept_paths])
+	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 	rows.sort(key=lambda row: int(row[items.IDENTITY]))
 	texts = []
 	for _, code, name, description in scrolls:
 		texts += [text_row("SN_" + code, name), text_row("SN_" + code + "_TT_DESC", description)]
-	base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
-	write_atomically(shard, cap110.encode_rows(rows))
-	write_atomically(name_path, characters.append_rows(base_names, texts))
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD] + [ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+	variant.write(variant_tables.text_path(ITEM_SHARD), variant_tables.encode_rows(rows))
+	names = variant.read(variant_tables.text_path(NAME_TABLE))
+	variant.write(variant_tables.text_path(NAME_TABLE), characters.append_rows(names, texts))
+	variant_tables.list_shard_last(variant, ITEM_MANIFEST, ITEM_SHARD)
 	summary = {"enabled": True, "format": "opensro-reset-scrolls-v1", "portOnly": True, "source": "v1696",
 		"laterArchiveHashes": identities,
 		"items": {row[items.CODENAME]: int(row[items.IDENTITY]) for row in rows},
@@ -188,3 +171,18 @@ def add_reset_scrolls(native, output, v1696_root=None):
 		]}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
+
+
+# ================
+# scroll_row
+#
+# One scroll's later row under its identity, its level requirements
+# cleared.
+# ================
+def scroll_row(later, code, identity):
+	if code not in later:
+		raise ValueError(f"the v1.696 client has no row {code}")
+	row = list(later[code])
+	row[items.IDENTITY] = str(identity)
+	row[REQUIREMENTS] = LEVEL_FREE
+	return row

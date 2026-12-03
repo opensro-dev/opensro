@@ -14,22 +14,23 @@ can name, and it costs about a second.
 
 ===========================================================================
 */
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { defineAction, outputPath } from "../graph/action.mjs";
 import { runPublicActions } from "./publicActions.mjs";
 
 import {
-	assertExists,
+	assertGameFileExists,
 	fontPublicRoot,
-	fontSourceRoot,
+	FONT_FOLDER,
 	gameRoot,
 	publicRoot,
 	publishFileFromTemp,
 	rebuildRoot,
-	toGameRelative,
+	TEXTDATA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
 import { pythonToolchain, runPython } from "./pythonRun.mjs";
@@ -74,8 +75,9 @@ const fontRepairScript = [
 	"from fontTools import subset",
 	"from fontTools.ttLib import TTFont",
 	"",
-	"source, target = sys.argv[1], sys.argv[2]",
-	"font = TTFont(source, recalcBBoxes=True, recalcTimestamp=False)",
+	"import io",
+	"target = sys.argv[1]",
+	"font = TTFont(io.BytesIO(sys.stdin.buffer.read()), recalcBBoxes=True, recalcTimestamp=False)",
 	"",
 	"bad_glyphs = set()",
 	"for glyph_name in font.getGlyphOrder():",
@@ -120,12 +122,11 @@ async function buildFontAssets() {
 	const defaultLineHeight = Math.max( ...Object.values( glyphMetrics ).map( ( metric ) => metric.height ) );
 	const packagedFonts = {};
 
-	for ( const font of PACKAGED_FONTS ) await assertExists( path.join( fontSourceRoot, font.sourceFile ) );
-	await repairPackagedFonts( { source: fontSourceRoot, public: fontPublicRoot } );
+	for ( const font of PACKAGED_FONTS ) assertGameFileExists( fontGamePath( font ) );
+	await repairPackagedFonts( fontPublicRoot );
 	for ( const font of PACKAGED_FONTS ) {
-		const source = path.join( fontSourceRoot, font.sourceFile );
 		packagedFonts[font.role] = {
-			sourcePath: toGameRelative( source ),
+			sourcePath: fontGamePath( font ),
 			publicPath: `/assets/fonts/${font.publicFile}`,
 			family: font.family,
 			role: font.role,
@@ -136,7 +137,7 @@ async function buildFontAssets() {
 	const fontsByIndex = {};
 	for ( const font of nativeUiFontsByIndex ) {
 		fontsByIndex[String( font.fontIndex )] = {
-			sourcePath: "extracted/Media_extracted/server_dep/silkroad/textdata/textuisystem.txt:UIC_STT_FONTNAME",
+			sourcePath: `${TEXTDATA_FOLDER}/textuisystem.txt:UIC_STT_FONTNAME`,
 			publicPath: "",
 			family: font.family,
 			role: font.role,
@@ -147,7 +148,7 @@ async function buildFontAssets() {
 	await buildNativeUiFontAtlas();
 
 	return {
-		sourcePath: toGameRelative( fontSourceRoot ),
+		sourcePath: FONT_FOLDER,
 		defaultLineHeight,
 		glyphMetrics,
 		packagedFonts,
@@ -193,22 +194,21 @@ async function buildNativeUiFontAtlas() {
 ================
 fontRepairAction
 
-One packaged font's repair as an action: the source TTF in, the served
-TTF out. toolchain names the Python and fontTools that write it; repair
-( source, target ) writes it (fontTools by default).
+One packaged font's repair as an action: the game's TTF in (a game
+read, keyed by its bytes), the served TTF out. toolchain names the
+Python and fontTools that write it; repair( bytes, target ) writes it
+(fontTools by default).
 ================
 */
-export function fontRepairAction( font, toolchain, roots, repair = repairFontForBrowser ) {
+export function fontRepairAction( font, toolchain, publicFontRoot, repair = repairFontForBrowser ) {
 	return defineAction( {
 		name: `font:${font.publicFile}`,
-		inputRoot: roots.source,
-		inputs: [ font.sourceFile ],
-		outputRoot: roots.public,
+		outputRoot: publicFontRoot,
 		outputs: [ font.publicFile ],
 		code: [ FONT_RESOURCES_MODULE ],
 		params: { toolchain },
 		run: async ( { action } ) => {
-			await repair( path.join( roots.source, font.sourceFile ), outputPath( action, font.publicFile ) );
+			await repair( buildGameTree().read( fontGamePath( font ) ), outputPath( action, font.publicFile ) );
 		}
 	} );
 }
@@ -224,15 +224,26 @@ toolchain (skips the version probe), repair (fontRepairAction's).
 Returns the graph's results.
 ================
 */
-export async function repairPackagedFonts( roots, options = {} ) {
+export async function repairPackagedFonts( publicFontRoot, options = {} ) {
 	const toolchain = options.toolchain ?? (await pythonToolchain( [ "fontTools" ] ));
-	const actions = PACKAGED_FONTS.map( font => fontRepairAction( font, toolchain, roots, options.repair ) );
+	const actions = PACKAGED_FONTS.map( font => fontRepairAction( font, toolchain, publicFontRoot, options.repair ) );
 	return runPublicActions( "font", actions, { store: options.store } );
 }
 
+/*
+================
+fontGamePath
+
+A packaged font's TTF in the game.
+================
+*/
+function fontGamePath( font ) {
+	return `${FONT_FOLDER}/${font.sourceFile}`;
+}
+
 async function readJmxGlyphMetric( fileName ) {
-	const source = path.join( fontSourceRoot, fileName );
-	const bytes = await readFile( source );
+	const source = `${FONT_FOLDER}/${fileName}`;
+	const bytes = buildGameTree().read( source );
 	const magic = bytes.subarray( 0, 12 ).toString( "ascii" );
 
 	if ( magic !== "JMXVIMG11000" || bytes.length < 16 ) {
@@ -240,13 +251,13 @@ async function readJmxGlyphMetric( fileName ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( source ),
+		sourcePath: source,
 		width: bytes.readUInt16LE( 12 ),
 		height: bytes.readUInt16LE( 14 )
 	};
 }
 
-async function repairFontForBrowser( source, target ) {
+async function repairFontForBrowser( bytes, target ) {
 	// fontTools saves to a temp sibling, never to the served TTF directly: a dev
 	// server holding the font (Windows readers without write/delete sharing)
 	// made the previous in-place save die with PermissionError at the end of a
@@ -260,9 +271,10 @@ async function repairFontForBrowser( source, target ) {
 	// operation failure and is reported as the held file it is, never as a
 	// missing-fontTools environment problem. The publish runs once, after the
 	// interpreter question is settled.
-	await runPython( [ "-c", fontRepairScript, source, temporaryTarget ], {
-		task: `Repair font for browser use: ${source}`,
-		cwd: gameRoot
+	await runPython( [ "-c", fontRepairScript, temporaryTarget ], {
+		task: `Repair font for browser use: ${path.basename( target )}`,
+		cwd: gameRoot,
+		input: bytes
 	} );
 	await publishFileFromTemp( temporaryTarget, target );
 }

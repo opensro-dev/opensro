@@ -36,10 +36,10 @@ from pathlib import Path
 
 from content import later_tables
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.native_texture import ddj_payload, write_png
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_dungeon_maps import english_text, required_text, table_text
-from vsro.import_vsro_tomb_minimap import ddj_payload, entry_name
+from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
@@ -207,7 +207,7 @@ def convert_pictures(pictures, entries, read):
 			if picture not in entries:
 				raise SystemExit(f"the archive has no {picture}")
 			target = Path(scratch) / f"{index}.png"
-			save_image_payload(ddj_payload(read(picture)), target, target)
+			write_png(target, ddj_payload(read(picture)))
 			published = root / (picture[:-len(DDJ_SUFFIX)] + ".png")
 			published.parent.mkdir(parents=True, exist_ok=True)
 			shutil.move(str(target), published)

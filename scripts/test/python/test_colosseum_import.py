@@ -9,6 +9,7 @@ switch, the pin and the merge are the engine's (test_later_world_import).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import unittest
 from unittest import mock
 
@@ -55,11 +56,14 @@ class ColosseumImportTest(unittest.TestCase):
 
 	def test_the_layer_rides_the_arena_switch_on_the_map_path(self):
 		self.assertEqual(colosseum.SPEC.flag, "SRO_SOOK_SURVIVAL_ARENA")
-		with mock.patch.object(later_world_import, "add_map_world", return_value={"enabled": True}) as add:
+		with mock.patch.object(later_world_import, "open_variant") as opened, \
+				mock.patch.object(later_world_import, "add_map_world", return_value={"enabled": True}) as add:
 			self.assertEqual(colosseum.add_colosseum("n", "o", v1696_root="r"), {"enabled": True})
-		spec, native, out, root, rule = add.call_args.args
+		opened.assert_called_once_with(colosseum.SPEC.label, "n", "o")
+		spec, variant, root, rule = add.call_args.args
 		self.assertIs(spec, colosseum.SPEC)
-		self.assertEqual((native, out, root), ("n", "o", "r"))
+		self.assertIs(variant, opened.return_value.__enter__.return_value)
+		self.assertEqual(root, "r")
 		tables = {"teleportdata.txt": safezone_rows(colosseum.COLOSSEUM_REGION)}
 		self.assertEqual(rule(tables.__getitem__), [colosseum.COLOSSEUM_REGION])
 

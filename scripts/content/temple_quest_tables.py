@@ -80,10 +80,11 @@ from content import god_import
 from content import later_items_import
 from content import later_tables
 from content import temple_talisman_import as temple
-from core.prepare_client_resources import safe_target, write_atomically
+from content import later_world_import
+from content import variant_tables
+from core.atomic_write import write_atomically
 
 MARKER = ".opensro-temple-quest-tables.json"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-temple-quest-tables-v1"
 # A Forgotten World codename: its theme (red blood, burning abyss, green
 # deep sea, blame sea), its tier and its number. Which of them this tool
@@ -276,15 +277,15 @@ def merge_text(raw, later_texts, symbols):
 # What a previous on build left: the appended rows of the three tables, and the
 # text (appended lines leave, replaced lines come back).
 # ================
-def remove_owned(text_root, prior):
+def remove_owned(variant, prior):
 	for name, keys in prior.get("rows", {}).items():
-		path = text_root / name
-		if path.exists():
-			write_atomically(path, arabia.drop_rows(path.read_bytes(), KEYS[name], set(keys), prior["ended"][name]))
+		game_path = variant_tables.text_path(name)
+		if variant.laid_file(game_path) is not None:
+			variant.write(game_path, arabia.drop_rows(variant.read(game_path), KEYS[name], set(keys), prior["ended"][name]))
 	record = prior.get("text")
-	path = text_root / TEXT_FILE
-	if record and path.exists():
-		write_atomically(path, blue.restore_text(path.read_bytes(), set(record["appended"]), record["replaced"]))
+	game_path = variant_tables.text_path(TEXT_FILE)
+	if record and variant.laid_file(game_path) is not None:
+		variant.write(game_path, blue.restore_text(variant.read(game_path), set(record["appended"]), record["replaced"]))
 
 
 # ================
@@ -298,11 +299,19 @@ def remove_owned(text_root, prior):
 # cap110_quest_layers reaps this layer BEFORE those tables run: whichever layer
 # is on then finds the line free and owns it. Returns whether a marker stood.
 # ================
-def remove_temple_quest_tables(output):
-	text_root, marker = Path(output) / TEXT_ROOT, Path(output) / MARKER
+def remove_temple_quest_tables(native, output):
+	with later_world_import.open_variant("temple quest table", native, output) as variant:
+		return reap_temple_quest_tables(variant)
+
+
+# ================
+# reap_temple_quest_tables
+# ================
+def reap_temple_quest_tables(variant):
+	marker = variant.root / MARKER
 	if not marker.exists():
 		return False
-	remove_owned(text_root, json.loads(marker.read_text(encoding="utf-8")))
+	remove_owned(variant, json.loads(marker.read_text(encoding="utf-8")))
 	marker.unlink()
 	return True
 
@@ -311,25 +320,24 @@ def remove_temple_quest_tables(output):
 # add_temple_quest_tables
 # ================
 def add_temple_quest_tables(vsro_root, native, output):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("temple quest table overlay must be separate from native extraction")
-	remove_temple_quest_tables(output)
-	if not enabled():
-		return {"enabled": False}
-	text_root = output / TEXT_ROOT
+	with later_world_import.open_variant("temple quest table", native, output) as variant:
+		reap_temple_quest_tables(variant)
+		if not enabled():
+			return {"enabled": False}
+		return stage_temple_quest_tables(vsro_root, variant)
+
+
+# ================
+# stage_temple_quest_tables
+# ================
+def stage_temple_quest_tables(vsro_root, variant):
 	chosen = selected()
 	codes = tuple(quest.code for quest in chosen)
 	with open(Path(vsro_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
+		read = later_tables.Archive.media(media, tables.archive_index(media))
 		later = {name: read.rows(name) for name in KEYS}
-		variant = {name: tables.table_rows(safe_target(text_root, name).read_bytes()) for name in KEYS}
-		new_rows = quest_rows(later, variant, codes)
+		current = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in KEYS}
+		new_rows = quest_rows(later, current, codes)
 		later_texts = [read.rows(name) for name in TEXT_SOURCES]
 		symbols = text_symbols(later_texts, codes, tuple(npc for quest in chosen for npc in quest.npcs))
 		titles = head_titles(new_rows[GUIDE_TABLE])
@@ -337,22 +345,24 @@ def add_temple_quest_tables(vsro_root, native, output):
 			later_texts.append([row for row in read.rows(HELP_TABLE) if len(row) > characters.TEXT_KEY_COLUMN
 				and row[characters.TEXT_KEY_COLUMN] in titles])
 			symbols += tuple(title for title in titles if title not in symbols)
-		text_path = safe_target(text_root, TEXT_FILE)
-		raw, appended, replaced = merge_text(text_path.read_bytes(), later_texts, symbols)
-		ended = {}
-		for name, rows in new_rows.items():
-			path = safe_target(text_root, name)
-			ended[name] = tables.decode_table(path.read_bytes()).endswith("\n")
-			write_atomically(path, characters.append_rows(path.read_bytes(), rows))
-		write_atomically(text_path, raw)
-		summary = {"enabled": True, "format": FORMAT, "native": "v1.188",
-			"quests": sorted(row[2] for row in new_rows[QUEST_TABLE]),
-			"skipped": sorted(quest.code for quest in QUESTS if quest.code not in codes),
-			"rows": {name: [row[KEYS[name]] for row in rows] for name, rows in new_rows.items()}, "ended": ended,
-			"text": {"appended": appended, "replaced": replaced}, "textSymbols": len(symbols),
-			"laterArchiveHash": tables.sha256_of(media)}
-		write_atomically(output / MARKER, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-		return summary
+		archive_hash = tables.sha256_of(media)
+	text_path = variant_tables.text_path(TEXT_FILE)
+	raw, appended, replaced = merge_text(variant.read(text_path), later_texts, symbols)
+	ended = {}
+	for name, rows in new_rows.items():
+		game_path = variant_tables.text_path(name)
+		current_raw = variant.read(game_path)
+		ended[name] = tables.decode_table(current_raw).endswith("\n")
+		variant.write(game_path, characters.append_rows(current_raw, rows))
+	variant.write(text_path, raw)
+	summary = {"enabled": True, "format": FORMAT, "native": "v1.188",
+		"quests": sorted(row[2] for row in new_rows[QUEST_TABLE]),
+		"skipped": sorted(quest.code for quest in QUESTS if quest.code not in codes),
+		"rows": {name: [row[KEYS[name]] for row in rows] for name, rows in new_rows.items()}, "ended": ended,
+		"text": {"appended": appended, "replaced": replaced}, "textSymbols": len(symbols),
+		"laterArchiveHash": archive_hash}
+	write_atomically(variant.root / MARKER, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+	return summary
 
 
 # ================

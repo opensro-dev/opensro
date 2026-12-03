@@ -197,7 +197,7 @@ function namedCharacterTextureRead( shared ) {
 		const { characterTextureRoot, modelReadRoots } = await import( ${JSON.stringify( paths )} );
 		const { discoveredName } = await import( ${JSON.stringify( action )} );
 		const file = characterTextureRoot + "/ab.texture";
-		console.log( JSON.stringify( discoveredName( { discoverRoots: modelReadRoots( "/data" ) }, file ) ) );`;
+		console.log( JSON.stringify( discoveredName( { discoverRoots: modelReadRoots( { data: "/data" } ) }, file ) ) );`;
 	return JSON.parse( execFileSync( process.execPath, [ "--input-type=module", "-e", script ], { env } ).toString() );
 }
 
@@ -209,8 +209,8 @@ TestModelReadRootsNameTheCharacterTextureCache
 test("a model action may read the character texture cache, shared or not", async t => {
 	const shared = await mkdtemp( path.join( os.tmpdir(), "sro-shared-cache-" ) );
 	t.after( () => rm( shared, { recursive: true, force: true } ) );
-	// Shared (#3755): outside the image sources, named by its own root.
+	// Shared (#3755) or not, the cache is named by its own root: the image
+	// sources are no longer a discover root (#5364 retired the PNG tree).
 	assert.deepEqual( namedCharacterTextureRead( shared ), [ "characterTextures", "ab.texture" ] );
-	// Unshared: inside the image sources, named as records always named it.
-	assert.deepEqual( namedCharacterTextureRead( null ), [ "images", "native-character/ab.texture" ] );
+	assert.deepEqual( namedCharacterTextureRead( null ), [ "characterTextures", "ab.texture" ] );
 });

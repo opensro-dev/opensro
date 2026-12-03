@@ -51,7 +51,11 @@ from core import published_ids
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import write_atomically
+from content import variant_tables
+from content.variant_tables import encode_rows
+from core import game_tree
+from cap110.cap110_monster_loot import EQUIPMENT_FILE
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 
@@ -63,7 +67,6 @@ SKILL_SHARD = "skilldata_120000.txt"
 # A full v1.150 skilldata row; a narrower row is not a skill.
 SKILL_COLUMNS = 118
 POPULATION_FILE = "cap110-monsters.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 MAX_LEVEL = 110
 APIS_CODENAME = "MOB_SD_APIS"
 APIS_SOURCE_GRADE = 8
@@ -263,13 +266,6 @@ def require_pinned_export(source_root):
 # ================
 def read_json(path):
 	return json.loads(path.read_text(encoding="utf-8"))
-
-
-# ================
-# encode_rows
-# ================
-def encode_rows(rows):
-	return b"\xff\xfe" + characters.table_text(rows).encode("utf-16-le")
 
 
 # ================
@@ -501,8 +497,8 @@ allocate_identities = published_ids.allocate_identities
 # which its rebuild rewrites. An import allocates above these rows and
 # never stages one of their codenames again (one codename, one row).
 # ================
-def tree_characters(text_root, own):
-	return later_tables.Archive.tree(text_root).rows("characterdata.txt", excluding=(own,))
+def tree_characters(tree, own):
+	return later_tables.Archive.game(tree).rows("characterdata.txt", excluding=(own,))
 
 
 # ================
@@ -512,47 +508,9 @@ def tree_characters(text_root, own):
 # the same rule for skills: the rows an import's skill merge numbers
 # above and never restages.
 # ================
-def tree_skills(text_root, own):
-	return [row for row in later_tables.Archive.tree(text_root).rows("skilldata.txt", excluding=(own,), width=SKILL_COLUMNS)
+def tree_skills(tree, own):
+	return [row for row in later_tables.Archive.game(tree).rows("skilldata.txt", excluding=(own,), width=SKILL_COLUMNS)
 		if len(row) == SKILL_COLUMNS]
-
-
-# ================
-# list_shard
-#
-# Lists shard in the tree's index (characterdata.txt, skilldata.txt)
-# when the index does not yet name it. Every reader of a built tree
-# follows the index (later_tables.Archive, #4770), so a shard an import
-# writes but leaves unlisted is invisible to every later layer: the
-# hunting2 merge then restaged 37 kinds an earlier layer already held and
-# its identities collided (#4843). A listed shard keeps its place, so a
-# rerun writes the same bytes as the first build. A tree without the
-# index stops the build: a new one-line index would hide every native
-# shard, and leaving the shard unlisted hides it from every later layer.
-# ================
-def list_shard(text_root, index_name, shard):
-	path = Path(text_root) / index_name
-	if not path.exists():
-		raise SystemExit(f"{path} is missing: {shard} cannot be listed, so no later layer would read it")
-	rows = tables.table_rows(path.read_bytes())
-	# Index lines name files, and the tree's file names are case-folded.
-	if not any(row and row[0].lower() == shard.lower() for row in rows):
-		write_atomically(path, encode_rows(rows + [[shard]]))
-
-
-# ================
-# unlist_shard
-#
-# The switch-off half of list_shard: the line goes with the shard file,
-# since a listed but missing shard stops every read of the tree.
-# ================
-def unlist_shard(text_root, index_name, shard):
-	path = Path(text_root) / index_name
-	if path.exists():
-		rows = tables.table_rows(path.read_bytes())
-		kept = [row for row in rows if not row or row[0].lower() != shard.lower()]
-		if kept != rows:
-			write_atomically(path, encode_rows(kept))
 
 
 # ================
@@ -703,7 +661,52 @@ def add_monsters(vsro_root, native, output, source_root=None):
 		raise ValueError("monster overlay must be separate from native extraction")
 	marker = output / MARKER
 	prior = read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
+	with game_tree.variant_tree(native, output) as variant:
+		return stage_monsters(variant, vsro_root, source_root, marker, prior)
+
+
+# ================
+# remove_monsters
+#
+# The off path: the presentation rows and name texts the marker records,
+# the shards and their index lines, the populations and the loot file.
+# ================
+def remove_monsters(variant, prior, marker):
+	if prior:
+		effects.reap_later_effects(variant, prior)
+		names = variant_tables.text_path("textdataname.txt")
+		variant.write(names, encode_rows(drop_symboled_rows(characters.translation_rows(variant.read(names)),
+			set(prior.get("nameSymbols", [])))))
+	for name in (CHARACTER_SHARD, SKILL_SHARD, *(family["File"] for family in FAMILIES), EQUIPMENT_FILE):
+		if variant.laid_file(variant_tables.text_path(name)) is not None:
+			variant.remove(variant_tables.text_path(name))
+	variant_tables.unlist_shard(variant, "characterdata.txt", CHARACTER_SHARD)
+	variant_tables.unlist_shard(variant, "skilldata.txt", SKILL_SHARD)
+	marker.unlink(missing_ok=True)
+
+
+# ================
+# write_populations
+#
+# Each family's population file: written when the family built one this
+# run, else removed.
+# ================
+def write_populations(variant, populations):
+	for family in FAMILIES:
+		game_path = variant_tables.text_path(family["File"])
+		if family["Name"] in populations:
+			variant.write(game_path, (json.dumps(populations[family["Name"]]) + "\n").encode())
+		elif variant.laid_file(game_path) is not None:
+			variant.remove(game_path)
+
+
+# ================
+# stage_monsters
+#
+# The pass add_monsters runs over the variant: the field population (and
+# the export's families) staged, or (field off) a previous build reaped.
+# ================
+def stage_monsters(variant, vsro_root, source_root, marker, prior):
 	enabled = [family for family in FAMILIES if family_enabled(family)]
 	field = FIELD_FAMILY in enabled
 	for family in enabled:
@@ -713,15 +716,7 @@ def add_monsters(vsro_root, native, output, source_root=None):
 			# without the field, as the server does for the Pharaoh tombs.
 			raise ValueError(f"{family['Flag']} requires {FLAG}")
 	if not field:
-		if prior:
-			effects.reap_later_effects(text_root, prior)
-			text_path = text_root / "textdataname.txt"
-			write_atomically(text_path, encode_rows(drop_symboled_rows(characters.translation_rows(text_path.read_bytes()), set(prior.get("nameSymbols", [])))))
-		for name in (CHARACTER_SHARD, SKILL_SHARD, *(family["File"] for family in FAMILIES), "cap110-equipment.txt"):
-			(text_root / name).unlink(missing_ok=True)
-		unlist_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
-		unlist_shard(text_root, "skilldata.txt", SKILL_SHARD)
-		marker.unlink(missing_ok=True)
+		remove_monsters(variant, prior, marker)
 		return {"enabled": False}
 	# The database export is optional (#3246): named, it is pinned and
 	# enriches; unnamed, the field family builds from the client alone
@@ -764,11 +759,11 @@ def add_monsters(vsro_root, native, output, source_root=None):
 		refs = select_references(later, claims)
 		if not refs:
 			raise ValueError("no ordinary level 100-110 Alexandria field monsters")
-		occupied = published_ids.occupied_objects(text_root, (CHARACTER_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (CHARACTER_SHARD,))
 		allocated = allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
 		for code, row in sorted(refs.items()):
 			row[1] = str(allocated[code])
-		native_skills = tree_skills(text_root, SKILL_SHARD)
+		native_skills = tree_skills(variant, SKILL_SHARD)
 		needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}
 		# ================
 		# load_client_skills
@@ -810,17 +805,12 @@ def add_monsters(vsro_root, native, output, source_root=None):
 		population = populations["field"]
 		# Sorted by identity: the codename set has no stable order, and a
 		# rebuild should write the same bytes.
-		write_atomically(text_root / CHARACTER_SHARD, encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
-		write_atomically(text_root / SKILL_SHARD, encode_rows(added))
-		list_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
-		list_shard(text_root, "skilldata.txt", SKILL_SHARD)
-		for family in FAMILIES:
-			path = text_root / family["File"]
-			if family["Name"] in populations:
-				write_atomically(path, (json.dumps(populations[family["Name"]]) + "\n").encode())
-			else:
-				path.unlink(missing_ok=True)
-		base_text = (text_root / "textdataname.txt").read_bytes()
+		variant.write(variant_tables.text_path(CHARACTER_SHARD), encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
+		variant.write(variant_tables.text_path(SKILL_SHARD), encode_rows(added))
+		variant_tables.list_shard(variant, "characterdata.txt", CHARACTER_SHARD)
+		variant_tables.list_shard(variant, "skilldata.txt", SKILL_SHARD)
+		write_populations(variant, populations)
+		base_text = variant.read(variant_tables.text_path("textdataname.txt"))
 		known = {r[1] for r in characters.translation_rows(base_text) if len(r) > 1}
 		wanted = {r[5] for r in refs.values()} - known
 		texts = [[r[0], r[1], r[2], "", "", r[5], r[4], r[7], r[8], r[9], ""] for r in read.rows("textdata_object.txt", characters.translation_rows, width=10) if len(r) >= 10 and r[1] in wanted]
@@ -832,14 +822,14 @@ def add_monsters(vsro_root, native, output, source_root=None):
 		stale_names = set(prior.get("nameSymbols", [])) - {r[5] for r in refs.values()}
 		if stale_names:
 			base_text = encode_rows(drop_symboled_rows(characters.translation_rows(base_text), stale_names))
-		write_atomically(text_root / "textdataname.txt", characters.append_rows(base_text, texts))
+		variant.write(variant_tables.text_path("textdataname.txt"), characters.append_rows(base_text, texts))
 		# Same rule for the characterinfo rows: a species no longer
 		# referenced loses its row, one still referenced keeps it.
 		effect_prefixes = tuple(prefix for family in enabled for prefix in family["Prefixes"])
-		presentation = effects.stage_later_effects(effects.LaterEffects(text_root, effects.later_skill_effect_text(read),
+		presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
 			{r[3] for r in added}, lambda code: code.startswith(effect_prefixes), refs, prior))
 		from cap110.cap110_monster_loot import stage_field_equipment
-		loot_count = stage_field_equipment(text_root, source_root)
+		loot_count = stage_field_equipment(variant, source_root)
 		summary = {"enabled": True, "characters": {c: int(r[1]) for c, r in refs.items()}, "skills": {r[3]: int(r[1]) for r in added}, "nests": len(population["Rows"]), "regions": sorted({r["RegionID"] for r in population["Rows"]}),
 		# The stage pass's own fields, whole (stage_later_effects): its
 		# characterInfo is this build's owned set, so a family switched

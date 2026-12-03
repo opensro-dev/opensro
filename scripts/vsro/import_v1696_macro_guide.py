@@ -13,10 +13,9 @@ beside the other Media_extracted icons. No retail art is committed.
 """
 import argparse
 import mmap
-from pathlib import Path
 
 from core import sro_pk2
-from core.convert_images import extract_ddj_payload, save_image_payload
+from core.native_texture import write_png
 from vsro.import_vsro_alexandria import archive_index
 from core.sro_paths import PUBLIC_ROOT
 from vsro.v1696_media import verify_media
@@ -34,7 +33,7 @@ PUBLIC_PATH = "/" + PUBLIC_RELATIVE.replace( "\\", "/" )
 # ================
 def publish( root ):
 	media = verify_media( root )
-	with media.open( "rb" ) as handle, tempfile_ddj() as scratch:
+	with media.open( "rb" ) as handle:
 		data = mmap.mmap( handle.fileno(), 0, access=mmap.ACCESS_READ )
 		try:
 			index = archive_index( data )
@@ -44,27 +43,10 @@ def publish( root ):
 				entry = index.get( SOURCE.lower() )
 			if entry is None:
 				raise SystemExit( f"Media.pk2 has no {SOURCE}" )
-			scratch.write_bytes( sro_pk2.payload( data, entry ) )
-			payload = extract_ddj_payload( scratch )
-			PUBLIC.parent.mkdir( parents=True, exist_ok=True )
-			save_image_payload( payload, PUBLIC, source_for_fallback=scratch )
+			write_png( PUBLIC, sro_pk2.payload( data, entry ), SOURCE )
 		finally:
 			data.close()
 	print( f"macro guide icon: {PUBLIC_PATH}" )
-
-
-# ================
-# tempfile_ddj
-# ================
-class tempfile_ddj:
-	def __enter__( self ):
-		import tempfile
-		self._dir = tempfile.TemporaryDirectory( prefix="sro-macro-guide-" )
-		self.path = Path( self._dir.name ) / "mecro_0.ddj"
-		return self.path
-
-	def __exit__( self, *exc ):
-		self._dir.cleanup()
 
 
 # ================

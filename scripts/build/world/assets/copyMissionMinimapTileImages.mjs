@@ -13,22 +13,29 @@ its on-disk spelling, because the table names it with authored case.
 ===========================================================================
 */
 
-import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { readFile } from "node:fs/promises";
+import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { gameImagePng } from "../../textures/gameImages.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import path from "node:path";
-import { extractedRoot, imagePublicRoot, imageSourceRoot, publicRoot, toHex16 } from "../paths.mjs";
+import { imagePublicRoot, publicRoot, toHex16 } from "../paths.mjs";
 import { uniqueStrings } from "../../shared/collections.mjs";
 import { mapWithConcurrency } from "../../shared/asyncUtils.mjs";
-import { listFiles } from "../../../lib/fsUtils.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
-import { readDungeonInfoRows } from "./dungeonInfo.mjs";
-import { authoredBlockContainer, probeBlockTextureFile, writeAuthoredBlockContainer } from "./blockTextures.mjs";
+import { DUNGEON_INFO_PATH, readDungeonInfoRows } from "./dungeonInfo.mjs";
+import { authoredBlockContainer, probeBlockDdsPayload } from "./blockTextures.mjs";
 import { compareText } from "../../shared/textOrder.mjs";
-import { resolveOnDiskPath } from "../io.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
+
+// A dungeoninfo DOF name lies under Data and separates folders with
+// either slash.
+const DOF_FOLDER = "Data";
+const DOF_NAME_SEPARATORS = /[\\/]+/;
 
 const MISSION_MINIMAP_SOURCE_DIRECTORIES = [ "minimap", "minimap_d" ];
+// A DDJ wraps its DDS file in a 20-byte JMXVDDJ header.
+const DDJ_HEADER_BYTES = 20;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_FORMAT = "sro-mission-dungeon-minimap-manifest";
 const MISSION_DUNGEON_MINIMAP_MANIFEST_VERSION = 1;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH = "/assets/data/mission-dungeon-minimap.json";
@@ -48,25 +55,20 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 	// caches. A block-compressed retail DDJ (DXT1, 3326 of 3331) ships its own
 	// blocks as an NTX1 .texture, bit-exact with the PNG the converter decoded
 	// from it and a third of its size; the rest keep the converted PNG.
+	const tree = buildGameTree();
 	await mapWithConcurrency( tiles, 16, async ( tile ) => {
-		if ( tile.ddjPath ) {
-			// Fresh only when the published bytes are exactly what this code
-			// makes from the DDJ, so a container change republishes every tile.
-			const source = await readFile( tile.ddjPath );
-			const published = await readFile( tile.targetPath ).catch( () => null );
-			if ( published?.equals( authoredBlockContainer( source, tile.ddjPath ) ) ) {
-				claimPublicFile( tile.targetPath );
-				return;
-			}
-			await writeAuthoredBlockContainer( source, tile.ddjPath, tile.targetPath );
-			return;
-		}
-		if ( await copyTargetIsFresh( tile.sourcePath, tile.targetPath ) ) {
-			// A fresh tile is kept, and still this build's output.
+		// Fresh only when the published bytes are exactly what this code
+		// makes from the archive entry, so a format change republishes.
+		const source = await tree.read( tile.gamePath );
+		const bytes = tile.block ?
+			authoredBlockContainer( source, tile.gamePath ) :
+			await gameImagePng( tile.gamePath, tree );
+		const published = await readFile( tile.targetPath ).catch( () => null );
+		if ( published?.equals( bytes ) ) {
 			claimPublicFile( tile.targetPath );
 			return;
 		}
-		await copyIntoPublicTree( tile.sourcePath, tile.targetPath );
+		await writeIntoPublicTree( tile.targetPath, bytes );
 	} );
 
 	await buildMissionDungeonMinimapManifest( tiles, options );
@@ -76,18 +78,18 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 
 // The retail archive, not successful downloads or converted output, defines
 // intentional absence. Refuse incomplete conversion before publishing coverage.
-export async function retailMinimapArt( tiles, sourceRoot = path.join( extractedRoot, "Media_extracted" ) ) {
+export async function retailMinimapArt( tiles, tree = buildGameTree() ) {
 	const native = new Set();
 	let retailCount = 0;
 	for ( const directory of MISSION_MINIMAP_SOURCE_DIRECTORIES ) {
-		const root = path.join( sourceRoot, directory );
-		const files = await listFiles( root, { extensions: [ ".ddj" ], missing: "throw", sort: true } );
-		for ( const file of files ) {
+		const folder = `Media/${directory}`;
+		for ( const file of (await tree.files( folder )).filter( name => /\.ddj$/i.test( name ) ) ) {
 			retailCount++;
 			native.add(
 				`/assets/images/Media_extracted/${directory}/${
-					path.relative( root, file ).replaceAll( "\\", "/" ).replace( /\.ddj$/i, "" )
-				}`.toLowerCase()
+					file.slice( folder.length + 1 ).replace( /\.ddj$/i, "" )
+				}`
+					.toLowerCase()
 			);
 		}
 	}
@@ -104,15 +106,6 @@ export async function retailMinimapArt( tiles, sourceRoot = path.join( extracted
 		if ( !native.has( base ) ) throw Error( "Minimap conversion has no retail source: " + base );
 	}
 	return [ ...converted.values() ].map( tile => tile.publicPath ).sort();
-}
-
-async function copyTargetIsFresh( sourcePath, targetPath ) {
-	try {
-		const [sourceStat, targetStat] = await Promise.all( [ stat( sourcePath ), stat( targetPath ) ] );
-		return targetStat.size === sourceStat.size && targetStat.mtimeMs >= sourceStat.mtimeMs;
-	} catch {
-		return false;
-	}
 }
 
 export function missionMinimapTilePublicPath( sectorX, sectorY ) {
@@ -182,37 +175,30 @@ function missionMinimapTileFileName( sectorX, sectorY ) {
 }
 
 async function listConvertedMinimapImages( directoryName ) {
-	const sourceRoot = path.join( imageSourceRoot, "Media_extracted", directoryName );
+	const tree = buildGameTree();
+	const folder = `Media/${directoryName}`;
 	const publicDirectory = `/assets/images/Media_extracted/${directoryName}`;
-	const entries = await listFiles( sourceRoot, {
-		extensions: [ ".png" ],
-		missing: "empty",
-		sort: true
-	} );
-
+	const entries = (await tree.files( folder ).catch( () => [] )).filter( name => /\.ddj$/i.test( name ) );
 	if ( entries.length === 0 && directoryName === "minimap" ) {
-		throw new Error( `Missing converted minimap images under ${sourceRoot}; run the DDJ image conversion first.` );
+		throw new Error( `The archives hold no minimap images under ${folder}` );
 	}
-
-	const ddjRoot = path.join( extractedRoot, "Media_extracted", directoryName );
-	return mapWithConcurrency( entries, 32, async ( sourcePath ) => {
-		const relativePath = path.relative( sourceRoot, sourcePath ).replaceAll( "\\", "/" );
-		const ddjPath = path.join( ddjRoot, relativePath.replace( /\.png$/i, ".ddj" ) );
-		const block = await probeBlockTextureFile( ddjPath ) === "dxt1";
+	return mapWithConcurrency( entries, 32, async ( gamePath ) => {
+		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, ".png" );
+		const ddj = await tree.read( gamePath );
+		const block = probeBlockDdsPayload( ddj.subarray( DDJ_HEADER_BYTES ) ) === "dxt1";
 		const publishedPath = block ? relativePath.replace( /\.png$/i, ".texture" ) : relativePath;
-		const publicPath = `${publicDirectory}/${publishedPath}`;
 		const parsedNormalTile = directoryName === "minimap" ? parseMissionMinimapTileName( relativePath ) : undefined;
 		const parsedDungeonTile = directoryName === "minimap_d" ?
 			parseMissionDungeonMinimapTileName( relativePath ) :
 			undefined;
 		return {
 			directoryName,
-			sourcePath,
+			gamePath,
+			block,
 			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, publishedPath ),
-			ddjPath: block ? ddjPath : undefined,
 			fileName: path.basename( relativePath ),
 			relativePath,
-			publicPath,
+			publicPath: `${publicDirectory}/${publishedPath}`,
 			...parsedNormalTile,
 			...parsedDungeonTile
 		};
@@ -225,28 +211,22 @@ buildMissionDungeonMinimapManifest
 
 The manifest: every dungeoninfo admission row with the sector the client
 asks by (0x8000 | the row's dungeon), the DOF's room labels, and the
-floor labels that have retail art. Each row's DOF is resolved to the
-file system's spelling first (see resolveOnDiskPath), so a mixed-case
-authored name still finds the folded staged file.
+floor labels that have retail art. Each row's DOF is read through the
+game tree, which folds a mixed-case authored name as the client does.
 ================
 */
 export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) {
 	const manifestPath = options.dungeonMinimapManifestPath ??
 		path.join( publicRoot, MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH.replace( /^\//, "" ) );
-	const dungeonInfoPath = options.dungeonInfoPath ??
-		path.join( extractedRoot, "Data_extracted", "dungeon", "dungeoninfo.txt" );
-	const dofRoot = options.dofRoot ?? path.join( extractedRoot, "Data_extracted" );
 	const artPrefixes = buildDungeonArtPrefixIndex( tiles );
-	const dungeonInfoRows = await readDungeonInfoRows( dungeonInfoPath );
+	const dungeonInfoRows = await readDungeonInfoRows();
 	const dungeons = [];
 
 	for ( const row of dungeonInfoRows ) {
 		// The table names the DOF with its authored case (`Dungeon\Property\
-		// flame\flame.dof`) while the extracted tree keeps the folded form, so
-		// probe the on-disk spelling: a case-sensitive file system otherwise
-		// reads nothing and the dungeon ships without its floor and room
-		// labels (#4890). The DOF parser itself tolerates a missing file.
-		const dofPath = await resolveOnDiskPath( resolveDofPath( dofRoot, row.dofName ) );
+		// flame\flame.dof`); the game tree folds it as the client does
+		// (#4890). The DOF parser itself tolerates a missing file.
+		const dofPath = dofGamePath( row.dofName );
 		const floorLabels = await readDofFloorLabels( dofPath );
 		const roomLabels = await readDofRoomLabels( dofPath );
 		const floors = floorLabels
@@ -284,7 +264,7 @@ export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) 
 		version: MISSION_DUNGEON_MINIMAP_MANIFEST_VERSION,
 		publicPath: MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH,
 		source: {
-			dungeonInfoPath: path.relative( extractedRoot, dungeonInfoPath ).replaceAll( "\\", "/" ),
+			dungeonInfoPath: DUNGEON_INFO_PATH,
 			minimapDirectory: "Media_extracted/minimap_d"
 		},
 		dungeons,
@@ -333,17 +313,16 @@ function buildDungeonArtPrefixIndex( tiles ) {
 	return output;
 }
 
-function resolveDofPath( root, dofName ) {
-	const normalized = dofName.replaceAll( "\\", path.sep ).replaceAll( "/", path.sep );
-	return path.join( root, normalized );
+export function dofGamePath( dofName ) {
+	return [ DOF_FOLDER, ...dofName.split( DOF_NAME_SEPARATORS ) ].join( "/" );
 }
 
-export async function readDofFloorLabels( filePath ) {
-	return (await readDofLabels( filePath )).floors;
+export async function readDofFloorLabels( gamePath ) {
+	return (await readDofLabels( gamePath )).floors;
 }
 
-export async function readDofRoomLabels( filePath ) {
-	return (await readDofLabels( filePath )).rooms;
+export async function readDofRoomLabels( gamePath ) {
+	return (await readDofLabels( gamePath )).rooms;
 }
 
 /*
@@ -356,16 +335,12 @@ CObj_GetDungeonRoomName (865690) and CObj_GetDungeonFloorName
 (8656E0) index on the dungeon object.
 ================
 */
-async function readDofLabels( filePath ) {
-	let bytes;
-	try {
-		bytes = await readFile( filePath );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) {
-			return { rooms: [], floors: [] };
-		}
-		throw error;
+async function readDofLabels( gamePath ) {
+	const tree = buildGameTree();
+	if ( !tree.exists( gamePath ) ) {
+		return { rooms: [], floors: [] };
 	}
+	const bytes = tree.read( gamePath );
 
 	if ( bytes.subarray( 0, 12 ).toString( "latin1" ) !== "JMXVDOF 0101" ) {
 		return { rooms: [], floors: [] };

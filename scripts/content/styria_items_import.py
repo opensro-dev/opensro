@@ -27,11 +27,9 @@ one shard.
 ===========================================================================
 """
 from content import later_items_import
-from core import build_env
 
 FLAG = "SRO_STYRIA_CLASH"
 MARKER = ".opensro-styria-items.json"
-TEXT_ROOT = later_items_import.TEXT_ROOT
 NAME_TABLE = later_items_import.NAME_TABLE
 # The Styria band's item shard: styria_import owns the 230000
 # character and skill shards, and no other importer writes this file.

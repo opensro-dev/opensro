@@ -1,6 +1,4 @@
-import path from "node:path";
-
-import { normalizeAssetPath, readText, splitIndexedRowCells, textDataDir } from "./resourceIo.mjs";
+import { normalizeAssetPath, readGameText, splitIndexedRowCells, TEXTDATA_FOLDER } from "./resourceIo.mjs";
 
 const WORLD_MAP_INFO_FILE = "worldmap_mapinfo.txt";
 const WORLD_MAP_LOCAL_INFO_FILE = "worldmap_localinfo.txt";
@@ -52,8 +50,8 @@ export function collectWorldMapImageReferencesFromRows( mapInfoRows, localInfoRo
 
 export async function collectWorldMapImageReferences() {
 	const [mapInfoText, localInfoText] = await Promise.all( [
-		readText( path.join( textDataDir, WORLD_MAP_INFO_FILE ) ),
-		readText( path.join( textDataDir, WORLD_MAP_LOCAL_INFO_FILE ) )
+		readGameText( `${TEXTDATA_FOLDER}/${WORLD_MAP_INFO_FILE}` ),
+		readGameText( `${TEXTDATA_FOLDER}/${WORLD_MAP_LOCAL_INFO_FILE}` )
 	] );
 	return collectWorldMapImageReferencesFromRows(
 		mapInfoText.split( /\r?\n/ ),

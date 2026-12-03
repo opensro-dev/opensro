@@ -25,19 +25,14 @@ kicked at mission scene mount - the consoleCommandBridge prefetch pattern).
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { extractResinfoSection } from "../shared/resinfoParser.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { buildGameTree, RESINFO_FOLDER } from "../../lib/gameTree.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const ginterfacePath = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"resinfo",
-	"ginterface.txt"
-);
+const ginterfacePath = `${RESINFO_FOLDER}/ginterface.txt`;
 
 /**
  * The window-plane sections consumed by the browser Toggle*Window binds.
@@ -385,7 +380,8 @@ pnpm task assets:step -- buildGInterfaceSectionsAsset
 ================
 */
 export async function buildGInterfaceSectionsAsset() {
-	if ( !fs.existsSync( ginterfacePath ) ) {
+	const tree = buildGameTree();
+	if ( !tree.exists( ginterfacePath ) ) {
 		throw new Error( `[ginterface-sections] required source missing (${ginterfacePath})` );
 	}
 
@@ -393,7 +389,7 @@ export async function buildGInterfaceSectionsAsset() {
 	// the UTF-16LE textdata tables); latin1 preserves the bytes 1:1. The three
 	// shipped window sections are pure ASCII - assert that so a future
 	// re-extract cannot silently ship mis-decoded bytes.
-	const text = fs.readFileSync( ginterfacePath, "latin1" );
+	const text = tree.read( ginterfacePath ).toString( "latin1" );
 	const lines = text.split( /\r?\n/ );
 
 	const sections = {};
@@ -417,11 +413,11 @@ export async function buildGInterfaceSectionsAsset() {
 	// raw-lines discipline: brace-balanced verbatim blocks, zero decoding.
 	const resinfoSections = {};
 	for ( const { file, attachPath, sections: names } of RESINFO_FILE_SECTIONS ) {
-		const filePath = path.join( extractedRoot, "Media_extracted", "resinfo", file );
-		if ( !fs.existsSync( filePath ) ) {
+		const filePath = `${RESINFO_FOLDER}/${file}`;
+		if ( !tree.exists( filePath ) ) {
 			throw new Error( `[ginterface-sections] required resinfo source missing (${filePath})` );
 		}
-		const fileLines = fs.readFileSync( filePath, "latin1" ).split( /\r?\n/ );
+		const fileLines = tree.read( filePath ).toString( "latin1" ).split( /\r?\n/ );
 		const fileSections = {};
 		for ( const name of names ) {
 			const block = extractResinfoSection( fileLines, name );
@@ -442,7 +438,7 @@ export async function buildGInterfaceSectionsAsset() {
 	}
 
 	const catalog = {
-		sourcePath: path.relative( gameRoot, ginterfacePath ).replaceAll( "\\", "/" ),
+		sourcePath: ginterfacePath,
 		format: "sro-ginterface-sections",
 		version: 2,
 		sections,

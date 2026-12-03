@@ -12,7 +12,8 @@ Split verbatim from resourcePipeline.mjs (2026-07-28).
 // Split verbatim from resourcePipeline.mjs (2026-07-28): CIF/UI cluster -
 // resinfo layout bundles, runtime image allowlists and the image copy pass.
 import { mkdir, open } from "node:fs/promises";
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
+import { convertedImagePng, gameImageExtent, gameImageSource } from "../textures/gameImages.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { toPublicImagePath } from "./assetPaths.mjs";
@@ -20,20 +21,18 @@ import { toPublicImagePath } from "./assetPaths.mjs";
 import {
 	exists,
 	imagePublicRoot,
-	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	readText,
-	resinfoDir,
-	textDataDir,
-	toGameRelative,
+	readGameText,
+	RESINFO_FOLDER,
+	TEXTDATA_FOLDER,
 	writeJson
 } from "./resourceIo.mjs";
 import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
 import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
-import { listTextDataShardNames } from "./textDataIo.mjs";
+import { listGameTextDataShards } from "./textDataIo.mjs";
 import {
 	collectSkillGroupIconDdjReferencesFromRows,
 	collectSkillMasteryIconDdjReferencesFromRows
@@ -68,12 +67,12 @@ export async function buildCifResources() {
 	const copiedImages = new Set( [ ...await buildPetItemIcons(), ...await buildSurvivalBuffIcons() ] );
 	const spriteCatalog = { resourcesByDdjPath: {} };
 	const layoutOutputDir = path.join( publicRoot, "assets", "cif", "layouts" );
-	const layoutsToBuild = await discoverCifLayouts( resinfoDir );
+	const layoutsToBuild = await discoverCifLayouts();
 	const cifDefines = await loadCifDefines();
 	await mkdir( layoutOutputDir, { recursive: true } );
 
 	for ( const fileName of layoutsToBuild ) {
-		const layout = await buildLayoutBundle( path.join( resinfoDir, fileName ), copiedImages, cifDefines );
+		const layout = await buildLayoutBundle( `${RESINFO_FOLDER}/${fileName}`, copiedImages, cifDefines );
 		await writeJson( path.join( layoutOutputDir, `${path.basename( fileName, ".txt" )}.json` ), layout );
 		Object.assign( spriteCatalog.resourcesByDdjPath, layout.resourcesByDdjPath );
 	}
@@ -200,7 +199,7 @@ export async function buildGuideImageResources( { copiedImages = new Set(), spri
 	];
 	const references = [
 		...new Set( [
-			...collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) ),
+			...collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) ),
 			...runtimeReferences
 		] )
 	].sort();
@@ -265,8 +264,8 @@ named stand-ins of ITEM_ICON_SUBSTITUTES (#2790).
 */
 async function collectItemDataIconDdjReferences() {
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^itemdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -297,7 +296,7 @@ the native parser skips them.
 */
 async function collectActionWndDataIconDdjReferences() {
 	const iconPaths = new Set();
-	const raw = await readText( path.join( textDataDir, "actionwnddata.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/actionwnddata.txt` );
 	for ( const line of raw.split( /\r?\n/ ) ) {
 		if ( !line.trim() || line.trimStart().startsWith( "//" ) ) {
 			continue;
@@ -332,8 +331,8 @@ native offsets above as malformed JSDoc tags - TS1003.)
 */
 async function collectSkillDataIconDdjReferences() {
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^skilldata_.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^skilldata_.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -416,8 +415,8 @@ sees it.
 async function collectCosCharacterIconDdjReferences() {
 	const COLUMN_ICON = 54;
 	const iconPaths = new Set();
-	for ( const fileName of await listTextDataShardNames( textDataDir, /^characterdata.*\.txt$/i ) ) {
-		const raw = await readText( path.join( textDataDir, fileName ) );
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
+		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
 		for ( const line of raw.split( /\r?\n/ ) ) {
 			if ( !line || line.startsWith( "//" ) ) {
 				continue;
@@ -442,7 +441,7 @@ collectSkillMasteryIconDdjReferences
 ================
 */
 async function collectSkillMasteryIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillmasterydata.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillmasterydata.txt` );
 	return collectSkillMasteryIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
 }
 
@@ -452,7 +451,7 @@ collectSkillGroupIconDdjReferences
 ================
 */
 async function collectSkillGroupIconDdjReferences() {
-	const raw = await readText( path.join( textDataDir, "skillgroup.txt" ) );
+	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillgroup.txt` );
 	return collectSkillGroupIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
 }
 
@@ -485,14 +484,14 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 	if ( copiedImages.has( publicPath ) ) {
 		return;
 	}
-	// convert_images.py output-name collision (a sibling .tga shares the PNG
+	// Output-name collision (a sibling .tga shares the PNG
 	// stem, e.g. icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ's PNG
 	// is written as <stem>.ddj.png; publish it under the plain .png name the
 	// icon-column public-path contract expects.
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const collisionSource = path.join( imageSourceRoot, relativePublic.replace( /\.png$/i, ".ddj.png" ) );
-	if ( await exists( collisionSource ) ) {
-		await copyIntoPublicTree( collisionSource, path.join( imagePublicRoot, relativePublic ) );
+	const collision = await convertedImagePng( relativePublic.replace( /\.png$/i, ".ddj.png" ) );
+	if ( collision ) {
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), collision );
 		copiedImages.add( publicPath );
 		return;
 	}
@@ -507,16 +506,12 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 		return;
 	}
 	const substituteRelative = imagePublicPath( substitute ).replace( /^\/assets\/images\//, "" );
-	const substituteSources = [
-		path.join( imageSourceRoot, substituteRelative ),
-		path.join( imageSourceRoot, substituteRelative.replace( /\.png$/i, ".ddj.png" ) )
-	];
-	for ( const source of substituteSources ) {
-		if ( await exists( source ) ) {
-			await copyIntoPublicTree( source, path.join( imagePublicRoot, relativePublic ) );
-			copiedImages.add( publicPath );
-			return;
-		}
+	for ( const name of [ substituteRelative, substituteRelative.replace( /\.png$/i, ".ddj.png" ) ] ) {
+		const png = await convertedImagePng( name );
+		if ( !png ) continue;
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
+		copiedImages.add( publicPath );
+		return;
 	}
 }
 
@@ -555,7 +550,7 @@ Preprocess and parse an authored layout, then copy and describe its sprites.
 ================
 */
 async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
-	const raw = await readText( sourcePath );
+	const raw = await readGameText( sourcePath );
 	const text = applyCifPreprocessor( raw, cifDefines );
 	const layout = parseCifLayout( text, sourcePath );
 	const spritePaths = new Set();
@@ -642,9 +637,9 @@ Resolve a v1.150 image path and describe the corresponding PNG.
 */
 async function describeSpriteResource( ddjPath ) {
 	const publicPath = imagePublicPath( ddjPath );
-	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	return describeSpriteFile( ddjPath, publicPath, source );
+	const gamePath = await gameImageSource( publicPath.replace( /^\/assets\/images\//, "" ) );
+	if ( !gamePath ) return null;
+	return { sourcePath: normalizeAssetPath( ddjPath ), publicPath, ...gameImageExtent( gamePath ) };
 }
 
 /*
@@ -781,7 +776,7 @@ function parseCifLayout( text, sourcePath ) {
 			// lineIndex + 1 is the line number in the original file.
 			if ( !propertyMatch && /^[A-Za-z0-9_]+=/.test( line ) ) {
 				console.warn(
-					`[cif-layout] ${toGameRelative( sourcePath )}:${
+					`[cif-layout] ${sourcePath}:${
 						lineIndex + 1
 					} dropped property-shaped line even the tolerant parser rejects: ${line}`
 				);
@@ -807,7 +802,7 @@ function parseCifLayout( text, sourcePath ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( sourcePath ),
+		sourcePath: sourcePath,
 		variant: "global",
 		virtualSize: { x: 0, y: 0, width: 1600, height: 1200 },
 		sections,
@@ -924,14 +919,10 @@ copyImageReference
 async function copyImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	const target = path.join( imagePublicRoot, relativePublic );
-
-	if ( copiedImages.has( publicPath ) || !(await exists( source )) ) {
-		return;
-	}
-
-	await copyIntoPublicTree( source, target );
+	if ( copiedImages.has( publicPath ) ) return;
+	const png = await convertedImagePng( relativePublic );
+	if ( !png ) return;
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
 	copiedImages.add( publicPath );
 }
 
@@ -943,14 +934,10 @@ copyRequiredImageReference
 async function copyRequiredImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	if ( !(await exists( source )) ) {
-		throw new Error( `Required UI image was not converted: ${ddjPath} (expected ${source}).` );
-	}
 	if ( copiedImages.has( publicPath ) ) return;
-
-	const target = path.join( imagePublicRoot, relativePublic );
-	await copyIntoPublicTree( source, target );
+	const png = await convertedImagePng( relativePublic );
+	if ( !png ) throw new Error( `Required UI image is in no archive: ${ddjPath} (${publicPath}).` );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
 	copiedImages.add( publicPath );
 }
 

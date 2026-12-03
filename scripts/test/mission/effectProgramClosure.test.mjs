@@ -10,7 +10,8 @@ import {
 	parseSkillAniSet,
 	readSkillEffectSourceText
 } from "../../build/char/parseSkillEffect.mjs";
-import { gameRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameRoot } from "../../build/world/paths.mjs";
 import { isQinShiTombSkillEffectName, qinshiTombEnabled } from "../../build/shared/qinshiTomb.mjs";
 import { cap110ExpansionEnabled } from "../../build/shared/levelCap.mjs";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
@@ -106,7 +107,7 @@ test("direct executable EFP literals are discovered from retail instead of hand-
 });
 
 test("skillaniset2 Service=0 authoring rows never cross into runtime records", async () => {
-	const skillEffectPath = path.join( retailTextdataRoot, "skilleffect.txt" );
+	const skillEffectPath = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 	const disabledNames = new Set();
 	let inVersionedAnimationSection = false;
 	for ( const line of readSkillEffectSourceText( skillEffectPath ).split( /\r?\n/ ) ) {

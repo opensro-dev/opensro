@@ -13,10 +13,10 @@ Synthetic bytes; no game data is read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
-import { buildAINavProjection } from "../../build/server/aiNavProjection.mjs";
+import { buildAINavProjection, NAVMESH_FOLDER } from "../../build/server/aiNavProjection.mjs";
+import { withGameFiles } from "./gameFilesFixture.mjs";
 
 const PROJECTED = path.join( "world-authority", "movement", "dungeon", "ainav-data.json" );
 
@@ -24,30 +24,21 @@ const PROJECTED = path.join( "world-authority", "movement", "dungeon", "ainav-da
 ================
 withNavmesh
 
-A temporary navmesh folder holding the given files, and a bundle root
-beside it.
+A game tree whose navmesh folder holds the given files (null: no folder),
+and a bundle root beside it.
 ================
 */
 async function withNavmesh( files, check ) {
-	const root = fs.mkdtempSync( path.join( os.tmpdir(), "ainav-projection-" ) );
-	try {
-		const navmesh = path.join( root, "navmesh" );
-		if ( files ) {
-			fs.mkdirSync( navmesh );
-			for ( const [name, bytes] of Object.entries( files ) ) {
-				fs.writeFileSync( path.join( navmesh, name ), bytes );
-			}
-		}
-		await check( path.join( root, "bundle" ), navmesh );
-	} finally {
-		fs.rmSync( root, { recursive: true, force: true } );
-	}
+	const laid = Object.fromEntries(
+		Object.entries( files ?? {} ).map( ( [name, bytes] ) => [ `${NAVMESH_FOLDER}/${name}`, bytes ] )
+	);
+	await withGameFiles( laid, ( { root } ) => check( path.join( root, "bundle" ) ) );
 }
 
 test("no navmesh folder, or one without route tables, adds no file", async () => {
 	for ( const files of [ null, { "objectstring.ifo": Buffer.from( "x" ) } ] ) {
-		await withNavmesh( files, async ( bundle, navmesh ) => {
-			await buildAINavProjection( bundle, navmesh );
+		await withNavmesh( files, async ( bundle ) => {
+			await buildAINavProjection( bundle );
 			assert.equal( fs.existsSync( path.join( bundle, PROJECTED ) ), false );
 		} );
 	}
@@ -59,8 +50,8 @@ test("each route table is packed by region, bytes intact", async () => {
 		"AINavData_32769.DAT": Buffer.from( [ 9, 8, 7 ] ),
 		"objectstring.ifo": Buffer.from( "ignored" )
 	};
-	await withNavmesh( files, async ( bundle, navmesh ) => {
-		await buildAINavProjection( bundle, navmesh );
+	await withNavmesh( files, async ( bundle ) => {
+		await buildAINavProjection( bundle );
 		const projected = JSON.parse( fs.readFileSync( path.join( bundle, PROJECTED ), "utf8" ) );
 		assert.equal( projected.format, "sro-server-dungeon-ainav" );
 		assert.equal( projected.version, 1 );

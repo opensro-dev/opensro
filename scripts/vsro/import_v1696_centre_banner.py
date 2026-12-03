@@ -14,11 +14,10 @@ v1.150 notice plates. No retail art is committed.
 """
 import argparse
 import mmap
-import tempfile
 from pathlib import Path
 
 from core import sro_pk2
-from core.convert_images import extract_ddj_payload, save_image_payload
+from core.native_texture import write_png
 from vsro.import_vsro_alexandria import archive_index
 from core.sro_paths import PUBLIC_ROOT
 from vsro.v1696_media import verify_media
@@ -39,7 +38,7 @@ PUBLIC_DIRECTORY = "assets/images/Media_extracted/interface/ifcommon"
 # ================
 def publish( root ):
 	media = verify_media( root )
-	with media.open( "rb" ) as handle, tempfile.TemporaryDirectory( prefix="sro-centre-banner-" ) as scratch_dir:
+	with media.open( "rb" ) as handle:
 		data = mmap.mmap( handle.fileno(), 0, access=mmap.ACCESS_READ )
 		try:
 			index = archive_index( data )
@@ -52,11 +51,8 @@ def publish( root ):
 					entry = index.get( source.lower() )
 				if entry is None:
 					raise SystemExit( f"Media.pk2 has no {source}" )
-				scratch = Path( scratch_dir ) / Path( source ).name
-				scratch.write_bytes( sro_pk2.payload( data, entry ) )
-				payload = extract_ddj_payload( scratch )
 				target = target_dir / (Path( source ).stem + ".png")
-				save_image_payload( payload, target, source_for_fallback=scratch )
+				write_png( target, sro_pk2.payload( data, entry ), source )
 				print( f"centre banner: /{PUBLIC_DIRECTORY}/{target.name}" )
 		finally:
 			data.close()

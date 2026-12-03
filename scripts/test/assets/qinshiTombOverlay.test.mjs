@@ -19,7 +19,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { loadCharacterDataRows } from "../../build/char/resolveCharRoster.mjs";
+import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 import {
 	BAKE_SWITCH_POSTURES,
 	buildKnobLines,
@@ -88,15 +90,20 @@ function withTombFlag( t, value ) {
 ================
 fixtureTextdata
 
-A one-row characterdata shard directory: the fixture NPC plus whatever
-the overlay contributes.
+A one-row characterdata shard in the test's game tree (#5294): the fixture
+NPC plus whatever the overlay contributes. Returns the game folder the
+readers take; laid once per test however often a test asks.
 ================
 */
+const TEXTDATA_FIXTURED = new WeakSet();
 function fixtureTextdata( t ) {
-	const dir = fs.mkdtempSync( path.join( os.tmpdir(), "sro-tomb-textdata-" ) );
-	t.after( () => fs.rmSync( dir, { recursive: true, force: true } ) );
-	fs.writeFileSync( path.join( dir, "characterdata_10000.txt" ), "1\t999001\tNPC_FIXTURE\r\n", "utf16le" );
-	return dir;
+	if ( !TEXTDATA_FIXTURED.has( t ) ) {
+		TEXTDATA_FIXTURED.add( t );
+		useGameFiles( t, {
+			[`${TEXTDATA_FOLDER}/characterdata_10000.txt`]: Buffer.from( "1\t999001\tNPC_FIXTURE\r\n", "utf16le" )
+		} );
+	}
+	return TEXTDATA_FOLDER;
 }
 
 test("qinshiTombEnabled mirrors the server flag words", ( t ) => {

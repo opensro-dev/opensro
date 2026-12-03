@@ -25,6 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 
+from core import atomic_write
 from core import prepare_client_resources as prepare
 from core import sro_pk2
 
@@ -225,8 +226,8 @@ class ExtractionTests(unittest.TestCase):
 			root = Path(scratch)
 			for name in ("../escape.txt", "a/../../b", "stream:alternate", "c:/x"):
 				with self.assertRaises(ValueError, msg=name):
-					prepare.safe_target(root, name)
-			self.assertEqual(prepare.safe_target(root, "a/b.txt"), root / "a" / "b.txt")
+					atomic_write.safe_target(root, name)
+			self.assertEqual(atomic_write.safe_target(root, "a/b.txt"), root / "a" / "b.txt")
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

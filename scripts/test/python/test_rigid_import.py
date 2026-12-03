@@ -11,6 +11,7 @@ source carries), and the item shard's stage/reap round trip.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from content import alexandria_npcs as characters
 import later_fixtures
 import json
@@ -20,6 +21,11 @@ from pathlib import Path
 from unittest import mock
 
 from content import rigid_import as rigid
+from core import sro_pk2
+
+# The scrolls' drop model and icon, by game path.
+MODEL = "Data/res/item/etc/drop_scroll.bsr"
+ICON = "Media/icon/item/etc/e050729_summon_scroll.ddj"
 
 
 # ================
@@ -34,33 +40,6 @@ def utf16(rows):
 #
 # A test archive holding files at nested paths ({"a/b.txt": bytes}),
 # the shape test_later_world_import.py builds with the same writer.
-# ================
-def pk2(files):
-	from test_client_preparation import ArchiveBuilder
-	builder = ArchiveBuilder()
-	tree = {}
-	for path, raw in files.items():
-		node = tree
-		*folders, name = path.split("/")
-		for folder in folders:
-			node = node.setdefault(folder, {})
-		node[name] = raw
-
-	def emit(node):
-		offset = builder.folder([])
-		entries = []
-		for name, child in node.items():
-			if isinstance(child, dict):
-				entries.append((1, name.encode("ascii"), emit(child), 0))
-			else:
-				entries.append((2, name.encode("ascii"), *builder.add_payload(child)))
-		builder.blocks[offset] = entries
-		return offset
-
-	emit(tree)
-	return builder.build()
-
-
 # ================
 # RigidScrollRowsTest
 # ================
@@ -181,32 +160,40 @@ class RigidKindNamesTest(unittest.TestCase):
 
 
 # ================
+# table
+#
+# A textdata table's rows as the variant reads it.
+# ================
+def table(variant, name):
+	return rigid.tables.table_rows(variant.read(pk2_fixture.text_path(name)))
+
+
+# ================
 # RigidItemStagingTest
 # ================
 class RigidItemStagingTest(unittest.TestCase):
 	# ================
 	# fixture
 	#
-	# A native extraction holding the scrolls' icon and drop model
-	# (the shipped party summon scroll's own assets) and an output
-	# textdata seeded as the earlier build stages leave it.
+	# A native client holding the scrolls' icon and, with model, their
+	# drop model (the shipped party summon scroll's own assets), and the
+	# variant's textdata seeded as the earlier build stages leave it.
 	# ================
-	def fixture(self, base):
-		native, out = base / "native", base / "out"
-		native_text = native / rigid.later_world_import.TEXT_ROOT
-		native_text.mkdir(parents=True)
-		later_fixtures.write_sharded(native_text, "itemdata.txt", {"itemdata_5000.txt": []})
-		model = native / "Data_extracted" / "res" / "item" / "etc" / "drop_scroll.bsr"
-		model.parent.mkdir(parents=True)
-		model.write_bytes(b"JMXVRES 0109" + bytes(256))
-		icon = native / "Media_extracted" / "icon" / "item" / "etc" / "e050729_summon_scroll.ddj"
-		icon.parent.mkdir(parents=True)
-		icon.write_bytes(b"JMXVDDJ 0101")
-		text_root = out / rigid.later_world_import.TEXT_ROOT
-		text_root.mkdir(parents=True)
-		(text_root / "itemdata.txt").write_bytes(later_fixtures.index("itemdata_5000.txt"))
-		(text_root / "textdataname.txt").write_bytes(utf16([["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""]]))
-		return native, out, text_root
+	def fixture(self, model=True):
+		native = {
+			**pk2_fixture.text_files(later_fixtures.sharded("itemdata.txt", {"itemdata_5000.txt": []})),
+			ICON: b"JMXVDDJ 0101",
+		}
+		if model:
+			native[MODEL] = b"JMXVRES 0109" + bytes(256)
+		variant = pk2_fixture.scratch_variant(self, native)
+		pk2_fixture.lay_tables(variant, {
+			"itemdata.txt": later_fixtures.index("itemdata_5000.txt"),
+			"textdataname.txt": utf16([["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""]]),
+		})
+		self.enterContext(mock.patch.object(rigid.item_import, "resource_dependencies",
+			lambda requests: [[] for _ in requests]))
+		return variant
 
 	# ================
 	# archives
@@ -221,42 +208,35 @@ class RigidItemStagingTest(unittest.TestCase):
 
 	# ================
 	# test_stage_then_reap_round_trip
-	#
-	# The asset parser behind the icon/model closure is the cap110
-	# import's own tested boundary; here it reports no dependencies,
-	# so the staging and reap are what is measured.
 	# ================
 	def test_stage_then_reap_round_trip(self):
-		with tempfile.TemporaryDirectory() as temp, \
-				mock.patch.object(rigid.item_import, "resource_dependencies",
-					lambda requests: [[] for _ in requests]):
-			native, out, text_root = self.fixture(Path(temp))
-			summary = rigid.add_items(native, out, self.archives(), {})
-			shard_rows = rigid.tables.table_rows((text_root / rigid.ITEM_SHARD).read_bytes())
-			self.assertEqual(len(shard_rows), 8)
-			ids = [int(row[rigid.ITEM_ID]) for row in shard_rows]
-			self.assertEqual(len(set(ids)), 8)
-			self.assertEqual({row[rigid.ITEM_CODE] for row in shard_rows}, set(rigid.SCROLLS))
-			manifest = [row[0] for row in rigid.tables.table_rows((text_root / "itemdata.txt").read_bytes()) if row]
-			self.assertEqual(manifest, [later_fixtures.archive_case("itemdata_5000.txt"), rigid.ITEM_SHARD])
-			names = (text_root / "textdataname.txt").read_bytes().decode("utf-16")
-			for symbol in summary["itemSymbols"]:
-				self.assertIn(symbol, names)
-			self.assertIn("SN_NATIVE", names)
+		variant = self.fixture()
+		summary = rigid.add_items(variant, self.archives(), {})
+		shard_rows = table(variant, rigid.ITEM_SHARD)
+		self.assertEqual(len(shard_rows), 8)
+		ids = [int(row[rigid.ITEM_ID]) for row in shard_rows]
+		self.assertEqual(len(set(ids)), 8)
+		self.assertEqual({row[rigid.ITEM_CODE] for row in shard_rows}, set(rigid.SCROLLS))
+		manifest = [row[0] for row in table(variant, "itemdata.txt") if row]
+		self.assertEqual(manifest, [later_fixtures.archive_case("itemdata_5000.txt"), rigid.ITEM_SHARD])
+		names = variant.read(pk2_fixture.text_path("textdataname.txt")).decode("utf-16")
+		for symbol in summary["itemSymbols"]:
+			self.assertIn(symbol, names)
+		self.assertIn("SN_NATIVE", names)
 
-			again = rigid.add_items(native, out, self.archives(), summary)
-			self.assertEqual(again["items"], summary["items"])
-			manifest = [row[0] for row in rigid.tables.table_rows((text_root / "itemdata.txt").read_bytes()) if row]
-			self.assertEqual(manifest.count(rigid.ITEM_SHARD), 1)
+		again = rigid.add_items(variant, self.archives(), summary)
+		self.assertEqual(again["items"], summary["items"])
+		manifest = [row[0] for row in table(variant, "itemdata.txt") if row]
+		self.assertEqual(manifest.count(rigid.ITEM_SHARD), 1)
 
-			rigid.reap_items(out, again)
-			self.assertFalse((text_root / rigid.ITEM_SHARD).exists())
-			manifest = [row[0] for row in rigid.tables.table_rows((text_root / "itemdata.txt").read_bytes()) if row]
-			self.assertEqual(manifest, [later_fixtures.archive_case("itemdata_5000.txt")])
-			names = (text_root / "textdataname.txt").read_bytes().decode("utf-16")
-			self.assertIn("SN_NATIVE", names)
-			for symbol in summary["itemSymbols"]:
-				self.assertNotIn(symbol, names)
+		rigid.reap_items(variant, again)
+		self.assertFalse(variant.exists(pk2_fixture.text_path(rigid.ITEM_SHARD)))
+		manifest = [row[0] for row in table(variant, "itemdata.txt") if row]
+		self.assertEqual(manifest, [later_fixtures.archive_case("itemdata_5000.txt")])
+		names = variant.read(pk2_fixture.text_path("textdataname.txt")).decode("utf-16")
+		self.assertIn("SN_NATIVE", names)
+		for symbol in summary["itemSymbols"]:
+			self.assertNotIn(symbol, names)
 
 	# ================
 	# test_the_item_closure_resolves_the_drop_model_from_the_data_archive
@@ -267,23 +247,18 @@ class RigidItemStagingTest(unittest.TestCase):
 	# it (T5145: declared as Media alone, the layer died here).
 	# ================
 	def test_the_item_closure_resolves_the_drop_model_from_the_data_archive(self):
-		with tempfile.TemporaryDirectory() as temp, \
-				mock.patch.object(rigid.item_import, "resource_dependencies",
-					lambda requests: [[] for _ in requests]):
-			native, out, text_root = self.fixture(Path(temp))
-			(native / "Data_extracted" / "res" / "item" / "etc" / "drop_scroll.bsr").unlink()
-			data = pk2({"res/item/etc/drop_scroll.bsr": b"JMXVRES 0109" + bytes(64)})
-			index = {rigid.item_import.normalized_path(entry.path): entry
-				for entry in rigid.sro_pk2.read_directory(data)}
-			archives = self.archives()
-			archives["Data"] = (data, index)
-			summary = rigid.add_items(native, out, archives, {})
-			model = out / "Data_extracted" / "res" / "item" / "etc" / "drop_scroll.bsr"
-			self.assertTrue(model.exists())
-			self.assertEqual([record["path"] for record in summary["itemResources"]],
-				["res/item/etc/drop_scroll.bsr"])
-			rigid.reap_items(out, summary)
-			self.assertFalse(model.exists())
+		variant = self.fixture(model=False)
+		data = pk2_fixture.archive_bytes({"res/item/etc/drop_scroll.bsr": b"JMXVRES 0109" + bytes(64)})
+		index = {rigid.item_import.normalized_path(entry.path): entry
+			for entry in sro_pk2.read_directory(data)}
+		archives = self.archives()
+		archives["Data"] = (data, index)
+		summary = rigid.add_items(variant, archives, {})
+		self.assertTrue(variant.exists(MODEL))
+		self.assertEqual([record["path"] for record in summary["itemResources"]],
+			["res/item/etc/drop_scroll.bsr"])
+		rigid.reap_items(variant, summary)
+		self.assertFalse(variant.exists(MODEL))
 
 
 # ================
@@ -296,8 +271,8 @@ class RigidOffPathTest(unittest.TestCase):
 	def test_without_the_later_root_nothing_is_staged(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
-			text_root = out / rigid.later_world_import.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(out)
 			text_root.mkdir(parents=True)
 			summary = rigid.add_rigid(native, out, env={})
 			self.assertFalse(summary["enabled"])

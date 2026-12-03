@@ -1,7 +1,5 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { typedArrayToBase64 } from "../../shared/binaryUtils.mjs";
-import { exists } from "../io.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
 import {
   NAVMESH_HEIGHT_AXIS_VERTICES,
   NAVMESH_REGION_SIZE,
@@ -39,14 +37,14 @@ const MAX_FOOTPRINT_HALF_EXTENT = 160;
  *   - object-collision OBB blockers (the fountain, statues, building footprints, ...).
  *
  * @param {object} options
- * @param {string} options.extractedRoot  extracted/ root.
  * @param {number} options.sourceSectorX  bundle source sector X (base-frame origin).
  * @param {number} options.sourceSectorY  bundle source sector Y.
  * @param {{sectorX:number, sectorY:number}[]} options.coverageSectors sectors to load.
  * @param {CollisionObjectResources} options.objectResources bundle object resources (bsr[] + meshes[]).
  */
 export async function buildRegionNavmeshData(options) {
-  const { extractedRoot, sourceSectorX, sourceSectorY, coverageSectors, objectResources } = options;
+  const { sourceSectorX, sourceSectorY, coverageSectors, objectResources } = options;
+  const tree = buildGameTree();
 
   const meshByPath = new Map(objectResources.meshes.map((mesh) => [mesh.sourcePath, mesh]));
   const bsrByObjectId = new Map(objectResources.bsr.map((bsr) => [bsr.objectId, bsr]));
@@ -59,21 +57,16 @@ export async function buildRegionNavmeshData(options) {
 
   for (const sector of coverageSectors) {
     const regionId = (sector.sectorY << 8) | sector.sectorX;
-    const nvmPath = path.join(
-      extractedRoot,
-      "Data_extracted",
-      "navmesh",
-      `nv_${regionId.toString(16).padStart(4, "0")}.nvm`
-    );
-    if (!(await exists(nvmPath))) {
+    const nvmGamePath = `Data/navmesh/nv_${regionId.toString(16).padStart(4, "0")}.nvm`;
+    if (!tree.exists(nvmGamePath)) {
       continue;
     }
 
     let navmesh;
     try {
-      navmesh = parseNavmesh(await readFile(nvmPath));
+      navmesh = parseNavmesh(tree.read(nvmGamePath));
     } catch (error) {
-      console.warn(`[navmesh] failed to parse ${nvmPath}: ${error.message}`);
+      console.warn(`[navmesh] failed to parse ${nvmGamePath}: ${error.message}`);
       continue;
     }
     parsedRegions += 1;

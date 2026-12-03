@@ -62,7 +62,7 @@ from core import digest_cache
 from core import state_document
 from core import tree_scan
 from variant import variant_settle
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 from core.sro_paths import REPO_ROOT, tree_state_root, trees_overlap
 from core.named_variables import is_named_variable
 from core import build_env
@@ -99,10 +99,30 @@ ENV_PREFIX = "SRO_"
 SOURCE_VARIABLE = re.compile(r"SRO_\w+_(?:ROOT|ZIP|DATABASE|NESTS)")
 # The roots that name the asset build's trees and caches, not the variant's sources.
 OUTPUT_ROOTS = frozenset(("SRO_GAME_ROOT", "SRO_GENERATED_ROOT", "SRO_SERVER_GAME_DATA_ROOT", SHARED_CACHE_ROOT_ENV))
-# A single source file up to this size is hashed by content, not stat.
 # The key prefix of a root inside the variant's staging (portable_path).
 STAGING_PREFIX = "@staging/"
+# A single source file up to this size is hashed by content, not stat.
 SMALL_FILE = 64 << 20
+# Where the source files' content digests and the code keys' syntax-tree
+# digests are kept between builds (source_digests_path, code_digests_path).
+SOURCE_DIGESTS_NAME = "variant-source-digests.json"
+CODE_DIGESTS_NAME = "variant-code-digests.json"
+# The codeStamp.mjs exports the worker answers.
+CODE_CLOSURE_EXPORT = "codeClosure"
+MODULE_CLOSURES_EXPORT = "moduleClosureKeys"
+CODE_HASH_EXPORT = "codeHash"
+# The worker's rows in the build's phase tally.
+CODE_STAMP_PHASE = "code-stamp"
+WORKER_START_PHASE = "start"
+WORKER_SOURCES_PHASE = "code-stamp/sources"
+# How long the worker has to end once its input closes.
+WORKER_EXIT_SECONDS = 5
+# The parts of an input record: two compared whole, two key by key.
+WHOLE_PARTS = ("code", "arguments")
+KEYED_PARTS = ("env", "sources")
+
+# The build's one stamp worker, made on the first ask (stamp_worker).
+_worker = None
 
 
 # ================
@@ -122,10 +142,16 @@ def stamp_path(variant_root: Path) -> Path:
 # step from its own module through here (variant_steps.py).
 # ================
 def code_stamp(export: str, entry=BUILDER, repository_root: Path | None = None, rest=()):
-	def plain(value):
-		return [plain(item) for item in value] if isinstance(value, (list, tuple)) else str(value)
 	root = None if repository_root is None else str(repository_root)
-	return stamp_worker().ask(export, [plain(entry), root] + [plain(item) for item in rest])
+	return stamp_worker().ask(export, [plain_argument(entry), root] + [plain_argument(item) for item in rest])
+
+
+# ================
+# plain_argument
+# ================
+def plain_argument(value):
+	"""A worker argument as JSON holds it: a path as text, a list of them as a list."""
+	return [plain_argument(item) for item in value] if isinstance(value, (list, tuple)) else str(value)
 
 
 # ================
@@ -141,43 +167,75 @@ class StampWorker:
 	def __init__(self):
 		self.process = None
 
+	# ================
+	# running
+	# ================
+	def running(self) -> bool:
+		return self.process is not None and self.process.poll() is None
+
+	# ================
+	# start
+	#
+	# Started inside whichever step asks first: it writes nothing and
+	# reads only the checkout's code, never the variant tree, and its
+	# answers are code identities the asker keys on.
+	# ================
+	def start(self):
+		with build_progress.measure(WORKER_START_PHASE, files=1), child_outputs.read_only(reads=()):
+			self.process = subprocess.Popen(
+				["node", str(CODE_STAMP_WORKER)], cwd=REPO_ROOT, stdin=subprocess.PIPE,
+				stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+			)
+
+	# ================
+	# exchange
+	# ================
+	def exchange(self, export: str, args: list) -> str:
+		"""One request line out, one reply line back; "" when the worker ended."""
+		if not self.running():
+			self.start()
+		self.process.stdin.write(json.dumps({"export": export, "args": args}) + "\n")
+		self.process.stdin.flush()
+		return self.process.stdout.readline()
+
+	# ================
+	# ask
+	# ================
 	def ask(self, export: str, args: list):
-		with build_progress.measure("code-stamp"):
-			if self.process is None or self.process.poll() is not None:
-				# Started inside whichever step asks first: it writes nothing
-				# and reads only the checkout's code, never the variant tree,
-				# and its answers are code identities the asker keys on.
-				with build_progress.measure("start", files=1), child_outputs.read_only(reads=()):
-					self.process = subprocess.Popen(
-						["node", str(CODE_STAMP_WORKER)], cwd=REPO_ROOT, stdin=subprocess.PIPE,
-						stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
-					)
-			self.process.stdin.write(json.dumps({"export": export, "args": args}) + "\n")
-			self.process.stdin.flush()
-			line = self.process.stdout.readline()
+		with build_progress.measure(CODE_STAMP_PHASE):
+			line = self.exchange(export, args)
 		if not line:
 			raise SystemExit(f"variant stamp: the code stamp worker ended while answering {export}")
 		reply = json.loads(line)
 		if not reply.get("ok"):
 			raise SystemExit(f"variant stamp: {export} failed:\n{reply.get('error')}")
 		counts = reply.get("counts") or {}
-		build_progress.add("code-stamp/sources", 0.0, files=counts.get("reads", 0))
+		build_progress.add(WORKER_SOURCES_PHASE, 0.0, files=counts.get("reads", 0))
 		return reply["value"]
 
+	# ================
+	# close
+	# ================
 	def close(self):
-		if self.process is not None and self.process.poll() is None:
-			self.process.stdin.close()
-			try:
-				self.process.wait(timeout=WORKER_EXIT_SECONDS)
-			except subprocess.TimeoutExpired:
-				self.process.kill()
+		if self.running():
+			self.end()
 		self.process = None
 
+	# ================
+	# end
+	# ================
+	def end(self):
+		"""Close the worker's input and wait for it; kill it when it does not end in time."""
+		self.process.stdin.close()
+		try:
+			self.process.wait(timeout=WORKER_EXIT_SECONDS)
+		except subprocess.TimeoutExpired:
+			self.process.kill()
 
-WORKER_EXIT_SECONDS = 5
-_worker: StampWorker | None = None
 
-
+# ================
+# stamp_worker
+# ================
 def stamp_worker() -> StampWorker:
 	global _worker
 	if _worker is None:
@@ -190,7 +248,7 @@ def stamp_worker() -> StampWorker:
 # code_closure
 # ================
 def code_closure(entry: Path = BUILDER, repository_root: Path | None = None) -> list[Path]:
-	return [Path(file) for file in code_stamp("codeClosure", entry, repository_root)]
+	return [Path(file) for file in code_stamp(CODE_CLOSURE_EXPORT, entry, repository_root)]
 
 
 # ================
@@ -208,7 +266,7 @@ def module_closures(records: list[tuple], repository_root: Path | None = None) -
 		return []
 	return [
 		([Path(file) for file in closure["files"]], closure["scripts"])
-		for closure in code_stamp("moduleClosureKeys", records, repository_root)
+		for closure in code_stamp(MODULE_CLOSURES_EXPORT, records, repository_root)
 	]
 
 
@@ -216,7 +274,7 @@ def module_closures(records: list[tuple], repository_root: Path | None = None) -
 # code_hash
 # ================
 def code_hash() -> str:
-	return code_stamp("codeHash")
+	return code_stamp(CODE_HASH_EXPORT)
 
 
 # ================
@@ -227,24 +285,24 @@ def code_hash() -> str:
 # output, not a source).
 # ================
 def source_roots(native: Path, imported: Path, vsro_root: Path, variant: Path, environ) -> list[Path]:
-	# Imported here, not at load: it imports build_alexandria_variant, which
-	# imports this module.
-	from content import skytemple_import
 	# The Arabia nest extraction has no default (arabia_import.nests_path
 	# refuses an unset SRO_ARABIA_NESTS); when set, the source-variable
 	# walk below takes it, so a build without it still stamps.
 	candidates = [native, imported, vsro_root, build_env.v1696_input_root(environ)]
-	for key, value in environ.items():
-		value = value.strip()
-		if SOURCE_VARIABLE.fullmatch(key) and key not in OUTPUT_ROOTS and value and Path(value).is_absolute():
-			candidates.append(Path(value))
+	candidates += [Path(value.strip()) for key, value in environ.items() if names_source(key, value.strip())]
 	output = variant.resolve()
-	roots = set()
-	for candidate in candidates:
-		resolved = Path(candidate).resolve()
-		if resolved.exists() and not trees_overlap(resolved, output):
-			roots.add(resolved)
-	return sorted(roots)
+	resolved = [Path(candidate).resolve() for candidate in candidates]
+	return sorted({root for root in resolved if root.exists() and not trees_overlap(root, output)})
+
+
+# ================
+# names_source
+# ================
+def names_source(key: str, value: str) -> bool:
+	"""Whether an environment variable names an importer's source by an absolute path."""
+	if not SOURCE_VARIABLE.fullmatch(key) or key in OUTPUT_ROOTS:
+		return False
+	return bool(value) and Path(value).is_absolute()
 
 
 # ================
@@ -392,9 +450,6 @@ def source_digests_path(variant: Path) -> Path:
 	return tree_state_root(variant) / SOURCE_DIGESTS_NAME
 
 
-SOURCE_DIGESTS_NAME = "variant-source-digests.json"
-
-
 # ================
 # code_digests_path
 #
@@ -405,20 +460,14 @@ def code_digests_path(variant: Path) -> Path:
 	return tree_state_root(variant) / CODE_DIGESTS_NAME
 
 
-CODE_DIGESTS_NAME = "variant-code-digests.json"
-
-
 # ================
 # differences
 #
 # The named parts of two input records that differ, for the log.
 # ================
 def differences(before: dict, after: dict) -> list[str]:
-	changed = []
-	for part in ("code", "arguments"):
-		if before.get(part) != after.get(part):
-			changed.append(part)
-	for part in ("env", "sources"):
+	changed = [part for part in WHOLE_PARTS if before.get(part) != after.get(part)]
+	for part in KEYED_PARTS:
 		old, new = before.get(part) or {}, after.get(part) or {}
 		changed.extend(f"{part}:{key}" for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key))
 	return changed

@@ -22,8 +22,8 @@ import {
 } from "../../build/shared/englishCompletions.mjs";
 import { ITEM_TEXT_COMPLETIONS } from "../../build/shared/itemTextCompletions.mjs";
 import { GUIDE_TITLE_COMPLETIONS, UI_TEXT_COMPLETIONS } from "../../build/shared/textResources.mjs";
-import { readLocalizedTextDataRowsSync } from "../../build/shared/textDataIo.mjs";
-import { textDataDir } from "../../build/shared/resourceIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../build/shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../build/shared/resourceIo.mjs";
 import { compareText } from "../../build/shared/textOrder.mjs";
 
 const catalogDir = path.resolve( import.meta.dirname, "../../build/shared/englishCompletions" );
@@ -41,7 +41,7 @@ const otherLayers = new Set( [
 ] );
 
 function rowsOf( file ) {
-	return readLocalizedTextDataRowsSync( path.join( textDataDir, file ) );
+	return readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/${file}` );
 }
 
 function pending( file ) {

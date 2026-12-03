@@ -36,9 +36,10 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { convertedTexturePath, dataAssetPathOnDisk, dataRoot } from "./jmxAssetIO.mjs";
+import { dataGamePath, readDataAssetSync } from "./jmxAssetIO.mjs";
+import { gameImagePngSync } from "../textures/gameImages.mjs";
 import { noteRead } from "../graph/reads.mjs";
-import { characterTextureRoot } from "../world/paths.mjs";
+import { characterTextureRoot, dataExtractedRoot } from "../world/paths.mjs";
 import { listFiles } from "../../lib/fsUtils.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
@@ -50,6 +51,7 @@ import {
 	runMipGenerator,
 	selectMipGenerator
 } from "./nativeMipGenerator.mjs";
+import { publishBytesAtomically } from "./atomicPublish.mjs";
 
 const DDJ_HEADER = 20;
 const DDS_HEADER = 128;
@@ -252,11 +254,9 @@ All base, reflection and equipment-glow publishers use the same selection.
 A missing native cache fails the build instead of silently publishing PNGs.
 ================
 */
-export function readCharacterTexture( gamePath, pngPath ) {
+export function readCharacterTexture( gamePath ) {
 	if ( gamePath ) {
-		const sourcePath = dataAssetPathOnDisk( gamePath );
-		noteRead( sourcePath );
-		const source = fs.readFileSync( sourcePath );
+		const source = readDataAssetSync( gamePath );
 		if ( compressedSource( source ) ) {
 			const target = cachedPath( source );
 			if ( !target ) {
@@ -269,9 +269,7 @@ export function readCharacterTexture( gamePath, pngPath ) {
 			return { bytes, mime: NATIVE_MIME };
 		}
 	}
-	const png = pngPath ?? convertedTexturePath( gamePath );
-	noteRead( png );
-	return { bytes: fs.readFileSync( png ), mime: "image/png" };
+	return { bytes: gameImagePngSync( dataGamePath( gamePath ) ), mime: "image/png" };
 }
 
 /*
@@ -526,7 +524,9 @@ export async function buildNativeCharacterTextures( options = {} ) {
 	try {
 		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot };
 		const counts = Object.fromEntries( SWEEP_OUTCOMES.map( outcome => [ outcome, 0 ] ) );
-		const sources = (await listFiles( dataRoot, { extensions: [ ".ddj" ] } )).filter( source =>
+		// The mip generators open each DDJ on disk: the extracted Data tree
+		// until native images read the archive (#5301).
+		const sources = (await listFiles( dataExtractedRoot, { extensions: [ ".ddj" ] } )).filter( source =>
 			source.toLowerCase().endsWith( ".ddj" )
 		);
 		for ( const source of sources ) counts[await sweepSource( source, sweep )]++;
@@ -550,7 +550,7 @@ export async function buildNativeCharacterTextures( options = {} ) {
 		for ( const job of jobs ) {
 			const source = await fs.promises.readFile( job.source );
 			const output = preserveAuthoredMips( source, await fs.promises.readFile( job.target ) );
-			await fs.promises.writeFile( job.target, output );
+			await publishBytesAtomically( job.target, output, { skipIfUnchanged: false, claim: false } );
 		}
 		for ( const job of jobs ) await publishFileFromTemp( job.target, job.published );
 		console.log( "Native character textures: published " + jobs.length + " verified mip resources" );

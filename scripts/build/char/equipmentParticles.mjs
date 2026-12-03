@@ -13,11 +13,15 @@ equipment owner, with the port-only enchant sparks beside the rare glows.
 
 import fs from "node:fs";
 import path from "node:path";
-import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { buildGameTree, RESINFO_FOLDER } from "../../lib/gameTree.mjs";
+import { extractedRoot } from "../world/paths.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { vsroItemGlowRoot } from "./equipmentGlowMetadata.mjs";
-import { dataAssetPathOnDisk, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, loadDataAsset, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr, parseBsk } from "./formats.mjs";
+
+// Game path of the native rare-item table, read in place (#5294).
+const ITEMRARE_GAME_PATH = `${RESINFO_FOLDER}/itemrare.txt`;
 
 const WEAPON_TYPE = 6;
 const DUAL_WEAPON_TYPES = new Set( [ 9, 13 ] );
@@ -72,7 +76,7 @@ authored effect, its bone and its scale.
 function itemRareRows( byCode ) {
 	const out = new Map();
 	for (
-		const line of fs.readFileSync( path.join( clientV150ResinfoRoot, "itemrare.txt" ), "utf8" ).split( /\r?\n/ )
+		const line of buildGameTree().read( ITEMRARE_GAME_PATH ).toString( "utf8" ).split( /\r?\n/ )
 	) {
 		if ( !line.trim() || line.trim().startsWith( "//" ) ) continue;
 		const c = line.trim().split( /\s+/ ), item = byCode.get( c[0] );
@@ -99,7 +103,7 @@ equipmentParticleCatalog
 Only the sealed special states (2 and 6) activate itemrare's authored particle descriptors.
 ================
 */
-export function equipmentParticleCatalog( records = loadEquipmentRecords( retailTextdataRoot ) ) {
+export function equipmentParticleCatalog( records = loadEquipmentRecords() ) {
 	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r ] ) ), out = {};
 	for ( const [code, rows] of itemRareRows( byCode ) ) {
 		out[byCode.get( code ).id] = rows.map( row => ({ ...row, offset: [ 0, 0, 0 ], root: false }) );
@@ -184,7 +188,7 @@ gets none, and the threshold is ENCHANT_SPARK_PLUS.
 ================
 */
 export function equipmentEnchantSparks(
-	records = loadEquipmentRecords( retailTextdataRoot ),
+	records = loadEquipmentRecords(),
 	vsroRoot = vsroItemGlowRoot
 ) {
 	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r ] ) );
@@ -225,7 +229,7 @@ marker lists its avatars' skilleffectset loops by codename; an off or
 absent source lists none, so a v1.150 build publishes an empty table.
 ================
 */
-export function avatarWornEffects( records = loadEquipmentRecords( retailTextdataRoot ), root = extractedRoot ) {
+export function avatarWornEffects( records = loadEquipmentRecords(), root = extractedRoot ) {
 	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r ] ) ), out = {};
 	for ( const name of MALL_AVATAR_MARKERS ) {
 		const file = path.join( root, name );
@@ -303,13 +307,12 @@ export function equipmentSources( record, female ) {
 ================
 readEquipmentModel
 
-A worn resource's parsed BSR from the extracted tree, or null when the
-tree does not hold it.
+A worn resource's parsed BSR from the game, or null when the game does
+not hold it.
 ================
 */
 function readEquipmentModel( source ) {
-	const file = dataAssetPathOnDisk( source );
-	return fs.existsSync( file ) ? parseCharacterBsr( fs.readFileSync( file ), source ) : null;
+	return dataAssetExists( source ) ? parseCharacterBsr( readDataAssetSync( source ), source ) : null;
 }
 
 /*
@@ -332,7 +335,7 @@ those programs have no other owner in the data.
 ================
 */
 export function equipmentAmbientParticles(
-	records = loadEquipmentRecords( retailTextdataRoot ),
+	records = loadEquipmentRecords(),
 	readModel = readEquipmentModel
 ) {
 	const out = new Map();
@@ -384,7 +387,7 @@ instead and carries the set itself.
 ================
 */
 export async function publishEquipmentParticleMetadata( dress, vsroRoot = vsroItemGlowRoot ) {
-	const records = loadEquipmentRecords( retailTextdataRoot ),
+	const records = loadEquipmentRecords(),
 		particles = equipmentParticleCatalog( records ),
 		sparks = equipmentEnchantSparks( records, vsroRoot ),
 		ambient = equipmentAmbientParticles( records ),

@@ -16,15 +16,61 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
-import {
-	readText,
-	textDataDir,
-	imageSourceRoot,
-	imagePublicRoot
-} from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameText, TEXTDATA_FOLDER, imagePublicRoot } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { gameImagePng } from "../../../../scripts/build/textures/gameImages.mjs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+import { inflateSync } from "node:zlib";
+
+/*
+================
+pngPixels
+
+A PNG's RGBA pixels, filters undone: two encoders of the same image
+write different bytes, so the published file and a fresh conversion
+compare by pixel, not by byte.
+================
+*/
+function pngPixels( bytes ) {
+	let offset = 8, width = 0, height = 0;
+	const compressed = [];
+	while ( offset < bytes.length ) {
+		const length = bytes.readUInt32BE( offset ), type = bytes.subarray( offset + 4, offset + 8 ).toString();
+		const data = bytes.subarray( offset + 8, offset + 8 + length );
+		if ( type === "IHDR" ) {
+			width = data.readUInt32BE( 0 );
+			height = data.readUInt32BE( 4 );
+		}
+		if ( type === "IDAT" ) compressed.push( data );
+		offset += 12 + length;
+	}
+	const raw = inflateSync( Buffer.concat( compressed ) ), stride = width * 4;
+	const pixels = Buffer.alloc( width * height * 4 );
+	let previous = Buffer.alloc( stride );
+	for ( let y = 0; y < height; y++ ) {
+		const row = raw.subarray( y * (stride + 1) + 1, (y + 1) * (stride + 1) ), filter = raw[y * (stride + 1)];
+		const current = Buffer.alloc( stride );
+		for ( let x = 0; x < stride; x++ ) {
+			const left = x >= 4 ? current[x - 4] : 0, up = previous[x], corner = x >= 4 ? previous[x - 4] : 0;
+			let value = row[x];
+			if ( filter === 1 ) value = (value + left) & 0xff;
+			else if ( filter === 2 ) value = (value + up) & 0xff;
+			else if ( filter === 3 ) value = (value + ((left + up) >> 1)) & 0xff;
+			else if ( filter === 4 ) {
+				const guess = left + up - corner,
+					dLeft = Math.abs( guess - left ),
+					dUp = Math.abs( guess - up ),
+					dCorner = Math.abs( guess - corner );
+				value = (value + (dLeft <= dUp && dLeft <= dCorner ? left : dUp <= dCorner ? up : corner)) & 0xff;
+			}
+			current[x] = value;
+		}
+		current.copy( pixels, y * stride );
+		previous = current;
+	}
+	return pixels;
+}
 /*
 ================
 load
@@ -48,14 +94,16 @@ test("guide publication discovers inline images and preserves converted retail p
 		[ "interface/guide/gd_start.ddj" ]
 	);
 	assert.throws( () => collectGuideImageReferences( '<img src="interface/../secret.ddj">' ) );
-	const references = collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) );
+	const references = collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) );
 	assert.ok( references.includes( "interface/guide/gd_start.ddj" ) );
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
 		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".png" ) );
+		// The published PNG is the archive image's own conversion now
+		// (textures/gameImages.mjs), not a staged copy: same pixels.
 		assert.deepEqual(
-			await readFile( path.join( imagePublicRoot, relative ) ),
-			await readFile( path.join( imageSourceRoot, relative ) ),
+			pngPixels( await readFile( path.join( imagePublicRoot, relative ) ) ),
+			pngPixels( await gameImagePng( `Media/${reference}` ) ),
 			reference
 		);
 	}
@@ -124,7 +172,7 @@ test("automatic guide scan preserves native precedence and novice-region edges",
 });
 test("published event articles parse without dropping native images, colors or emphasis", async () => {
 	const data = await readPublishedAssetJson( "/assets/data/event-guide-catalog.json" );
-	const nativeQuest = readLocalizedTextDataRowsSync( path.join( textDataDir, "texthelp.txt" ) ).find( row =>
+	const nativeQuest = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/texthelp.txt` ).find( row =>
 		row[1] === "SRO_GGW_EVE_QUEST"
 	);
 	assert.equal( nativeQuest?.[8], "", "the extracted English quest article is authored empty" );

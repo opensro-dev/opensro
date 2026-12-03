@@ -11,8 +11,13 @@ ainavdata.go); this module only packs the bytes into the projection.
 
 ===========================================================================
 */
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards } from "../shared/textDataIo.mjs";
+
+// The navmesh folder, as a game path.
+export const NAVMESH_FOLDER = "Data/navmesh";
 
 const AINAV_FILE_PATTERN = /^AINavData_(\d+)\.DAT$/i;
 const AINAV_PROJECTION = path.join( "world-authority", "movement", "dungeon", "ainav-data.json" );
@@ -28,23 +33,11 @@ validates each file against the dungeon's own nav meshes; a folder without
 any writes nothing, and the cave route keeps its fallback.
 ================
 */
-export async function buildAINavProjection( bundleRoot, sourceRoot ) {
-	let names;
-	try {
-		names = await readdir( sourceRoot );
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) {
-			return;
-		}
-		throw error;
-	}
+export async function buildAINavProjection( bundleRoot, folder = NAVMESH_FOLDER ) {
 	const files = [];
-	for ( const name of names.sort() ) {
+	for ( const name of listGameTextDataShards( folder, AINAV_FILE_PATTERN ).sort() ) {
 		const match = AINAV_FILE_PATTERN.exec( name );
-		if ( match === null ) {
-			continue;
-		}
-		const raw = await readFile( path.join( sourceRoot, name ) );
+		const raw = buildGameTree().read( `${folder}/${name}` );
 		files.push( {
 			regionId: Number( match[1] ),
 			sourcePath: `navmesh/${name}`,

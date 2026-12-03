@@ -93,7 +93,7 @@ import json
 from pathlib import Path
 
 from content import alexandria_npcs as characters
-from variant import variant_files as variant
+from variant import variant_files
 from variant import variant_gates
 from cap110 import cap110_items
 from cap110 import cap110_monsters as cap110
@@ -102,7 +102,8 @@ from content import later_world_import
 from core import published_ids
 from content import roc_rewards
 from content import later_tables
-from core.prepare_client_resources import write_atomically
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core.sro_paths import SCRIPTS_DATA
 
@@ -113,7 +114,6 @@ SKILL_SHARD = "skilldata_260000.txt"
 # Skills the summit event casts: the hour-mark enrage (MSKILL_RM_ROC_ATTACK10,
 # a stacking mom buff on the Roc itself).
 ROC_EVENT_SKILLS = ("MSKILL_RM_ROC_ATTACK10",)
-TEXT_ROOT = later_world_import.TEXT_ROOT
 # The Roc range's gates, by teleportdata code (step 1b).
 GATE_CODES = ("GATE_RC_MOUNTAIN_GATE", "GATE_RC_TAHOMET_GATE", "GATE_RC_ROC_GATE", "GATE_RC_ROC_FRONT_GATE")
 # The wait room, RN_RM_ROCAPEX_WAIT: the one arena region v1.150 lacks
@@ -122,6 +122,7 @@ WAIT_REGION = 25792
 # The archives the region merge reads, all pinned: the family's one list.
 MERGE_ARCHIVES = later_world_import.MERGE_ARCHIVES
 TELEPORT_TABLES = ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")
+NAME_TABLE = "textdataname.txt"
 QUEST_TABLE = "questdata.txt"
 QUEST_CODES = (
 	"QNO_RM_MEETROC_1", "QNO_RM_MEETROC_2", "QNO_RM_MEETROC_6",
@@ -225,10 +226,11 @@ def key_items(source_links, source_items, variant_items):
 # object space with characters and items: one already standing in the
 # variant refuses by name instead of standing two objects on one id.
 # ================
-def taken_building_ids(text_root, building_ids):
-	# Every object file on disk, listed in an index or not: a reservation
-	# that reads too much only refuses more, never stacks two objects.
-	used = {row[1]: row[2] for _, row in published_ids.object_rows(text_root) if len(row) > 2}
+def taken_building_ids(variant, building_ids):
+	# Every object file in the tree, listed in an index or not: a
+	# reservation that reads too much only refuses more, never stacks two
+	# objects.
+	used = {row[1]: row[2] for _, row in published_ids.object_rows(published_ids.tree_tables(variant)) if len(row) > 2}
 	return sorted(f"{identity} ({used[identity]})" for identity in building_ids if identity in used)
 
 
@@ -263,19 +265,19 @@ def without_previous_gates(current, building_codes):
 # own rules (merge_gate_tables: level clamp, item renumbering, keyed
 # links kept out when their item is missing). Returns the summary.
 # ================
-def add_gates(read, text_root):
+def add_gates(read, variant):
 	source = {name: read(name) for name in TELEPORT_TABLES}
 	source["text"] = b"\xff\xfe" + read.text("textdata_object.txt").encode("utf-16-le")
 	data_rows = [row for row in tables.table_rows(source["teleportdata.txt"]) if len(row) > 3 and row[2] in GATE_CODES]
 	building_ids = {row[3] for row in data_rows if row[3] != "0"}
 	building_codes = {row[2] for row in tables.table_rows(source["teleportbuilding.txt"])
 		if len(row) > 2 and row[1] in building_ids}
-	current = {name: (text_root / name).read_bytes() for name in TELEPORT_TABLES}
-	current["text"] = (text_root / "textdataname.txt").read_bytes()
+	current = {name: variant.read(variant_tables.text_path(name)) for name in TELEPORT_TABLES}
+	current["text"] = variant.read(variant_tables.text_path(NAME_TABLE))
 	current = without_previous_gates(current, building_codes)
 	for name in TELEPORT_TABLES:
-		variant.replace_file(text_root / name, current[name])
-	taken = taken_building_ids(text_root, building_ids)
+		variant.write(variant_tables.text_path(name), current[name])
+	taken = taken_building_ids(variant, building_ids)
 	if taken:
 		raise ValueError(f"Roc gate buildings would reuse identities the variant holds: {taken}")
 	# The buildings keep the source's ids, so a released object id another
@@ -300,7 +302,7 @@ def add_gates(read, text_root):
 	# variant_rows
 	# ================
 	def variant_rows(name):
-		return later_tables.Archive.tree(text_root).rows(name)
+		return later_tables.Archive.game(variant).rows(name)
 
 	items = key_items(
 		source_rows("teleportlink.txt"),
@@ -312,9 +314,9 @@ def add_gates(read, text_root):
 	for dropped in summary.get("droppedConditions", []):
 		tables.log(f"Roc gates: link {dropped['from']} -> {dropped['to']}: condition kind {dropped['kind']} "
 			f"dropped; the v1.150 server has no evaluator for it")
-	variant.log_omitted_links("Roc gates", summary)
+	variant_files.log_omitted_links("Roc gates", summary)
 	for name, content in merged.items():
-		variant.replace_file(text_root / ("textdataname.txt" if name == "text" else name), content)
+		variant.write(variant_tables.text_path(NAME_TABLE if name == "text" else name), content)
 	return {
 		"codes": list(GATE_CODES), "links": summary["links"], "buildings": summary["buildingCodes"],
 		"texts": summary["texts"], "keyItems": items,
@@ -355,9 +357,8 @@ def select_kinds(later):
 #
 # questdata.txt without the rows of the given codenames.
 # ================
-def without_quests(text_root, codes):
-	path = text_root / QUEST_TABLE
-	rows = tables.table_rows(path.read_bytes())
+def without_quests(variant, codes):
+	rows = tables.table_rows(variant.read(variant_tables.text_path(QUEST_TABLE)))
 	return [row for row in rows if len(row) < 3 or row[2] not in codes]
 
 
@@ -369,8 +370,8 @@ def without_quests(text_root, codes):
 # missing from the client, laid out otherwise, or whose id or codename
 # the native table already holds refuses by name.
 # ================
-def add_quests(read, text_root, prior):
-	native = without_quests(text_root, set(prior.get("quests", [])))
+def add_quests(read, variant, prior):
+	native = without_quests(variant, set(prior.get("quests", [])))
 	source = {row[2]: row for row in read.rows(QUEST_TABLE, width=3) if len(row) > 2}
 	taken_ids = {row[1] for row in native if len(row) > 1}
 	taken_codes = {row[2] for row in native if len(row) > 2}
@@ -384,7 +385,7 @@ def add_quests(read, text_root, prior):
 		if row[1] in taken_ids or code in taken_codes:
 			raise ValueError(f"Roc quest {code} (id {row[1]}) already stands in {QUEST_TABLE}")
 		added.append(row)
-	write_atomically(text_root / QUEST_TABLE, cap110.encode_rows(native + added))
+	variant.write(variant_tables.text_path(QUEST_TABLE), cap110.encode_rows(native + added))
 	return [row[2] for row in added]
 
 
@@ -399,11 +400,11 @@ def add_quests(read, text_root, prior):
 # lines inside its multi-line messages, and r204's English coverage gate
 # found 12 of them stale.
 # ================
-def without_ui_texts(text_root, symbols):
-	path = text_root / UI_TABLE
-	if not path.exists():
+def without_ui_texts(variant, symbols):
+	game_path = variant_tables.text_path(UI_TABLE)
+	if variant.laid_file(game_path) is None:
 		return None
-	return characters.without_rows(path.read_bytes(), symbols)
+	return characters.without_rows(variant.read(game_path), symbols)
 
 
 # ================
@@ -413,14 +414,14 @@ def without_ui_texts(text_root, symbols):
 # table (the native one when no earlier layer wrote it) after any previous
 # build's own rows leave it. A symbol the client lacks refuses by name.
 # ================
-def add_ui_texts(read, native, text_root, prior):
-	kept = without_ui_texts(text_root, set(prior.get("uiTexts", [])))
-	base = kept if kept is not None else (native / TEXT_ROOT / UI_TABLE).read_bytes()
+def add_ui_texts(read, variant, prior):
+	kept = without_ui_texts(variant, set(prior.get("uiTexts", [])))
+	base = kept if kept is not None else variant.read(variant_tables.text_path(UI_TABLE))
 	merged, added = cap110_items.merge_ui_texts(base, read.rows(UI_TABLE), UI_SYMBOLS)
 	missing = UI_SYMBOLS - set(added) - {row[1] for row in tables.table_rows(base) if len(row) > 1}
 	if missing:
 		raise ValueError("the VSRO client has no " + UI_TABLE + " row for " + ", ".join(sorted(missing)))
-	write_atomically(text_root / UI_TABLE, merged)
+	variant.write(variant_tables.text_path(UI_TABLE), merged)
 	return added
 
 
@@ -429,8 +430,8 @@ def add_ui_texts(read, native, text_root, prior):
 #
 # questcontentsdata.txt without the rows of the given codenames.
 # ================
-def without_contents(text_root, codes):
-	rows = tables.table_rows((text_root / CONTENTS_TABLE).read_bytes())
+def without_contents(variant, codes):
+	rows = tables.table_rows(variant.read(variant_tables.text_path(CONTENTS_TABLE)))
 	return [row for row in rows if not row or row[0] not in codes]
 
 
@@ -440,8 +441,8 @@ def without_contents(text_root, codes):
 # The client's contents rows of the Roc quests v1.150 ships none for,
 # after any previous build's own rows leave. A v1.150 row stays native.
 # ================
-def add_contents(read, text_root, prior):
-	native = without_contents(text_root, set(prior.get("contents", [])))
+def add_contents(read, variant, prior):
+	native = without_contents(variant, set(prior.get("contents", [])))
 	have = {row[0] for row in native if row}
 	source = {row[0]: row for row in tables.table_rows(read(CONTENTS_TABLE)) if row}
 	added = []
@@ -452,7 +453,7 @@ def add_contents(read, text_root, prior):
 		if row is None or len(row) < CONTENTS_COLUMNS:
 			raise ValueError(f"the VSRO client has no {CONTENTS_TABLE} row for Roc quest {code}")
 		added.append(row[:CONTENTS_COLUMNS])
-	write_atomically(text_root / CONTENTS_TABLE, cap110.encode_rows(native + added))
+	variant.write(variant_tables.text_path(CONTENTS_TABLE), cap110.encode_rows(native + added))
 	return [row[0] for row in added]
 
 
@@ -464,7 +465,7 @@ def add_contents(read, text_root, prior):
 # the server would refuse it at startup. MEETROC_6's seven guardians
 # are native (v1.150 characterdata 5872-5878); only their nests are new.
 # ================
-def add_population(text_root, refs, native_codes):
+def add_population(variant, refs, native_codes):
 	document = cap110.read_json(QUEST_NESTS)
 	if document.get("format") != QUEST_NESTS_FORMAT:
 		raise ValueError(f"{QUEST_NESTS} is not {QUEST_NESTS_FORMAT}")
@@ -472,7 +473,7 @@ def add_population(text_root, refs, native_codes):
 	strays = sorted({row["Codename"] for row in population["Rows"]} - set(refs) - native_codes)
 	if strays:
 		raise ValueError(f"Roc quest nests name unstaged kinds: {strays}")
-	write_atomically(text_root / POPULATION_FILE, (json.dumps(population) + "\n").encode())
+	variant.write(variant_tables.text_path(POPULATION_FILE), (json.dumps(population) + "\n").encode())
 	return {"nests": len(population["Rows"]), "regions": sorted({row["RegionID"] for row in population["Rows"]}),
 		"sourceSHA256": document["sourceSHA256"]}
 
@@ -487,30 +488,38 @@ def add_population(text_root, refs, native_codes):
 # exactly what the marker enrolled is reaped and no archive is read.
 # ================
 def add_roc(vsro_root, native, output):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("Roc output must be separate from the native extraction")
-	if not flag_enabled():
-		marker = output / MARKER
-		prior = cap110.read_json(marker) if marker.exists() else {}
-		text_root = output / TEXT_ROOT
-		if prior.get("quests"):
-			write_atomically(text_root / QUEST_TABLE, cap110.encode_rows(without_quests(text_root, set(prior["quests"]))))
-		if prior.get("contents"):
-			write_atomically(text_root / CONTENTS_TABLE, cap110.encode_rows(without_contents(text_root, set(prior["contents"]))))
-		if prior.get("uiTexts"):
-			kept = without_ui_texts(text_root, set(prior["uiTexts"]))
-			if kept is not None:
-				write_atomically(text_root / UI_TABLE, kept)
-		roc_rewards.remove_rewards(text_root)
-		later_world_import.reap_world(SPEC, native, output)
-		return {"enabled": False}
-	if not vsro_root:
-		raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {build_env.VSRO_ROOT_ENV}.")
-	vsro_root = Path(vsro_root)
-	tables.require_vsro_pin(vsro_root, MERGE_ARCHIVES)
-	return later_world_import.merge_world(SPEC, native, output, vsro_root, [WAIT_REGION],
-		lambda: stage(vsro_root, native, output))
+	with later_world_import.open_variant("Roc", native, output) as variant:
+		if not flag_enabled():
+			return remove_roc(variant)
+		if not vsro_root:
+			raise SystemExit(f"{FLAG} is on: pass the VSRO client folder or set {build_env.VSRO_ROOT_ENV}.")
+		vsro_root = Path(vsro_root)
+		tables.require_vsro_pin(vsro_root, MERGE_ARCHIVES)
+		return later_world_import.merge_world(SPEC, variant, vsro_root, [WAIT_REGION],
+			lambda: stage(vsro_root, variant))
+
+
+# ================
+# remove_roc
+#
+# The off path: the quest, contents and interface rows the marker
+# names leave, then the rewards and everything the world merge enrolled.
+# ================
+def remove_roc(variant):
+	marker = variant.root / MARKER
+	prior = cap110.read_json(marker) if marker.exists() else {}
+	if prior.get("quests"):
+		variant.write(variant_tables.text_path(QUEST_TABLE),
+			cap110.encode_rows(without_quests(variant, set(prior["quests"]))))
+	if prior.get("contents"):
+		variant.write(variant_tables.text_path(CONTENTS_TABLE),
+			cap110.encode_rows(without_contents(variant, set(prior["contents"]))))
+	kept = without_ui_texts(variant, set(prior.get("uiTexts", [])))
+	if prior.get("uiTexts") and kept is not None:
+		variant.write(variant_tables.text_path(UI_TABLE), kept)
+	roc_rewards.remove_rewards(variant)
+	later_world_import.reap_world(SPEC, variant)
+	return {"enabled": False}
 
 
 # ================
@@ -519,37 +528,26 @@ def add_roc(vsro_root, native, output):
 # The kinds (step 1a) and the gates (step 1b) from the client's Media,
 # then the marker, keeping the region record merge_world enrols.
 # ================
-def stage(vsro_root, native, output):
-	marker = output / MARKER
+def stage(vsro_root, variant):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
 	_, handle, media = tables.open_archive(vsro_root, "Media")
-	try:
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-
+	with handle, media:
+		read = later_tables.Archive.media(media, tables.archive_index(media))
 		# Gates first: the merge rewrites textdataname.txt, and the name
 		# step below appends onto what it leaves.
-		gates = add_gates(read, text_root)
-		native_codes = {row[2] for row in cap110.tree_characters(text_root, CHARACTER_SHARD) if len(row) > 2}
+		gates = add_gates(read, variant)
+		native_codes = {row[2] for row in cap110.tree_characters(variant, CHARACTER_SHARD) if len(row) > 2}
 		refs = select_kinds(later_tables.characters(read))
 		# The Roc's hour-mark enrage is cast by the summit's event, not
 		# named in any kind's skill columns (#4054).
-		staged = later_world_import.stage_kinds("Roc", read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		staged = later_world_import.stage_kinds("Roc", read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 			lambda code: code in refs, extra_skills=ROC_EVENT_SKILLS)
-		quests = add_quests(read, text_root, prior)
-		contents = add_contents(read, text_root, prior)
-		ui_texts = add_ui_texts(read, native, text_root, prior)
-	finally:
-		media.close()
-		handle.close()
-	population = add_population(text_root, refs, native_codes)
-	rewards = roc_rewards.add_rewards(text_root)
+		quests = add_quests(read, variant, prior)
+		contents = add_contents(read, variant, prior)
+		ui_texts = add_ui_texts(read, variant, prior)
+	population = add_population(variant, refs, native_codes)
+	rewards = roc_rewards.add_rewards(variant)
 	limits = [
 		"The arena kinds stand in no nest; the server spawns them when the arena opens (#3399 step 4).",
 		"QNO_RM_MEETROC_6's Soul Crystal has no source: the quests that fuse it (MEETROC_3 to _5) never shipped.",

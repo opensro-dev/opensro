@@ -24,9 +24,10 @@ player's whole asset build on a later client's layout (2026-11-07,
 */
 import path from "node:path";
 
-import { extractedRoot, readText } from "./resourceIo.mjs";
+import { MEDIA_FOLDER, readGameText } from "./resourceIo.mjs";
 
-const cifDefinePath = path.join( extractedRoot, "Media_extracted", "config", "define.txt" );
+// The feature keys, as a game path.
+const CIF_DEFINE_PATH = `${MEDIA_FOLDER}/config/define.txt`;
 
 const DIRECTIVE_PATTERN = /^#(ifdef|ifndef|else|endif)\b\s*([A-Za-z_][A-Za-z0-9_]*)?/;
 
@@ -64,7 +65,7 @@ loadCifDefines
 ================
 */
 export async function loadCifDefines() {
-	return parseCifDefines( await readText( cifDefinePath ) );
+	return parseCifDefines( await readGameText( CIF_DEFINE_PATH ) );
 }
 
 /*
@@ -155,5 +156,3 @@ export function applyCifPreprocessor( raw, defines, warn = message => console.wa
 
 	return output.join( "\n" );
 }
-
-export { cifDefinePath };

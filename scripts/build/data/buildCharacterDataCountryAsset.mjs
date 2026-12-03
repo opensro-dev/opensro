@@ -30,21 +30,14 @@ which decodes the rows in exactly one place.
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { readTextDataLinesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataLines, readGameTextDataRows } from "../shared/textDataIo.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const textdataRoot = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata"
-);
-const manifestPath = path.join( textdataRoot, "characterdata.txt" );
+const manifestPath = `${TEXTDATA_FOLDER}/characterdata.txt`;
 
 // File column indices (see the contract above).
 const COLUMN_ID = 1;
@@ -62,20 +55,20 @@ pnpm task assets:step -- buildCharacterDataCountryAsset
 ================
 */
 export function buildCharacterDataCountryAsset() {
-	if ( !fs.existsSync( manifestPath ) ) {
+	if ( !gameTextDataExists( manifestPath ) ) {
 		console.warn( `[chardata-country] manifest missing (${manifestPath}) - skipping` );
 		return { written: false, rows: 0 };
 	}
 
 	// The manifest lists the shard files exactly like the native loader
 	// consumes them (CharacterData_5000.txt ... CharacterData_25000.txt).
-	const shardPaths = readTextDataLinesSync( manifestPath )
-		.map( ( name ) => path.join( textdataRoot, name.trim().toLowerCase() ) )
-		.filter( ( shardPath ) => fs.existsSync( shardPath ) );
+	const shardPaths = readGameTextDataLines( manifestPath )
+		.map( ( name ) => `${TEXTDATA_FOLDER}/${name.trim().toLowerCase()}` )
+		.filter( ( shardPath ) => gameTextDataExists( shardPath ) );
 
 	const rows = [];
 	for ( const shardPath of shardPaths ) {
-		for ( const cols of readTextDataRowsSync( shardPath ) ) {
+		for ( const cols of readGameTextDataRows( shardPath ) ) {
 			// The table loader keeps Service==1 rows (column 0).
 			if ( cols.length < MIN_COLUMN_COUNT || cols[0].trim() !== "1" ) {
 				continue;
@@ -91,9 +84,7 @@ export function buildCharacterDataCountryAsset() {
 	}
 
 	const catalog = {
-		sourcePaths: [ manifestPath, ...shardPaths ].map( ( sourcePath ) =>
-			path.relative( gameRoot, sourcePath ).replaceAll( "\\", "/" )
-		),
+		sourcePaths: [ manifestPath, ...shardPaths ],
 		format: "sro-chardata-country",
 		version: 1,
 		// Source column index per shipped tab-separated field (id, country byte;

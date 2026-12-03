@@ -350,9 +350,10 @@ export function pythonAttempts( requestedArgs ) {
  * and imports fine, the work itself died) throws immediately with that
  * attempt's evidence front and center.
  * @param {string[]} pythonArgs arguments for the interpreter (e.g. ["-c", code, ...] or [scriptPath, ...])
- * @param {{ task: string, context?: string[], cwd?: string }} options `task`
+ * @param {{ task: string, context?: string[], cwd?: string, input?: Buffer }} options `task`
  *   names the operation for messages; `context` lines carry caller-specific
- *   stakes; `cwd` defaults to the current working directory
+ *   stakes; `cwd` defaults to the current working directory; `input` is
+ *   written to the interpreter's stdin
  * @returns {Promise<{ command: string, stdout: string, stderr: string }>} the
  *   winning attempt's label (see pythonAttempts) and captured output
  */
@@ -364,7 +365,7 @@ export async function runPython( pythonArgs, options ) {
 	/** @type {{ label: string, classification: PythonFailureClassification, stdout: string, stderr: string }[]} */
 	const environmentFailures = [];
 	for ( const attempt of attempts ) {
-		const result = await runPythonAttempt( attempt.command, attempt.args, cwd );
+		const result = await runPythonAttempt( attempt.command, attempt.args, cwd, options.input );
 		if ( result.spawnError === null && result.exitCode === 0 ) {
 			return { command: attempt.label, stdout: result.stdout, stderr: result.stderr };
 		}
@@ -389,11 +390,15 @@ export async function runPython( pythonArgs, options ) {
  * @param {string} command
  * @param {string[]} args
  * @param {string} cwd
+ * @param {Buffer} [input] the interpreter's stdin
  * @returns {Promise<PythonAttemptResult>}
  */
-function runPythonAttempt( command, args, cwd ) {
+function runPythonAttempt( command, args, cwd, input ) {
 	return new Promise( ( resolve ) => {
 		const child = spawn( command, args, { cwd, windowsHide: true, env: pythonEnvironment() } );
+		// A failed spawn has no stdin to write; its error event settles the attempt.
+		child.stdin.on( "error", () => {} );
+		child.stdin.end( input );
 		let stdout = "";
 		let stderr = "";
 		let settled = false;

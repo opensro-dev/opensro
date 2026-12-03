@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 from cap110 import cap110_items as items
+from core import game_tree
 from core import pin_published_identities as pin_tool
 from core import published_ids
 from test_cap110_items import weapon
@@ -161,7 +162,7 @@ class PublishedIdsTest(unittest.TestCase):
 			try:
 				write({"AVATAR": 27751, "LATER": 60000})
 				published_ids.start_recording()
-				taken = published_ids.taken_objects(Path(folder) / "none", below=50000)
+				taken = published_ids.taken_objects(game_tree.files_tree(Path(folder) / "none"), below=50000)
 				asked = published_ids.stop_recording()
 				self.assertEqual(taken, {27751})
 				self.assertEqual({kind for _, kind, _ in asked}, {"below"})
@@ -176,20 +177,22 @@ class PublishedIdsTest(unittest.TestCase):
 	# ================
 	def test_occupied_objects_reads_every_object_table(self):
 		with tempfile.TemporaryDirectory() as folder:
-			root = Path(folder)
+			root = Path(folder) / game_tree.TEXTDATA_FOLDER
+			root.mkdir(parents=True)
+			tree = lambda: game_tree.files_tree(folder)
 			(root / "itemdata.txt").write_text("itemdata_5000.txt\n", encoding="utf-8")
 			(root / "itemdata_5000.txt").write_text("1\t10\tITEM_A\n", encoding="utf-8")
 			(root / "characterdata_130000.txt").write_text("1\t50853\tCOS_P_FOX_001\n", encoding="utf-8")
 			(root / "teleportbuilding.txt").write_text("1\t27751\tSTORE_GATE\n", encoding="utf-8")
 			(root / "itemdata_190000.txt").write_text("1\t50854\tITEM_STONE\n", encoding="utf-8")
 			(root / "skilldata_5000.txt").write_text("1\t99\tSKILL_X\n", encoding="utf-8")
-			self.assertEqual(published_ids.occupied_objects(root, ("ITEMDATA_190000.txt",)), {10, 50853, 27751})
-			stones = published_ids.allocate(published_ids.OBJECTS, published_ids.occupied_objects(root, ("itemdata_190000.txt",)),
+			self.assertEqual(published_ids.occupied_objects(tree(), ("ITEMDATA_190000.txt",)), {10, 50853, 27751})
+			stones = published_ids.allocate(published_ids.OBJECTS, published_ids.occupied_objects(tree(), ("itemdata_190000.txt",)),
 				["ITEM_STONE"], {}, {})
 			self.assertEqual(stones, {"ITEM_STONE": 50854})
-			self.assertEqual(published_ids.shared_objects(root), {})
+			self.assertEqual(published_ids.shared_objects(tree()), {})
 			(root / "itemdata_190000.txt").write_text("1\t50853\tITEM_STONE\n", encoding="utf-8")
-			self.assertEqual(published_ids.shared_objects(root), {50853: ["COS_P_FOX_001", "ITEM_STONE"]})
+			self.assertEqual(published_ids.shared_objects(tree()), {50853: ["COS_P_FOX_001", "ITEM_STONE"]})
 
 	# ================
 	# test_equipment_keeps_released_ids_across_the_roc_flag
@@ -241,16 +244,16 @@ class PublishedIdsTest(unittest.TestCase):
 			path = Path(folder) / "pin.json"
 			path.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "release": "abc", "skills": {},
 				"characters": {"COS_P_FOX_001": 51295}, "items": {"ITEM_STONE": 50853}}), encoding="utf-8")
-			root = Path(folder) / "textdata"
-			root.mkdir()
+			root = Path(folder) / game_tree.TEXTDATA_FOLDER
+			root.mkdir(parents=True)
 			(root / "itemdata_10000.txt").write_text("1\t50853\tITEM_STONE\n1\t7\tITEM_NEW\n", encoding="utf-8")
 			(root / "characterdata_10000.txt").write_text("1\t51295\tCOS_P_FOX_001\n", encoding="utf-8")
 			saved = published_ids.os.environ[published_ids.PIN_VARIABLE]
 			published_ids.os.environ[published_ids.PIN_VARIABLE] = str(path)
 			try:
-				self.assertEqual(published_ids.moved_objects(root), {})
+				self.assertEqual(published_ids.moved_objects(game_tree.files_tree(folder)), {})
 				(root / "characterdata_10000.txt").write_text("1\t51300\tCOS_P_FOX_001\n", encoding="utf-8")
-				self.assertEqual(published_ids.moved_objects(root), {"COS_P_FOX_001": (51295, 51300)})
+				self.assertEqual(published_ids.moved_objects(game_tree.files_tree(folder)), {"COS_P_FOX_001": (51295, 51300)})
 			finally:
 				published_ids.os.environ[published_ids.PIN_VARIABLE] = saved
 

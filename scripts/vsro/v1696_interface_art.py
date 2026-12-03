@@ -28,11 +28,9 @@ which owns four things:
 import hashlib
 import json
 
-from core.convert_images import save_image_payload
-from core.prepare_client_resources import write_atomically
+from core.native_texture import ddj_payload, write_png
+from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT, build_state_path
-from vsro.import_vsro_tomb_minimap import ddj_payload
-from vsro.v1696_media import publish_if_changed
 
 # The v1.696 art root, and the v1.150 tree a twin resolves to (the
 # client's RES_LAYOUT_IMAGE_ROOT and RES_LAYOUT_V1696_IMAGE_ROOT).
@@ -159,7 +157,7 @@ def _drop_partial_groups(twins, groups):
 # ================
 def decode_image(data, target):
 	payload = ddj_payload(data)
-	publish_if_changed(target, lambda staged: save_image_payload(payload, staged, staged))
+	write_png(target, payload)
 
 
 # ================

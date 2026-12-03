@@ -15,6 +15,7 @@ SRO_FORGOTTEN_WORLD_ENTRY.
 ==========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 import os
 import tempfile
@@ -134,10 +135,10 @@ def variant_fixture():
 # ================
 def opener_fixture(base):
 	vsro, native, output = base / "vsro", base / "native", base / "output"
-	text_root = output / quest_tables.TEXT_ROOT
+	text_root = pk2_fixture.variant_text(output)
 	text_root.mkdir(parents=True)
 	vsro.mkdir()
-	native.mkdir()
+	pk2_fixture.native_client(native, {})
 	identities = (("QNO_FW_RB1_001", 717), ("QNO_FW_BA1_001", 757), ("QNO_FW_GS1_001", 784), ("QNO_FW_RS1_001", 799),
 		(COMPILED_CODE, COMPILED_ID))
 	media = {
@@ -341,26 +342,21 @@ class QuestTablesTest(unittest.TestCase):
 	def test_the_switch_off_removes_exactly_what_the_marker_records(self):
 		native_rows = {name: table("\t".join(rows[0]), "") for name, rows in variant_fixture().items()}
 		native_text = table("\t".join(text_row("SN_TALK_QNO_FW_RB1_001_02", "")), "")
-		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root) / quest_tables.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			for name, raw in native_rows.items():
-				(text_root / name).write_bytes(raw)
-			(text_root / quest_tables.TEXT_FILE).write_bytes(native_text)
-			new_rows = quest_tables.quest_rows(later_fixture(), variant_fixture(), CODES)
-			symbols = ("SN_TALK_QNO_FW_RB1_001_02", "SN_TALK_QNO_FW_RB1_001_03")
-			later_texts = [[text_row("SN_TALK_QNO_FW_RB1_001_02", "Accept then."), text_row("SN_TALK_QNO_FW_RB1_001_03", "As you wish.")]]
-			raw, appended, replaced = quest_tables.merge_text(native_text, later_texts, symbols)
-			(text_root / quest_tables.TEXT_FILE).write_bytes(raw)
-			for name, rows in new_rows.items():
-				path = text_root / name
-				path.write_bytes(characters.append_rows(path.read_bytes(), rows))
-			prior = {"rows": {name: [row[quest_tables.KEYS[name]] for row in rows] for name, rows in new_rows.items()},
-				"ended": dict.fromkeys(new_rows, True), "text": {"appended": appended, "replaced": replaced}}
-			quest_tables.remove_owned(text_root, prior)
-			for name, raw_native in native_rows.items():
-				self.assertEqual((text_root / name).read_bytes(), raw_native, name)
-			self.assertEqual((text_root / quest_tables.TEXT_FILE).read_bytes(), native_text)
+		text = pk2_fixture.text_path
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({**native_rows, quest_tables.TEXT_FILE: native_text}))
+		new_rows = quest_tables.quest_rows(later_fixture(), variant_fixture(), CODES)
+		symbols = ("SN_TALK_QNO_FW_RB1_001_02", "SN_TALK_QNO_FW_RB1_001_03")
+		later_texts = [[text_row("SN_TALK_QNO_FW_RB1_001_02", "Accept then."), text_row("SN_TALK_QNO_FW_RB1_001_03", "As you wish.")]]
+		raw, appended, replaced = quest_tables.merge_text(native_text, later_texts, symbols)
+		variant.write(text(quest_tables.TEXT_FILE), raw)
+		for name, rows in new_rows.items():
+			variant.write(text(name), characters.append_rows(variant.read(text(name)), rows))
+		prior = {"rows": {name: [row[quest_tables.KEYS[name]] for row in rows] for name, rows in new_rows.items()},
+			"ended": dict.fromkeys(new_rows, True), "text": {"appended": appended, "replaced": replaced}}
+		quest_tables.remove_owned(variant, prior)
+		for name, raw_native in native_rows.items():
+			self.assertEqual(variant.read(text(name)), raw_native, name)
+		self.assertEqual(variant.read(text(quest_tables.TEXT_FILE)), native_text)
 
 	# ================
 	# test_the_layer_is_added_to_the_quest_layers
@@ -369,7 +365,7 @@ class QuestTablesTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, dict.fromkeys(ALL, "")):
 			base = Path(root)
 			native, output = base / "native", base / "output"
-			native.mkdir()
+			pk2_fixture.native_client(native, {})
 			got = layers.add_quest_layers(str(base / "vsro"), native, output)
 		self.assertIn("templeQuests", got)
 		self.assertEqual(got["templeQuests"], {"enabled": False})

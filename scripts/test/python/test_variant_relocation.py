@@ -30,6 +30,7 @@ from pathlib import Path
 
 from core import state_document
 from variant import variant_stamp
+from variant import variant_journal
 from variant import variant_steps
 
 # How often each step body ran, by step name.
@@ -93,7 +94,7 @@ def build(staging: Path) -> tuple[dict[str, str], set[str]]:
 # ================
 def journal(staging: Path) -> dict:
 	return state_document.read_document(
-		variant_steps.journal_path(staging / "variant"), variant_steps.JOURNAL_FORMAT, "journal", variant_steps.JOURNAL_VERSION
+		variant_journal.journal_path(staging / "variant"), variant_journal.JOURNAL_FORMAT, "journal", variant_journal.JOURNAL_VERSION
 	)
 
 
@@ -132,7 +133,7 @@ class MovedStaging(unittest.TestCase):
 	# root by its absolute text, an argument path by its absolute text.
 	# ================
 	def build_as_before(self):
-		digest = variant_steps.arguments_digest
+		digest = variant_journal.arguments_digest
 		with mock.patch.object(variant_stamp, "portable_path", lambda path, variant: str(Path(path).resolve())), \
 				mock.patch.object(variant_steps, "arguments_digest", lambda values, roots=(): digest(values, path_text=str)):
 			build(self.first)

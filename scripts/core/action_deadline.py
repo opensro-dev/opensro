@@ -12,7 +12,7 @@ deadline, how long it ran, and the stack of every thread - to
 exits DEADLINE_STATUS at once (os._exit: nothing of the unfinished action
 is committed). The steps committed before it are the checkpoint the next
 build resumes from; the unfinished step's leftovers are rolled back then
-(variant_steps.StepRunner.begin).
+(variant_steps.Runner.begin).
 
 The build's child processes go with it when it runs under a kill-tree
 supervisor (the release's process_tree.supervise: a job object on

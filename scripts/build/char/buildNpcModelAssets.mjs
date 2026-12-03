@@ -35,8 +35,8 @@ Output:
   .generated/client-public/assets/npc/manifest.json (codename -> glb + meta)
   .generated/client-public/assets/npc/animation-catalog.json (BSR-authored lab data)
 
-Textures: .ddj under prim/mtrl are converted by scripts/core/convert_images.py
-(same pass buildRoster runs); reuse --skip-textures when they're in.
+Textures: each .ddj under prim/mtrl is read from its archive as the GLB
+is written (shared/nativeCharacterTextures.mjs).
 
 ===========================================================================
 */
@@ -58,7 +58,6 @@ import {
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
 import { openStore } from "../graph/store.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import {
@@ -67,7 +66,8 @@ import {
 	removeSupersededResourceOutputs,
 	resourceGlbOutput
 } from "./resourceGlbOutput.mjs";
-import { gameRoot, publicAssetsRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameRoot, publicAssetsRoot, publicRoot } from "../world/paths.mjs";
 import { NPC_MANIFEST_FORMAT, NPC_MANIFEST_VERSION, splitNpcManifestModels } from "../shared/npcManifest.mjs";
 import {
 	characterInfoResolver,
@@ -77,7 +77,9 @@ import {
 } from "../shared/characterInfo.mjs";
 import { BODY_REQUIRED_STATES, bakeTables, cachedBake, DEATH_REQUIRED_STATES } from "./npcResourceBake.mjs";
 
-const textdataDir = retailTextdataRoot;
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const publicAssets = publicAssetsRoot;
 
 export { expandCharacterInfoCodenames };
@@ -196,15 +198,13 @@ async function publishNpcModels( options, store ) {
 	// the shared tree's manifest; the default is the published tree.
 	const publicAssets = options.publicAssetsRoot ?? publicAssetsRoot;
 	const stats = { stored: 0 };
-	const eventRain = parseWeatherEvents( fs.readFileSync( path.join( textdataDir, "skilleffect.txt" ), "utf16le" ) );
-	const skipTextures = options.skipTextures ?? false;
-	if ( !skipTextures ) await convertTextureTrees( "npc", [ "prim/mtrl" ] );
+	const eventRain = parseWeatherEvents( buildGameTree().read( SKILL_EFFECT_GAME_PATH ).toString( "utf16le" ) );
 
 	// Runtime rosters, not codename prefixes, decide what is built. Load the
 	// complete RefObjChar identity table so native NPC-band structure rows and
 	// clone base links remain resolvable without a second classifier.
-	const rows = loadCharacterDataRows( textdataDir, { codenamePattern: /./, qinshiTombOverlay: true } );
-	const characterInfo = loadCharacterInfo( textdataDir );
+	const rows = loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./, qinshiTombOverlay: true } );
+	const characterInfo = loadCharacterInfo();
 	const resolveCharacterInfo = characterInfoResolver( characterInfo, rows );
 	const npcRoster = loadSpawnableNpcRoster();
 	const mobRoster = loadModelledMobRoster();
@@ -221,12 +221,12 @@ async function publishNpcModels( options, store ) {
 	const structureRoster = loadFortressStructureRoster();
 	const structureNames = new Set( structureRoster.map( row => row.codename ) );
 	const structureEffects = parseStructureEffects(
-		fs.readFileSync( path.join( textdataDir, "atstructeffect.txt" ), "utf16le" ),
+		buildGameTree().read( ATSTRUCT_EFFECT_GAME_PATH ).toString( "utf16le" ),
 		codename => structureNames.has( codename )
 	);
 	// Teleport buildings that name their own model (8762E0): their rows
 	// resolve like characterdata's, from the same RefObjCommon columns.
-	const teleportRows = loadTeleportModelRows( textdataDir );
+	const teleportRows = loadTeleportModelRows();
 	const modelRows = new Map( rows );
 	for ( const cols of teleportRows ) {
 		if ( modelRows.has( cols[2] ) ) {
@@ -440,7 +440,7 @@ async function publishNpcModels( options, store ) {
 			requiredStates: DEATH_REQUIRED_STATES,
 			fields: { requiredBy: death.requiredBy }
 		}) ),
-		...loadBoothModelRoster( textdataDir )
+		...loadBoothModelRoster()
 	];
 	const secondary = await bakeNpcSecondaryResources( {
 		publicAssetsRoot: publicAssets,

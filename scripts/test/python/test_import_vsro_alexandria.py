@@ -22,7 +22,7 @@ from pathlib import Path
 
 from vsro import import_vsro_alexandria as alex
 from core import pin_file
-from core import prepare_client_resources
+from core import atomic_write
 
 
 def utf16_table(rows):
@@ -398,13 +398,13 @@ class CachedPinTests(unittest.TestCase):
 		(self.vsro / "Media.pk2").write_bytes(payload)
 		self.pins = {"Media": hashlib.sha256(payload).hexdigest()}
 		self.hashes = 0
-		original = prepare_client_resources.file_digest
+		original = atomic_write.file_digest
 
 		def counting(path):
 			self.hashes += 1
 			return original(path)
 
-		self.enterContext(mock.patch.object(prepare_client_resources, "file_digest", counting))
+		self.enterContext(mock.patch.object(atomic_write, "file_digest", counting))
 
 	def run_once(self):
 		# A new process: only the cache's record carries over.

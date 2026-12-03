@@ -48,20 +48,18 @@ import { defaultAttachedMotionRequests } from "./attachedMotionClips.mjs";
 import { buildEquipmentVisuals } from "./buildEquipmentVisuals.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { parseAttachPartLink } from "./formats.mjs";
-import { dataRoot, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
-import { gameRoot, modelReadRoots, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { gameRoot, modelReadRoots, publicAssetsRoot } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
-const textdataDir = retailTextdataRoot;
 const publicAssets = publicAssetsRoot;
 // The trees a model's build reads: extracted game data and converted images.
-const MODEL_READ_ROOTS = modelReadRoots( dataRoot );
+const MODEL_READ_ROOTS = modelReadRoots();
 // "pick" = the ground-item pickup scoop (motion 0x26 / ANI_PICK): the mission
 // local player renders from this GLB, and the 0x35C7 -> state-10 chain plays
 // the scoop once with a 200ms blend.
@@ -388,11 +386,8 @@ buildRoster
 ================
 */
 export async function buildRoster( options = {} ) {
-	const { skipTextures = false } = options;
-	if ( !skipTextures ) await convertTextureTrees( "roster", [ "prim/mtrl" ] );
-
 	const manifestPath = path.join( publicAssets, "char", "roster.json" );
-	const { resolved, missing } = resolveRoster( textdataDir );
+	const { resolved, missing } = resolveRoster();
 	if ( missing.length ) throw new Error( `[roster] unresolved codenames: ${missing.join( ", " )}` );
 
 	const store = options.store ?? (await openStore());

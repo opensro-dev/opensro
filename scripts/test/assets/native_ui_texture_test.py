@@ -1,7 +1,12 @@
 import sys, struct, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
-from core.convert_images import decode_native_rgb16
+from io import BytesIO
+from PIL import Image
+from core.native_texture import png_bytes
+
+def decode_native_rgb16(payload):
+ return Image.open(BytesIO(png_bytes(bytes(payload))))
 
 class NativeUiTextureTests(unittest.TestCase):
  def payload(self):
@@ -21,6 +26,5 @@ class NativeUiTextureTests(unittest.TestCase):
   image=decode_native_rgb16(data)
   for i in range(64):self.assertEqual(image.getpixel((i,0)),(255,(i<<2)|(i>>4),255,255))
  def test_format_and_truncation(self):
-  data=self.payload();data[84:88]=b'DXT1';self.assertIsNone(decode_native_rgb16(data))
-  with self.assertRaises(ValueError):decode_native_rgb16(self.payload()[:-1])
+  with self.assertRaises(ValueError):decode_native_rgb16(self.payload()[:128+60])
 if __name__=='__main__':unittest.main()

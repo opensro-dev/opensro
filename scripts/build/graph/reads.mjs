@@ -33,7 +33,7 @@ their own reads. Outside a scope noteRead does nothing: a reader shared
 with untracked steps costs one lookup.
 
 A probe counts as a read. A step that chose a file because another was
-missing (convertedTexturePath's two names) depends on that absence, and
+missing (a fallback name tried after the first) depends on that absence, and
 the record keeps the missing file as the "missing" digest
 (action.mjs MISSING_DIGEST), so its later appearance misses.
 
@@ -51,6 +51,10 @@ const scope = new AsyncLocalStorage();
 
 // The prefix a directory listing carries in a complete scope's reads.
 export const LISTED = "list:";
+// The prefix a game file carries in every scope's reads: a game path read
+// through gameTree.mjs ("game:Media/<folded path>"), keyed by the bytes the
+// layer that holds it gives, not by the archive file around them.
+export const GAME_READ = "game:";
 
 // The fs entry points that read or probe a path (first argument), and
 // those that list a directory. open is a read only when its flags are.
@@ -121,6 +125,39 @@ export function noteRead( file ) {
 	const resolved = path.resolve( file );
 	if ( insideContentCache( resolved ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( resolved );
+}
+
+/*
+================
+noteGameRead
+
+Called by the game tree with the game path it read or probed (archive
+name, then the folded path inside): a read of every enclosing scope. The
+archive file itself is opened untracked (gameTree.mjs), so a step depends
+on the entries it read, not on the whole archive.
+================
+*/
+export function noteGameRead( gamePath ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( GAME_READ + gamePath );
+}
+
+/*
+================
+replayReads
+
+Replays the reads a trackReads scope returned (a cached load shared by
+several actions) into every enclosing scope, each as what it is: a game
+read stays a game path, a listing a listing, a file a file. Through
+noteRead the first two would resolve as files named "game:..." and
+"list:..." under the working folder.
+================
+*/
+export function replayReads( reads ) {
+	for ( const read of reads ) {
+		if ( read.startsWith( GAME_READ ) ) noteGameRead( read.slice( GAME_READ.length ) );
+		else if ( read.startsWith( LISTED ) ) noteHooked( read );
+		else noteRead( read );
+	}
 }
 
 /*
