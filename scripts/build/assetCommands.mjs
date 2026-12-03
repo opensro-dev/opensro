@@ -38,6 +38,7 @@ import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isMainScript } from "../lib/fsUtils.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
+import { DEFAULT_ARCHIVE_ROOT } from "./artifacts/generatedArtifactArchive.mjs";
 import { indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { reconcileAssetPackGroupFromLooseAuthority } from "./assetPackGroupAuthority.mjs";
@@ -573,7 +574,7 @@ async function seedOutdoorPackCache( previous ) {
 collectGarbage
 
 Reports the pack outputs no published index uses, or with --apply moves
-them to temp/archives/generated-artifacts/ with their original path and a
+them to the build state's generated-artifacts-archive with their original path and a
 provenance record (assetPackGarbage.mjs); nothing is deleted. The web
 manifest lists every published file, so it is rebuilt after anything is
 archived.
@@ -589,7 +590,7 @@ async function collectGarbage( args ) {
 		} GB`
 	);
 	if ( !apply && garbage.length > 0 ) {
-		console.log( "run with --apply to move them to temp/archives/generated-artifacts/" );
+		console.log( `run with --apply to move them to ${DEFAULT_ARCHIVE_ROOT}` );
 	}
 	if ( apply && garbage.length > 0 ) await buildWebAssetManifest();
 }

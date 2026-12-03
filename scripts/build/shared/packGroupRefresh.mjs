@@ -71,7 +71,8 @@ export function requireGroup( index, groupName, { startup = false, allowEmpty = 
 retireSupersededPacks
 
 Soft-archives the packs a group held before a refresh and no longer holds.
-Never deletes: a mistaken retirement is restored from temp/archives/.
+Never deletes: a mistaken retirement is restored from the build state's
+generated-artifacts-archive.
 ================
 */
 async function retireSupersededPacks( previousGroup, refreshedGroup, reason ) {

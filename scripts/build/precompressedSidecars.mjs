@@ -12,7 +12,7 @@ whose builders publish .json.gz with no raw form (constants.mjs isGzipPrimaryJso
 a .json.gz there is the asset itself, not a sidecar. Anything else - GLB sidecars left
 by an earlier pipeline, or a sidecar whose asset was retired - would shadow
 a rebuilt asset with stale bytes, so the full build soft-archives it
-through archiveGeneratedArtifact (temp/archives/generated-artifacts/).
+through archiveGeneratedArtifact (the build state's generated-artifacts-archive).
 
 The packs root has its own rule and collector (assetPackGarbage.mjs).
 
