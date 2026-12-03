@@ -78,17 +78,24 @@ test("login uses the selected layout and admits no later files when disabled", (
 		try {
 			renderLogin( title );
 			const frame = renderLogin( title );
-			const box = frame.quads.find( quad =>
+			const parts = frame.quads.filter( quad =>
 				quad.texture.includes( enabled ? "login_window_2016_id" : "login_window_europe" )
 			);
+			const box = parts[0];
 			assert.ok( box );
-			assert.deepEqual( box.rect.slice( 2 ), enabled ? [ 380, 190 ] : [ 288, 140 ] );
+			// The later box leaves out its unused third input row (28 rows).
+			assert.deepEqual(
+				[ box.rect[2], parts.reduce( ( sum, part ) => sum + part.rect[3], 0 ) ],
+				enabled ? [ 380, 162 ] : [ 288, 140 ]
+			);
+			assert.equal( parts.length, enabled ? 2 : 1 );
 			if ( enabled ) {
+				assert.equal( parts[1].rect[1], box.rect[1] + box.rect[3] );
 				assert.equal( box.texture, LATER_LOGIN );
 				assert.equal( frame.paths.includes( LOCATED_ART ), false );
 				const ok = frame.controls.find( control => control.id === "login" );
 				assert.ok( ok );
-				assert.ok( box.rect[1] + box.rect[3] <= ok.rect[1] );
+				assert.ok( parts[1].rect[1] + parts[1].rect[3] <= ok.rect[1] );
 			} else {
 				assert.equal( requested.some( path => /layouts-v1696|res-ui-v1696|v1696-text/.test( path ) ), false );
 				assert.equal( frame.paths.some( path => path.startsWith( "/assets/images/v1696/" ) ), false );
@@ -148,9 +155,12 @@ test("character info uses the selected panel art", () => {
 			assert.ok( frame.quads.some( quad => quad.texture === (enabled ? LATER_INFO : RETAIL_INFO) ) );
 			assert.equal( frame.quads.some( quad => quad.texture === (enabled ? RETAIL_INFO : LATER_INFO) ), false );
 			if ( enabled ) {
-				const panel = frame.quads.find( quad => quad.texture === LATER_INFO );
-				assert.ok( panel );
-				assert.deepEqual( panel.rect, [ 1600 - 43 - 283, 172 + 41, 283, 170 ] );
+				// The panel leaves out the location box (46 rows) it has no data for.
+				const panel = frame.quads.filter( quad => quad.texture === LATER_INFO );
+				assert.deepEqual( panel.map( quad => quad.rect ), [
+					[ 1600 - 43 - 283, 172 + 41, 283, 104 ],
+					[ 1600 - 43 - 283, 172 + 41 + 104, 283, 20 ]
+				] );
 			}
 		} finally {
 			title.dispose();

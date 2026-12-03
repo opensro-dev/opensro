@@ -28,7 +28,17 @@ interface TitleData {
 
 // The port's inferred right margin and vertical offset for the later lobby panel.
 const LOBBY_INFO_RIGHT_MARGIN = 43, LOBBY_INFO_TOP_OFFSET = 41;
-const LOBBY_INFO_TEXT_KEYS = [ "1", "2", "3", "4", "5", "6", "7" ] as const;
+// niflobbycharinfo.2dt: name 1, Level 2/3, ST 4/5, EXP 6/7, SP 8/9
+// (UIIT_STT_LOGIN_CHARACTER_STATE_1), and text box 10 (its sample text is a
+// region name). The lobby's character records carry neither stat points (ST)
+// nor a location, so 4/5 and 10 are not drawn.
+const LOBBY_INFO_TEXT_KEYS = [ "1", "2", "3", "6", "7", "8", "9" ] as const;
+// The SP value's authored 50-unit box overflows the frame for a long skill
+// point count; inferred: it runs to the frame's inner edge instead.
+const LOBBY_INFO_WIDE_VALUE = "9", LOBBY_INFO_INNER_RIGHT = 272;
+// info_europe.ddj rows of the location box that text box 10 fills: left out
+// with it, the rows below move up (rows 103 and 149 match, no seam).
+const LOBBY_INFO_BOX_TOP = 104, LOBBY_INFO_BOX_BOTTOM = 150;
 // Controls with no port feature.
 export const LATER_HIDDEN = new Set( [
 	"GDR_EDIT_MAIL",
@@ -119,7 +129,7 @@ client's placement has not been traced.
 */
 export function drawLaterCharacterInfo(
 	draw: {
-		image( path: string, rect: UiRect ): void;
+		image( path: string, rect: UiRect, alpha: number, uv: UiRect ): void;
 		text( value: string, rect: UiRect ): void;
 		data: { text: Record<string, string>; };
 		later: TitleLater;
@@ -137,14 +147,28 @@ export function drawLaterCharacterInfo(
 		values: Record<string, string> = {
 			"1": character.name,
 			"3": String( character.level ),
-			"5": String( character.skillPoints ?? 0 ),
-			"7": character.experiencePercent === undefined ? "—" : character.experiencePercent.toFixed( 2 ) + "%"
+			"7": character.experiencePercent === undefined ? "—" : character.experiencePercent.toFixed( 2 ) + "%",
+			"9": String( character.skillPoints ?? 0 )
 		};
-	draw.image( resLayoutImagePath( root.texture, later.images ), [ x, y, root.rect[2], root.rect[3] ] );
+	const path = resLayoutImagePath( root.texture, later.images ), w = root.rect[2], h = root.rect[3];
+	draw.image( path, [ x, y, w, LOBBY_INFO_BOX_TOP ], 1, [ 0, 0, 1, LOBBY_INFO_BOX_TOP / h ] );
+	draw.image( path, [ x, y + LOBBY_INFO_BOX_TOP, w, h - LOBBY_INFO_BOX_BOTTOM ], 1, [
+		0,
+		LOBBY_INFO_BOX_BOTTOM / h,
+		1,
+		(h - LOBBY_INFO_BOX_BOTTOM) / h
+	] );
 	for ( const node of records ) {
 		if ( !LOBBY_INFO_TEXT_KEYS.some( key => key === node.key ) ) continue;
-		const r = node.rect, area: UiRect = [ x + r[0] - root.rect[0], y + r[1] - root.rect[1], r[2], r[3] ];
-		draw.text( values[node.key] ?? draw.data.text[node.textKey] ?? "", area );
+		const r = node.rect,
+			left = r[0] - root.rect[0],
+			width = node.key === LOBBY_INFO_WIDE_VALUE ? LOBBY_INFO_INNER_RIGHT - left : r[2];
+		draw.text( values[node.key] ?? draw.data.text[node.textKey] ?? "", [
+			x + left,
+			y + r[1] - root.rect[1],
+			width,
+			r[3]
+		] );
 	}
 }
 
@@ -174,7 +198,7 @@ below it, joined (uv is [u, v, width, height]).
 export function loginArt(
 	later: TitleLater | undefined,
 	box: UiRect
-): readonly { readonly rect: UiRect; readonly uv: UiRect }[] {
+): readonly { readonly rect: UiRect; readonly uv: UiRect; }[] {
 	if ( !later ) return [ { rect: box, uv: [ 0, 0, 1, 1 ] } ];
 	const full = box[3] + LOGIN_ROW_PITCH, below = LOGIN_UNUSED_ROW_TOP + LOGIN_ROW_PITCH;
 	return [ {
