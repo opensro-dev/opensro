@@ -14,12 +14,7 @@ linked git worktree names in its .git file.
 
 ===========================================================================
 */
-import {
-	GENERATED_ROOT,
-	MAIN_CHECKOUT_ROOT,
-	buildStatePath,
-	sharedCachePath
-} from "../../lib/generatedRoot.mjs";
+import { GENERATED_ROOT, MAIN_CHECKOUT_ROOT, buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { stateRootOf } from "../../lib/stateLayout.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -120,7 +115,10 @@ export const publicAssetsRoot = path.join( publicRoot, "assets" );
 // The native character textures (nativeCharacterTextures.mjs): named by
 // the generator's hash and the source bytes, so trees may share them
 // under SRO_SHARED_CACHE_ROOT; else in the build's .state cache.
-export const characterTextureRoot = sharedCachePath( "native-character", buildStatePath( "native-character-textures" ) );
+export const characterTextureRoot = sharedCachePath(
+	"native-character",
+	buildStatePath( "native-character-textures" )
+);
 
 /*
 ================

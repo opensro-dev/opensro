@@ -154,7 +154,7 @@ export async function migrateCachedTerrainTileReferences( bundle ) {
 	let migrated = false;
 	for ( const tile of tiles ) {
 		if ( typeof tile?.ddjFileName !== "string" ) continue;
-		const next = await currentTerrainTilePublicPath( tile.ddjFileName );
+		const next = terrainTileTexturePublicPath( tile.ddjFileName );
 		if ( tile.imagePublicPath !== next ) {
 			tile.imagePublicPath = next;
 			migrated = true;
@@ -174,25 +174,11 @@ migrates that bundle.
 */
 export async function terrainTileReferencesCurrent( tiles ) {
 	for ( const tile of tiles ) {
-		if ( tile.imagePublicPath !== await currentTerrainTilePublicPath( tile.ddjFileName ) ) {
+		if ( tile.imagePublicPath !== terrainTileTexturePublicPath( tile.ddjFileName ) ) {
 			return false;
 		}
 	}
 	return true;
-}
-
-/*
-================
-currentTerrainTilePublicPath
-
-The public path a tile publishes under now: the block container when the
-probe admits its DDJ, else the converted PNG.
-================
-*/
-async function currentTerrainTilePublicPath( ddjFileName ) {
-	return tileBlockFormat( ddjFileName ) ?
-		terrainTileTexturePublicPath( ddjFileName ) :
-		terrainTileImagePublicPath( ddjFileName );
 }
 
 /*
