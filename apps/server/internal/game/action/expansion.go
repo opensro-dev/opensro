@@ -107,17 +107,18 @@ func warehouseAdditionFits(room *domain.AccountStorage, slots int64) bool {
 
 /*
 ================
-heldRows
+heldCopies
 
-How many rows of ref the character's mall bag holds: an addition
-bought earlier and not yet used counts against what one more could do.
+How many copies of ref the character's mall bag holds, stacks counted
+in full: an addition bought earlier and not yet used counts against
+what one more could do, however it is stacked.
 ================
 */
-func heldRows(character *enterworld.Character, ref *enterworld.ItemRef) int64 {
+func heldCopies(character *enterworld.Character, ref *enterworld.ItemRef) int64 {
 	var held int64
 	for _, row := range character.MissionInventory {
 		if row.RefObjID == ref.RefObjID {
-			held++
+			held += max(row.StackCount, 1)
 		}
 	}
 	return held
@@ -161,12 +162,14 @@ func (rt *Runtime) storageAdditionBlocked(character *enterworld.Character, ref *
 ================
 storageAdditionUnusable
 
-The mall's purchase gate (#5291): whether the buyer could not use one
-more of ref, counting the copies already in the bag as spoken for.
+The mall's purchase gate (#5291): whether the buyer could use none of
+the buying copies of ref, counting the copies already in the bag and
+all but one of the copies being bought as spoken for - a purchase of
+five one-time bag additions sells four that can never be used.
 ================
 */
-func (rt *Runtime) storageAdditionUnusable(character *enterworld.Character, ref *enterworld.ItemRef) bool {
-	return rt.storageAdditionBlocked(character, ref, heldRows(character, ref))
+func (rt *Runtime) storageAdditionUnusable(character *enterworld.Character, ref *enterworld.ItemRef, buying int64) bool {
+	return rt.storageAdditionBlocked(character, ref, heldCopies(character, ref)+max(buying, 1)-1)
 }
 
 /*

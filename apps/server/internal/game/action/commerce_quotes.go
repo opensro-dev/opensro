@@ -107,7 +107,11 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
 		return shopSaleQuote{}, false
 	}
-	if !commerceItemSaleAdmitted(ref, item) && !ctx.spentAdditions[item.RefObjID] {
+	// The spent set is read from the seller's own bag: applyCommerce
+	// settles a COS sale without it, so a COS-carried item keeps the
+	// plain admission rule instead of a 0 quote the sale would refuse.
+	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
+	if !commerceItemSaleAdmitted(ref, item) && !spent {
 		return shopSaleQuote{}, false
 	}
 	// Port-only (#3906): a non-empty Magic Cube cannot be sold; omit
@@ -120,7 +124,7 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 		return shopSaleQuote{}, false
 	}
 	price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
-	if enterworld.FreeGrantItem(item.Codename) || ctx.spentAdditions[item.RefObjID] {
+	if enterworld.FreeGrantItem(item.Codename) || spent {
 		// The quote shows the 0 the sale will pay (#3308, #5291).
 		price = 0
 	}

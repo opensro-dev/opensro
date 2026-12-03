@@ -63,20 +63,20 @@ mark, or one addition already held may not.
 */
 func TestInventoryAdditionPurchaseGate(t *testing.T) {
 	c, rt, item := bareAdditionBuyer(t, "ITEM_MALL_INVENTORY_ADDITION", 24405, map[string]float64{"itemParam1_29c": 32})
-	if rt.storageAdditionUnusable(c, item) {
+	if rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a fresh bag was refused the addition")
 	}
 	c.InventorySize = domain.MaxInventorySize
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a bag at the ceiling (the report's 109) was sold the addition")
 	}
 	c, rt, item = bareAdditionBuyer(t, "ITEM_MALL_INVENTORY_ADDITION", 24405, map[string]float64{"itemParam1_29c": 32})
 	c.InventoryAdditionUsed = true
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a spent one-time mark was sold the addition")
 	}
 	c, rt, item = expansionCharacter(t, "ITEM_MALL_INVENTORY_ADDITION", 24405, map[string]float64{"itemParam1_29c": 32})
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a buyer already holding an unused addition was sold a second")
 	}
 }
@@ -92,23 +92,70 @@ limit, and an unreadable room refuses rather than sells blind.
 func TestWarehouseAdditionPurchaseGate(t *testing.T) {
 	params := map[string]float64{"itemParam1_29c": 30, "itemParam2_2a0": 1}
 	c, rt, item := bareAdditionBuyer(t, "ITEM_MALL_WAREHOUSE_ADDITION", 24406, params)
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("no storage authority, yet the addition was sold")
 	}
 	authority := &memoryStorage{room: domain.NewAccountStorage()}
 	rt.ConfigureStorage(authority)
-	if rt.storageAdditionUnusable(c, item) {
+	if rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a fresh room was refused the addition")
 	}
 	authority.room.ExpansionUses = warehouseExpansionMaxUses
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("a room at its use limit was sold the addition")
 	}
 	authority.room.ExpansionUses = warehouseExpansionMaxUses - 1
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: 25, RefObjID: item.RefObjID,
 		Codename: item.Codename, TypeFlags: item.TypeFlags(), StackCount: 1})
-	if !rt.storageAdditionUnusable(c, item) {
+	if !rt.storageAdditionUnusable(c, item, 1) {
 		t.Fatal("the last use, already held, was sold again")
+	}
+}
+
+/*
+================
+TestAdditionPurchaseGateCountsHeldCopies
+
+Copies are what a use spends, so copies are what the gate counts: one
+row stacked with two warehouse additions already speaks for both uses
+the account will ever have (review of #5304).
+================
+*/
+func TestAdditionPurchaseGateCountsHeldCopies(t *testing.T) {
+	params := map[string]float64{"itemParam1_29c": 30, "itemParam2_2a0": 1}
+	c, rt, item := bareAdditionBuyer(t, "ITEM_MALL_WAREHOUSE_ADDITION", 24406, params)
+	authority := &memoryStorage{room: domain.NewAccountStorage()}
+	rt.ConfigureStorage(authority)
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: 25, RefObjID: item.RefObjID,
+		Codename: item.Codename, TypeFlags: item.TypeFlags(), StackCount: 2})
+	if !rt.storageAdditionUnusable(c, item, 1) {
+		t.Fatal("two held copies of the warehouse addition left a use to sell")
+	}
+}
+
+/*
+================
+TestAdditionPurchaseGateCountsThePurchase
+
+One purchase can carry several copies (the catalogue's quantity), and
+every copy sold must have a use waiting: the second bag addition of a
+pair can never be used, and neither can the third warehouse addition
+while the account has two uses in all (review of #5304).
+================
+*/
+func TestAdditionPurchaseGateCountsThePurchase(t *testing.T) {
+	c, rt, item := bareAdditionBuyer(t, "ITEM_MALL_INVENTORY_ADDITION", 24405, map[string]float64{"itemParam1_29c": 32})
+	if !rt.storageAdditionUnusable(c, item, 2) {
+		t.Fatal("a pair of one-time bag additions was sold to a fresh bag")
+	}
+	params := map[string]float64{"itemParam1_29c": 30, "itemParam2_2a0": 1}
+	c, rt, item = bareAdditionBuyer(t, "ITEM_MALL_WAREHOUSE_ADDITION", 24406, params)
+	rt.ConfigureStorage(&memoryStorage{room: domain.NewAccountStorage()})
+	if rt.storageAdditionUnusable(c, item, 2) {
+		t.Fatal("two warehouse additions were refused a fresh room")
+	}
+	if !rt.storageAdditionUnusable(c, item, 3) {
+		t.Fatal("a third warehouse addition was sold past the account's two uses")
 	}
 }
 
@@ -123,7 +170,7 @@ func TestPurchaseGateIgnoresOtherItems(t *testing.T) {
 	c, rt, _ := bareAdditionBuyer(t, "ITEM_MALL_INVENTORY_ADDITION", 24405, map[string]float64{"itemParam1_29c": 32})
 	c.InventorySize = domain.MaxInventorySize
 	for _, ref := range testItems() {
-		if rt.storageAdditionUnusable(c, ref) {
+		if rt.storageAdditionUnusable(c, ref, 1) {
 			t.Fatalf("%s was refused as a storage addition", ref.Codename)
 		}
 	}
