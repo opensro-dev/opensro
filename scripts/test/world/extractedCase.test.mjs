@@ -94,6 +94,28 @@ test("a missing file keeps the caller's spelling", async ( t ) => {
 	assert.equal( await resolveOnDiskPath( asked ), asked );
 });
 
+test("a file in a case-split sibling folder is found", async ( t ) => {
+	// The extractor writes each archive path as authored, so one native
+	// folder can land as two on a case-sensitive disk (bagh_field beside
+	// Bagh_Field), each holding part of the files.
+	const root = await makeExtractedTree( t );
+	const lower = path.join( root, "Data_extracted", "prim", "bagh_field", "farm" );
+	const upper = path.join( root, "Data_extracted", "prim", "Bagh_Field", "Farm" );
+	await mkdir( lower, { recursive: true } );
+	await mkdir( upper, { recursive: true } );
+	await writeFile( path.join( lower, "other.bms" ), "other" );
+	await writeFile( path.join( upper, "Bridge_tile01.BMS" ), "bms" );
+
+	const asked = path.join( root, "Data_extracted", "prim", "bagh_field", "farm", "bridge_tile01.bms" );
+
+	assert.equal( await resolveOnDiskPath( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal( resolveOnDiskPathSync( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal(
+		await resolveOnDiskPath( path.join( lower, "OTHER.bms" ) ),
+		path.join( lower, "other.bms" )
+	);
+});
+
 test("case folding is ASCII only, like the native pk2 lookup", async ( t ) => {
 	const root = await makeExtractedTree( t );
 	// U+00C0 in the stored name, U+00E0 in the query: foldAssetCase folds
