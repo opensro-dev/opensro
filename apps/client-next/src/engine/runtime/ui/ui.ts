@@ -285,8 +285,11 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
+import { createStallNetworkV1696Views, STALL_V1696_COMBO_LABELS } from "./hud/stall-network-v1696";
+import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
+import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
@@ -529,6 +532,8 @@ import { createExchangeHud } from "./hud/exchange-hud";
 import {
 	createStallHud,
 	stallNetworkOrder,
+	stallListingLevel,
+	stallNetworkCombos,
 	stallPriceDigits,
 	stallPriceLimit,
 	stallPromptCommand,
@@ -536,10 +541,7 @@ import {
 	STALL_CELL_INSET,
 	STALL_CELL_PITCH_X,
 	STALL_CELL_PITCH_Y,
-	STALL_COMBO_DEGREE,
-	STALL_COMBO_LARGE,
 	STALL_COMBO_ROWS,
-	STALL_COMBO_MEDIUM,
 	STALL_CHAT_LIMIT,
 	STALL_PROMPT_SIZE,
 	STALL_TEXT_LIMIT,
@@ -550,7 +552,14 @@ import {
 	type StallPrompt
 } from "./hud/stall-hud";
 import { createStallNetworkCategories } from "./hud/stall-network-categories";
-import { STALL_CHAT_CHANNEL, STALL_SLOTS, type StallListing } from "@/engine/foundation/gameplay/stall";
+import {
+	STALL_CHAT_CHANNEL,
+	STALL_NETWORK_PAGE_ROWS,
+	STALL_SLOTS,
+	type StallListing,
+	type StallOffer,
+	type StallState
+} from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
@@ -867,7 +876,12 @@ import { createMessageScroll } from "./hud/scroll";
 import { createHudMessages } from "./hud/messages";
 import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
 import { fortressTargetKind } from "@/engine/foundation/ui/target-status";
-import { fortressActive, fortressDeleteAction } from "@/engine/foundation/gameplay/fortress";
+import {
+	fortressActive,
+	fortressDeleteAction,
+	fortressGateOperator,
+	FORTRESS_GATE_PULLEY_CAPABILITY
+} from "@/engine/foundation/gameplay/fortress";
 import {
 	loadingPresentation,
 	type LoadingPresentation,
@@ -1186,6 +1200,8 @@ const VIDEO_BRIGHTNESS_SLOT = -2;
 const VIDEO_FRAME_LIMIT_SLOT = -3;
 const VIDEO_VISIBLE_ROWS = 6;
 const VIDEO_SCROLL_MAX = videoRows().length + 1 - VIDEO_VISIBLE_ROWS;
+// Port-only, not native (v1.696 interface, #5118): the later Input grid's row count.
+const INPUT_LABEL_COUNT = inputLabels().length;
 const ROOT = "/assets/images/Media_extracted/",
 	PREPARE_SHEET = "/assets/images/Media_extracted/interface/alchemy/alcm_effect_prepare.png",
 	BUTTON = ROOT + "interface/ifcommon/com_button.png";
@@ -1350,6 +1366,12 @@ function authorityLabel( master: boolean ): string {
 // 0xBB8 guild points.
 const FORTRESS_STAFF_FEE_GOLD = 30000;
 const FORTRESS_STAFF_FEE_GP = 3000;
+// The hired-staff bits of the fortress staff flags the holder state
+// carries (the values the employ question hires by): battle aide,
+// smith, trainer. A staff row shows only while its bit stands (#5316).
+const FORTRESS_STAFF_AIDE_BIT = 1;
+const FORTRESS_STAFF_SMITH_BIT = 2;
+const FORTRESS_STAFF_TRAINER_BIT = 4;
 const JOB_ALIAS_PANEL = "Job alias";
 // CIFJobAlias_OpenForMode (645E90): modify grows the window to 297 x 180
 // and its background tile (id 5) to 265 x 124 for the AliasModify cost row
@@ -2040,12 +2062,14 @@ export function createUi( ports: UiPorts ) {
 		stallCategories = createStallNetworkCategories( assets, base );
 	// Port-only, not native (v1.696 interface, #5118): one skin owner.
 	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } ), interfaceSkin = skin;
+	const stallNetworkV1696 = createStallNetworkV1696Views();
 	// Port-only, not native (v1.696 interface, #5118): the later party summon
 	// window's view owner; nothing is built while its layout is away.
 	const partySummonV1696 = createPartySummonV1696Views();
 	// Port-only, not native (v1.696 interface, #5118): the later party move
 	// window's view owner; nothing is built while its layout is away.
 	const reversePartyV1696 = createReversePartyV1696Views();
+	const optionWindowV1696 = createOptionWindowV1696( skin );
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
@@ -2742,6 +2766,8 @@ export function createUi( ports: UiPorts ) {
 	}
 	const chatHud = createChatHud( {
 		draw: hudDraw,
+		skin,
+		v1696Resources,
 		text,
 		hudCopy,
 		experimental,
@@ -2759,6 +2785,7 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const guideIconsHud = createGuideIconsHud( {
 		draw: hudDraw,
+		skin,
 		ROOT,
 		sendGameplay,
 		experimental,
@@ -4436,7 +4463,9 @@ export function createUi( ports: UiPorts ) {
 			partyBoardHud.activate( id, game ) ||
 			targetWindowHud.activate( id ) || minimapHud.activate( id ) || targetMenuHud.activate( id ) ||
 			chatHud.activate( id, currentControls ) ||
-			guideIconsHud.activate( id ) || mainPopupHud.activate( id, currentPanel );
+			guideIconsHud.activate( id ) ||
+			(currentPanel === "Option" && skin.v1696() ? optionWindowV1696.activate( id ) : ACTIVATION_NONE) ||
+			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
 		let routed: HudActivation;
@@ -5448,7 +5477,10 @@ export function createUi( ports: UiPorts ) {
 			} else videoDraft = changeVideo( videoDraft, Number( slot ), Number( value ) );
 			videoCombo = VIDEO_COMBO_CLOSED;
 		} else if ( id === "option-video-up" || id === "option-video-down" ) {
-			videoScroll = Math.max( 0, Math.min( VIDEO_SCROLL_MAX, videoScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
+			const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+				videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+				VIDEO_SCROLL_MAX;
+			videoScroll = Math.max( 0, Math.min( max, videoScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
 			videoCombo = VIDEO_COMBO_CLOSED;
 		} else if ( id.startsWith( "option-bind:" ) ) {
 			const n = Number( id.slice( 12 ) );
@@ -5457,7 +5489,10 @@ export function createUi( ports: UiPorts ) {
 			const n = Number( id.slice( 13 ) );
 			if ( n === 0 || n === 1 ) bindingDraft = { ...bindingDraft, mouseMode: n };
 		} else if ( id === "option-input-up" || id === "option-input-down" ) {
-			bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
+			const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+				inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+				12;
+			bindingScroll = Math.max( 0, Math.min( max, bindingScroll + (id.endsWith( "up" ) ? -1 : 1) ) );
 		} else if ( id.startsWith( "option-sight:" ) ) sightDraft = sightMode( Number( id.slice( 13 ) ) );
 		else if ( id === "option-beginner" ) beginnerDraft = !beginnerDraft;
 		else if ( id.startsWith( "option-mute:" ) ) {
@@ -5476,6 +5511,12 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "option-default" ) {
 			if ( optionTab === 0 ) {
 				videoDraft = resetVideoRecord( videoDraft );
+				// The later window has no Camera tab: Default also resets the sight.
+				if ( skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ) {
+					sightDraft = 0;
+					sight = 0;
+					saveSight( 0 );
+				}
 				videoCombo = VIDEO_COMBO_CLOSED;
 			} else if ( optionTab === 1 ) updateAudioDraft( defaultAudioOptions() );
 			else if ( optionTab === 2 ) {
@@ -7027,6 +7068,21 @@ export function createUi( ports: UiPorts ) {
 			if ( conversation && conversation.phase === "menu" ) {
 				fortressWarHud.request( conversation.gid );
 				sendGameplay( { kind: "fortress-war-status", gid: conversation.gid } );
+			}
+		} else if ( id.startsWith( "npc-gate-pulley:" ) ) {
+			// 5D8E45 (action 0x35): roles 1, 2 and 4 send the row's state
+			// as 0x71E1 action 0x15; anyone else's click sends nothing.
+			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
+			if (
+				conversation?.phase === "menu" && staff.fortress !== undefined &&
+				fortressGateOperator( staff.member?.role ?? 0 )
+			) {
+				sendGameplay( {
+					kind: "fortress-gate",
+					gid: conversation.gid,
+					fortress: staff.fortress,
+					state: Number( id.slice( "npc-gate-pulley:".length ) )
+				} );
 			}
 		} else if ( id === "fortress-war-close" ) {
 			setPanel( "" );
@@ -10354,16 +10410,19 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			if ( event.kind === "drag" && event.id === "option-video-thumb" && panel === "Option" && optionTab === 0 ) {
-				videoScroll = Math.max(
-					0,
-					Math.min( VIDEO_SCROLL_MAX, videoScroll + event.dy * VIDEO_SCROLL_MAX / 129 )
-				);
+				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+					videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+					VIDEO_SCROLL_MAX;
+				videoScroll = Math.max( 0, Math.min( max, videoScroll + event.dy * max / 129 ) );
 				videoCombo = VIDEO_COMBO_CLOSED;
 				dirty = true;
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "option-input-thumb" && panel === "Option" && optionTab === 3 ) {
-				bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + event.dy * 12 / 101 ) );
+				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+					inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+					12;
+				bindingScroll = Math.max( 0, Math.min( max, bindingScroll + event.dy * max / 101 ) );
 				dirty = true;
 				return;
 			}
@@ -10676,12 +10735,17 @@ export function createUi( ports: UiPorts ) {
 					const x = optionOrigin()[0] + 11 + node.rect[0], y = optionOrigin()[1] + 62 + node.rect[1];
 					if ( event.x >= x && event.x < x + node.rect[2] && event.y >= y && event.y < y + node.rect[3] ) {
 						if ( optionTab === 0 ) {
-							videoScroll = Math.max(
-								0,
-								Math.min( VIDEO_SCROLL_MAX, videoScroll + Math.sign( event.delta ) )
-							);
+							const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+								videoScrollMaxV1696( VIDEO_SCROLL_MAX + VIDEO_VISIBLE_ROWS ) :
+								VIDEO_SCROLL_MAX;
+							videoScroll = Math.max( 0, Math.min( max, videoScroll + Math.sign( event.delta ) ) );
 							videoCombo = VIDEO_COMBO_CLOSED;
-						} else bindingScroll = Math.max( 0, Math.min( 12, bindingScroll + Math.sign( event.delta ) ) );
+						} else {
+							const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
+								inputScrollMaxV1696( INPUT_LABEL_COUNT ) :
+								12;
+							bindingScroll = Math.max( 0, Math.min( max, bindingScroll + Math.sign( event.delta ) ) );
+						}
 						dirty = true;
 					}
 				}
@@ -11851,7 +11915,8 @@ export function createUi( ports: UiPorts ) {
 			// The skin under its own name: the skin window's state shadows
 			// `skin` inside the step's frame scope.
 			const interfaceSkin = skin;
-			if ( v1696Resources.step( interfaceSkin.v1696() ) ) dirty = true;
+			const v1696Ui = interfaceSkin.v1696();
+			if ( v1696Resources.step( v1696Ui ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -14000,6 +14065,7 @@ export function createUi( ports: UiPorts ) {
 				rect( full, [ 0, 0, 0, 1 ] );
 			} else {
 				const character = roster.find( c => c.name === next.session?.character ), hudData = hud.data();
+				guideIconsHud.beginFrame( w );
 				hudView.hudData = hudData;
 				hudView.game = game;
 				hudView.compact = compact;
@@ -14087,8 +14153,8 @@ export function createUi( ports: UiPorts ) {
 				hudView.underbarHeight = underbarHeight;
 				hudView.regionReady = regionReady;
 				hudView.transientBanners = drawTransientBanners;
-				chatHud.draw( drawFrame, hudView );
 				hudView.target = target;
+				chatHud.draw( drawFrame, hudView );
 				hudView.targetBuffState = targetBuffState;
 				hudView.targetBottom = targetBottom;
 				hudView.compactTelemetryTop = compactTelemetryTop;
@@ -14634,7 +14700,12 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3910): the score window, and the rank window
 				// unless the rule is Flag, while an arena match stands.
 				if ( hudData && phase === "world" ) {
-					paintArenaOps( battleArenaHudOps( { screenWidth: w, state: battleArena.state() } ) );
+					// Port-only, not native (v1.696 interface, #5118): the later rank includes one empty strip.
+					paintArenaOps( battleArenaHudOps( {
+						screenWidth: w,
+						state: battleArena.state(),
+						v1696: v1696Ui
+					} ) );
 				}
 				if ( panel === "Collection Book" && hudData ) {
 					const admission = beginWindow();
@@ -15626,7 +15697,66 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission );
 				}
-				if ( panel === "Option" && hudData ) {
+				// Port-only, not native (v1.696 interface, #5118): the later option
+				// window, admitted with the later HUD; without it v1.150 draws.
+				const optionLater = panel === "Option" && hudData && interfaceSkin.v1696() ?
+					v1696Resources.resUiWindow( "optionwnd" ) :
+					null;
+				if ( optionLater ) {
+					if ( optionTab === 2 ) optionTab = 0;
+					const admission = beginWindow();
+					const [px, py] = windowOrigin( "Option", [
+						Math.max( 0, Math.floor( (w - 700) / 2 ) ),
+						Math.max( 0, Math.floor( (h - 500) / 2 ) ),
+						700,
+						500
+					] );
+					optionWindowV1696.draw( drawFrame, {
+						layout: optionLater,
+						x: px,
+						y: py,
+						tab: optionTab,
+						video: videoDraft,
+						videoCombo,
+						videoScroll,
+						videoRows: [ ...videoRows(), {
+							slot: VIDEO_FRAME_LIMIT_SLOT,
+							key: "Frame rate",
+							entries: frameLimits().map( fps => fps ? `${fps} FPS` : "Display refresh rate" ),
+							supported: true
+						} ],
+						resolutionEntries: displaySizes().map( ( [width, height] ) =>
+							width === 0 ? "Native" : width + " x " + height
+						),
+						resolutionIndex: displaySizeIndex( videoDraft.displaySize ),
+						brightnessEntries: brightnessStepKeys(),
+						frameIndex: frameLimits().indexOf( videoDraft.frameLimit ?? DEFAULT_FRAME_LIMIT ),
+						input: bindingDraft,
+						bindingLabels: inputLabels(),
+						bindingNames: bindingDraft.keys.map( bindingName ),
+						bindingSelected,
+						bindingScroll,
+						audio: audioDraft,
+						audioPositions: [
+							audioSliderPosition( audioDraft.bgm ),
+							audioSliderPosition( audioDraft.effects ),
+							audioSliderPosition( audioDraft.environment )
+						],
+						audioMax: AUDIO_SLIDER_MAX,
+						sight: sightDraft,
+						game: optionDraft,
+						gameRows: gameOptionRows(),
+						beginner: beginnerDraft,
+						beginnerDisabled:
+							(game?.progression?.maxLevel ?? game?.progression?.level ?? character?.level ?? 255) >
+								19,
+						copy: ( key: string ) =>
+							key.startsWith( "UI" ) ? interfaceSkin.text( key, hudCopy( key ) ) : key
+					} );
+					closeButton( px + 700 - 26, py + 10, panelCloseId( "Option" ) );
+					endWindow( admission );
+				}
+				if ( panel === "Option" && hudData && !optionLater ) {
 					const admission = beginWindow();
 					// CIFOption::OnTab 5C92A0 changes height, background and button positions.
 					const geometry = [
@@ -19006,12 +19136,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						canAcademyOpen: !!(capabilities & 4) && !game.academy?.member &&
 							(game.progression?.level ?? 0) >= ACADEMY_OPEN_LEVEL,
 						canFortressOfficial: !!(capabilities & 0x800000),
-						canFortressAide: !!(capabilities & FORTRESS_AIDE_CAPABILITY) && fortressStaffView().holder,
+						canFortressAide: !!(capabilities & FORTRESS_AIDE_CAPABILITY) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_AIDE_BIT),
 						canFortressManager: !!(capabilities & 0x400000) &&
 							(fortressStaffView().holder || fortressStaffView().ally),
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
-						canFortressSmith: !!(capabilities & 0x2000000),
-						canFortressTrainer: !!(capabilities & 0x4000000),
+						canFortressSmith: !!(capabilities & 0x2000000) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
+						canFortressTrainer: !!(capabilities & 0x4000000) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_TRAINER_BIT),
+						// 5D7AD0 case 0x35: the pulley row belongs to the
+						// holding guild; its latch rides the select grant.
+						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
+								fortressStaffView().holder ?
+							{
+								state: game.targetGateState ?? 0,
+								allowed: fortressGateOperator( fortressStaffView().member?.role ?? 0 )
+							} :
+							undefined,
 						// 5D7870: the outcome page offers only the collect row (0x25),
 						// and only for a reward above zero.
 						guildSoldierRows: outcomePage ?
@@ -20668,8 +20810,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					const ox = px + 12,
 						oy = py + 66,
-						page = hudData
-							.windows[
+						// Port-only, not native (v1.696 interface, #5118): restyle the info tab alone.
+						page = (cosTab === 0 ? v1696Resources.window( "ifcosinfo" ) : null) ??
+							hudData.windows[
 								cosTab === 1 && !training ? "ifcosinventory" : cosTab !== 0 ? "ifcossetup" : "ifcosinfo"
 							]!;
 					// CIFCOSInfo_SetCompanion (6A69F0) shows each block by record
@@ -21445,7 +21588,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const boxes = gachaSelectNow();
 					if ( !boxes || !game ) return;
 					const root = gachaSelectRoot(),
-						layout = gachaSelectLayout(),
+						// Port-only, not native (v1.696 interface, #5118): use the later select layout when available.
+						layout = v1696Resources.window( "ifghachaselectwnd" ) ?? gachaSelectLayout(),
 						select = gachaHud.selectState(),
 						admission = beginWindow(),
 						[px, py] = windowOrigin( "Magic Pang", [
@@ -22050,6 +22194,89 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				stallWindow();
 				/*
 				================
+				stallNetworkV1696Window
+
+				Port-only, not native (v1.696 interface, #5118): draw the later network layout.
+				================
+				*/
+				function stallNetworkV1696Window( state: StallState, later: ResLayout ) {
+					const network = state.network, draft = stallHud.network(), roots = stallCategories.roots();
+					const large = roots?.[draft.large], medium = large?.children[draft.medium];
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
+					const rows = order.slice( 0, STALL_NETWORK_PAGE_ROWS ).map( index => {
+						const row = network.rows[index]!, price = moneyPresentation( String( row.price ) );
+						return {
+							index,
+							number: String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 ),
+							level: String( stallListingLevel( row ) || "" ),
+							name: row.item.name ?? "",
+							quantity: String( row.quantity ),
+							price: price.text,
+							color: price.color,
+							selected: draft.row === index
+						};
+					} );
+					// The window's size is its CNIFMainFrame root (stallnetwork.2dt 150, 662x561).
+					const admission = beginWindow(), [, , width, height] = later.root.rect;
+					const [px, py] = windowOrigin( "Stall network", [
+						Math.max( 0, (w - width) / 2 ),
+						Math.max( 0, (h - height) / 2 ),
+						width,
+						height
+					] );
+					blocks.push( [ px, py, width, height ] );
+					const places = stallNetworkV1696.view( later ).draw( drawFrame, {
+						x: px,
+						y: py,
+						copy: hudCopy,
+						rows,
+						pages: network.pages,
+						gold: moneyPresentation( String( game?.progression?.gold ?? 0 ) ).text,
+						searchDisabled: !medium || !stallHud.searchReady( uiNow ),
+						buyDisabled: draft.row < 0 || network.buying !== null
+					} );
+					closeButton( px + width - 19, py + 2, "stall-net-close" );
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
+					combos.forEach( ( combo, i ) => {
+						comboBox(
+							places.combos[i]!,
+							"stall-net-combo:" + combo.id,
+							hudCopy( STALL_V1696_COMBO_LABELS[i]! ),
+							combo.value,
+							combo.disabled
+						);
+					} );
+					rows.forEach( ( row, i ) => {
+						const item = network.rows[row.index]!.item, r = places.icons[i]!, icon = iconPath( item.icon );
+						if ( icon ) {
+							image( r, icon );
+							itemEffects( "stall-net-item:" + row.index, item, r );
+							itemCount( item, r );
+						}
+						controls.push( {
+							id: "stall-net-item:" + row.index,
+							label: item.name ?? "",
+							rect: r,
+							kind: "button"
+						} );
+					} );
+					if ( network.pages > 0 ) {
+						pageManager( places.page, 0, 0, network.page, network.pages, "stall-net-page:" );
+					}
+					const open = combos.findIndex( combo => combo.id === draft.combo && !combo.disabled );
+					if ( open >= 0 ) {
+						stallComboRange = comboPopupList( {
+							anchor: places.combos[open]!,
+							entries: combos[open]!.entries,
+							rows: STALL_COMBO_ROWS,
+							first: draft.comboFirst,
+							prefix: "stall-net"
+						} );
+					}
+					endWindow( admission, "service:Stall network" );
+				}
+				/*
+				================
 				stallNetworkWindow
 
 				CIFStallNetwork (ginterface GDR_STALL_NETWORK, resinfo\ifstallnetwork
@@ -22065,6 +22292,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page = hudData?.windows.ifstallnetwork,
 						cell = hudData?.windows.ifstallnetworkslot;
 					if ( !state?.network.open || !root || !page || !cell ) return;
+					// Port-only, not native (v1.696 interface, #5118): draw the later stall network when loaded.
+					const later = v1696Resources.resUiWindow( "stallnetwork" );
+					if ( later ) {
+						stallNetworkV1696Window( state, later );
+						return;
+					}
 					const network = state.network,
 						draft = stallHud.network(),
 						roots = stallCategories.roots(),
@@ -22078,13 +22311,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							root.rect[3]
 						] ),
 						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!,
-						level = ( row: StallListing ) => {
-							const fields = row.item.tooltip?.fields;
-							return fields?.reqLevelType1 === 1 ? fields.requiredLevel ?? 0 : 0;
-						};
+						part = ( id: number ) => Object.values( cell ).find( n => n.id === id )!;
 					nativeFrame( root, px, py, hudCopy( root.text ), "stall-net-close" );
-					const rowIds = Array.from( { length: 15 }, ( _, i ) => 100 + i );
+					const rowIds = Array.from( { length: STALL_NETWORK_PAGE_ROWS }, ( _, i ) => 100 + i );
 					nativePage( page, px, py, [
 						41,
 						42,
@@ -22110,30 +22339,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( const id of [ 44, 45, 46, 47, 52, 53 ] ) {
 						authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
 					}
-					const choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" );
-					const combos = [
-						{
-							id: STALL_COMBO_LARGE,
-							entries: (roots ?? []).map( row => hudCopy( row.label ) ),
-							value: large ? hudCopy( large.label ) : choose,
-							disabled: !roots
-						},
-						{
-							id: STALL_COMBO_MEDIUM,
-							entries: (large?.children ?? []).map( row => hudCopy( row.label ) ),
-							value: medium ? hudCopy( medium.label ) : choose,
-							disabled: !large
-						},
-						{
-							id: STALL_COMBO_DEGREE,
-							entries: [
-								hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-								...Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) )
-							],
-							value: draft.degree ? String( draft.degree ) : hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
-							disabled: !medium?.degrees
-						}
-					];
+					const combos = stallNetworkCombos( draft, roots, hudCopy );
 					for ( const combo of combos ) {
 						comboBox(
 							authoredRect( at( combo.id ), px, py ),
@@ -22166,7 +22372,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// StallSearchResult section, after the Create section's result
 					// tile (BG_01), so it paints over that tile like the buttons.
 					nativePage( { [at( 65 ).name]: at( 65 ) }, px, py );
-					const order = stallNetworkOrder( network.rows, draft, network.rows.map( level ) );
+					const order = stallNetworkOrder( network.rows, draft, network.rows.map( stallListingLevel ) );
 					for ( let i = 0; i < rowIds.length; i++ ) {
 						const index = order[i], row = index === undefined ? undefined : network.rows[index];
 						const [ox, oy] = authoredRect( at( rowIds[i]! ), px, py );
@@ -22178,10 +22384,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							itemEffects( "stall-net-item:" + index, row.item, r );
 							itemCount( row.item, r );
 						}
-						authoredText( part( 11 ), ox, oy, String( network.page * 15 + index + 1 ) );
+						authoredText(
+							part( 11 ),
+							ox,
+							oy,
+							String( network.page * STALL_NETWORK_PAGE_ROWS + index + 1 )
+						);
 						authoredText( part( 13 ), ox, oy, row.item.name ?? "" );
 						authoredText( part( 14 ), ox, oy, String( row.quantity ) );
-						authoredText( part( 15 ), ox, oy, String( level( row ) || "" ) );
+						authoredText( part( 15 ), ox, oy, String( stallListingLevel( row ) || "" ) );
 						// 5AF9B0: the price grouped by thousands in UI_GetMoneyAmountColor's tier.
 						const price = moneyPresentation( String( row.price ) );
 						authoredText( { ...part( 16 ), color: price.color }, ox, oy, price.text );
@@ -24811,7 +25022,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;
 				if ( level !== undefined && level < 40 && !academy.member ) {
 					const path = ROOT + "icon/etc/wintereventguide_1.png",
-						r: UiRect = [ Math.max( 0, w - 46 ), 249, 40, 40 ];
+						r: UiRect = guideIconsHud.slot( "academy", [ Math.max( 0, w - 46 ), 249, 40, 40 ], hudView );
 					image( r, path );
 					controls.push( {
 						id: "academy-open",
@@ -26053,7 +26264,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						authoredText( node, mx, my, hudCopy( node.text ) );
 					}
 				} else {
-					const row = hud.data()!.windows.ifitemmallconfirmslot!;
+					// Port-only, not native (v1.696 interface, #5118): use the later price row.
+					const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
+						hud.data()!.windows.ifitemmallconfirmslot!;
 					// 6BD2FD supplies L"%d" to the currency-row editor. Inventory's grouped,
 					// threshold-colored money control is a different native presentation.
 					// One row per price (merchantPriceRows): "Price" heads the first.
@@ -28431,6 +28644,38 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					76
 				);
 			}
+			/*
+			================
+			stallNetworkBuyV1696Box
+
+			Port-only, not native (v1.696 interface, #5118): draw the later purchase box.
+			================
+			*/
+			function stallNetworkBuyV1696Box(
+				later: ResLayout,
+				offer: StallOffer | StallListing | undefined,
+				buyDisabled: boolean
+			) {
+				// Centred at its root's size (nifstallnetworkmsgbox.2dt 300, 454x192).
+				const [, , width, height] = later.root.rect;
+				const x = Math.floor( (w - width) / 2 ), y = Math.floor( (h - height) / 2 );
+				const price = moneyPresentation( String( offer?.price ?? 0 ) );
+				const r = stallNetworkV1696.buy( later ).draw( drawFrame, {
+					x,
+					y,
+					copy: hudCopy,
+					buyDisabled,
+					name: offer?.item.name ?? "",
+					quantity: String( offer?.quantity ?? 0 ),
+					price: price.text,
+					priceColor: price.color
+				} );
+				const icon = offer && iconPath( offer.item.icon );
+				if ( !icon || !offer ) return;
+				image( r, icon );
+				itemEffects( "stall-prompt-item", offer.item, r );
+				itemCount( offer.item, r );
+			}
 			const stallBox = stallHud.prompt(), stallPages = hud.data();
 			if (
 				worldVisible && game?.stall &&
@@ -28444,24 +28689,32 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						undefined;
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
-				// purchase question uses that same native construction by inference.
-				simpleMessageBox( {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: stallBox.kind === "register" ?
-						[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
-						[
-							hudCopy( "UIIT_MSG_WARENETWORK_BUY_CONFIRM" ).replace( "%s", offer?.item.name ?? "" )
-								.replace(
-									"%d",
-									String( offer?.quantity ?? 0 )
-								),
-							String( offer?.price ?? "" )
-						],
-					yes: "stall-prompt-ok",
-					no: "stall-prompt-cancel",
-					yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
-				} );
+				// Port-only, not native (v1.696 interface, #5118): use the later network purchase box.
+				const laterBuy = stallBox.kind === "network-buy" ?
+					v1696Resources.resUiWindow( "nifstallnetworkmsgbox" ) :
+					null;
+				if ( laterBuy ) {
+					stallNetworkBuyV1696Box( laterBuy, offer, stall.network.buying !== null );
+				} else {
+					// 5A2795 / 5ADA0F use 6888C0's text-sized MsgBoxSimple. The personal
+					// purchase question uses that same native construction by inference.
+					simpleMessageBox( {
+						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+						lines: stallBox.kind === "register" ?
+							[ "01", "02", "03" ].map( key => hudCopy( "UIIT_MSG_WARENETWORK_REGIST_" + key ) ) :
+							[
+								hudCopy( "UIIT_MSG_WARENETWORK_BUY_CONFIRM" ).replace( "%s", offer?.item.name ?? "" )
+									.replace(
+										"%d",
+										String( offer?.quantity ?? 0 )
+									),
+								String( offer?.price ?? "" )
+							],
+						yes: "stall-prompt-ok",
+						no: "stall-prompt-cancel",
+						yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
+					} );
+				}
 			} else if (
 				worldVisible && game?.stall && stallPages &&
 				(stallBox?.kind === "title" || stallBox?.kind === "greeting" || stallBox?.kind === "price")
@@ -30477,7 +30730,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( state.selected && game.itemMall ) {
 						const page = data.windows.ifitemmallconfirmbuy!;
-						const row = data.windows.ifitemmallconfirmslot!;
+						// Port-only, not native (v1.696 interface, #5118): use the later price row.
+						const row = v1696Resources.window( "ifitemmallconfirmslot" ) ??
+							data.windows.ifitemmallconfirmslot!;
 						const currencyLayout = mallCurrencyRows( state.selected, state.quantity, state.points );
 						const currencies = currencyLayout.rows;
 						const dialogWidth = 327, height = currencyLayout.height;
@@ -30760,7 +31015,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( state.pointDialog && game.itemMall ) {
 						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-						const pointPage = data.windows.ifitemmallusepoint!;
+						// Port-only, not native (v1.696 interface, #5118): use the later point dialog.
+						const pointPage = v1696Resources.window( "ifitemmallusepoint" ) ??
+							data.windows.ifitemmallusepoint!;
 						const pointWidth = 233, pointHeight = 177;
 						const px = Math.floor( (w - pointWidth) / 2 ), py = Math.floor( (h - pointHeight) / 2 );
 						controls = drawFrame.controls = [];
@@ -31481,12 +31738,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( iconPath );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
-					const iconRect: UiRect = [
+					const iconRect: UiRect = guideIconsHud.slot( "quest", [
 						w - QUEST_INFO_ICON_X_INSET,
 						QUEST_INFO_ICON_Y,
 						iconSize[0],
 						iconSize[1]
-					];
+					], hudView );
 					rect( iconRect, white, iconPath );
 					controls.push( {
 						id: "quest-info-icon",
@@ -31499,6 +31756,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			hudView.hudCorner = hudCorner;
 			hudView.game = game;
 			guideIconsHud.drawMacroGuide( drawFrame, hudView );
+			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );
 			const preConsoleQuads = quads.length,
@@ -31739,6 +31997,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			Object.freeze( paths );
 			dirty = resources.step( paths, now );
 			if ( dirty ) layoutResourcesRevision++;
+			if ( guideIconsChanged ) dirty = true;
 			if ( windowWarm.active() ) {
 				// Keep the demand, publish nothing, and close the unseen window.
 				windowWarm.end( paths );

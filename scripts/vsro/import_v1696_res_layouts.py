@@ -86,6 +86,10 @@ RES_UI_ROOT = "res_ui"  # Archive layout folder.
 LAYOUT_SUFFIX = ".2dt"  # Archive layout suffix.
 JSON_SUFFIX = ".json"  # Published layout suffix.
 INDEX_FILE = "index.json"  # Publication index.
+# The client resolves a layout stem through v1.150's tree only below
+# interface/ (res-layout.ts resLayoutImages refuses any other shared stem and
+# rejects the whole index), so twins elsewhere stay published under v1.696.
+SHARED_STEM_PREFIX = "interface/"
 
 
 # ================
@@ -184,6 +188,17 @@ def read_layouts(archive):
 
 
 # ================
+# interface_twin
+#
+# A twin the index may name: v1.150 holds the same bytes and the stem lies
+# below interface/. party_tooltip_ptinfo.2dt names icon/skillmastery art
+# v1.150 also ships; listing it would make the client refuse the index.
+# ================
+def interface_twin(entry, data):
+	return entry.lower().startswith(SHARED_STEM_PREFIX) and art.is_twin(entry, data)
+
+
+# ================
 # publish_layouts
 #
 # Write each layout and the index: the layouts, what this step published,
@@ -221,7 +236,7 @@ def main(argv=None):
 		textures.update(named)
 		frames.update(framed)
 	entries, missing = art_entries(archive.index, textures, frames)
-	decode, shared = art.split_twins(archive.read, entries, art.frame_groups(entries, frames))
+	decode, shared = art.split_twins(archive.read, entries, art.frame_groups(entries, frames), interface_twin)
 	cache = art.load_cache()
 	images, decoded = art.publish_art(archive.read, decode, cache)
 	art.save_cache(cache)

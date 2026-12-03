@@ -134,6 +134,105 @@ func TestLaneBootSettlesATemporaryHolder(t *testing.T) {
 
 /*
 ================
+TestLaneBootInsideTheWarSkipsTheOccurrence
+
+A shard booting in the middle of the war window does not resume the
+war the restart cut short: no war subtype (start, finish alerts or
+end) is sent, the war never begins, and a fortress still temporarily
+held is settled once, like a boot outside the war. The next week's
+war then runs normally, notice and begin included.
+================
+*/
+func TestLaneBootInsideTheWarSkipsTheOccurrence(t *testing.T) {
+	lane, authority, loc := laneFixture(t)
+	at := func(day, hour, minute, second int) int64 {
+		return time.Date(2026, 10, day, hour, minute, second, 0, loc).UnixMilli()
+	}
+	authority.Occupy("d", 1, 7)
+	if !authority.Capture("d", 1, 9, 0) {
+		t.Fatal("the capture did not stand")
+	}
+	var settles int
+	var warChanges []bool
+	lane.config.BootSettle = func(_ int64) []simulation.DivisionFrames {
+		settles++
+		return nil
+	}
+	lane.config.WarChanged = func(_ int64, active bool) []simulation.DivisionFrames {
+		warChanges = append(warChanges, active)
+		return nil
+	}
+	// Wednesday 21:00, mid-war: only the tax period opens late.
+	if got := subtypes(lane.Tick(at(7, 21, 0, 0))); !bytes.Equal(got, []byte{0x31}) {
+		t.Fatalf("boot inside the war sent %x, want only the tax start", got)
+	}
+	if settles != 1 || len(warChanges) != 0 || authority.WarActive("d") {
+		t.Fatalf("boot inside the war: settles=%d war changes=%v war active=%v", settles, warChanges, authority.WarActive("d"))
+	}
+	// The rest of the skipped window, its finish alerts and end
+	// included, stays silent.
+	for second := at(7, 21, 0, 1); second <= at(7, 22, 0, 30); second += 1000 {
+		if got := subtypes(lane.Tick(second)); len(got) != 0 {
+			t.Fatalf("the skipped war sent %x inside its window", got)
+		}
+	}
+	if len(warChanges) != 0 || authority.WarActive("d") {
+		t.Fatalf("the skipped war changed state: changes=%v active=%v", warChanges, authority.WarActive("d"))
+	}
+	// Next Wednesday the notice and the war run normally.
+	if got := subtypes(lane.Tick(at(14, 19, 30, 0))); !bytes.Equal(got, []byte{1}) {
+		t.Fatalf("the next notice sent %x", got)
+	}
+	if got := subtypes(lane.Tick(at(14, 20, 0, 0))); !bytes.Equal(got, []byte{2}) {
+		t.Fatalf("the next war sent %x", got)
+	}
+	if len(warChanges) != 1 || !warChanges[0] || !authority.WarActive("d") {
+		t.Fatalf("the next war: changes=%v active=%v", warChanges, authority.WarActive("d"))
+	}
+	if settles != 1 {
+		t.Fatalf("the boot settle repeated: %d", settles)
+	}
+}
+
+/*
+================
+TestLaneBootInsideTheNoticeSkipsOnlyTheNotice
+
+Booting inside the 30-minute notice sends no warning, but the war
+itself has not started yet at boot, so it still begins on time;
+booting inside the request period still opens it late.
+================
+*/
+func TestLaneBootInsideTheNoticeSkipsOnlyTheNotice(t *testing.T) {
+	lane, _, loc := laneFixture(t)
+	at := func(day, hour, minute, second int) int64 {
+		return time.Date(2026, 10, day, hour, minute, second, 0, loc).UnixMilli()
+	}
+	var warChanges []bool
+	lane.config.WarChanged = func(_ int64, active bool) []simulation.DivisionFrames {
+		warChanges = append(warChanges, active)
+		return nil
+	}
+	// Wednesday 19:30, inside the notice: only the tax period opens.
+	if got := subtypes(lane.Tick(at(7, 19, 30, 30))); !bytes.Equal(got, []byte{0x31}) {
+		t.Fatalf("boot inside the notice sent %x, want only the tax start", got)
+	}
+	if got := subtypes(lane.Tick(at(7, 20, 0, 0))); !bytes.Equal(got, []byte{2}) {
+		t.Fatalf("the war after a notice boot sent %x", got)
+	}
+	if len(warChanges) != 1 || !warChanges[0] {
+		t.Fatalf("war changes %v, want the one begin", warChanges)
+	}
+
+	request, _, _ := laneFixture(t)
+	// Sunday 09:00 is inside the request period (Sunday to Tuesday).
+	if got := subtypes(request.Tick(at(4, 9, 0, 0))); !bytes.Equal(got, []byte{0x33}) {
+		t.Fatalf("boot inside the request period sent %x", got)
+	}
+}
+
+/*
+================
 TestFortressListMatchesTheClientReadOrder
 
 Client 76C870 case 0: u8 count; per fortress u32 id, sized name, four u32, u8
@@ -156,6 +255,48 @@ func TestFortressListMatchesTheClientReadOrder(t *testing.T) {
 	}
 	if got := lane.WarGuilds(fortress.Record{ID: 1}); !bytes.Equal(got, append(append([]byte{0x10}, u32(1)...), 0)) {
 		t.Fatalf("empty war guild registry %x", got)
+	}
+}
+
+/*
+================
+TestWarGuildsListsOnlyTheDefendingSide
+
+The subtype-0x10 registry is the defending side: the holder and the
+applicants in its union, never the attackers (two of them would rate
+each other not attackable). After a capture the new holder's side is
+listed and the dethroned owner is not.
+================
+*/
+func TestWarGuildsListsOnlyTheDefendingSide(t *testing.T) {
+	authority := fortress.New([]fortress.Catalog{{ID: 1, CodeName: "FORTRESS_JANGAN", MaxEntrance: 300}})
+	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority,
+		Allied: func(holder, guild int64) bool {
+			return (holder == 10 && guild == 11) || (holder == 12 && guild == 13)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u32 := func(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+	registry := func(ids ...uint32) []byte {
+		out := append([]byte{0x10}, u32(1)...)
+		out = append(out, byte(len(ids)))
+		for _, id := range ids {
+			out = append(out, u32(id)...)
+		}
+		return out
+	}
+	record := fortress.Record{ID: 1, GuildID: 10, Applicants: map[int64]fortress.RequestKind{
+		11: fortress.RequestAlly, 12: fortress.RequestAttack, 13: fortress.RequestAttack,
+	}}
+	if got := lane.WarGuilds(record); !bytes.Equal(got, registry(10, 11)) {
+		t.Fatalf("defending side\n got %x\nwant %x", got, registry(10, 11))
+	}
+	record.TempGuildID = 12
+	record.Applicants[10] = fortress.RequestAttack
+	record.Applicants[12] = fortress.RequestAttack
+	if got := lane.WarGuilds(record); !bytes.Equal(got, registry(12, 13)) {
+		t.Fatalf("after the capture\n got %x\nwant %x", got, registry(12, 13))
 	}
 }
 

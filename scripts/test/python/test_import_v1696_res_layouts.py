@@ -11,6 +11,7 @@ import script_paths  # noqa: F401
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from vsro import import_v1696_res_layouts as importer
@@ -98,6 +99,17 @@ class InterfaceArtTest(unittest.TestCase):
 		wanted, missing = importer.art_entries(names, [], [])
 		self.assertEqual(set(wanted), names)
 		self.assertEqual(missing, [])
+
+	# ================
+	# test_shared_stems_stay_below_interface - a v1.150 twin outside interface/
+	# is decoded under v1.696, never named in the index the client refuses.
+	# ================
+	def test_shared_stems_stay_below_interface(self):
+		entries = ["interface/a/same.ddj", "icon/skillmastery/europe/eu_bard.ddj"]
+		with mock.patch.object(importer.art, "is_twin", return_value=True):
+			decode, shared = importer.art.split_twins(lambda entry: b"", entries, (), importer.interface_twin)
+		self.assertEqual(decode, ["icon/skillmastery/europe/eu_bard.ddj"])
+		self.assertEqual(shared, ["interface/a/same"])
 
 	# ================
 	# test_index_names_shared_stems - the index lists the set's twins and no cache.

@@ -667,8 +667,8 @@ a saved local preference cannot reveal an option the shard has disabled.
 The same rule hides the HD row (#2800): it is listed only while the
 published build carries the set's index (the main pack index certifies
 it; hdAvailable). The v1.696 interface row is listed only when
-v1696RowVisible is true; its default V1696_INTERFACE_ROW_VISIBLE stays false
-until the HUD is complete (#5118). A section left with no rows goes with it,
+v1696RowVisible is true; its default V1696_INTERFACE_ROW_VISIBLE is true
+since the HUD is complete (#5118). A section left with no rows goes with it,
 then a tab left with no sections.
 ================
 */

@@ -21,6 +21,8 @@ import type { MessageTip } from "@/engine/foundation/ui/message-tips";
 import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
 import { systemMessageLayout } from "@/engine/foundation/ui/system-message-layout";
 import { regionBannerQuads } from "@/engine/foundation/ui/region-banner";
+import type { InterfaceSkin } from "./interface-skin";
+import type { createV1696Resources } from "./v1696-resources";
 import type { createRegionBanner } from "./region-banner";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
@@ -28,6 +30,24 @@ import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 
+// Port-only, not native (v1.696 interface, #5118): CIFChatModeViewer, 0x9cfb90 / 0x9d01b4.
+const MODE_X = 18, MODE_WIDTH = 136, MODE_ROW_HEIGHT = 14, MODE_EDGE_HEIGHT = 4;
+const MODE_ROWS = [
+	[ "UIIT_STT_CHAT_FRIEND_INVITE", "Friend" ],
+	[ "UIIT_STT_CHAT_GUILD_INVITE", "Guild" ],
+	[ "UIIT_STT_CHAT_BLOCK", "Block" ],
+	[ "UIIT_STT_CHAT_ADMISSION", "Unblock" ],
+	[ "UIIT_STT_CHAT_WHISPER_BLOCK", "Block Whisper" ],
+	[ "UIIT_STT_CHAT_WHISPER_ADMISSION", "Unblock Whisper" ],
+	[ "UIIT_STT_CHAT_COMMAND_WHISPER1", "/whisper" ],
+	[ "UIIT_STT_CHAT_COMMAND_FRIEND_BLOCK", "/BlockFriendInvitation" ],
+	[ "UIIT_STT_CHAT_COMMAND_FRIEND_ADMISSION", "/AcceptFriendInvitation" ],
+	[ "UIIT_STT_CHAT_COMMAND_GUILD_BLOCK", "/BlockGuildInvitation" ],
+	[ "UIIT_STT_CHAT_COMMAND_GUILD_ADMISSION", "/AcceptGuildInvitation" ],
+	[ "UIIT_STT_CHAT_COMMAND_TRADE_BLOCK", "/BlockTradeInvitation" ],
+	[ "UIIT_STT_CHAT_COMMAND_TRADE_ADMISSION", "/AcceptTradeInvitation" ]
+] as const;
+const MODE_WHISPER_ROW = 6;
 // Initial chat and status row counts.
 const INITIAL_VISIBLE_ROWS = 2;
 // Rectangle tuple width component.
@@ -126,6 +146,8 @@ ChatHudDeps
 */
 export interface ChatHudDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	skin: InterfaceSkin;
+	v1696Resources: ReturnType<typeof createV1696Resources>;
 	text: {
 		quads( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style?: GlyphStyle ): UiQuad[];
 		run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
@@ -165,6 +187,9 @@ createChatHud
 */
 export function createChatHud( deps: ChatHudDeps ) {
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
+	let modeOpen = false, selectedPlayer = "";
+	// The mode button's top this frame; the list opens above it.
+	let modeTop = -1;
 	const statusFilters = new Set<string>( [ "gain", "fight", "status", "party", "game" ] );
 	let chatRows = INITIAL_VISIBLE_ROWS, statusRows = INITIAL_VISIBLE_ROWS, chatPage = 0;
 	// The blocks and controls the two strips drew last: their own frames
@@ -246,6 +271,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 			underbarHeight
 		} = view;
 		const hudData = view.hudData!;
+		// Port-only, not native (v1.696 interface, #5118): use the later art only after admission.
+		const later = deps.skin.v1696() ? deps.v1696Resources.hud()?.layouts.ifchatviewer : undefined;
+		const modeButton = later?.GDR_CHAT_MODE_BTN?.texture;
+		selectedPlayer = view.target?.kind === "player" ? view.target.name : "";
 		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
 		const lines = game?.chat?.lines ?? [],
 			key: unknown[] = [
@@ -267,6 +296,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 				selection[1] ?? 0,
 				composing
 			];
+		key.push( later, modeButton );
 		key.push( experimental.state().saved.noticeLinks );
 		key.push( experimental.state().saved.eventChatTab );
 		// Port-only (#3358): the contributor roster retags lines.
@@ -316,7 +346,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 						{ bottom: underbarHeight, maxRows: SCALED_CHAT_MAX_ROWS } :
 						undefined,
 					bottom: underbarHeight,
-					layout: hudData.chat,
+					layout: later ?? hudData.chat,
+					modeButton,
 					width: w,
 					height: h,
 					rows: chatRows,
@@ -350,6 +381,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		paths.push( ...output.paths );
 		controls.push( ...output.controls );
 		blocks.push( ...output.blocks );
+		for ( const control of output.controls ) if ( control.id === "chat-mode" ) modeTop = control.rect[1];
 	}
 	/*
 	================
@@ -459,6 +491,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		// stays behind the "chat" overlay, exactly as before #2406:
 		// showing it without the overlay would be a product change,
 		// not a degradation of the native layout.
+		modeTop = -1;
 		if ( hudData && panel !== "Chat" && (!compact || compact.overlay === "chat") ) drawChat( drawFrame, view );
 		if ( hudData ) drawMessages( drawFrame, view );
 	}
@@ -579,11 +612,56 @@ export function createChatHud( deps: ChatHudDeps ) {
 	}
 	/*
 	================
+	drawMode
+	================
+	*/
+	function drawMode( drawFrame: UiAuthoredFrame, view: HudView ) {
+		const layout = deps.v1696Resources.hud()?.layouts.ifchatviewer;
+		if ( !deps.skin.v1696() || !layout || !modeOpen || modeTop < 0 ) return;
+		const { full, white, controls, blocks, quads, paths } = drawFrame;
+		// Port-only, not native (v1.696 interface, #5118): the open position is
+		// inferred, above the mode button wherever the chat input sits.
+		const height = MODE_ROWS.length * MODE_ROW_HEIGHT + MODE_EDGE_HEIGHT * 2;
+		const box: UiRect = [ MODE_X, modeTop - height, MODE_WIDTH, height ];
+		const upper = layout.GDR_CHAT_MODE_BG_UP,
+			middle = layout.GDR_CHAT_MODE_BG_MID,
+			lower = layout.GDR_CHAT_MODE_BG_DOWN;
+		if ( upper && middle && lower ) {
+			paths.push( upper.texture, middle.texture, lower.texture );
+			rect( drawFrame, [ box[0], box[1], box[2], MODE_EDGE_HEIGHT ], white, upper.texture, upper.uv );
+			rect(
+				drawFrame,
+				[ box[0], box[1] + MODE_EDGE_HEIGHT, box[2], height - MODE_EDGE_HEIGHT * 2 ],
+				white,
+				middle.texture,
+				middle.uv
+			);
+			rect(
+				drawFrame,
+				[ box[0], box[1] + height - MODE_EDGE_HEIGHT, box[2], MODE_EDGE_HEIGHT ],
+				white,
+				lower.texture,
+				lower.uv
+			);
+		}
+		blocks.push( box );
+		for ( let i = 0; i < MODE_ROWS.length; i++ ) {
+			const [key, fallback] = MODE_ROWS[i]!;
+			const label = deps.skin.text( key, fallback );
+			const row: UiRect = [ box[0], box[1] + MODE_EDGE_HEIGHT + i * MODE_ROW_HEIGHT, box[2], MODE_ROW_HEIGHT ];
+			const disabled = i !== MODE_WHISPER_ROW;
+			controls.push( { id: "chat-mode-row:" + i, label, kind: "button", rect: row, disabled } );
+			quads.push( ...text.quads( label, row, full, disabled ? [ .5, .5, .5, 1 ] : white ) );
+		}
+	}
+	/*
+	================
 	drawPopups
 	================
 	*/
 	function drawPopups( drawFrame: UiAuthoredFrame, view: HudView ) {
 		const { hudData, compact } = view;
+		if ( hudData && (!compact || compact.overlay === "chat") ) drawMode( drawFrame, view );
 		if ( hudData && whispersOpen && (!compact || compact.overlay === "chat") ) drawWhispers( drawFrame, view );
 		if ( hudData && statusFilterOpen && (!compact || compact.overlay === "status") ) {
 			drawStatusFilter( drawFrame, view );
@@ -595,8 +673,15 @@ export function createChatHud( deps: ChatHudDeps ) {
 	================
 	*/
 	function activate( id: string, controls: readonly UiControl[] ): HudActivation {
-		if ( id === "chat-hide" ) chatHidden = !chatHidden;
-		else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
+		if ( id === "chat-mode" ) modeOpen = !modeOpen;
+		else if ( id === "chat-mode-row:6" ) {
+			modeOpen = false;
+			// Port-only, not native (v1.696 interface, #5118): beginWhisper refuses an empty name.
+			if ( selectedPlayer ) deps.beginWhisper( selectedPlayer );
+		} else if ( id === "chat-hide" ) {
+			chatHidden = !chatHidden;
+			modeOpen = false;
+		} else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
 		else if ( id.startsWith( "whisper-name:" ) ) {
 			deps.beginWhisper( id.slice( WHISPER_NAME_PREFIX_LENGTH ) );
 		} else if ( id.startsWith( "chat-line:" ) || id.startsWith( "notice-name:" ) ) {

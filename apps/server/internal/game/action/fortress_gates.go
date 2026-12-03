@@ -28,15 +28,21 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
 	// Low bytes of the pulley refusals.
-	fortressErrGateNoZoneOpen       uint8 = 0x27 // 0x2827, an open request
-	fortressErrGateNoZoneShut       uint8 = 0x28 // 0x2828, a shut request
-	fortressErrGateWrongFort        uint8 = 0x29 // 0x2829
-	fortressErrGateDestroyed        uint8 = 0x3c // 0x283C
+	fortressErrGateNoZoneOpen uint8 = 0x27 // 0x2827, an open request
+	fortressErrGateNoZoneShut uint8 = 0x28 // 0x2828, a shut request
+	fortressErrGateWrongFort  uint8 = 0x29 // 0x2829
+	fortressErrGateDestroyed  uint8 = 0x3c // 0x283C
+	// fortressErrGateRole refuses the port's operator-role door below;
+	// no native byte exists for it. 0x33 is the byte whose client text
+	// (category 0x1E) is the guild permission denial, as at the upgrade
+	// door (fortressErrUpgradeRole).
+	fortressErrGateRole             uint8 = 0x33
 	pulleyCodenamePrefix                  = "STRUCTURE_GATE_PULLEY_"
 	characterOriginalCodenameColumn       = 4
 	eventZoneIDColumn                     = 1
@@ -143,6 +149,27 @@ func parseGatePulleys(dir string, files []string) (map[uint32]uint32, map[string
 
 /*
 ================
+gatePulleyState
+
+The state word a pulley's select answer carries as its u16 tail (the
+word the client seeds its operate row from): its gate's live word, or
+0 when the pulley names no live gate.
+================
+*/
+func (rt *Runtime) gatePulleyState(division string, pulley simulation.NpcDef) uint16 {
+	zone, ok := rt.gatePulleys[pulley.RefObjID]
+	if !ok {
+		return 0
+	}
+	_, _, gate, found := rt.structureByZone(division, zone)
+	if !found {
+		return 0
+	}
+	return gate.StructureState
+}
+
+/*
+================
 fortressGatePulley
 
 The native pulley in its refusal order: a pulley with no gate zone answers 0x27 for
@@ -151,11 +178,25 @@ no gate on the zone 3, a destroyed gate 0x3C. The native gate state
 setter applies the state mask and reports whether it changed. Only a
 change broadcasts 0x3887 and queues success; the 0x15 database result
 carries the resulting state with the fortress and zone, not the request.
+
+INFERENCE (the role door, #5321): the v1.188 handler has no role check,
+and the v1.150 client sends only for fortress roles 1, 2 and 4 (its row
+is red and dead otherwise), so no legitimate player reaches this door
+without one. A member holding any other role (or none) is refused
+before the gate is read, which closes the crafted-request hole the
+browser would otherwise leave open.
 ================
 */
-func (rt *Runtime) fortressGatePulley(division string, pulley simulation.NpcDef, request siege.Interaction) OpResult {
+func (rt *Runtime) fortressGatePulley(division string, c *enterworld.Character, pulley simulation.NpcDef, request siege.Interaction) OpResult {
 	if rt.Fortresses == nil || rt.Monsters == nil {
 		return fortressRefusal(request.Action, fortressErrUnknown)
+	}
+	// The three operator roles by value: commander, deputy, and the
+	// role the client tests as GuildMember_IsFortressRole4 (the grant
+	// table's Engineer).
+	if role := rt.guildFortressRole(division, c); role != guild.FortressRoleCommander &&
+		role != guild.FortressRoleDeputy && role != guild.FortressRoleEngineer {
+		return fortressRefusal(request.Action, fortressErrGateRole)
 	}
 	state := request.Value16
 	zone, ok := rt.gatePulleys[pulley.RefObjID]

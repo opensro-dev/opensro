@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/fortress"
@@ -191,7 +192,7 @@ Jangan's world with one gate on zone 88 (STRUCTURE_POS_JA_GATE_01) and
 the pulley RefObjID that names it.
 ================
 */
-func gateFixture(t *testing.T) (*Runtime, uint32, monster.Instance) {
+func gateFixture(t *testing.T) (*Runtime, *enterworld.Character, uint32, monster.Instance) {
 	t.Helper()
 	const gateRef, pulleyRef = 19560, 19566
 	template := monster.TemplateFromParts(
@@ -212,7 +213,26 @@ func gateFixture(t *testing.T) (*Runtime, uint32, monster.Instance) {
 			jangan = record.ID
 		}
 	}
-	return rt, jangan, structureByRef(t, rt, gateRef)
+	return rt, c, jangan, structureByRef(t, rt, gateRef)
+}
+
+/*
+================
+gateMember
+
+The fixture character as a member of one guild holding the given
+fortress role: the pulley's role door (fortress_gates.go) answers only
+roles 1, 2 and 4, so pulley tests name their operator's role.
+================
+*/
+func gateMember(rt *Runtime, c *enterworld.Character, role uint8) *enterworld.Character {
+	guildID := int64(41)
+	c.GuildID = &guildID
+	rt.Guilds = fortressGuilds{
+		guild:   domain.GuildRecord{ID: guildID, Name: testGuildName},
+		members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: role}},
+	}
+	return c
 }
 
 /*
@@ -226,9 +246,10 @@ carries the fortress, the zone and that word.
 ================
 */
 func TestGatePulleyOpensAndShutsItsGate(t *testing.T) {
-	rt, jangan, gate := gateFixture(t)
+	rt, c, jangan, gate := gateFixture(t)
+	operator := gateMember(rt, c, domain.GuildFortressRoleCommander)
 	pull := func(refObjID, fortressID uint32, state uint16) []byte {
-		out := rt.fortressGatePulley(testDivision, simulation.NpcDef{RefObjID: refObjID},
+		out := rt.fortressGatePulley(testDivision, operator, simulation.NpcDef{RefObjID: refObjID},
 			siege.Interaction{Action: siege.ActionGate, Fortress: fortressID, Value16: state})
 		return out.Frames[0].Payload
 	}
@@ -255,6 +276,49 @@ func TestGatePulleyOpensAndShutsItsGate(t *testing.T) {
 	rt.Monsters.RestoreStructure(testDivision, gate.Gid, 0, 3)
 	if got := pull(19566, jangan, 2); !bytes.Equal(got, refused(fortressErrGateDestroyed)) {
 		t.Fatalf("destroyed gate: % x", got)
+	}
+}
+
+/*
+================
+TestGatePulleyRefusesMembersWithoutAnOperatorRole
+
+The port's role door (an inference, fortress_gates.go): only fortress
+roles 1, 2 and 4 may work a pulley. A member with any other role, or
+with no guild at all, is refused and the gate keeps its state; each
+operator role opens it.
+================
+*/
+func TestGatePulleyRefusesMembersWithoutAnOperatorRole(t *testing.T) {
+	rt, c, jangan, gate := gateFixture(t)
+	pull := func(member *enterworld.Character, state uint16) OpResult {
+		return rt.fortressGatePulley(testDivision, member, simulation.NpcDef{RefObjID: 19566},
+			siege.Interaction{Action: siege.ActionGate, Fortress: jangan, Value16: state})
+	}
+	refused := []byte{siege.ActionGate, 2, fortressErrGateRole}
+	for _, role := range []uint8{0, 3, 8, 16, 32} {
+		out := pull(gateMember(rt, c, role), 2)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, refused) {
+			t.Fatalf("role %d answered %+v, want the role refusal", role, out.Frames)
+		}
+		if state := structureByRef(t, rt, gate.Ref.RefObjID).StructureState; state != 0 {
+			t.Fatalf("role %d moved the gate to %d", role, state)
+		}
+	}
+	guildless := gateMember(rt, c, domain.GuildFortressRoleCommander)
+	guildless.GuildID = nil
+	if out := pull(guildless, 2); len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, refused) {
+		t.Fatalf("guildless answered %+v, want the role refusal", out.Frames)
+	}
+	for _, role := range []uint8{1, 2, 4} {
+		rt.Monsters.RestoreStructure(testDivision, gate.Gid, gate.CurrentHP, 0)
+		out := pull(gateMember(rt, c, role), 2)
+		if len(out.Frames) != 1 || out.Frames[0].Payload[1] != 1 {
+			t.Fatalf("role %d answered %+v, want success", role, out.Frames)
+		}
+		if state := structureByRef(t, rt, gate.Ref.RefObjID).StructureState; state != 2 {
+			t.Fatalf("role %d left the gate at %d", role, state)
+		}
 	}
 }
 
@@ -335,9 +399,9 @@ func TestGatePulleyPreservesHPAndRefusesPendingDeath(t *testing.T) {
 		{2, 3, 2, false}, {2, 4, 6, true}, {2, 0xffff, 2, false},
 	} {
 		t.Run(fmt.Sprintf("%d to %d", tc.initial, tc.requested), func(t *testing.T) {
-			rt, fortressID, gate := gateFixture(t)
+			rt, c, fortressID, gate := gateFixture(t)
 			rt.Monsters.RestoreStructure(testDivision, gate.Gid, gate.CurrentHP, tc.initial)
-			out := rt.fortressGatePulley(testDivision, simulation.NpcDef{RefObjID: 19566},
+			out := rt.fortressGatePulley(testDivision, gateMember(rt, c, domain.GuildFortressRoleCommander), simulation.NpcDef{RefObjID: 19566},
 				siege.Interaction{Action: siege.ActionGate, Fortress: fortressID, Value16: tc.requested})
 			current, _ := rt.Monsters.Get(testDivision, gate.Gid)
 			if current.CurrentHP != gate.CurrentHP || current.StructureState != tc.want {
@@ -356,11 +420,11 @@ func TestGatePulleyPreservesHPAndRefusesPendingDeath(t *testing.T) {
 		})
 	}
 	t.Run("pending death", func(t *testing.T) {
-		rt, fortressID, gate := gateFixture(t)
+		rt, c, fortressID, gate := gateFixture(t)
 		if hit, ok := rt.Monsters.ApplyDamage(testDivision, gate.Gid, gate.CurrentHP); !ok || !hit.Fatal {
 			t.Fatal("fatal hit failed")
 		}
-		out := rt.fortressGatePulley(testDivision, simulation.NpcDef{RefObjID: 19566},
+		out := rt.fortressGatePulley(testDivision, gateMember(rt, c, domain.GuildFortressRoleCommander), simulation.NpcDef{RefObjID: 19566},
 			siege.Interaction{Action: siege.ActionGate, Fortress: fortressID, Value16: 2})
 		want := []byte{siege.ActionGate, 2, fortressErrGateDestroyed}
 		if !bytes.Equal(out.Frames[0].Payload, want) {
@@ -425,7 +489,7 @@ func TestGatePulleyStateSurvivesSaveAndRestore(t *testing.T) {
 	clientdata.RequireNativeGameData(t)
 	for _, dead := range []bool{false, true} {
 		t.Run(fmt.Sprint(dead), func(t *testing.T) {
-			rt, fortressID, gate := gateFixture(t)
+			rt, c, fortressID, gate := gateFixture(t)
 			store := &structureRowStore{rows: map[uint32]domain.FortressStructureRecord{}}
 			rt.FortressStore = store
 			rt.advanceFortressStructures(rt.Now().UnixMilli())
@@ -433,12 +497,12 @@ func TestGatePulleyStateSurvivesSaveAndRestore(t *testing.T) {
 				rt.Monsters.ApplyDamage(testDivision, gate.Gid, gate.CurrentHP)
 				rt.Monsters.MarkStructureDestroyed(testDivision, gate.Gid)
 			} else {
-				rt.fortressGatePulley(testDivision, simulation.NpcDef{RefObjID: 19566},
+				rt.fortressGatePulley(testDivision, gateMember(rt, c, domain.GuildFortressRoleCommander), simulation.NpcDef{RefObjID: 19566},
 					siege.Interaction{Action: siege.ActionGate, Fortress: fortressID, Value16: 1})
 			}
 			rt.saveFortressStructures(testDivision)
 			saved := store.rows[88]
-			fresh, _, newGate := gateFixture(t)
+			fresh, _, _, newGate := gateFixture(t)
 			fresh.FortressStore = store
 			fresh.advanceFortressStructures(fresh.Now().UnixMilli())
 			restored, _ := fresh.Monsters.Get(testDivision, newGate.Gid)

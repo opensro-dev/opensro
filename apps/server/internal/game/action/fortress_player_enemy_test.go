@@ -88,31 +88,34 @@ func TestFortressWarAdmitsOpposingGuildPlayers(t *testing.T) {
 ================
 TestFortressWarSparesOwnSide
 
-The own guild and the union stay neutral, as does everyone when no war
-runs or outside the fortress world: the level floor refuses them.
+During the war the own guild and the union refuse a direct attack with
+the ally code 0x303C (#5328), while an area still only spares them;
+when no war runs or outside the fortress world everyone stays neutral
+and the level floor refuses them as before.
 ================
 */
 func TestFortressWarSparesOwnSide(t *testing.T) {
 	cases := []struct {
-		name  string
-		setup func(rt *Runtime, a, v *domain.Character)
+		name   string
+		setup  func(rt *Runtime, a, v *domain.Character)
+		direct uint16
 	}{
-		{"same guild", func(_ *Runtime, _, v *domain.Character) { v.GuildID = testInt64(fortressEnemyOwnGuild) }},
-		{"same union", func(_ *Runtime, _, v *domain.Character) { v.GuildID = testInt64(fortressEnemyAlliedGuild) }},
+		{"same guild", func(_ *Runtime, _, v *domain.Character) { v.GuildID = testInt64(fortressEnemyOwnGuild) }, siegeAllyRefused},
+		{"same union", func(_ *Runtime, _, v *domain.Character) { v.GuildID = testInt64(fortressEnemyAlliedGuild) }, siegeAllyRefused},
 		{"no war", func(rt *Runtime, _, _ *domain.Character) {
 			rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
-		}},
+		}, 0x3016},
 		{"outside the fortress", func(_ *Runtime, a, v *domain.Character) {
 			a.World.PackedInstance, v.World.PackedInstance = nil, nil
-		}},
+		}, 0x3016},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rt, now, a, v := fortressEnemyPair(t)
 			tc.setup(rt, a, v)
 			a.Level, v.Level = testInt64(fortressEnemyLowLevel), testInt64(playerCombatMinimumLevel)
-			if code := rt.playerAttackRefusal(testDivision, a, v, now, 0); code != 0x3016 {
-				t.Fatalf("level-1 attacker answered %#x, want 0x3016", code)
+			if code := rt.playerAttackRefusal(testDivision, a, v, now, 0); code != tc.direct {
+				t.Fatalf("level-1 attacker answered %#x, want %#x", code, tc.direct)
 			}
 			a.Level = testInt64(playerCombatMinimumLevel)
 			if code := rt.playerAttackRefusal(testDivision, a, v, now, playerAttackArea); code == 0 {

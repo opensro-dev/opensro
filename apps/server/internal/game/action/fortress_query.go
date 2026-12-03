@@ -41,6 +41,11 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 	if !ok || !npc.Services.Has(siege.InteractionService(request.Action)) || !rt.npcWithinHitRange(division, c, npc) {
 		return fortressRefusal(request.Action, fortressErrInvalid)
 	}
+	// The visible-service filter's re-check (fortress_services.go): a
+	// fortress service serves only the viewers it is offered to.
+	if !rt.fortressServiceRequestAdmitted(division, c, request) {
+		return fortressRefusal(request.Action, fortressErrInvalid)
+	}
 	if request.Action == siege.ActionStaffQuery || request.Action == siege.ActionStaffHire {
 		return rt.fortressStaffService(division, c, request)
 	}
@@ -60,7 +65,7 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 		return rt.fortressStructureUpgrade(division, c, request)
 	}
 	if request.Action == siege.ActionGate {
-		return rt.fortressGatePulley(division, npc, request)
+		return rt.fortressGatePulley(division, c, npc, request)
 	}
 	if request.Action >= siege.ActionSmithQuery && request.Action <= siege.ActionTrainerCollect {
 		return rt.fortressProductionService(division, c, request)

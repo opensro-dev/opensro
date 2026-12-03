@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/instance"
@@ -169,8 +170,8 @@ func TestGateWiringStopsPlayersAndMonsterPlans(t *testing.T) {
 	}
 
 	// The pulley is the production entry point; it writes the state word
-	// (2) the rule reads.
-	if out := rt.fortressGatePulley(testDivision, simulation.NpcDef{RefObjID: gateTestPulley},
+	// (2) the rule reads. Its role door answers the guild's commander.
+	if out := rt.fortressGatePulley(testDivision, gateMember(rt, c, domain.GuildFortressRoleCommander), simulation.NpcDef{RefObjID: gateTestPulley},
 		siege.Interaction{Action: siege.ActionGate, Fortress: janganFortressID(t, rt), Value16: 2}); len(out.Frames) == 0 {
 		t.Fatal("the pulley refused to open the gate")
 	}

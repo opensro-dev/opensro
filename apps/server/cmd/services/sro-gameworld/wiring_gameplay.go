@@ -605,6 +605,7 @@ func newGameplayPlane(
 	items.CanPickupOwnedDrop = parties.Registry().CanPickupOwnedDrop
 	guildInvites := guild.NewInviteRuntime(deps, presence)
 	guildInvites.Unions = unions
+	guildInvites.Wars = items.Fortresses
 	mentorInvites := mentor.NewInviteRuntime(deps, presence)
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
@@ -634,6 +635,9 @@ func newGameplayPlane(
 	siegeRuntime, err := siege.NewLane(siege.LaneConfig{
 		Division:   ownedShard.ID,
 		Fortresses: items.Fortresses,
+		Allied: func(holder, guildID int64) bool {
+			return unionAuthority.Allied(ownedShard.ID, holder, guildID)
+		},
 		GuildName: func(guildID int64) string {
 			guild, ok := deps.Guilds.GuildRecord(ownedShard.ID, guildID)
 			if !ok {
@@ -654,6 +658,7 @@ func newGameplayPlane(
 	items.FortressWindows = siegeRuntime.WarStart
 	items.FortressWarDates = siegeRuntime.WarDates
 	items.FortressList = siegeRuntime.FortressList
+	items.WarGuilds = siegeRuntime.WarGuilds
 
 	game := &gameplayPlane{
 		divisionID:    ownedShard.ID,

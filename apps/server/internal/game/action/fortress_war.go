@@ -21,6 +21,7 @@ package action
 import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -135,8 +136,8 @@ func (rt *Runtime) runFortressPhase(phase fortressPhase) {
 				keep = c.GuildID != nil && phase.endKeep[fortressID][*c.GuildID]
 			}
 			if keep {
-				if phase.mode == fortressPhaseBegin && rt.FortressList != nil && rt.PushCharacterFrames != nil {
-					rt.PushCharacterFrames(phase.division, c.Name, []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(record.GuildID)}})
+				if phase.mode == fortressPhaseBegin {
+					rt.pushFortressState(phase.division, c.Name, record, record.GuildID)
 				}
 				continue
 			}
@@ -146,6 +147,29 @@ func (rt *Runtime) runFortressPhase(phase fortressPhase) {
 			rt.Fortresses.ReleaseBattleRecords(phase.division, fortressID)
 		}
 	}
+}
+
+/*
+================
+pushFortressState
+
+The fortress state a resident of the holder's side hears when the set
+can have changed: the subtype-0 fortress list and the subtype-0x10
+registry of the defending side. The registry rides with the list at a
+war's beginning and at every capture (fortress_capture.go), because a
+client still holding the set from its login would rate the war's
+attackers as defenders. Either piece may be unwired in a fixture.
+================
+*/
+func (rt *Runtime) pushFortressState(division string, name string, record fortress.Record, listGuild int64) {
+	if rt.FortressList == nil || rt.PushCharacterFrames == nil {
+		return
+	}
+	frames := []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(listGuild)}}
+	if rt.WarGuilds != nil {
+		frames = append(frames, wire.Frame{Opcode: opFortressWarState, Payload: rt.WarGuilds(record)})
+	}
+	rt.PushCharacterFrames(division, name, frames)
 }
 
 /*
