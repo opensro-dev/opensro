@@ -2039,7 +2039,7 @@ export function createUi( ports: UiPorts ) {
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
-	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin } );
+	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin, images: v1696Resources.images } );
 	const resurrectionPrompt = createResurrectionPrompt();
 	const instancePrompt = createInstancePrompt();
 	/*
