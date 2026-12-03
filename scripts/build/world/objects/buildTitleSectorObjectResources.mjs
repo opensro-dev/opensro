@@ -20,10 +20,10 @@ import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { CPD_SIGNATURE, parseCompound } from "./compound.mjs";
 import { bindSceneryParticleBones, hasSceneryBoneEntries, loadScenerySkeleton } from "./sceneryBones.mjs";
-import { probeBlockTextureFile, publishBlockTextureFile } from "../assets/blockTextures.mjs";
-import { notedExists as exists } from "../io.mjs";
-import { dataAssetExists, dataGamePath, loadDataAsset } from "../../shared/jmxAssetIO.mjs";
-import { normalizeAssetPath, publicRoot, toGameRelative } from "../paths.mjs";
+import { probeBlockTextureBytes, publishBlockTextureFile } from "../assets/blockTextures.mjs";
+import { extractedGamePath } from "../../../lib/gameTree.mjs";
+import { dataAssetExists, dataGamePath, loadDataAsset, readDataAssetSync } from "../../shared/jmxAssetIO.mjs";
+import { normalizeAssetPath, publicRoot } from "../paths.mjs";
 import {
 	BSR_SIGNATURE,
 	parseJmxBmsStaticMesh,
@@ -60,7 +60,6 @@ buildTitleSectorObjectResources
 ================
 */
 export async function buildTitleSectorObjectResources( options ) {
-	const sourceExtractedRoot = options.extractedRoot;
 	const area = options.area;
 	const placementCounts = options.placementCountsByObjectId instanceof Map ?
 		options.placementCountsByObjectId :
@@ -158,7 +157,7 @@ export async function buildTitleSectorObjectResources( options ) {
 		if ( !blockFormats.has( textureSourcePath ) ) {
 			blockFormats.set(
 				textureSourcePath,
-				await probeBlockTextureFile( dataAssetPath( sourceExtractedRoot, textureSourcePath ) )
+				dataAssetExists( textureSourcePath ) ? probeBlockTextureBytes( readDataAssetSync( textureSourcePath ) ) : null
 			);
 		}
 		return blockFormats.get( textureSourcePath );
@@ -170,14 +169,10 @@ export async function buildTitleSectorObjectResources( options ) {
 	const sourcePresent = new Map();
 	const sourceThereFor = async ( textureSourcePath, blockFormat ) => {
 		if ( !sourcePresent.has( textureSourcePath ) ) {
-			const source = objectTextureSource( {
-				textureSourcePath,
-				blockFormat,
-				extractedRoot: sourceExtractedRoot
-			} );
+			const source = objectTextureSource( { textureSourcePath, blockFormat } );
 			sourcePresent.set(
 				textureSourcePath,
-				blockFormat ? await exists( source ) : await convertedImageExists( source )
+				blockFormat ? dataAssetExists( textureSourcePath ) : await convertedImageExists( source )
 			);
 		}
 		return sourcePresent.get( textureSourcePath );
@@ -291,7 +286,6 @@ export async function buildTitleSectorObjectResources( options ) {
 	const textures = await copyObjectMaterialTextures( {
 		area,
 		blockFormats,
-		extractedRoot: sourceExtractedRoot,
 		missing,
 		publishTextures: options.publishTextures !== false,
 		texturePaths: [ ...texturePathSet ].sort()
@@ -325,14 +319,14 @@ export async function buildTitleSectorObjectResources( options ) {
 ================
 objectTextureSource
 
-The file a material texture's image comes from: the licensed block source
-for a DXT texture, else the archive image's converted name
+The image a material texture comes from: the DDJ's game path for a DXT
+texture (published from the archive's blocks), else its converted name
 ("Data_extracted/<path>.png", textures/gameImages.mjs).
 ================
 */
-export function objectTextureSource( { textureSourcePath, blockFormat, extractedRoot } ) {
+export function objectTextureSource( { textureSourcePath, blockFormat } ) {
 	if ( blockFormat ) {
-		return dataAssetPath( extractedRoot, textureSourcePath );
+		return dataGamePath( textureSourcePath );
 	}
 	return `Data_extracted/${objectTextureImageRelativePath( textureSourcePath, ".png" )}`;
 }
@@ -355,7 +349,7 @@ export function objectTextureRecord( options ) {
 	const source = options.source ?? objectTextureSource( options );
 	return {
 		sourcePath: textureSourcePath,
-		imageSourcePath: blockFormat ? toGameRelative( source ) : source,
+		imageSourcePath: blockFormat ? extractedGamePath( source ) : source,
 		imagePublicPath: objectTexturePublicPath( area, textureSourcePath, blockFormat ? ".texture" : ".png" ),
 		...(blockFormat ? { blockFormat } : {})
 	};
@@ -365,14 +359,14 @@ export function objectTextureRecord( options ) {
 ================
 copyObjectMaterialTextures
 
-Publish each material texture: block sources (probeBlockTextureFile
+Publish each material texture: block sources (probeBlockTextureBytes
 admitted) as one content-addressed NTX1 encode of the authored DDJ, the
 rest as converted PNG copies. The PNG of a block source is NOT published -
 the .texture is the only shipped artifact for it.
 ================
 */
 async function copyObjectMaterialTextures( options ) {
-	const { area, blockFormats, extractedRoot, missing, publishTextures, texturePaths } = options;
+	const { area, blockFormats, missing, publishTextures, texturePaths } = options;
 	const copied = [];
 	const published = [];
 
@@ -380,8 +374,7 @@ async function copyObjectMaterialTextures( options ) {
 		const blockFormat = blockFormats.get( textureSourcePath ) ?? null;
 		const source = objectTextureSource( {
 			textureSourcePath,
-			blockFormat,
-			extractedRoot
+			blockFormat
 		} );
 		const record = objectTextureRecord( {
 			area,
@@ -453,18 +446,6 @@ objectTextureImageRelativePath
 */
 function objectTextureImageRelativePath( textureSourcePath, extension ) {
 	return normalizeAssetPath( textureSourcePath ).replace( /\.[^.]+$/, "" ) + extension;
-}
-
-/*
-================
-dataAssetPath
-
-A DDJ texture's file in the extracted tree: the block texture encoder
-opens its source on disk until native images read the archive (#5301).
-================
-*/
-function dataAssetPath( sourceExtractedRoot, sourcePath ) {
-	return path.join( sourceExtractedRoot, "Data_extracted", ...normalizeAssetPath( sourcePath ).split( "/" ) );
 }
 
 /*

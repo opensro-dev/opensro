@@ -39,8 +39,8 @@ import { writeStateJson } from "./stateFile.mjs";
 import { dataGamePath, readDataAssetSync } from "./jmxAssetIO.mjs";
 import { gameImagePngSync } from "../textures/gameImages.mjs";
 import { noteRead } from "../graph/reads.mjs";
-import { characterTextureRoot, dataExtractedRoot } from "../world/paths.mjs";
-import { listFiles } from "../../lib/fsUtils.mjs";
+import { characterTextureRoot } from "../world/paths.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
 import {
@@ -81,7 +81,10 @@ const LEDGER_PATH = buildStatePath( "native-character-texture-ledger.json" );
 const HASH_CACHE_PATH = buildStatePath( "native-character-texture-hash-cache.json" );
 // The validation rules live in this file, so its bytes void the ledger.
 // The sweep's outcomes for one source, counted for its report line.
-const SWEEP_OUTCOMES = [ "byStat", "byDigest", "validated", "missing", "plain", "duplicate" ];
+const SWEEP_OUTCOMES = [ "byDigest", "validated", "missing", "plain", "duplicate" ];
+// The character textures' archive, and the source suffix the sweep reads.
+const DATA_ARCHIVE = "Data";
+const DDJ_SUFFIX = ".ddj";
 const MODULE_DIGEST = createHash( "sha256" ).update( fs.readFileSync( fileURLToPath( import.meta.url ) ) ).digest(
 	"hex"
 );
@@ -437,23 +440,16 @@ digests seen and the cache folder.
 ================
 */
 export async function sweepSource( source, sweep ) {
-	const { hashCache, known, verdicts, seen } = sweep;
-	const sourceStat = await fs.promises.stat( source );
-	const knownDigest = hashCache.peekFileHash( source, sourceStat );
-	const byStat = knownDigest ? await heldVerdict( known[knownDigest], sweep ) : null;
-	if ( byStat ) {
-		verdicts[knownDigest] = byStat;
-		seen.add( knownDigest );
-		return "byStat";
-	}
-	const bytes = await fs.promises.readFile( source );
-	const digest = hashCache.noteFileBytes( source, sourceStat, bytes );
+	const { known, verdicts, seen, tree } = sweep;
+	// An archive entry's digest is cached by its pinned extent (gameTree.mjs).
+	const digest = await tree.digest( source );
 	const byDigest = await heldVerdict( known[digest], sweep );
 	if ( byDigest ) {
 		verdicts[digest] = byDigest;
 		seen.add( digest );
 		return "byDigest";
 	}
+	const bytes = Buffer.from( tree.read( source ) );
 	if ( !compressedSource( bytes ) ) {
 		verdicts[digest] = { plain: true };
 		return "plain";
@@ -522,13 +518,10 @@ export async function buildNativeCharacterTextures( options = {} ) {
 	await fs.promises.mkdir( cacheRoot, { recursive: true } );
 	const staging = await fs.promises.mkdtemp( path.join( cacheRoot, ".build-" ) );
 	try {
-		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot };
+		const tree = buildGameTree();
+		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot, tree };
 		const counts = Object.fromEntries( SWEEP_OUTCOMES.map( outcome => [ outcome, 0 ] ) );
-		// The mip generators open each DDJ on disk: the extracted Data tree
-		// until native images read the archive (#5301).
-		const sources = (await listFiles( dataExtractedRoot, { extensions: [ ".ddj" ] } )).filter( source =>
-			source.toLowerCase().endsWith( ".ddj" )
-		);
+		const sources = tree.files( DATA_ARCHIVE ).filter( gamePath => gamePath.toLowerCase().endsWith( DDJ_SUFFIX ) );
 		for ( const source of sources ) counts[await sweepSource( source, sweep )]++;
 		console.log( sweepReport( sources.length, counts, ledgerReason ) );
 		const entries = sweep.entries;
@@ -540,10 +533,15 @@ export async function buildNativeCharacterTextures( options = {} ) {
 		}
 		if ( !pending ) return;
 		const kind = pending.kind;
-		const jobs = pending.items.map( ( { source, bytes } ) => {
+		// The mip generators open each DDJ on disk: its bytes are laid in
+		// the job's own staging, named by the target they generate.
+		const jobs = [];
+		for ( const { bytes } of pending.items ) {
 			const target = cachePath( bytes, kind );
-			return { source, target: path.join( staging, path.basename( target ) ), published: target };
-		} );
+			const source = path.join( staging, path.basename( target ) + DDJ_SUFFIX );
+			await fs.promises.writeFile( source, bytes );
+			jobs.push( { source, target: path.join( staging, path.basename( target ) ), published: target } );
+		}
 		const manifest = path.join( staging, "jobs.json" );
 		await fs.promises.writeFile( manifest, JSON.stringify( jobs ) );
 		await runMipGenerator( kind, { manifest }, "native character texture mip generation" );

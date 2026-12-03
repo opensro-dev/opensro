@@ -23,13 +23,13 @@ the cache first.
 ===========================================================================
 */
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishBytesAtomically, publishFileFromTemp } from "../../shared/atomicPublish.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
-import { exists, resolveOnDiskPath } from "../io.mjs";
-import { noteRead } from "../../graph/reads.mjs";
+import { exists } from "../io.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
 import { generatedRoot } from "../paths.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
 import { runDeclaredPython } from "../../shared/declaredPython.mjs";
@@ -97,45 +97,6 @@ function blockFormatOfDdsHeader( dds ) {
 	return BLOCK_FOURCCS.get( dds.readUInt32LE( FOURCC_CODE_OFFSET ) ) ?? null;
 }
 
-// Probe results per source path: a build process reads each DDJ once.
-const probedFiles = new Map();
-
-/*
-================
-probeBlockTextureFile
-
-Read the on-disk shape ("JMXVDDJ " + DDS) and report the admitted block
-format, or null. Missing files return null (the caller owns that error).
-================
-*/
-export async function probeBlockTextureFile( absolutePath ) {
-	// Callers name the file by its folded data spelling; the probe opens
-	// the on-disk spelling so a case-sensitive file system finds it (#4468).
-	const source = await resolveOnDiskPath( absolutePath );
-	// Noted before the cache: a later tracked step probing it must see it too.
-	noteRead( source );
-	const cached = probedFiles.get( source );
-	if ( cached !== undefined ) return cached;
-	let format = null;
-	if ( await exists( source ) ) {
-		const handle = await open( source, "r" );
-		try {
-			const header = Buffer.alloc( DDS_HEADER_BYTES );
-			const { bytesRead } = await handle.read( header, 0, DDS_HEADER_BYTES, 0 );
-			// The slice guards below reject anything shorter than the fourCC
-			// field, so a short read is simply a non-block file.
-			if ( bytesRead >= FOURCC_CODE_OFFSET + 4 ) {
-				format = header.toString( "latin1", 0, 8 ) === "JMXVDDJ " ?
-					blockFormatOfDdsHeader( header.subarray( DDJ_HEADER_SIZE ) ) :
-					blockFormatOfDdsHeader( header );
-			}
-		} finally {
-			await handle.close();
-		}
-	}
-	probedFiles.set( source, format );
-	return format;
-}
 
 /*
 ================
@@ -303,29 +264,28 @@ source with its full chain is remapped in process; only one missing
 levels reaches the encoder and its cache.
 ================
 */
-export async function publishBlockTextureFile( source, target ) {
-	// The encoder opens the source itself: hand it the on-disk spelling (#4468).
-	const onDisk = await resolveOnDiskPath( source );
+export async function publishBlockTextureFile( gamePath, target ) {
+	const bytes = Buffer.from( buildGameTree().read( gamePath ) );
 	// A source with its whole mip chain needs no generator and no cache
 	// entry: remap it here, as the encoder would (#5029).
-	const bytes = await readFile( onDisk );
 	if ( authoredChainIsFull( bytes ) ) {
 		await publishContainer(
-			applyObjectTextureLevels( authoredBlockContainer( bytes, onDisk ), onDisk ),
-			onDisk,
+			applyObjectTextureLevels( authoredBlockContainer( bytes, gamePath ), gamePath ),
+			gamePath,
 			target
 		);
 		claimPublicFile( target );
 		return;
 	}
-	const result = await enqueueBlockTexture( { source: onDisk, target } );
+	const result = await enqueueBlockTexture( { source: gamePath, bytes, target } );
 	// A cache hit resolves without writing; the existing container is still this run's.
 	claimPublicFile( target );
 	return result;
 }
 
+// The suffix of an encoder source laid beside its staged target.
+const ENCODER_SOURCE_SUFFIX = ".source";
 const pendingJobs = [];
-const hashBySource = new Map();
 let drainTimer = null, encoderDigest = null;
 
 /*
@@ -463,7 +423,7 @@ async function drainPendingJobs() {
 		await prepareGeneration( generator );
 		for ( const entry of batch ) {
 			const { job } = entry;
-			const sourceHash = await hashFile( job.source );
+			const sourceHash = sha256Hex( job.bytes );
 			const cachedTexture = blockTextureCachePath( generator, sourceHash );
 			const key = cachedTexture;
 			let group = groups.get( key );
@@ -471,7 +431,8 @@ async function drainPendingJobs() {
 				group = {
 					cachedTexture,
 					staged: `${cachedTexture}.${randomUUID()}.tmp`,
-					manifestSource: job.source,
+					sourceBytes: job.bytes,
+					origin: job.source,
 					entries: []
 				};
 				groups.set( key, group );
@@ -482,7 +443,11 @@ async function drainPendingJobs() {
 		const stagedDestinations = new Map();
 		for ( const group of groups.values() ) {
 			if ( await exists( group.cachedTexture ) || (await adoptLooseEntry( group.cachedTexture )) ) continue;
-			manifest.push( { source: group.manifestSource, target: group.staged } );
+			// The encoder opens its source on disk: the archive bytes are
+			// laid beside the staged target and removed with the manifest.
+			const source = `${group.staged}${ENCODER_SOURCE_SUFFIX}`;
+			await writeFile( source, group.sourceBytes );
+			manifest.push( { source, target: group.staged, origin: group.origin } );
 			stagedDestinations.set( group.staged, group.cachedTexture );
 		}
 		if ( manifest.length ) {
@@ -491,20 +456,22 @@ async function drainPendingJobs() {
 				generator.slice( 0, GENERATION_NAME_HEX ),
 				`encode-jobs-${randomUUID()}.json`
 			);
-			await writeFile( manifestPath, JSON.stringify( manifest ), "utf8" );
+			const jobs = manifest.map( ( { source, target } ) => ({ source, target }) );
+			await writeFile( manifestPath, JSON.stringify( jobs ), "utf8" );
 			try {
-				// The encoder reads the manifest's sources, which this step hashed already.
+				// The sources are game reads already noted; the laid copies are scratch.
 				await runDeclaredPython( [ ENCODER_PATH, "-Manifest", manifestPath ], {
 					task: "Encode block textures to NTX1 containers",
 					context: [
 						"Sources are authored DXT power-of-two DDJ/DDS files; targets are staged cache temporaries."
 					]
-				}, { reads: manifest.map( item => item.source ) } );
+				}, { reads: [] } );
 			} finally {
 				await rm( manifestPath, { force: true } );
+				await Promise.all( manifest.map( item => rm( item.source, { force: true } ) ) );
 			}
 			for ( const item of manifest ) {
-				validateBlockContainer( await readFile( item.target ), item.source );
+				validateBlockContainer( await readFile( item.target ), item.origin );
 				await publishFileFromTemp( item.target, stagedDestinations.get( item.target ) );
 			}
 		}
@@ -517,21 +484,6 @@ async function drainPendingJobs() {
 	} catch ( error ) {
 		for ( const entry of batch ) entry.reject( error );
 	}
-}
-
-/*
-================
-hashFile
-
-Source files do not change during one build process: hash each once.
-================
-*/
-async function hashFile( source ) {
-	const memo = hashBySource.get( source );
-	if ( memo ) return memo;
-	const digest = sha256Hex( await readFile( source ) );
-	hashBySource.set( source, digest );
-	return digest;
 }
 
 /*

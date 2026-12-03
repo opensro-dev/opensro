@@ -23,7 +23,7 @@ family is a new row, never a new script.
 */
 import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { existsSync, readFileSync } from "node:fs";
-import { buildGameTree } from "../../lib/gameTree.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { imagePackGroup, isImageAsset } from "../assetPackOwnership.mjs";
@@ -77,7 +77,7 @@ import {
 	copyReferencedSkyImages,
 	resolveSkyTextures
 } from "../world/assets/copySkyImages.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
@@ -899,7 +899,7 @@ export const LOOSE_FAMILIES = {
 		defaultGroup: file => file.endsWith( ".wav" ) ? "game-audio" : undefined,
 		async produce() {
 			const flags = parseWeatherEvents(
-				await readFile( path.join( retailTextdataRoot, "skilleffect.txt" ), "utf16le" )
+				Buffer.from( buildGameTree().read( `${TEXTDATA_FOLDER}/skilleffect.txt` ) ).toString( "utf16le" )
 			);
 			const npcPath = publicFile( "/assets/npc/manifest.json" );
 			const npc = JSON.parse( await readFile( npcPath, "utf8" ) );

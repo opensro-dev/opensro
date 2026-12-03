@@ -51,7 +51,7 @@ from pathlib import Path
 from core import sro_pk2
 from core import pin_file
 from core import state_document
-from core.prepare_client_resources import log
+from core.build_env import log
 from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import EXTRACTED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
 from core import build_env

@@ -32,7 +32,7 @@ import { publishedFile, retireRawJson } from "../io.mjs";
 import { runGraph } from "../../graph/graph.mjs";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
 import { objectTextureSource } from "../objects/buildTitleSectorObjectResources.mjs";
-import { extractedRoot, modelReadRoots, publicRoot } from "../paths.mjs";
+import { modelReadRoots, publicRoot } from "../paths.mjs";
 import { publishBlockTextureFile } from "./blockTextures.mjs";
 import { buildDungeonResourceManifest, DUNGEON_RESOURCE_PUBLIC_PATH } from "./buildDungeonResources.mjs";
 import { buildDungeonWorlds } from "./buildDungeonWorlds.mjs";
@@ -45,7 +45,7 @@ const MODULE_FILE = fileURLToPath( import.meta.url );
 // texture sources in the extracted Data tree, which the encoder opens on
 // disk until native images (#5301), and the converted images. dungeoninfo,
 // DOF, BSR, BMS and BMT are game reads.
-const DUNGEON_READ_ROOTS = modelReadRoots( { data: extractedRoot } );
+const DUNGEON_READ_ROOTS = modelReadRoots();
 
 /*
 ================
@@ -148,8 +148,7 @@ async function publishTextureRecords( records, root ) {
 		const blockFormat = record.blockFormat ?? null;
 		const source = objectTextureSource( {
 			textureSourcePath: record.sourcePath,
-			blockFormat,
-			extractedRoot
+			blockFormat
 		} );
 		const target = path.join( root, relativePublic( record.imagePublicPath ) );
 		if ( blockFormat ) encodes.push( publishBlockTextureFile( source, target ) );

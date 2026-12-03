@@ -137,13 +137,13 @@ export const ASSET_TASKS = [
 	} ),
 	commandTask( {
 		name: "assets:prepare",
-		description: "Extract your v1.150 client (PK2 archives and music) into extracted/",
+		description: "Convert your v1.150 client's music (Music.pk2 OGG) to MP3 for the build",
 		kind: "assets",
 		ci: false,
 		requires: [ "client-install" ],
 		timeoutClass: "long",
 		command: "python",
-		args: [ "-B", "scripts/core/prepare_client_resources.py" ]
+		args: [ "-B", "scripts/core/prepare_client_music.py" ]
 	} ),
 	commandTask( {
 		name: "assets:doctor",
