@@ -78,6 +78,7 @@ from core import action_deadline
 from core import child_outputs
 from variant import variant_code
 from core import published_ids
+from core import digest_cache
 from variant.variant_code import code_key, code_location, code_path, frozen_functions, is_installed_code
 from variant.variant_journal import (
 	EMPTY_STATE, JOURNAL_FIELD, JOURNAL_FORMAT, JOURNAL_VERSION, PIN_PART, REACH_KEYING, STATE_PART,
@@ -293,6 +294,15 @@ class Runner:
 		# root): the folders finish's settle redoes (variant_settle.py).
 		self.touched: set[str] = set()
 		self._root_fingerprints: dict[str, str] = {}
+		# The sha256 of each source file the keys read, kept beside the
+		# journal by (size, mtime) (digest_cache.py, the stamp's own
+		# record): an unchanged file keys unread. Without it every step's
+		# key re-read what earlier steps had hashed, 61 of explain's 124 s
+		# on the release staging (#5204 item 12). Saved with the journal.
+		self._source_digests = digest_cache.DigestCache(variant_stamp.source_digests_path(self.variant))
+		# Set while explain judges the steps: it reports, it never writes
+		# (a dry run on a staging another build owns, #5204 item 12).
+		self.explaining = False
 		self._code_keys: dict[tuple[str, ...], str] = {}
 		# The action budget (build_progress.Budget), the step to stop
 		# after (--step) and the step to profile (--profile-phase); the
@@ -488,7 +498,7 @@ class Runner:
 		if key not in self._root_fingerprints:
 			arguments = self.located or {}
 			self._root_fingerprints[key] = variant_stamp.source_fingerprint(
-				root, arguments.get("native"), arguments.get("imported"))
+				root, arguments.get("native"), arguments.get("imported"), self._source_digests)
 		return self._root_fingerprints[key]
 
 	# ================
@@ -530,7 +540,7 @@ class Runner:
 				key: self.closure_code_key(key, record, closure)
 				for key, record, closure in zip(keys, records, closures)
 			})
-		if len(variant_code.CONTENT_DIGESTS) != parsed:
+		if len(variant_code.CONTENT_DIGESTS) != parsed and not self.explaining:
 			# Kept at once, not at the first checkpoint: a start stopped at its
 			# budget parsed the same files again on every try and never got
 			# further (#4337).
@@ -588,7 +598,7 @@ class Runner:
 			digest.update(f"root\0{label}\0{self.root_fingerprint(located)}\n".encode("utf-8"))
 		for path in sorted(recorded.get("files", {})):
 			target = Path(path)
-			key = variant_stamp.file_key(target, True) if target.is_file() else GONE
+			key = variant_stamp.file_key(target, True, None, self._source_digests) if target.is_file() else GONE
 			digest.update(f"file\0{path}\0{key}\n".encode("utf-8"))
 		return digest.hexdigest()
 
@@ -734,6 +744,7 @@ class Runner:
 			return [(step["name"], "no usable journal: every step runs") for step in self.steps]
 		lines = []
 		state, tree = EMPTY_STATE, variant_tree_reads.TreeView()
+		self.explaining = True
 		self.key_journal_code()
 		for step, entry in zip(self.steps[:self.matched], self.journal):
 			lines.append((step["name"], self.placed_verdict(step, entry, state, tree)))
@@ -1199,6 +1210,7 @@ class Runner:
 		"""The digests kept between builds, then the journal of the steps settled so far."""
 		variant_blobs.save_digests(self.variant)
 		variant_code.save_content_digests(variant_stamp.code_digests_path(self.variant))
+		self._source_digests.save()
 		body = {"arguments": self.arguments, "steps": self.records}
 		if partial:
 			body["partial"] = True

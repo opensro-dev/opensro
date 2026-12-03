@@ -643,6 +643,37 @@ class VariantSteps(unittest.TestCase):
 				sys.modules.pop(name, None)
 
 	# ================
+	# test_explain_writes_nothing
+	#
+	# explain is a dry run another build's staging can be asked for
+	# (#5204 item 12): judging a step whose code changed parses fresh code
+	# digests, and none of them, nor any other file, may be written.
+	# ================
+	def test_explain_writes_nothing(self):
+		repo = Path(self.temp.name) / "repo"
+		scripts = self.write_repository(repo)
+		stepmod = self.load_module(scripts, "stepmod")
+
+		def tree():
+			return {
+				str(path.relative_to(self.variant)): path.read_bytes()
+				for path in sorted(self.variant.rglob("*")) if path.is_file()
+			}
+
+		try:
+			run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=repo)
+			(scripts / "helper.py").write_text("def used():\n\treturn 4\n", encoding="utf-8")
+			before = tree()
+			runner = variant_steps.Runner(self.variant, (), repository_root=repo)
+			runner.register("step", stepmod.run, (self.variant,))
+			runner.load({"variant": str(self.variant)})
+			self.assertEqual(runner.explain(), [("step", "stale: code")])
+			self.assertEqual(tree(), before)
+		finally:
+			for name in ("stepmod", "helper", "rarely"):
+				sys.modules.pop(name, None)
+
+	# ================
 	# test_explain_names_the_part_that_moved
 	#
 	# The seconds-long smoke for a code change: no build, the journal
