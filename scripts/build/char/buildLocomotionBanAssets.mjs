@@ -49,20 +49,16 @@ import {
 	SKILL_EFFECT_ANIMATION_NAME_ID_ROWS
 } from "./native/skillEffectAnimationRegistry.ts";
 import { resolveRoster } from "./resolveCharRoster.mjs";
-import { dataAssetPathOnDisk, loadDataAsset } from "../shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { splitTextDataRow } from "../shared/textDataIo.mjs";
-import {
-	clientV150ResinfoRoot,
-	extractedRoot,
-	normalizeAssetPath,
-	publicRoot,
-	retailTextdataRoot
-} from "../world/paths.mjs";
+import { buildGameTree, RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { extractedRoot, normalizeAssetPath, publicRoot } from "../world/paths.mjs";
 
 const animPublicRoot = path.join( publicRoot, "assets", "anim" );
-const textdataDir = retailTextdataRoot;
-const skillEffectPath = path.join( textdataDir, "skilleffect.txt" );
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const AVATAR_ITEM_DATA_GAME_PATH = `${RESINFO_FOLDER}/avataritemdata.txt`;
 
 /*
 ================
@@ -77,7 +73,7 @@ function collectRequiredSkillMotionIdsBySetName() {
 		...LATER_SKILL_EFFECT_ANIMATION_ID_BY_NAME
 	] );
 	const requiredSkillMotionIdsBySetName = new Map();
-	for ( const row of parseSkillAniSet( skillEffectPath ).values() ) {
+	for ( const row of parseSkillAniSet( SKILL_EFFECT_GAME_PATH ).values() ) {
 		const setName = row.aniGroup.toLowerCase();
 		let required = requiredSkillMotionIdsBySetName.get( setName );
 		if ( !required ) {
@@ -116,8 +112,8 @@ function collectRequiredSkillMotionIdsBySetName() {
 parseCharacterSoundProfiles
 ================
 */
-function parseCharacterSoundProfiles( filePath ) {
-	const text = fs.readFileSync( filePath, "utf16le" ).replace( /^\uFEFF/, "" );
+function parseCharacterSoundProfiles( gamePath ) {
+	const text = buildGameTree().read( gamePath ).toString( "utf16le" ).replace( /^\uFEFF/, "" );
 	const profiles = new Map();
 	let inCharacterInfo = false;
 	for ( const line of text.split( /\r?\n/ ) ) {
@@ -145,11 +141,10 @@ async function publishClip( gamePath, publishedByPath ) {
 	const existing = publishedByPath.get( normalized );
 	if ( existing ) return existing;
 
-	const sourcePath = dataAssetPathOnDisk( gamePath );
 	const buffer = await loadDataAsset( gamePath );
 	// Validate the raw payload with the proven parser before publishing; the
 	// browser-side WIP loader will re-parse the same bytes for real.
-	const ban = parseBan( buffer, sourcePath );
+	const ban = parseBan( buffer, gamePath );
 
 	const destPath = path.join( animPublicRoot, ...normalized.split( "/" ) );
 	writeIntoPublicTreeSync( destPath, buffer );
@@ -175,12 +170,12 @@ buildLocomotionBanAssets
 export async function buildLocomotionBanAssets() {
 	const requiredSkillMotionIdsBySetName = collectRequiredSkillMotionIdsBySetName();
 	const avatarOverrides = loadAvatarVisualOverrides(
-		path.join( clientV150ResinfoRoot, "avataritemdata.txt" ),
-		loadEquipmentRecords( retailTextdataRoot )
+		AVATAR_ITEM_DATA_GAME_PATH,
+		loadEquipmentRecords()
 	);
-	const { resolved, missing } = resolveRoster( textdataDir );
+	const { resolved, missing } = resolveRoster();
 	if ( missing.length ) throw new Error( `[anim] unresolved codenames: ${missing.join( ", " )}` );
-	const soundProfileByModel = parseCharacterSoundProfiles( skillEffectPath );
+	const soundProfileByModel = parseCharacterSoundProfiles( SKILL_EFFECT_GAME_PATH );
 
 	const publishedByPath = new Map();
 	const models = {};
@@ -245,7 +240,7 @@ export async function buildLocomotionBanAssets() {
 		const soundProfileName = soundProfileByModel.get( model.codename );
 		if ( !soundProfileName ) {
 			throw new Error(
-				`[anim] ${model.codename}: no characterInfo.ResourceTypeName in ${skillEffectPath}`
+				`[anim] ${model.codename}: no characterInfo.ResourceTypeName in ${SKILL_EFFECT_GAME_PATH}`
 			);
 		}
 		const entry = { soundProfileName };

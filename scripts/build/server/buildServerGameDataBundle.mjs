@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { withGeneratedAssetsLock } from "../../lib/rebuildLock.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { VARIANT_MANIFEST, contentImportsIn } from "../../lib/expandedBuild.mjs";
 import {
@@ -190,7 +191,7 @@ export async function projectServerTree( bundleRoot, options, timed ) {
 	const worldPublicRoot = path.resolve( options.worldPublicRoot ?? WORLD_PUBLIC_ROOT );
 	await timed( "textdata", () => copyTextdataProjection( bundleRoot, textdataRoot ) );
 	await timed( "overlays", () => buildOverlayProjections( bundleRoot, textdataRoot, options ) );
-	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot, textdataRoot ) );
+	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot ) );
 	await timed( "areas", () => buildAreaProjection( bundleRoot, worldPublicRoot ) );
 	const regionsById = await timed( "movement", () => buildMovementProjection( bundleRoot, worldPublicRoot ) );
 	await timed( "populationCoherence", () => assertPopulationMovementCoherence( bundleRoot, regionsById ) );
@@ -287,8 +288,8 @@ browser roster: GLB paths, dress meshes, and weapon meshes are client-owned
 presentation, while refObjId/codename identity is shared game authority.
 ================
 */
-export async function buildCharacterAuthorityProjection( bundleRoot, textdataRoot ) {
-	const rows = loadCharacterDataRows( textdataRoot, {
+export async function buildCharacterAuthorityProjection( bundleRoot ) {
+	const rows = loadCharacterDataRows( TEXTDATA_FOLDER, {
 		codenamePattern: /^CHAR_(?:CH|EU)_(?:MAN|WOMAN)_/
 	} );
 	const models = [];

@@ -12,8 +12,7 @@ and column 5 lands at +0x28 for CICharactor_Action_KnockdownDie's death model sw
 ===========================================================================
 */
 
-import fs from "node:fs";
-import path from "node:path";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { normalizeAssetPath } from "./assetPaths.mjs";
 import { splitTextDataRow } from "./textDataIo.mjs";
 
@@ -105,11 +104,12 @@ Parse #section characterInfo from skilleffect.txt into a Map<codename, record>,
 expanding NNN~NNN families and rejecting duplicate codenames.
 ================
 */
-export function loadCharacterInfo( textdataDir ) {
+export function loadCharacterInfo( folder = TEXTDATA_FOLDER ) {
 	const records = new Map();
 	const sourceLines = new Map();
-	const text = fs
-		.readFileSync( path.join( textdataDir, "skilleffect.txt" ), "utf16le" )
+	const text = buildGameTree()
+		.read( `${folder}/skilleffect.txt` )
+		.toString( "utf16le" )
 		.replace( /^\uFEFF/, "" );
 	let inCharacterInfo = false;
 	for ( const [lineIndex, line] of text.split( /\r?\n/ ).entries() ) {

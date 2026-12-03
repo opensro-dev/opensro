@@ -89,19 +89,24 @@ import { expandCharacterInfoCodenames, resolveCharacterInfoRows } from "../share
 //                            appearance references: the character owner.
 // One 15 MB file used to be parsed by all three owners at login.
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { readTextDataLinesSync, readTextDataRowsSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import {
+	gameTextDataExists,
+	readGameTextDataLines,
+	readGameTextDataRows,
+	splitTextDataRow
+} from "../shared/textDataIo.mjs";
 import { readSkillEffectSourceText } from "../char/parseSkillEffect.mjs";
 import { loadQinShiTombSkillRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
-import { gameRoot, publicRoot, retailTextdataRoot, serverSourceRoot } from "../world/paths.mjs";
+import { publicRoot, serverSourceRoot } from "../world/paths.mjs";
 import { tooltipAppearanceReferences } from "../../../apps/client-next/src/engine/foundation/ui/skill-tooltip-catalog.ts";
 
-const textdataRoot = retailTextdataRoot;
-const manifestPath = path.join( textdataRoot, "skilldata.txt" );
-const skillEffectPath = path.join( textdataRoot, "skilleffect.txt" );
+// Game paths of the native skill sources, read in place (#5294).
+const SKILLDATA_MANIFEST_GAME_PATH = `${TEXTDATA_FOLDER}/skilldata.txt`;
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 
 // The projected source columns, in shipped order (see the contract above).
 const PROJECTED_COLUMNS = [
@@ -170,12 +175,12 @@ function parseCharacterInfoOffset( value, codename ) {
  * context per character codename. Keep the projection beside skillData so
  * the app can publish it before any world-entry packet binds CICharactor+710.
  */
-export function loadCharacterActionEffectRows( sourcePath = skillEffectPath ) {
-	if ( !fs.existsSync( sourcePath ) ) return [];
+export function loadCharacterActionEffectRows( gamePath = SKILL_EFFECT_GAME_PATH ) {
+	if ( !gameTextDataExists( gamePath ) ) return [];
 
 	const rows = new Map();
 	let inCharacterInfo = false;
-	for ( const line of readSkillEffectSourceText( sourcePath ).split( /\r?\n/ ) ) {
+	for ( const line of readSkillEffectSourceText( gamePath ).split( /\r?\n/ ) ) {
 		if ( line.startsWith( "#section" ) ) {
 			inCharacterInfo = /^#section\s+characterInfo\b/i.test( line );
 			continue;
@@ -218,14 +223,14 @@ export function loadCharacterActionEffectRows( sourcePath = skillEffectPath ) {
 loadEffectAppearanceStores
 ================
 */
-export function loadEffectAppearanceStores( root = textdataRoot ) {
+export function loadEffectAppearanceStores( folder = TEXTDATA_FOLDER ) {
 	const byId = new Map(
-		[ ...loadCharacterDataRows( root, { codenamePattern: /.*/, qinshiTombOverlay: true } ).values() ].map(
+		[ ...loadCharacterDataRows( folder, { codenamePattern: /.*/, qinshiTombOverlay: true } ).values() ].map(
 			row => [ Number( row[1] ), row ]
 		)
 	);
 	const stores = [ [], [] ];
-	for ( const line of readTextDataLinesSync( path.join( root, "usableresobjiddata.txt" ) ) ) {
+	for ( const line of readGameTextDataLines( `${folder}/usableresobjiddata.txt` ) ) {
 		const cols = splitTextDataRow( line );
 		if ( !Number( cols[0] ) ) continue;
 		const id = Number( cols[1] ), row = byId.get( id );
@@ -239,20 +244,22 @@ buildSkillDataAsset
 ================
 */
 export async function buildSkillDataAsset() {
-	if ( !fs.existsSync( manifestPath ) || !fs.existsSync( skillEffectPath ) ) {
-		console.warn( `[skilldata] source missing (${manifestPath} / ${skillEffectPath}) - skipping` );
+	if ( !gameTextDataExists( SKILLDATA_MANIFEST_GAME_PATH ) || !gameTextDataExists( SKILL_EFFECT_GAME_PATH ) ) {
+		console.warn(
+			`[skilldata] source missing (${SKILLDATA_MANIFEST_GAME_PATH} / ${SKILL_EFFECT_GAME_PATH}) - skipping`
+		);
 		return { written: false, rows: 0 };
 	}
 
 	// The manifest lists the shard files exactly like the native enc-kind-1
 	// loader consumes them (SkillData_5000.txt ... SkillData_35000.txt).
-	const shardPaths = readTextDataLinesSync( manifestPath )
-		.map( ( name ) => path.join( textdataRoot, name.trim().toLowerCase() ) )
-		.filter( ( shardPath ) => fs.existsSync( shardPath ) );
+	const shardPaths = readGameTextDataLines( SKILLDATA_MANIFEST_GAME_PATH )
+		.map( ( name ) => `${TEXTDATA_FOLDER}/${name.trim().toLowerCase()}` )
+		.filter( ( shardPath ) => gameTextDataExists( shardPath ) );
 
 	const sourceRows = [];
 	for ( const shardPath of shardPaths ) {
-		for ( const cols of readTextDataRowsSync( shardPath ) ) {
+		for ( const cols of readGameTextDataRows( shardPath ) ) {
 			// The table loader keeps Service==1 rows; short rows would underrun the
 			// native 117-token parse.
 			if ( cols.length < MIN_COLUMN_COUNT || cols[0].trim() !== "1" ) {
@@ -296,7 +303,7 @@ export async function buildSkillDataAsset() {
 	const skillAudioRows = [ ...audioRowsBySkillId.values() ];
 	const characterActionEffectRows = resolveCharacterInfoRows(
 		loadCharacterActionEffectRows(),
-		loadCharacterDataRows( textdataRoot, { codenamePattern: /.*/, qinshiTombOverlay: true } )
+		loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /.*/, qinshiTombOverlay: true } )
 	);
 
 	// Native owns one complete data_cec870+0x16c table. Keep every service row
@@ -304,11 +311,12 @@ export async function buildSkillDataAsset() {
 	// in SkillPane_BuildSlotTable, not at the data lifecycle boundary.
 	const rows = sourceRows.map( ( cols ) => PROJECTED_COLUMNS.map( ( index ) => cols[index] ).join( "\t" ) );
 
+	// Provenance is the game path each table was read from in place (#5294).
 	const sourcePaths = [
-		manifestPath,
+		SKILLDATA_MANIFEST_GAME_PATH,
 		...shardPaths,
-		skillEffectPath
-	].map( ( sourcePath ) => path.relative( gameRoot, sourcePath ).replaceAll( "\\", "/" ) );
+		SKILL_EFFECT_GAME_PATH
+	];
 	// The tomb overlay is the server checkout's, not the game root's: named
 	// from the checkout, or a game root on another drive (a release staging)
 	// would publish this PC's absolute path, which build:beta refuses.
@@ -345,7 +353,7 @@ export async function buildSkillDataAsset() {
 		characterActionEffectRows,
 		// CRefObjCommon_ParseTextRow 808AD0: field +110 is column 50.
 		characterShadowSizes: [
-			...loadCharacterDataRows( textdataRoot, { codenamePattern: /.*/, qinshiTombOverlay: true } ).values()
+			...loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /.*/, qinshiTombOverlay: true } ).values()
 		].filter(
 			row => Number( row[0] ) === 1
 		).map( row => [ Number( row[1] ), Number( row[50] ) ] ),

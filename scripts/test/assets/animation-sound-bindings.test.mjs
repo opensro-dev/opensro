@@ -13,7 +13,7 @@ import { attachedMotionMetadata, pickAttachedMotionClips } from "../../build/cha
 import { parseCharacterBsr } from "../../build/char/formats.mjs";
 import { resolveRoster } from "../../build/char/resolveCharRoster.mjs";
 import { loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
-import { retailTextdataRoot } from "../../build/world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 
 /*
 ================
@@ -116,7 +116,7 @@ test("whole binding stays exact across variants and retains existing variant sel
 });
 
 test("licensed Exorcist staff inherits 289/619 while exact onehand staff and cart remain authored", async () => {
-	const roster = resolveRoster( retailTextdataRoot, [ "CHAR_EU_MAN_EXORCIST" ] );
+	const roster = resolveRoster( TEXTDATA_FOLDER, [ "CHAR_EU_MAN_EXORCIST" ] );
 	assert.deepEqual( roster.missing, [] );
 	assert.equal( roster.resolved.length, 1 );
 	const model = roster.resolved[0];
