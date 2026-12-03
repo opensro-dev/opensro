@@ -20,6 +20,7 @@ from unittest.mock import patch
 from cap110 import cap110_items as items
 from cap110 import cap110_item_import as importer
 from core import game_tree
+from vsro import import_vsro_alexandria as stage1
 import pk2_fixture
 
 
@@ -61,7 +62,7 @@ def utf16(rows):
 def archive_bytes(files):
 	"""A later Media.pk2: a name under resinfo/ is a resinfo table, the rest are textdata tables."""
 	return pk2_fixture.archive_bytes({
-		name if name.startswith("resinfo/") else f"server_dep/silkroad/textdata/{name}": raw for name, raw in files.items()
+		name if name.startswith("resinfo/") else stage1.TEXTDATA + name: raw for name, raw in files.items()
 	})
 
 

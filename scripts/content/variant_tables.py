@@ -16,6 +16,8 @@ no import's rows: the take-out edits leave it alone.
 
 ===========================================================================
 """
+import functools
+
 from content import alexandria_npcs as characters
 from content import later_tables
 from core import game_tree
@@ -33,6 +35,18 @@ CELL = "\t"
 
 
 # ================
+# read_native_table
+#
+# One native textdata table's bytes through the variant's native tree,
+# recording its digest in native_hashes.
+# ================
+def read_native_table(variant, native_hashes, name):
+	raw = variant.native.read(text_path(name))
+	native_hashes[name] = sro_pk2.digest(raw)
+	return raw
+
+
+# ================
 # native_tables
 #
 # The native client's textdata as later_tables reads it, and its reader,
@@ -40,15 +54,7 @@ CELL = "\t"
 # import's marker names the native bytes it merged into.
 # ================
 def native_tables(variant, native_hashes):
-
-	# ================
-	# read_native
-	# ================
-	def read_native(name):
-		raw = variant.native.read(text_path(name))
-		native_hashes[name] = sro_pk2.digest(raw)
-		return raw
-
+	read_native = functools.partial(read_native_table, variant, native_hashes)
 	return later_tables.Archive(read_native, lambda name: variant.native.exists(text_path(name)), TEXT_FOLDER), read_native
 
 
