@@ -32,7 +32,7 @@ from pathlib import Path
 
 from core import published_ids
 from variant import variant_blobs
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from variant import variant_codec
 from variant import variant_settle
 from variant import variant_journal

@@ -110,7 +110,7 @@ from content import arabia_quest_tables
 from content import later_tables
 from content.arabia_gates import building_model_seeds, prepare_gates
 from content.arabia_people import SPEECH_ENGLISH, later_speech_texts, npc_placements, speech_english
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from content.skytemple_import import (
 	copy_resource_closure,
 	copy_sector_navmesh,

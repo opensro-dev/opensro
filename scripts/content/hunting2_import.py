@@ -59,7 +59,7 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
 from content import later_world_import
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core import shard_switch
 from content import later_tables
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap

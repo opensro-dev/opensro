@@ -157,9 +157,8 @@ def verify_pinned_archive(client: PinnedClient, root, name: str, pins) -> Path:
 		return path
 	if not path.is_file():
 		raise SystemExit(f"{path} not found; {client.where}")
-	# Imported here: prepare_client_resources loads the pk2 reader and its
-	# cipher, which a caller of read_pin_field alone must not need.
-	from core.prepare_client_resources import file_digest
+	# Imported here: a caller of read_pin_field alone needs no writer.
+	from core.atomic_write import file_digest
 	actual = file_digest(path)
 	if actual != expected:
 		raise SystemExit(

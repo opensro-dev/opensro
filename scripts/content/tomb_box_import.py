@@ -41,7 +41,7 @@ from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import later_world_import
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core import build_env
 
 FLAG = "SRO_TOMB_TREASURE_BOXES"

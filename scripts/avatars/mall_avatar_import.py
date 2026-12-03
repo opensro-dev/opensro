@@ -59,7 +59,7 @@ from content.mall_tables import (  # noqa: F401  (re-exported: the tests and cal
 	MALL_PRICE_AMOUNT, MALL_SLOTS, MALL_TABLES, NATIVE_SOURCE, PACKAGE_FLAG_COLUMN, SILK_CURRENCY,
 	LaterPackage, copy_later_package, in_packages, strip_mall, without_packages,
 )
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
 from core import build_env
 

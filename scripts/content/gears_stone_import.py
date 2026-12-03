@@ -46,7 +46,7 @@ from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 from core import pin_file

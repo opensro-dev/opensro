@@ -21,7 +21,7 @@ from content import later_tables
 from core import published_ids
 from core import shard_switch
 from core import skilldata_enc as skill_tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 
 # ================

@@ -102,7 +102,7 @@ from content import later_world_import
 from core import published_ids
 from content import roc_rewards
 from content import later_tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core import build_env
 from core.sro_paths import SCRIPTS_DATA
 

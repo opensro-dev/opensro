@@ -26,7 +26,7 @@ import os
 from pathlib import Path
 
 from core import state_document
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 
 CACHE_FORMAT = "sro-digest-cache"
 CACHE_VERSION = 1

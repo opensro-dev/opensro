@@ -42,7 +42,7 @@ from vsro import import_vsro_alexandria as stage1
 from content import later_tables
 from core import prepare_client_resources as prepare
 from core import sro_pk2
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 # regioninfo.txt: the area header kinds and the row coverage words.
 AREA_KINDS = ("#TOWN", "#FIELD")

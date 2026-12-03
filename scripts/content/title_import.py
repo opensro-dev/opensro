@@ -50,7 +50,7 @@ from content import later_tables
 from core import sro_pk2
 from vsro.import_vsro_alexandria import records
 from vsro.v1696_media import verify_media
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import MAIN_CHECKOUT_ROOT
 from core import build_env
 

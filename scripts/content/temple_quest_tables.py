@@ -80,7 +80,7 @@ from content import god_import
 from content import later_items_import
 from content import later_tables
 from content import temple_talisman_import as temple
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 
 MARKER = ".opensro-temple-quest-tables.json"
 TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA

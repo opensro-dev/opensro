@@ -65,7 +65,7 @@ from pathlib import Path
 from core import state_document
 from core import tree_scan
 from vsro.import_vsro_optional_teleport import OUTPUT_FOLDER as OPTIONAL_TELEPORT_FOLDER
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 from core.sro_paths import tree_state_root
 
 LEDGER_FORMAT = "sro-variant-content"

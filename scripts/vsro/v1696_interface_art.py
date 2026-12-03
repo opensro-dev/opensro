@@ -29,7 +29,7 @@ import hashlib
 import json
 
 from core.convert_images import save_image_payload
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT, build_state_path
 from vsro.import_vsro_tomb_minimap import ddj_payload
 from vsro.v1696_media import publish_if_changed

@@ -63,7 +63,7 @@ from content import later_world_import
 from content import later_world_population
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
 from core import build_env
 

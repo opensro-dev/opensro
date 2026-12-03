@@ -26,7 +26,7 @@ import os
 import sys
 from pathlib import Path
 
-from core import prepare_client_resources
+from core import atomic_write
 from core import published_ids
 from variant import variant_blobs
 from variant import variant_settle
@@ -231,7 +231,7 @@ def start_recording(log: CodeLog, reads: set, tree, variant_root) -> None:
 	log.start()
 	content = None if variant_root is None else Path(variant_root) / variant_settle.CONTENT_ROOT
 	_recording.update({"reads": reads, "tree": tree, "writes": variant_snapshot.WriteLog(content)})
-	_recording["store"] = prepare_client_resources.use_content_store(content_store(variant_root))
+	_recording["store"] = atomic_write.use_content_store(content_store(variant_root))
 	builtins.__import__ = log.recording_import
 	if tree is not None:
 		tree.start()
@@ -251,7 +251,7 @@ def stop_recording(log: CodeLog, tree) -> None:
 	if tree is not None:
 		tree.stop()
 	builtins.__import__ = log.original_import
-	prepare_client_resources.use_content_store(_recording["store"])
+	atomic_write.use_content_store(_recording["store"])
 	_last_run["writes"] = _recording["writes"]
 	_recording.update({"reads": None, "tree": None, "writes": None, "store": None})
 	_last_run["writes"].close()
