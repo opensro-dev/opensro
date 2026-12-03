@@ -64,6 +64,8 @@ export const V1696_WINDOW_LAYOUTS = [
 export const V1696_WINDOW_RES_UI = [
 	"stallnetwork",
 	"nifstallnetworkmsgbox",
+	// Port-only, not native (v1.696 interface, #5118): summon party layout.
+	"nifsummonpartyuserwnd",
 	// Port-only, not native (v1.696 interface, #5118): the later party move window.
 	"ui_return"
 ] as const;
