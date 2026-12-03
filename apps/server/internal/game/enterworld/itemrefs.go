@@ -25,6 +25,11 @@ import (
 
 const itemCooldownGroupMask = 0xff
 
+// fortressRoleMaskColumn is Param5 (column 118 + 2*4), the fortress role
+// mask the server's siege-weapon equip and skill checks AND with the
+// member's role; 35 in every v1.150 hammer/axe row, column 124 is -1.
+const fortressRoleMaskColumn = 126
+
 /*
 ==================
 TextdataItems
@@ -695,8 +700,8 @@ func buildItemRef(fields []string, names map[string]string) *ItemRef {
 	if len(fields) > 124 {
 		ref.RecoveryMPPercent, _ = textdataFloat(fields[124])
 	}
-	if len(fields) > 124 {
-		if v, ok := textdataInt(fields[124]); ok {
+	if len(fields) > fortressRoleMaskColumn {
+		if v, ok := textdataInt(fields[fortressRoleMaskColumn]); ok {
 			ref.FortressRoleMask = v
 		}
 	}

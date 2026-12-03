@@ -3,6 +3,7 @@ package action
 import (
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -97,12 +98,12 @@ func requirementTestItems() staticItemSource {
 			Country: 1, ReqQuadTypes: [4]int64{514, 516, 517, 518}, ReqQuadValues: [4]int64{60, 60, 60, 60}, RequiredSex: 1,
 		},
 		// The fortress siege hammer shape (TID 3.1.6.16, the client's 5504C0
-		// family): role mask -1 = any fortress-guild role, like all 14
-		// shipped rows.
+		// family): role mask 0x23 (commander, deputy, engineer), like all
+		// 14 shipped rows.
 		"ITEM_FORT_FORTRESS_HAMMER_06": {
 			RefObjID: 19227, Codename: "ITEM_FORT_FORTRESS_HAMMER_06", TypeIDs: [4]int64{3, 1, 6, 16},
 			Country: 3, ReqQuadTypes: trivialTypes, ReqQuadValues: trivialValues, RequiredSex: 2,
-			FortressRoleMask: -1,
+			FortressRoleMask: 0x23,
 		},
 	}
 	for _, ref := range items {
@@ -613,54 +614,47 @@ func TestEquipRingSecondHandRunsRequirementGates(t *testing.T) {
 	})
 }
 
-// The fortress-guild gate (client 789C60 bit 0x400 @0x00789fd7) is
-// SOFT: a character with NO fortress-guild member record passes
-// (client @0x0078a02e) - the retail posture for everyone outside a fortress
-// guild, and this server's permanent posture until a fortress membership
-// model exists. The refusal fires only when a member record exists and
-// its role byte shares no bit with the item's mask.
-func TestEquipFortressWeaponSoftGate(t *testing.T) {
+/*
+================
+TestEquipFortressWeaponRoleGate
+
+The v1.188 server's siege-weapon equip (#5325): no guild, no member
+record, or a role outside the item's mask (0x23 on every shipped row)
+answers 0x18E0, whose low byte the client shows as
+UIIT_STT_FORT_ITEMUSE_ERROR_POSITION.
+================
+*/
+func TestEquipFortressWeaponRoleGate(t *testing.T) {
+	const guildID = 77
 	items := requirementTestItems()
-	hammerRow := func() enterworld.InventoryRow { return bagRow(20, items, "ITEM_FORT_FORTRESS_HAMMER_06") }
-
-	t.Run("no member record passes (the native miss)", func(t *testing.T) {
-		character := requirementTestCharacter(1, []enterworld.InventoryRow{hammerRow()})
-		rt, _ := newTestRuntime(character, items)
-		if code, refused := moveRefusalCode(t, rt, character, 20, 6); refused {
-			t.Fatalf("member-less fortress hammer equip refused with 0x%02X, want the native record-less pass", code)
-		}
-	})
-
-	t.Run("member with a matching role bit passes", func(t *testing.T) {
-		character := requirementTestCharacter(1, []enterworld.InventoryRow{hammerRow()})
-		rt, _ := newTestRuntime(character, items)
-		rt.FortressGuildRole = func(*enterworld.Character) (uint8, bool) {
-			return 0x20, true
-		}
-		if code, refused := moveRefusalCode(t, rt, character, 20, 6); refused {
-			t.Fatalf("engineer equip of an any-role (-1) hammer refused with 0x%02X", code)
-		}
-	})
-
-	t.Run("member with no matching role bit refuses", func(t *testing.T) {
-		// A commander-only mask (bit 0x01) against an engineer (0x20).
-		commanderOnly := *items["ITEM_FORT_FORTRESS_HAMMER_06"]
-		commanderOnly.Codename = "ITEM_FORT_COMMANDER_HAMMER"
-		commanderOnly.FortressRoleMask = 0x01
-		items[commanderOnly.Codename] = &commanderOnly
-
+	equip := func(t *testing.T, member bool, role uint8) (uint8, bool) {
+		t.Helper()
 		character := requirementTestCharacter(1, []enterworld.InventoryRow{
-			bagRow(20, items, commanderOnly.Codename),
+			bagRow(20, items, "ITEM_FORT_FORTRESS_HAMMER_06"),
 		})
 		rt, _ := newTestRuntime(character, items)
-		rt.FortressGuildRole = func(*enterworld.Character) (uint8, bool) {
-			return 0x20, true
+		if member {
+			id := int64(guildID)
+			character.GuildID = &id
+			rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: guildID},
+				members: []domain.GuildMemberRecord{{CharID: character.ID, FortressRole: role}}}
 		}
-		code, refused := moveRefusalCode(t, rt, character, 20, 6)
-		if !refused || code != wire.ErrCodeCantEquip {
-			t.Fatalf("engineer equip of a commander-only hammer = refused=%v code=0x%02X, want [02 0E]", refused, code)
+		return moveRefusalCode(t, rt, character, 20, 6)
+	}
+
+	if code, refused := equip(t, false, 0); !refused || code != wire.ErrCodeFortressPosition {
+		t.Fatalf("guildless hammer equip = refused=%v code=0x%02X, want [02 E0]", refused, code)
+	}
+	for _, role := range []uint8{0x01, 0x02, 0x20} {
+		if code, refused := equip(t, true, role); refused {
+			t.Fatalf("role %#x hammer equip refused with 0x%02X", role, code)
 		}
-	})
+	}
+	for _, role := range []uint8{0, 0x04, 0x08, 0x10} {
+		if code, refused := equip(t, true, role); !refused || code != wire.ErrCodeFortressPosition {
+			t.Fatalf("role %#x hammer equip = refused=%v code=0x%02X, want [02 E0]", role, refused, code)
+		}
+	}
 }
 
 func TestEquipRefusesWithoutCombatItemdataRow(t *testing.T) {

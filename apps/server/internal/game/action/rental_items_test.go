@@ -93,7 +93,7 @@ clock, before any itemdata leg; a live rental and a plain row pass.
 ================
 */
 func TestExpiredRentalRefusesEquip(t *testing.T) {
-	requirements := equipRequirements(testItems(), &enterworld.Character{Name: "Renter"}, nil, rentalTestNow)
+	requirements := equipRequirements(testItems(), &enterworld.Character{Name: "Renter"}, 0, rentalTestNow)
 	expired := inventory.Item{Codename: "ITEM_CH_SWORD_01_A_RARE", Durability: 100, RentExpiresUnix: rentalTestNow - 1}
 	if fault := requirements.PreExclusivity(expired); fault == nil || fault.Reason != "rentExpired" {
 		t.Fatalf("expired rental fault = %v, want rentExpired", fault)

@@ -23,7 +23,7 @@ import (
 func equipRequirements(
 	items enterworld.ItemRefSource,
 	character *enterworld.Character,
-	fortressRole FortressGuildRoleResolver,
+	fortressRole uint8,
 	nowUnix int64,
 ) inventory.EquipRequirements {
 	if items == nil || character == nil {
@@ -38,9 +38,12 @@ func equipRequirements(
 }
 
 type characterEquipRequirements struct {
-	items        enterworld.ItemRefSource
-	character    *enterworld.Character
-	fortressRole FortressGuildRoleResolver
+	items     enterworld.ItemRefSource
+	character *enterworld.Character
+	// fortressRole is the character's guild-member fortress role byte
+	// (1 commander, 2 deputy, 4 battle, 8 production, 0x10 training,
+	// 0x20 engineer); 0 without a guild, a member record or a role.
+	fortressRole uint8
 	nowUnix      int64
 }
 
@@ -191,13 +194,6 @@ func (r *characterEquipRequirements) PreExclusivity(item inventory.Item) *invent
 	return nil
 }
 
-// FortressGuildRoleResolver answers the character's fortress-guild role byte
-// (native FortressMgr member record +0x5c: 1 commander, 2 sub-commander,
-// 4 battle, 8 production, 0x10 training, 0x20 engineer) and whether a
-// member record exists at all. A nil resolver means no member record, which
-// is the native pass posture.
-type FortressGuildRoleResolver func(character *enterworld.Character) (uint8, bool)
-
 // PostExclusivity runs the native post-0x080 bits in evaluation order:
 // country (0x200), fortress-guild role (0x400).
 func (r *characterEquipRequirements) PostExclusivity(item inventory.Item) *inventory.Fault {
@@ -212,23 +208,13 @@ func (r *characterEquipRequirements) PostExclusivity(item inventory.Item) *inven
 		return inventory.NewFault(wire.ErrCodeCountryMismatch, "countryMismatch")
 	}
 
-	// Bit 0x400 (client @0x00789fd7): only fortress siege weapons (TID
-	// 3.1.6.16, client 5504C0) enter the leg, and the gate is SOFT - a
-	// missing fortress-guild member record passes; the refusal fires only
-	// when a member record EXISTS and its role byte shares no bit with
-	// the item's role mask low byte (ref +0x2ac; the 14 shipped rows all
-	// carry -1 = any role). No dedicated notice pair exists; like the
-	// mastery bit, refusals answer the generic equip guide.
-	if inventory.IsFortressWeaponTypeFlags(item.TypeFlags) {
-		role, member := uint8(0), false
-		if r.fortressRole != nil {
-			role, member = r.fortressRole(r.character)
-		}
-		if member {
-			if role&uint8(ref.FortressRoleMask) == 0 {
-				return inventory.NewFault(wire.ErrCodeCantEquip, "fortressRoleMismatch")
-			}
-		}
+	// Fortress siege weapons (TID 3.1.6.16): the v1.188 server's equip
+	// refuses 0x18E0 when the character has no guild, no member record,
+	// or a role sharing no bit with the item's role mask (Param5, 0x23 in
+	// every shipped row). The client's own pre-check (client 789C60 bit
+	// 0x400) is advisory; the server's answer is the authority.
+	if inventory.IsFortressWeaponTypeFlags(item.TypeFlags) && r.fortressRole&uint8(ref.FortressRoleMask) == 0 {
+		return inventory.NewFault(wire.ErrCodeFortressPosition, "fortressRoleMismatch")
 	}
 
 	return nil
