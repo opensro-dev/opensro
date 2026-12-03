@@ -253,13 +253,15 @@ async function presenterFixture() {
 		characterSocket: () => null,
 		setCharacterActors() {}
 	};
-	const presenter = createCharacterPresentation(
-		/** @type {Parameters<typeof createCharacterPresentation>[0]} */ (/** @type {unknown} */ (assets)),
-		/** @type {Parameters<typeof createCharacterPresentation>[1]} */ (/** @type {unknown} */ (renderer)),
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+	const presenter = createCharacterPresentation( {
+		assets:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["assets"]} */ (/** @type {unknown} */ (assets)),
+		renderer:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["renderer"]} */ (/** @type {unknown} */ (renderer)),
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const entities =
 		/** @type {import("../../src/engine/contracts/world.ts").EntityState[]} */ (/** @type {unknown} */ ([ 1, 2 ]
 			.map( gid => ({

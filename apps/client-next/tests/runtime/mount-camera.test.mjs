@@ -97,13 +97,18 @@ test("camera anchor rides the locally driven mount, falls back to the rider, and
 			return { kind: "bytes", buffer: encode( value ) };
 		}
 	};
-	const presenter = createCharacterPresentation(
+	const presenter = createCharacterPresentation( {
 		assets,
-		{ setCharacterModel() {}, setCharacterAssembly() {}, retainCharacterModels() {}, setCharacterActors() {} },
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+		renderer: {
+			setCharacterModel() {},
+			setCharacterAssembly() {},
+			retainCharacterModels() {},
+			setCharacterActors() {}
+		},
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const rider = { gid: 1, refObjId: 1, regionId: 257, x: 0, y: 0, z: 0, heading: 0, mountedOn: 2 },
 		mount = { ...rider, gid: 2, refObjId: 2, x: 10, y: 8, z: 20, mountedOn: undefined };
 	const gameplay = {

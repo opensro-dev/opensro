@@ -77,8 +77,8 @@ test(
 					"function createObservedCharacters("
 				) + `
 export function createCharacterPresentation(...args){
- const renderer=args[1],health=args[6],record=globalThis.__rebirthAnimation={samples:[]};let game,entities;
- args[1]={...renderer,setCharacterActors(actors,portraits,clocks){const gid=game?.localGid,shown=actors.find(a=>a.gid===gid),actor=shown&&{...shown,...clocks?.get(shown)};if(actor&&record.samples.length<12000)record.samples.push({at:performance.now(),life:entities?.find(e=>e.gid===gid)?.appearanceState?.[0],healthDead:health?.dead(gid),pose:actor.pose,clip:actor.clip,time:actor.time,layers:actor.layers});return renderer.setCharacterActors(actors,portraits,clocks);}};
+ const renderer=args[0].renderer,health=args[0].health,record=globalThis.__rebirthAnimation={samples:[]};let game,entities;
+ args[0].renderer={...renderer,setCharacterActors(actors,portraits,clocks){const gid=game?.localGid,shown=actors.find(a=>a.gid===gid),actor=shown&&{...shown,...clocks?.get(shown)};if(actor&&record.samples.length<12000)record.samples.push({at:performance.now(),life:entities?.find(e=>e.gid===gid)?.appearanceState?.[0],healthDead:health?.dead(gid),pose:actor.pose,clip:actor.clip,time:actor.time,layers:actor.layers});return renderer.setCharacterActors(actors,portraits,clocks);}};
  const owner=createObservedCharacters(...args),step=owner.step;return {...owner,step(...values){entities=values[0];game=values[1];return step(...values);}};
 }`;
 				await route.fulfill( { response, body } );
