@@ -9,7 +9,7 @@ with their original spelling so Linux and Windows publish the same bytes.
 
 ===========================================================================
 */
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { buildAssetPacks, validateAssetPackIndex } from "./assetPacks.mjs";
@@ -20,6 +20,7 @@ import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { compareText } from "./shared/textOrder.mjs";
+import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 
 const HASH_CONCURRENCY = 8;
 
@@ -231,8 +232,7 @@ async function rebuildExistingPackSlot( options ) {
 				storedMemberBytes( identity, dataStart, member, options.previousPack.path ),
 				member
 			);
-			await mkdir( path.dirname( targetPath ), { recursive: true } );
-			await writeFile( targetPath, bytes );
+			await publishBytesAtomically( targetPath, bytes, { skipIfUnchanged: false, claim: false } );
 			hydratedPaths.push( targetPath );
 		}
 

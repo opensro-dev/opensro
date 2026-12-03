@@ -1,6 +1,6 @@
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { buildJobs } from "./shared/buildParallelism.mjs";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { fileHashCacheDisabled } from "./shared/fileHashCache.mjs";
 import { isMainScript, listFiles } from "../lib/fsUtils.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { writeStateJson } from "./shared/stateFile.mjs";
+import { publishBytesAtomically, replaceFileSync } from "./shared/atomicPublish.mjs";
 
 const publicRoot = CLIENT_PUBLIC_ROOT;
 const assetsRoot = path.join( publicRoot, "assets" );
@@ -85,8 +86,7 @@ export async function optimizeJsonAssets( options ) {
 			const minified = minifyJsonBytes( before );
 			rawBeforeBytes = before.byteLength;
 			if ( !bufferEquals( before, minified ) ) {
-				await mkdir( path.dirname( filePath ), { recursive: true } );
-				await writeFile( filePath, minified );
+				await publishBytesAtomically( filePath, minified, { skipIfUnchanged: false, claim: false } );
 				minifiedWritten = true;
 				rawStat = await stat( filePath );
 			}
@@ -412,7 +412,7 @@ function runCompressionWorkerThread() {
 
 		const source = readFileSync( workerData.filePath );
 		const compressed = descriptor.compressSync( source );
-		writeFileSync( workerData.sidecarPath, compressed );
+		replaceFileSync( workerData.sidecarPath, compressed );
 		parentPort?.postMessage( { bytes: compressed.byteLength } );
 	} catch ( error ) {
 		parentPort?.postMessage( { error: error instanceof Error ? error.message : String( error ) } );

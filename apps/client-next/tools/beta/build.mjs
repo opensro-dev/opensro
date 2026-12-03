@@ -20,6 +20,7 @@ import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { requireRuntimeTextAssets } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
 import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationLedger.mjs";
+import { linkRefused } from "../../../../scripts/build/shared/fileLink.mjs";
 import {
 	decodeStoredMember,
 	parsePackHeader,
@@ -91,7 +92,7 @@ export const linkOrWrite = async ( p, b, source ) => {
 	try {
 		await link( source, p );
 	} catch ( error ) {
-		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
+		if ( !linkRefused( error ) ) throw error;
 		await writeFile( p, b, { flag: "wx" } );
 	}
 };

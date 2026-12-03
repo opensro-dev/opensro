@@ -33,7 +33,7 @@ or another refresh in any worktree may be rewriting the same tree.
 */
 // First: it sizes libuv's thread pool before anything starts it.
 import "./shared/buildParallelism.mjs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isMainScript } from "../lib/fsUtils.mjs";
@@ -182,6 +182,19 @@ export async function publicFiles( names, members, publicRoot = CLIENT_PUBLIC_RO
 
 /*
 ================
+replaceInTree
+
+Bytes a command rewrites in the built tree, by rename: the file may be a
+link another name shares (fileLink.mjs). Not claimed: the command runs
+outside a publication.
+================
+*/
+function replaceInTree( file, bytes ) {
+	return publishBytesAtomically( file, bytes, { skipIfUnchanged: false, claim: false } );
+}
+
+/*
+================
 refreshCompressedTwin
 
 The packs carry a JSON as its gzip twin, which the build's JSON pass
@@ -196,11 +209,11 @@ export async function refreshCompressedTwin( twinPath ) {
 	const raw = await readFile( jsonPath ).catch( () => null );
 	if ( !raw ) return false;
 	const minified = minifyJsonBytes( raw );
-	if ( !raw.equals( minified ) ) await writeFile( jsonPath, minified );
+	if ( !raw.equals( minified ) ) await replaceInTree( jsonPath, minified );
 	const compressed = compressGzipSync( minified, { level: DEFAULT_GZIP_LEVEL } );
 	const previous = await readFile( twinPath ).catch( () => null );
 	if ( previous?.equals( compressed ) ) return false;
-	await writeFile( twinPath, compressed );
+	await replaceInTree( twinPath, compressed );
 	return true;
 }
 

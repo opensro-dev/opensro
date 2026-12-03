@@ -114,9 +114,14 @@ many entries stay.
 ================
 */
 export async function finishIndex( index, keep ) {
-	const dropped = [ ...index.entries ].filter( ( [key, entry] ) => !keep.has( key ) && isIdle( entry.usedAt, index.now ) );
+	const dropped = [ ...index.entries ].filter( ( [key, entry] ) =>
+		!keep.has( key ) && isIdle( entry.usedAt, index.now )
+	);
 	for ( const [key] of dropped ) index.entries.delete( key );
-	await writeStateFile( index.file, [ ...index.entries ].map( ( [key, entry] ) => indexLine( key, entry ) ).join( "" ) );
+	await writeStateFile(
+		index.file,
+		[ ...index.entries ].map( ( [key, entry] ) => indexLine( key, entry ) ).join( "" )
+	);
 	return index.entries.size;
 }
 

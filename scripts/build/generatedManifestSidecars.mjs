@@ -21,10 +21,11 @@ pass.
 
 ===========================================================================
 */
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { compressGzipSync } from "./shared/compressionUtils.mjs";
 import { publicRoot } from "./world/paths.mjs";
+import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 
 // Shared compression helpers keep these byte-comparable with the bulk optimizer.
 const ENCODINGS = [
@@ -89,7 +90,10 @@ export async function refreshPrecompressedSidecars( assetPaths, options = {} ) {
 		const written = [];
 		for ( const { suffix, compress } of ENCODINGS ) {
 			const compressed = compress( bytes, { gzipLevel } );
-			await writeFile( `${assetPath}${suffix}`, compressed );
+			await publishBytesAtomically( `${assetPath}${suffix}`, compressed, {
+				skipIfUnchanged: false,
+				claim: false
+			} );
 			written.push( { suffix, bytes: compressed.byteLength } );
 		}
 		results.push( { assetPath, sourceBytes: bytes.byteLength, written } );

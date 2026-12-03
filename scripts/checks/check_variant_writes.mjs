@@ -39,12 +39,7 @@ Comment lines and docstrings are prose and do not count.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+import { ruleHits, staleExceptions, trackedSources } from "./rawWriteScan.mjs";
 
 // The folders whose modules lay game files: the variant's steps, the
 // stage 1 import and the importers the asset build runs.
@@ -137,7 +132,7 @@ function codeLines( text ) {
 			if ( !rest.includes( opening[1] ) ) quote = opening[1];
 			return;
 		}
-		lines.push( { line: index + 1, text: line } );
+		lines.push( { line: index + 1, text: line.replace( /\s+#.*$/, "" ) } );
 	} );
 	return lines;
 }
@@ -152,14 +147,7 @@ EXCEPTIONS lifts for it.
 ================
 */
 export function findRawWrites( text, file = "" ) {
-	const hits = [];
-	const lifted = Object.keys( EXCEPTIONS[file] || {} );
-	for ( const { line, text: source } of codeLines( text ) ) {
-		const code = source.replace( /\s+#.*$/, "" );
-		const rule = RULES.find( candidate => !lifted.includes( candidate.why ) && candidate.pattern.test( code ) );
-		if ( rule ) hits.push( { line, text: source.trim(), why: rule.why } );
-	}
-	return hits;
+	return ruleHits( codeLines( text ), RULES, Object.keys( EXCEPTIONS[file] || {} ) );
 }
 
 /*
@@ -173,57 +161,18 @@ export function isImporterModule( file ) {
 
 /*
 ================
-trackedImporters
-================
-*/
-function trackedImporters() {
-	return execFileSync( "git", [ "ls-files", "-z", "--", ...IMPORTER_ROOTS ], { cwd: rebuildRoot, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( isImporterModule );
-}
-
-/*
-================
-staleExceptions
-
-The EXCEPTIONS entries whose file no longer breaks the rule they lift:
-the list only shrinks, so an entry leaves with the write it excused.
-================
-*/
-function staleExceptions( files ) {
-	const stale = [];
-	for ( const [file, lifted] of Object.entries( EXCEPTIONS ) ) {
-		const text = files.get( file ) || "";
-		const code = codeLines( text ).map( entry => entry.text.replace( /\s+#.*$/, "" ) );
-		for ( const why of Object.keys( lifted ) ) {
-			const rule = RULES.find( candidate => candidate.why === why );
-			if ( !rule || !code.some( line => rule.pattern.test( line ) ) ) stale.push( `${file}: ${why}` );
-		}
-	}
-	return stale;
-}
-
-/*
-================
 main
 ================
 */
 export function main() {
-	const files = new Map();
-	for ( const file of trackedImporters() ) {
-		try {
-			files.set( file, readFileSync( path.join( rebuildRoot, file ), "utf8" ) );
-		} catch {
-			continue; // listed but deleted in the working tree
-		}
-	}
+	const files = trackedSources( IMPORTER_ROOTS, isImporterModule );
 	const violations = [];
 	for ( const [file, text] of files ) {
 		for ( const hit of findRawWrites( text, file ) ) {
 			violations.push( `${file}:${hit.line}: ${hit.why}: ${hit.text}` );
 		}
 	}
-	const stale = staleExceptions( files );
+	const stale = staleExceptions( files, EXCEPTIONS, RULES, codeLines );
 	if ( violations.length ) {
 		console.error( "variant-writes: these lay a file around the one writer." );
 		console.error(

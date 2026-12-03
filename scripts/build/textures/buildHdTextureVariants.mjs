@@ -68,6 +68,7 @@ import {
 import { hdTextureVariantPath } from "../../../apps/client-next/src/engine/foundation/assets/texture-variants.ts";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { replaceFileSync } from "../shared/atomicPublish.mjs";
 
 const run = promisify( execFile );
 
@@ -422,7 +423,7 @@ export async function buildHdTextureVariants( flags = {} ) {
 	const publish = ( outputRoot, publicPath, format, variant ) => {
 		const target = path.join( outputRoot, ...hdTextureVariantPath( publicPath, format ).split( "/" ) );
 		mkdirSync( path.dirname( target ), { recursive: true } );
-		writeFileSync( target, variant );
+		replaceFileSync( target, variant );
 		variantBytes += variant.length;
 	};
 
