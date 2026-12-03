@@ -67,7 +67,9 @@ export const V1696_WINDOW_RES_UI = [
 	// Port-only, not native (v1.696 interface, #5118): summon party layout.
 	"nifsummonpartyuserwnd",
 	// Port-only, not native (v1.696 interface, #5118): the later party move window.
-	"ui_return"
+	"ui_return",
+	// Port-only, not native (v1.696 interface, #5118): the later option window.
+	"optionwnd"
 ] as const;
 const FIRST_WINDOW_SLOT = FIRST_LAYOUT_SLOT + V1696_HUD_LAYOUTS.length;
 /*

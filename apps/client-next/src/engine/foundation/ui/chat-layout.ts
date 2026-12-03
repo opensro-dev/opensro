@@ -27,6 +27,8 @@ import {
 	SEAL_NOTICE_COLOR_SUN,
 	sealNoticeColorArgb
 } from "@/engine/foundation/gameplay/system-notices";
+// Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
+const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
 // 6aeaa0 seeds two 56px rows; 6acd30 cycles 0..6. The bottom anchor is 52px.
 
 /*
@@ -179,6 +181,8 @@ sender supplied by the chat protocol, independently of displayed text.
 */
 export interface ChatLayoutInput {
 	layout: AuthoredLayout;
+	// Port-only, not native (v1.696 interface, #5118): command helper button.
+	modeButton?: string;
 	width: number;
 	height: number;
 	// Port-only adaptive layout; omitted retains the native desktop geometry.
@@ -317,6 +321,7 @@ export function chatLayout( state: ChatLayoutInput ) {
 		white = [ 1, 1, 1, 1 ] as const,
 		gold = [ 219 / 255, 201 / 255, 155 / 255, 1 ] as const,
 		full: UiRect = [ 0, 0, width, height ];
+	// Port-only, not native (v1.696 interface, #5118): the Academy tab is hidden because the server has no academy chat type.
 	// The Event tab (eventTab) is index 4; a saved selection past the tabs
 	// the row currently offers reads as the last offered tab.
 	const tabCount = state.eventTab ? 5 : 4,
@@ -636,8 +641,17 @@ button
 	}
 	const inputY = height - bottom - 20;
 	button( "chat-size", "Change chat size", layout.GDR_BTN_CHAT_SIZE!.texture, [ 0, inputY, 16, 20 ] );
-	image( layout.GDR_CHAT_INPUTBOX!.texture, [ 18, inputY, backgroundWidth, 20 ], layout.GDR_CHAT_INPUTBOX!.uv );
-	const edit: UiRect = [ 22, inputY + 3, Math.max( 0, chatWidth - 26 ), 14 ],
+	if ( state.modeButton ) {
+		button( "chat-mode", "Chat commands", state.modeButton, [ LATER_MODE_X, inputY, LATER_MODE_WIDTH, 20 ] );
+	}
+	image(
+		layout.GDR_CHAT_INPUTBOX!.texture,
+		state.modeButton ? [ LATER_INPUT_X, inputY, LATER_INPUT_WIDTH, 20 ] : [ 18, inputY, backgroundWidth, 20 ],
+		layout.GDR_CHAT_INPUTBOX!.uv
+	);
+	const edit: UiRect = state.modeButton ?
+			[ LATER_INPUT_X + 4, inputY + 3, LATER_INPUT_WIDTH - 8, 14 ] :
+			[ 22, inputY + 3, Math.max( 0, chatWidth - 26 ), 14 ],
 		start = Math.max( 0, Math.min( input.length, editState?.start ?? 0 ) ),
 		end = Math.max( start, Math.min( input.length, editState?.end ?? start ) );
 	// Port-only item links: a marker draws as its label (chat-link-hud.ts).
