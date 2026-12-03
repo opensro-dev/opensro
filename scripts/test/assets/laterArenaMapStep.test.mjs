@@ -28,8 +28,8 @@ test("one catalogue publishes itself, each page's picture and each sign's, once 
 	const root = "/assets/images/Media_extracted/interface/worldmap/map/";
 	assert.deepEqual( laterArenaMapPublicPaths( { rows: [ page ], signs: [ sign, sign ] } ), [
 		"/assets/data/later-arena-map.json",
-		root + "map_war_star.png",
-		root + "map_war_icon_revival.png"
+		root + "map_war_star.texture",
+		root + "map_war_icon_revival.texture"
 	] );
 	// A cell that is not a world map picture publishes nothing.
 	assert.deepEqual( laterArenaMapPublicPaths( { rows: [ [ "6", "1", "x", "../evil.ddj" ] ] } ), [
@@ -49,8 +49,8 @@ test("a Forgotten World catalogue claims its own pages and the dungeon folder's 
 		),
 		[
 			"/assets/data/later-forgotten-world-map.json",
-			"/assets/images/Media_extracted/interface/worldmap/map/map_togui.png",
-			"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.png"
+			"/assets/images/Media_extracted/interface/worldmap/map/map_togui.texture",
+			"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.texture"
 		]
 	);
 });

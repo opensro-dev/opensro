@@ -123,7 +123,8 @@ if ( process.argv[2] === CHILD_FLAG ) {
 			new Map( [
 				[ INTERFACE, "native-interface" ],
 				[ NORMAL, "interactive-normal" ],
-				[ STATE, "interactive-state" ]
+				[ STATE, "interactive-state" ],
+				[ TEXTURE, "native-interface" ]
 			] )
 		);
 		const expected = new Map( [
@@ -132,7 +133,7 @@ if ( process.argv[2] === CHILD_FLAG ) {
 			[ NORMAL, "native-ui" ],
 			[ STATE, "native-ui" ],
 			[ ORPHAN, "ui-icons" ],
-			[ TEXTURE, "game-images" ]
+			[ TEXTURE, "native-ui" ]
 		] );
 		for ( const family of [ "slot-effect", "overlay" ] ) {
 			for ( const file of files ) {

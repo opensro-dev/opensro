@@ -109,7 +109,7 @@ test("one catalogue publishes exactly its pages and its sign icon", () => {
 		"/assets/data/later-dungeon-map.json",
 		"/assets/images/Media_extracted/interface/worldmap/dungeon/qt_a01.png",
 		"/assets/images/Media_extracted/interface/worldmap/dungeon/dw_b02.png",
-		"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.png"
+		"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.texture"
 	] );
 	assert.deepEqual( laterDungeonMapPublicPaths( null ), [ "/assets/data/later-dungeon-map.json" ] );
 });

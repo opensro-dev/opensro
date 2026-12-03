@@ -19,7 +19,6 @@ because the build dropped it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -30,6 +29,7 @@ import {
 	readDofRoomLabels
 } from "../../build/world/assets/copyMissionMinimapTileImages.mjs";
 import { readDungeonInfoRows } from "../../build/world/assets/dungeonInfo.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
 import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
@@ -138,16 +138,12 @@ test("a mixed-case authored DOF name reads the folded game file", async () => {
 	// dungeoninfo.txt names the DOF with authored case.
 	await withGameFiles( {
 		"Data/dungeon/property/flame/flame.dof": dofWithLabels( [ "flame_room" ], [] ),
-		"Data/dungeon/dungeoninfo.txt": '1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
+		"Data/dungeon/dungeoninfo.txt": '1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n',
+		"Media/minimap/1x1.ddj": ""
 	}, async ( { root } ) => {
-		const mediaRoot = path.join( root, "Media_extracted" );
-		await mkdir( path.join( mediaRoot, "minimap" ), { recursive: true } );
-		await mkdir( path.join( mediaRoot, "minimap_d" ), { recursive: true } );
-		await writeFile( path.join( mediaRoot, "minimap", "1x1.ddj" ), "" );
-
 		const manifest = await buildMissionDungeonMinimapManifest(
 			[ { publicPath: "/assets/images/Media_extracted/minimap/1x1" } ],
-			{ dungeonMinimapManifestPath: path.join( root, "manifest.json" ), minimapSourceRoot: mediaRoot }
+			{ dungeonMinimapManifestPath: path.join( root, "manifest.json" ), minimapSourceRoot: buildGameTree() }
 		);
 		assert.equal( manifest.dungeons.length, 1 );
 		assert.equal( manifest.dungeons[0].sectorId, 0x8012 );
