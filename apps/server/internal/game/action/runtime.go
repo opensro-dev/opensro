@@ -439,6 +439,10 @@ type Runtime struct {
 	// fortressCamps owns which guild placed each standing camp
 	// (siege_manual.go).
 	fortressCamps fortressCampLedger
+	// fortressBarricades owns which guild built each standing barricade
+	// (fortress_construction.go, siege_manual.go): the owner a
+	// demolition compares (fortress_dismantle.go).
+	fortressBarricades fortressCampLedger
 	// siegeObjects is the stored-row registry of the summoned siege
 	// objects standing in the world (fortress_siege_objects.go): which
 	// stored row each live gid answers to. Guarded by fortressPersistMu,

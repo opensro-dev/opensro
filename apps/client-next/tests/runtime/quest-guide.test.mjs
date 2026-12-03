@@ -15,7 +15,7 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { questGuideRecords } from "../../../../scripts/build/shared/questGuideRecords.mjs";
 import { completeGuideTitles, GUIDE_TITLE_COMPLETIONS } from "../../../../scripts/build/shared/textResources.mjs";
@@ -119,10 +119,13 @@ function importedGuideTextKeys() {
 ================
 enabledMarkers
 
-Every enabled import marker in the extraction.
+Every enabled import marker in the extraction; a root no build
+on this machine has made yet carries none (contentImportsIn's
+rule), not an ENOENT.
 ================
 */
 function enabledMarkers() {
+	if ( !existsSync( extractedRoot ) ) return [];
 	return readdirSync( extractedRoot )
 		.filter( name => /^\.opensro-.+\.json$/.test( name ) )
 		.map( name => JSON.parse( readFileSync( path.join( extractedRoot, name ), "utf8" ) ) )

@@ -22,7 +22,9 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { MISSING_DIGEST } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ, LISTED, SETTING_READ } from "./reads.mjs";
+import { GAME_READ, LISTED, SETTING_READ, VARIANT_READ, TOOLCHAIN_READ } from "./reads.mjs";
+import { VARIANT_QUESTION_SEPARATOR, variantAnswer } from "../shared/treeIdentity.mjs";
+import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { readAnswer } from "../../lib/buildSettings.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 
@@ -30,6 +32,8 @@ import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 const STAT_CONCURRENCY = 64;
 // A read path that names a directory rather than a file.
 export const DIRECTORY_DIGEST = "dir";
+// Between the module names of a toolchain read (reads.mjs TOOLCHAIN_READ).
+export const TOOLCHAIN_SEPARATOR = ",";
 
 /*
 ================
@@ -37,12 +41,15 @@ readDigest
 
 The digest of one recorded read: a listing's sorted names, a file's
 sha256 (through hashCache, fileHashCache.mjs), DIRECTORY_DIGEST for a
-directory probed, MISSING_DIGEST for an absent path, and for a game read
-what the build's game tree holds under its name.
+directory probed, MISSING_DIGEST for an absent path, for a game read
+what the build's game tree holds under its name, and for the other named
+reads (a setting, the toolchain, a variant record) what they answer now.
 ================
 */
 export async function readDigest( entry, hashCache ) {
 	if ( entry.startsWith( SETTING_READ ) ) return settingReadDigest( entry.slice( SETTING_READ.length ) );
+	if ( entry.startsWith( TOOLCHAIN_READ ) ) return toolchainReadDigest( entry.slice( TOOLCHAIN_READ.length ) );
+	if ( entry.startsWith( VARIANT_READ ) ) return variantReadDigest( entry.slice( VARIANT_READ.length ) );
 	if ( entry.startsWith( GAME_READ ) ) {
 		return gameReadDigest(
 			entry.slice( GAME_READ.length ),
@@ -61,6 +68,37 @@ export async function readDigest( entry, hashCache ) {
 		if ( error?.code === "ENOENT" || error?.code === "ENOTDIR" ) return MISSING_DIGEST;
 		throw error;
 	}
+}
+
+/*
+================
+toolchainReadDigest
+
+What a toolchain read ("PIL,fontTools") keys by: the interpreter's and
+those modules' versions as this machine has them now (pythonRun.mjs
+pythonToolchain, probed once per process). An empty list keys the
+interpreter alone.
+================
+*/
+export async function toolchainReadDigest( modules, probe = pythonToolchain ) {
+	const versions = await probe( modules ? modules.split( TOOLCHAIN_SEPARATOR ) : [] );
+	return createHash( "sha256" ).update( versions ).digest( "hex" );
+}
+
+/*
+================
+variantReadDigest
+
+What a variant record read ("<variant>|argument:vsro") keys by: the
+answer the variant's records give now (treeIdentity.mjs variantAnswer),
+so a stamp naming another client misses while both trees stay as they
+were, and a settle that only moved directory times does not.
+================
+*/
+export function variantReadDigest( read ) {
+	const cut = read.lastIndexOf( VARIANT_QUESTION_SEPARATOR );
+	const value = variantAnswer( read.slice( 0, cut ), read.slice( cut + 1 ) );
+	return createHash( "sha256" ).update( value ).digest( "hex" );
 }
 
 /*

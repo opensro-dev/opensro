@@ -314,6 +314,30 @@ export async function claimKeptOutput( absolutePath, named ) {
 	claimPublicPaths( (await referencedFiles( start, current.walked )).values() );
 }
 
+/*
+================
+claimKeptPublicPaths
+
+/assets/... paths a replayed lane memo record claims (laneMemo.mjs): the
+whole claim set its run made, references included, so nothing is walked.
+Each is kept as its owner's last committed output, so the commit checks
+its size against that record instead of hashing it again. Claimed with
+claimPublicPaths, a replayed outdoor pass would hash its 17,000 outputs
+on every commit to learn they had not moved.
+================
+*/
+export function claimKeptPublicPaths( publicPaths ) {
+	if ( !current ) return;
+	for ( const claimed of publicPaths ) {
+		const absolutePath = path.join( CLIENT_PUBLIC_ROOT, claimed.replace( /^\/+/, "" ) );
+		claimPublicFile( absolutePath );
+		const key = toPublicPath( absolutePath )?.toLowerCase();
+		if ( !key ) continue;
+		if ( !current.digests.has( key ) ) current.digests.set( key, KEPT );
+		current.walked.add( key );
+	}
+}
+
 // namedPublicPaths and detachedString live with the ledger that remembers its answers.
 export { detachedString, namedPublicPaths };
 

@@ -20,8 +20,8 @@ import path from "node:path";
 import { compareText } from "../shared/textOrder.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
-import { GAME_READ, SETTING_READ, trackReads } from "../graph/reads.mjs";
-import { settingReadDigest } from "../graph/readDigests.mjs";
+import { GAME_READ, isNamedRead, trackReads } from "../graph/reads.mjs";
+import { readDigest } from "../graph/readDigests.mjs";
 import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
@@ -143,14 +143,12 @@ fileSetRow
 
 One entry's line in a file set's digest: a listed directory's entry
 names, or a file's content digest. A game entry digests through the
-tree (gameReadDigest, "missing" for a file no layer holds), a setting
-by its answer (settingReadDigest).
+tree (gameReadDigest, "missing" for a file no layer holds), any other
+named read by what it answers (readDigests.mjs readDigest).
 ================
 */
 async function fileSetRow( entry, keyBase ) {
-	if ( entry.startsWith( SETTING_READ ) ) {
-		return `${entry}\0${settingReadDigest( entry.slice( SETTING_READ.length ) )}\n`;
-	}
+	if ( isNamedRead( entry ) && !entry.startsWith( GAME_READ ) ) return `${entry}\0${await readDigest( entry )}\n`;
 	if ( entry.startsWith( GAME_READ ) ) {
 		const name = entry.slice( GAME_READ.length );
 		return entry.startsWith( GAME_READ + LISTING_PREFIX ) ?
@@ -194,7 +192,7 @@ dependency identity. A path under neither root keeps its absolute form.
 function portableReadKey( file, keyBase = null ) {
 	// A game read is already portable: its name is the game path, no
 	// tree location in it.
-	if ( file.startsWith( GAME_READ ) || file.startsWith( SETTING_READ ) ) return file;
+	if ( isNamedRead( file ) ) return file;
 	// A directory listing keeps its prefix through the encoding: the
 	// directory it names is what relocates, the "list:" is not a path.
 	if ( file.startsWith( "list:" ) ) {
@@ -216,7 +214,7 @@ function portableReadKey( file, keyBase = null ) {
 function resolveReadKey( key, keyBase = null ) {
 	// A game read resolves to itself: contentDigestOfFileSet digests
 	// it through the tree. Legacy keys name files under a root.
-	if ( key.startsWith( GAME_READ ) || key.startsWith( SETTING_READ ) ) return key;
+	if ( isNamedRead( key ) ) return key;
 	if ( key.startsWith( "list:" ) ) {
 		return `list:${resolveReadKey( key.slice( 5 ), keyBase )}`;
 	}
@@ -242,9 +240,7 @@ change, as on the first build after a publishing change.
 function foreignReads( reads, outputPublicRoot ) {
 	const own = path.resolve( outputPublicRoot ) + path.sep;
 	const outside = ( read ) => !path.resolve( read.replace( LISTING_PREFIX, "" ) ).startsWith( own );
-	return reads.filter( ( read ) =>
-		read.startsWith( GAME_READ ) || read.startsWith( SETTING_READ ) || outside( read )
-	);
+	return reads.filter( ( read ) => isNamedRead( read ) || outside( read ) );
 }
 
 /*

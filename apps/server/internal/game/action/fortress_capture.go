@@ -24,9 +24,11 @@ contributions, summed over each guild's members.
 package action
 
 import (
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
@@ -338,7 +340,11 @@ change of hands is announced.
 ================
 */
 func (rt *Runtime) settleFortressWar(division string, definition instance.Definition, fortressID uint32, nowMs int64) []simulation.DivisionFrames {
+	former, _ := rt.Fortresses.Get(division, fortressID)
 	owner, changed := rt.Fortresses.FinishWar(division, fortressID)
+	if changed {
+		rt.resetFormerHolderStaff(division, former.GuildID)
+	}
 	world := instance.Pack(definition.ID, portalWorldLayer)
 	settle := structureSettle{division: division, fortressID: fortressID, world: world, holder: owner, nowMs: nowMs, base: true}
 	rt.removeFortressBarricades(settle)
@@ -354,6 +360,54 @@ func (rt *Runtime) settleFortressWar(division string, definition instance.Defini
 		return rt.conquestFrames(division, fortressID, owner)
 	}
 	return nil
+}
+
+/*
+================
+resetFormerHolderStaff
+
+A fortress that changed hands takes its staff positions from the guild
+that lost it, the native war-end settle's role reset: every member
+holding a position from the engineer up (4, 8, 0x10, the mercenary
+0x20) is stored with no position, while the commander (1) and the
+deputy (2) keep theirs. The guild hears one batch frame naming every
+member reset, as the v1.188 server sends it.
+================
+*/
+func (rt *Runtime) resetFormerHolderStaff(division string, guildID int64) {
+	store := rt.Guilds
+	if guildID == 0 || store == nil {
+		return
+	}
+	_, members, ok := store.Guild(division, guildID)
+	if !ok {
+		return
+	}
+	// The guild door edits as a member; the master stands for the war-end settle.
+	master := int64(0)
+	for _, member := range members {
+		if member.Grade == domain.GuildLeaderGrade {
+			master = member.CharID
+		}
+	}
+	var reset []uint32
+	snapshot, refusal := store.UpdateGuildAs(division, master, "fortress-staff-reset", domain.GuildAuthorization{},
+		func(record domain.GuildRecord, members []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool) {
+			reset = nil
+			next := append([]domain.GuildMemberRecord(nil), members...)
+			for i := range next {
+				if next[i].FortressRole >= guild.FortressRoleEngineer {
+					next[i].FortressRole = guild.FortressRoleNone
+					reset = append(reset, next[i].JID)
+				}
+			}
+			return record, next, len(reset) > 0
+		})
+	if refusal.Refused() {
+		return
+	}
+	frame := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeMemberFortressRoleReset3B29(reset)}
+	rt.pushGuildMembers(division, guildID, snapshot.Members, 0, []wire.Frame{frame})
 }
 
 /*

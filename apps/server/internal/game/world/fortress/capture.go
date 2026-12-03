@@ -173,7 +173,10 @@ FinishWar
 
 The war ended (_SiegeFortressFinished, result 0x1E): a temporary holder
 occupies the fortress, and the war's capture state and requests are
-cleared. Returns the occupying guild and whether it changed.
+cleared. Returns the occupying guild and whether it changed. A change
+of owner drops every production order of the fortress: the native
+war-end settle deletes them, so the new holder collects nothing the
+former holder paid for.
 
 INFERENCE: requests belong to one war, so they end with it; the next
 request period takes new applications.
@@ -190,6 +193,9 @@ func (a *Authority) FinishWar(divisionID string, fortressID uint32) (int64, bool
 	if record.TempGuildID != 0 {
 		record.StaffFlags = 0 // The war-end settle clears flags even if the former holder recaptures.
 		record.GuildID = record.TempGuildID
+	}
+	if changed {
+		a.dropItemForgesLocked(divisionID, record)
 	}
 	record.TempGuildID = 0
 	record.EntryOpen = true

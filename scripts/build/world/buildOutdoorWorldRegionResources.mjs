@@ -74,7 +74,7 @@ import {
 import { OUTDOOR_WORLD_REGION_CATALOG_PUBLIC_PATH, overlayWorldRegionCatalog } from "./buildWorldRegionCatalog.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
-import { startRegionWorkers } from "./outdoorRegionWorkers.mjs";
+import { lazyRegionWorkers } from "./outdoorRegionWorkers.mjs";
 import { exists, publishedFile, retireRawJson, writeCompactJson, writeJson } from "./io.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
@@ -1083,9 +1083,12 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		total: selectedSectors.length
 	};
 	// Region bundles are JavaScript work: on worker threads, jobs cores
-	// generate them (outdoorRegionWorkers.mjs); the default tree only.
-	const workers = buildGameTreeSwapped() ? null : startRegionWorkers( regionContext, jobs );
-	run.generate = workers?.generate ?? (sector => generateInProcess( sector, regionContext ));
+	// generate them (outdoorRegionWorkers.mjs); the default tree only. The
+	// pool starts with the first region that generates: a pass that keeps
+	// every region starts none, and its memo record stays complete.
+	const inProcess = sector => generateInProcess( sector, regionContext );
+	const workers = buildGameTreeSwapped() ? null : lazyRegionWorkers( regionContext, jobs, inProcess );
+	run.generate = workers?.generate ?? inProcess;
 	try {
 		await mapWithConcurrency( selectedSectors, jobs, ( sector ) => settleRegion( sector, run ) );
 	} finally {

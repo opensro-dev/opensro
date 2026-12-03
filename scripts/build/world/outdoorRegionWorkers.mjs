@@ -97,3 +97,27 @@ export function startRegionWorkers( context, count, log = console.log ) {
 	log( `[world:outdoor] regions generate on ${count} worker threads` );
 	return { generate, close };
 }
+
+/*
+================
+lazyRegionWorkers
+
+The pool, started by the first region that generates. A pass that keeps
+every region starts no worker, so its read scope sees every read it made
+and the outdoor pass memo can record it (outdoorBuildRun.mjs): a started
+worker makes the scope opaque, and the workers used to start before the
+first region was even looked at. inProcess( sector ) generates when the
+pool stays null (one job, a context that cannot be cloned).
+================
+*/
+export function lazyRegionWorkers( context, count, inProcess, log = console.log ) {
+	let pool;
+	async function generate( sector ) {
+		if ( pool === undefined ) pool = startRegionWorkers( context, count, log );
+		return pool ? pool.generate( sector ) : inProcess( sector );
+	}
+	async function close() {
+		await pool?.close();
+	}
+	return { generate, close };
+}

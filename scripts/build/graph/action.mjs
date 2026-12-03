@@ -44,7 +44,7 @@ cannot name in another worktree could not be checked there.
 */
 import path from "node:path";
 import { sha256Hex } from "../shared/hash.mjs";
-import { GAME_READ, SETTING_READ } from "./reads.mjs";
+import { GAME_READ, SETTING_READ, VARIANT_READ, TOOLCHAIN_READ } from "./reads.mjs";
 
 const ACTION_KEY_FORMAT = "sro-action-key";
 // v2: inputs by relative name, code closures, params. v1 also keyed the
@@ -57,6 +57,17 @@ export const MISSING_DIGEST = "missing";
 export const GAME_ROOT = "game";
 // The root a discovered setting read is recorded under (discoveredName).
 export const SETTING_ROOT = "setting";
+// The root a discovered toolchain read is recorded under (discoveredName).
+export const TOOLCHAIN_ROOT = "toolchain";
+// The root a discovered variant record read is recorded under (discoveredName).
+export const VARIANT_ROOT = "variant";
+// Each named read kind (reads.mjs) and the root an action records it under.
+const NAMED_ROOTS = Object.freeze( [
+	[ GAME_READ, GAME_ROOT ],
+	[ SETTING_READ, SETTING_ROOT ],
+	[ TOOLCHAIN_READ, TOOLCHAIN_ROOT ],
+	[ VARIANT_READ, VARIANT_ROOT ]
+] );
 
 /*
 ================
@@ -116,18 +127,34 @@ function discoverRoots( name, roots ) {
 
 /*
 ================
+namedRead
+
+The named read a discovered [root, name] records (NAMED_ROOTS), or
+undefined for a root of files.
+================
+*/
+export function namedRead( root, name ) {
+	const named = NAMED_ROOTS.find( ( [, kind] ) => kind === root );
+	return named ? named[0] + name : undefined;
+}
+
+/*
+================
 discoveredName
 
 A discovered read as [root, relative name], or null when it lies outside
 every root of the action. A game read (reads.mjs GAME_READ) is
 [GAME_ROOT, its canonical game path] in every action: the game tree is
 every step's to read, by entry. A setting read is [SETTING_ROOT, the
-read] the same way: every step may read the build's settings.
+read] the same way: every step may read the build's settings. A toolchain
+read is [TOOLCHAIN_ROOT, its modules], a variant record answer
+[VARIANT_ROOT, "<variant>|<question>"] (NAMED_ROOTS).
 ================
 */
 export function discoveredName( action, file ) {
-	if ( file.startsWith( GAME_READ ) ) return [ GAME_ROOT, file.slice( GAME_READ.length ) ];
-	if ( file.startsWith( SETTING_READ ) ) return [ SETTING_ROOT, file.slice( SETTING_READ.length ) ];
+	for ( const [prefix, root] of NAMED_ROOTS ) {
+		if ( file.startsWith( prefix ) ) return [ root, file.slice( prefix.length ) ];
+	}
 	const absolute = path.resolve( file );
 	for ( const [root, folder] of Object.entries( action.discoverRoots ?? {} ) ) {
 		const relative = path.relative( folder, absolute );

@@ -455,6 +455,15 @@ test("HD textures are off unless explicitly true, so an old profile never downlo
 	assert.equal( experimentalOptions( { hdTextures: true } ).hdTextures, true );
 });
 
+test("BC7 textures are off unless explicitly true, so an old profile never asks for the set", () => {
+	for (
+		const value of [ undefined, null, {}, { bc7Textures: 1 }, { bc7Textures: "true" }, { bc7Textures: false } ]
+	) {
+		assert.equal( experimentalOptions( value ).bc7Textures, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { bc7Textures: true } ).bc7Textures, true );
+});
+
 test("profiles saved before the flips load with WebTransport and the SRO Macro on; a choice under the current key is kept", () => {
 	const {
 		storedExperimentalOptions,

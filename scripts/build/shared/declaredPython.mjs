@@ -16,9 +16,10 @@ ERR_MODULE_NOT_FOUND for typescript while this sat in pythonRun.mjs.
 
 ===========================================================================
 */
-import { runDeclared } from "../graph/reads.mjs";
+import { noteToolchainRead, runDeclared } from "../graph/reads.mjs";
+import { TOOLCHAIN_SEPARATOR } from "../graph/readDigests.mjs";
 import { codeClosure } from "./codeStamp.mjs";
-import { runPython } from "./pythonRun.mjs";
+import { BUILD_MODULES, runPython } from "./pythonRun.mjs";
 
 /*
 ================
@@ -29,15 +30,21 @@ code closure and declared.reads (files) and declared.listings
 (directories) are reads of the enclosing build scopes, and the child
 leaves them complete (graph/reads.mjs runDeclared). pythonArgs[0] is the
 script.
+
+The toolchain the child runs under is a read too: the interpreter and
+declared.modules (the build's modules by default), keyed by their
+versions, so a Pillow upgrade reruns the lane though no file moved
+(#5431).
 ================
 */
 /**
  * @param {string[]} pythonArgs
  * @param {{ task: string, context?: string[], cwd?: string, input?: Buffer }} options
- * @param {{ reads?: string[], listings?: string[] }} [declared]
+ * @param {{ reads?: string[], listings?: string[], modules?: string[] }} [declared]
  */
 export async function runDeclaredPython( pythonArgs, options, declared = {} ) {
 	const code = await codeClosure( pythonArgs[0] );
+	noteToolchainRead( (declared.modules ?? BUILD_MODULES).join( TOOLCHAIN_SEPARATOR ) );
 	return runDeclared( () => runPython( pythonArgs, options ), {
 		reads: [ ...code, ...(declared.reads ?? []) ],
 		listings: declared.listings ?? []

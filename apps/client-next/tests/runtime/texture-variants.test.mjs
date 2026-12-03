@@ -5,7 +5,9 @@ texture-variants.test.mjs - re-encoded textures for devices without BC
 
 Port-only. A device that samples BC keeps the retail textures; one without
 BC, with the Experimental switch on, is served the build's ASTC
-re-encoding (foundation/assets/texture-variants.ts). The NTX container
+re-encoding (foundation/assets/texture-variants.ts). A BC device with
+the BC7 row on is served the build's BC7 re-encoding of the BC2 textures
+instead (#2060). The NTX container
 admits the variant formats, which have no CPU fallback, and the asset
 owner tells its worker the variant once: at once with the switch off,
 when the device's features arrive with it on.
@@ -46,8 +48,15 @@ const { createAssets } = await load( "src/engine/runtime/assets/assets.ts" );
 
 const BC = "texture-compression-bc", ETC2 = "texture-compression-etc2", ASTC = "texture-compression-astc";
 
-test("only a device without BC, with the switch on, is served a variant, and only the published ASTC set", () => {
+test("a device is served the variant set its features and switches name", () => {
 	assert.equal( chooseTextureVariant( new Set( [ BC, ETC2, ASTC ] ), true ), null, "BC keeps the retail textures" );
+	assert.equal(
+		chooseTextureVariant( new Set( [ BC, ETC2, ASTC ] ), false, true ),
+		"bc7",
+		"the BC7 row serves a BC device"
+	);
+	assert.equal( chooseTextureVariant( new Set( [ BC ] ), true, true ), "bc7", "BC alone samples the set" );
+	assert.equal( chooseTextureVariant( new Set( [ ASTC ] ), true, true ), "astc", "no BC feature, no BC7" );
 	assert.equal( chooseTextureVariant( new Set( [ ETC2, ASTC ] ), false ), null, "the switch off is native" );
 	assert.equal( chooseTextureVariant( new Set( [ ETC2, ASTC ] ), true ), "astc", "an iPhone samples both" );
 	assert.equal( chooseTextureVariant( new Set( [ ETC2 ] ), true ), null, "no ETC2 set is published" );
@@ -59,6 +68,10 @@ test("variants mirror native texture paths under one root, and nothing else has 
 	assert.equal(
 		textureVariantPath( "/assets/world/stone.texture", "astc" ),
 		"/assets/texture-variants/astc/world/stone.texture"
+	);
+	assert.equal(
+		textureVariantPath( "/assets/world/stone.texture", "bc7" ),
+		"/assets/texture-variants/bc7/world/stone.texture"
 	);
 	assert.equal( textureVariantPath( "/assets/world/stone.png", "etc2" ), null );
 	assert.equal( textureVariantPath( "/assets/texture-variants/etc2/world/stone.texture", "etc2" ), null );
@@ -95,7 +108,8 @@ test("the NTX container admits the variant formats, with their features and no C
 	const formats = [
 		[ "E2A1", "etc2-rgb8a1unorm", 8, ETC2 ],
 		[ "E2A8", "etc2-rgba8unorm", 16, ETC2 ],
-		[ "AS44", "astc-4x4-unorm", 16, ASTC ]
+		[ "AS44", "astc-4x4-unorm", 16, ASTC ],
+		[ "BC7U", "bc7-rgba-unorm", 16, BC ]
 	];
 	for ( const [code, format, blockBytes, feature] of formats ) {
 		const texture = decodeNativeTexture( ntx( code, blockBytes ) );
@@ -142,7 +156,7 @@ owner
 An asset owner over a fake worker, with the switch saved as given.
 ================
 */
-function owner( t, compressedTextures, hdTextures = false ) {
+function owner( t, compressedTextures, hdTextures = false, bc7Textures = false ) {
 	const saved = Object.getOwnPropertyDescriptor( globalThis, "Worker" ),
 		storage = Object.getOwnPropertyDescriptor( globalThis, "localStorage" );
 	const messages = [];
@@ -164,7 +178,9 @@ function owner( t, compressedTextures, hdTextures = false ) {
 		configurable: true,
 		value: {
 			getItem: key =>
-				key === EXPERIMENTAL_STORAGE_KEY ? JSON.stringify( { compressedTextures, hdTextures } ) : null
+				key === EXPERIMENTAL_STORAGE_KEY ?
+					JSON.stringify( { compressedTextures, hdTextures, bc7Textures } ) :
+					null
 		}
 	} );
 	t.after( () => {
@@ -198,10 +214,24 @@ test("with the switch off the worker is told at once; with it on, when the devic
 	assert.deepEqual( on.variants(), [ { kind: "texture-variant", variant: "astc" } ] );
 });
 
-test("a device that samples BC is never served a variant, even with the switch on and ASTC present", t => {
+test("a device that samples BC keeps the retail textures while the BC7 row is off", t => {
 	const pc = owner( t, true );
 	pc.assets.textureFeatures( [ BC, ETC2, ASTC ] );
 	assert.deepEqual( pc.variants(), [ { kind: "texture-variant", variant: null } ] );
+});
+
+test("a BC device with the BC7 row on is served bc7 once its features arrive, even with compressed textures off", t => {
+	const pc = owner( t, false, false, true );
+	assert.deepEqual( pc.variants(), [], "the worker waits for the device" );
+	pc.assets.textureFeatures( [ BC, ASTC ] );
+	assert.deepEqual( pc.variants(), [ { kind: "texture-variant", variant: "bc7" } ] );
+	const phone = owner( t, false, false, true );
+	phone.assets.textureFeatures( [ ASTC ] );
+	assert.deepEqual(
+		phone.variants(),
+		[ { kind: "texture-variant", variant: null } ],
+		"a device without BC is never served the BC7 set"
+	);
 });
 
 test("the HD choice serves BC7 to a BC device, ASTC to an ASTC one, and nothing while off", () => {

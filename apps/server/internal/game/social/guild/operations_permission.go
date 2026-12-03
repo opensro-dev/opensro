@@ -36,6 +36,8 @@ const (
 
 	guildUpdateMemberBatch uint8 = 0x16
 	memberDeltaPermissions uint8 = 0x10
+	// memberDeltaFortressRole is the member delta's role leg (member+0x5c).
+	memberDeltaFortressRole uint8 = 0x40
 
 	// unionChatMemberLimit is the native `count <= 0xC`.
 	unionChatMemberLimit = 12

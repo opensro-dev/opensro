@@ -54,6 +54,8 @@ export const OFF = Object.freeze( {
 	// Off by default (owner 2026-11-07, #2061): off fetches none of the
 	// HD set, not even its index.
 	hdTextures: false,
+	// Off by default (#2060): the BC7 set is served only on request.
+	bc7Textures: false,
 	// The native step (#3921): every player's effects draw unless a
 	// crowd step was explicitly saved.
 	otherPlayerEffects: "all",

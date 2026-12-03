@@ -30149,6 +30149,158 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const frame = data.root.GDR_ITEM_MALL!;
 				const ox = Math.floor( (w - frame.rect[2]) / 2 );
 				const oy = Math.floor( (h - frame.rect[3]) / 2 );
+				/*
+				================
+				drawMallSilkPage
+
+				The Buying list page (port-only, #2269): CIFSilkBuyList's
+				OnCreate (0x6CED10) builds these sections of the classic
+				shop layout but never fills a row; the rows are the
+				worker's recorded-history publication for the selected
+				period. Both mall windows draw it - the classic at its
+				shop origin, the renewal centred on its own window -
+				because the page state is the mall owner's, not either
+				window's. (sx, sy) is the shop layout's origin.
+				================
+				*/
+				function drawMallSilkPage( sx: number, sy: number ) {
+					const shop = data.windows.ifitemmallshop!;
+					for ( const node of authoredPaintOrder( shop ) ) {
+						if (
+							node.creationSection === 3 || node.creationSection === 4 ||
+							node.creationSection === 5 || node.creationSection === 9
+						) authoredChrome( node, sx, sy );
+					}
+					const history = game?.itemMallSilkHistory;
+					const shown = history?.period === state.silk.period ? history : undefined;
+					authoredChrome(
+						{ ...mallControl( shop, 40 ), text: "UIIT_STT_SILK_INQUIRY_MONTH_SILK" },
+						sx,
+						sy
+					);
+					authoredText( mallControl( shop, 30 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) );
+					authoredText(
+						mallControl( shop, 31 ),
+						sx,
+						sy,
+						hudCopy( "UIIT_STT_SILK_INQUIRY_CHARGE_SILK" )
+					);
+					authoredText( mallControl( shop, 32 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_DATE" ) );
+					authoredText(
+						mallControl( shop, 36 ),
+						sx,
+						sy,
+						shown?.pending ?
+							hudCopy( "UIIT_MSG_SILK_INQUIRY_WAIT" ) :
+							shown && shown.rows.length === 0 ?
+							hudCopy( "UIIT_MSG_SILK_INQUIRY_NOT_INQUIRY" ) :
+							""
+					);
+					authoredText(
+						mallControl( shop, 26 ),
+						sx,
+						sy,
+						shown ? `${shown.total}${hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )}` : ""
+					);
+					if ( shown ) {
+						// The layout authors fourteen row bars (80..93 at y=189,
+						// step 23); the newest recorded uses fill them in order.
+						for ( let index = 0; index < Math.min( shown.rows.length, 14 ); index++ ) {
+							const row = shown.rows[index]!, y = sy + 189 + index * 23;
+							quads.push(
+								...text.quads( String( index + 1 ), [ sx + 24, y, 50, 24 ], full, white, {
+									hAlign: 1,
+									vAlign: 1
+								} ),
+								...text.quads( String( row.charged ), [ sx + 74, y, 146, 24 ], full, white, {
+									hAlign: 1,
+									vAlign: 1
+								} ),
+								...text.quads(
+									mallSilkHistoryDate( row.at ),
+									[ sx + 220, y, 154, 24 ],
+									full,
+									white,
+									{ hAlign: 1, vAlign: 1 }
+								)
+							);
+						}
+					}
+					authoredLabeledButton(
+						mallControl( shop, 28 ),
+						sx,
+						sy,
+						"item-mall-silk-inquire",
+						hudCopy( "UIIT_CTL_SILK_INQUIRY" ),
+						!!shown?.pending || !!game?.inventoryPending
+					);
+					const combo = authoredRect( mallControl( shop, 70 ), sx, sy );
+					comboBox(
+						combo,
+						"item-mall-silk-combo",
+						hudCopy( "UIIT_STT_SILK_INQUIRY_PERIOD" ),
+						hudCopy( mallSilkPeriodTexts[state.silk.period]! )
+					);
+					if ( state.silk.comboOpen ) {
+						const list: UiRect = [
+							combo[0],
+							combo[1] + combo[3],
+							combo[2],
+							mallSilkPeriodTexts.length * 18
+						];
+						rect( list, [ 0, 0, 0, 1 ] );
+						blocks.push( list );
+						for ( let index = 0; index < mallSilkPeriodTexts.length; index++ ) {
+							const cell: UiRect = [ list[0], list[1] + index * 18, list[2], 18 ];
+							if ( index === state.silk.period ) rect( cell, [ .2, .25, .3, 1 ] );
+							quads.push(
+								...text.quads(
+									hudCopy( mallSilkPeriodTexts[index]! ),
+									[ cell[0] + 4, cell[1], cell[2] - 8, cell[3] ],
+									cell,
+									white
+								)
+							);
+							controls.push( {
+								id: "item-mall-silk-period:" + index,
+								label: hudCopy( mallSilkPeriodTexts[index]! ),
+								rect: cell,
+								kind: "button",
+								selected: index === state.silk.period
+							} );
+						}
+					}
+				}
+				/*
+				================
+				mallSilkPagePlace
+
+				Where the Buying list page stands on the renewal window:
+				its authored frame (the classic shop's sections 3, 4, 5
+				and 9) centred on the window, as the native list is its
+				own window over the mall. Returns the shop origin to
+				draw at and the panel's screen rect to block input with.
+				================
+				*/
+				function mallSilkPagePlace( origin: readonly [number, number] ) {
+					const shop = data.windows.ifitemmallshop!;
+					let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+					for ( const node of authoredPaintOrder( shop ) ) {
+						if (
+							node.creationSection !== 3 && node.creationSection !== 4 &&
+							node.creationSection !== 5 && node.creationSection !== 9
+						) continue;
+						left = Math.min( left, node.rect[0] );
+						top = Math.min( top, node.rect[1] );
+						right = Math.max( right, node.rect[0] + node.rect[2] );
+						bottom = Math.max( bottom, node.rect[1] + node.rect[3] );
+					}
+					if ( !Number.isFinite( left ) ) return { sx: origin[0], sy: origin[1], block: null };
+					const sx = origin[0] + Math.round( (RENEWAL_MALL_WIDTH - (right - left)) / 2 ) - left;
+					const sy = origin[1] + Math.round( (RENEWAL_MALL_HEIGHT - (bottom - top)) / 2 ) - top;
+					const block: UiRect = [ sx + left, sy + top, right - left, bottom - top ];
+					return { sx, sy, block };
+				}
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
@@ -30657,7 +30809,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							wearable: state.offers.map( offer =>
 								!!game.itemMall && itemMall.canWear( offer, game.itemMall )
 							),
-							searchFocused: focus === "item-mall-search"
+							searchFocused: focus === "item-mall-search",
+							silkHistoryEnabled: experimental.state().saved.silkHistory
 						} );
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
@@ -30781,6 +30934,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 						}
 						closeButton( origin[0] + RENEWAL_MALL_WIDTH - 26, origin[1] + 10, "item-mall-close" );
+						if ( state.silk.open ) {
+							const place = mallSilkPagePlace( origin );
+							if ( place.block ) blocks.push( place.block );
+							drawMallSilkPage( place.sx, place.sy );
+						}
 					} else {
 						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
 						nativePage( root, ox, oy );
@@ -31069,122 +31227,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						const shopOrigin = mallControl( root, 50 ).rect;
 						const shop = data.windows.ifitemmallshop!;
-						for ( const node of authoredPaintOrder( shop ) ) {
-							if (
-								state.silk.open ?
-									node.creationSection === 3 || node.creationSection === 4 ||
-									node.creationSection === 5 || node.creationSection === 9 :
+						if ( !state.silk.open ) {
+							for ( const node of authoredPaintOrder( shop ) ) {
+								if (
 									node.creationSection === 0 || state.category === -1 && node.creationSection === 2
-							) {
-								authoredChrome( node, ox + shopOrigin[0], oy + shopOrigin[1] );
+								) authoredChrome( node, ox + shopOrigin[0], oy + shopOrigin[1] );
 							}
 						}
 
 						const sx = ox + shopOrigin[0], sy = oy + shopOrigin[1];
 						if ( state.silk.open ) {
-							// Port-only (#2269): the Buying list page. CIFSilkBuyList's
-							// OnCreate (0x6CED10) builds these same sections but never
-							// fills a row; the rows are the worker's recorded-history
-							// publication for the selected period.
-							const history = game.itemMallSilkHistory;
-							const shown = history?.period === state.silk.period ? history : undefined;
-							authoredChrome(
-								{ ...mallControl( shop, 40 ), text: "UIIT_STT_SILK_INQUIRY_MONTH_SILK" },
-								sx,
-								sy
-							);
-							authoredText( mallControl( shop, 30 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) );
-							authoredText(
-								mallControl( shop, 31 ),
-								sx,
-								sy,
-								hudCopy( "UIIT_STT_SILK_INQUIRY_CHARGE_SILK" )
-							);
-							authoredText( mallControl( shop, 32 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_DATE" ) );
-							authoredText(
-								mallControl( shop, 36 ),
-								sx,
-								sy,
-								shown?.pending ?
-									hudCopy( "UIIT_MSG_SILK_INQUIRY_WAIT" ) :
-									shown && shown.rows.length === 0 ?
-									hudCopy( "UIIT_MSG_SILK_INQUIRY_NOT_INQUIRY" ) :
-									""
-							);
-							authoredText(
-								mallControl( shop, 26 ),
-								sx,
-								sy,
-								shown ? `${shown.total}${hudCopy( "UIIT_STT_ROLL_OF_CLOTH" )}` : ""
-							);
-							if ( shown ) {
-								// The layout authors fourteen row bars (80..93 at y=189,
-								// step 23); the newest recorded uses fill them in order.
-								for ( let index = 0; index < Math.min( shown.rows.length, 14 ); index++ ) {
-									const row = shown.rows[index]!, y = sy + 189 + index * 23;
-									quads.push(
-										...text.quads( String( index + 1 ), [ sx + 24, y, 50, 24 ], full, white, {
-											hAlign: 1,
-											vAlign: 1
-										} ),
-										...text.quads( String( row.charged ), [ sx + 74, y, 146, 24 ], full, white, {
-											hAlign: 1,
-											vAlign: 1
-										} ),
-										...text.quads(
-											mallSilkHistoryDate( row.at ),
-											[ sx + 220, y, 154, 24 ],
-											full,
-											white,
-											{ hAlign: 1, vAlign: 1 }
-										)
-									);
-								}
-							}
-							authoredLabeledButton(
-								mallControl( shop, 28 ),
-								sx,
-								sy,
-								"item-mall-silk-inquire",
-								hudCopy( "UIIT_CTL_SILK_INQUIRY" ),
-								!!shown?.pending || !!game.inventoryPending
-							);
-							const combo = authoredRect( mallControl( shop, 70 ), sx, sy );
-							comboBox(
-								combo,
-								"item-mall-silk-combo",
-								hudCopy( "UIIT_STT_SILK_INQUIRY_PERIOD" ),
-								hudCopy( mallSilkPeriodTexts[state.silk.period]! )
-							);
-							if ( state.silk.comboOpen ) {
-								const list: UiRect = [
-									combo[0],
-									combo[1] + combo[3],
-									combo[2],
-									mallSilkPeriodTexts.length * 18
-								];
-								rect( list, [ 0, 0, 0, 1 ] );
-								blocks.push( list );
-								for ( let index = 0; index < mallSilkPeriodTexts.length; index++ ) {
-									const cell: UiRect = [ list[0], list[1] + index * 18, list[2], 18 ];
-									if ( index === state.silk.period ) rect( cell, [ .2, .25, .3, 1 ] );
-									quads.push(
-										...text.quads(
-											hudCopy( mallSilkPeriodTexts[index]! ),
-											[ cell[0] + 4, cell[1], cell[2] - 8, cell[3] ],
-											cell,
-											white
-										)
-									);
-									controls.push( {
-										id: "item-mall-silk-period:" + index,
-										label: hudCopy( mallSilkPeriodTexts[index]! ),
-										rect: cell,
-										kind: "button",
-										selected: index === state.silk.period
-									} );
-								}
-							}
+							drawMallSilkPage( sx, sy );
 						} else {
 							const currentTab = state.tabs[state.tab];
 							// Port-only (#3257): the later rail's search field

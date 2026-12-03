@@ -7,7 +7,8 @@ A game tree of temp files stands in for the game's fonts, a temp tree for
 the public tree (no game data, no fontTools: the repair is injected). A warm run repairs nothing
 and still claims every served font; a changed source byte or a new
 fontTools repairs again; a touched source does not; a deleted served font
-comes back from the store without a repair.
+comes back from the store without a repair. The Windows atlas child
+declares the faces and GDI libraries it reads.
 
 ===========================================================================
 */
@@ -21,7 +22,7 @@ import test from "node:test";
 // temp tree first, so claims name /assets/fonts/... paths under it.
 const scratch = await mkdtemp( path.join( os.tmpdir(), "sro-font-actions-" ) );
 process.env.SRO_GENERATED_ROOT = path.join( scratch, "generated" );
-const { PACKAGED_FONTS, repairPackagedFonts } = await import( "../../build/shared/fontResources.mjs" );
+const { PACKAGED_FONTS, gdiAtlasReads, repairPackagedFonts } = await import( "../../build/shared/fontResources.mjs" );
 const { openStore } = await import( "../../build/graph/store.mjs" );
 const { openFileHashCache } = await import( "../../build/shared/fileHashCache.mjs" );
 const { abandonPublication, beginPublication, recordClaims } = await import(
@@ -115,4 +116,14 @@ test("a deleted served font comes back from the store without a repair", async t
 	await f.run();
 	assert.deepEqual( f.repairs, [] );
 	assert.deepEqual( await readFile( served ), bytes );
+});
+
+test("the Windows atlas declares the Arial faces and GDI libraries under the named Windows folder", () => {
+	const root = path.join( scratch, "windows" );
+	const reads = gdiAtlasReads( { SystemRoot: root } );
+	assert.ok( reads.every( file => file.startsWith( root ) ), "every read under SystemRoot" );
+	assert.ok( reads.some( file => file.toLowerCase().endsWith( "arial.ttf" ) ), "the normal face" );
+	assert.ok( reads.some( file => file.toLowerCase().endsWith( "arialbd.ttf" ) ), "the bold face" );
+	assert.ok( reads.some( file => file.toLowerCase().endsWith( "gdi32.dll" ) ), "the rasterizer" );
+	assert.deepEqual( gdiAtlasReads( { windir: root } ), reads, "windir when SystemRoot is unset" );
 });

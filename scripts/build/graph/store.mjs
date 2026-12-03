@@ -46,10 +46,10 @@ import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
-import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, outputPath, SETTING_ROOT } from "./action.mjs";
+import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, namedRead, outputPath } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ, SETTING_READ } from "./reads.mjs";
-import { settingReadDigest } from "./readDigests.mjs";
+import { isNamedRead } from "./reads.mjs";
+import { readDigest } from "./readDigests.mjs";
 
 export const RECORD_FORMAT = "sro-action-record";
 export const RECORD_VERSION = 1;
@@ -348,13 +348,15 @@ async function discoveredReadsHold( store, action, discovered ) {
 discoveredDigest
 
 What one discovered read holds now: a game read's entry in the build's
-game tree, a file under one of the action's roots, or undefined for a
+game tree, another named read's answer (readDigests.mjs readDigest), a
+file under one of the action's roots, or undefined for a
 root the action no longer names (which no recorded digest equals).
 ================
 */
 async function discoveredDigest( store, action, root, name ) {
 	if ( root === GAME_ROOT ) return gameReadDigest( name, file => store.hashFile( file ) );
-	if ( root === SETTING_ROOT ) return settingReadDigest( name );
+	const named = namedRead( root, name );
+	if ( named ) return readDigest( named );
 	const folder = action?.discoverRoots?.[root];
 	if ( !folder ) return undefined;
 	return (await store.hashFile( path.join( folder, ...name.split( "/" ) ) )) ?? MISSING_DIGEST;
@@ -417,12 +419,12 @@ export async function storeOutputs( store, action, key, options = {} ) {
 ================
 isTreeRead
 
-A read of the build's game tree or of its settings: every action's to
-make, recorded whatever roots it declares.
+A read of the build's game tree, its settings or its Python toolchain:
+every action's to make, recorded whatever roots it declares.
 ================
 */
 function isTreeRead( file ) {
-	return file.startsWith( GAME_READ ) || file.startsWith( SETTING_READ );
+	return isNamedRead( file );
 }
 
 /*

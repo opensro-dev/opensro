@@ -758,3 +758,39 @@ test("the full check finds a same-size outside edit with its time restored, a mi
 	assert.ok( result.missing.includes( "/assets/data/verify-missing.json" ) );
 	assert.ok( result.conflicting.includes( "/assets/data/verify-shared.json" ) );
 });
+
+/*
+================
+a replayed claim set is kept: its committed digests stand and nothing is hashed
+
+A replayed lane memo record (laneMemo.mjs) claims its run's whole claim
+set at once. Kept, the commit checks each file's size against the owner's
+last record instead of hashing it: same-size bytes keep the recorded
+digest (no read), and a size that moved refuses the commit.
+================
+*/
+test("a replayed claim set is kept: its committed digests stand and nothing is hashed", async () => {
+	const owner = "outdoor-world";
+	const kept = "/assets/world/outdoor/replayed.json";
+	await publicFile( kept, "aa" );
+	ledger.beginPublication( owner, { complete: false } );
+	ledger.claimPublicPaths( [ kept ] );
+	await ledger.commitPublication();
+	const recordOf = async () =>
+		JSON.parse( await readFile( path.join( ledger.ledgerRoot(), `${owner}${ledger.RECORD_SUFFIX}` ), "utf8" ) );
+	const written = (await recordOf()).digests[kept];
+
+	// Same size, other bytes: a kept claim is not read, so the record stands.
+	await publicFile( kept, "bb" );
+	ledger.beginPublication( owner, { complete: false } );
+	ledger.claimKeptPublicPaths( [ kept ] );
+	await ledger.commitPublication();
+	assert.deepEqual( (await recordOf()).digests[kept], written );
+	assert.equal( (await ledger.readClaims()).owners.get( owner ).has( kept ), true );
+
+	// A size that moved is not its owner's last committed output.
+	await publicFile( kept, "ccc" );
+	ledger.beginPublication( owner, { complete: false } );
+	ledger.claimKeptPublicPaths( [ kept ] );
+	await assert.rejects( ledger.commitPublication(), /not its last committed bytes/ );
+});
