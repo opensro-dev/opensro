@@ -253,11 +253,11 @@ func TestAssignedRoundSkipsTalismansAfterTheNativeRound(t *testing.T) {
 	consumables = godRoundCatalogue(t)
 	all := func() (uint32, error) { return 0, nil }
 
-	native := AssignedRound(godBox, 0, 8, all)
+	native := AssignedRound(AssignedPass{Monster: godBox, Round: 0, Limit: 8}, all)
 	if talismans, shields := countDrops(native, godTalisman()), countDrops(native, godShield); talismans != 4 || shields != 1 {
 		t.Fatalf("native round: %d talismans and %d shields, want 4 and 1", talismans, shields)
 	}
-	beta := AssignedRound(godBox, 1, 8, all)
+	beta := AssignedRound(AssignedPass{Monster: godBox, Round: 1, Limit: 8}, all)
 	if len(beta) != 1 || beta[0].Codename != godShield {
 		t.Fatalf("a beta round rerolled a talisman rule: %+v", beta)
 	}
@@ -282,7 +282,7 @@ func TestBetaRateRollsATalismanRuleOncePerKill(t *testing.T) {
 	const rounds = 20
 	talismans, shields := 0, 0
 	for round := 0; round < rounds; round++ {
-		drops := AssignedRound(godBox, round, 8, all)
+		drops := AssignedRound(AssignedPass{Monster: godBox, Round: round, Limit: 8}, all)
 		talismans += countDrops(drops, godTalisman())
 		shields += countDrops(drops, godShield)
 	}
@@ -317,7 +317,7 @@ func TestAssignedRoundSkippedTalismanConsumesNoDraw(t *testing.T) {
 		talismanDraws++
 		return 0, nil
 	}
-	got := AssignedRound(godBox, 1, 8, talismanRoll)
+	got := AssignedRound(AssignedPass{Monster: godBox, Round: 1, Limit: 8}, talismanRoll)
 	if len(got) != 1 || got[0].Codename != godShield {
 		t.Fatalf("round over the talisman rule: %+v, want the one shield", got)
 	}
@@ -328,7 +328,7 @@ func TestAssignedRoundSkippedTalismanConsumesNoDraw(t *testing.T) {
 		shieldDraws++
 		return 0, nil
 	}
-	if got := AssignedRound(godBox, 1, 8, shieldRoll); len(got) != 1 || got[0].Codename != godShield {
+	if got := AssignedRound(AssignedPass{Monster: godBox, Round: 1, Limit: 8}, shieldRoll); len(got) != 1 || got[0].Codename != godShield {
 		t.Fatalf("round over the shield rule alone: %+v, want the one shield", got)
 	}
 	if talismanDraws != shieldDraws {
@@ -357,7 +357,7 @@ func TestAssignedRoundKeepsMixedGroups(t *testing.T) {
 		}},
 	})
 	all := func() (uint32, error) { return 0, nil }
-	if got := AssignedRound(godBox, 1, 8, all); len(got) != 1 {
+	if got := AssignedRound(AssignedPass{Monster: godBox, Round: 1, Limit: 8}, all); len(got) != 1 {
 		t.Fatalf("a mixed group stopped rolling: %+v", got)
 	}
 }
@@ -378,10 +378,10 @@ func TestAssignedRoundSkipsFixedTalismans(t *testing.T) {
 		Fixed:   []assignedDrop{{Monster: godBox, Item: godTalisman(), Min: 1, Max: 1, Probability: 1}},
 	})
 	all := func() (uint32, error) { return 0, nil }
-	if got := AssignedRound(godBox, 0, 8, all); len(got) != 1 {
+	if got := AssignedRound(AssignedPass{Monster: godBox, Round: 0, Limit: 8}, all); len(got) != 1 {
 		t.Fatalf("native round: %+v, want the fixed talisman", got)
 	}
-	if got := AssignedRound(godBox, 1, 8, all); len(got) != 0 {
+	if got := AssignedRound(AssignedPass{Monster: godBox, Round: 1, Limit: 8}, all); len(got) != 0 {
 		t.Fatalf("a beta round rerolled a fixed talisman: %+v", got)
 	}
 }

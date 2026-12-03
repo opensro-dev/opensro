@@ -299,7 +299,27 @@ AssignedDrops
 ================
 */
 func AssignedDrops(monster string, limit int, roll func() (uint32, error)) []DropItem {
-	return consumables.assigned(monster, limit, false, roll)
+	return consumables.assigned(monster, limit, talismanPolicy{}, roll)
+}
+
+/*
+================
+AssignedPass
+
+One assigned pass of a kill, as the loot planner asks for it.
+================
+*/
+type AssignedPass struct {
+	Monster string
+	// Round is the pass's place in the kill: 0 is the native round, every
+	// later one is a beta drop rate round (port-only, not native).
+	Round int
+	// Limit is how many items the pass may still plan.
+	Limit int
+	// TalismanFactor multiplies a Collection Book talisman rule's chance on
+	// the native round, capped at a sure drop; 0 and 1 are native
+	// (port-only, not native, beta balance).
+	TalismanFactor int
 }
 
 /*
@@ -307,18 +327,66 @@ func AssignedDrops(monster string, limit int, roll func() (uint32, error)) []Dro
 AssignedRound
 
 One assigned pass of a kill. Round 0 is the native round: every rule rolls,
-exactly as AssignedDrops rolls it. Every later round is one of the beta
-drop rate's extra rounds (port-only, not native): the server rolls a
+exactly as AssignedDrops rolls it, except that a talisman rule rolls at
+TalismanFactor times its authored chance. Every later round is one of the
+beta drop rate's extra rounds (port-only, not native): the server rolls a
 kill's assigned rules once
 (research/findings/forgotten-world-talisman-drop-rate-v1188.md), so those
 rounds leave the Collection Book talisman rules out and draw nothing for
-them: the Forgotten World's treasure boxes and bosses keep their one
-native roll however high the beta rate is. Every other rule rolls at the
-beta rate, as AssignedDrops rolls it.
+them: the Forgotten World's treasure boxes and bosses keep their one roll
+however high the beta rate is. Every other rule rolls at the beta rate, as
+AssignedDrops rolls it.
 ================
 */
-func AssignedRound(monster string, round, limit int, roll func() (uint32, error)) []DropItem {
-	return consumables.assigned(monster, limit, round > 0, roll)
+func AssignedRound(pass AssignedPass, roll func() (uint32, error)) []DropItem {
+	if pass.Round > 0 {
+		return consumables.assigned(pass.Monster, pass.Limit, talismanPolicy{skip: true}, roll)
+	}
+	return consumables.assigned(pass.Monster, pass.Limit, talismanPolicy{factor: pass.TalismanFactor}, roll)
+}
+
+/*
+================
+talismanPolicy
+
+How one assigned pass treats the Collection Book talisman rules. The zero
+value is native: they roll at their authored chance.
+================
+*/
+type talismanPolicy struct {
+	// skip leaves the talisman rules out before they draw.
+	skip bool
+	// factor multiplies their chance; 0 and 1 are native.
+	factor int
+}
+
+/*
+================
+talismanPolicy.active
+
+Whether the policy changes anything. A native pass never asks which rules
+are talismans, so the common kill pays no lookup.
+================
+*/
+func (p talismanPolicy) active() bool {
+	return p.skip || p.factor > 1
+}
+
+/*
+================
+talismanPolicy.threshold
+
+The highest million-roll a rule of this probability admits. A talisman
+rule under a factor scales its chance, capped at a sure drop: the roll is
+below a million, so a threshold of a million admits every roll.
+================
+*/
+func (p talismanPolicy) threshold(probability float32, talisman bool) uint32 {
+	chance := float64(probability)
+	if talisman && p.factor > 1 {
+		chance = min(chance*float64(p.factor), 1)
+	}
+	return uint32(chance * 1e6)
 }
 
 /*
@@ -326,12 +394,13 @@ func AssignedRound(monster string, round, limit int, roll func() (uint32, error)
 assigned
 
 The server's one assigned pass: random groups first, then the fixed rows.
-skipTalismans drops the Collection Book talisman rules before they draw,
-which is what a beta round after the native one asks for (port-only, not
+The talisman policy either leaves the Collection Book talisman rules out
+before they draw, which is what a beta round after the native one asks
+for, or scales their chance on the native round (both port-only, not
 native; see AssignedRound).
 ================
 */
-func (c consumableCatalog) assigned(monster string, limit int, skipTalismans bool, roll func() (uint32, error)) []DropItem {
+func (c consumableCatalog) assigned(monster string, limit int, talismans talismanPolicy, roll func() (uint32, error)) []DropItem {
 	if roll == nil || limit <= 0 {
 		return nil
 	}
@@ -339,14 +408,15 @@ func (c consumableCatalog) assigned(monster string, limit int, skipTalismans boo
 	for _, r := range c.random[monster] {
 		// Skipping a rule must consume no draw: a skipped talisman would
 		// otherwise shift every later rule's place in the random stream.
-		if skipTalismans && c.talismanGroup(r.Group) {
+		talisman := talismans.active() && c.talismanGroup(r.Group)
+		if talismans.skip && talisman {
 			continue
 		}
 		v, ok := rollMillion(roll)
 		if !ok {
 			return out
 		}
-		if v > uint32(float64(r.Probability)*1e6) {
+		if v > talismans.threshold(r.Probability, talisman) {
 			continue
 		}
 		n, e := roll()
@@ -373,7 +443,8 @@ func (c consumableCatalog) assigned(monster string, limit int, skipTalismans boo
 		if len(out) >= limit {
 			break
 		}
-		if skipTalismans && isTalisman(r.Item) {
+		talisman := talismans.active() && isTalisman(r.Item)
+		if talismans.skip && talisman {
 			continue
 		}
 		n, e := roll()
@@ -386,7 +457,7 @@ func (c consumableCatalog) assigned(monster string, limit int, skipTalismans boo
 			if !ok {
 				return out
 			}
-			if chance <= uint32(float64(r.Probability)*1e6) {
+			if chance <= talismans.threshold(r.Probability, talisman) {
 				out = append(out, DropItem{Codename: r.Item, Count: 1, Plus: r.Plus, Assigned: true})
 			}
 		}

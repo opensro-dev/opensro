@@ -41,6 +41,10 @@ random subset of DropCap survives, so no item family is favoured. Gold heaps
 (native count, value-scaled) and a unique's own prepass (one native round)
 are never cut. 0 leaves every planned item.
 
+Talismans: the beta rate's extra rounds never reroll a Forgotten World
+talisman rule; instead the kill's one roll is BetaTalismanFactor times as
+likely, capped at a sure drop.
+
 Drop mix: SRO_BETA_DROP_MIX gives named item families their own rate in
 place of DropRate (dropmix.go).
 
@@ -106,6 +110,11 @@ const betaRareRateDefault = 5
 
 // maxBetaRareRate bounds an operator override to the native roll's domain.
 const maxBetaRareRate = 1000
+
+// BetaTalismanFactor multiplies the chance of a Forgotten World treasure
+// box's or boss's one talisman roll while the beta drop rate is on, capped
+// at a sure drop (action.planMonsterKillLoot, loot.AssignedRound).
+const BetaTalismanFactor = 3
 
 /*
 ================
