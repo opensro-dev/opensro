@@ -277,6 +277,43 @@ test("the gate pulley row offers the opposite of the latched state, red and dead
 	}
 });
 
+test("fortress staff rows list only the services the holder hired (#5316)", () => {
+	const state = { phase: "menu", gid: 7 };
+	const staffIds = [
+		"npc-fortress-structure",
+		"npc-fortress-production:smith",
+		"npc-fortress-production:trainer"
+	];
+	const render = staff =>
+		npcTalkLayout( {
+			state,
+			layout,
+			origin: [ 100, 200 ],
+			copy: key => key,
+			measure,
+			draw: () => [],
+			size: () => [ 16, 16 ],
+			hover: null,
+			pressed: null,
+			top: 0,
+			...staff
+		} ).controls.map( control => control.id ).filter( id => staffIds.includes( id ) );
+	// A non-holder, and a holder who hired nobody, see no staff row.
+	assert.deepEqual( render( {} ), [] );
+	assert.deepEqual(
+		render( { canFortressAide: false, canFortressSmith: false, canFortressTrainer: false } ),
+		[]
+	);
+	// Each hired service lists its own row, in the native order.
+	assert.deepEqual( render( { canFortressAide: true } ), [ "npc-fortress-structure" ] );
+	assert.deepEqual( render( { canFortressSmith: true } ), [ "npc-fortress-production:smith" ] );
+	assert.deepEqual( render( { canFortressTrainer: true } ), [ "npc-fortress-production:trainer" ] );
+	assert.deepEqual(
+		render( { canFortressAide: true, canFortressSmith: true, canFortressTrainer: true } ),
+		staffIds
+	);
+});
+
 test("an NPC talk menu lists the reverse return's two destinations only with its capability", () => {
 	const state = { phase: "menu", gid: 7 };
 	const render = canReverseReturn =>
