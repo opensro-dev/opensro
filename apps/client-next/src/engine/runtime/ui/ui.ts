@@ -442,6 +442,7 @@ import {
 	UI_SCALE_MAX,
 	UI_SCALE_MIN
 } from "@/engine/foundation/ui/experimental-options";
+import { OTHER_PLAYER_EFFECT_LABELS, OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
 import {
 	PET_GEAR_SLOTS,
 	PET_TRAINING_OP,
@@ -4698,7 +4699,11 @@ export function createUi( ports: UiPorts ) {
 			} else if ( id.startsWith( "experimental-tab:" ) ) experimental.selectTab( Number( id.slice( 17 ) ) );
 			else if ( id.startsWith( "experimental-render-scale:" ) ) {
 				experimental.selectRenderScale( Number( id.slice( "experimental-render-scale:".length ) ) );
-			} else if ( row && row.key !== "renderScale" && row.key !== "uiScale" ) experimental.toggle( row.key );
+			} else if ( id.startsWith( "experimental-other-player-effects:" ) ) {
+				experimental.selectOtherPlayerEffects( id.slice( "experimental-other-player-effects:".length ) );
+			} else if (
+				row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects"
+			) experimental.toggle( row.key );
 			else if ( id === "experimental-default" ) experimental.reset();
 			else if ( id === "experimental-confirm" ) {
 				extensions.saveExperimental?.( experimental.confirm() );
@@ -15757,7 +15762,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const cx = EXPERIMENTAL_COLUMN_LEFT +
 								column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
 							const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
-							const numeric = row.key === "renderScale" || row.key === "uiScale";
+							const numeric = row.key === "renderScale" || row.key === "uiScale" ||
+								row.key === "otherPlayerEffects";
 							// A row whose parent is off cannot act yet: drawn dimmed, still
 							// clickable so its value can be set first.
 							const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
@@ -15790,6 +15796,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										choiceWidth,
 										false,
 										draft.renderScale === scale
+									);
+								}
+							} else if ( row.key === "otherPlayerEffects" ) {
+								// Port-only, not native (#3921): the crowd step's
+								// three choices, drawn as the render scale's are.
+								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
+								for ( const [index, step] of OTHER_PLAYER_EFFECTS_STEPS.entries() ) {
+									button(
+										row.id + ":" + step,
+										OTHER_PLAYER_EFFECT_LABELS[step],
+										px + choiceLeft + index * choicePitch,
+										py + top,
+										choiceWidth,
+										false,
+										draft.otherPlayerEffects === step
 									);
 								}
 							} else if ( row.key === "uiScale" ) {

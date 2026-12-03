@@ -445,6 +445,9 @@ export function startRuntime(
 			if ( event.kind === "experimental-preferences" ) {
 				renderer.experimentalVideo( experimentalVideo( event.value ) );
 				assets.hdTextures( event.value.hdTextures );
+				// Port-only, not native (#3921): the crowd step for other
+				// players' skill effects, live from this save.
+				characters.otherPlayerEffects( event.value.otherPlayerEffects );
 				simulation.session( { kind: "experimental-gameplay", value: experimentalGameplay( event.value ) } );
 			}
 			if ( event.kind === "audio-preferences" ) audio.options( event.value );

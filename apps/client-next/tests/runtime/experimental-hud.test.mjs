@@ -212,11 +212,12 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// reload (#4527) joined Combat; 65: the queued-cast prediction (#4740)
 	// joined Combat; 66: the Attendance Calendar (#3255) joined Game; 67:
 	// Staff nameplates (#4851) joined Textures and effects; 68: Hide
-	// weather joined Light and sky; 69: the v1.696 interface (#5118) joined Windows, hidden until the HUD is complete.
+	// weather joined Light and sky; 69: the v1.696 interface (#5118) joined Windows, hidden until the HUD is complete;
+	// 70: Other players' effects (#3921) joined Textures and effects.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 69 );
+	assert.equal( keys.length, 70 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(

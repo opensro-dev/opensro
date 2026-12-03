@@ -10,6 +10,7 @@ environmental damage sequence; the parent retains the original reset order.
 ===========================================================================
 */
 import { appendDamageText, damageText } from "@/engine/foundation/ui/damage-text";
+import type { OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import { characterHeadingYaw } from "@/engine/foundation/math/angles";
 import { hawkResult } from "@/engine/foundation/gameplay/attached-effects";
 import { damageAnchor } from "@/engine/foundation/animation/damage-anchor";
@@ -52,6 +53,7 @@ interface PresentationEventEffects {
 				| "inventory"
 				| "attachedEffects"
 				| "homingProjectiles"
+				| "social"
 			>
 			| null,
 		now: number,
@@ -69,7 +71,9 @@ interface PresentationEventEffects {
 		bloodEnabled: boolean,
 		banditTable: ReadonlyMap<number, { readonly imbue: number; }>,
 		drawnPoses: ReadonlyMap<number, Pose>,
-		clocks?: FrameClocks
+		clocks?: FrameClocks,
+		// Port-only, not native (#3921): the crowd step; absent draws all.
+		otherPlayerEffects?: OtherPlayerEffects
 	): CharacterActor[];
 	attachedInstances(): readonly { key: string; gid: number; skill: number; stopped: boolean; }[];
 	takeActivations(): readonly { gid: number; skill: number; at: number; }[];
@@ -156,6 +160,9 @@ interface PresentationEventFrame {
 	readonly effects: PresentationEventEffects;
 	readonly effectDetail: number;
 	readonly bloodEnabled: boolean;
+	// Port-only, not native (#3921): the crowd step for other players'
+	// skill effects; absent in direct test drives, which draw all.
+	readonly otherPlayerEffects?: OtherPlayerEffects;
 	// The /id byte (0xCCB5D8): 8D5856 spawns a hit's number only while set.
 	readonly damageNumbers: boolean;
 	readonly resources: {
@@ -259,6 +266,7 @@ export function createPresentationEvents() {
 				effects,
 				effectDetail,
 				bloodEnabled,
+				otherPlayerEffects,
 				damageNumbers,
 				clocks,
 				resources,
@@ -357,6 +365,10 @@ export function createPresentationEvents() {
 					movementRevision: gameplay.movementRevision,
 					movementPath: gameplay.movementPath,
 					movementTransition: gameplay.movementTransition,
+					// Port-only (#3921): the party roster names the casters
+					// the crowd step keeps; copied so a predicted cast's
+					// frame classifies like the adopted one.
+					social: gameplay.social,
 					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {})
 				} :
 				gameplay;
@@ -436,7 +448,8 @@ export function createPresentationEvents() {
 				bloodEnabled,
 				published.tradeBandits,
 				effectPoses,
-				clocks
+				clocks,
+				otherPlayerEffects
 			);
 			// 008DD6F0 calls snd_activate once after constructing the effect,
 			// including restored instances and immediate-stop instances.

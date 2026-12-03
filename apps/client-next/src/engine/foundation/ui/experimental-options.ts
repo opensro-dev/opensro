@@ -19,6 +19,7 @@ import {
 	PICKUP_KIND_OTHER,
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
+import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 
 // Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
 // is complete (owner decision D5); it stays off by default. The ?v1696ui=1
@@ -122,6 +123,12 @@ export interface ExperimentalOptions {
 	// downloads with progress, and the retail texture stays the fallback
 	// for every path the set does not hold.
 	readonly hdTextures: boolean;
+	// Port-only, not native (#3921): how much of other players' skill
+	// effects draws in a crowd - all of it, only hit and buff marks, or
+	// none (effect-owner.ts). The player's own and monsters' effects
+	// always draw. "all" unless a step was explicitly saved, so the
+	// default is the native frame.
+	readonly otherPlayerEffects: OtherPlayerEffects;
 	// Port-only, not native: the shard's job-kill announcements (their own
 	// 0x3667 channel, server wire.JobKillNoticeChannel). On unless turned off
 	// (the owner's choice, 2026-10-15); off hides them from the banner and
@@ -499,8 +506,9 @@ petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTranspo
 christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
 explicitly, and are read only while petPickupFilter is on.
-Missing or invalid render scales restore full resolution and missing or
-invalid UI sizes the native 100; legacy Video
+Missing or invalid render scales restore full resolution, missing or
+invalid UI sizes the native 100, and a missing or invalid
+other-player-effects step (#3921) restores all; legacy Video
 settings cannot enable scaling. Keys of retired rows (terrainRelief and texturedHorizon, removed at the owner's
 request on 2026-10-11; plusSevenNotices, retired with the +7 notices in #3681)
 are never read, so a saved preference holding them loads cleanly and every
@@ -539,6 +547,9 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		enchantSparks: record.enchantSparks !== false,
 		compressedTextures: record.compressedTextures !== false,
 		hdTextures: enabled( "hdTextures" ),
+		otherPlayerEffects: record.otherPlayerEffects === "simplified" || record.otherPlayerEffects === "none" ?
+			record.otherPlayerEffects :
+			OTHER_PLAYER_EFFECTS_DEFAULT,
 		jobKillNotices: record.jobKillNotices !== false,
 		dropPlusNotices: record.dropPlusNotices !== false,
 		breakNotices: record.breakNotices !== false,

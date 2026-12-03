@@ -54,6 +54,9 @@ export const OFF = Object.freeze( {
 	// Off by default (owner 2026-11-07, #2061): off fetches none of the
 	// HD set, not even its index.
 	hdTextures: false,
+	// The native step (#3921): every player's effects draw unless a
+	// crowd step was explicitly saved.
+	otherPlayerEffects: "all",
 	// On by default (owner 2026-10-15): the shard's job-kill notices show.
 	jobKillNotices: true,
 	// On by default (owner 2026-10-15): the shard's drop and plus notices show.
