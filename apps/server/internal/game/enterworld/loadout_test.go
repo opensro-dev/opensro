@@ -142,15 +142,13 @@ func TestCharacterCreationValidUsesTheAuthoredSelectionTables(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			character := base
-			if tc.mutate != nil {
-				tc.mutate(&character)
-			}
-			if got := CharacterCreationValid(&character, roster); got != tc.wantValid {
-				t.Fatalf("CharacterCreationValid() = %v, want %v for %+v", got, tc.wantValid, character)
-			}
-		})
+		character := base
+		if tc.mutate != nil {
+			tc.mutate(&character)
+		}
+		if got := CharacterCreationValid(&character, roster); got != tc.wantValid {
+			t.Fatalf("%s: CharacterCreationValid() = %v, want %v for %+v", tc.name, got, tc.wantValid, character)
+		}
 	}
 }
 
@@ -320,6 +318,33 @@ func TestFirstBootstrapLoadoutUsesTheCreationWeaponSet(t *testing.T) {
 	loadout := ResolveVisualLoadout(europeWarlock(), testRoster(), 0)
 	if len(loadout.Items) != 0 || loadout.AnimationSetName != "onehand_staff" {
 		t.Fatalf("loadout = %+v, want no items and the darkstaff (one-hand staff) set", loadout)
+	}
+}
+
+/*
+================
+TestVisualLoadoutSeededWithoutWeaponUsesTheDefaultSet
+
+Once the inventory is seeded, the worn weapon socket alone chooses the
+set, as CInterfaceModel reads it at the native character list: a shield
+in socket 7 is not a weapon, so a weaponless character idles in the
+default set instead of gripping the creation weapon's stance around an
+empty hand (BR-261201-2310-003C, #5279).
+================
+*/
+func TestVisualLoadoutSeededWithoutWeaponUsesTheDefaultSet(t *testing.T) {
+	character := europeWarlock()
+	character.MissionInventory = []InventoryRow{
+		{Slot: slotChest, RefObjID: 11},
+		{Slot: slotShield, RefObjID: 1203},
+	}
+	loadout := ResolveVisualLoadout(character, testRoster(), 0)
+	if len(loadout.Items) != 2 {
+		t.Fatalf("loadout items = %v, want the worn chest and shield", loadout.Items)
+	}
+	if loadout.AnimationSetName != nativeDefaultAnimationSet {
+		t.Fatalf("animation set = %q, want %q for a seeded weaponless character",
+			loadout.AnimationSetName, nativeDefaultAnimationSet)
 	}
 }
 
