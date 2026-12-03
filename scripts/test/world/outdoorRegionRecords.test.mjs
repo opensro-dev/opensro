@@ -773,7 +773,7 @@ test("a prepared context binds to its action and to the producer generation of t
 	const recordsRoot = path.join( root, "records" );
 	const publicRoot = path.join( root, "public" );
 	// The tree's one overlay root stands in for a variant's extracted
-	// tree: its preparation record is the producer generation.
+	// tree: its variant stamp is the producer generation.
 	const treeRoot = path.join( root, "variant", "extracted" );
 	await mkdir( treeRoot, { recursive: true } );
 	const restoreTree = installGameTree( treeRoot );
@@ -803,7 +803,9 @@ test("a prepared context binds to its action and to the producer generation of t
 		// The producer rewrote the tree inside the action: refused.
 		await withOutdoorPublicationLock( roots, async () => {
 			const context = await prepare();
-			await writeFile( path.join( treeRoot, ".opensro-preparation.json" ), "{}" );
+			const stamp = path.join( root, "variant", ".state", "variant-stamp.json" );
+			await mkdir( path.dirname( stamp ), { recursive: true } );
+			await writeFile( stamp, "{}" );
 			await assert.rejects( consume( context ), /not this action's verified generation/ );
 		} );
 	} finally {

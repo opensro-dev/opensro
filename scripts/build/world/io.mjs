@@ -72,8 +72,11 @@ async function directoryIndex( directory, refresh = false ) {
 ================
 listingIndex
 
-One listing as an index: its names, and each name under its folded form.
-The first name of a folded form answers for it, as the listing gives them.
+One listing as an index: its names, and every name under its folded form.
+A folded form can have several spellings: the extractor writes archive
+paths as authored, so one native folder can land as two case-split
+siblings on a case-sensitive disk (bagh_field beside Bagh_Field), each
+holding part of its files.
 ================
 */
 function listingIndex( listed ) {
@@ -81,27 +84,27 @@ function listingIndex( listed ) {
 	const byFolded = new Map();
 	for ( const name of names ) {
 		const folded = foldAssetCase( name );
-		if ( !byFolded.has( folded ) ) byFolded.set( folded, name );
+		const spellings = byFolded.get( folded ) ?? [];
+		spellings.push( name );
+		byFolded.set( folded, spellings );
 	}
 	return { names, byFolded };
 }
 
 /*
 ================
-directoryEntry
+directoryEntries
 
-One segment's on-disk spelling in a directory index: the segment
-itself on an exact match, else its folded match, else undefined.
+One segment's on-disk spellings in a directory index, the exact match
+first, then its other folded matches; empty when none matches.
 ================
 */
-function directoryEntry( index, segment ) {
+function directoryEntries( index, segment ) {
 	if ( !index ) {
-		return undefined;
+		return [];
 	}
-	if ( index.names.has( segment ) ) {
-		return segment;
-	}
-	return index.byFolded.get( foldAssetCase( segment ) );
+	const folded = index.byFolded.get( foldAssetCase( segment ) ) ?? [];
+	return index.names.has( segment ) ? [ segment, ...folded.filter( name => name !== segment ) ] : folded;
 }
 
 /*
@@ -124,21 +127,35 @@ they were written with, which resolves to the caller's path unchanged.
 ================
 */
 export async function resolveOnDiskPath( file ) {
-	let { directory, segments } = walkStart( file );
-	for ( const segment of segments ) {
-		// A miss re-lists the directory once before it is believed: the
-		// segment may be a directory or file the build just created
-		// under a parent an earlier open already listed.
-		let real = directoryEntry( await directoryIndex( directory ), segment );
-		if ( real === undefined ) {
-			real = directoryEntry( await directoryIndex( directory, true ), segment );
-		}
-		if ( real === undefined ) {
-			return file;
-		}
-		directory = path.join( directory, real );
+	const { directory, segments } = walkStart( file );
+	return (await walkSpellings( directory, segments )) ?? file;
+}
+
+/*
+================
+walkSpellings
+
+The on-disk path of segments below directory, or null. Each case-split
+sibling is tried in turn (directoryEntries), so a file in either half
+of a split folder is found.
+================
+*/
+async function walkSpellings( directory, segments ) {
+	if ( segments.length === 0 ) {
+		return directory;
 	}
-	return directory;
+	// A miss re-lists the directory once before it is believed: the
+	// segment may be a directory or file the build just created under
+	// a parent an earlier open already listed.
+	let spellings = directoryEntries( await directoryIndex( directory ), segments[0] );
+	if ( spellings.length === 0 ) {
+		spellings = directoryEntries( await directoryIndex( directory, true ), segments[0] );
+	}
+	for ( const spelling of spellings ) {
+		const found = await walkSpellings( path.join( directory, spelling ), segments.slice( 1 ) );
+		if ( found ) return found;
+	}
+	return null;
 }
 
 // The roots a resolved path's walk starts from: their spelling is the
@@ -247,18 +264,30 @@ spelling of a file (#4468).
 ================
 */
 export function resolveOnDiskPathSync( file, listDirectory = readdirSync, roots = TRUSTED_ROOTS ) {
-	let { directory, segments } = walkStart( file, roots );
-	for ( const segment of segments ) {
-		let real = directoryEntry( directoryIndexSync( directory, listDirectory ), segment );
-		if ( real === undefined ) {
-			real = directoryEntry( directoryIndexSync( directory, listDirectory, true ), segment );
-		}
-		if ( real === undefined ) {
-			return file;
-		}
-		directory = path.join( directory, real );
+	const { directory, segments } = walkStart( file, roots );
+	return walkSpellingsSync( directory, segments, listDirectory ) ?? file;
+}
+
+/*
+================
+walkSpellingsSync
+
+walkSpellings for resolveOnDiskPathSync.
+================
+*/
+function walkSpellingsSync( directory, segments, listDirectory ) {
+	if ( segments.length === 0 ) {
+		return directory;
 	}
-	return directory;
+	let spellings = directoryEntries( directoryIndexSync( directory, listDirectory ), segments[0] );
+	if ( spellings.length === 0 ) {
+		spellings = directoryEntries( directoryIndexSync( directory, listDirectory, true ), segments[0] );
+	}
+	for ( const spelling of spellings ) {
+		const found = walkSpellingsSync( path.join( directory, spelling ), segments.slice( 1 ), listDirectory );
+		if ( found ) return found;
+	}
+	return null;
 }
 
 /*

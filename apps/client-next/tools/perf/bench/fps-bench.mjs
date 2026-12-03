@@ -9,7 +9,7 @@ Usage:
        [--screenshot] [--snow] [--frames N] [--frame-ms MS] [--memory] [--gpu-time]
        [--hide ground,sky,objects,characters] [--render-scale 100|75|50]
        [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2]
-       [--expect-commit SHA]
+       [--expect-commit SHA] [--v1696ui]
 
 For each location (--at) resets the scratch character there, boots the dev
 client uncapped at 1600x900 (core/client.mjs) and runs the location's
@@ -81,6 +81,8 @@ main thread's frame and world-preparation time per frame. Options add:
             cross and combat scenarios run once and get no traced window.
   --hide    switch native graphic options off (ground, sky, objects,
             characters) before measuring: with --gpu-time, what each costs.
+  --v1696ui  the Experimental v1.696 interface option on (port-only, #5118):
+            the later client's HUD and windows instead of v1.150's.
   --render-scale  the Experimental render scale (port-only): the scene at
             75% or 50% resolution; with --gpu-time, whether the pass is fill-bound.
   --gpu-time  the GPU's own time per frame: the page opens with the
@@ -222,7 +224,7 @@ const USAGE = "fps-bench.mjs [--seconds N] [--at a,b] [--only a,b] [--counts] [-
 	"[--trace] [--screenshot] [--gpu-process] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
 	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--crowd N] [--crowd-fixture FILE.json] " +
 	"[--crowd-host URL] [--act walk=SHARE,chat=SHARE,roam=SHARE,busy=SHARE] [--seed N] [--provisioning URL] " +
-	"[--token FILE] [--snow] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH]";
+	"[--token FILE] [--snow] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH] [--v1696ui]";
 // --gpu-process trace categories, the fewest that serve processCosts:
 // toplevel gives every thread's top-level tasks as complete events with
 // their thread time (tdur); blink.user_timing carries the window marks.
@@ -254,6 +256,22 @@ const OBSERVATORY_TIMEOUT_MS = 10000;
 // (artifacts record minutes since start: a fresh server measures boot state).
 const METRICS_URL = process.env.SRO_BENCH_GAMEWORLD_METRICS ?? "http://127.0.0.1:8788/transport/metrics";
 const TICKS_PER_MINUTE = 600;
+
+/*
+================
+experimentalRecord
+
+The Experimental options the page boots with, or undefined for the saved
+defaults: the render scale when it is not 100, and the port-only v1.696
+interface (#5118) with --v1696ui.
+================
+*/
+function experimentalRecord( options ) {
+	const record = {};
+	if ( options.renderScale !== 100 ) record.renderScale = options.renderScale;
+	if ( options.v1696ui ) record.v1696Interface = true;
+	return Object.keys( record ).length ? record : undefined;
+}
 
 /*
 ================
@@ -601,7 +619,7 @@ async function session( options, location, results ) {
 		// A profile is attribution: line positions matter, its timing is perturbed anyway.
 		lineInfo: options.cpu,
 		gpuTiming: options.gpuTime,
-		experimental: options.renderScale === 100 ? undefined : { renderScale: options.renderScale }
+		experimental: experimentalRecord( options )
 	} );
 	try {
 		// A stale or replaced session can boot outside the scene; every
@@ -714,6 +732,7 @@ async function session( options, location, results ) {
 			result.cpuRate = options.cpuRate;
 			result.shadowDetail = options.shadowDetail;
 			result.identity = identity;
+			result.v1696ui = options.v1696ui;
 			// The activity's evidence as the window ended: what ran, its seed and
 			// what the server answered, so a standing row never reads as a living one.
 			if ( crowd ) {
@@ -924,6 +943,7 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	memory: false,
 	gpuProcess: false,
 	gpuTime: false,
+	v1696ui: false,
 	hide: [],
 	renderScale: 100,
 	combat: "MOB_CH_TIGER:10:GIANT",

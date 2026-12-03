@@ -16,7 +16,7 @@ trees only; no game data.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -92,6 +92,70 @@ test("a missing file keeps the caller's spelling", async ( t ) => {
 	const asked = path.join( root, "Data_extracted", "Dungeon", "wchina", "absent.dof" );
 
 	assert.equal( await resolveOnDiskPath( asked ), asked );
+});
+
+test("a file in a case-split sibling folder is found", async ( t ) => {
+	// The extractor writes each archive path as authored, so one native
+	// folder can land as two on a case-sensitive disk (bagh_field beside
+	// Bagh_Field), each holding part of the files.
+	const root = await makeExtractedTree( t );
+	const prim = path.join( root, "Data_extracted", "prim" );
+	const lower = path.join( prim, "bagh_field", "farm" );
+	const upper = path.join( prim, "Bagh_Field", "Farm" );
+	await mkdir( lower, { recursive: true } );
+	await mkdir( upper, { recursive: true } );
+	if ( (await readdir( prim )).length < 2 ) {
+		// A disk that folds case merges the two folders: the split cannot
+		// exist there, and the injected-listing test below proves the walk.
+		t.skip( "the file system folds case" );
+		return;
+	}
+	await writeFile( path.join( lower, "other.bms" ), "other" );
+	await writeFile( path.join( upper, "Bridge_tile01.BMS" ), "bms" );
+
+	const asked = path.join( lower, "bridge_tile01.bms" );
+
+	assert.equal( await resolveOnDiskPath( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal( resolveOnDiskPathSync( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal(
+		await resolveOnDiskPath( path.join( lower, "OTHER.bms" ) ),
+		path.join( lower, "other.bms" )
+	);
+});
+
+test("the synchronous resolver walks case-split siblings from an injected listing", () => {
+	// The case-split tree on any platform: bagh_field/farm holds part of
+	// the files, Bagh_Field/Farm the rest. The first spelling of the
+	// intermediate folder has farm but not the file, so the walk must
+	// back out of it and try the sibling.
+	const root = path.join( path.parse( process.cwd() ).root, "sro-virtual-split" );
+	const prim = path.join( root, "Data_extracted", "prim" );
+	const lower = path.join( prim, "bagh_field", "farm" );
+	const upper = path.join( prim, "Bagh_Field", "Farm" );
+	const listings = new Map( [
+		[ path.parse( process.cwd() ).root, [ "sro-virtual-split" ] ],
+		[ root, [ "Data_extracted" ] ],
+		[ path.join( root, "Data_extracted" ), [ "prim" ] ],
+		[ prim, [ "bagh_field", "Bagh_Field" ] ],
+		[ path.join( prim, "bagh_field" ), [ "farm" ] ],
+		[ path.join( prim, "Bagh_Field" ), [ "Farm" ] ],
+		[ lower, [ "other.bms" ] ],
+		[ upper, [ "Bridge_tile01.BMS" ] ]
+	] );
+	const listDirectory = virtualLister( listings );
+
+	assert.equal(
+		resolveOnDiskPathSync( path.join( lower, "bridge_tile01.bms" ), listDirectory ),
+		path.join( upper, "Bridge_tile01.BMS" )
+	);
+	assert.equal(
+		resolveOnDiskPathSync( path.join( upper, "OTHER.bms" ), listDirectory ),
+		path.join( lower, "other.bms" )
+	);
+	assert.equal(
+		resolveOnDiskPathSync( path.join( lower, "absent.bms" ), listDirectory ),
+		path.join( lower, "absent.bms" )
+	);
 });
 
 test("case folding is ASCII only, like the native pk2 lookup", async ( t ) => {

@@ -100,6 +100,7 @@ test("routing publication writes the loose index alone; its pack member is deriv
 });
 
 test("global outdoor discovery exactly matches the native mapinfo availability bitmap", async () => {
+	// The availability bitmap as the build reads it: from the archives.
 	const mapInfo = buildGameTree().read( "Data/navmesh/mapinfo.mfo" );
 	assert.equal( mapInfo.subarray( 0, 12 ).toString( "ascii" ), "JMXVMFO 1000" );
 
