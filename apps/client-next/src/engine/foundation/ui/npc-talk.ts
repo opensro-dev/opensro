@@ -202,7 +202,7 @@ export interface NpcTalkInput {
 	// 5D8FF0 0x800000: the fortress official's application row.
 	readonly canFortressOfficial?: boolean;
 	// 5D8FF0 0x1000000, 5D7AD0 action 0x32: the battle aide's structure row,
-	// only for the holding guild.
+	// only for the holding guild while the aide is hired (#5316).
 	readonly canFortressAide?: boolean;
 	// 5D7AD0 action 0x33: the manager's rows, only for the holding guild and
 	// its allies (canFortressManager); canFortressHire is the holder alone.
@@ -211,7 +211,8 @@ export interface NpcTalkInput {
 	readonly fortressStaffRows?: readonly { id: string; label: string; disabled?: boolean; }[] | null;
 	readonly canFortressHire?: boolean;
 	// 5D8C86: the fortress smith's (0x2000000) and trainer's (0x4000000)
-	// production rows.
+	// production rows, only for the holding guild while that staff
+	// member is hired (#5316).
 	readonly canFortressSmith?: boolean;
 	readonly canFortressTrainer?: boolean;
 	// gatePulley is the gate pulley's operate row (5D7AD0 case 0x35,

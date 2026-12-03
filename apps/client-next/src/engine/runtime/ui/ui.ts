@@ -1358,6 +1358,12 @@ function authorityLabel( master: boolean ): string {
 // 0xBB8 guild points.
 const FORTRESS_STAFF_FEE_GOLD = 30000;
 const FORTRESS_STAFF_FEE_GP = 3000;
+// The hired-staff bits of the fortress staff flags the holder state
+// carries (the values the employ question hires by): battle aide,
+// smith, trainer. A staff row shows only while its bit stands (#5316).
+const FORTRESS_STAFF_AIDE_BIT = 1;
+const FORTRESS_STAFF_SMITH_BIT = 2;
+const FORTRESS_STAFF_TRAINER_BIT = 4;
 const JOB_ALIAS_PANEL = "Job alias";
 // CIFJobAlias_OpenForMode (645E90): modify grows the window to 297 x 180
 // and its background tile (id 5) to 265 x 124 for the AliasModify cost row
@@ -19115,12 +19121,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						canAcademyOpen: !!(capabilities & 4) && !game.academy?.member &&
 							(game.progression?.level ?? 0) >= ACADEMY_OPEN_LEVEL,
 						canFortressOfficial: !!(capabilities & 0x800000),
-						canFortressAide: !!(capabilities & FORTRESS_AIDE_CAPABILITY) && fortressStaffView().holder,
+						canFortressAide: !!(capabilities & FORTRESS_AIDE_CAPABILITY) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_AIDE_BIT),
 						canFortressManager: !!(capabilities & 0x400000) &&
 							(fortressStaffView().holder || fortressStaffView().ally),
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
-						canFortressSmith: !!(capabilities & 0x2000000),
-						canFortressTrainer: !!(capabilities & 0x4000000),
+						canFortressSmith: !!(capabilities & 0x2000000) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
+						canFortressTrainer: !!(capabilities & 0x4000000) &&
+							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_TRAINER_BIT),
 						// 5D7AD0 case 0x35: the pulley row belongs to the
 						// holding guild; its latch rides the select grant.
 						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
