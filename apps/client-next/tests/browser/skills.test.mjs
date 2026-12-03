@@ -32,7 +32,7 @@ test('GPU retail quickslot bars support native layouts, real skill dragging, too
    const quads=quickbarFixture.scene().quads,x=640,y=283;
    return {
     fill:quads.find(q=>q.texture===''&&q.rect.join() === [x+20,y+101,280,112].join())?.color,
-    masteryDecoration:quads.some(q=>q.texture.endsWith('/npc_mastery_namebox.png')),
+    masteryDecoration:quads.some(q=>q.texture.endsWith('/npc_mastery_namebox.texture')),
     caption:quads.filter(q=>q.texture.startsWith('/assets/fonts/')&&q.rect[0]>=x+10&&q.rect[0]<x+309&&q.rect[1]>=y+11&&q.rect[1]<y+30).length,
    };
   });
@@ -64,12 +64,12 @@ test('GPU retail quickslot bars support native layouts, real skill dragging, too
   await page.evaluate(()=>{const f=quickbarFixture;f.ui.event({kind:'quickslot-preferences',value:{open:true,vertical:true,double:true,transparent:true,slotLock:false,positionLock:false,position:null}});return f.settle();});
   const alpha=await page.evaluate(()=>{
    const f=quickbarFixture,quads=f.scene().quads,slot=f.semantics().controls.find(c=>c.id==='hotbar:41').rect;
-   return {icon:quads.find(q=>q.texture.endsWith('/sword_smash_a.png')&&q.rect[0]===slot[0]&&q.rect[1]===slot[1])?.color[3],border:quads.filter(q=>/com_tooltip_(corner|edge)\.png$/.test(q.texture)).map(q=>q.color[3])};
+   return {icon:quads.find(q=>q.texture.endsWith('/sword_smash_a.texture')&&q.rect[0]===slot[0]&&q.rect[1]===slot[1])?.color[3],border:quads.filter(q=>/com_tooltip_(corner|edge)\.png$/.test(q.texture)).map(q=>q.color[3])};
   });assert.equal(alpha.icon,110/255,'548700 transparency still applies to a hovered shortcut icon');assert.deepEqual(alpha.border,Array(8).fill(196/255),'6791C0 live border alpha is independent of hotbar transparency');
   await page.screenshot({path:'temp/artifacts/quickslots/transparent-tooltip.png'});
   await page.evaluate(()=>{const f=quickbarFixture;f.ui.event({kind:'hover',id:null});f.state.gameplay={...f.state.gameplay,skillCooldowns:[{skill:3,group:0,startedAtMs:1000,durationMs:5000}]};f.state.simulationTimeMs=3500;return f.settle();});
-  const cooldown=await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.png')).map(q=>({rect:q.rect,uv:q.uv})));assert.equal(cooldown.length,2,JSON.stringify(await page.evaluate(()=>({ui:quickbarFixture.ui.stats(),health:quickbarFixture.assets.health(),rows:quickbarFixture.state.gameplay.skillCooldowns,now:quickbarFixture.state.simulationTimeMs,paths:quickbarFixture.scene().quads.filter(q=>q.texture.includes('delay')).map(q=>q.texture)}))));assert.deepEqual(cooldown[0].uv,cooldown[1].uv);
-  assert.deepEqual(await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.png')).map(q=>q.color[3])),[1,1],'53FD40 resets alpha before cooldown rendering, including the transparent extended bar');
+  const cooldown=await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.texture')).map(q=>({rect:q.rect,uv:q.uv})));assert.equal(cooldown.length,2,JSON.stringify(await page.evaluate(()=>({ui:quickbarFixture.ui.stats(),health:quickbarFixture.assets.health(),rows:quickbarFixture.state.gameplay.skillCooldowns,now:quickbarFixture.state.simulationTimeMs,paths:quickbarFixture.scene().quads.filter(q=>q.texture.includes('delay')).map(q=>q.texture)}))));assert.deepEqual(cooldown[0].uv,cooldown[1].uv);
+  assert.deepEqual(await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.texture')).map(q=>q.color[3])),[1,1],'53FD40 resets alpha before cooldown rendering, including the transparent extended bar');
   await page.screenshot({path:'temp/artifacts/quickslots/cooldown.png'});
   const before=await page.evaluate(()=>quickbarFixture.commands.length);await page.locator('[data-ui-id="hotbar:41"]').click();assert.equal(await page.evaluate(()=>quickbarFixture.commands.length),before);
   for(const [name,vertical,double]of [['horizontal-one',false,false],['horizontal-two',false,true],['vertical-one',true,false],['vertical-two',true,true]]){
@@ -83,7 +83,7 @@ test('GPU retail quickslot bars support native layouts, real skill dragging, too
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sro:v1150:extended-quickslot:1')).double),false);
   assert.ok(await page.locator('[data-ui-id="ext-options-ok"]').isVisible(),'Apply keeps the retail options window open');
   await page.locator('[data-ui-id="ext-options-ok"]').click();await page.evaluate(()=>quickbarFixture.draw());
-  await page.evaluate(()=>{quickbarFixture.state.simulationTimeMs=6500;return quickbarFixture.settle();});assert.equal(await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.png')||q.texture.endsWith('/skill_charge.png')).length),0);
+  await page.evaluate(()=>{quickbarFixture.state.simulationTimeMs=6500;return quickbarFixture.settle();});assert.equal(await page.evaluate(()=>quickbarFixture.scene().quads.filter(q=>q.texture.endsWith('/skill_delay.texture')||q.texture.endsWith('/skill_charge.texture')).length),0);
   const pixels=await page.evaluate(async()=>{
    const f=quickbarFixture,{quickslotCooldownQuads}=await import('/src/engine/foundation/ui/quickslot-cooldown.ts'),clip=[0,0,1600,900],r=[0,0,32,32];
    const atlas=quickslotCooldownQuads([{skill:3,group:0,startedAtMs:1000,durationMs:5000}],3,0,3500,r,clip)[0];

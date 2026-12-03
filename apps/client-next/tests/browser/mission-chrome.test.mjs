@@ -35,8 +35,8 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   const scene=await page.evaluate(()=>chromeFixture.scene);
   assert.ok(scene.quads.some(q=>q.texture.includes('native-ui-font')),'published font must draw world labels');
   assert.ok(!scene.quads.some(q=>q.texture==='text'),'browser font atlas must not draw mission text');
-  assert.deepEqual(scene.quads.find(q=>q.texture.endsWith('ub_window_01.png')).rect,[200,848,800,52]);
-  assert.deepEqual(scene.quads.find(q=>q.texture.endsWith('pmi_hp.png')).rect,[83,32,124,12]);
+  assert.deepEqual(scene.quads.find(q=>q.texture.endsWith('ub_window_01.texture')).rect,[200,848,800,52]);
+  assert.deepEqual(scene.quads.find(q=>q.texture.endsWith('pmi_hp.texture')).rect,[83,32,124,12]);
   assert.deepEqual(await page.locator('[data-ui-id="hotbar:1"]').boundingBox(),{x:489,y:859,width:32,height:32});
   assert.equal(await page.locator('[data-ui-id="open-window:Inventory"]').count(),0,'placeholder menu strip stays out of the persistent HUD');
   const rect=await page.locator('[data-ui-id="logout"]').boundingBox(),screenshot=(await page.screenshot()).toString('base64');
@@ -59,18 +59,18 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   const requests=await page.evaluate(()=>chromeFixture.requests.length);
   await page.evaluate(()=>{chromeFixture.ui.event({kind:'hover',id:'logout'});chromeFixture.draw();});
   assert.equal(await page.evaluate(()=>chromeFixture.requests.length),requests,'hover must not request artwork');
-  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_focus.png'))));
+  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_focus.texture'))));
   await page.evaluate(()=>{chromeFixture.ui.event({kind:'press',id:'logout'});chromeFixture.draw();});
-  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_press.png'))));
+  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_press.texture'))));
   await page.evaluate(()=>{chromeFixture.ui.event({kind:'hover',id:null});chromeFixture.draw();});
-  assert.ok(!await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_press.png')&&q.rect[2]===330)),'drag-out releases pressed skin');
+  assert.ok(!await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('com_button_press.texture')&&q.rect[2]===330)),'drag-out releases pressed skin');
   await page.evaluate(()=>{
    chromeFixture.state.entities=[{gid:7,kind:'player',name:'SilkroadPlayer',regionId:0x6262,x:910,y:0,z:920}];
    chromeFixture.state.gameplay={...chromeFixture.state.gameplay,social:{invitation:{type:1,gid:7}}};chromeFixture.draw();
   });
-  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.ui.stats().pending===0&&chromeFixture.scene.quads.filter(q=>q.texture.endsWith('msgbox_blackbox.png')).length===2;});
+  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.ui.stats().pending===0&&chromeFixture.scene.quads.filter(q=>q.texture.endsWith('msgbox_blackbox.texture')).length===2;});
   const proposalScene=await page.evaluate(()=>chromeFixture.scene);
-  assert.deepEqual(proposalScene.quads.filter(q=>q.texture.endsWith('msgbox_blackbox.png')).map(q=>q.rect),[[494,455,100,24],[606,455,100,24]]);
+  assert.deepEqual(proposalScene.quads.filter(q=>q.texture.endsWith('msgbox_blackbox.texture')).map(q=>q.rect),[[494,455,100,24],[606,455,100,24]]);
   assert.deepEqual(await page.locator('[data-ui-id="invite-accept"]').boundingBox(),{x:522,y:501,width:76,height:24});
   assert.equal(await page.locator('[data-ui-id="logout"]').count(),0,'modal removes background input targets');
   await page.screenshot({path:'temp/artifacts/mission-chrome/party-proposal.png'});
@@ -99,12 +99,12 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.ui.stats().pending===0&&chromeFixture.scene.quads.some(q=>q.mask);});
   await page.screenshot({path:'temp/artifacts/mission-chrome/hud-1200.png'});
   assert.equal(await page.locator('[data-ui-id="logout"]').count(),0);
-  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.includes('/minimap/98x98.png')&&q.mask&&q.rect[2]===160)),'published map tile uses native initial zoom');
+  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.includes('/minimap/98x98.texture')&&q.mask&&q.rect[2]===160)),'published map tile uses native initial zoom');
   await page.locator('[data-ui-id="minimap-in"]').click();await page.evaluate(()=>chromeFixture.draw());
-  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.scene.quads.some(q=>q.texture.includes('/minimap/98x98.png')&&q.rect[2]===Math.fround(160+19.200000762939453));});
+  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.scene.quads.some(q=>q.texture.includes('/minimap/98x98.texture')&&q.rect[2]===Math.fround(160+19.200000762939453));});
   await page.evaluate(()=>{chromeFixture.state.width=1024;chromeFixture.state.height=768;chromeFixture.draw();});
-  assert.deepEqual(await page.evaluate(()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('ub_window_01.png')).rect),[112,716,800,52]);
-  assert.deepEqual(await page.evaluate(()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('pmi_hp.png')).rect),[83,32,124,12]);
+  assert.deepEqual(await page.evaluate(()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('ub_window_01.texture')).rect),[112,716,800,52]);
+  assert.deepEqual(await page.evaluate(()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('pmi_hp.texture')).rect),[83,32,124,12]);
   await page.evaluate(()=>{chromeFixture.state.width=1200;chromeFixture.state.height=900;chromeFixture.draw();});
   await page.evaluate(async()=>{
    const {createGameplay}=await import('/src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts');
@@ -114,13 +114,13 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
    chromeFixture.guideDraw=()=>{for(const c of chromeFixture.commands.slice(chromeFixture.guideCursor)){if(c.kind==='gameplay'&&(c.command.kind==='guide-event'||c.command.kind.startsWith('academy-')))gameplay.command(c.command,0,undefined);}
     chromeFixture.guideCursor=chromeFixture.commands.length;const s=gameplay.take();if(s)chromeFixture.state.gameplay={...chromeFixture.state.gameplay,guide:s.guide,academy:s.academy};chromeFixture.draw();};
   });
-  await page.waitForFunction(()=>{chromeFixture.guideDraw();return chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_paper.png'))&&chromeFixture.ui.stats().pending===0;},null,{timeout:10000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify(await page.evaluate(()=>({frames:chromeFixture.guideFrames,commands:chromeFixture.commands.slice(-5),state:chromeFixture.state.gameplay.guide,stats:chromeFixture.ui.stats(),requests:chromeFixture.requests.slice(-15)}))));});
+  await page.waitForFunction(()=>{chromeFixture.guideDraw();return chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_paper.texture'))&&chromeFixture.ui.stats().pending===0;},null,{timeout:10000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify(await page.evaluate(()=>({frames:chromeFixture.guideFrames,commands:chromeFixture.commands.slice(-5),state:chromeFixture.state.gameplay.guide,stats:chromeFixture.ui.stats(),requests:chromeFixture.requests.slice(-15)}))));});
   assert.deepEqual(await page.evaluate(()=>chromeFixture.guideFrames[0]),{opcode:0x707b,payload:[1,0,0,0]});
-  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_start.png'))),'inline retail image must be published, not silently missing');
+  assert.ok(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_start.texture'))),'inline retail image must be published, not silently missing');
   await page.screenshot({path:'temp/artifacts/mission-chrome/first-login-guide.png'});
   const guideCapture=(await page.screenshot()).toString('base64');
   const guidePixels=await page.evaluate(async capture=>{
-   const q=chromeFixture.scene.quads.find(q=>q.texture.endsWith('gd_start.png'));
+   const q=chromeFixture.scene.quads.find(q=>q.texture.endsWith('gd_start.texture'));
    const load=async p=>createImageBitmap(await(await fetch(p)).blob());const [native,actual]=await Promise.all([load(q.texture),load('data:image/png;base64,'+capture)]);
    const expectedCanvas=new OffscreenCanvas(64,48),actualCanvas=new OffscreenCanvas(64,48),e=expectedCanvas.getContext('2d'),a=actualCanvas.getContext('2d');
    e.drawImage(native,16,16,64,48,0,0,64,48);a.drawImage(actual,q.rect[0]+16,q.rect[1]+16,64,48,0,0,64,48);
@@ -128,7 +128,7 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   },guideCapture);
   assert.deepEqual(guidePixels.position,[413,270]);assert.ok(guidePixels.count>2000&&guidePixels.max<=2,JSON.stringify(guidePixels));
   await writeFile('temp/artifacts/mission-chrome/guide-pixel-result.json',JSON.stringify(guidePixels,null,2));
-  const retained=await page.evaluate(()=>{chromeFixture.holdAssets=true;const before=chromeFixture.scene.quads.filter(q=>q.texture.endsWith('gd_paper.png'));chromeFixture.ui.event({kind:'activate',id:'guide-sidebar'});for(let i=0;i<10;i++)chromeFixture.guideDraw();return {before,after:chromeFixture.scene.quads.filter(q=>q.texture.endsWith('gd_paper.png')),present:!!document.querySelector('[data-ui-id="guide-drag"]')};});
+  const retained=await page.evaluate(()=>{chromeFixture.holdAssets=true;const before=chromeFixture.scene.quads.filter(q=>q.texture.endsWith('gd_paper.texture'));chromeFixture.ui.event({kind:'activate',id:'guide-sidebar'});for(let i=0;i<10;i++)chromeFixture.guideDraw();return {before,after:chromeFixture.scene.quads.filter(q=>q.texture.endsWith('gd_paper.texture')),present:!!document.querySelector('[data-ui-id="guide-drag"]')};});
   assert.ok(retained.present);assert.deepEqual(retained.after,retained.before,'cold sidebar assets retain the admitted popup');
   await page.evaluate(()=>{chromeFixture.holdAssets=false;});
   await page.waitForFunction(()=>{chromeFixture.guideDraw();return chromeFixture.ui.stats().pending===0&&document.querySelector('[data-ui-id="guide-tab:general"]');});
@@ -167,7 +167,7 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
     for(let i=0;i<20;i++)chromeFixture.guideDraw();
    });
    assert.deepEqual(await page.evaluate(()=>chromeFixture.guideFrames),[],'unavailable English article must not be acknowledged as shown');
-   assert.equal(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_paper.png'))),false);
+   assert.equal(await page.evaluate(()=>chromeFixture.scene.quads.some(q=>q.texture.endsWith('gd_paper.texture'))),false);
   }
   const maskCheck=await page.evaluate(async()=>{
    const load=async path=>createImageBitmap(await(await fetch(path)).blob());
@@ -195,10 +195,10 @@ test('minimap zoom animates and both Enter keys focus chat through browser input
    chromeFixture.ui.event({kind:'key',code:'Escape'});
    chromeFixture.state.gameplay={...chromeFixture.state.gameplay,pose:{regionId:0x6262,x:900,y:0,z:900,angle:0}};
   });
-  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.scene.quads.some(q=>q.texture.endsWith('/minimap/98x98.png'));});
+  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.scene.quads.some(q=>q.texture.endsWith('/minimap/98x98.texture'));});
   await page.locator('[data-ui-id="minimap-in"]').click();
   const widths=await page.evaluate(()=>{
-   const sample=()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('/minimap/98x98.png')).rect[2];
+   const sample=()=>chromeFixture.scene.quads.find(q=>q.texture.endsWith('/minimap/98x98.texture')).rect[2];
    const now=performance.now();
    const result=[sample()];for(const dt of [10,20,100,200,400]){chromeFixture.ui.step(chromeFixture.state,now+dt);result.push(sample());}
    return result;
@@ -222,14 +222,14 @@ test('region crossing presents complete native banner and does not replay inside
  const {browser,page}=await launchProbeBrowser();try{
   await createChromeFixture(page);
   await page.evaluate(()=>{chromeFixture.ui.event({kind:'key',code:'Escape'});chromeFixture.state.gameplay.pose={regionId:0,x:900,y:0,z:900,angle:0};});
-  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.requests.some(p=>p.endsWith('/area_deco.png'))&&chromeFixture.ui.stats().pending===0;});
+  await page.waitForFunction(()=>{chromeFixture.draw();return chromeFixture.requests.some(p=>p.endsWith('/area_deco.texture'))&&chromeFixture.ui.stats().pending===0;});
   const result=await page.evaluate(async()=>{
    const zones=(await(await fetch('/assets/text/textzonename.en.json')).json()).entries;
    const codes=(await(await fetch('/assets/text/regioncode.json')).json()).entries;
    const key=Object.keys(zones).find(k=>k.endsWith('_01')&&zones[k]==='China Grassland').slice(0,-3);
    const regions=Object.keys(codes).filter(k=>codes[k]===key).map(Number);if(regions.length<2)throw Error('Need two sectors sharing grassland');
    const base=performance.now();
-   const at=(region,time)=>{chromeFixture.state.gameplay={...chromeFixture.state.gameplay,pose:{...chromeFixture.state.gameplay.pose,regionId:region}};chromeFixture.ui.step(chromeFixture.state,base+time);return chromeFixture.scene.quads.find(q=>q.texture.endsWith('/area_deco.png'))??null;};
+   const at=(region,time)=>{chromeFixture.state.gameplay={...chromeFixture.state.gameplay,pose:{...chromeFixture.state.gameplay.pose,regionId:region}};chromeFixture.ui.step(chromeFixture.state,base+time);return chromeFixture.scene.quads.find(q=>q.texture.endsWith('/area_deco.texture'))??null;};
    const initial=at(regions[0],0),fading=at(regions[0],250),full=at(regions[0],500),same=at(regions[1],2000),gone=at(regions[1],3500);
    at(0,3600);at(regions[0],3700);const reenter=at(regions[0],4200);
    chromeFixture.renderer.frame({width:1200,height:900});

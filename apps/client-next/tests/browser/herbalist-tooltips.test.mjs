@@ -63,7 +63,7 @@ test( "herbalist shop publishes readable titles for every offer", { timeout: 180
 			await page.waitForFunction(
 				id =>
 					__commerceHelpHover === id &&
-					__commerceHelpScene?.quads.some( q => q.texture.endsWith( "com_tooltip_corner.png" ) ),
+					__commerceHelpScene?.quads.some( q => q.texture.endsWith( "com_tooltip_corner.texture" ) ),
 				id
 			);
 			await page.screenshot( { path: "temp/artifacts/herbalist-tooltips/" + name + ".png" } );

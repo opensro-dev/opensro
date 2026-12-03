@@ -16,7 +16,7 @@ test('loading UI retains entry art through travel metadata and publishes full be
    try{frame(0);state.loadingProgress=.4;frame(10);state.travel={mode:2,region:0x694f,revision:1};state.loadingProgress=.1;frame(20);state.loadingProgress=.7;frame(30);state.session={phase:'world',revision:2};state.worldReady=true;frame(40);state.frontend={...state.frontend,phase:'world'};state.travel=null;frame(50);frame(141);state.travel={mode:2,region:0x694f,revision:2};state.worldReady=false;frame(200);state.loadingProgress=.5;frame(210);state.travel={mode:1,region:0x694f,revision:3};frame(220);return frames;}finally{ui.dispose();assets.dispose();}
   });
   await mkdir('temp/artifacts/loading-presentation',{recursive:true});await writeFile('temp/artifacts/loading-presentation/transition.json',JSON.stringify(result,null,2));
-  assert.deepEqual(result.slice(0,6).map(r=>r.progress),[0,.4,.4,.7,1,1]);assert.equal(new Set(result.slice(0,6).map(r=>r.background)).size,1);assert.equal(result[5].variants,1);assert.equal(result[5].gauge,1);assert.equal(result[6].gauge,undefined);assert.equal(result[7].gauge,0);assert.equal(result[8].gauge,.5);assert.equal(result[9].gauge,0);assert.ok(result[9].background.endsWith("loading_rebirth.png"));
+  assert.deepEqual(result.slice(0,6).map(r=>r.progress),[0,.4,.4,.7,1,1]);assert.equal(new Set(result.slice(0,6).map(r=>r.background)).size,1);assert.equal(result[5].variants,1);assert.equal(result[5].gauge,1);assert.equal(result[6].gauge,undefined);assert.equal(result[7].gauge,0);assert.equal(result[8].gauge,.5);assert.equal(result[9].gauge,0);assert.ok(result[9].background.endsWith("loading_rebirth.texture"));
  }finally{await browser.close();}
 });
 

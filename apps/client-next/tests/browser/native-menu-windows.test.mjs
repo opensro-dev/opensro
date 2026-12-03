@@ -42,7 +42,7 @@ test('native menu window audit uses real assets over a visible background',{time
    }
    if(panel==='Skills'){
     const pixels=await page.evaluate(async png=>{
-     const footer=inventoryFixture.scene.quads.find(q=>q.texture.endsWith('/skill/skl_wnd_box.png'));
+     const footer=inventoryFixture.scene.quads.find(q=>q.texture.endsWith('/skill/skl_wnd_box.texture'));
      if(!footer)throw Error('Missing native Skill point footer');
      const source=await createImageBitmap(await (await fetch(footer.texture)).blob()),shot=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'}));
      const canvas=new OffscreenCanvas(shot.width,shot.height),ctx=canvas.getContext('2d');ctx.drawImage(shot,0,0);
