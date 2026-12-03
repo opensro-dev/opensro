@@ -948,6 +948,7 @@ import {
 	TRACE_ACTION_ID,
 	PET_SKILL_SHORTCUT_BASE
 } from "@/engine/foundation/gameplay/quickslots";
+import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
 import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
 import { createLocalization } from "./localization/localization";
@@ -1499,6 +1500,10 @@ export interface UiPorts {
 	saveVideo?: ( value: VideoOptions ) => void;
 	saveBlocks?: ( value: readonly string[] ) => void;
 	saveQuickslots?: ( value: ExtendedQuickslotOptions ) => void;
+	// Port-only, not native (v1.696 interface, #5118): lazy browser quickslot storage.
+	loadV1696Quickslots?: () => unknown;
+	saveV1696Quickslots?: ( value: unknown ) => void;
+	claimAltDigits?: ( on: boolean ) => void;
 	extensions?: UiExtensions;
 }
 
@@ -1527,6 +1532,9 @@ export function defaultUiPorts(): Required<
 		saveVideo: () => {},
 		saveBlocks: () => {},
 		saveQuickslots: () => {},
+		loadV1696Quickslots: () => null,
+		saveV1696Quickslots: () => {},
+		claimAltDigits: () => {},
 		extensions: {}
 	};
 }
@@ -2156,7 +2164,20 @@ export function createUi( ports: UiPorts ) {
 		pressed: string | null = null;
 	const text = createUiText( assets, base ),
 		resources = createUiAssets( assets, texture, base );
-	const underBarHud = createUnderBarHud( { resources, levels, spGauge, hudCopy, barLayoutCache, draw: hudDraw } );
+	// Port-only, not native (v1.696 interface, #5118): later underbar.
+	const underBarHud = createUnderBarHud( {
+		resources,
+		levels,
+		spGauge,
+		hudCopy,
+		barLayoutCache,
+		draw: hudDraw,
+		skin,
+		v1696: v1696Resources,
+		route: id => activate( id ),
+		runAction: id => executeAction( id ),
+		collectionBook: () => collectionBook.on() && !!resLayoutResources.collection()
+	} );
 	const buffBoardHud = createBuffBoardHud( { resources, hudCopy, draw: hudDraw } );
 	let diagnosticError: string | null = null;
 	// The world was on screen at the last step. A UI image still retrying
@@ -2561,7 +2582,14 @@ export function createUi( ports: UiPorts ) {
 			if ( remembered ) extensions.saveWindowPositions?.( remembered );
 			return;
 		}
-		const popup = mainPopupFrame( view.width, view.height, popupPosition );
+		const popup = mainPopupFrame(
+			view.width,
+			view.height,
+			popupPosition,
+			underBarHud.popupLift(
+				skin.v1696() && !!compactHudLayout( view.width, view.height, displayClass.coarsePointer )
+			)
+		);
 		const own: Partial<
 			Record<RememberedWindow, readonly [number, number]>
 		> = {
@@ -2687,8 +2715,35 @@ export function createUi( ports: UiPorts ) {
 		hudCopy,
 		extendedOrigin,
 		compactWindowDrag,
-		persistQuickslots
+		persistQuickslots,
+		// Port-only, not native (v1.696 interface, #5118): lazy per-character storage.
+		skin,
+		v1696: v1696Resources,
+		loadV1696Quickslots: ports.loadV1696Quickslots ?? defaults.loadV1696Quickslots,
+		saveV1696Quickslots: ports.saveV1696Quickslots ?? defaults.saveV1696Quickslots,
+		claimAltDigits: ports.claimAltDigits ?? defaults.claimAltDigits
 	} );
+	/*
+	================
+	quickslotState
+	================
+	*/
+	function quickslotState( game: NonNullable<UiView["gameplay"]> ) {
+		// Port-only, not native (v1.696 interface, #5118): merge local rows only while the later bar is active.
+		return extendedQuickslotHud.skinSlotCount() > 51 ?
+			{ ...game, quickSlots: [ ...(game.quickSlots ?? []), ...extendedQuickslotHud.localRows() ] } :
+			game;
+	}
+	/*
+	================
+	writeQuickslot
+	================
+	*/
+	function writeQuickslot( binding: import("@/engine/foundation/gameplay/quickslots").QuickSlot ) {
+		// Port-only, not native (v1.696 interface, #5118): local slots never go over the wire.
+		if ( binding.slot >= 51 ) extendedQuickslotHud.setLocal( binding );
+		else sendGameplay( { kind: "quickslot-set", binding } );
+	}
 	const chatHud = createChatHud( {
 		draw: hudDraw,
 		skin,
@@ -4488,6 +4543,7 @@ export function createUi( ports: UiPorts ) {
 			else if ( id === "experimental-default" ) experimental.reset();
 			else if ( id === "experimental-confirm" ) {
 				extensions.saveExperimental?.( experimental.confirm() );
+				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
 				setPanel( "" );
 			} else if ( id === "experimental-cancel" ) setPanel( "" );
 			dirty = true;
@@ -6310,12 +6366,15 @@ export function createUi( ports: UiPorts ) {
 			} );
 		} else if ( id.startsWith( "hotbar:" ) ) {
 			const slot = Number( id.slice( 7 ) ), game = view.gameplay;
-			if ( !Number.isInteger( slot ) || slot < 0 || slot >= 51 ) return;
+			if ( !Number.isInteger( slot ) || slot < 0 || slot >= extendedQuickslotHud.skinSlotCount() ) return;
 			if ( clearHotbar ) {
 				if ( slot >= 41 && extendedQuickslotHud.state().extSlotLock ) return;
-				sendGameplay( { kind: "quickslot-bind", slot, skillId: 0 } );
+				if ( slot >= 51 ) extendedQuickslotHud.setLocal( { slot, kind: 0, payload: 0 } );
+				else sendGameplay( { kind: "quickslot-bind", slot, skillId: 0 } );
 			} else {
-				const binding = game?.quickSlots?.find( row => row.slot === slot );
+				const binding = slot >= 51 && game ?
+					extendedQuickslotHud.localBinding( slot, game ) :
+					game?.quickSlots?.find( row => row.slot === slot );
 				if ( binding?.kind === 0x4e ) {
 					hotbarHud.setPage( binding.payload );
 					dirty = true;
@@ -7711,6 +7770,10 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
 			}
+			if ( underBarHud.event( event ) ) {
+				dirty = true;
+				return;
+			} // Port-only, not native (v1.696 interface, #5118): dismiss the later menu.
 			if ( reverseScrollHud.reconcile( view ) ) dirty = true;
 			// The reverse map's floor menu: Escape hides it before it leaves
 			// the map, and pressing any other control (the map surface among
@@ -9482,6 +9545,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "experimental-preferences" ) {
 				experimental.restore( event.value );
+				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
 				dirty = true;
 				return;
 			}
@@ -9502,6 +9566,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( extendedQuickslotHud.event( event ) ) {
+				dirty = true;
+				return;
+			} // Port-only, not native (v1.696 interface, #5118): second-bar dragging.
 			if (
 				event.kind === "drag" && event.id === "ext-drag" && view &&
 				!extendedQuickslotHud.state().extPositionLock
@@ -9677,10 +9745,12 @@ export function createUi( ports: UiPorts ) {
 					(sroMacroHud.isPotionItemSlot( target.id ) || sroMacroHud.isGearItemSlot( target.id )) &&
 					event.id.startsWith( "hotbar:" ) && (carried || controls.some( c => c.id === event.id ))
 				) {
-					const binding = view.gameplay.quickSlots?.find( row =>
+					const binding = quickslotState( view.gameplay ).quickSlots?.find( row =>
 						row.slot === Number( event.id.slice( 7 ) ) && row.kind !== 0
 					);
-					const bagSlot = binding ? quickSlotItemSlot( binding ) : null;
+					const bagSlot = binding ?
+						quickSlotItemSlot( binding.slot >= 51 ? { ...binding, slot: 0 } : binding ) :
+						null;
 					const item = bagSlot !== null ?
 						view.gameplay.inventory?.find( row => row.slot === bagSlot ) :
 						undefined;
@@ -9699,8 +9769,15 @@ export function createUi( ports: UiPorts ) {
 						!(extendedQuickslotHud.state().extSlotLock &&
 							(slot >= 41 || event.id.startsWith( "hotbar:" ) && Number( event.id.slice( 7 ) ) >= 41))
 					) {
-						for ( const binding of quickSlotDrop( event.id, slot, view.gameplay ) ) {
-							sendGameplay( { kind: "quickslot-set", binding } );
+						for (
+							const binding of quickSlotDrop(
+								event.id,
+								slot,
+								quickslotState( view.gameplay ),
+								extendedQuickslotHud.skinSlotCount()
+							)
+						) {
+							writeQuickslot( binding );
 						}
 					}
 					carriedItem = null;
@@ -9718,8 +9795,8 @@ export function createUi( ports: UiPorts ) {
 						source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
 					if (
 						(source || carried) && !(slot >= 41 && extendedQuickslotHud.state().extSlotLock) &&
-						view.gameplay.quickSlots?.some( row => row.slot === slot && row.kind !== 0 )
-					) sendGameplay( { kind: "quickslot-set", binding: { slot, kind: 0, payload: 0 } } );
+						quickslotState( view.gameplay ).quickSlots?.some( row => row.slot === slot && row.kind !== 0 )
+					) writeQuickslot( { slot, kind: 0, payload: 0 } );
 					dirty = true;
 					return;
 				}
@@ -10464,8 +10541,23 @@ export function createUi( ports: UiPorts ) {
 				view
 			) {
 				const x = popupPosition?.[0] ?? Math.max( 42, view.width - 388 ),
-					y = popupPosition?.[1] ?? Math.max( 0, view.height - 478 );
-				const [px, py] = mainPopupFrame( view.width, view.height, [ x + event.dx, y + event.dy ] );
+					y = popupPosition?.[1] ??
+						Math.max(
+							0,
+							view.height - 478 -
+								underBarHud.popupLift(
+									skin.v1696() &&
+										!!compactHudLayout( view.width, view.height, displayClass.coarsePointer )
+								)
+						);
+				const [px, py] = mainPopupFrame(
+					view.width,
+					view.height,
+					[ x + event.dx, y + event.dy ],
+					underBarHud.popupLift(
+						skin.v1696() && !!compactHudLayout( view.width, view.height, displayClass.coarsePointer )
+					)
+				);
 				popupPosition = [ px, py ];
 				dirty = true;
 				return;
@@ -11271,8 +11363,19 @@ export function createUi( ports: UiPorts ) {
 					// F1-F4 page; a bare digit stays on the page.
 					if ( /^Digit[0-9]$/.test( event.code ) ) {
 						const key = Number( event.code.slice( 5 ) ) || 10;
+						// Port-only, not native (v1.696 interface, #5118): Alt digits address the second bar.
+						const altSlot = event.alt ? extendedQuickslotHud.altSlot( key ) : null;
+						if ( altSlot !== null ) {
+							activate( "hotbar:" + altSlot );
+							return;
+						}
 						activate(
-							"hotbar:" + (event.space ? extendedSlot( key - 1 ) : hotbarSlot( hotbarHud.page(), key ))
+							"hotbar:" +
+								(event.space ?
+									(extendedQuickslotHud.skinSlotCount() > 51 ?
+										extPageSlot( 1, extendedQuickslotHud.extPage(), key - 1 ) :
+										extendedSlot( key - 1 )) :
+									hotbarSlot( hotbarHud.page(), key ))
 						);
 						return;
 					}
@@ -11771,6 +11874,7 @@ export function createUi( ports: UiPorts ) {
 				layoutResourcesRevision++;
 			}
 			const guideNeeded = next.session?.phase === "world";
+			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
 			// The skin under its own name: the skin window's state shadows
@@ -12676,7 +12780,7 @@ export function createUi( ports: UiPorts ) {
 					CHAT_STRIP_FRAME + visibleChatRows * CHAT_STRIP_ROW :
 					CHAT_STRIP_INPUT;
 			const underbarScale = !compact && w < UNDERBAR_WIDTH ? w / UNDERBAR_WIDTH : 1,
-				underbarHeight = compact ? compact.bottom : UNDERBAR_HEIGHT * underbarScale;
+				underbarHeight = compact ? compact.bottom : underBarHud.height( false ) * underbarScale;
 			const partyFloor = compact ?
 				h - compact.bottom - chatStrip - PARTY_CHAT_GAP :
 				h - underbarHeight - chatStrip - PARTY_CHAT_GAP;
@@ -14026,7 +14130,7 @@ export function createUi( ports: UiPorts ) {
 					targetBottom = drawTransientBanners( compactTelemetryTop + HUD_TOOLS_HEIGHT + 12 );
 				}
 				const barX = compact ? 0 : Math.trunc( (w - UNDERBAR_WIDTH) / 2 ),
-					barY = compact ? compact.top : h - UNDERBAR_HEIGHT;
+					barY = compact ? compact.top : h - underBarHud.height( false );
 				hudView.barX = barX;
 				hudView.barY = barY;
 				// Port-only, not native: a fine pointer on a window narrower than the
@@ -14075,6 +14179,10 @@ export function createUi( ports: UiPorts ) {
 				hudView.quickslotTime = quickslotTime;
 				hudView.itemSlots = itemSlots;
 				hudView.training = training;
+				// Port-only, not native (v1.696 interface, #5118): lend later bar geometry without a setter.
+				hudView.underMenuBar = underBarHud.active( !!compact ) ?
+					{ layout: underBarHud.layout( false )!, origin: [ barX, barY ] } :
+					null;
 				hotbarHud.draw( drawFrame, hudView );
 				if ( barStrip ) {
 					// The bounds are the strip's own extent at the width's scale, so
@@ -16094,7 +16202,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Character" && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry( "Character", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+						popup = mainPopupGeometry(
+							"Character",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						[px, py] = popup.frame,
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifplayerinfo_trijob2!;
@@ -16190,7 +16305,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Academy" && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry( "Academy", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+						popup = mainPopupGeometry(
+							"Academy",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						[px, py] = popup.frame,
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifapprenticeship!;
@@ -16342,7 +16464,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						resLayoutResources.take( "res-ui-v1696", "union" ) :
 						null;
 					const admission = beginWindow(),
-						popup = mainPopupGeometry( "Party", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+						popup = mainPopupGeometry(
+							"Party",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						[ox, oy] = popup.pane,
 						layout = hudData.windows.ifparty!,
 						social = game?.social;
@@ -16667,7 +16796,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					!(panel === "Shop" && game?.shop?.cosGid) && hudData
 				) {
 					const admission = beginWindow();
-					const popup = mainPopupGeometry( "Inventory", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+					const popup = mainPopupGeometry(
+							"Inventory",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						[px, py] = popup.frame,
 						main = hudData.windows.ifmainpopup!,
 						bag = hudData.windows.ifinventory!,
@@ -17007,7 +17143,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Actions" && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry( "Actions", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+						popup = mainPopupGeometry(
+							"Actions",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						[px, py] = popup.frame,
 						[ox, oy] = popup.pane;
 					mainPopup( "Actions", popup );
@@ -17052,7 +17195,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( (panel === "Skills" || withdrawal.active()) && hudData ) {
 					const admission = beginWindow(),
-						popup = mainPopupGeometry( "Skills", hudData.windows.ifmainpopup!, w, h, popupPosition ),
+						popup = mainPopupGeometry(
+							"Skills",
+							hudData.windows.ifmainpopup!,
+							w,
+							h,
+							popupPosition,
+							underBarHud.popupLift( !!compact )
+						),
 						restoring = withdrawal.active(),
 						root = hudData.root.GDR_SKILLWITHDRAWAL!,
 						withdrawalFrame = restoring ?
@@ -31099,7 +31249,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			if ( worldVisible && carriedShortcut && game ) {
-				const binding = quickSlotDrag( carriedShortcut.id, 0, game ),
+				const binding = quickSlotDrag(
+						carriedShortcut.id,
+						0,
+						quickslotState( game ),
+						extendedQuickslotHud.skinSlotCount()
+					),
 					skill = binding?.kind === 0x49 ?
 						skillMetadataById( game, binding.payload ) :
 						undefined,
@@ -31145,8 +31300,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				let tooltip: readonly TooltipRow[] = value ? [ { value, color: 0xffffffff } ] : [];
 				// Port-only set panel: the rows of the second box beside an item's own (Experimental set tooltip).
 				let sideTooltip: readonly TooltipRow[] = [];
-				const petBinding = control?.id.startsWith( "hotbar:" ) ?
-					game?.quickSlots?.find( entry =>
+				const petBinding = control?.id.startsWith( "hotbar:" ) && game ?
+					quickslotState( game ).quickSlots?.find( entry =>
 						entry.slot === Number( control.id.slice( 7 ) ) && entry.kind === 0x4a &&
 						entry.payload > PET_SKILL_SHORTCUT_BASE
 					) :
@@ -31248,7 +31403,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( action ) tooltip = [ { value: lookup( action ), color: 0xffffffff } ];
 					let skill = id.startsWith( "skill:" ) ? Number( id.slice( 6 ) ) : 0;
 					if ( id.startsWith( "hotbar:" ) ) {
-						const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
+						const binding = quickslotState( game ).quickSlots?.find( row =>
+							row.slot === Number( id.slice( 7 ) )
+						);
 						if ( binding?.kind === 0x49 ) skill = binding.payload;
 					}
 					if ( item || skill ) {
@@ -31711,6 +31868,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 		================
 		*/
 		dispose() {
+			extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release claimed keys.
 			if ( !disposed ) persistWindowPositions();
 			itemMall.reset();
 			skillTraining.reset();

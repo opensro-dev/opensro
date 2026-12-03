@@ -266,7 +266,13 @@ type Character struct {
 	// fell. Every revival clears it (as the server's town teleport does).
 	// Runtime-only, as natively. Packed here too: its own 8-byte slot
 	// pushed Character to 2048 bytes once the Job War records were added.
-	DeathKind           uint8     `json:"-"`
+	DeathKind uint8 `json:"-"`
+	// NativeBodyStatus is runtime-only state, copied under the character store
+	// door. Writers use TransitionBodyStatus; presentation never owns it.
+	// Packed here too: declared beside BodyStatusOwner it stranded a
+	// 7-byte hole that helped push Character over the size the tick's
+	// staged clone is charged for (#5290).
+	NativeBodyStatus    uint8     `json:"-"`
 	RuntimeTransportGID uint32    `json:"-"`
 	CaravanCommandAtMs  int64     `json:"-"`
 	PK                  *PKRecord `json:"pk,omitempty"`
@@ -279,10 +285,7 @@ type Character struct {
 	LastSeenUnixMs  int64             `json:"lastSeenUnixMs,omitempty"`
 	Aggressions     map[uint32]uint32 `json:"-"`
 	EventMembership *EventMembership  `json:"-"`
-	// NativeBodyStatus is runtime-only state, copied under the character store
-	// door. Writers use TransitionBodyStatus; presentation never owns it.
-	BerserkPoints  uint8 `json:"berserkPoints"`
-	BerserkUntilMs int64 `json:"-"`
+	BerserkUntilMs  int64             `json:"-"`
 	// BattleUntilMs ends the battle state (the player object's state+0xD,
 	// channel 8). Striking or being struck restarts its countdown; zero is
 	// peace.
@@ -301,9 +304,8 @@ type Character struct {
 	// from the native constants: a 180-tick corpse clock and a 15-tick
 	// refusal window are round, meaningful spans in seconds and noise
 	// at any finer rate. Zero: no death is on the clock.
-	SiegeDeathAtMs   int64  `json:"-"`
-	NativeBodyStatus uint8  `json:"-"`
-	BodyStatusOwner  uint64 `json:"-"`
+	SiegeDeathAtMs  int64  `json:"-"`
+	BodyStatusOwner uint64 `json:"-"`
 	// CommitRevision counts the store commit doors that have written
 	// this record: the tick's presentation caches key their kept inputs
 	// on it, so the store - the record's owner - does the invalidation
@@ -348,7 +350,6 @@ type Character struct {
 	// (port-only, #1689). Applied with the rename; the world-bind fanout
 	// clears it once the notice has been sent. Empty: nothing owed.
 	RenameNoticeFrom string `json:"renameNoticeFrom,omitempty"`
-	DeletePending    bool   `json:"deletePending"`
 	// DeleteReservedAt is the ISO instant the deletion reservation was
 	// placed. The character-select screen renders the countdown from it and
 	// the deletion reaper archives matured reservations. Empty means no
@@ -443,6 +444,18 @@ type Character struct {
 	// character opted out. Set: their failed high-plus attempts are
 	// never announced.
 	PlusFailOptOut bool `json:"plusFailOptOut,omitempty"`
+	// Packed into the slack before ReverseUserPoint: at their feature
+	// homes (beside BerserkUntilMs, beside DeleteReservedAt) these
+	// one-byte fields each stranded a 7-byte hole before an 8-aligned
+	// field, and the holes together pushed Character back over the
+	// size the tick's staged clone is charged for (#5290; the same
+	// packing as DeathKind at the head of the record).
+	// BerserkPoints is the berserk gauge: five points buy the berserk
+	// state (domain/berserk.go owns its rules).
+	BerserkPoints uint8 `json:"berserkPoints"`
+	// DeletePending marks a character whose deletion reservation
+	// stands; DeleteReservedAt holds the instant it was placed.
+	DeletePending bool `json:"deletePending"`
 	// ReverseUserPoint is the saved location of the reverse return
 	// scroll's user window (later-native v1.696, #3903; schema 52): the
 	// point its enroll button records and its move button returns to.

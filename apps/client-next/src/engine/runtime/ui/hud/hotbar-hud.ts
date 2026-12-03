@@ -31,6 +31,8 @@ import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
+import { child, controlRect } from "./under-menu-bar-v1696";
+import { resLayoutImagePath, resLayoutUvRect } from "@/engine/foundation/ui/res-layout";
 
 // Native quickslot binding kind for learned skills.
 const SKILL_BINDING_KIND = 0x49;
@@ -71,6 +73,10 @@ const QUEUE_SLOT_INDEX = 1;
 const HOTBAR_PAGE_COUNT = 4;
 // Previous page offset in the wraparound cycle.
 const HOTBAR_PREVIOUS_OFFSET = 3;
+const LATER_FIRST_CELL = 40; // nifundermenubar_title.2dt
+const LATER_MOUSE_CELL = 50; // nifundermenubar_title.2dt
+const LATER_FIRST_DIGIT = 92; // nifundermenubar_title.2dt
+const LATER_MOUSE_DIGIT = 102; // nifundermenubar_title.2dt
 
 /*
 ================
@@ -149,10 +155,14 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 		const { localization, experimental, iconPath, cosCommandContext, hudCopy, resources } = deps;
 		const { quads, controls, blocks, paths, full } = frame;
 		const { locked = false, iconAlpha = 1 } = options;
-		const binding = game?.quickSlots?.find( row => row.slot === slot ),
+		const binding = slot >= 51 ?
+				view.localQuickslots.find( row => row.slot === slot ) :
+				game?.quickSlots?.find( row => row.slot === slot ),
 			skill = binding?.kind === SKILL_BINDING_KIND ? training.skill( binding.payload ) : undefined;
 		const item = binding ?
-			game?.inventory.find( item => item.slot === quickSlotItemSlot( binding ) ) :
+			game?.inventory.find( item =>
+				item.slot === quickSlotItemSlot( binding.slot >= 51 ? { ...binding, slot: 0 } : binding )
+			) :
 			undefined;
 		const action = binding?.kind === ACTION_BINDING_KIND ?
 			offeredActions( hudData?.actions ?? [], experimental.state().saved.autoSelect ).find( a =>
@@ -293,56 +303,58 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 				blocks.push( r );
 			} );
 		}
-		for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
-			const node = hudData?.bar["GDR_TMPQS_" + n];
-			if ( !node ) continue;
-			if ( compact ) {
-				const r = compact.slots[n]!;
-				const backing = hudData!.root.GDR_UNDERBAR!;
-				image(
+		// Port-only, not native (v1.696 interface, #5118): the later layout supplies cell geometry.
+		if ( view.underMenuBar ) drawLaterCells( frame, view );
+		else {for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
+				const node = hudData?.bar["GDR_TMPQS_" + n];
+				if ( !node ) continue;
+				if ( compact ) {
+					const r = compact.slots[n]!;
+					const backing = hudData!.root.GDR_UNDERBAR!;
+					image(
+						frame,
+						[
+							r[0] + COMPACT_BACKING_INSET,
+							r[1] + COMPACT_BACKING_INSET,
+							COMPACT_BACKING_SIZE,
+							COMPACT_BACKING_SIZE
+						],
+						backing.texture,
+						white,
+						[
+							(node.rect[0] - BACKING_TEXTURE_MARGIN) / backing.rect[RECT_WIDTH],
+							(node.rect[1] - BACKING_TEXTURE_MARGIN) / backing.rect[RECT_HEIGHT],
+							COMPACT_BACKING_SIZE / backing.rect[RECT_WIDTH],
+							COMPACT_BACKING_SIZE / backing.rect[RECT_HEIGHT]
+						]
+					);
+					blocks.push( r );
+				}
+				quickSlotCell(
 					frame,
-					[
-						r[0] + COMPACT_BACKING_INSET,
-						r[1] + COMPACT_BACKING_INSET,
-						COMPACT_BACKING_SIZE,
-						COMPACT_BACKING_SIZE
-					],
-					backing.texture,
-					white,
-					[
-						(node.rect[0] - BACKING_TEXTURE_MARGIN) / backing.rect[RECT_WIDTH],
-						(node.rect[1] - BACKING_TEXTURE_MARGIN) / backing.rect[RECT_HEIGHT],
-						COMPACT_BACKING_SIZE / backing.rect[RECT_WIDTH],
-						COMPACT_BACKING_SIZE / backing.rect[RECT_HEIGHT]
-					]
+					view,
+					hotbarSlot( hotbarPage, n ),
+					compact ?
+						[
+							compact.slots[n]![0] + COMPACT_SLOT_INSET,
+							compact.slots[n]![1] + COMPACT_SLOT_INSET,
+							SLOT_ICON_SIZE,
+							SLOT_ICON_SIZE
+						] :
+						authoredRect( node, barX, barY ),
+					n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
 				);
-				blocks.push( r );
-			}
-			quickSlotCell(
-				frame,
-				view,
-				hotbarSlot( hotbarPage, n ),
-				compact ?
-					[
-						compact.slots[n]![0] + COMPACT_SLOT_INSET,
-						compact.slots[n]![1] + COMPACT_SLOT_INSET,
-						SLOT_ICON_SIZE,
-						SLOT_ICON_SIZE
-					] :
-					authoredRect( node, barX, barY ),
-				n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
-			);
-			const number = hudData!.bar["GDR_QS_NUMBER_" + (n === 0 ? "M" : n % HOTBAR_KEY_COUNT)];
-			if ( number ) {
-				const r = compact?.slots[n];
-				authoredImage(
-					frame,
-					number,
-					r ? r[0] + COMPACT_SLOT_INSET - node.rect[0] : barX,
-					r ? r[1] + COMPACT_SLOT_INSET - node.rect[1] : barY
-				);
-			}
-		}
+				const number = hudData!.bar["GDR_QS_NUMBER_" + (n === 0 ? "M" : n % HOTBAR_KEY_COUNT)];
+				if ( number ) {
+					const r = compact?.slots[n];
+					authoredImage(
+						frame,
+						number,
+						r ? r[0] + COMPACT_SLOT_INSET - node.rect[0] : barX,
+						r ? r[1] + COMPACT_SLOT_INSET - node.rect[1] : barY
+					);
+				}
+			}}
 		// The skill that casts next, over shortcut slot 1 (skill-press-feedback.ts).
 		const slotOne = hudData?.bar.GDR_TMPQS_1;
 		if ( !slotOne ) return;
@@ -355,6 +367,12 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 					SLOT_ICON_SIZE,
 					SLOT_ICON_SIZE
 				] :
+				view.underMenuBar ?
+				controlRect(
+					view.underMenuBar.layout,
+					child( view.underMenuBar.layout, view.underMenuBar.layout.root, LATER_FIRST_CELL )!,
+					view.underMenuBar.origin
+				) :
 				authoredRect( slotOne, barX, barY ),
 			full,
 			quickslotTime
@@ -365,6 +383,44 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 			quads.push( ...chip.under );
 			if ( resources.has( icon ) ) rect( frame, chip.icon, [ 1, 1, 1, chip.alpha ], icon );
 			quads.push( ...chip.over );
+		}
+	}
+	/*
+	================
+	drawLaterCells
+	================
+	*/
+	function drawLaterCells( frame: UiAuthoredFrame, view: HudView ) {
+		const later = view.underMenuBar!;
+		for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
+			const node = child(
+				later.layout,
+				later.layout.root,
+				n === 0 ? LATER_MOUSE_CELL : LATER_FIRST_CELL + n - 1
+			);
+			const digit = child(
+				later.layout,
+				later.layout.root,
+				n === 0 ? LATER_MOUSE_DIGIT : LATER_FIRST_DIGIT + n - 1
+			);
+			if ( node ) {
+				quickSlotCell(
+					frame,
+					view,
+					hotbarSlot( hotbarPage, n ),
+					controlRect( later.layout, node, later.origin ),
+					n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
+				);
+			}
+			if ( digit ) {
+				image(
+					frame,
+					controlRect( later.layout, digit, later.origin ),
+					resLayoutImagePath( digit.texture, later.layout.images ),
+					frame.white,
+					resLayoutUvRect( digit.uv ) ?? undefined
+				);
+			}
 		}
 	}
 	/*

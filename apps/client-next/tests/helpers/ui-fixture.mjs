@@ -71,7 +71,8 @@ export function uiFixture(
 	// for a catalog the shared tree has not published yet, or path ->
 	// { error } for a load that fails transiently (a stalled download), or
 	// path -> { absent: true } for a file the published manifest lacks.
-	published = {}
+	published = {},
+	/** @type {Partial<import("../../src/engine/runtime/ui/ui.ts").UiPorts>} */ portOverrides = {}
 ) {
 	const scenes = [], products = [], textures = [], sounds = [], requested = [], pending = new Map();
 	let nextId = 0;
@@ -165,7 +166,8 @@ export function uiFixture(
 			saveSight,
 			saveBindings,
 			saveVideo,
-			extensions
+			extensions,
+			...portOverrides
 		}
 	) );
 	const entity = { gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0, kind: "player", name: "Player", mountedOn: 0 };

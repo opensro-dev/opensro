@@ -283,7 +283,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 				w,
 				h,
 				chatRows,
-				compact?.bottom,
+				compact?.bottom ?? underbarHeight,
 				chatTab,
 				chatText,
 				hover,
@@ -345,6 +345,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 						// 399 whenever the window holds it.
 						{ bottom: underbarHeight, maxRows: SCALED_CHAT_MAX_ROWS } :
 						undefined,
+					bottom: underbarHeight,
 					layout: later ?? hudData.chat,
 					modeButton,
 					width: w,

@@ -14,6 +14,8 @@ import type { CharacterRecord } from "@/engine/contracts/session";
 import type { BuffViewerState } from "@/engine/foundation/ui/buff-viewer";
 import type { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import type { GameplayState } from "@/engine/contracts/gameplay";
+const EMPTY_LOCAL_QUICKSLOTS: readonly import("@/engine/foundation/ui/v1696-quickslots").V1696QuickslotRow[] = Object
+	.freeze( [] ); // Port-only, not native (v1.696 interface, #5118): shared empty result.
 
 /*
 ================
@@ -134,6 +136,12 @@ export interface HudView {
 	barX: number;
 	/** Underbar vertical origin. */
 	barY: number;
+	// Port-only, not native (v1.696 interface, #5118): later bar layout lent to shortcut drawing.
+	underMenuBar:
+		| { layout: import("@/engine/foundation/ui/res-layout").ResLayout; origin: readonly [number, number]; }
+		| null;
+	// Port-only, not native (v1.696 interface, #5118): validated browser-only bindings.
+	localQuickslots: readonly import("@/engine/foundation/ui/v1696-quickslots").V1696QuickslotRow[];
 	/** Active panel id, or "" when none. */
 	panel: UiPanel | "";
 	/** Chat input draft text. */
@@ -213,6 +221,8 @@ export function createHudView(): HudView {
 		training: null,
 		barX: 0,
 		barY: 0,
+		underMenuBar: null,
+		localQuickslots: EMPTY_LOCAL_QUICKSLOTS,
 		panel: "",
 		chatText: "",
 		chatTab: 0,

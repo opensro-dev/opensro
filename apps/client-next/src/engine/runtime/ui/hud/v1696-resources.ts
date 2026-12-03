@@ -82,6 +82,8 @@ V1696HudData
 export interface V1696HudData {
 	readonly layouts: Readonly<Record<string, AuthoredLayout>>;
 	readonly resUi: Readonly<Record<string, ResLayout>>;
+	readonly extended: readonly AuthoredLayout[];
+	readonly extendedSecond: readonly AuthoredLayout[];
 }
 type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "ready"; } | { kind: "failed"; } | {
 	kind: "disposed";
@@ -117,6 +119,8 @@ interface V1696Loads {
 	readonly windowLayouts: Record<string, AuthoredLayout>;
 	readonly resUi: Record<string, ResLayout>;
 	lines: Map<string, string>;
+	extended?: readonly AuthoredLayout[];
+	extendedSecond?: readonly AuthoredLayout[];
 	// The index's image roots; null until it decodes.
 	images: ResLayoutImages | null;
 }
@@ -179,6 +183,17 @@ function decodeCompletion( loads: V1696Loads, i: number, raw: unknown ) {
 	}
 	const name = V1696_HUD_LAYOUTS[i - FIRST_LAYOUT_SLOT]!;
 	loads.layouts[name] = decodeAuthoredLayout( raw, v1696WindowSections( name ) );
+	// Port-only, not native (v1.696 interface, #5118): admit each alternate bar section separately.
+	if ( name === "ifextquickslot" ) {
+		loads.extended = [ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
+	if ( name === "ifextquickslotsecond" ) {
+		loads.extendedSecond = [ "SecondType1", "SecondType2", "SecondType3", "SecondType4" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
 }
 /*
 ================
@@ -331,7 +346,12 @@ export function createV1696Resources(
 				hudChanged = true;
 			}
 			if ( settled( states ) && (!data || hudChanged) ) {
-				data = { layouts: { ...layouts }, resUi: { ...resUi } };
+				data = {
+					layouts: { ...layouts },
+					resUi: { ...resUi },
+					extended: loads.extended ?? [],
+					extendedSecond: loads.extendedSecond ?? []
+				};
 				changed = true;
 			}
 			return changed;
