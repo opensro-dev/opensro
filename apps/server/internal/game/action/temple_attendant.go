@@ -8,8 +8,10 @@ later client's recall and exit services: NPC_FWORLD_RECALL_PARTY (0x27)
 opens a party roster and recalls one member into the leader's layer, and
 NPC_INS_EXIT_TELEPORT (0x29) sends the player back to the point their
 entry anchored. Native values: forgotten-world-party-recall-exit-v1188.md
-claims 2-4. Port-only to v1.150, behind SRO_FORGOTTEN_WORLD_ENTRY, which
-is the switch that opens the layers the attendants stand in.
+claims 2-4 and 6 (claim 6 is the ShardManager hop between the leader's and
+the member's game servers). Port-only to v1.150, behind
+SRO_FORGOTTEN_WORLD_ENTRY, which is the switch that opens the layers the
+attendants stand in.
 
 The C->S family is 0x7519 (roster), 0x751A (pick), 0x751C (answer) and
 0x751D (exit). The native pick is 0x751A, which the v1.150 party join
@@ -20,7 +22,11 @@ the native 0x1Cxx vocabulary.
 
 The pending recall is session-scoped runtime state, like the party summon
 lane beside it: it legitimately dies on process reboot (the party
-registry's verdict).
+registry's verdict). It stands in for the ShardManager's pending request
+(claim 6): numbered by a serial the member's answer echoes, dropped after
+20 s with nothing sent to anyone. The ShardManager also holds a leader to
+one pending recall (0x1C3A); the port does not: a leader may recall
+several members at once.
 
 ===========================================================================
 */
@@ -70,10 +76,17 @@ const (
 	templeRecallInstance    uint16 = 0x1c37
 	templeRecallBattle      uint16 = 0x1c38
 	templeRecallGuild       uint16 = 0x1c39
-	templeRecallAnswerMs    int64  = 30_000
 	templeRecallInLayerByte uint8  = 1
 	templeRecallPossible    uint8  = 2
 	templeRecallImpossible  uint8  = 3
+)
+
+// Claim 6: the ShardManager's request timeout (float 20.0 s at its
+// 0x751A case) and the prompt's third word, the constant 5 the leader's
+// server writes (0x5ba13e); the client reads it and drops it.
+const (
+	templeRecallAnswerMs   int64  = 20_000
+	templeRecallPromptKind uint32 = 5
 )
 
 /*
@@ -83,10 +96,12 @@ templeRecall
 One outstanding recall: who leads, the layer the member would enter and
 where, and when the prompt lapses. The party and layer parts are
 re-validated at answer time - either may have changed while the box was
-up (claim 3.4).
+up (claim 3.4). The serial is the ShardManager request's number: the
+prompt's first word, which the member's answer echoes (claim 6).
 ================
 */
 type templeRecall struct {
+	serial     uint32
 	leaderName string
 	leaderGid  uint32
 	lease      instance.Lease
@@ -99,26 +114,37 @@ type templeRecall struct {
 templeRecallBook
 
 The outstanding recalls by invited member. The mutex guards only the
-map; every conversation runs under the division lock.
+map and the serial counter; every conversation runs under the division
+lock.
 ================
 */
 type templeRecallBook struct {
-	mu       sync.Mutex
-	byMember map[string]templeRecall
+	mu         sync.Mutex
+	byMember   map[string]templeRecall
+	lastSerial uint32
 }
 
 /*
 ================
 put
+
+Stores the member's recall under a fresh serial and returns it. Zero is
+skipped: the client refuses a prompt whose first word is zero.
 ================
 */
-func (b *templeRecallBook) put(division, name string, recall templeRecall) {
+func (b *templeRecallBook) put(division, name string, recall templeRecall) uint32 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.byMember == nil {
 		b.byMember = make(map[string]templeRecall)
 	}
+	b.lastSerial++
+	if b.lastSerial == 0 {
+		b.lastSerial++
+	}
+	recall.serial = b.lastSerial
 	b.byMember[partySummonKey(division, name)] = recall
+	return recall.serial
 }
 
 /*
@@ -139,18 +165,18 @@ func (b *templeRecallBook) pending(division, name string, nowMs int64) bool {
 ================
 take
 
-Consumes the member's recall when the answer names its leader. A recall
-for another leader is left alone (a forged or stale answer changes
-nothing); an expired one is consumed and reports false: the answer came
-too late to act on.
+Consumes the member's recall when the answer echoes its serial. Any other
+serial is left alone (a forged or stale answer changes nothing), as the
+ShardManager drops an answer it holds no request for; an expired one is
+consumed and reports false: the answer came too late to act on.
 ================
 */
-func (b *templeRecallBook) take(division, name string, leaderGid uint32, nowMs int64) (templeRecall, bool) {
+func (b *templeRecallBook) take(division, name string, serial uint32, nowMs int64) (templeRecall, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	key := partySummonKey(division, name)
 	recall, ok := b.byMember[key]
-	if !ok || recall.leaderGid != leaderGid {
+	if !ok || recall.serial != serial {
 		return templeRecall{}, false
 	}
 	delete(b.byMember, key)
@@ -436,15 +462,16 @@ func (rt *Runtime) HandleTempleRecallPick(division string, c *enterworld.Charact
 	if code := rt.recallMemberRefusal(division, member, layer.lease, nowMs, true); code != 0 {
 		return templeAttendantRefusal(opTempleRecallPickResult, code)
 	}
-	// Claim 3.2: the native server picks a random start point of the
-	// world. The port has one authored start per world family, the same
-	// the entry gate uses.
+	// Claim 3.2: native draws rand() % count from the world's start list
+	// (_RefInstance_World_Start_Pos). Every Forgotten World world has
+	// exactly one row there, the same point per family that temple.Entry
+	// holds, so the authored start is the native pick.
 	_, start, placed := temple.Entry(int(layer.lease.ID.Definition()))
 	if !placed {
 		return templeAttendantRefusal(opTempleRecallPickResult, templeRecallGeneric)
 	}
 	entry := simulation.Spawn{RegionID: start.RegionID, X: start.X, Y: start.Y, Z: start.Z}
-	rt.templeRecalls.put(division, member.Name, templeRecall{
+	serial := rt.templeRecalls.put(division, member.Name, templeRecall{
 		leaderName: c.Name,
 		leaderGid:  leaderGid,
 		lease:      layer.lease,
@@ -454,7 +481,7 @@ func (rt *Runtime) HandleTempleRecallPick(division string, c *enterworld.Charact
 	if rt.PushCharacterFrames != nil {
 		rt.PushCharacterFrames(division, member.Name, []wire.Frame{{
 			Opcode:  opTempleRecallPrompt,
-			Payload: templeRecallPromptBody(leaderGid, layer.lease.ID, c.Name),
+			Payload: templeRecallPromptBody(serial, leaderGid, c.Name),
 		}})
 	}
 	return templeAttendantSuccess(opTempleRecallPickResult)
@@ -464,16 +491,17 @@ func (rt *Runtime) HandleTempleRecallPick(division string, c *enterworld.Charact
 ================
 HandleTempleRecallAnswer
 
-0x751C {u32 leaderGid, u32 ownGid, u8 accept}, claims 3.4 and 3.5: consumes
-the member's recall. A decline moves nothing and the leader is told
-nothing (native shows none in this client). An accept re-checks the party,
-the leader's layer and the member's gates before the move, and answers
-the member {1} or {2, code}.
+0x751C {u32 serial, u32 ownGid, u8 accept}, claims 3.4, 3.5 and 6:
+consumes the member's recall. The leader is told nothing after an accept,
+a decline or a lapse: the ShardManager hands an accept to the member's
+server alone and drops a decline. A decline moves nothing. An accept
+re-checks the party, the leader's layer and the member's gates before the
+move, and answers the member {1} or {2, code}.
 ================
 */
 func (rt *Runtime) HandleTempleRecallAnswer(division string, c *enterworld.Character, payload []byte) OpResult {
 	r := wire.NewReader(payload)
-	leaderGid, err := r.U32()
+	serial, err := r.U32()
 	if err != nil {
 		return OpResult{}
 	}
@@ -495,7 +523,7 @@ func (rt *Runtime) HandleTempleRecallAnswer(division string, c *enterworld.Chara
 	if !monster.ForgottenWorldEntryEnabled() {
 		return OpResult{}
 	}
-	recall, ok := rt.templeRecalls.take(division, c.Name, leaderGid, rt.Now().UnixMilli())
+	recall, ok := rt.templeRecalls.take(division, c.Name, serial, rt.Now().UnixMilli())
 	if !ok {
 		return OpResult{}
 	}
@@ -569,7 +597,7 @@ func (rt *Runtime) recallMemberRefusal(division string, member *enterworld.Chara
 	if instance.ID(domain.CharacterWorldInstance(member)) == layer.ID {
 		return templeRecallInLayer
 	}
-	if member.World != nil && member.World.InstanceReturn != nil {
+	if member.World != nil && member.World.InstanceReturn != nil || templeRecallFromInstanceWorld(member) {
 		return templeRecallInstance
 	}
 	if rt.Monsters.CheckPopulationTransfer(division, layer.ID, false) == instance.PlayerLimitReached {
@@ -596,6 +624,22 @@ func (rt *Runtime) recallMemberRefusal(division string, member *enterworld.Chara
 		return templeRecallBusy
 	}
 	return 0
+}
+
+/*
+================
+templeRecallFromInstanceWorld
+
+Claim 3.3's second 0x1C37 test: the member's current game world must be
+_RefGame_World.Type 0. Native looks the member's world id up in
+CGameWorldMgr and refuses when the row's Type byte is set; only the open
+world and the fortress worlds are type 0. An id the catalog does not know
+counts as the open world.
+================
+*/
+func templeRecallFromInstanceWorld(member *enterworld.Character) bool {
+	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(member)).Definition())
+	return ok && definition.NativeType != 0
 }
 
 //============================================================================
@@ -637,16 +681,16 @@ func templeRecallRosterBody(rows []templeRecallRow) []byte {
 ================
 templeRecallPromptBody
 
-The member's prompt, native shape: {u32 leaderGid, u32 layerId, u32 0,
-string leaderName}. The name is the u16-length ASCII string the v1.150
-reader already reads, as the party summon prompt writes its leader name;
-the second and third words are the layer id and a zero, the port's
-reading of an untraced pair (finding claim 3, open).
+The member's prompt, native shape (claim 6): {u32 serial, u32 leaderGid,
+u32 5, string leaderName}. The serial is the pending request's number,
+which the answer echoes; the client stores the leader's id and never reads
+it, and drops the 5. The name is the u16-length ASCII string the v1.150
+reader already reads, as the party summon prompt writes its leader name.
 ================
 */
-func templeRecallPromptBody(leaderGid uint32, layer instance.ID, leaderName string) []byte {
+func templeRecallPromptBody(serial, leaderGid uint32, leaderName string) []byte {
 	return wire.NewWriter(14 + len(leaderName)).
-		U32(leaderGid).U32(uint32(layer)).U32(0).
+		U32(serial).U32(leaderGid).U32(templeRecallPromptKind).
 		U16(uint16(len(leaderName))).Bytes([]byte(leaderName)).Payload()
 }
 

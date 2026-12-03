@@ -3495,14 +3495,14 @@ state here before a command can claim a native wire conversation.
 			}
 			// The Forgotten World attendants (party-recall.ts). The exit and
 			// roster rows carry the conversation's NPC gid; the pick a roster
-			// gid; the answer the prompt's leader gid and the local player's.
+			// gid; the answer the prompt's serial and the local player's gid.
 			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
 			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
 			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
 			if ( command.kind === "party-recall-answer" ) {
 				if ( !social.partyRecallPrompt || !localGid ) return null;
 				const request = recallAnswerRequest(
-					social.partyRecallPrompt.gid,
+					social.partyRecallPrompt.serial,
 					localGid,
 					command.accept
 				);
