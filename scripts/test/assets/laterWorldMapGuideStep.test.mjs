@@ -50,7 +50,7 @@ test("the public paths are the catalogue, its art and every tile mask it names",
 	} );
 	assert.deepEqual( paths, [
 		"/assets/data/worldmap-guide.json",
-		"/i/worldmap/wmap_monster_icon.png",
+		"/i/worldmap/wmap_monster_icon.texture",
 		"/i/worldmap/guide-mask/m0_1x2.png"
 	] );
 	assert.deepEqual( laterWorldMapGuidePublicPaths( null ), [ "/assets/data/worldmap-guide.json" ] );

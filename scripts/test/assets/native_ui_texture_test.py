@@ -1,12 +1,10 @@
 import sys, struct, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
-from io import BytesIO
-from PIL import Image
-from core.native_texture import png_bytes
+from core.native_texture import decoded_image
 
 def decode_native_rgb16(payload):
- return Image.open(BytesIO(png_bytes(bytes(payload))))
+ return decoded_image(bytes(payload))
 
 class NativeUiTextureTests(unittest.TestCase):
  def payload(self):

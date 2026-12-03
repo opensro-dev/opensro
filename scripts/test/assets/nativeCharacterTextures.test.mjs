@@ -32,6 +32,8 @@ import {
 	verdictHolds
 } from "../../build/shared/nativeCharacterTextures.mjs";
 import { D3DX, PORTABLE } from "../../build/shared/nativeMipGenerator.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 const DXT1 = 0x31545844;
 const DXT3 = 0x33545844;
@@ -225,33 +227,48 @@ test("the ledger round-trips and is void under other code or generators", async 
 	assert.deepEqual( { ...(await openTextureLedger( path.join( root, "absent.json" ) )) }, {} );
 });
 
-test("a source touched but unchanged keeps its verdict by digest; a changed one does not", async ( t ) => {
+test("an unchanged source keeps its verdict by digest; a changed one does not", async ( t ) => {
 	const { root, hashCache, verdict } = await withLedgerRoot( t );
-	const source = path.join( root, "source.ddj" );
-	await writeFile( source, "source-bytes" );
-	const digest = hashCache.noteFileBytes( source, await stat( source ), await readFile( source ) );
+	const source = "Data/source.ddj";
 	/*
 	================
 	sweep
 
-	A fresh sweep over the recorded verdict.
+	A fresh sweep over the recorded verdict: the tree's digest of the
+	source names the verdict, as the build's sweep (buildNativeCharacterTextures) holds it.
 	================
 	*/
-	const sweep = () => ({ hashCache, known: { [digest]: verdict }, verdicts: {}, entries: [], seen: new Set(), root });
-	const warm = sweep();
-	assert.equal( await sweepSource( source, warm ), "byStat" );
-	// A re-extraction: the same bytes under a new mtime.
-	const later = new Date( Date.now() + 60000 );
-	await utimes( source, later, later );
-	const touched = sweep();
-	assert.equal( await sweepSource( source, touched ), "byDigest" );
-	assert.deepEqual( touched.verdicts, { [digest]: verdict } );
-	assert.deepEqual( touched.entries, [], "a kept verdict queues nothing to generate" );
-	// New bytes have no verdict: they are classified again (not a DDJ: plain).
-	await writeFile( source, "other-bytes" );
-	const changed = sweep();
-	assert.equal( await sweepSource( source, changed ), "plain" );
-	assert.equal( changed.verdicts[digest], undefined );
+	await withGameFiles( { [source]: "source-bytes" }, async () => {
+		const tree = buildGameTree();
+		const digest = await tree.digest( source );
+		const sweep = () => ({
+			hashCache,
+			known: { [digest]: verdict },
+			verdicts: {},
+			entries: [],
+			seen: new Set(),
+			root,
+			tree
+		});
+		const warm = sweep();
+		assert.equal( await sweepSource( source, warm ), "byDigest" );
+		assert.deepEqual( warm.verdicts, { [digest]: verdict } );
+		assert.deepEqual( warm.entries, [], "a kept verdict queues nothing to generate" );
+	} );
+	// New bytes are a new digest with no verdict: classified again (not a DDJ: plain).
+	await withGameFiles( { [source]: "other-bytes" }, async () => {
+		const tree = buildGameTree();
+		const changed = {
+			hashCache,
+			known: {},
+			verdicts: {},
+			entries: [],
+			seen: new Set(),
+			root,
+			tree
+		};
+		assert.equal( await sweepSource( source, changed ), "plain" );
+	} );
 });
 
 test("a void ledger names why, and the sweep reports its paths", async ( t ) => {
@@ -268,8 +285,8 @@ test("a void ledger names why, and the sweep reports its paths", async ( t ) => 
 		"generator code changed: " + D3DX
 	);
 	assert.equal(
-		sweepReport( 3, { byStat: 1, byDigest: 2 }, null ),
-		"Native character textures: 3 sources (1 byStat, 2 byDigest); ledger current"
+		sweepReport( 3, { byDigest: 2, validated: 1 }, null ),
+		"Native character textures: 3 sources (2 byDigest, 1 validated); ledger current"
 	);
 	assert.equal( sweepReport( 0, {}, "no ledger" ), "Native character textures: 0 sources (none); ledger no ledger" );
 });

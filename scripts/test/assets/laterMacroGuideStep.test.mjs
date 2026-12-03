@@ -43,7 +43,7 @@ test("a configured archive: the plan runs the importer against its folder", () =
 
 test("the public path is the under-minimap mecro_0 icon", () => {
 	assert.deepEqual( laterMacroGuidePublicPaths(), [
-		"/assets/images/Media_extracted/icon/etc/mecro_0.png"
+		"/assets/images/Media_extracted/icon/etc/mecro_0.texture"
 	] );
 });
 
