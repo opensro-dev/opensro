@@ -8,8 +8,9 @@ A representative fixture through the production entry point
 real extracted sectors (terrain, terrain texture, placements,
 navmesh, catalogues, tile DDJs, lens and environment files copied
 from the staging extraction) in an isolated root, built by child
-processes whose roots are the fixture's alone (SRO_GAME_ROOT /
-SRO_GENERATED_ROOT). Every action runs under a five-second external
+processes whose game tree and roots (SRO_GAME_ROOT /
+SRO_GENERATED_ROOT) are the fixture's alone. Every action runs under
+a five-second external
 supervisor (the spawn timeout) and reports its whole cost: read and
 write operations and bytes, stat calls, SQLite statements, .o2 reads
 and importer executions (regions built; a restore runs none).
@@ -109,11 +110,24 @@ async function findFixtureSectors( sourceExtracted ) {
 		objectInfo: await readJmxMapObjectInfo( path.join( sourceExtracted, "Map_extracted", "object.ifo" ) )
 	};
 	const found = { chosen: [], objectBearing: null };
-	for ( const sector of await discoverOutdoorWorldSectors( { extractedRoot: sourceExtracted } ) ) {
+	for ( const sector of await discoverOutdoorWorldSectors() ) {
 		if ( found.chosen.length === ZERO_PLACEMENT_COUNT && found.objectBearing ) break;
 		await considerSector( sector, found, source );
 	}
 	return found;
+}
+
+/*
+================
+stagingSectorFile
+
+A discovered sector's file in a staging extraction root, by its
+coordinates: discovery names game paths now, the fixture copies from
+disk.
+================
+*/
+function stagingSectorFile( extracted, sector, suffix ) {
+	return path.join( extracted, "Map_extracted", String( sector.sectorY ), `${sector.sectorX}${suffix}` );
 }
 
 /*
@@ -125,7 +139,8 @@ tile is not in the catalogue or its file is not on disk.
 ================
 */
 async function completeTileNames( sector, source ) {
-	const terrain = parseJmxMapTerrain( await readFile( `${sector.mapBasePath}.m` ), `${sector.mapBasePath}.m` );
+	const terrainPath = stagingSectorFile( source.sourceExtracted, sector, ".m" );
+	const terrain = parseJmxMapTerrain( await readFile( terrainPath ), terrainPath );
 	const tileIds = [ ...new Set( terrain.blocks.flatMap( ( block ) => block.textureIds ) ) ];
 	const ddjNames = tileIds.map( ( id ) => source.catalog.entriesById[String( id )]?.ddjFileName );
 	if ( ddjNames.some( ( name ) => !name ) ) return null;
@@ -166,8 +181,9 @@ chosen, or the first small object-bearing one.
 ================
 */
 async function considerSector( sector, found, source ) {
-	const o2 = await readFile( `${sector.mapBasePath}.o2` );
-	const placements = parseJmxMapObjectPlacementO2( o2, `${sector.mapBasePath}.o2` ).placements;
+	const o2Path = stagingSectorFile( source.sourceExtracted, sector, ".o2" );
+	const o2 = await readFile( o2Path );
+	const placements = parseJmxMapObjectPlacementO2( o2, o2Path ).placements;
 	if ( placements.length === 0 ) {
 		await considerEmptySector( sector, found, source );
 		return;
@@ -311,7 +327,7 @@ async function buildFixture( root, chosen, source ) {
 		await mkdir( path.join( mapRoot, String( sector.sectorY ) ), { recursive: true } );
 		for ( const suffix of [ ".m", ".t", ".o2" ] ) {
 			await copyFile(
-				`${sector.mapBasePath}${suffix}`,
+				stagingSectorFile( source.extracted, sector, suffix ),
 				path.join(
 					mapRoot,
 					String( sector.sectorY ),
@@ -320,7 +336,12 @@ async function buildFixture( root, chosen, source ) {
 			);
 		}
 		await copyFile(
-			sector.navmeshPath,
+			path.join(
+				source.extracted,
+				"Data_extracted",
+				"navmesh",
+				`nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm`
+			),
 			path.join( navRoot, `nv_${regionId.toString( 16 ).padStart( 4, "0" )}.nvm` )
 		);
 	}
@@ -418,7 +439,7 @@ MODE=build-kill makes the builder kill its own process after the
 first built region, mid-action.
 ================
 */
-function driverSource( builderUrl ) {
+function driverSource( builderUrl, gameTreeUrl ) {
 	return `
 import fs from "node:fs";
 import path from "node:path";
@@ -514,11 +535,16 @@ const { DatabaseSync, StatementSync } = await import("node:sqlite");
 }
 const builder = await import(${JSON.stringify( builderUrl )});
 const cfg = JSON.parse(process.env.FIXTURE_CONFIG);
+// The builder reads the game tree: the fixture's extracted tree over
+// no archives, the shape its game root holds on disk.
+const gameTree = await import(${JSON.stringify( gameTreeUrl )});
+gameTree.useBuildGameTree( gameTree.createGameTree( {
+	archiveRoot: null,
+	overlays: [ { root: cfg.extracted, folderOf: gameTree.EXTRACTED_LAYOUT } ]
+} ) );
 let killed = false;
 const builtIds = [];
 const result = await builder.buildOutdoorWorldRegionResources({
-	extractedRoot: cfg.extracted,
-	gameRoot: cfg.gameRoot,
 	recordsRoot: cfg.recordsRoot,
 	publicRoot: cfg.publicRoot,
 	jobs: Number(process.env.JOBS ?? 4),
@@ -574,6 +600,12 @@ async function runAction( driverPath, fixture, mode, report, extraEnv = {} ) {
 		encoding: "utf8",
 		env: {
 			...process.env,
+			// The child's paths roots are the fixture's own: readers the
+			// lane has not moved yet (the object builder) resolve their
+			// files against them, and the read tracker keys listings by
+			// them - a root outside the fixture records the listing of
+			// every shared ancestor (D:\, D:\Temp) as an input and the
+			// shared stores then never match their own records.
 			SRO_GAME_ROOT: fixture.gameRoot,
 			SRO_GENERATED_ROOT: fixture.generated,
 			FIXTURE_CONFIG: JSON.stringify( fixture ),
@@ -673,7 +705,10 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	const builderUrl = pathToFileURL(
 		path.join( WORLD_DIR, "..", "..", "build", "world", "buildOutdoorWorldRegionResources.mjs" )
 	).href;
-	await writeFile( driverPath, driverSource( builderUrl ) );
+	const gameTreeUrl = pathToFileURL(
+		path.join( WORLD_DIR, "..", "..", "lib", "gameTree.mjs" )
+	).href;
+	await writeFile( driverPath, driverSource( builderUrl, gameTreeUrl ) );
 	const sectors = entries.map( ( entry ) => entry.sector );
 	const bundlePathFor = ( sector ) => outdoorRegionBundleFile( sector.id, fixture.publicRoot );
 	const bundleHashes = () => hashedBundles( sectors, bundlePathFor );
@@ -700,7 +735,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	);
 
 	// One controlled change in one region of the complete fixture.
-	const changedPath = `${sectors[0].mapBasePath.replace( source.extracted, fixture.extracted )}.m`;
+	const changedPath = stagingSectorFile( fixture.extracted, sectors[0], ".m" );
 	const changedBytes = await readFile( changedPath );
 	// Inside the first terrain block's first vertex height float:
 	// the content moves, every texture id and placement stands.
@@ -744,7 +779,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	// equal a clean rebuild byte for byte.
 	const killTargets = sectors.slice( 0, 3 ).map( ( sector ) => sector.id );
 	for ( const sector of sectors.slice( 0, 3 ) ) {
-		const terrainPath = `${sector.mapBasePath.replace( source.extracted, fixture.extracted )}.m`;
+		const terrainPath = stagingSectorFile( fixture.extracted, sector, ".m" );
 		const terrainBytes = await readFile( terrainPath );
 		// Another height byte than the one-change edit, so no
 		// region returns to bytes an earlier action committed.
@@ -784,7 +819,7 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	// rebuild (its bundle lists the placement); the shared object
 	// store must not - no mesh, texture or index is written.
 	const bearing = sectors[sectors.length - 1];
-	const o2Path = `${bearing.mapBasePath.replace( source.extracted, fixture.extracted )}.o2`;
+	const o2Path = stagingSectorFile( fixture.extracted, bearing, ".o2" );
 	await writeFile( o2Path, duplicateFirstPlacement( await readFile( o2Path ) ) );
 	const counted = await runAction( driverPath, fixture, "placement-count", report );
 	assert.deepEqual( counted.builtIds, [ bearing.id ], "only the sector whose placements moved rebuilds" );

@@ -5,23 +5,27 @@ worldLayers.mjs - which placements belong to a seasonal world layer
 
 The later client's seasonal decoration (Halloween towns and the other
 event layers) is imported into the game root's own .o2 files by
-scripts/content/world_layer_import.py, which also writes Map_extracted/
-layerobject.json: the layers it imported and the (region, uid, layer)
-of every member placement. A game root without the file has no layers.
+scripts/content/world_layer_import.py, which also writes Map/
+layerobject.json into the extracted tree: the layers it imported and
+the (region, uid, layer) of every member placement. A game tree without
+the file has no layers.
 
 The region bundle tags each member placement with its layer so the
 client draws it only while that layer's event group is active.
 
 ===========================================================================
 */
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
 
 export const WORLD_LAYER_TABLE = "layerobject.json";
 export const WORLD_LAYER_FORMAT = "opensro-world-layers-v1";
+// The table's game path: the import lays it over the Map archive.
+export const WORLD_LAYER_TABLE_GAME_PATH = `Map/${WORLD_LAYER_TABLE}`;
 const UID_MASK = 0xffff;
 
-const tables = new Map();
+// One parsed table per game tree: a test that swaps the tree reads its
+// own table, and a tree is never mutated under a build.
+const tables = new WeakMap();
 
 /*
 ================
@@ -54,22 +58,23 @@ export function parseWorldLayerTable( text, sourcePath = WORLD_LAYER_TABLE ) {
 ================
 readWorldLayerTable
 
-The game root's table, read once per extracted root; an absent file is
-an empty table.
+The game tree's table, read once per tree; an absent file is an empty
+table.
 ================
 */
-export function readWorldLayerTable( sourceExtractedRoot ) {
-	let table = tables.get( sourceExtractedRoot );
+export function readWorldLayerTable() {
+	const tree = buildGameTree();
+	let table = tables.get( tree );
 	if ( !table ) {
-		const tablePath = path.join( sourceExtractedRoot, "Map_extracted", WORLD_LAYER_TABLE );
-		table = readFile( tablePath, "utf8" ).then(
-			text => parseWorldLayerTable( text, tablePath ),
-			error => {
+		table = Promise.resolve().then( () => {
+			try {
+				return parseWorldLayerTable( tree.read( WORLD_LAYER_TABLE_GAME_PATH ).toString( "utf8" ) );
+			} catch ( error ) {
 				if ( error.code === "ENOENT" ) return { layers: [], members: new Map() };
 				throw error;
 			}
-		);
-		tables.set( sourceExtractedRoot, table );
+		} );
+		tables.set( tree, table );
 	}
 	return table;
 }
