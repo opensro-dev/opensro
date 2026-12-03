@@ -61,6 +61,15 @@ export const GAME_READ = "game:";
 // lane reruns when a setting it read answers otherwise and never for one
 // it only spells.
 export const SETTING_READ = "setting:";
+// The prefix the Python toolchain carries in every scope's reads: a child
+// started through declaredPython.mjs ("toolchain:PIL,fontTools,pefile"),
+// keyed by the interpreter's and those modules' versions (pythonRun.mjs
+// pythonToolchain). A Pillow upgrade moves no file, yet changes what a
+// child writes; graph actions key it in their code hash (store.mjs), and
+// a lane keys it here (#5431).
+export const TOOLCHAIN_READ = "toolchain:";
+// The kinds of read named by what they mean rather than by a path.
+const NAMED_READS = Object.freeze( [ GAME_READ, SETTING_READ, TOOLCHAIN_READ ] );
 
 // The fs entry points that read or probe a path (first argument), and
 // those that list a directory. open is a read only when its flags are.
@@ -161,6 +170,31 @@ export function noteSettingRead( read ) {
 
 /*
 ================
+noteToolchainRead
+
+Called by declaredPython.mjs with the modules its child imports, joined
+by commas: a read of every enclosing scope.
+================
+*/
+export function noteToolchainRead( modules ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( TOOLCHAIN_READ + modules );
+}
+
+/*
+================
+isNamedRead
+
+Whether a read names a meaning (a game entry, a setting, the toolchain)
+rather than a path: such a read stays as it is through every key and
+root, and is digested by what it names (readDigests.mjs).
+================
+*/
+export function isNamedRead( read ) {
+	return NAMED_READS.some( prefix => read.startsWith( prefix ) );
+}
+
+/*
+================
 replayReads
 
 Replays the reads a trackReads scope returned (a cached load shared by
@@ -174,6 +208,7 @@ export function replayReads( reads ) {
 	for ( const read of reads ) {
 		if ( read.startsWith( GAME_READ ) ) noteGameRead( read.slice( GAME_READ.length ) );
 		else if ( read.startsWith( SETTING_READ ) ) noteSettingRead( read.slice( SETTING_READ.length ) );
+		else if ( read.startsWith( TOOLCHAIN_READ ) ) noteToolchainRead( read.slice( TOOLCHAIN_READ.length ) );
 		else if ( read.startsWith( LISTED ) ) noteHooked( read );
 		else noteRead( read );
 	}

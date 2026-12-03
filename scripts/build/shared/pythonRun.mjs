@@ -60,10 +60,11 @@ const TOOLCHAIN_PROBE = [
 	"    module = importlib.import_module(name)",
 	"    print(name, getattr(module, '__version__', getattr(module, 'version', '-')))"
 ].join( "\n" );
-// The modules the resource build imports (clientInputs.mjs).
+// The modules the resource build imports (clientInputs.mjs): the default
+// toolchain a declared child keys on (declaredPython.mjs).
+export const BUILD_MODULES = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.module );
 // The repository root, where the probe runs (core/ is importable from scripts/).
 const REPOSITORY_ROOT = path.join( SCRIPTS_ROOT, ".." );
-const BUILD_MODULES = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.module );
 // Interpreter options that take the next argument as their value.
 const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
 // Interpreter options after which the rest is code or a module, not a script.
