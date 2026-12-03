@@ -203,7 +203,7 @@ test("shared asset paths and region ids preserve each caller's formatting contra
 	assert.equal( publicPathToFile( "/assets/images/icon.png", root ), filePath );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Interface\\Guild\\Mark.DDJ" ),
-		"/assets/images/Media_extracted/interface/guild/mark.png"
+		"/assets/images/Media_extracted/interface/guild/mark.texture"
 	);
 	assert.equal(
 		toPublicImagePath( "Map_extracted/tile2d", "Tile.DDJ.PNG", { replaceExtension: false } ),
@@ -395,7 +395,7 @@ test("JMX names decode as CP949 and asset paths fold ASCII case only", () => {
 	assert.equal( normalizeAssetPath( "ÁÉ/ABC" ), "ÁÉ/abc" );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Icon\\ÁB.DDJ" ),
-		"/assets/images/Media_extracted/icon/Áb.png"
+		"/assets/images/Media_extracted/icon/Áb.texture"
 	);
 });
 

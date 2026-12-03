@@ -196,17 +196,15 @@ test("flare publication retains native mip resources and the shared original sun
 		Array.from( { length: 8 }, ( _, i ) => `/assets/images/Map_extracted/sun/lens${i + 1}.texture` )
 	);
 	assert.equal( new Set( sky.textures.map( t => t.sourcePath ) ).size, sky.textures.length );
-	// The sun disc (lens2) ships its PNG beside its container; the other flares
-	// ship only their containers, and their rows name exactly those.
-	for ( const [index, publicPath] of sky.flareTexturePublicPaths.entries() ) {
-		const shipped = index === 1 ? publicPath.replace( /\.texture$/, ".png" ) : publicPath;
-		assert.ok( sky.textures.some( t => t.publicPath === shipped ), shipped );
+	// Every flare, the sun disc (lens2) included, ships only its container,
+	// and their rows name exactly those.
+	for ( const publicPath of sky.flareTexturePublicPaths ) {
+		assert.ok( sky.textures.some( t => t.publicPath === publicPath ), publicPath );
 	}
-	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1].replace( /\.texture$/, ".png" ) );
+	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1] );
 });
 
-import { extractedRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
-import { gameImageSource } from "../../../../scripts/build/textures/gameImages.mjs";
+import { normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
@@ -482,20 +480,18 @@ test(
 		assert.ok( uniqueEfps.includes( "map/frame5.efp" ) );
 		assert.ok( uniqueEfps.includes( "map/404_sunbeams.efp" ) );
 
-		const particlesRoot = join( extractedRoot, "Particles_extracted" );
+		const tree = buildGameTree();
 		const effects = {};
 		const meshes = {};
 		const textures = {};
 		for ( const effectPath of uniqueEfps ) {
-			const abs = join( particlesRoot, ...effectPath.split( "/" ) );
-			const parsed = parseJmxVisualEffect( fs.readFileSync( abs ), effectPath );
+			const parsed = parseJmxVisualEffect( tree.read( `Particles/${effectPath}` ), effectPath );
 			effects[effectPath] = parsed;
 			const visitResource = r => {
 				for ( const m of r?.meshes ?? [] ) {
 					const mp = normalizeAssetPath( m.path ?? "" );
 					if ( mp.endsWith( ".bms" ) && !meshes[mp] ) {
-						const bmsAbs = join( particlesRoot, ...mp.split( "/" ) );
-						const decoded = parseJmxBmsStaticMesh( fs.readFileSync( bmsAbs ), bmsAbs );
+						const decoded = parseJmxBmsStaticMesh( tree.read( `Particles/${mp}` ), mp );
 						meshes[mp] = {
 							sourcePath: mp,
 							positions: decoded.positions,
@@ -514,13 +510,22 @@ test(
 			};
 			visit( parsed.root );
 			for ( const tex of collectJmxEffectTexturePaths( parsed ) ) {
-				const png = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".png" );
-				textures[png] = `/assets/images/Particles_extracted/${png}`;
-				// The publisher converts the archive image behind the name
-				// (textures/gameImages.mjs): it must resolve in the tree.
-				assert.ok( await gameImageSource( `Particles_extracted/${png}` ), png );
+				const name = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".texture" );
+				textures[name] = `/assets/images/Particles_extracted/${name}`;
+				// The publisher converts the archive image behind the name:
+				// its DDJ must resolve in the game tree.
+				assert.ok( tree.exists( `Particles/${name.replace( /\.texture$/, ".ddj" )}` ), name );
 			}
 		}
+		// #5302: the decoder still looks textures up by their .png name
+		// until the client flip; the publisher already keys them .texture.
+		// The compile below consumes the decoder's format, translated here.
+		const decoderTextures = Object.fromEntries(
+			Object.entries( textures ).map( ( [name, publicPath] ) => [
+				name.replace( /\.texture$/, ".png" ),
+				publicPath
+			] )
+		);
 		const catalogBytes = new TextEncoder().encode(
 			JSON.stringify( {
 				format: "sro-jmx-easyfx-programs",
@@ -530,7 +535,7 @@ test(
 				ambiguousEffectAliases: {},
 				missingEffects: [],
 				meshes,
-				textures
+				textures: decoderTextures
 			} )
 		);
 		const effectDecoder = createCatalogEffects();

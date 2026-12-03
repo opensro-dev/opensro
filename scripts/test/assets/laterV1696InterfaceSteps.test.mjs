@@ -72,7 +72,7 @@ Version-specific image paths retain prefixes and normalize archive paths.
 test("v1.696 image paths handle sprites and prefixes", () => {
 	assert.equal(
 		v1696ImagePublicPath( "Interface\\Frame\\Tile.DDJ" ),
-		"/assets/images/v1696/interface/frame/tile.png"
+		"/assets/images/v1696/interface/frame/tile.texture"
 	);
 	assert.equal(
 		v1696ImagePublicPath( "Interface\\Frame\\MFrame_Wnd_" ),
@@ -128,7 +128,7 @@ test("resinfo art resolves twins to the v1.150 tree", () => {
 	const shared = new Set( [ "interface/frame/same", "interface/frame/mframe_wnd_" ] );
 	assert.equal(
 		v1696ArtPublicPath( "Interface\\Frame\\Same.DDJ", shared ),
-		"/assets/images/Media_extracted/interface/frame/same.png"
+		"/assets/images/Media_extracted/interface/frame/same.texture"
 	);
 	assert.equal(
 		v1696ArtPublicPath( "Interface\\Frame\\MFrame_Wnd_", shared ),
@@ -136,7 +136,7 @@ test("resinfo art resolves twins to the v1.150 tree", () => {
 	);
 	assert.equal(
 		v1696ArtPublicPath( "interface/frame/changed.ddj", shared ),
-		"/assets/images/v1696/interface/frame/changed.png"
+		"/assets/images/v1696/interface/frame/changed.texture"
 	);
 });
 
