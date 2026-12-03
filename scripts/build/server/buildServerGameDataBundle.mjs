@@ -7,7 +7,11 @@ Builds the immutable projection GameWorld reads: the retail textdata, the
 character authority, authored areas and movement authority, with a manifest
 that pins every file's size and digest, plus its lossless release archive.
 It is written inside the Go module (paths.mjs serverGameDataRoot), where the
-server's tests and Go's test cache see it.
+server's tests and Go's test cache see it. The archive is the release's form
+of the projection (the variant tooling reads it as a fingerprint); a local
+build passes --archive off, because the local server and its tests read the
+directory itself (gamedata/resolve.go prefers it), and re-zipping 80 MB on
+every local rebuild bought nothing (#5029).
 
 The projected tree is kept when nothing it read changed (projectionMemo.mjs):
 a build then rewrites only the manifest, which names the data version and
@@ -104,7 +108,7 @@ export async function buildServerGameDataBundle( options ) {
 	console.log( `[${STEP_LABEL}] tree: ${kept.files ? "kept, nothing it read changed" : "runs (" + kept.why + ")"}` );
 	const files = kept.files ?? await projectAndPublish( outputRoot, key, options, timed );
 	if ( kept.files ) await replaceManifest( outputRoot, await projectionManifest( files, options ) );
-	const archive = await timed( "archive", () => buildServerGameDataArchive( outputRoot ) );
+	const archive = await timed( "archive", () => publishBundleArchive( outputRoot, options.archive !== false ) );
 	await sweepProjectionRecords( outputRoot );
 	const manifestBytes = await readFile( path.join( outputRoot, MANIFEST_NAME ) );
 	console.log( `Built ${PROJECTION} game-data ${options.dataVersion ?? "dev"}` );
@@ -112,7 +116,32 @@ export async function buildServerGameDataBundle( options ) {
 	console.log( `  files: ${files.length}` );
 	console.log( `  bytes: ${files.reduce( ( sum, file ) => sum + file.size, 0 )}` );
 	console.log( `  manifest: ${digestBytes( manifestBytes )}` );
-	console.log( `  archive: ${archive.bytes} bytes (${archive.fileCount} files)` );
+	console.log(
+		archive ?
+			`  archive: ${archive.bytes} bytes (${archive.fileCount} files)` :
+			"  archive: skipped (local build reads the directory)"
+	);
+}
+
+/*
+================
+publishBundleArchive
+
+The projection's archive form beside its directory, or nothing when the
+build is local (options.archive false, the --archive off of the CLI): the
+local server and its tests read the directory (gamedata/resolve.go
+prefers it), so the 80 MB re-zip bought a local build nothing. Skipping
+also removes an archive an earlier build left: resolve.go falls back to
+it the day the directory disappears, and booting week-old data silently
+is worse than failing to find any (#5029).
+================
+*/
+export async function publishBundleArchive( outputRoot, archive ) {
+	if ( !archive ) {
+		await rm( `${outputRoot}.srogz`, { force: true } );
+		return null;
+	}
+	return buildServerGameDataArchive( outputRoot );
 }
 
 /*
@@ -896,13 +925,18 @@ function parseArgs( argv ) {
 	const output = values.get( "output" ) ?? defaultServerGameDataRoot;
 	const dataVersion = values.get( "data-version" ) ?? process.env.SRO_GAME_DATA_VERSION ?? "dev";
 	const sourceRevision = values.get( "source-revision" ) ?? gitRevision();
-	if ( !output || !dataVersion || !validLabel( dataVersion ) || !validLabel( sourceRevision ) ) {
+	const archive = values.get( "archive" ) ?? "on";
+	if (
+		!output || !dataVersion || !validLabel( dataVersion ) || !validLabel( sourceRevision ) ||
+		(archive !== "on" && archive !== "off")
+	) {
 		throw usage();
 	}
 	return {
 		output,
 		dataVersion,
 		sourceRevision,
+		archive: archive !== "off",
 		textdataRoot: path.resolve( values.get( "textdata-root" ) ?? retailTextdataRoot ),
 		worldPublicRoot: path.resolve( values.get( "world-public-root" ) ?? WORLD_PUBLIC_ROOT )
 	};
@@ -945,7 +979,7 @@ function usage() {
 		"Usage: node scripts/build/server/buildServerGameDataBundle.mjs " +
 			"--output <directory> --data-version <version> [--source-revision <revision>] " +
 			"[--textdata-root <directory>] " +
-			"[--world-public-root <directory>]"
+			"[--world-public-root <directory>] [--archive <on|off>]"
 	);
 }
 
