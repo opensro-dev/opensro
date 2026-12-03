@@ -24,6 +24,14 @@ mask has its own cache beside the encoder's, keyed by the source's
 SHA-256 and by the code hash of the byte code (bc7VariantEncode.mjs,
 with the decoder it imports).
 
+Rebuilt variants are the expensive part, so each BC2 texture is also
+an action (graph/store.mjs) keyed by its source and the encoder
+module, as the ASTC pass's textures are (buildTextureVariants.mjs). A
+warm build lays the stored variant down and reads no source; the
+digest cache underneath still serves an action miss whose levels are
+recorded, and a miss on both encodes. The round trip never uses the
+store: it needs the decoded mirror, which no record holds.
+
 	node scripts/lib/runMain.mjs scripts/build/textures/buildBc7TextureVariants.mjs
 		[--jobs N] [--only /assets/prefix] [--limit N]
 		[--out DIR] [--roundtrip DIR]
@@ -40,7 +48,9 @@ the variant reads, for side-by-side frames on a machine without BC7.
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { codeHash } from "../shared/codeStamp.mjs";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { defineAction, outputPath } from "../graph/action.mjs";
+import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
@@ -150,6 +160,35 @@ export function bc7MaskCodeHash() {
 
 /*
 ================
+bc7TextureVariantAction
+
+One BC2 texture as an action: its variant laid down by the pass's
+workers and stored under this key (the source, and the encoder module
+whose closure is the whole rule: the per-level encode and the picking
+mask). Keyed as the ASTC pass's variant actions are, named apart so
+the two sets never collide in the store.
+================
+*/
+function bc7TextureVariantAction( publicPath, roots ) {
+	return defineAction( {
+		name: `texture-variant-bc7:${publicPath}`,
+		// The pass replaces a variant whole (it removes the target
+		// first): the store and the tree share one copy.
+		link: true,
+		inputRoot: roots.source,
+		inputs: [ publicPath.slice( 1 ) ],
+		outputRoot: roots.output,
+		outputs: [ textureVariantPath( publicPath, VARIANT ).replace( /^\//, "" ) ],
+		code: [ BC7_ENCODE_MODULE ],
+		params: { encoder: ENCODERS.texconv.version },
+		run: async () => {
+			throw new Error( `BC7 texture variant ${publicPath} is made by its pass, never alone` );
+		}
+	} );
+}
+
+/*
+================
 pruneEncoderCache
 
 The encoder cache's retention (cacheRetention.mjs), as the ASTC pass
@@ -194,6 +233,10 @@ export async function buildBc7TextureVariants( flags = {} ) {
 		roundtrip: null,
 		// The tree the textures are published in (a fixture's, in tests).
 		publicRoot: CLIENT_PUBLIC_ROOT,
+		// An open action store (graph/store.mjs) to run through, in
+		// place of the shared one the pass opens for itself; tests use
+		// a private one.
+		store: null,
 		...flags
 	};
 	if ( process.platform !== "win32" ) {
@@ -211,6 +254,12 @@ export async function buildBc7TextureVariants( flags = {} ) {
 			generatedPath( "intermediate", "texture-variants-bc7", cacheName )
 		);
 	const outputRoot = flags.out ? path.join( flags.out, "client-public" ) : flags.publicRoot;
+	// A key whose record the pass holds means the variant is already
+	// encoded: lay it down and read no source (graph/store.mjs). The
+	// source inputs are hashed through the store's own stat-keyed hash
+	// cache, which on an unchanged file reads nothing either.
+	const store = flags.roundtrip ? null : (flags.store ?? (await openStore()));
+	const roots = { source: flags.publicRoot, output: outputRoot };
 	const maskRoot = maskCacheRoot( cacheRoot, await bc7MaskCodeHash() );
 	mkdirSync( maskRoot, { recursive: true } );
 	const textures = nativeTextures( flags.publicRoot, flags.only ).slice( 0, flags.limit );
@@ -223,6 +272,8 @@ export async function buildBc7TextureVariants( flags = {} ) {
 	let next = 0,
 		encoded = 0,
 		cached = 0,
+		stored = 0,
+		placed = 0,
 		masked = 0,
 		sourceBytes = 0,
 		variantBytes = 0;
@@ -259,6 +310,25 @@ export async function buildBc7TextureVariants( flags = {} ) {
 		try {
 			while ( next < textures.length ) {
 				const [file, publicPath] = textures[next++];
+				const action = store ? bc7TextureVariantAction( publicPath, roots ) : null;
+				const key = store ? await keyOf( store, action ) : null;
+				const record = store ? await readRecord( store, key ) : undefined;
+				if ( record ) {
+					// The source bytes stay unread; the digest still
+					// reaches usedDigests so the encoder cache keeps
+					// the entry a later action miss falls back on.
+					const laid = await materialize( store, action, record );
+					placed += laid;
+					const target = outputPath( action, action.outputs[0] );
+					if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
+					stored++;
+					const sourceDigest = await store.hashFile( file );
+					if ( sourceDigest ) usedDigests.add( sourceDigest );
+					const { size } = await stat( file );
+					sourceBytes += size;
+					variantBytes += record.outputs[0].size;
+					continue;
+				}
 				const source = await readFile( file ), digest = sha256Hex( source );
 				usedDigests.add( digest );
 				const texture = decodeNativeTexture( new Uint8Array( source ) );
@@ -279,6 +349,7 @@ export async function buildBc7TextureVariants( flags = {} ) {
 				// a link sharing the cache entry's bytes (publishVariant).
 				await publishVariant( target, variant, mask.length ? null : cacheFile );
 				if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
+				if ( store ) await storeOutputs( store, action, key );
 				if ( back ) {
 					const mirror = path.join( flags.roundtrip, ...publicPath.split( "/" ) );
 					mkdirSync( path.dirname( mirror ), { recursive: true } );
@@ -294,7 +365,11 @@ export async function buildBc7TextureVariants( flags = {} ) {
 			rmSync( scratch, { recursive: true, force: true } );
 		}
 	}
-	await Promise.all( Array.from( { length: flags.jobs }, worker ) );
+	try {
+		await Promise.all( Array.from( { length: flags.jobs }, worker ) );
+	} finally {
+		if ( store && !flags.store ) await store.shutdown();
+	}
 	// Only a pass over every published texture knows which entries are dead.
 	if ( flags.only === "/assets/" && flags.limit === Infinity ) {
 		await pruneEncoderCache( { cacheRoot, cacheName, maskRoot, usedDigests } );
@@ -302,11 +377,12 @@ export async function buildBc7TextureVariants( flags = {} ) {
 	const mb = bytes => (bytes / 1048576).toFixed( 1 );
 	console.log(
 		`texture variants (bc7 texconv ${ENCODERS.texconv.version}): ${textures.length} BC2 textures, ` +
-			`${encoded} encoded, ${cached} from the encoder cache, ${masked} carry a picking mask, ` +
+			`${encoded} encoded, ${cached} from the encoder cache, ` +
+			`${stored} from the action store (${placed} laid down), ${masked} carry a picking mask, ` +
 			`${mb( sourceBytes )} MB BC2 -> ${mb( variantBytes )} MB BC7, ` +
 			`${((performance.now() - startedAt) / 1000).toFixed( 1 )} s`
 	);
-	return { textures: textures.length, encoded, cached, masked, sourceBytes, variantBytes };
+	return { textures: textures.length, encoded, cached, stored, placed, masked, sourceBytes, variantBytes };
 }
 
 /*

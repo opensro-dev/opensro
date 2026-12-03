@@ -7,7 +7,11 @@ bc7TextureVariants.test.mjs - the BC7 variant pass over a fixture tree
 fixture tree into a private output. Only the BC2 sources are
 re-encoded, level for level at the authored dimensions; a variant
 carries its source's picking mask, an opaque source carries none, and
-a second run is served by the encoder cache without encoding again.
+a second run is served by the action store without encoding again.
+The store test below mirrors the ASTC pass's (textureVariantActions):
+a warm run lays every variant down from its record with the encoder
+cache deleted; the digest cache still serves a run whose store is
+cold; a source only touched still hits, a changed byte misses.
 
 The pinned texconv is windows-x64 only (encoders.mjs), and the pass
 skips elsewhere, so the test does too.
@@ -15,11 +19,12 @@ skips elsewhere, so the test does too.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { buildBc7TextureVariants } from "../../build/textures/buildBc7TextureVariants.mjs";
+import { openStore } from "../../build/graph/store.mjs";
 import { textureVariantPath } from "../../../apps/client-next/src/engine/foundation/assets/texture-variants.ts";
 import {
 	decodeNativeTexture,
@@ -158,12 +163,14 @@ test("the BC7 pass re-encodes only the BC2 textures, level for level, with their
 	}
 	const root = mkdtempSync( path.join( tmpdir(), "sro-bc7-variants-" ) );
 	const out = path.join( root, "out" );
+	const store = await openStore( { root: path.join( root, "actions" ) } );
 	try {
 		const { publicRoot, alpha } = fixture( root );
-		const first = await buildBc7TextureVariants( { publicRoot, out, jobs: FIXTURE_JOBS } );
+		const first = await buildBc7TextureVariants( { publicRoot, out, store, jobs: FIXTURE_JOBS } );
 		assert.equal( first.textures, 2, "only the BC2 sources are re-encoded" );
 		assert.equal( first.encoded, 2 );
 		assert.equal( first.cached, 0 );
+		assert.equal( first.stored, 0 );
 
 		const source = decodeNativeTexture( new Uint8Array( alpha ) );
 		const variant = decodeNativeTexture(
@@ -194,11 +201,75 @@ test("the BC7 pass re-encodes only the BC2 textures, level for level, with their
 		assert.equal( existsSync( variantFile( out, PLAIN_PATH ) ), false, "a BGRA texture keeps its original" );
 
 		const before = readFileSync( variantFile( out, ALPHA_PATH ) );
-		const second = await buildBc7TextureVariants( { publicRoot, out, jobs: FIXTURE_JOBS } );
-		assert.equal( second.encoded, 0, "the encoder cache serves the second run" );
-		assert.equal( second.cached, 2 );
+		const second = await buildBc7TextureVariants( { publicRoot, out, store, jobs: FIXTURE_JOBS } );
+		assert.equal( second.encoded, 0, "the action store serves the second run" );
+		assert.equal( second.cached, 0 );
+		assert.equal( second.stored, 2 );
 		assert.deepEqual( readFileSync( variantFile( out, ALPHA_PATH ) ), before );
 	} finally {
+		await store.shutdown();
+		rmSync( root, { recursive: true, force: true } );
+	}
+});
+
+test("a second build lays every BC7 variant down from the action store", async ( t ) => {
+	if ( process.platform !== "win32" ) {
+		t.skip( "the pinned texconv is windows-x64 only" );
+		return;
+	}
+	const root = mkdtempSync( path.join( tmpdir(), "sro-bc7-actions-" ) );
+	const out = path.join( root, "out" );
+	const store = await openStore( { root: path.join( root, "actions" ) } );
+	try {
+		const { publicRoot } = fixture( root );
+		const run = () => buildBc7TextureVariants( { publicRoot, out, store, jobs: FIXTURE_JOBS } );
+		const first = await run();
+		assert.equal( first.textures, 2 );
+		assert.equal( first.stored, 0 );
+		assert.equal( first.encoded, 2 );
+		const before = [ ALPHA_PATH, OPAQUE_PATH ].map( publicPath => readFileSync( variantFile( out, publicPath ) ) );
+
+		// A cold store over the same output falls back on the digest
+		// cache: nothing encodes, the recorded levels are re-laid.
+		const coldStore = await openStore( { root: path.join( root, "actions-cold" ) } );
+		try {
+			const second = await buildBc7TextureVariants( { publicRoot, out, store: coldStore, jobs: FIXTURE_JOBS } );
+			assert.equal( second.stored, 0 );
+			assert.equal( second.encoded, 0 );
+			assert.equal( second.cached, 2, "the digest cache serves a cold store" );
+		} finally {
+			await coldStore.shutdown();
+		}
+
+		// The encoder's cache is gone and the variants are deleted: only
+		// the store can supply them, and it must supply the same bytes.
+		rmSync( path.join( out, "intermediate" ), { recursive: true, force: true } );
+		rmSync( path.join( out, "client-public" ), { recursive: true, force: true } );
+		const third = await run();
+		assert.equal( third.stored, 2 );
+		assert.equal( third.placed, 2 );
+		assert.equal( third.encoded + third.cached, 0 );
+		// A run served by the store reports the same totals as the one
+		// that encoded: its sources are counted though never read.
+		assert.equal( third.sourceBytes, first.sourceBytes );
+		assert.equal( third.variantBytes, first.variantBytes );
+		assert.deepEqual(
+			[ ALPHA_PATH, OPAQUE_PATH ].map( publicPath => readFileSync( variantFile( out, publicPath ) ) ),
+			before
+		);
+
+		// A touched source keeps its key; a changed byte misses.
+		const objects = path.join( publicRoot, "assets", "world", "testville", "object-textures" );
+		const later = new Date( Date.now() + 60000 );
+		utimesSync( path.join( objects, "opaque.texture" ), later, later );
+		const alphaFile = path.join( objects, "alpha.texture" ), bytes = readFileSync( alphaFile );
+		bytes[bytes.length - 1] ^= 0xff;
+		writeFileSync( alphaFile, bytes );
+		const fourth = await run();
+		assert.equal( fourth.stored, 1 );
+		assert.equal( fourth.encoded + fourth.cached, 1 );
+	} finally {
+		await store.shutdown();
 		rmSync( root, { recursive: true, force: true } );
 	}
 });
