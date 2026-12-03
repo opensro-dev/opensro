@@ -4,22 +4,22 @@
 convertedImages.mjs - publish client images straight from the archives
 
 A publisher names the public PNG the client requests, for example
-"/assets/images/Media_extracted/icon/buf_effect.png"; the image is read
-from its archive entry through the game tree and written as a PNG
-(textures/gameImages.mjs). There is no converted tree behind it any more:
-the name maps to its game path by gameImages' rule (a plain .png name
-prefers a TGA/BMP that shares the stem; "<stem>.ddj.png" names that DDJ).
+"/assets/images/Media_extracted/icon/buf_effect.texture"; the image is
+read from its archive entry through the game tree and written as the
+native container (textures/gameImages.mjs gameImageTexture). There is no converted tree behind it any more:
+the name maps to its game path by gameImages' rule (a plain name prefers a
+TGA/BMP that shares the stem; "<stem>.ddj.texture" names that DDJ).
 
 ===========================================================================
 */
 import path from "node:path";
 import { buildGameTree } from "../../lib/gameTree.mjs";
-import { gameImagePng, gameImageSource } from "../textures/gameImages.mjs";
+import { gameImageSource, gameImageTexture } from "../textures/gameImages.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "./assetPaths.mjs";
 import { imagePublicRoot } from "../world/paths.mjs";
 import { writeIntoPublicTree } from "./publicWrite.mjs";
 
 const IMAGE_PUBLIC_PREFIX = "/assets/images/";
-const PNG_SUFFIX = ".png";
 const IMAGE_SOURCES = /\.(ddj|dds|tga|dat|bmp)$/i;
 
 /*
@@ -32,14 +32,14 @@ requesting a missing file.
 ================
 */
 export async function publishConvertedImage( publicPath ) {
-	if ( !publicPath.startsWith( IMAGE_PUBLIC_PREFIX ) || !publicPath.endsWith( PNG_SUFFIX ) ) {
+	if ( !publicPath.startsWith( IMAGE_PUBLIC_PREFIX ) || !publicPath.endsWith( NATIVE_IMAGE_SUFFIX ) ) {
 		throw new Error( `Not a client image path: ${publicPath}` );
 	}
 	const relative = publicPath.slice( IMAGE_PUBLIC_PREFIX.length );
 	const tree = buildGameTree();
 	const gamePath = await gameImageSource( relative, tree );
 	if ( !gamePath ) throw new Error( `No archive holds the image behind ${publicPath}` );
-	await writeIntoPublicTree( path.join( imagePublicRoot, relative ), await gameImagePng( gamePath, tree ) );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relative ), gameImageTexture( gamePath, tree ) );
 	return publicPath;
 }
 
@@ -50,7 +50,7 @@ convertedImageNames
 The PNG names, relative to a public image folder
 ("/assets/images/<Archive>_extracted/<folder>/"), of the images its archive
 folder holds: direct children only unless recursive. A DDJ whose stem a
-TGA/BMP shares is named "<stem>.ddj.png", as gameImages reads that name.
+TGA/BMP shares is named "<stem>.ddj.texture", as gameImages reads that name.
 ================
 */
 export async function convertedImageNames( publicFolder, { recursive = false } = {} ) {
@@ -64,8 +64,8 @@ export async function convertedImageNames( publicFolder, { recursive = false } =
 	const stems = new Set( inner.filter( name => !/\.(ddj|dds)$/i.test( name ) ).map( stemOf ) );
 	return inner.map( name =>
 		/\.ddj$/i.test( name ) && stems.has( stemOf( name ) ) ?
-			stemOf( name ) + ".ddj.png" :
-			stemOf( name ) + PNG_SUFFIX
+			stemOf( name ) + ".ddj" + NATIVE_IMAGE_SUFFIX :
+			stemOf( name ) + NATIVE_IMAGE_SUFFIX
 	);
 }
 
@@ -83,7 +83,7 @@ function stemOf( name ) {
 convertedImageExists
 
 Whether an archive holds the image behind a converted-image name
-("<Archive>_extracted/<path>.png", relative to the image root).
+("<Archive>_extracted/<path>.texture", relative to the image root).
 ================
 */
 export async function convertedImageExists( relative ) {
@@ -94,7 +94,7 @@ export async function convertedImageExists( relative ) {
 ================
 writeConvertedImage
 
-Write the PNG behind a converted-image name to target; false when no
+Write the container behind a published image name to target; false when no
 archive holds it.
 ================
 */
@@ -102,6 +102,6 @@ export async function writeConvertedImage( relative, target ) {
 	const tree = buildGameTree();
 	const gamePath = await gameImageSource( relative.replaceAll( "\\", "/" ), tree );
 	if ( !gamePath ) return false;
-	await writeIntoPublicTree( target, await gameImagePng( gamePath, tree ) );
+	await writeIntoPublicTree( target, gameImageTexture( gamePath, tree ) );
 	return true;
 }

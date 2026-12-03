@@ -25,12 +25,17 @@ whose stem a TGA shares.
 */
 import { deflateSync } from "node:zlib";
 import { buildGameTree } from "../../lib/gameTree.mjs";
-import { nativeTextureSurface } from "./nativeTextureSource.mjs";
+import { nativeTextureFromImage, nativeTextureSurface } from "./nativeTextureSource.mjs";
+import { ntxContainer } from "./textureContainers.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { decodeNativeSurface } from "../../../apps/client-next/src/engine/foundation/assets/native-texture.ts";
 
 const EXTRACTED_SUFFIX = "_extracted";
-const PNG_SUFFIX = ".png";
-const COLLISION_SUFFIX = ".ddj.png";
+// A client image's published name; a DDJ whose stem a TGA/BMP shares
+// keeps its extension ahead of the suffix.
+const COLLISION_SUFFIX = `.ddj${NATIVE_IMAGE_SUFFIX}`;
+// The NTX code of an uncompressed BGRA level (D3DFMT_A8R8G8B8).
+const NTX_BGRA = 21;
 // A plain .png name prefers the non-DDJ image that shares its stem.
 const PLAIN_SOURCES = [ ".tga", ".dat", ".bmp", ".ddj", ".dds" ];
 const BLOCK_SOURCES = [ ".ddj", ".dds" ];
@@ -256,8 +261,8 @@ export function decodeGameImage( bytes, name ) {
 ================
 gameImageSource
 
-The game path behind a converted-image name ("<Archive>_extracted/<path>.png"
-or ".ddj.png"), or null when the archives hold none.
+The game path behind a published image name ("<Archive>_extracted/<path>.texture"
+or ".ddj.texture"), or null when the archives hold none.
 ================
 */
 export async function gameImageSource( relativePng, tree = buildGameTree() ) {
@@ -269,8 +274,10 @@ export async function gameImageSource( relativePng, tree = buildGameTree() ) {
 	const inner = normalized.slice( slash + 1 );
 	const lower = inner.toLowerCase();
 	const collision = lower.endsWith( COLLISION_SUFFIX );
-	if ( !collision && !lower.endsWith( PNG_SUFFIX ) ) throw Error( `${relativePng} is not a .png name` );
-	const stem = inner.slice( 0, -(collision ? COLLISION_SUFFIX : PNG_SUFFIX).length );
+	if ( !collision && !lower.endsWith( NATIVE_IMAGE_SUFFIX ) ) {
+		throw Error( `${relativePng} is not a ${NATIVE_IMAGE_SUFFIX} name` );
+	}
+	const stem = inner.slice( 0, -(collision ? COLLISION_SUFFIX : NATIVE_IMAGE_SUFFIX).length );
 	for ( const extension of collision ? [ ".ddj" ] : PLAIN_SOURCES ) {
 		const gamePath = `${archive}/${stem}${extension}`;
 		if ( await tree.exists( gamePath ) ) return gamePath;
@@ -280,9 +287,43 @@ export async function gameImageSource( relativePng, tree = buildGameTree() ) {
 
 /*
 ================
+gameImageTexture
+
+A client image as the NTX container the client loads, by game path: a
+DDJ or DDS keeps its own blocks or packed levels (nativeTextureSource),
+a TGA/BMP/DAT becomes one BGRA level. No PNG on the way.
+================
+*/
+export function gameImageTexture( gamePath, tree = buildGameTree() ) {
+	const bytes = tree.read( gamePath );
+	const extension = gamePath.slice( gamePath.lastIndexOf( "." ) ).toLowerCase();
+	if ( BLOCK_SOURCES.includes( extension ) ) return nativeTextureFromImage( bytes, gamePath );
+	const { width, height, rgba } = decodeGameImage( bytes, gamePath );
+	return ntxContainer( width, height, NTX_BGRA, [ bgraOf( rgba ) ] );
+}
+
+/*
+================
+bgraOf
+
+RGBA pixels as the BGRA bytes an NTX level holds.
+================
+*/
+function bgraOf( rgba ) {
+	const bgra = Buffer.from( rgba );
+	for ( let i = 0; i < bgra.length; i += CHANNELS ) {
+		bgra[i] = rgba[i + 2];
+		bgra[i + 2] = rgba[i];
+	}
+	return bgra;
+}
+
+/*
+================
 gameImagePng
 
-A client image's PNG bytes, by game path.
+A client image's PNG bytes, by game path: for the images the build draws
+from archive data (the water bump, model textures inside a GLB).
 ================
 */
 export async function gameImagePng( gamePath, tree = buildGameTree() ) {
@@ -303,14 +344,15 @@ export function gameImagePngSync( gamePath, tree = buildGameTree() ) {
 
 /*
 ================
-convertedImagePng
+publishedImageTexture
 
-The PNG behind a converted-image name, or null when no archive holds it.
+The container behind a published image name, or null when no archive
+holds it.
 ================
 */
-export async function convertedImagePng( relativePng, tree = buildGameTree() ) {
-	const gamePath = await gameImageSource( relativePng, tree );
-	return gamePath ? gameImagePng( gamePath, tree ) : null;
+export async function publishedImageTexture( relative, tree = buildGameTree() ) {
+	const gamePath = await gameImageSource( relative, tree );
+	return gamePath ? gameImageTexture( gamePath, tree ) : null;
 }
 
 /*

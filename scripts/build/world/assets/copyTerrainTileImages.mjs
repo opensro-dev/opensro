@@ -17,7 +17,7 @@ tile during one build process.
 ===========================================================================
 */
 import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { gameImagePng } from "../../textures/gameImages.mjs";
+import { gameImageTexture } from "../../textures/gameImages.mjs";
 import path from "node:path";
 import { toPublicImagePath } from "../../shared/assetPaths.mjs";
 import { imagePublicRoot, normalizeAssetPath } from "../paths.mjs";
@@ -26,7 +26,6 @@ import { buildGameTree, extractedGamePath } from "../../../lib/gameTree.mjs";
 
 // The terrain tiles' archive folder, and the non-DDJ kinds that can share a tile's stem.
 const TILE_GAME_FOLDER = "Map/tile2d";
-const SHARED_STEM_SOURCES = [ ".tga", ".dat", ".bmp" ];
 const terrainTilePublishJobs = new Map();
 // Probe verdicts per tile game path: a build process probes each DDJ once.
 const tileBlockFormats = new Map();
@@ -91,9 +90,7 @@ export async function resolveReferencedTerrainTiles( textureIds, tileCatalog ) {
 			ddjFileName: entry.ddjFileName,
 			sourcePath: extractedGamePath( tileDdjGamePath( entry.ddjFileName ) ),
 			blockFormat,
-			imagePublicPath: blockFormat ?
-				terrainTileTexturePublicPath( entry.ddjFileName ) :
-				terrainTileImagePublicPath( entry.ddjFileName ),
+			imagePublicPath: terrainTileTexturePublicPath( entry.ddjFileName ),
 			metadata: entry.metadata
 		};
 	} ) );
@@ -110,9 +107,7 @@ probe's answer is refused: migrate the bundle before choosing its output.
 export async function copyReferencedTerrainTileImages( referencedTiles ) {
 	for ( const tile of referencedTiles ) {
 		const blockFormat = tileBlockFormat( tile.ddjFileName );
-		const expected = blockFormat ?
-			terrainTileTexturePublicPath( tile.ddjFileName ) :
-			terrainTileImagePublicPath( tile.ddjFileName );
+		const expected = terrainTileTexturePublicPath( tile.ddjFileName );
 		if ( tile.imagePublicPath !== undefined && tile.imagePublicPath !== expected ) {
 			throw new Error(
 				`Terrain tile ${tile.ddjFileName} is referenced as ${tile.imagePublicPath} but publishes as ${expected}; migrate the bundle first.`
@@ -122,7 +117,7 @@ export async function copyReferencedTerrainTileImages( referencedTiles ) {
 			imagePublicRoot,
 			"Map_extracted",
 			"tile2d",
-			blockFormat ? terrainTileTextureFileName( tile.ddjFileName ) : terrainTileImageFileName( tile.ddjFileName )
+			terrainTileTextureFileName( tile.ddjFileName )
 		);
 		const copyKey = target.toLowerCase();
 		let copyJob = terrainTilePublishJobs.get( copyKey );
@@ -204,8 +199,8 @@ async function currentTerrainTilePublicPath( ddjFileName ) {
 ================
 publishTerrainTile
 
-Block tiles publish the NTX1 container; non-block tiles publish their archive image
-as PNG. Both retain previous representations because other region bundles
+Every tile publishes the NTX1 container: a block tile with its authored
+levels, any other its archive image's own surface (gameImageTexture). Both retain previous representations because other region bundles
 share these paths and need not participate in this scoped rebuild.
 ================
 */
@@ -215,7 +210,7 @@ async function publishTerrainTile( ddjFileName, target, sourcePath, block ) {
 		await writeAuthoredBlockContainer( buildGameTree().read( tileDdjGamePath( ddjFileName ) ), sourcePath, target );
 		return;
 	}
-	await writeIntoPublicTree( target, await gameImagePng( tileDdjGamePath( ddjFileName ) ) );
+	await writeIntoPublicTree( target, gameImageTexture( tileDdjGamePath( ddjFileName ) ) );
 }
 
 /*
@@ -231,33 +226,9 @@ export function terrainTileTexturePublicPath( ddjFileName ) {
 
 /*
 ================
-terrainTileImagePublicPath
-================
-*/
-export function terrainTileImagePublicPath( ddjFileName ) {
-	return toPublicImagePath( "Map_extracted/tile2d", terrainTileImageFileName( ddjFileName ), {
-		replaceExtension: false
-	} );
-}
-
-/*
-================
 terrainTileTextureFileName
 ================
 */
 function terrainTileTextureFileName( ddjFileName ) {
 	return tileDdjFileName( ddjFileName ).replace( /\.[^.]+$/, ".texture" );
-}
-
-/*
-================
-terrainTileImageFileName
-================
-*/
-export function terrainTileImageFileName( ddjFileName ) {
-	// A TGA/BMP sharing the stem took the plain name (gameImages' rule).
-	const stem = tileDdjFileName( ddjFileName ).replace( /\.[^.]+$/, "" );
-	const tree = buildGameTree();
-	const shared = SHARED_STEM_SOURCES.some( extension => tree.exists( `${TILE_GAME_FOLDER}/${stem}${extension}` ) );
-	return stem + (shared ? ".ddj.png" : ".png");
 }
