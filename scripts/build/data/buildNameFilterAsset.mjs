@@ -13,11 +13,11 @@ full build publishes it without the old standalone publisher.
 ===========================================================================
 */
 
-import { readFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
 const NAME_FILTER_FILE = "abusefilter.txt";
 const NAME_FILTER_PUBLIC_DIRECTORY = path.join( "assets", "textdata" );
@@ -33,20 +33,16 @@ group then has nothing to claim.
 ================
 */
 export async function buildNameFilterAsset( {
-	sourceRoot = retailTextdataRoot,
+	sourceFolder = TEXTDATA_FOLDER,
 	targetRoot = publicRoot
 } = {} ) {
-	const sourcePath = path.join( sourceRoot, NAME_FILTER_FILE );
-	let bytes;
-	try {
-		bytes = await readFile( sourcePath );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) {
-			console.warn( `[nameFilter] ${sourcePath} missing - skipping` );
-			return { written: false, bytes: 0 };
-		}
-		throw error;
+	const sourcePath = `${sourceFolder}/${NAME_FILTER_FILE}`;
+	const tree = buildGameTree();
+	if ( !tree.exists( sourcePath ) ) {
+		console.warn( `[nameFilter] ${sourcePath} missing - skipping` );
+		return { written: false, bytes: 0 };
 	}
+	const bytes = tree.read( sourcePath );
 
 	const targetDirectory = path.join( targetRoot, NAME_FILTER_PUBLIC_DIRECTORY );
 	mkdirSync( targetDirectory, { recursive: true } );
