@@ -244,6 +244,17 @@ func (rt *Runtime) npcTeleportPoint(division, codename string) (travelPoint, boo
 			return travelPoint{spawn: npc.Spawn, world: instance.ID(domain.DefaultWorldInstance)}, true
 		}
 	}
+	// A static NPC of a permanent world (a fortress world's staff) stands
+	// in that world's first layer.
+	for _, worldNpc := range rt.worldNpcs {
+		npc := worldNpc.Npc
+		if !strings.EqualFold(npc.Codename, codename) || npc.Spawn.RegionID == 0 {
+			continue
+		}
+		if definition, ok := instance.Lookup(worldNpc.World); ok && definition.NativeType == 0 {
+			return travelPoint{spawn: npc.Spawn, world: instance.Pack(worldNpc.World, portalWorldLayer)}, true
+		}
+	}
 	if rt.Monsters != nil && rt.Fortresses != nil {
 		for _, definition := range instance.Shipped() {
 			if definition.NativeType != 0 {
