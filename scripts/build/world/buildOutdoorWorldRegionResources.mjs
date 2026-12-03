@@ -74,6 +74,7 @@ import {
 import { OUTDOOR_WORLD_REGION_CATALOG_PUBLIC_PATH, overlayWorldRegionCatalog } from "./buildWorldRegionCatalog.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
+import { startRegionWorkers } from "./outdoorRegionWorkers.mjs";
 import { exists, publishedFile, retireRawJson, writeCompactJson, writeJson } from "./io.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 
@@ -82,7 +83,7 @@ import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildJmxWorldRegionBundle } from "./maploader/buildMapLoaderRegionBundle.mjs";
 import { holdKeptToItsCode, proveMade } from "./outdoorRegenerationProof.mjs";
 import { normalizeRegionId, publicRoot, toHex16 } from "./paths.mjs";
-import { buildGameTree } from "../../lib/gameTree.mjs";
+import { buildGameTree, buildGameTreeSwapped } from "../../lib/gameTree.mjs";
 
 export const OUTDOOR_WORLD_SOURCE_NAME = "mission-outdoor-global";
 export const OUTDOOR_WORLD_INDEX_PUBLIC_PATH = "/assets/world/outdoor/world-regions.json";
@@ -796,6 +797,19 @@ async function restoreRegion( sector, region, run ) {
 
 /*
 ================
+generateInProcess
+
+One region's bytes and record fields on this thread (the worker pool's
+answer, for a build that keeps the pass in-process).
+================
+*/
+async function generateInProcess( sector, context ) {
+	const { bundle, json, bytes } = await generateOutdoorRegionBundle( sector, context );
+	return { bytes, fields: outdoorRegionRecordFields( bundle, json ) };
+}
+
+/*
+================
 generateRegion
 
 "built": generate, store, materialize, verify, commit - in that order.
@@ -809,7 +823,7 @@ the bundle, stored once.
 */
 async function generateRegion( sector, region, run ) {
 	const { regionId, outputPath, signature, regionShared, inputDigest } = region;
-	const { bundle, json, bytes } = await generateOutdoorRegionBundle( sector, run.regionContext );
+	const { bytes, fields } = await run.generate( sector );
 	const outputSha256 = await storeBundleBlob( run.recordsRoot, bytes );
 	// The whole build runs under the publication lock, so
 	// materialize, verify, stat and commit cannot interleave with
@@ -820,7 +834,6 @@ async function generateRegion( sector, region, run ) {
 		throw new Error( `outdoor ${regionId}: bundle at ${publicPath} does not verify against its blob` );
 	}
 	const info = await stat( outputPath );
-	const fields = outdoorRegionRecordFields( bundle, json );
 	const record = {
 		id: regionId,
 		builderHash: run.builderHash,
@@ -1048,7 +1061,15 @@ async function buildOutdoorWorldRegionResourcesUnlocked( options ) {
 		rebuilt: new Map(),
 		total: selectedSectors.length
 	};
-	await mapWithConcurrency( selectedSectors, jobs, ( sector ) => settleRegion( sector, run ) );
+	// Region bundles are JavaScript work: on worker threads, jobs cores
+	// generate them (outdoorRegionWorkers.mjs); the default tree only.
+	const workers = buildGameTreeSwapped() ? null : startRegionWorkers( regionContext, jobs );
+	run.generate = workers?.generate ?? (sector => generateInProcess( sector, regionContext ));
+	try {
+		await mapWithConcurrency( selectedSectors, jobs, ( sector ) => settleRegion( sector, run ) );
+	} finally {
+		await workers?.close();
+	}
 	phases.done( "regions" );
 
 	// Kept bundles are believed on their records' word that this code
