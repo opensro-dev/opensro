@@ -22,6 +22,7 @@
 		"code-closure": "cache",
 		"equipment-plain": "cache",
 		"file-hash-cache.json": "cache",
+		"generated-artifacts-archive": "cache",
 		"json-member-gzip": "cache",
 		"json-minify-cache.json": "cache",
 		"lane-memo": "cache",

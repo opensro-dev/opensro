@@ -193,7 +193,7 @@ export function formatResourceBuildSummary( results ) {
 	if ( results.claimAudit ) {
 		const audit = results.claimAudit, mib = bytes => (bytes / 1048576).toFixed( 1 );
 		const verdict = audit.archived ?
-			"soft-archived to temp/archives and left out of the packs" :
+			"soft-archived to the build state's generated-artifacts-archive and left out of the packs" :
 			`kept: no publication record for ${audit.missingOwners.join( ", " )} ` +
 			"(run `pnpm assets build full`)";
 		out.push(
