@@ -117,7 +117,7 @@ export const ASSET_TASKS = [
 	} ),
 	commandTask( {
 		name: "assets:step",
-		description: "Run one producer of the full build by its RESOURCE_BUILD_STEPS name (--skip-textures optional)",
+		description: "Run one producer of the full build by its RESOURCE_BUILD_STEPS name",
 		kind: "assets",
 		ci: false,
 		requires: [ "generated-assets" ],

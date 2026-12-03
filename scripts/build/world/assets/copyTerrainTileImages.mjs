@@ -16,15 +16,17 @@ tile catalog. Coalesce concurrent publishes and never republish the same
 tile during one build process.
 ===========================================================================
 */
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { existsSync } from "node:fs";
+import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { gameImagePng } from "../../textures/gameImages.mjs";
 import path from "node:path";
 import { toPublicImagePath } from "../../shared/assetPaths.mjs";
-import { exists } from "../io.mjs";
-import { imagePublicRoot, imageSourceRoot, normalizeAssetPath } from "../paths.mjs";
+import { imagePublicRoot, normalizeAssetPath } from "../paths.mjs";
 import { probeBlockTextureBytes, writeAuthoredBlockContainer } from "./blockTextures.mjs";
 import { buildGameTree, extractedGamePath } from "../../../lib/gameTree.mjs";
 
+// The terrain tiles' archive folder, and the non-DDJ kinds that can share a tile's stem.
+const TILE_GAME_FOLDER = "Map/tile2d";
+const SHARED_STEM_SOURCES = [ ".tga", ".dat", ".bmp" ];
 const terrainTilePublishJobs = new Map();
 // Probe verdicts per tile game path: a build process probes each DDJ once.
 const tileBlockFormats = new Map();
@@ -202,8 +204,8 @@ async function currentTerrainTilePublicPath( ddjFileName ) {
 ================
 publishTerrainTile
 
-Block tiles publish the NTX1 container; non-block tiles keep the staging PNG
-copy. Both retain previous representations because other region bundles
+Block tiles publish the NTX1 container; non-block tiles publish their archive image
+as PNG. Both retain previous representations because other region bundles
 share these paths and need not participate in this scoped rebuild.
 ================
 */
@@ -213,18 +215,7 @@ async function publishTerrainTile( ddjFileName, target, sourcePath, block ) {
 		await writeAuthoredBlockContainer( buildGameTree().read( tileDdjGamePath( ddjFileName ) ), sourcePath, target );
 		return;
 	}
-	const source = path.join(
-		imageSourceRoot,
-		"Map_extracted",
-		"tile2d",
-		terrainTileImageFileName( ddjFileName )
-	);
-	if ( !(await exists( source )) ) {
-		throw new Error(
-			`Missing converted terrain texture ${source} for ${sourcePath}; run the DDJ image conversion first.`
-		);
-	}
-	await copyIntoPublicTree( source, target );
+	await writeIntoPublicTree( target, await gameImagePng( tileDdjGamePath( ddjFileName ) ) );
 }
 
 /*
@@ -264,12 +255,9 @@ terrainTileImageFileName
 ================
 */
 export function terrainTileImageFileName( ddjFileName ) {
-	const normalizedName = tileDdjFileName( ddjFileName );
-	const primaryPng = normalizedName.replace( /\.[^.]+$/, ".png" );
-	const primaryPath = path.join( imageSourceRoot, "Map_extracted", "tile2d", primaryPng );
-	if ( existsSync( primaryPath ) ) {
-		return primaryPng;
-	}
-
-	return normalizedName.replace( /\.[^.]+$/, ".ddj.png" );
+	// A TGA/BMP sharing the stem took the plain name (gameImages' rule).
+	const stem = tileDdjFileName( ddjFileName ).replace( /\.[^.]+$/, "" );
+	const tree = buildGameTree();
+	const shared = SHARED_STEM_SOURCES.some( extension => tree.exists( `${TILE_GAME_FOLDER}/${stem}${extension}` ) );
+	return stem + (shared ? ".ddj.png" : ".png");
 }

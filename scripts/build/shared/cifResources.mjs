@@ -12,7 +12,8 @@ Split verbatim from resourcePipeline.mjs (2026-07-28).
 // Split verbatim from resourcePipeline.mjs (2026-07-28): CIF/UI cluster -
 // resinfo layout bundles, runtime image allowlists and the image copy pass.
 import { mkdir, open } from "node:fs/promises";
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
+import { convertedImagePng, gameImageExtent, gameImageSource } from "../textures/gameImages.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { toPublicImagePath } from "./assetPaths.mjs";
@@ -20,7 +21,6 @@ import { toPublicImagePath } from "./assetPaths.mjs";
 import {
 	exists,
 	imagePublicRoot,
-	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
 	readGameText,
@@ -484,14 +484,14 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 	if ( copiedImages.has( publicPath ) ) {
 		return;
 	}
-	// convert_images.py output-name collision (a sibling .tga shares the PNG
+	// Output-name collision (a sibling .tga shares the PNG
 	// stem, e.g. icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ's PNG
 	// is written as <stem>.ddj.png; publish it under the plain .png name the
 	// icon-column public-path contract expects.
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const collisionSource = path.join( imageSourceRoot, relativePublic.replace( /\.png$/i, ".ddj.png" ) );
-	if ( await exists( collisionSource ) ) {
-		await copyIntoPublicTree( collisionSource, path.join( imagePublicRoot, relativePublic ) );
+	const collision = await convertedImagePng( relativePublic.replace( /\.png$/i, ".ddj.png" ) );
+	if ( collision ) {
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), collision );
 		copiedImages.add( publicPath );
 		return;
 	}
@@ -506,16 +506,12 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 		return;
 	}
 	const substituteRelative = imagePublicPath( substitute ).replace( /^\/assets\/images\//, "" );
-	const substituteSources = [
-		path.join( imageSourceRoot, substituteRelative ),
-		path.join( imageSourceRoot, substituteRelative.replace( /\.png$/i, ".ddj.png" ) )
-	];
-	for ( const source of substituteSources ) {
-		if ( await exists( source ) ) {
-			await copyIntoPublicTree( source, path.join( imagePublicRoot, relativePublic ) );
-			copiedImages.add( publicPath );
-			return;
-		}
+	for ( const name of [ substituteRelative, substituteRelative.replace( /\.png$/i, ".ddj.png" ) ] ) {
+		const png = await convertedImagePng( name );
+		if ( !png ) continue;
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
+		copiedImages.add( publicPath );
+		return;
 	}
 }
 
@@ -641,9 +637,9 @@ Resolve a v1.150 image path and describe the corresponding PNG.
 */
 async function describeSpriteResource( ddjPath ) {
 	const publicPath = imagePublicPath( ddjPath );
-	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	return describeSpriteFile( ddjPath, publicPath, source );
+	const gamePath = await gameImageSource( publicPath.replace( /^\/assets\/images\//, "" ) );
+	if ( !gamePath ) return null;
+	return { sourcePath: normalizeAssetPath( ddjPath ), publicPath, ...gameImageExtent( gamePath ) };
 }
 
 /*
@@ -923,14 +919,10 @@ copyImageReference
 async function copyImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	const target = path.join( imagePublicRoot, relativePublic );
-
-	if ( copiedImages.has( publicPath ) || !(await exists( source )) ) {
-		return;
-	}
-
-	await copyIntoPublicTree( source, target );
+	if ( copiedImages.has( publicPath ) ) return;
+	const png = await convertedImagePng( relativePublic );
+	if ( !png ) return;
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
 	copiedImages.add( publicPath );
 }
 
@@ -942,14 +934,10 @@ copyRequiredImageReference
 async function copyRequiredImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const source = path.join( imageSourceRoot, relativePublic );
-	if ( !(await exists( source )) ) {
-		throw new Error( `Required UI image was not converted: ${ddjPath} (expected ${source}).` );
-	}
 	if ( copiedImages.has( publicPath ) ) return;
-
-	const target = path.join( imagePublicRoot, relativePublic );
-	await copyIntoPublicTree( source, target );
+	const png = await convertedImagePng( relativePublic );
+	if ( !png ) throw new Error( `Required UI image is in no archive: ${ddjPath} (${publicPath}).` );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
 	copiedImages.add( publicPath );
 }
 

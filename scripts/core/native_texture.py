@@ -19,12 +19,17 @@ ships it as an NTX container (.texture), never as a PNG:
 A DDJ is a 20-byte JMXVDDJ header around a DDS file. Anything else is
 refused by name: an image no rule here reads is a gap to read in the
 binary, not a format to guess. ddj_payload is the one place a DDJ is
-unwrapped (it replaces convert_images.extract_ddj_payload and the tomb
-importer's copy).
+unwrapped.
 
 ===========================================================================
 """
 import struct
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+
+from core.atomic_write import write_atomically
 
 DDJ_MAGIC = b"JMXVDDJ "
 DDJ_HEADER_BYTES = 20
@@ -252,3 +257,35 @@ def container(width, height, code, levels):
 # ================
 def from_image(data, name="image"):
 	return container(*surface(data, name))
+
+
+# ================
+# png_bytes
+#
+# A client DDJ or DDS image as PNG bytes, for the pages the build still
+# ships as PNG. Packed layouts take this module's expansion (the retail
+# bit replication); block layouts decode through Pillow, with DXT2 read as
+# the BC2 blocks it ships as (the client shows it unpremultiplied).
+# ================
+def png_bytes(data, name="image"):
+	width, height, code, levels = surface(data, name)
+	if code == D3DFMT_A8R8G8B8:
+		image = Image.frombytes("RGBA", (width, height), levels[0], "raw", "BGRA")
+	else:
+		dds = bytearray(ddj_payload(data, name))
+		if struct.unpack_from("<I", dds, DDS_FOURCC_OFFSET)[0] == D3DFMT_DXT2:
+			struct.pack_into("<I", dds, DDS_FOURCC_OFFSET, D3DFMT_DXT3)
+		image = Image.open(BytesIO(bytes(dds)))
+	encoded = BytesIO()
+	image.save(encoded, "PNG")
+	return encoded.getvalue()
+
+
+# ================
+# write_png
+#
+# Lay a client image as PNG through the one writer, which leaves an
+# unchanged file alone.
+# ================
+def write_png(target, data, name="image"):
+	write_atomically(Path(target), png_bytes(data, name))

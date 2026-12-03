@@ -34,9 +34,8 @@ from pathlib import Path
 from content import later_tables
 from content import alexandria_npcs as characters
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.native_texture import ddj_payload, write_png
 from vsro.import_vsro_alexandria import decode_table, records, verify_vsro_archive
-from vsro.import_vsro_tomb_minimap import ddj_payload
 from core.sro_paths import PUBLIC_ROOT
 
 CATALOG_FORMAT = "sro-renewal-mall-later"
@@ -294,7 +293,7 @@ def main():
 			size = dds_size(payload)
 			sizes[name] = size
 			target = (Path(scratch) / Path(name).name).with_suffix(".png")
-			save_image_payload(payload, target, target)
+			write_png(target, payload)
 			path = public_path(name)
 			destination = images_root / path[len(IMAGE_PUBLIC_ROOT):]
 			destination.parent.mkdir(parents=True, exist_ok=True)

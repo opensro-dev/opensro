@@ -37,9 +37,8 @@ because their filesystem inputs and outputs are provably disjoint:
     other producers may fan out after it.
   - npc: mission NPC models and their VAT payloads, one dependency chain.
   - world: assets/title/**, assets/world/**, assets/character-select/**,
-    assets/images/Map_extracted/** and the converted-texture source tree
-    (convert_images.py; disjoint from the Media_extracted subtree the
-    interface-images lane reads). Kept strictly sequential internally:
+    and assets/images/Map_extracted/** (disjoint from the Media_extracted
+    subtree the interface-images lane reads). Kept strictly sequential internally:
     the region bundles share Map_extracted image targets, and the
     animated world objects step scans every region bundle written
     above it.
@@ -215,10 +214,8 @@ export function cursorsLane( run, steps = CURSORS_STEPS ) {
 ================
 titleCharactersLane
 
-The roster is the one broad prim/mtrl image conversion. The NPC and
-item-drop model builders run with texture conversion disabled after it,
-so they neither rewrite image-manifest.csv nor repeat the same Python
-scan.
+The roster, then the NPC and item-drop model builders; each reads its
+textures from the archives as it writes its GLBs.
 ================
 */
 export async function titleCharactersLane( run, steps = TITLE_CHARACTERS_STEPS ) {
@@ -226,7 +223,7 @@ export async function titleCharactersLane( run, steps = TITLE_CHARACTERS_STEPS )
 	const [vat, locomotion, itemDrop] = await run.fanOut( [
 		() => run.timed( "crowdVat", () => steps.buildCrowdVatAssets() ),
 		() => run.timed( "locomotionBan", () => steps.buildLocomotionBanAssets() ),
-		() => run.timed( "itemDropModels", () => steps.buildDropModelAssets( { skipTextures: true } ) )
+		() => run.timed( "itemDropModels", () => steps.buildDropModelAssets() )
 	] );
 	return { roster, vat, locomotion, itemDrop };
 }
@@ -243,7 +240,7 @@ only GLBs in a nominally successful full resource build.
 ================
 */
 export async function npcLane( run, steps = NPC_STEPS ) {
-	const models = await run.timed( "npcModels", () => steps.buildNpcModelAssets( { skipTextures: true } ) );
+	const models = await run.timed( "npcModels", () => steps.buildNpcModelAssets() );
 	const vat = await run.timed( "npcVat", () => steps.buildNpcVatAssets() );
 	return { models, vat };
 }

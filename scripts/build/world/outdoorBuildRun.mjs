@@ -80,11 +80,11 @@ function regionList( argument ) {
 ================
 runOutdoorBuild
 
-One run. steps: convertImages (the unfiltered image pass), build
+One run. steps: build
 (buildOutdoorWorldRegionResources), beginPublication and
 commitPublication (the ledger). Returns the builder's result.
 
-A plan reads and reports: it converts nothing and opens no publication.
+A plan reads and reports: it opens no publication.
 A --region run claims only its regions and merges into the full record.
 The options reach the builder as given: an unfinished earlier run adds
 no force (the header).
@@ -92,15 +92,6 @@ no force (the header).
 */
 export async function runOutdoorBuild( options, steps ) {
 	if ( options.planOnly ) return steps.build( options );
-	// `pnpm assets compact` removes the converted DDJ/TGA staging images
-	// the outdoor sky, water, terrain and object-resource writers read.
-	// This entry stays self-sufficient, as build_sro_resources.mjs is: a
-	// compact checkout plus the extracted PK2 inputs rebuilds the whole
-	// shippable outdoor plane.
-	const sourceImages = await steps.convertImages( [] );
-	if ( sourceImages.status !== 0 ) {
-		throw new Error( `Source image conversion failed with exit status ${sourceImages.status}.` );
-	}
 	steps.beginPublication( OUTDOOR_LEDGER_OWNER, { complete: options.regionIds.length === 0, vouched: true } );
 	const result = await steps.build( options );
 	await steps.commitPublication();

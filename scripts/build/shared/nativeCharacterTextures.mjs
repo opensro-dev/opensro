@@ -36,7 +36,8 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { convertedTexturePath, readDataAssetSync } from "./jmxAssetIO.mjs";
+import { dataGamePath, readDataAssetSync } from "./jmxAssetIO.mjs";
+import { gameImagePngSync } from "../textures/gameImages.mjs";
 import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot, dataExtractedRoot } from "../world/paths.mjs";
 import { listFiles } from "../../lib/fsUtils.mjs";
@@ -253,7 +254,7 @@ All base, reflection and equipment-glow publishers use the same selection.
 A missing native cache fails the build instead of silently publishing PNGs.
 ================
 */
-export function readCharacterTexture( gamePath, pngPath ) {
+export function readCharacterTexture( gamePath ) {
 	if ( gamePath ) {
 		const source = readDataAssetSync( gamePath );
 		if ( compressedSource( source ) ) {
@@ -268,9 +269,7 @@ export function readCharacterTexture( gamePath, pngPath ) {
 			return { bytes, mime: NATIVE_MIME };
 		}
 	}
-	const png = pngPath ?? convertedTexturePath( gamePath );
-	noteRead( png );
-	return { bytes: fs.readFileSync( png ), mime: "image/png" };
+	return { bytes: gameImagePngSync( dataGamePath( gamePath ) ), mime: "image/png" };
 }
 
 /*

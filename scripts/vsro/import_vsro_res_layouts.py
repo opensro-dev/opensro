@@ -28,9 +28,9 @@ from pathlib import Path
 
 from vsro import res_ui_layout
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.native_texture import ddj_payload, write_png
 from vsro.import_vsro_alexandria import verify_vsro_archive
-from vsro.import_vsro_tomb_minimap import ddj_payload, entry_name
+from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
@@ -177,7 +177,7 @@ def main():
 		if target.exists() and "/" + public_image(entry) not in ours:
 			continue
 		target.parent.mkdir(parents=True, exist_ok=True)
-		save_image_payload(ddj_payload(sro_pk2.payload(data, entries[entry])), target, target)
+		write_png(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
 		published.append("/" + public_image(entry))
 	index = {"layouts": list(LAYOUTS), "published": published}
 	index_path.write_text(json.dumps(index, indent="\t") + "\n", encoding="utf-8")

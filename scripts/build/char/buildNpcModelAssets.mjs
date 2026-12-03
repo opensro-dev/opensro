@@ -35,8 +35,8 @@ Output:
   .generated/client-public/assets/npc/manifest.json (codename -> glb + meta)
   .generated/client-public/assets/npc/animation-catalog.json (BSR-authored lab data)
 
-Textures: .ddj under prim/mtrl are converted by scripts/core/convert_images.py
-(same pass buildRoster runs); reuse --skip-textures when they're in.
+Textures: each .ddj under prim/mtrl is read from its archive as the GLB
+is written (shared/nativeCharacterTextures.mjs).
 
 ===========================================================================
 */
@@ -58,7 +58,6 @@ import {
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
 import { openStore } from "../graph/store.mjs";
-import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import {
@@ -200,8 +199,6 @@ async function publishNpcModels( options, store ) {
 	const publicAssets = options.publicAssetsRoot ?? publicAssetsRoot;
 	const stats = { stored: 0 };
 	const eventRain = parseWeatherEvents( buildGameTree().read( SKILL_EFFECT_GAME_PATH ).toString( "utf16le" ) );
-	const skipTextures = options.skipTextures ?? false;
-	if ( !skipTextures ) await convertTextureTrees( "npc", [ "prim/mtrl" ] );
 
 	// Runtime rosters, not codename prefixes, decide what is built. Load the
 	// complete RefObjChar identity table so native NPC-band structure rows and

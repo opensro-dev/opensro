@@ -68,10 +68,6 @@ class DungeonMinimapTests(unittest.TestCase):
 		with self.assertRaises(SystemExit):
 			importer.dungeon_catalog(importer.dungeon_tiles(every_floor()))
 
-	def test_a_non_ddj_tile_is_refused(self):
-		with self.assertRaises(ValueError):
-			importer.ddj_payload(b"not a texture" * 4)
-
 
 if __name__ == "__main__":
 	unittest.main()

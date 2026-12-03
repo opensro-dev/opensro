@@ -6,14 +6,14 @@ Every world producer shares the lens prerequisite, including standalone
 region builds that do not pass through the full resource build entry point.
 ===========================================================================
 */
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { publishConvertedImage } from "../../shared/convertedImages.mjs";
+import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { buildNativeSkyStarPrimitive } from "../../../../apps/client-next/src/engine/foundation/rendering/star-construction.ts";
 export { buildNativeSkyStarPrimitive };
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { toPublicImagePath } from "../../shared/assetPaths.mjs";
-import { exists } from "../io.mjs";
-import { imagePublicRoot, imageSourceRoot, normalizeAssetPath } from "../paths.mjs";
+import { imagePublicRoot, normalizeAssetPath } from "../paths.mjs";
 import { resolveLoginSkyEnvironment } from "./environment/index.mjs";
 import { buildNativeLensResources } from "../../shared/nativeLensResources.mjs";
 
@@ -90,15 +90,10 @@ The lens prerequisite is injectable so isolated tests drive the copy alone.
 ================
 */
 export async function copyReferencedSkyImages( skyTextures, lensBuild = buildNativeLensResources ) {
-	await lensBuild();
+	const lenses = await lensBuild();
 	for ( const texture of skyTextures.textures ) {
 		const relativeImagePath = skyImageRelativePath( texture.sourcePath );
-		const source = path.join( imageSourceRoot, "Map_extracted", ...relativeImagePath.split( "/" ) );
 		const target = path.join( imagePublicRoot, "Map_extracted", ...relativeImagePath.split( "/" ) );
-
-		if ( !(await exists( source )) ) {
-			throw new Error( `Missing converted sky texture ${source}; run the DDJ image conversion first.` );
-		}
 
 		// The flares bind their native containers (flareTexturePublicPaths
 		// below); their PNG conversions have no consumer, so only the sun
@@ -106,12 +101,12 @@ export async function copyReferencedSkyImages( skyTextures, lensBuild = buildNat
 		// Publishing the other seven packed them into the game-images
 		// startup group for nothing (issue #273, delivery duplicates).
 		if ( texture.role !== "flare" ) {
-			await copyIntoPublicTree( source, target );
+			await publishConvertedImage( `/assets/images/Map_extracted/${relativeImagePath}` );
 		}
 		if ( FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
-			const resource = source.replace( /\.png$/, ".texture" );
-			if ( !(await exists( resource )) ) throw Error( `Native lens generation did not publish ${resource}` );
-			await copyIntoPublicTree( resource, target.replace( /\.png$/, ".texture" ) );
+			const lens = lenses.get( path.basename( relativeImagePath, ".png" ) );
+			if ( !lens ) throw Error( `Native lens generation made no container for ${relativeImagePath}` );
+			await writeIntoPublicTree( target.replace( /\.png$/, ".texture" ), lens );
 		}
 	}
 }

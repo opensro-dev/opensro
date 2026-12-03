@@ -48,8 +48,7 @@ const MS_PER_SECOND = 1000;
 checkPythonBuildDeps
 
 Fail before publication when required image or font dependencies are
-missing. convert_images.py (Pillow) only soft-warns at its call sites,
-which yields silently untextured assets; the font steps (Pillow +
+missing. The importers' PNG pages need Pillow; the font steps (Pillow +
 fontTools) throw late, deep in the build. Runs only when the fingerprint
 gate has already decided a rebuild is needed. runPython owns the py -3 ->
 python fallback and picks the remediation hint from what actually failed

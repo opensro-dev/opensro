@@ -25,7 +25,6 @@ import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { runConvertImages, textureConversionSkipped } from "../shared/convertImagesRunner.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { readPublishedJsonBytesSync } from "../shared/compressionUtils.mjs";
 import { assembleAvatar } from "../char/buildAvatar.mjs";
@@ -160,28 +159,10 @@ function collectBundleBsrPaths( bundlePath ) {
 
 /*
 ================
-convertMissingTextures
-================
-*/
-async function convertMissingTextures( missingTexturePaths ) {
-	if ( missingTexturePaths.length === 0 ) return { converted: 0, skipped: true };
-	// convert_images.py filters are case-insensitive substrings of the
-	// Data_extracted-relative path; pass each missing texture path directly.
-	const filters = [ ...new Set( missingTexturePaths ) ];
-	console.log( `[animated-objects] converting ${filters.length} missing texture(s) ...` );
-	const result = await runConvertImages( filters );
-	if ( result.status !== 0 ) {
-		console.warn( `[animated-objects] texture conversion exited ${result.status}; GLBs may be untextured` );
-	}
-	return { converted: filters.length, skipped: false };
-}
-
-/*
-================
 buildWorldAnimatedObjects
 ================
 */
-export async function buildWorldAnimatedObjects( { skipTextures = false } = {} ) {
+export async function buildWorldAnimatedObjects() {
 	const areas = listAreaRegionBundles();
 	const bsrPathsByArea = new Map();
 	const allBsrPaths = new Set();
@@ -204,19 +185,6 @@ export async function buildWorldAnimatedObjects( { skipTextures = false } = {} )
 		} catch ( error ) {
 			console.warn( `[animated-objects] ${bsrPath}: classification failed: ${error?.message ?? error}` );
 		}
-	}
-
-	// Texture pre-pass: convert only PNGs that are missing on disk.
-	const textureSkip = skipTextures || textureConversionSkipped();
-	if ( !textureSkip ) {
-		const missing = new Set();
-		for ( const { resource } of animatedByBsrPath.values() ) {
-			const materials = await loadMaterialTextures( resource.materialPaths, { onWarning: () => {} } );
-			for ( const material of materials.values() ) {
-				if ( material.texturePath && !fs.existsSync( material.pngPath ) ) missing.add( material.texturePath );
-			}
-		}
-		await convertMissingTextures( [ ...missing ] );
 	}
 
 	// Emit one GLB per animated BSR (deduped across areas).

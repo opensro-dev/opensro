@@ -6,11 +6,9 @@
 // those pointers, then map converted PNGs under rebuild/assets/images/.
 
 import path from "node:path";
-import { existsSync } from "node:fs";
 import { buildGameTree } from "../../lib/gameTree.mjs";
-import { imageSourceRoot, normalizeAssetPath } from "../world/paths.mjs";
+import { normalizeAssetPath } from "../world/paths.mjs";
 import { parseJmxBmtMaterialSet, resolveBmtTexturePath } from "../world/objects/formats.mjs";
-import { noteRead } from "../graph/reads.mjs";
 
 // The archive a model's data path ("res/cos/t_horse1.bsr") lies in.
 export const DATA_ARCHIVE = "Data";
@@ -58,22 +56,9 @@ export function dataAssetExists( assetPath ) {
 	return buildGameTree().exists( dataGamePath( assetPath ) );
 }
 
-/** Map a game-relative .ddj (or other texture ref) to its converted PNG on disk. */
-export function convertedTexturePath( textureGamePath ) {
-	const source = normalizeAssetPath( textureGamePath );
-	// The converter preserves the source extension for DDJ/TGA stem collisions.
-	const qualified = path.join( imageSourceRoot, "Data_extracted", ...`${source}.png`.split( "/" ) );
-	// The choice depends on the probe: an action that reads the fallback reruns
-	// once the qualified name appears (graph/reads.mjs).
-	noteRead( qualified );
-	if ( existsSync( qualified ) ) return qualified;
-	const normalized = source.replace( /\.ddj$/i, ".png" );
-	return path.join( imageSourceRoot, "Data_extracted", ...normalized.split( "/" ) );
-}
-
 /**
  * Resolve materials for one or more .bmt paths referenced by a resource (.bsr).
- * Returns Map<materialName, { textureName, texturePath, pngPath, colors }>.
+ * Returns Map<materialName, { textureName, texturePath, colors }>.
  * Later entries do not overwrite earlier ones (first wins).
  */
 export async function loadMaterialTextures( materialPaths, options = {} ) {
@@ -87,14 +72,13 @@ export async function loadMaterialTextures( materialPaths, options = {} ) {
 			for ( const mat of bmt.materials ) {
 				if ( materials.has( mat.name ) ) continue;
 				// Some sets (tree/bldg .bmt) carry texture-less materials; keep the
-				// colour constants and emit no pngPath instead of aborting the set.
+				// colour constants and emit no texturePath instead of aborting the set.
 				const texturePath = resolveBmtTexturePath( materialSetPath, mat.textureName );
 				materials.set( mat.name, {
 					materialIndex: mat.materialIndex,
 					materialSetPath,
 					textureName: mat.textureName,
 					texturePath,
-					pngPath: texturePath ? convertedTexturePath( texturePath ) : null,
 					// CPrimMtrl flags; bit 0x200 = texture alpha channel is transparency (hair
 					// cutouts) - exporters map it to glTF alphaMode MASK. Bit 0x1 is unrelated;
 					// many garment textures store specular data in alpha and must stay opaque.

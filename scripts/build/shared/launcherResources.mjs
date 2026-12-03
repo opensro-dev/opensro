@@ -6,21 +6,10 @@ manifest (game files), skin definitions and the converted PNG copy pass
 
 ===========================================================================
 */
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+import { convertedImageNames, publishConvertedImage } from "./convertedImages.mjs";
 import path from "node:path";
 
-import {
-	exists,
-	gameRoot,
-	imagePublicRoot,
-	imageSourceRoot,
-	listFiles,
-	publicRoot,
-	readGameText,
-	stripQuotes,
-	MEDIA_FOLDER,
-	writeJson
-} from "./resourceIo.mjs";
+import { gameRoot, publicRoot, readGameText, stripQuotes, MEDIA_FOLDER, writeJson } from "./resourceIo.mjs";
 
 // The launcher's tables, as game paths.
 const launcherRefResourcesPath = `${MEDIA_FOLDER}/launcher/refresources.txt`;
@@ -165,25 +154,12 @@ function parseLauncherValue( value ) {
 }
 export async function copyLauncherAssets() {
 	let copied = 0;
-
 	for ( const folderName of [ "launcher", "launcher_europe" ] ) {
-		const sourceRoot = path.join( imageSourceRoot, "Media_extracted", folderName );
-		if ( !(await exists( sourceRoot )) ) {
-			continue;
-		}
-
-		const files = await listFiles( sourceRoot );
-		for ( const source of files ) {
-			if ( path.extname( source ).toLowerCase() !== ".png" ) {
-				continue;
-			}
-
-			const relative = path.relative( sourceRoot, source );
-			const target = path.join( imagePublicRoot, "Media_extracted", folderName, relative );
-			await copyIntoPublicTree( source, target );
+		const folder = `/assets/images/Media_extracted/${folderName}/`;
+		for ( const name of await convertedImageNames( folder, { recursive: true } ) ) {
+			await publishConvertedImage( folder + name );
 			copied += 1;
 		}
 	}
-
 	return copied;
 }

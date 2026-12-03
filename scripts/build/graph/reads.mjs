@@ -33,7 +33,7 @@ their own reads. Outside a scope noteRead does nothing: a reader shared
 with untracked steps costs one lookup.
 
 A probe counts as a read. A step that chose a file because another was
-missing (convertedTexturePath's two names) depends on that absence, and
+missing (a fallback name tried after the first) depends on that absence, and
 the record keeps the missing file as the "missing" digest
 (action.mjs MISSING_DIGEST), so its later appearance misses.
 
