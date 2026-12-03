@@ -322,6 +322,8 @@ function blockTabs( view: CommunityView ) {
 		view.window.setChecked( key, view.input.blockTab === index );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
+		// Icon art with no caption: the name is the hover tooltip.
+		view.window.setHelp( key, label );
 	}
 }
 
@@ -393,6 +395,8 @@ function communityTabs( view: CommunityView ) {
 		view.window.setChecked( key, view.input.tab === index + FRIEND_TAB );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
+		// Icon art with no caption: the name is the hover tooltip.
+		view.window.setHelp( key, label );
 	}
 }
 

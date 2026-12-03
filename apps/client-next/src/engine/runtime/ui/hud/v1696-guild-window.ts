@@ -92,6 +92,19 @@ const NOTE_TAB = 5;
 const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
 const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 export const V1696_GRANT_VISIBLE_ROWS = 9; // guild_ko CNIFGuildGrantPow rows 1100..1108.
+// The page layouts a tab switch can need, requested with the shell so a
+// switch never waits on a fetch (port-only: the original reads its 2dt
+// files from the local archive).
+const PAGE_LAYOUTS = [
+	"guild_r_ko",
+	"guild_w_ko",
+	"cumunity_friend_ko",
+	"community_cut_ko",
+	"community_note_mailbox"
+] as const;
+// The side buttons: the guild group and the community group.
+const SIDE_GUILD = "220";
+const SIDE_COMMUNITY = "221";
 // Inference: the slot's 16-pixel race mark (231, x 157) runs 3 pixels into the
 // name static (68, x 170), so the name starts past the mark's right edge.
 const NAME_MARK_CLEARANCE = 6;
@@ -270,6 +283,32 @@ function button( view: GuildView, key: string, id: string, label: string, disabl
 
 /*
 ================
+sideButton
+
+The tab and side button art carries no caption, so each names itself in
+a hover tooltip (org_ss/union_menu.png: "Guild rel." over the second
+tab). The current group's button stays inert; a disabled control keeps
+its tooltip without a click.
+================
+*/
+function sideButton( view: GuildView, key: string, id: string, label: string ) {
+	const win = view.window;
+	win.setId( key, id );
+	win.setLabel( key, label );
+	win.setHelp( key, label );
+	if ( id ) return;
+	view.frame.controls.push( {
+		id: "v1696-guild-side:" + key,
+		label,
+		rect: placedRect( view, key ),
+		kind: "button",
+		disabled: true,
+		helpText: label
+	} );
+}
+
+/*
+================
 configureShell
 ================
 */
@@ -285,14 +324,13 @@ function configureShell( view: GuildView ) {
 		win.setChecked( key, input.tab === index );
 		win.setId( key, "guild-tab:" + index );
 		win.setLabel( key, input.copy( text ) );
+		win.setHelp( key, input.copy( text ) );
 	}
 	// The side buttons switch between the guild and community groups; the
 	// current group's button stays inert, so its id never repeats a page tab's.
 	const community = input.tab >= FRIEND_TAB;
-	win.setId( "220", community ? "guild-tab:0" : "" );
-	win.setLabel( "220", input.copy( "UIIT_STT_GUILD_INFO" ) );
-	win.setId( "221", community ? "" : "guild-tab:3" );
-	win.setLabel( "221", input.copy( "UIIT_CTL_FRIEND" ) );
+	sideButton( view, SIDE_GUILD, community ? "guild-tab:0" : "", input.copy( GUILD_CAPTION ) );
+	sideButton( view, SIDE_COMMUNITY, community ? "" : "guild-tab:3", input.copy( "UIIT_CTL_FRIEND" ) );
 }
 
 /*
@@ -669,7 +707,9 @@ function guildInfoControls( view: GuildView ) {
 drawV1696Guild
 
 The guild info, union, war, friend, block and note tabs; any other tab, or
-a layout still loading, returns drawn false and the caller keeps v1.150.
+the shell layout still loading, returns drawn false and the caller keeps
+v1.150. A page layout still loading draws the shell alone: falling back
+there swapped in the v1.150 window for a frame on every first tab switch.
 ================
 */
 export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696GuildResult {
@@ -687,17 +727,23 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	if ( input.tab < 0 || input.tab > NOTE_TAB ) return fallback;
 	const window = input.windows.window( "guild_ko" );
 	if ( !window ) return fallback;
+	for ( const name of PAGE_LAYOUTS ) input.windows.layout( name );
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
 	const page = relations ? input.windows.window( input.tab === RELATION_TAB ? "guild_r_ko" : "guild_w_ko" ) : null;
-	if ( relations && !page ) return fallback;
 	const community = input.tab >= FRIEND_TAB ? input.windows.window( "cumunity_friend_ko" ) : null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
 	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
-	if ( input.tab >= FRIEND_TAB && !community || input.tab === BLOCK_TAB && !block ) return fallback;
-	if ( input.tab === NOTE_TAB && !mail ) return fallback;
+	const loading = relations && !page || input.tab >= FRIEND_TAB && !community ||
+		input.tab === BLOCK_TAB && !block || input.tab === NOTE_TAB && !mail;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
 	const view: GuildView = { frame, input, window, rect };
 	configureShell( view );
+	if ( loading ) {
+		window.hide( "47" );
+		if ( input.tab >= FRIEND_TAB ) { for ( const [key] of GUILD_TABS ) window.hide( key ); }
+		window.draw( frame, rect[0], rect[1] );
+		return { ...fallback, drawn: true, rect };
+	}
 	if ( community ) {
 		window.hide( "47" );
 		for ( const [key] of GUILD_TABS ) window.hide( key );

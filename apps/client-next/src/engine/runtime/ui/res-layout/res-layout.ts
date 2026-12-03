@@ -6,7 +6,7 @@ res-layout.ts - one res_ui layout instance, drawn and clicked
 The layout runtime (issue #4245, its stage 2): loads one layout the
 asset step published (foundation decodes it), keeps the per-control
 state the owner drives - show/hide, text, tint, image, button states,
-checked, interaction id, label, shift, ellipsis, rect - and draws the
+checked, interaction id, label, hover help, shift, ellipsis, rect - and draws the
 whole window into the coordinator's frame. Radio semantics are the
 later client's own: a control draws its authored art until the owner
 replaces it, and a hidden control hides its whole subtree.
@@ -263,6 +263,7 @@ export interface ResLayoutWindow {
 	setFrame( key: string, n: number ): void;
 	setId( key: string, id: string ): void;
 	setLabel( key: string, label: string | null ): void;
+	setHelp( key: string, help: string | null ): void;
 	setShift( key: string, dx: number, dy: number ): void;
 	setEllipsis( key: string, ellipsis: boolean ): void;
 	setRect( key: string, rect: readonly [number, number, number, number] ): void;
@@ -295,6 +296,7 @@ interface WindowState {
 	readonly checked: Map<string, boolean>;
 	readonly ids: Map<string, string>;
 	readonly labels: Map<string, string | null>;
+	readonly helps: Map<string, string | null>;
 	readonly ellipsis: Set<string>;
 }
 
@@ -310,6 +312,7 @@ interface ControlDraw extends LayoutImageDraw {
 	readonly control: ResLayoutControl;
 	readonly id: string | undefined;
 	readonly label: string | null | undefined;
+	readonly help: string | null | undefined;
 	// The owner's image, unresolved: a button treats "" as none.
 	readonly override: string | undefined;
 	readonly checked: boolean;
@@ -348,6 +351,7 @@ function newWindowState( layout: ResLayout, text: TextLookup | undefined ): Wind
 		checked: new Map(),
 		ids: new Map(),
 		labels: new Map(),
+		helps: new Map(),
 		ellipsis: new Set()
 	};
 }
@@ -411,6 +415,7 @@ function controlDraw(
 		control,
 		id: state.ids.get( key ),
 		label: state.labels.get( key ),
+		help: state.helps.get( key ),
 		override,
 		checked: state.checked.get( key ) === true,
 		gauge: state.gauges.get( key ) ?? 0,
@@ -441,14 +446,21 @@ function controlText( draw: ControlDraw ): string {
 ================
 hitControl
 
-The click control for one armed control; the owner's label rides along
-only when it set one.
+The click control for one armed control; the owner's label and hover
+tooltip ride along only when it set them.
 ================
 */
 function hitControl( draw: ControlDraw, selected?: boolean ): UiControl {
 	const id = draw.id!;
 	const label = typeof draw.label === "string" && draw.label !== "" ? draw.label : id;
-	return { id, label, rect: draw.rect, kind: "button" as const, ...(selected === undefined ? {} : { selected }) };
+	return {
+		id,
+		label,
+		rect: draw.rect,
+		kind: "button" as const,
+		...(selected === undefined ? {} : { selected }),
+		...(draw.help ? { helpText: draw.help } : {})
+	};
 }
 
 /*
@@ -718,6 +730,9 @@ export function createResLayoutWindow(
 		},
 		setLabel( key, label ) {
 			state.labels.set( key, label );
+		},
+		setHelp( key, help ) {
+			state.helps.set( key, help );
 		},
 		setShift( key, dx, dy ) {
 			state.shifts.set( key, [ dx, dy ] );
