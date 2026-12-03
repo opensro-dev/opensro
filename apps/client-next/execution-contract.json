@@ -3694,6 +3694,20 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "frame.resources.size",
+			"function": "bar",
+			"kind": "callback",
+			"reason": "The party window's slot bars read their end pieces' widths through the UI frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "frame.resources.has",
+			"function": "bar",
+			"kind": "callback",
+			"reason": "The party window's slot bars check their pieces through the UI frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
 			"expression": "frame.text.quads",
 			"function": "draw",
 			"kind": "callback",
