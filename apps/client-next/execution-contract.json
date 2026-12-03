@@ -3454,7 +3454,7 @@
 		{
 			"file": "src/engine/runtime/characters/dock-preview.ts",
 			"expression": "resources.ready",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The synchronous wardrobe map visits every required part through the parent's bounded resource admission before testing readiness."
 		},
@@ -3951,7 +3951,7 @@
 		{
 			"file": "src/engine/runtime/characters/mall-preview.ts",
 			"expression": "resources.ready",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The mall preview checks every planned resource through the forwarded parent admission owner."
 		},
@@ -4091,28 +4091,21 @@
 		{
 			"file": "src/engine/runtime/characters/presentation-actions.ts",
 			"expression": "effects.phases",
-			"function": "callback:flatMap:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Effect owner provides ready/wait/shot motion tables; synchronously borrowed from characters.ts at the original action-phase position."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-actions.ts",
 			"expression": "appearanceRef",
-			"function": "callback:flatMap:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Parent reference-appearance helper resolves the model id; synchronously borrowed from characters.ts at the original action-phase position."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-actions.ts",
 			"expression": "resources.animation",
-			"function": "callback:filter:0",
-			"kind": "callback",
-			"reason": "Character resource owner admits the requested authored motion; synchronously borrowed from characters.ts at the original action-phase position."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-actions.ts",
-			"expression": "resources.animation",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Character resource owner admits the requested authored motion; synchronously borrowed from characters.ts at the original action-phase position."
 		},
@@ -4140,7 +4133,7 @@
 		{
 			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
 			"expression": "resources.ready",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Admit booth models and particle programs before publishing their assembly."
 		},
@@ -4238,7 +4231,7 @@
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
 			"expression": "resources.ready",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Characters owner lends its synchronous resource admission and clip lookup to the per-actor phase; the original loop made the same calls."
 		},
@@ -4749,7 +4742,7 @@
 		{
 			"file": "src/engine/runtime/characters/presentation-events.ts",
 			"expression": "castYaw",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The actor-motion state owner lends the body yaw a cast left (castFacing / castYawRelease) through characters.ts; a mover spawns with the source object's yaw (#4599)."
 		},
@@ -4917,14 +4910,14 @@
 		{
 			"file": "src/engine/runtime/characters/presentation-events.ts",
 			"expression": "localMover",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Current frame presentation-sample owner lends this synchronous operation through characters.ts; effect and hit order remain unchanged."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-events.ts",
 			"expression": "logicalPose",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Current frame presentation-sample owner lends this synchronous operation through characters.ts; effect and hit order remain unchanged."
 		},
@@ -4994,16 +4987,9 @@
 		{
 			"file": "src/engine/runtime/characters/effects/effects.ts",
 			"expression": "duration",
-			"function": "callback:filter:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Character resource duration lookup forwarded through presentation-events for effect retention filters."
-		},
-		{
-			"file": "src/engine/runtime/characters/effects/effects.ts",
-			"expression": "duration",
-			"function": "callback:every:0",
-			"kind": "callback",
-			"reason": "Character resource duration lookup forwarded through presentation-events for completed effect animations."
 		},
 		{
 			"file": "src/engine/runtime/characters/effects/effects.ts",
