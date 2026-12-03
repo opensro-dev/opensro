@@ -71,7 +71,7 @@ export function exportServerUniqueNests( textdataDir = retailTextdataDir() ) {
 		{
 			cwd: serverRoot,
 			// Compiled once for every checkout (goEnvironment.mjs).
-			env: sharedCacheEnvironment( env ),
+			env: sharedCacheEnvironment(),
 			encoding: "utf8",
 			maxBuffer: EXPORT_MAX_BYTES
 		}
