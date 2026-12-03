@@ -8,9 +8,18 @@ content-addressed action (graph/action.mjs), keyed on the source font's
 bytes, this module's code closure (the repair script lives here) and the
 Python and fontTools versions that run it, so a warm build lays the three
 repaired fonts down from the store instead of starting fontTools three
-times (5.8 s of the lane's 9). The GDI atlas still renders every build:
-its pixels follow the machine's own Arial and rasterizer, which no key here
-can name, and it costs about a second.
+times (5.8 s of the lane's 9). The GDI atlas renders whenever the lane
+runs: its pixels follow the machine's own Arial and rasterizer.
+
+On Windows the atlas child declares what it reads (declaredPython.mjs):
+its code, the Arial faces GDI renders and the GDI libraries that
+rasterize them, so the lane keys on its reads and a Windows update that
+replaces either reruns it. Undeclared, the child made the lane opaque,
+keyed on every setting's answer: the e5a94a7d6 release rehearsal reran
+it (7.3 s) for a pack baseline it never reads (#5204 item 11). Elsewhere
+the child picks a FreeType face by settings and candidate paths only it
+knows (native_ui_font_atlas.py freetype_face), so it stays undeclared and
+the lane stays keyed on every setting.
 
 ===========================================================================
 */
@@ -34,10 +43,19 @@ import {
 	writeJson
 } from "./resourceIo.mjs";
 import { pythonToolchain, runPython } from "./pythonRun.mjs";
+import { runDeclaredPython } from "./declaredPython.mjs";
 
 // This module: the font repair actions' code closure (the repair script
 // below is part of it).
 const FONT_RESOURCES_MODULE = fileURLToPath( import.meta.url );
+// The one platform whose atlas child declares its reads: GDI renders there.
+const GDI_PLATFORM = "win32";
+// The Windows folder when the environment does not name it.
+const DEFAULT_WINDOWS_ROOT = "C:\\Windows";
+// What GDI reads to render the atlas: the Arial faces native_ui_font_atlas.py
+// asks for (FACE_NAME, normal and bold), and the libraries that rasterize them.
+const GDI_FACE_FILES = Object.freeze( [ "Fonts/arial.ttf", "Fonts/arialbd.ttf" ] );
+const GDI_LIBRARIES = Object.freeze( [ "System32/gdi32.dll", "System32/gdi32full.dll" ] );
 
 export const PACKAGED_FONTS = Object.freeze( [
 	{
@@ -164,6 +182,21 @@ async function buildFontAssets() {
 	};
 }
 
+/*
+================
+gdiAtlasReads
+
+What the Windows atlas child reads beyond its code: the Arial faces GDI
+renders and the GDI libraries that rasterize them, under the Windows
+folder the environment names. A file a host lacks (gdi32full.dll before
+Windows 10) is kept as a "missing" read, so its arrival reruns the lane.
+================
+*/
+export function gdiAtlasReads( env ) {
+	const windowsRoot = env.SystemRoot ?? env.windir ?? DEFAULT_WINDOWS_ROOT;
+	return [ ...GDI_FACE_FILES, ...GDI_LIBRARIES ].map( file => path.join( windowsRoot, file ) );
+}
+
 async function buildNativeUiFontAtlas() {
 	const scriptPath = path.join( rebuildRoot, "scripts", "build", "native_ui_font_atlas.py" );
 	const atlasJsonPath = path.join( fontPublicRoot, "native-ui-font-atlas.json" );
@@ -181,11 +214,15 @@ async function buildNativeUiFontAtlas() {
 	// (see pythonRun.mjs); the publish runs once, AFTER the interpreter question
 	// is settled, so a Node-side publish failure can never trigger a pointless
 	// second Python run.
-	await runPython( [ scriptPath, temporaryJsonPath, temporaryImagePath ], {
+	const atlasArgs = [ scriptPath, temporaryJsonPath, temporaryImagePath ];
+	const atlasOptions = {
 		task: "Build the native UI font atlas with Win32 GDI",
 		context: [ "The atlas is part of the CTextBoard style-slot contract; do not reuse a stale normal-only atlas." ],
 		cwd: gameRoot
-	} );
+	};
+	if ( process.platform === GDI_PLATFORM ) {
+		await runDeclaredPython( atlasArgs, atlasOptions, { reads: gdiAtlasReads( process.env ) } );
+	} else await runPython( atlasArgs, atlasOptions );
 	await publishFileFromTemp( temporaryJsonPath, atlasJsonPath );
 	await publishFileFromTemp( temporaryImagePath, atlasImagePath );
 }
