@@ -7,6 +7,7 @@ export default {
 	files: [
 		"scripts/test/world/outdoorEndToEnd.test.mjs",
 		"scripts/test/world/outdoorFileDigests.test.mjs",
+		"scripts/test/world/outdoorGeneratedRegionClaims.test.mjs",
 		"scripts/test/world/outdoorInputSetKey.test.mjs",
 		"scripts/test/world/outdoorRegionRecords.test.mjs",
 		"scripts/test/world/outdoorBuildRun.test.mjs",
