@@ -406,14 +406,27 @@ test("the worker drinks a bound potion only with the row on and Auto-Potion ON",
 
 // #5176: the executor's readers gate on vitals and the abnormal word
 // only (006931b0 / 00692e00): neither a blocking return scroll (mode 1)
-// nor the Bandit Den scroll (mode 2) latches the loop.
+// nor the Bandit Den scroll (mode 2) latches the loop, and combat-sourced
+// 0x33A6 refreshes lower wire HP during teleport so low HP triggers healing.
 for (
 	const scroll of [
-		{ label: "return scroll", mode: 1, fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 } },
-		{ label: "Bandit Den return scroll", mode: 2, fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 } }
+		{ label: "return scroll", mode: 1, typeFlags: 0x9ec, fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 } },
+		{
+			label: "reverse return scroll",
+			mode: 1,
+			typeFlags: 0x19ec,
+			reverseChoice: 2,
+			fields: { itemParam1_29c: 30000, itemParam2_2a0: 1 }
+		},
+		{
+			label: "Bandit Den return scroll",
+			mode: 2,
+			typeFlags: 0x9ec,
+			fields: { itemParam1_29c: 300000, itemParam2_2a0: 0 }
+		}
 	]
 ) {
-	test(`a ${scroll.label} cast does not stop the loop, and it resumes after arrival`, () => {
+	test(`a ${scroll.label} teleport heals when monster hits drop HP below threshold`, () => {
 		const SCROLL_REF = 61;
 		/** @type {{ opcode: number, payload: Uint8Array }[]} */
 		const sent = [];
@@ -433,17 +446,17 @@ for (
 		};
 		g.bootstrap( {
 			character: {
-				hp: 40,
+				hp: 100,
 				mp: 100,
 				maxHp: 100,
 				maxMp: 100,
 				autoPotion: { hp: 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a }
 			},
 			refItemSnapshot: [
-				{ refObjId: POTION_REF, typeFlags: CONSUMABLE_TYPE, nativeFields: {} },
+				{ refObjId: POTION_REF, typeFlags: CONSUMABLE_TYPE, nativeFields: { useCooldownDuration528: 500 } },
 				{
 					refObjId: SCROLL_REF,
-					typeFlags: 0x9ec,
+					typeFlags: scroll.typeFlags,
 					name: scroll.label,
 					nativeFields: scroll.fields
 				}
@@ -457,20 +470,57 @@ for (
 		g.seed( local );
 		g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: true } ) ) );
 		const potion = row( MACRO_ROW_HP, { item: POTION_REF, a: 50, b: 1 } );
-		g.receive( macroReplay( { potion, potionOn: 1 } ), 0 );
+		g.receive( macroReplay( { potion, potionOn: 1, huntOn: 1 } ), 0 );
 		const uses = () => sent.filter( frame => frame.opcode === ITEM_USE_OPCODE && frame.payload[0] === 13 );
-		g.command( { kind: "item-use", slot: 14 }, 0, undefined );
+		g.command(
+			{
+				kind: "item-use",
+				slot: 14,
+				...(scroll.reverseChoice !== undefined ? { reverseChoice: scroll.reverseChoice } : {})
+			},
+			0,
+			undefined
+		);
 		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, scroll.mode ) }, 0 );
-		g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 14, 0, 0, 0xec, 9 ) }, 1 );
+		g.receive(
+			{
+				opcode: 0xb5bd,
+				payload: Uint8Array.of( 1, 14, 0, 0, scroll.typeFlags & 0xff, scroll.typeFlags >>> 8 )
+			},
+			1
+		);
 		assert.ok( g.take()?.returnScroll, "the scroll cast is in flight" );
-		const consumed = ( /** @type {number} */ left ) =>
-			g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 9 ) }, 0 );
+		g.step( 50, local );
+		assert.equal( uses().length, 0, "stays idle while teleporting at full HP" );
+
+		// Monster hit B245 + victim-private combat 0x33A6 (sourceFlags=4, 100 -> 40).
+		const hitPayload = new Uint8Array( 34 ), hitView = new DataView( hitPayload.buffer );
+		hitPayload[0] = 1;
+		hitView.setUint32( 2, 7, true );
+		hitView.setUint32( 6, 5, true );
+		hitView.setUint32( 10, 9, true );
+		hitView.setUint32( 14, 1, true );
+		hitPayload[18] = 1;
+		hitPayload[19] = 1;
+		hitPayload[20] = 1;
+		hitView.setUint32( 21, 1, true );
+		hitView.setUint32( 26, 60 << 8, true );
+		const hpPayload = new Uint8Array( 11 ), hpView = new DataView( hpPayload.buffer );
+		hpView.setUint32( 0, 1, true );
+		hpView.setUint16( 4, 4, true );
+		hpPayload[6] = 1;
+		hpView.setUint32( 7, 40, true );
+		g.receive( { opcode: 0xb245, payload: hitPayload }, 80 );
+		g.receive( { opcode: 0x33a6, payload: hpPayload }, 80 );
+
+		const consumed = ( /** @type {number} */ left, /** @type {number} */ at ) =>
+			g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 13, left, 0, 0xec, 8 ) }, at );
 		g.step( 100, local );
-		assert.equal( uses().length, 1, "starts drinking during the cast" );
-		consumed( 9 );
-		g.step( 700, local );
-		assert.equal( uses().length, 2, "still drinking during the cast" );
-		consumed( 8 );
+		assert.equal( uses().length, 1, "heals immediately when hit to low HP during teleport" );
+		consumed( 9, 101 );
+		g.step( 1200, local );
+		assert.equal( uses().length, 2, "keeps drinking during teleport while HP stays below threshold" );
+		consumed( 8, 1201 );
 		g.receive( { opcode: 0x3122, payload: Uint8Array.of( 1, 0, 0, 0, 11, 0 ) }, 2000 );
 		assert.equal( g.take()?.returnScroll, undefined, "arrival clears the cast" );
 		g.step( 2600, local );
