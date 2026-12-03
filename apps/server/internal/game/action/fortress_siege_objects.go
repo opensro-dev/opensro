@@ -9,15 +9,15 @@ its countdown expiring, its death and its guild's dismissal each end
 in the same removal (simulation.Defeat), which reports the exit
 (TakeSiegeObjectExits) for this owner to answer by deleting the row.
 An object whose population retires without that removal is reconciled
-the same way. After a restart the stored guards stand back up at
-their stored points (the native startup rebuild reads the same rows);
-a stored tablet monster or flag is not rebuilt, its row stays until
-its object is somehow released.
+the same way. A restart stands none of them back up: a siege object
+lives only while it stands (its lifetime is memory-only), so no boot
+path reads the stored rows. Rows of objects that did not survive the
+restart stay in the store for the war's settle, as a flag's or tablet
+monster's row always did.
 
 The registry (Runtime.siegeObjects) says which stored row each live
-gid answers to; Runtime.siegeRestored marks the divisions the startup
-rebuild has visited. Both are guarded by fortressPersistMu, with the
-structure rows they are saved beside.
+gid answers to. It is guarded by fortressPersistMu, with the
+structure rows it is saved beside.
 
 ===========================================================================
 */
@@ -27,7 +27,6 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -137,78 +136,6 @@ func (rt *Runtime) advanceSiegeObjects(nowMs int64) {
 	for key := range rt.siegeObjects {
 		if _, stands := rt.Monsters.Get(key.division, key.gid); !stands {
 			rt.deleteSiegeObjectRowLocked(key.division, key.gid)
-		}
-	}
-}
-
-/*
-================
-restoreSiegeObjects
-
-The startup rebuild, once a division's fortress structures stand:
-each stored guard (the kinds with no countdown) is raised again at
-its stored point in its fortress's world, under its stored guild,
-and its row is re-keyed to the new gid. Stored tablet monsters and
-flags are not rebuilt. Called with fortressPersistMu held, from
-advanceFortressStructures; runs once per division.
-================
-*/
-func (rt *Runtime) restoreSiegeObjects(division string, nowMs int64) {
-	if rt.siegeRestored == nil {
-		rt.siegeRestored = map[string]bool{}
-	}
-	if rt.siegeRestored[division] {
-		return
-	}
-	rt.siegeRestored[division] = true
-	stored, err := rt.FortressStore.FortressSiegeObjects(division)
-	if err != nil {
-		log.Warnf("action: stored siege objects in %s unreadable, no guard rebuilt: %v", division, err)
-		return
-	}
-	if len(stored) == 0 {
-		return
-	}
-	worlds := rt.fortressWorlds()
-	for _, record := range stored {
-		ref, known := rt.Monsters.ReferenceByCodename(record.Codename)
-		if !known {
-			log.Warnf("action: stored siege object %d in %s names %s, which no reference knows; left stored", record.GID, division, record.Codename)
-			continue
-		}
-		if !simulation.SiegeGuardKind(ref) {
-			continue
-		}
-		world, known := worlds[record.FortressID]
-		if !known {
-			continue
-		}
-		lease, admitted := rt.Monsters.PopulationLease(division, world)
-		if !admitted {
-			continue
-		}
-		gid, spawned := rt.Monsters.SpawnQuestMonsterGID(simulation.QuestMonsterSpawn{
-			Division: division, Population: lease, Codename: record.Codename,
-			Position:      simulation.Spawn{RegionID: record.RegionID, X: record.X, Y: record.Y, Z: record.Z},
-			FixedPosition: true, SiegeGuildID: uint32(record.GuildID),
-			SiegeGuildName: rt.guildName(division, record.GuildID), NowMs: nowMs,
-		})
-		if !spawned {
-			log.Warnf("action: stored guard %s for guild %d in %s did not land at its stored point; left stored", record.Codename, record.GuildID, division)
-			continue
-		}
-		rebuilt := record
-		rebuilt.GID = gid
-		rt.registerSiegeObjectLocked(division, rebuilt)
-		if gid == record.GID {
-			continue
-		}
-		if err := rt.FortressStore.SaveFortressSiegeObject(division, rebuilt, true); err != nil {
-			log.Warnf("action: rebuilt guard %s in %s stands without its row under gid %d: %v", record.Codename, division, gid, err)
-			continue
-		}
-		if err := rt.FortressStore.SaveFortressSiegeObject(division, record, false); err != nil {
-			log.Warnf("action: rebuilt guard %s in %s left its pre-restart row behind: %v", record.Codename, division, err)
 		}
 	}
 }

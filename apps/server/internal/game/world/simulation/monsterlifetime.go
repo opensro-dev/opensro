@@ -196,19 +196,6 @@ type SiegeObjectExit struct {
 
 /*
 ================
-SiegeGuardKind
-
-Whether a siege reference is one of the guard kinds (TID 1/2/4/1 or
-1/2/4/4): the kinds with no countdown, which a restart stands back up
-from their stored rows while flags and tablet monsters stay stored.
-================
-*/
-func SiegeGuardKind(ref monster.MonsterRef) bool {
-	return ref.TypeID4 == siegeGuardTypeID4 || ref.TypeID4 == siegeGuard2TypeID4
-}
-
-/*
-================
 TakeSiegeObjectExits
 
 The siege objects removed since the last call, for the stored rows'
