@@ -14,12 +14,25 @@ byte-for-byte second copy of the archives (2,205 MiB of 2,248, #5204).
 Lookups fold ASCII case only (pk2.foldAscii). A listing gives each
 file's game path in its stored case.
 
+Every read, probe and listing is noted with the read tracker
+(graph/reads.mjs noteGameRead) under its canonical name, the archive
+then the folded path ("Media/res/icon.ddj"), so a build step is keyed by
+the entries it read. The archives are opened untracked: a step depends
+on the entries, not on the 1.2 GB file around them. gameReadDigest is
+what a recorded game read holds now, for the action store and the lane
+memo alike; an archive entry's digest is kept by its extent, since the
+archive is opened read-only and never changes under a build.
+
+The build reads one tree, buildGameTree(): the client's archives under
+gameRoot.
+
 ===========================================================================
 */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { LISTED, noteGameRead, untracked } from "../build/graph/reads.mjs";
 import { gameRoot } from "../build/world/paths.mjs";
 import { closeArchive, foldAscii, openArchive, readPayload } from "./pk2.mjs";
 
@@ -31,6 +44,11 @@ const SEPARATOR = "/";
 const ARCHIVE_BY_FOLDED = new Map( GAME_ARCHIVES.map( name => [ foldAscii( name ), name ] ) );
 const BACKSLASHES = /\\/g;
 const EDGE_SEPARATORS = /^\/+|\/+$/g;
+// What a recorded game read holds when no layer has it (graph/action.mjs
+// MISSING_DIGEST).
+const MISSING_DIGEST = "missing";
+
+let buildTree = null;
 
 /*
 ================
@@ -51,6 +69,19 @@ export function splitGamePath( gamePath, { folder = false } = {} ) {
 		throw new Error( `Not a game path (archive/path): ${JSON.stringify( gamePath )}` );
 	}
 	return { archive, inner: foldAscii( inner ) };
+}
+
+/*
+================
+canonicalGamePath
+
+The name a game path is noted and recorded under: the archive as
+GAME_ARCHIVES spells it, then the folded path inside.
+================
+*/
+export function canonicalGamePath( gamePath, options ) {
+	const { archive, inner } = splitGamePath( gamePath, options );
+	return inner ? `${archive}${SEPARATOR}${inner}` : archive;
 }
 
 /*
@@ -83,14 +114,98 @@ time a path asks for it. close() releases the archives.
 ================
 */
 export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} ) {
-	const tree = { archiveRoot, overlays: overlays.map( indexOverlay ), archives: new Map() };
+	const tree = { archiveRoot, overlays: overlays.map( indexOverlay ), archives: new Map(), digests: new Map() };
 	return {
-		exists: gamePath => treeExists( tree, gamePath ),
-		read: gamePath => treeRead( tree, gamePath ),
-		digest: gamePath => createHash( "sha256" ).update( treeRead( tree, gamePath ) ).digest( "hex" ),
-		files: folder => treeFiles( tree, folder ),
+		exists: gamePath => noted( canonicalGamePath( gamePath ), () => treeExists( tree, gamePath ) ),
+		read: gamePath => noted( canonicalGamePath( gamePath ), () => treeRead( tree, gamePath ) ),
+		files: folder =>
+			noted( LISTED + canonicalGamePath( folder, { folder: true } ), () => treeFiles( tree, folder ) ),
+		digest: gamePath => treeDigest( tree, gamePath ),
 		close: () => closeTree( tree )
 	};
+}
+
+/*
+================
+buildGameTree
+
+The tree the build reads: the client's archives under gameRoot, opened
+once per process.
+================
+*/
+export function buildGameTree() {
+	buildTree ??= createGameTree();
+	return buildTree;
+}
+
+/*
+================
+useBuildGameTree
+
+Makes tree the one the build reads, and returns the one it replaces (or
+null), for the caller to put back: a test's tree, or a variant build's
+tree with its overlays.
+================
+*/
+export function useBuildGameTree( tree ) {
+	const previous = buildTree;
+	buildTree = tree;
+	return previous;
+}
+
+/*
+================
+gameReadDigest
+
+What one recorded game read (its name after reads.mjs GAME_READ) holds
+now in the build's tree: a file's sha256, a listing's sorted game paths
+hashed, MISSING_DIGEST for a file no layer holds. Untracked, like every
+digest a memo takes after its step.
+================
+*/
+export function gameReadDigest( name ) {
+	const tree = buildGameTree();
+	if ( name.startsWith( LISTED ) ) {
+		const listed = untracked( () => tree.files( name.slice( LISTED.length ) ) );
+		return createHash( "sha256" ).update( listed.join( "\n" ) ).digest( "hex" );
+	}
+	return untracked( () => tree.exists( name ) ) ? tree.digest( name ) : MISSING_DIGEST;
+}
+
+/*
+================
+noted
+
+Notes a read under its canonical name, then runs it.
+================
+*/
+function noted( name, run ) {
+	noteGameRead( name );
+	return run();
+}
+
+/*
+================
+treeDigest
+
+A file's sha256. An archive entry's is kept by its extent: the archive
+is read-only for the whole build.
+================
+*/
+function treeDigest( tree, gamePath ) {
+	const laid = overlayFile( tree, gamePath );
+	if ( laid ) {
+		return createHash( "sha256" ).update( readFileSync( laid ) ).digest( "hex" );
+	}
+	const { archive, inner } = splitGamePath( gamePath );
+	const extent = treeArchive( tree, archive ).files.get( inner );
+	const key = extent ? `${archive}:${extent.offset}:${extent.size}` : null;
+	if ( key && tree.digests.has( key ) ) {
+		return tree.digests.get( key );
+	}
+	const digest = createHash( "sha256" ).update( treeRead( tree, gamePath ) ).digest( "hex" );
+	tree.digests.set( key, digest );
+	return digest;
 }
 
 /*
@@ -101,7 +216,7 @@ treeArchive
 function treeArchive( tree, name ) {
 	let archive = tree.archives.get( name );
 	if ( !archive ) {
-		archive = openArchive( path.join( tree.archiveRoot, `${name}${ARCHIVE_SUFFIX}` ) );
+		archive = untracked( () => openArchive( path.join( tree.archiveRoot, `${name}${ARCHIVE_SUFFIX}` ) ) );
 		tree.archives.set( name, archive );
 	}
 	return archive;

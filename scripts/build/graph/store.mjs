@@ -46,7 +46,9 @@ import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
-import { actionKey, discoveredName, MISSING_DIGEST, outputPath } from "./action.mjs";
+import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, outputPath } from "./action.mjs";
+import { gameReadDigest } from "../../lib/gameTree.mjs";
+import { GAME_READ } from "./reads.mjs";
 
 export const RECORD_FORMAT = "sro-action-record";
 export const RECORD_VERSION = 1;
@@ -334,14 +336,27 @@ True when every [root, name, digest] still names a file with that digest
 ================
 */
 async function discoveredReadsHold( store, action, discovered ) {
-	const roots = action?.discoverRoots;
-	if ( !roots || !Array.isArray( discovered ) ) return false;
+	if ( !Array.isArray( discovered ) ) return false;
 	for ( const [root, name, digest] of discovered ) {
-		if ( !roots[root] ) return false;
-		const file = path.join( roots[root], ...name.split( "/" ) );
-		if ( ((await store.hashFile( file )) ?? MISSING_DIGEST) !== digest ) return false;
+		if ( (await discoveredDigest( store, action, root, name )) !== digest ) return false;
 	}
 	return true;
+}
+
+/*
+================
+discoveredDigest
+
+What one discovered read holds now: a game read's entry in the build's
+game tree, a file under one of the action's roots, or undefined for a
+root the action no longer names (which no recorded digest equals).
+================
+*/
+async function discoveredDigest( store, action, root, name ) {
+	if ( root === GAME_ROOT ) return gameReadDigest( name );
+	const folder = action?.discoverRoots?.[root];
+	if ( !folder ) return undefined;
+	return (await store.hashFile( path.join( folder, ...name.split( "/" ) ) )) ?? MISSING_DIGEST;
 }
 
 /*
@@ -401,19 +416,18 @@ export async function storeOutputs( store, action, key, options = {} ) {
 ================
 discoveredDigests
 
-The record's discovered reads, sorted by root and name; undefined for an
-action that declares no roots.
+The record's discovered reads, sorted by root and name; undefined when
+there are none to record. An action that declares no roots records only
+its game reads: its files are its declared inputs (action.mjs), and what
+its readers note on disk is already in them.
 ================
 */
 async function discoveredDigests( store, action, reads ) {
-	if ( !action.discoverRoots ) {
-		if ( reads && reads.size > 0 ) {
-			throw new Error( `action ${action.name}: discovered reads without discoverRoots` );
-		}
-		return undefined;
-	}
+	const all = [ ...(reads ?? []) ];
+	const recorded = action.discoverRoots ? all : all.filter( file => file.startsWith( GAME_READ ) );
+	if ( !action.discoverRoots && recorded.length === 0 ) return undefined;
 	const named = [];
-	for ( const file of reads ?? [] ) {
+	for ( const file of recorded ) {
 		const at = discoveredName( action, file );
 		if ( !at ) throw new Error( `action ${action.name}: read ${file} lies outside its discoverRoots` );
 		named.push( at );
@@ -422,8 +436,7 @@ async function discoveredDigests( store, action, reads ) {
 	named.sort( ( a, b ) => a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0 );
 	const discovered = [];
 	for ( const [root, name] of named ) {
-		const file = path.join( action.discoverRoots[root], ...name.split( "/" ) );
-		discovered.push( [ root, name, (await store.hashFile( file )) ?? MISSING_DIGEST ] );
+		discovered.push( [ root, name, await discoveredDigest( store, action, root, name ) ] );
 	}
 	return discovered;
 }

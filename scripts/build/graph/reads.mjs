@@ -51,6 +51,10 @@ const scope = new AsyncLocalStorage();
 
 // The prefix a directory listing carries in a complete scope's reads.
 export const LISTED = "list:";
+// The prefix a game file carries in every scope's reads: a game path read
+// through gameTree.mjs ("game:Media/<folded path>"), keyed by the bytes the
+// layer that holds it gives, not by the archive file around them.
+export const GAME_READ = "game:";
 
 // The fs entry points that read or probe a path (first argument), and
 // those that list a directory. open is a read only when its flags are.
@@ -121,6 +125,20 @@ export function noteRead( file ) {
 	const resolved = path.resolve( file );
 	if ( insideContentCache( resolved ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( resolved );
+}
+
+/*
+================
+noteGameRead
+
+Called by the game tree with the game path it read or probed (archive
+name, then the folded path inside): a read of every enclosing scope. The
+archive file itself is opened untracked (gameTree.mjs), so a step depends
+on the entries it read, not on the whole archive.
+================
+*/
+export function noteGameRead( gamePath ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( GAME_READ + gamePath );
 }
 
 /*
