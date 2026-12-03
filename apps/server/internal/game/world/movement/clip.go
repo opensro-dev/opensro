@@ -110,6 +110,10 @@ type ClipReport struct {
 	// for ClipBlocked with Class terrain; an object contact is an edge,
 	// not a tile, and leaves these zero).
 	BlockedTileX, BlockedTileZ int
+	// BlockedAtGoal marks a terrain ClipBlocked whose first blocking tile
+	// is the goal's own tile: nothing blocks the chord before the goal's
+	// tile. LineOfSight reads it (#5306); a walk still clips.
+	BlockedAtGoal bool
 	// TilesChecked / TilesUncovered mirror PathReport semantics.
 	TilesChecked   int
 	TilesUncovered int
@@ -519,6 +523,7 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 	report.continuation = false
 	report.NativeResult = monster.NavResultClipped
 	report.BlockedTileX, report.BlockedTileZ = contact.tile.x, contact.tile.z
+	report.BlockedAtGoal = contact.tile == endTile
 
 	// Rest = the chord point at the contact parameter, pulled back just
 	// short of the crossed boundary on each crossed axis so the rest tile

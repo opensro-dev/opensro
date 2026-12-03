@@ -649,6 +649,17 @@ export function startRuntime(
 				saveVideo: value => platform.saveVideoOptions( value ),
 				saveBlocks: value => platform.saveChatBlocks( value ),
 				saveQuickslots: value => platform.saveQuickslotOptions( value ),
+				// Port-only, not native (v1.696 interface, #5118): scope at the time of each request.
+				loadV1696Quickslots: (): unknown =>
+					platform.v1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" )
+					),
+				saveV1696Quickslots: value =>
+					platform.saveV1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" ),
+						value
+					),
+				claimAltDigits: on => platform.claimAltDigits( on ), // Port-only, not native (v1.696 interface, #5118): second-bar keys.
 				extensions: {
 					bugReport,
 					setRenderMode: ( mode, enabled ) => renderer.setWorldRenderMode( mode, enabled ),
