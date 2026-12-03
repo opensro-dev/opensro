@@ -42,7 +42,8 @@ const DRAWN_NAMES = new Map( [
 const DECODERS = new Map( [
 	[ "scripts/build/textures/gameImages.mjs", "the owner: defines the decoders" ],
 	[ "scripts/build/world/assets/copyWaterImages.mjs", "the water bump is drawn from the archive image (PNG out)" ],
-	[ "scripts/build/shared/nativeCharacterTextures.mjs", "a GLB embeds image/png for non-block textures" ]
+	[ "scripts/build/shared/nativeCharacterTextures.mjs", "a GLB embeds image/png for non-block textures" ],
+	[ "scripts/build/shared/bootImages.mjs", "index.html and loading.css draw the boot art before scripts (PNG out)" ]
 ] );
 
 /*

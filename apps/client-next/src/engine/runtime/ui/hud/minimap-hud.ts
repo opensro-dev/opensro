@@ -8,7 +8,7 @@ minimap-hud.ts - draw the minimap and its markers
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
-import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { imageFace, imageUrlStem, isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	anchorResLayout,
 	resLayoutImagePath,
@@ -140,9 +140,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 	function laterMarker( path: string, images: ResLayoutImages | null ): string {
 		// The published marker stem, cut from one marker's owner URL.
 		const sample = nativeImage( ROOT + "interface/minimap/mm_sign_a.ddj" );
-		const prefix = sample.slice( 0, -"a.png".length );
-		if ( !path.startsWith( prefix ) || !path.endsWith( ".png" ) ) return path;
-		const name = path.slice( prefix.length, -4 );
+		const prefix = imageUrlStem( sample ).slice( 0, -"a".length );
+		if ( !path.startsWith( prefix ) || !isNativeImageUrl( path ) ) return path;
+		const name = imageUrlStem( path ).slice( prefix.length );
 		// The quest_b selection is not traced (0xc887a4); use quest_a for both quest signs.
 		if ( name === "questnpc" || name === "questarrow" ) {
 			return resLayoutImagePath( MINIMAP_MARKER_STEM + "quest_a", images );

@@ -62,6 +62,7 @@ import { buildCifResources } from "./shared/cifResources.mjs";
 import { buildConfigResources } from "./shared/configResources.mjs";
 import { buildFontResources } from "./shared/fontResources.mjs";
 import { buildLauncherResources, copyLauncherAssets } from "./shared/launcherResources.mjs";
+import { publishBootImages } from "./shared/bootImages.mjs";
 import { buildTextResources } from "./shared/textResources.mjs";
 import { buildTitleResources } from "./shared/titleResources.mjs";
 import {
@@ -85,7 +86,12 @@ const DEV_OUTDOOR_ROUTING_ENV = "SRO_ALLOW_DEV_OUTDOOR_ROUTING";
 const ENV_ON = "1";
 
 // Each lane's steps: what its function calls, and so what its key reaches.
-const INTERFACE_IMAGES_STEPS = { buildCifResources, copyLauncherAssets, copyMissionMinimapTileImages };
+const INTERFACE_IMAGES_STEPS = {
+	buildCifResources,
+	copyLauncherAssets,
+	copyMissionMinimapTileImages,
+	publishBootImages
+};
 const TEXT_STEPS = { buildTextResources, buildLauncherResources, buildConfigResources };
 const FONTS_STEPS = { buildFontResources };
 const AUDIO_STEPS = { buildAudioResources };
@@ -165,7 +171,8 @@ export async function interfaceImagesLane( run, steps = INTERFACE_IMAGES_STEPS )
 	const cifResult = await run.timed( "cif", () => steps.buildCifResources() );
 	const copiedLauncherImages = await run.timed( "launcherAssets", () => steps.copyLauncherAssets() );
 	const missionMinimapTiles = await run.timed( "minimapTiles", () => steps.copyMissionMinimapTileImages() );
-	return { cifResult, copiedLauncherImages, missionMinimapTiles };
+	const bootImages = await run.timed( "bootImages", () => steps.publishBootImages() );
+	return { cifResult, copiedLauncherImages, missionMinimapTiles, bootImages };
 }
 
 /*

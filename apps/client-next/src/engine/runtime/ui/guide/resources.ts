@@ -24,7 +24,7 @@ import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { guideTokens, type GuideToken } from "@/engine/foundation/ui/guide-content";
 import { iconPath } from "@/engine/foundation/ui/icon";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
 const IMAGE_ROOT = "Media/interface/";
 // These controls are assembled by the native guide at runtime, outside CIF layouts.
 const GUIDE_ARTWORK = {
@@ -203,8 +203,7 @@ export function createGuideResources(
 						};
 						for ( const row of Object.values( source.resourcesByDdjPath ?? {} ) ) {
 							if (
-								typeof row.publicPath !== "string" || !row.publicPath.startsWith( "/assets/images/" ) ||
-								!row.publicPath.endsWith( ".png" )
+								typeof row.publicPath !== "string" || !isNativeImageUrl( row.publicPath )
 							) throw Error( "Invalid guide image catalogue" );
 							warm.add( row.publicPath );
 						}

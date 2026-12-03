@@ -22,9 +22,13 @@ const IMAGE_URL_ROOT = "/assets/images/";
 // tree (Media -> Media_extracted), from the extracted layout the build
 // publishes.
 const EXTRACTED_SUFFIX = "_extracted";
-// The extension an archive image is served under today. The .texture
-// flip (#5302, later part) changes only this constant.
-const IMAGE_EXTENSION = ".png";
+// The extension an archive image is published under: the native
+// container (header + the archive's own blocks), asset schema 6.
+const IMAGE_EXTENSION = ".texture";
+// The boot art index.html and loading.css draw before any script runs. A
+// browser draws only web images from HTML and CSS, so the build publishes
+// these few as PNG beside their .texture (scripts/build/shared/bootImages.mjs).
+const BOOT_IMAGE_EXTENSION = ".png";
 // The extensions a caller's game path or a published URL may end in:
 // the archive's own (.ddj, .dds) and the published forms (.png, .texture).
 // Only these are dropped, so a dotted file name keeps its dots.
@@ -162,9 +166,32 @@ export function archiveImageRoot( archive: string ): string {
 nativeImageName
 
 An archive image's name inside its folder as published (an effect's
-"x.ddj" texture key -> "x.png").
+"x.ddj" texture key -> "x.texture").
 ================
 */
 export function nativeImageName( gameName: string ): string {
 	return gameName.replace( /\.ddj$/i, IMAGE_EXTENSION );
+}
+
+/*
+================
+isNativeImageUrl
+
+Whether url names a published archive image (a catalogue row's check).
+================
+*/
+export function isNativeImageUrl( url: string ): boolean {
+	return url.startsWith( IMAGE_URL_ROOT ) && url.endsWith( IMAGE_EXTENSION );
+}
+
+/*
+================
+bootImage
+
+The PNG URL of a boot image game path (bootAssetUrls): the one place an
+archive image is asked for as a web image.
+================
+*/
+export function bootImage( gamePath: string ): string {
+	return imageStem( gamePath ) + BOOT_IMAGE_EXTENSION;
 }
